@@ -360,4 +360,68 @@ for phase in queued preparation reproduction "integrated in wt/app/_integration"
   expect_no_grep "nothing is said of an item whose phase is ${phase%% *}" 'no worktree wt/' "$SCRATCH/status.out"
 done
 
+# --- The factory's own checks -------------------------------------------------------------------
+# A product has rules that no other product has. A check of the factory's own holds one of
+# them without a change to bin/status.py, which comes from the skill.
+
+# check <name> <line> ...: checks/<name>.status.sh with those lines.
+check() { local name=$1; shift; mkdir -p "$F/checks"; printf '%s\n' "$@" > "$F/checks/$name.status.sh"; }
+
+items A1 feat-a review
+status
+expect_no_grep "a factory with no check of its own says nothing of one: the README is not a check" 'check of the factory' "$SCRATCH/status.out"
+check lockfile 'echo "wt/app/feat-a changed the lockfile: raise it as a question"' 'echo' 'echo "a second line"'
+status
+expect_grep "a line that a check prints is under Attention, after the name of the check" \
+  '^  ! lockfile: wt/app/feat-a changed the lockfile: raise it as a question$' "$SCRATCH/status.out"
+expect_eq "one line for each line it prints, and none for an empty one" "$(grep -c '^  ! lockfile: ' "$SCRATCH/status.out")" "2"
+# shellcheck disable=SC2016  # the expressions are the check's own
+check where 'echo "$ROOT in $(pwd -P)"'
+status
+expect_grep "a check runs in the factory folder, and has ROOT" "^  ! where: $F in $F\$" "$SCRATCH/status.out"
+check quiet 'true'
+status
+expect_no_grep "a check that prints nothing says nothing" '^  ! quiet' "$SCRATCH/status.out"
+
+# A check that broke looks like a check that found nothing, unless Attention says it broke.
+check broken 'echo "what it saw before it broke"' 'echo "no such tool" >&2' 'exit 3'
+status
+expect_eq "a check that fails does not stop status.py" "$?" "0"
+expect_grep "it is said, with its status and what it wrote to stderr" \
+  '^  ! broken: this check of the factory ended with status 3 \(no such tool\)' "$SCRATCH/status.out"
+expect_grep "and so is what it printed before" '^  ! broken: what it saw before it broke$' "$SCRATCH/status.out"
+# shellcheck disable=SC2016  # the expressions are the check's own
+check slow 'sleep 30 & echo $! > "$ROOT/tmp/slow.pid"' 'wait'
+FACTORY_CHECK_SECONDS=1 status
+expect_eq "a check that takes too long does not stop status.py" "$?" "0"
+expect_grep "it is stopped, and said" '^  ! slow: this check of the factory took more than 1 seconds and was stopped' "$SCRATCH/status.out"
+expect_grep "and the checks after it still run" '^  ! where: ' "$SCRATCH/status.out"
+started=$(cat "$F/tmp/slow.pid" 2> /dev/null); gone=no; n=0
+while [ -n "$started" ] && [ "$n" -lt 60 ]; do
+  if ! kill -0 "$started" 2> /dev/null; then gone=yes; break; fi
+  n=$((n + 1)); sleep 0.05
+done
+expect_eq "what the check had started is stopped with it" "$gone" "yes"
+rm -f "$F/checks/"*.status.sh "$F/tmp/slow.pid"
+
+# The example of checks/README.md, run as it is written.
+# example <file>: the code block that follows `checks/<file>`: in the README of the factory.
+example() {
+  awk -v title="\`checks/$1\`:" '
+    $0 == title { wanted = 1; next }
+    wanted && /^```bash$/ { inside = 1; next }
+    inside && /^```$/ { exit }
+    inside { print }' "$F/checks/README.md"
+}
+example dependencies.status.sh > "$F/checks/dependencies.status.sh"
+expect_grep "the README has a status check to copy" 'package\.json' "$F/checks/dependencies.status.sh"
+status
+expect_no_grep "the example: worktrees that left the manifest alone raise nothing" '^  ! dependencies' "$SCRATCH/status.out"
+echo '{"dependencies": {"left-pad": "1.0.0"}}' > "$APP/package.json"
+tgit -C "$APP" add package.json; tgit -C "$APP" commit -q -m "a dependency"
+status
+expect_grep "the example: a worktree that changed the manifest is said, by its path in the factory" \
+  '^  ! dependencies: wt/app/feat-a changed package\.json' "$SCRATCH/status.out"
+expect_eq "the example: once, for that worktree alone" "$(grep -c '^  ! dependencies' "$SCRATCH/status.out")" "1"
+
 finish

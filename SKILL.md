@@ -72,6 +72,7 @@ Fill from the interview:
 - `team.tsv`: one row per agent, with its CLI, its model and the skills it may use. [references/agent-clis.md](references/agent-clis.md) has the row of each CLI.
 - `factory.env`: the branch prefix and the tab label.
 - `hooks/`: the pre and post hooks of each exclusive resource (`hooks/README.md` has an example).
+- `checks/`: what only this product needs to see or to refuse. `bin/status.py` puts the lines of a status check under Attention, and `bin/preflight-delivery.sh` lets a delivery check refuse a head (`checks/README.md` has an example of each).
 - `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
 
 Several factories can work on one machine, in the same Herdr session. Each has its own folder, its own tab and its own agent names: `<prefix>-orchestrator`, `<prefix>-spec` and so on. `bin/agents.py` refuses a name that another agent of the session already uses, and treats as its own only the agents it started. What the factories share is the machine: its capacity, and the locks of the exclusive resources, which are machine-wide.
@@ -126,7 +127,7 @@ When the round is over:
 
 1. `bin/metrics.py` for the numbers of the items, and the agents' usage for the cost (`bin/session-costs.py`, for agents on pi and on Claude Code).
 2. Fill the analysis sections of `RETRO.md` from the signals: what went wrong and why, what almost went wrong, what works, what is not worth it, where the operator was needed. Give every line of "To judge in this round" its result: kept, changed or dropped.
-3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook or a script of its own, a field or a line of its plan, and a sentence in a role last.
+3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook, a check or a script of its own, a field or a line of its plan, and a sentence in a role last.
 4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product goes in the plan of its next round.
 5. Never edit this skill: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. Write what the round would teach the skill in `RETRO.md`, "To propose to the skill": each lesson with its evidence, and with the script, the check or the text that could hold it. Propose a lesson only when it will still hold in six months and would change what an agent does. A rule of the skill that the round judged goes there too, with its number. Show the list to the operator. Whether a proposal reaches the people who maintain the skill is the operator's decision: after their OK, an issue in the repository of the skill, https://github.com/andrearaponi/walden-factory.
 
@@ -153,7 +154,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `scripts/factory-init.sh` | you | creates the factory folder from `assets/factory/` |
 | `bin/agents.py` | you | `up`, `add`, `remove`, `list`: the agents and their panes in Herdr; refuses a name already used in the session, and a row that would start an agent of pi or of Claude Code without its role; gives each agent only the skills of its row |
 | `bin/worktree.sh` | orchestrator, you | `main`, `add`, `integration`, `list`: worktrees and their branches; refuses a branch name already in use |
-| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention |
+| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention, the factory's own status checks included |
 | `bin/approve.sh` | whoever approves: spec, or you | approves a phase of a specification with Walden; refuses a design or a task plan that the reviewer's round 0 did not read, or in which it found a blocker or a major |
 | `bin/wait.py` | orchestrator | waits until an agent stops working or a board says DONE or BLOCKED |
 | `bin/notify.sh` | orchestrator, you | tells the operator that a decision waits |

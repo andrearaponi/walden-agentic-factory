@@ -27,7 +27,7 @@ The retrospective proposes, and the operator decides. It changes no repository, 
 
 The scripts of `bin/` come from the skill: a change to one of them is a change to the skill, and the next update of the scripts takes it away. The templates and the roles of this folder are copies, and a change to one holds for this factory alone. So a fix has two parts:
 
-- **In this factory,** the highest level that it holds by itself: a hook of an exclusive resource, or a script of its own in `bin/` under a name that the skill does not use; then a field or a line of its `PLAN.md`; a sentence in a role last.
+- **In this factory,** the highest level that it holds by itself: a hook of an exclusive resource, a check in `checks/` that `bin/status.py` or `bin/preflight-delivery.sh` runs, or a script of its own in `bin/` under a name that the skill does not use; then a field or a line of its `PLAN.md`; a sentence in a role last.
 - **For the skill,** a proposal: the level above, when only a script of the skill, a line under Attention or one of its templates can hold the rule. It goes in "To propose to the skill" of `RETRO.md`, with its evidence.
 
 ## Find the mistake classes
