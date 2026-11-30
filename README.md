@@ -269,7 +269,7 @@ Section 10 of the lessons has the whole list.
 | `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
 | `assets/factory/` | the templates of a factory folder |
 | `assets/product/` | the pages of the factory of a product, which `factory-init.sh --new-product` makes |
-| `scripts/` | `factory-init.sh`, and the scripts that it copies into the `bin/` of a factory |
+| `scripts/` | `factory-init.sh` and `factory-adopt.py`, which make factories, and the scripts that the first copies into the `bin/` of a factory |
 | `install.sh` | installs the skill for your user: the four parts above, as they are committed |
 | `tests/` | the checks of this repository |
 

@@ -78,9 +78,11 @@ expect_eq "a script of the product can still be run" "$("$W/bin/product-tool.sh"
 missing=""
 for script in "$SKILL"/scripts/*; do
   name=$(basename "$script")
-  if [ "$name" != factory-init.sh ] && [ ! -x "$W/bin/$name" ]; then missing="$missing $name"; fi
+  # factory-init.sh and factory-adopt.py make factories: they are not the scripts of a round.
+  case "$name" in factory-*) continue ;; esac
+  if [ ! -x "$W/bin/$name" ]; then missing="$missing $name"; fi
 done
-expect_eq "next to every script of the skill" "$missing" ""
+expect_eq "next to every script of a round that the skill has" "$missing" ""
 expect_grep "the folder says which product it was made from" "^product: $P\$" "$W/state/origin"
 expect_grep "and which version of the skill" '^skill: [0-9]+\.[0-9]+\.[0-9]+$' "$W/state/origin"
 env -u HERDR_ENV "$W/bin/status.py" > "$SCRATCH/status.out" 2>&1

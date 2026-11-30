@@ -4,7 +4,8 @@
 #
 #   factory-init.sh <factory-dir> [--name "<round name>"] [--prefix <agent-prefix>] [--update-scripts]
 #   factory-init.sh <factory-dir> --product <product-dir> [--name ...] [--prefix ...] [--as-it-is] [--with-open-rounds]
-#   factory-init.sh --new-product <product-dir>
+#   factory-init.sh --new-product <product-dir> [--from <factory-dir> [--take <path>]...]
+#   factory-init.sh --take <path> [--take <path>]... --from <factory-dir> --product <product-dir>
 #   factory-init.sh --update-product <product-dir>
 #
 # Creates <factory-dir> with PLAN.md, RETRO.md, team.tsv, factory.env, roles/, board/,
@@ -23,6 +24,13 @@
 # The factory of a product is a folder that lasts from round to round: the way of working on
 # that product, which its retrospectives change and its people share. --new-product makes
 # one, with factory/PLAN.md and factory/team.tsv taken from the templates.
+#
+# --from makes it out of the factory folder of a round, which is read and never changed:
+# the plan with the goal and the queue of the template again, the team, and what the round
+# has and the skill has not. The placeholders are put back where the round had filled them.
+# It lists what it leaves: a template that the round has otherwise than the skill, which is
+# a change of the product or the skill's own change since. --take takes a file of the
+# folder by its path, then or later. scripts/factory-adopt.py does both, and says more.
 #
 # With --product, the factory folder of a round is made from the two. A file of the
 # product's factory/ takes the place of the template that has its path, and a file with a
@@ -50,7 +58,7 @@ die() { echo "factory-init: $*" >&2; exit 1; }
 # marked <file>: it has the markers that a merge leaves around a conflict.
 marked() { LC_ALL=C grep -I -q -E '^(<<<<<<<|>>>>>>>) ' "$1" 2> /dev/null; }
 
-DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; WITH_OPEN=0; MODE=round
+DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; WITH_OPEN=0; FROM=""; TAKE=(); MODE=round
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=${2:?--name needs a value}; shift 2 ;;
@@ -59,6 +67,8 @@ while [ $# -gt 0 ]; do
     --product) PRODUCT=${2:?--product needs the folder of the factory of a product}; shift 2 ;;
     --as-it-is) AS_IT_IS=1; shift ;;
     --with-open-rounds) WITH_OPEN=1; shift ;;
+    --from) FROM=${2:?--from needs the factory folder of a round}; shift 2 ;;
+    --take) TAKE+=("${2:?--take needs the path of a file in the folder of the round}"); shift 2 ;;
     --new-product) MODE=new-product; PRODUCT=${2:?--new-product needs a folder}; shift 2 ;;
     --update-product) MODE=update-product; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -69,22 +79,74 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$MODE" = round ] && [ ${#TAKE[@]} -gt 0 ]; then MODE=take; fi
+if [ -n "$FROM" ] && [ "$MODE" != new-product ] && [ "$MODE" != take ]; then
+  echo "factory-init: --from goes with --new-product, or with --take and --product" >&2; exit 2
+fi
+if [ ${#TAKE[@]} -gt 0 ] && [ -z "$FROM" ]; then
+  echo "factory-init: --take needs --from, the factory folder of the round that has the file" >&2; exit 2
+fi
+if [ "$MODE" = take ] && { [ -z "$PRODUCT" ] || [ -n "$DIR" ]; }; then
+  echo "factory-init: --take needs --product, the factory of the product that takes the file, and no other folder" >&2; exit 2
+fi
+if [ -n "$FROM" ]; then
+  if [ ! -d "$FROM" ]; then die "$FROM is not a folder: --from takes the factory folder of a round"; fi
+  FROM=$(cd "$FROM" && pwd)
+fi
+# adopt [--new]: scripts/factory-adopt.py on the folder of --from, for the product.
+adopt() {
+  local args=() path
+  if ! command -v python3 > /dev/null 2>&1; then die "no python3 in PATH: it reads the folder of the round"; fi
+  for path in ${TAKE[@]+"${TAKE[@]}"}; do args+=(--take "$path"); done
+  python3 "$SKILL/scripts/factory-adopt.py" "$SKILL" "$FROM" "$PRODUCT" "$@" ${args[@]+"${args[@]}"}
+}
+
 # --- The factory of a product: a new one -----------------------------------------------------
 
 if [ "$MODE" = new-product ]; then
   if [ -n "$DIR" ]; then echo "factory-init: --new-product takes the folder of the product, and no other" >&2; exit 2; fi
   if [ -e "$PRODUCT/factory" ]; then die "$PRODUCT already has a factory/: it is the factory of a product"; fi
-  mkdir -p "$PRODUCT/factory" "$PRODUCT/.skeleton" "$PRODUCT/rounds"
+  made=0; if [ ! -e "$PRODUCT" ]; then made=1; fi
+  mkdir -p "$PRODUCT"
   PRODUCT=$(cd "$PRODUCT" && pwd)
-  for rel in PLAN.md team.tsv; do
-    cp "$TEMPLATES/$rel" "$PRODUCT/factory/$rel"
-    cp "$TEMPLATES/$rel" "$PRODUCT/.skeleton/$rel"
-  done
+  if [ -n "$FROM" ]; then
+    # The folder of a round is temporary, and a product lasts: one is not made inside the other.
+    case "$(cd "$PRODUCT" && pwd -P)/" in
+      "$(cd "$FROM" && pwd -P)"/*)
+        if [ "$made" = 1 ]; then rmdir "$PRODUCT" 2> /dev/null || true; fi
+        die "$PRODUCT is inside the folder of the round: the factory of a product lasts, and that folder does not"
+        ;;
+    esac
+    # It writes nothing when it refuses, and it has said why.
+    if ! report=$(adopt --new); then
+      if [ "$made" = 1 ]; then rmdir "$PRODUCT" 2> /dev/null || true; fi
+      exit 1
+    fi
+    mkdir -p "$PRODUCT/factory" "$PRODUCT/.skeleton" "$PRODUCT/rounds"
+  else
+    mkdir -p "$PRODUCT/factory" "$PRODUCT/.skeleton" "$PRODUCT/rounds"
+    for rel in PLAN.md team.tsv; do
+      cp "$TEMPLATES/$rel" "$PRODUCT/factory/$rel"
+      cp "$TEMPLATES/$rel" "$PRODUCT/.skeleton/$rel"
+    done
+  fi
   for rel in README.md LESSONS.md; do
     if [ ! -e "$PRODUCT/$rel" ]; then cp "$SKILL/assets/product/$rel" "$PRODUCT/$rel"; fi
   done
   if [ ! -e "$PRODUCT/.gitignore" ]; then
     printf '%s\n' "# Yours and your machine's: never committed." "local.env" ".open-rounds" > "$PRODUCT/.gitignore"
+  fi
+  if [ -n "$FROM" ]; then
+    cat <<EOF
+factory-init: $PRODUCT is the factory of a product, made out of $FROM
+$report
+  README.md says what goes where
+Next:
+  1. read factory/PLAN.md and what else was taken: what was of one round, or of one machine, is yours to take out;
+  2. make the folder a repository of its own, so that its changes have a history and its people share it;
+  3. start a round: $0 <work-folder> --product $PRODUCT --name "<round>" --prefix <prefix>
+EOF
+    exit 0
   fi
   cat <<EOF
 factory-init: $PRODUCT is the factory of a product
@@ -103,6 +165,16 @@ if [ -n "$PRODUCT" ]; then
     die "$PRODUCT is not the factory of a product: it has no factory/. --new-product makes one"
   fi
   PRODUCT=$(cd "$PRODUCT" && pwd)
+fi
+
+# --- The factory of a product: a file of a round ---------------------------------------------
+
+if [ "$MODE" = take ]; then
+  report=$(adopt) || exit 1
+  echo "factory-init: $PRODUCT"
+  printf '%s\n' "$report"
+  echo "Read what was taken, and commit it with the operator's OK."
+  exit 0
 fi
 
 # --- The factory of a product: what the skill changed since ----------------------------------
@@ -285,7 +357,8 @@ fi
 scripts=0
 for src in "$SKILL"/scripts/*; do
   base=$(basename "$src")
-  if [ "$base" = factory-init.sh ]; then continue; fi
+  # factory-init.sh and factory-adopt.py make factories: they are not the scripts of a round.
+  case "$base" in factory-*) continue ;; esac
   dst="$DIR/bin/$base"
   if [ -e "$dst" ] && [ "$UPDATE" = 0 ]; then continue; fi
   cp "$src" "$dst"
