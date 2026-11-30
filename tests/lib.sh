@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# lib.sh — what the tests share. A test starts with: . "$(dirname "$0")/lib.sh"
+#
+# The tests work on a scratch factory, made with scripts/factory-init.sh in a temporary
+# folder. Its locks live inside that folder, never in the lock folder of the machine, and
+# its bin/notify.sh is replaced by one that only writes state/notifications.log: a test
+# must not notify the person who runs it.
+# A test waits for a file to appear, never for a fixed time: tests that depend on timing
+# fail when the machine is busy.
+#
+#   SKILL=<folder>   the tree under test. The default is the repository of these tests.
+#                    Set it to an older checkout to see a test fail there.
+set -uo pipefail
+
+TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
+TEST_NAME=$(basename "$0")
+PASSED=0; FAILED=0
+SCRATCH=""; F=""; LOCKS=""; WT=""; FAKE=""; BG_PIDS=""
+
+pass() { PASSED=$((PASSED + 1)); printf 'ok    %s\n' "$1"; }
+
+# fail <name> [detail ...]: every detail is printed under the name, indented.
+fail() {
+  FAILED=$((FAILED + 1)); printf 'FAIL  %s\n' "$1"; shift
+  local detail
+  for detail in "$@"; do
+    if [ -n "$detail" ]; then printf '%s\n' "$detail" | sed 's/^/        /'; fi
+  done
+}
+
+expect_eq() {       # <name> <actual> <expected>
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected: $3" "actual:   $2"; fi
+}
+expect_exists() {   # <name> <path>
+  if [ -e "$2" ]; then pass "$1"; else fail "$1" "missing: $2"; fi
+}
+expect_gone() {     # <name> <path>
+  if [ ! -e "$2" ]; then pass "$1"; else fail "$1" "still there: $2"; fi
+}
+expect_grep() {     # <name> <extended regex> <file>
+  if grep -q -E -- "$2" "$3" 2>/dev/null; then pass "$1"
+  else fail "$1" "no line matches: $2" "in $3:" "$(tail -n 8 "$3" 2>/dev/null)"; fi
+}
+expect_no_grep() {  # <name> <extended regex> <file>
+  if grep -q -E -- "$2" "$3" 2>/dev/null; then fail "$1" "a line matches: $2" "$(grep -n -E -- "$2" "$3" | head -n 5)"
+  else pass "$1"; fi
+}
+
+# finish: the last line of a test. Prints the count, and fails when a check failed.
+finish() {
+  printf '# %s: %d passed, %d failed\n' "$TEST_NAME" "$PASSED" "$FAILED"
+  if [ "$FAILED" -eq 0 ]; then exit 0; fi
+  exit 1
+}
+
+cleanup() {
+  local pid
+  for pid in $BG_PIDS; do kill -KILL "$pid" 2>/dev/null; done
+  if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; fi
+}
+trap cleanup EXIT
+
+# scratch: a temporary folder, removed when the test ends. Its real path: on macOS /tmp
+# and $TMPDIR are links, and the scripts compare paths as text.
+scratch() {
+  SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/factory-test.XXXXXX") || exit 1
+  SCRATCH=$(cd "$SCRATCH" && pwd -P)
+}
+
+# new_factory: a factory in $F, made by the tree under test. Its locks are in $LOCKS.
+new_factory() {
+  if [ -z "$SCRATCH" ]; then scratch; fi
+  F="$SCRATCH/factory"; LOCKS="$SCRATCH/locks"
+  if ! "$SKILL/scripts/factory-init.sh" "$F" --name "test round" --prefix t > "$SCRATCH/init.out" 2>&1; then
+    fail "factory-init.sh makes a factory" "$(cat "$SCRATCH/init.out")"
+    finish
+  fi
+  grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"
+  printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$F/factory.env.new"
+  mv "$F/factory.env.new" "$F/factory.env"
+  cat > "$F/bin/notify.sh" <<'EOF'
+#!/usr/bin/env bash
+# The tests' notify.sh: it writes the log, and tells nobody.
+mkdir -p "$(dirname "$0")/../state"
+printf '%s\t%s\n' "${1:-}" "${2:-}" >> "$(dirname "$0")/../state/notifications.log"
+EOF
+  chmod +x "$F/bin/notify.sh"
+}
+
+# tgit: git for the scratch repositories, whatever the settings of the person who runs the tests.
+tgit() {
+  git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+
+# new_repo <repo> <feature>: a repository with a remote, and the worktree of the factory
+# for it, made by bin/worktree.sh. The worktree is $WT, the operator's checkout
+# $SCRATCH/checkout-<repo>.
+new_repo() {
+  local repo=$1 feature=$2
+  local seed="$SCRATCH/seed-$repo" origin="$SCRATCH/origin-$repo.git" checkout="$SCRATCH/checkout-$repo"
+  git init -q -b main "$seed" || return 1
+  echo "$repo" > "$seed/README"
+  tgit -C "$seed" add README || return 1
+  tgit -C "$seed" commit -q -m "first commit" || return 1
+  git clone -q --bare "$seed" "$origin" || return 1
+  git clone -q "$origin" "$checkout" || return 1
+  "$F/bin/worktree.sh" add "$repo" "$checkout" "$feature" > /dev/null || return 1
+  # shellcheck disable=SC2034  # for the test that called new_repo
+  WT="$F/wt/$repo/$feature"
+}
+
+# fake_herdr: a stand-in for herdr, for the scripts that ask it who is working. It answers
+# that the session has no agents, so the tests never talk to a real Herdr. Run a script
+# with it as: HERDR_ENV=1 PATH="$FAKE:$PATH" <script>.
+fake_herdr() {
+  FAKE="$SCRATCH/fake"
+  mkdir -p "$FAKE"
+  cat > "$FAKE/herdr" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" = "agent list" ]; then echo '{"result": {"agents": []}}'; exit 0; fi
+exit 1
+EOF
+  chmod +x "$FAKE/herdr"
+}
+
+# wait_for <file> [seconds]: until the file exists. It gives up after the limit, 10 seconds.
+wait_for() {
+  local limit=$(( ${2:-10} * 20 )) n=0
+  while [ ! -e "$1" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt "$limit" ]; then return 1; fi
+    sleep 0.05
+  done
+}

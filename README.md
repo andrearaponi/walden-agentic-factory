@@ -1,0 +1,275 @@
+# Walden Agentic Factory
+
+[![tests](https://github.com/andrearaponi/walden-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/andrearaponi/walden-factory/actions/workflows/tests.yml)
+
+Walden Agentic Factory is a skill for a coding agent. With it, the agent sets up and runs a factory. A factory is a team of coding agents on [Herdr](https://herdr.dev), each in its own pane with one role. The team takes a list of work items from [Walden](https://github.com/andrearaponi/walden) specifications to pull requests that were reviewed, integrated, and tested together.
+
+You are the operator. You set the goal, you answer the decisions that are yours, and you merge. The agent you talk to is your assistant. It interviews you, starts the team, reports to you, and takes every step that needs your OK.
+
+This page is for the operator. [SKILL.md](SKILL.md) is what the assistant reads.
+
+**Status: experimental.** Version 0.1.0 is the first public one. One operator has run the factory, on macOS, with pi and Claude Code, and every round so far has changed the process. Read [Before you start](#before-you-start) first. [CHANGELOG.md](CHANGELOG.md) has the versions.
+
+## When a factory pays
+
+A factory pays for its coordination when there is parallel work: about five items or more, or work across several repositories. For one feature, use the `walden` skill in one session.
+
+These are the numbers of two rounds, from [the lessons](references/lessons.md):
+
+| Round | Team | Time | Questions to the operator |
+| --- | --- | --- | --- |
+| 14 items in five repositories | five to seven agents | 27 hours to finish development, and 42 to have everything merged on the base branches | 59, of which 25 were never needed |
+| 9 items in one new repository | six to eight agents, all on Claude Code | 11 h 37 min from the first agent to the pull request. For 2 h 57 min of them every agent stood still at a usage limit | 8, and 23 choices taken by default |
+
+## Before you start
+
+A factory is several coding agents that work for hours on your machine, as your user. Decide what you accept before the first round.
+
+- **The agents run commands as you.** pi, as installed, asks for no approval before a command: it has lists of the tools an agent may use, and no permission mode. On Claude Code the template starts each agent with `--permission-mode auto`, in which a classifier refuses the risky actions. [The agent CLIs](references/agent-clis.md) has the details. An agent can reach what your user can reach: your files, your credentials, your network. Keep out of its reach what it must not touch.
+- **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/preflight-delivery.sh` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
+- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/session-costs.py` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
+- **It has run in one place.** One operator, on macOS, with pi and Claude Code. The checks of this repository pass on Ubuntu and on macOS. No round has run on Linux.
+
+## How it works
+
+### Who does what
+
+| Who | Does |
+| --- | --- |
+| Operator, you | sets the goal, answers the reserved decisions, merges |
+| Assistant, the session you talk to | the interview and the plan, the setup, the status reports, carrying your answers, scaling the team, every step that needs your OK, the retrospective |
+| Orchestrator | prepares each item, hands the work out through Herdr, keeps the board, raises your decisions |
+| Spec | writes the Walden requirements, the design with its testability matrix, and the tasks |
+| Implementer, one or more | executes the approved tasks with their proofs, and commits locally |
+| Reviewer | reads each specification critically before its approval and before any code, reviews the code, and checks the merge resolutions |
+| Tester, from integration | follows the manual checklist on the integrated build, as a user would |
+
+The agents work in git worktrees inside the factory folder. They never work in your checkouts.
+
+### The path of an item
+
+```
+item ──▶ specification ──▶ round 0 ──▶ implementation ──▶ code review ──▶ ready
+         spec              reviewer    implementer        reviewer
+
+ready items ──▶ integration ──▶ manual test ──▶ pull requests ──▶ merge
+                assistant       tester          assistant         you
+```
+
+The orchestrator prepares the worktrees and the board file of each item, hands the work out through Herdr, and keeps the board.
+
+1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It runs every proof once.
+2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/approve.sh` then approves the text that the reviewer read, and refuses any other.
+3. **Implementation.** An implementer executes the approved tasks in the worktrees of the item, runs the checks of each repository, and commits locally.
+4. **Code review.** The reviewer reads the diff of each worktree. Blocker and major findings go back to the implementer, or to the spec agent when the contract itself is wrong. The loop repeats until a round finds none.
+5. **Ready.** An item is ready when its tasks are complete with Walden evidence, its end-to-end proof is green, the last review has no blocker and no major finding, and `bin/preflight-delivery.sh` passes on its worktrees. Everything is committed locally, and nothing is pushed.
+
+The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. It goes to an implementer, and then to the reviewer.
+
+Ready items are merged in a local integration branch and tested together. They leave the machine as pull requests, after your OK. [Delivery](#delivery) has the steps.
+
+## Getting started
+
+### 1. Check what you need
+
+- Herdr, and a pane inside it. The factory needs panes that it can prompt and read. The [install page of Herdr](https://herdr.dev/tui/docs/install/) has the commands.
+- The `walden` CLI, `git`, and `python3`. The check before a delivery uses `walden release check`, which Walden 0.16.1 has. The [README of Walden](https://github.com/andrearaponi/walden#install) says how to install the CLI.
+- An agent CLI: [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), or both in one team. `herdr integration status` shows whether Herdr's integration is installed for each. `herdr integration install <kind>` installs one, and changes the settings of that CLI.
+- Three more skills where that CLI finds them: `walden` and `walden-testability` for the agents, and `herdr` for the orchestrator.
+
+The three skills install with the [Skills CLI](https://skills.sh). Install them for your user, with `--global`, and not for one project. The agents start in the factory folder, which is outside every repository.
+
+```bash
+npx skills add andrearaponi/walden --skill walden --global
+npx skills add andrearaponi/walden --skill walden-testability --global
+npx skills add herdrdev/herdr --skill herdr --global
+```
+
+The assistant checks Herdr, `walden`, `git`, and `python3` before it asks you anything.
+
+### 2. Install the skill
+
+The skill is four parts of this repository: `SKILL.md`, `assets/`, `references/`, and `scripts/`. Copy them where the CLI of your assistant looks for skills.
+
+```bash
+git clone https://github.com/andrearaponi/walden-factory.git
+cd walden-factory
+tmp=$(mktemp -d)
+git archive HEAD SKILL.md assets references scripts | tar -x -C "$tmp"
+mkdir -p ~/.agents/skills/walden-agentic-factory
+rsync -a --delete "$tmp"/ ~/.agents/skills/walden-agentic-factory/
+```
+
+pi reads `~/.agents/skills/`. Claude Code reads `~/.claude/skills/`, so give it a link:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s ../../.agents/skills/walden-agentic-factory ~/.claude/skills/walden-agentic-factory
+```
+
+To update, pull, and run the last four commands of the first block again. `git archive HEAD` copies what is committed on the branch you are on. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+
+A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/` and overwrites nothing else. During a round it is a change of the process, so it is your decision.
+
+### 3. Start a round
+
+1. Open your agent CLI in a pane of Herdr. This session is your assistant.
+2. Say what you want done, in your own words and in your language. For example: "Set up the factory for issues 12 to 20 of ~/dev/app." In Claude Code, `/walden-agentic-factory` loads the skill by its name.
+3. Answer the interview. The assistant first asks what to work on and in which repositories. It then reads the repositories and the machine, and changes nothing. It asks the rest in at most three messages: the goal, the work, and the rules of engagement. Every question has a recommended answer, so you can reply "yes to all" or change one line.
+4. Choose the names. The agents get a short prefix, because agent names are unique in a Herdr session: `<prefix>-orchestrator`, `<prefix>-spec`, and so on.
+5. Read the plan. It fits on one screen: the goal and what "done" means, the items, the team with its names and its likely cost, what the agents never do, and the decisions that come back to you.
+6. Give the OK. The assistant starts no agent before it. From that moment the round costs money.
+
+The assistant writes the plan in a factory folder that it creates outside every repository. After your OK it starts the team in a new Herdr tab. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.
+
+When agents run on Claude Code, do three things before the OK:
+
+- Start `claude` once in the factory folder and accept the trust dialog. An agent that meets that dialog waits in its pane.
+- Read `/usage` with the assistant. A subscription has a limit per session of five hours and a limit per week, and your own sessions spend the same ones. With six agents on one account, a session filled in about two hours.
+- Decide the permission mode. The row of the template starts each agent with `--permission-mode auto`, because an agent that asks before every command stops the factory. In that mode a classifier lets ordinary actions through and refuses the risky ones. [The agent CLIs](references/agent-clis.md) says what each option of the row is for.
+
+## Your part in a round
+
+### What the interview settles
+
+A question that the interview leaves open comes back during the round as a blocking question, while agents wait for you. Five answers shape the round.
+
+- **What "done" means.** Items ready locally, pull requests open, everything merged on the base branch, or a release candidate.
+- **The budget,** and what the team does when it is reached. The recommended answer is to stop and ask.
+- **Your decisions.** The plan lists the decisions reserved to you. Agree that the agents take every other choice by default when a commit or a revision of a specification can undo it. The assistant lists those choices before the delivery, and you confirm them.
+- **Who approves the specifications.** With delegated approval, the spec agent approves the Walden phases itself. Without it, every item stops three times for your approval. For a spec agent on Claude Code, read [the agent CLIs](references/agent-clis.md) first. In one round Claude Code refused that approval, and the assistant approved each phase instead. Whoever approves, a design and a task plan are approved only after the reviewer's critical reading.
+- **The skills of the agents.** Each agent lists only the skills that `team.tsv` gives it. The assistant looks for a skill for each framework that the items touch, in three places: the repository, the skills you have installed, and [skills.sh](https://skills.sh). A search on skills.sh uses the name of a framework, never a name of your project. The assistant reads each skill before it proposes it, and installs nothing. You choose, and you install the ones you lack.
+
+### While the round runs
+
+The team works by itself. A blocking question reaches you at once, as a Herdr notification with the name of the round in its title. Each question comes with its options, the one that the assistant recommends, and who waits behind it.
+
+Ask the assistant for everything else:
+
+| You say | What happens |
+| --- | --- |
+| "Where is the factory at?" | The assistant runs `bin/status.py` and reports the items by state, the open questions, and an estimate. |
+| "35 A, 36 b" | One line answers several questions. The assistant carries the answers to the orchestrator. |
+| "Add another implementer" | The assistant starts one more agent with `bin/agents.py add`. It pays when three or more items have an approved specification and nobody to implement them. It is a cost, so the decision is yours. |
+| "I am leaving for the night" | The assistant lists the decisions that the next hours will need, so that you take them now. |
+| "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
+| "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
+
+To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+
+One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
+
+Some things look like a problem and are not:
+
+- **A pane that asks for an approval.** An agent on Claude Code stops when Claude Code cannot check a command. You do not have to answer. The approval declines by itself after two minutes, and the agent goes on another way. A dialog that stays is a question for you, and the assistant brings it to you.
+- **Every agent stopped at once.** The account reached the usage limit of its session. The workers go on by themselves at the reset, and the assistant prompts the orchestrator when it does not.
+- **An agent that works for a long time.** Long suites are normal. The assistant reads the pane before anyone interrupts.
+
+To change the process during a round, tell the assistant. It updates `PLAN.md`, tells the orchestrator, and has the change logged for the retrospective.
+
+### What the agents never do without you
+
+The plan starts from this list, and the interview adds to it or removes from it:
+
+- push a branch or open a pull request;
+- add or upgrade a dependency;
+- change a contract between repositories, the configuration of a deployment or of an environment, or a release workflow;
+- anything with an effect outside the machine or with a cost, such as real services, real model calls, and comments on issues or pull requests;
+- anything that reads or changes your running environment or your data;
+- a product choice that the sources do not settle.
+
+Each of these comes to you as a question. Everything that leaves the machine leaves through the assistant, after your OK.
+
+### Delivery
+
+1. **Integration.** As soon as two items are ready, the assistant merges them in a local integration branch, and the checks of the repositories run on the whole. An integration branch is never pushed.
+2. **The manual test.** A tester agent that built none of the items follows a checklist on the integrated build. The steps that need a desktop application, a device, or a credential that cannot be shared are yours. When the test runs on your own environment, the assistant backs it up first and deploys only after your go.
+3. **The choices taken by default.** The assistant lists them, and you confirm them or change them.
+4. **The final verify.** Everything else that the repository gets comes first: the documentation, its screenshots, the ticks of a changelog. The Walden evidence is then produced as the last commit. A commit after it makes every proof stale. In one round, three screenshots that came late cost a second run of about two hours. So ask for a change of the repository before the verify, not after it.
+5. **The check of each head.** The assistant validates the specifications with the Walden version of the repository's CI. `bin/preflight-delivery.sh` then refuses a tracked file that names your machine or the factory folder, a worktree that differs from its head, and Walden evidence that is stale.
+6. **The pull requests.** There is one per repository when the items are many or touch the same files, otherwise one per item. You read each description. After your OK the assistant pushes and opens the pull requests. You merge. The assistant asks for a merge commit, so that each item can be reverted alone.
+7. **After the merge.** The assistant proves that the base branch is the tree that was tested, and runs on it what CI does not run.
+
+### The retrospective
+
+When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round. What the round teaches this skill comes to you as three lists, accepted, rejected, and backlog, before anyone edits the skill.
+
+## The factory folder
+
+`scripts/factory-init.sh <factory-dir> --name "<round>" --prefix <prefix>` creates it. The assistant runs the command for you.
+
+| Path | What it is |
+| --- | --- |
+| `PLAN.md` | the contract of the round. Every agent reads it before its first item |
+| `team.tsv` | one row per agent: its role, its CLI, its model, and the skills it may use |
+| `factory.env` | the name of the round, the branch prefix, the label of the tab, and the prefix of the agent names |
+| `board/STATUS.md` | the state of every item, your decisions, the questions that wait on you, and the log |
+| `board/<item>-<feature>.md` | one file per item, where each agent writes its section |
+| `roles/` | the role of each agent, given to its CLI as a system prompt |
+| `bin/` | the scripts. Each prints its usage with `--help` |
+| `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
+| `skills/` | procedures that a role reads by its path |
+| `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
+| `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
+| `tmp/`, `tools/` | the temporary files of the agents, and the tools that a proof installs |
+| `RETRO.md` | the signals of the round, and the retrospective at its end |
+
+## Several factories on one machine
+
+Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds.
+
+## Documentation
+
+The documents of the skill are written for the assistant. They are also the full documentation of the factory, for when this page is not enough.
+
+| To learn | Read |
+| --- | --- |
+| the round step by step, the rules that hold a factory together, and what each script does | [SKILL.md](SKILL.md) |
+| what the assistant reads and asks before a round, and how it sizes the team | [The setup interview](references/interview.md) |
+| the status reports, your questions, scaling the team, stalls, stopping and resuming | [Running the round](references/running.md) |
+| what differs between pi and Claude Code, the usage limits of a subscription, and what another CLI needs | [The agent CLIs](references/agent-clis.md) |
+| the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
+| what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |
+| the plan that every agent reads first, and the role of each agent | [PLAN.md](assets/factory/PLAN.md) and [roles/](assets/factory/roles) |
+| the procedures taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
+
+## What no round has tried yet
+
+Most rules of the skill come from rounds that ran, and [the lessons](references/lessons.md) keep their evidence. The lessons also mark each rule that no round has judged yet. Rounds have run on pi alone, on Claude Code alone, and on both in one team.
+
+No round has tried these yet:
+
+- More than three implementers on one machine.
+- Several factories at once on one machine. The names and the locks are made for it.
+- Two spec writers in one round.
+- An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.
+- A skill for a framework, given to an agent. The interview proposes such skills.
+- The approval of a design and of a task plan after the reviewer's reading, through `bin/approve.sh`. In two rounds the approval came first, and the reading then changed the approved text three times in each.
+
+Section 10 of the lessons has the whole list.
+
+## Work on this repository
+
+| Path | What it holds |
+| --- | --- |
+| `SKILL.md` | what the assistant reads first: the cast, the round step by step, and the rules |
+| `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
+| `assets/factory/` | the templates of a factory folder |
+| `scripts/` | `factory-init.sh`, and the scripts that it copies into the `bin/` of a factory |
+| `tests/` | the checks of this repository |
+
+Run `tests/run.sh` before a commit. `tests/run.sh status` runs only the files whose name contains that word. The tests need bash, python3, and git, and they use shellcheck when it is installed. They start no agent.
+
+A lesson of a round goes in `references/lessons.md` with its evidence. A rule of `SKILL.md`, "What holds a factory together", needs a row in section 11 of that file. The row says which script or check holds the rule, and `tests/lint.sh` fails without it.
+
+After a change, install the skill again.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs before it is proposed. [SECURITY.md](SECURITY.md) says how to report a vulnerability.
+
+## Credits
+
+The procedures in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE). The procedures in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.

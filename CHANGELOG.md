@@ -1,0 +1,25 @@
+# Changelog
+
+The versions of the skill, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Before 1.0.0 a minor version can change the templates and the scripts of a factory. A factory keeps the scripts it was created with: `scripts/factory-init.sh <factory-dir> --update-scripts` gives it the ones of the installed skill.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-30
+
+The first public version. The skill was developed in private, over rounds on real repositories. [The lessons](references/lessons.md) keep what those rounds taught, with the evidence.
+
+### Added
+
+- `SKILL.md`, which the assistant reads, and the references it loads when a step needs them: the interview, the round, the agent CLIs, integration and delivery, and the lessons.
+- The templates of a factory folder: the plan, the roles, the board, the retrospective, the team, and the hooks of an exclusive resource.
+- The scripts that `scripts/factory-init.sh` copies into a factory: `agents.py`, `worktree.sh`, `status.py`, `approve.sh`, `wait.py`, `notify.sh`, `with-lock.sh`, `validate-ci-walden.sh`, `preflight-delivery.sh`, `metrics.py` and `session-costs.py`.
+- Seven procedures taken from pstack and adapted, under their MIT licence.
+- The checks of the repository, `tests/run.sh`. They run on Ubuntu and on macOS at every push.
+
+### Known limits
+
+- The assistant has no turn of its own: what the orchestrator asks of it in the board waits for the operator's next message.
+- Rounds have run with one operator, on macOS, with pi and Claude Code.
+- [README.md](README.md), "What no round has tried yet", has the rest.

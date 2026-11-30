@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+# lint.sh — the checks that need no factory: syntax, the links and the names used in the
+# documents, the borrowed skills, the size of the roles.
+# shellcheck disable=SC1091
+. "$(dirname "$0")/lib.sh"
+cd "$SKILL" || exit 1
+scratch
+
+# The shell files of the tree under test, as the arguments of this script.
+set --
+for f in scripts/*.sh tests/*.sh; do
+  if [ -f "$f" ]; then set -- "$@" "$f"; fi
+done
+
+bad=""
+for f in "$@"; do
+  if ! bash -n "$f" 2> /dev/null; then bad="$bad $f"; fi
+done
+expect_eq "bash -n on $# shell files" "$bad" ""
+
+if command -v shellcheck > /dev/null 2>&1; then
+  if shellcheck "$@" > "$SCRATCH/shellcheck.out" 2>&1; then pass "shellcheck on $# shell files"
+  else fail "shellcheck" "$(cat "$SCRATCH/shellcheck.out")"; fi
+else
+  printf 'skip  shellcheck is not installed\n'
+fi
+
+# Python syntax, without writing bytecode: a __pycache__ in scripts/ would be copied by
+# nobody and would stop factory-init.sh, which copies every entry of scripts/ with cp.
+if python3 - scripts/*.py > "$SCRATCH/python.out" 2>&1 <<'PY'
+import sys
+bad = 0
+for path in sys.argv[1:]:
+    try:
+        compile(open(path, encoding="utf-8").read(), path, "exec")
+    except SyntaxError as error:
+        bad += 1
+        print("%s: %s" % (path, error))
+print("%d files" % (len(sys.argv) - 1))
+sys.exit(1 if bad else 0)
+PY
+then pass "python syntax on $(tail -n 1 "$SCRATCH/python.out")"
+else fail "python syntax" "$(cat "$SCRATCH/python.out")"; fi
+
+expect_eq "scripts/ holds only files" "$(find scripts -mindepth 1 -maxdepth 1 ! -type f | tr '\n' ' ')" ""
+expect_eq "every file of scripts/ is executable" "$(find scripts -maxdepth 1 -type f ! -perm -100 | tr '\n' ' ')" ""
+
+# README.md is the page for the operator, and the other pages of the repository stand next
+# to it. They are not part of the installed skill, and an older tree has none: each is
+# checked when it is there.
+if python3 - > "$SCRATCH/links.out" 2>&1 <<'PY'
+import glob, os, re, sys
+files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+files += [page for page in ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md") if os.path.isfile(page)]
+bad, count = [], 0
+for path in files:
+    base = os.path.dirname(path)
+    for match in re.finditer(r"\]\(([^)#\s]+)(#[^)]*)?\)", open(path, encoding="utf-8").read()):
+        target = match.group(1)
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target):
+            continue
+        count += 1
+        if not os.path.exists(os.path.join(base, target)):
+            bad.append("%s -> %s" % (path, target))
+for line in bad:
+    print(line)
+print("%d relative links" % count)
+sys.exit(1 if bad else 0)
+PY
+then pass "the $(tail -n 1 "$SCRATCH/links.out") of the documents resolve"
+else fail "relative links of the documents" "$(cat "$SCRATCH/links.out")"; fi
+
+documents=(SKILL.md references assets)
+for page in README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md; do
+  if [ -f "$page" ]; then documents+=("$page"); fi
+done
+missing=""; names=0
+while IFS= read -r name; do
+  names=$((names + 1))
+  if [ ! -f "scripts/${name#bin/}" ]; then missing="$missing $name"; fi
+done < <(grep -rhoE 'bin/[a-z-]+\.(py|sh)' "${documents[@]}" | sort -u)
+expect_eq "the $names bin/ names used in the documents exist in scripts/" "$missing" ""
+
+# A borrowed skill is used by its path, skills/<name>/SKILL.md: the documents must not send
+# an agent to a file that is not there. A path under .agents/, .pi/ or .claude/ is the
+# skill of a repository, not one of these.
+if python3 - > "$SCRATCH/paths.out" 2>&1 <<'PY'
+import glob, os, re, sys
+files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+names, bad = set(), set()
+for path in files:
+    for match in re.finditer(r"(\.[a-z]+/)?skills/([a-z][a-z0-9-]*)/SKILL\.md", open(path, encoding="utf-8").read()):
+        if match.group(1):
+            continue
+        names.add(match.group(2))
+        if not os.path.isfile("assets/factory/skills/%s/SKILL.md" % match.group(2)):
+            bad.add("%s names skills/%s/SKILL.md" % (path, match.group(2)))
+for line in sorted(bad):
+    print(line)
+print("%d borrowed skills named by path" % len(names))
+sys.exit(1 if bad else 0)
+PY
+then pass "the $(tail -n 1 "$SCRATCH/paths.out") in the documents exist in assets/factory/skills/"
+else fail "the borrowed skills named by path in the documents" "$(cat "$SCRATCH/paths.out")"; fi
+
+# The row of each agent CLI is written in three places: the template of team.tsv shows
+# it, references/agent-clis.md explains it, and scripts/agents.py knows which option takes
+# the role file. An agent started with the wrong one has no role, and nothing says so.
+# -B: importing agents.py must not leave a __pycache__ in scripts/.
+if python3 -B - > "$SCRATCH/kinds.out" 2>&1 <<'PY'
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location("agents", "scripts/agents.py")
+agents = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(agents)
+shown = dict(re.findall(r"^#   ([a-z]+) +(--.+)$", open("assets/factory/team.tsv", encoding="utf-8").read(), re.M))
+blocks = set(re.findall(r"^```\n(--.+)\n```$", open("references/agent-clis.md", encoding="utf-8").read(), re.M))
+bad = []
+for kind in sorted(set(shown) | set(agents.KINDS)):
+    if kind not in shown:
+        bad.append("scripts/agents.py knows %s, and assets/factory/team.tsv shows no row for it" % kind)
+    elif kind not in agents.KINDS:
+        bad.append("assets/factory/team.tsv shows a row for %s, and scripts/agents.py does not know it" % kind)
+    else:
+        option = agents.KINDS[kind]["role"]
+        if not shown[kind].endswith(" %s {role_file}" % option):
+            bad.append("the row of %s in assets/factory/team.tsv does not give {role_file} to %s" % (kind, option))
+        if shown[kind] not in blocks:
+            bad.append("references/agent-clis.md does not show the row of %s as assets/factory/team.tsv has it" % kind)
+for line in bad:
+    print(line)
+print("%d agent CLIs" % len(shown))
+sys.exit(1 if bad else 0)
+PY
+then pass "the rows of the $(tail -n 1 "$SCRATCH/kinds.out") are the same in team.tsv, agent-clis.md and agents.py"
+else fail "the rows of the agent CLIs" "$(cat "$SCRATCH/kinds.out")"; fi
+
+# The frontmatter of SKILL.md and of the borrowed skills. pi and the Agent Skills
+# specification allow 1024 characters for a description. A borrowed skill is called by
+# its path from a role, and must not rely on what only Cursor has.
+if python3 - > "$SCRATCH/skills.out" 2>&1 <<'PY'
+import glob, os, re, sys
+LIMIT = 1024
+ONLY_CURSOR = ["subagent_type", "AskQuestion", "/loop", ".cursor/", "disable-model-invocation: true", "poteto"]
+
+def front(path):
+    match = re.match(r"^---\n(.*?)\n---\n", open(path, encoding="utf-8").read(), re.S)
+    if not match:
+        return None
+    fields, key = {}, None
+    for line in match.group(1).split("\n"):
+        pair = re.match(r"^([A-Za-z][\w-]*):\s*(.*)$", line)
+        if pair:
+            key, value = pair.group(1), pair.group(2).strip()
+            if value in (">", ">-", "|", "|-"):
+                value = ""
+            elif len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            fields[key] = value
+        elif key and line[:1] in (" ", "\t"):
+            fields[key] = (fields[key] + " " + line.strip()).strip()
+    return fields
+
+bad = []
+root = front("SKILL.md") or {}
+length = len(root.get("description", ""))
+if not root.get("name") or not 0 < length <= LIMIT:
+    bad.append("SKILL.md: needs a name, and a description of at most %d characters (it has %d)" % (LIMIT, length))
+
+skills = sorted(glob.glob("assets/factory/skills/*/SKILL.md"))
+for path in skills:
+    folder = os.path.dirname(path)
+    fields = front(path)
+    if fields is None:
+        bad.append("%s: no frontmatter" % path)
+        continue
+    if fields.get("name") != os.path.basename(folder):
+        bad.append("%s: its name is %r, its folder %r" % (path, fields.get("name"), os.path.basename(folder)))
+    if not 0 < len(fields.get("description", "")) <= LIMIT:
+        bad.append("%s: needs a description of at most %d characters" % (path, LIMIT))
+    for top, _, names in os.walk(folder):
+        for name in names:
+            file = os.path.join(top, name)
+            with open(file, encoding="utf-8", errors="replace") as handle:
+                for number, line in enumerate(handle, 1):
+                    for word in ONLY_CURSOR:
+                        if word in line:
+                            bad.append("%s:%d: %r works only in Cursor" % (file, number, word))
+for line in bad:
+    print(line)
+print("SKILL.md has a description of %d of %d characters; %d borrowed skills" % (length, LIMIT, len(skills)))
+sys.exit(1 if bad else 0)
+PY
+then pass "$(tail -n 1 "$SCRATCH/skills.out"), all well formed"
+else fail "the frontmatter of SKILL.md and the borrowed skills" "$(cat "$SCRATCH/skills.out")"; fi
+
+# The version of the skill is written twice. The front matter of SKILL.md has it, and an
+# installed copy keeps that. CHANGELOG.md has it as its first numbered entry: it is not part
+# of the installed skill, and an older tree has none, so it is checked when it is there.
+if [ -f CHANGELOG.md ]; then
+  in_skill=$(sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' SKILL.md | head -n 1)
+  in_log=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*$/\1/p' CHANGELOG.md | head -n 1)
+  if [ -n "$in_skill" ] && [ "$in_skill" = "$in_log" ]; then pass "SKILL.md and CHANGELOG.md give the same version, $in_skill"
+  else fail "the version of SKILL.md and the first of CHANGELOG.md" "SKILL.md: ${in_skill:-none}" "CHANGELOG.md: ${in_log:-none}"; fi
+fi
+
+# A rule that nothing holds is a rule that is skipped. references/lessons.md pairs every
+# rule of SKILL.md, "What holds a factory together", with the script or the check that
+# holds it, and what is left to text has a line of backlog or the reason why no check can
+# hold it. A rule that is added or reworded fails here until its row says what holds it.
+if python3 - > "$SCRATCH/rules.out" 2>&1 <<'PY'
+import re, sys
+
+def section(path, title):
+    text = open(path, encoding="utf-8").read()
+    match = re.search(r"^## [^\n]*" + re.escape(title) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return match.group(1) if match else None
+
+bad = []
+rules = re.findall(r"^(\d+)\. \*\*(.+?)\*\*", section("SKILL.md", "What holds a factory together") or "", re.M)
+table = section("references/lessons.md", "The rules and what holds them")
+if not rules:
+    bad.append("SKILL.md: no numbered rules under \"What holds a factory together\"")
+if table is None:
+    bad.append("references/lessons.md: no section \"The rules and what holds them\"")
+rows = {}
+for line in (table or "").split("\n"):
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    match = re.match(r"^(\d+)\. (.+)$", cells[0])
+    if line.startswith("|") and match:
+        rows[match.group(1)] = [match.group(2)] + cells[1:]
+for number, title in rules:
+    title, row = title.rstrip(".,"), rows.pop(number, None)
+    if row is None:
+        bad.append("rule %s of SKILL.md has no row: %s" % (number, title))
+    elif row[0] != title:
+        bad.append("rule %s is %r in SKILL.md and %r in the table" % (number, title, row[0]))
+    elif len(row) != 4 or not row[1] or not row[2]:
+        bad.append("rule %s: the row needs four cells, and says what holds the rule and what is text only" % number)
+    elif row[2].lower() != "nothing" and not row[3]:
+        bad.append("rule %s: what is text only has no line of backlog, and no reason why no check can hold it" % number)
+for number in sorted(rows):
+    bad.append("the table has a row %s, and SKILL.md has no such rule" % number)
+for line in bad:
+    print(line)
+print("%d rules of SKILL.md" % len(rules))
+sys.exit(1 if bad else 0)
+PY
+then pass "each of the $(tail -n 1 "$SCRATCH/rules.out") has a row that says what holds it"
+else fail "the rules of SKILL.md and what holds them" "$(cat "$SCRATCH/rules.out")"; fi
+
+# The roles are system prompts: text that grows is text that is followed less. The limit
+# of each role is its size before the borrowed skills were adopted, plus 20 lines.
+limit_of() {
+  case "$1" in
+    orchestrator) echo 80 ;; reviewer) echo 68 ;; tester) echo 61 ;;
+    implementer) echo 53 ;; spec) echo 53 ;; *) echo 0 ;;
+  esac
+}
+sizes=""; over=""
+for f in assets/factory/roles/*.md; do
+  role=$(basename "$f" .md); lines=$(wc -l < "$f" | tr -d ' '); limit=$(limit_of "$role")
+  sizes="$sizes $role $lines/$limit"
+  if [ "$limit" -gt 0 ] && [ "$lines" -gt "$limit" ]; then over="$over $role"; fi
+done
+if [ -z "$over" ]; then pass "the roles are within their limit of lines:$sizes"
+else fail "the roles are within their limit of lines" "over the limit:$over" "sizes:$sizes"; fi
+
+finish

@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# with-lock.sh — run a command while holding one of the machine's exclusive resources.
+#
+#   bin/with-lock.sh <resource> [--timeout SECONDS] [--poll SECONDS] -- <command...>
+#   bin/with-lock.sh <resource> --recover
+#   bin/with-lock.sh <resource> --clear
+#
+# Some things exist once per machine: an end-to-end stack with its ports and image tags,
+# a device, a licence seat. Two agents using one at the same time produce failures that
+# look like bugs. This wrapper lets one command at a time hold <resource>:
+#   1. it waits for the lock of <resource>;
+#   2. it sources hooks/<resource>.pre.sh, if present: export what the command needs and
+#      save the shared state the command is going to overwrite, in the folder $LOCK_STATE;
+#   3. it runs the command;
+#   4. whatever the outcome, it sources hooks/<resource>.post.sh, if present, to put the
+#      shared state back, and releases the lock.
+# It exits with the command's own exit status; its messages go to stderr, so the output of
+# the command stays clean for proofs that match on it. --timeout 0 (the default) waits
+# without limit; when the limit passes it exits 75 without running the command.
+#
+# A dirty resource. When a holder stops before its post hook finished (it was killed, the
+# machine restarted, the hook failed), the shared state can still be what the command
+# left. The next call does not take the lock: it marks <resource> dirty, tells the
+# operator, and exits 76 without running its command. Every call exits 76 until one of:
+#   --recover   runs the post hook of the holder that stopped, from the factory it belonged
+#               to, with what it saved in $LOCK_STATE, and frees the resource. It refuses
+#               when the hooks saved nothing there: then only a person can put it back.
+#   --clear     frees the resource and runs nothing, after the shared state was put back
+#               by hand.
+# Both are for the operator's assistant. A worker that gets 76 stops and says so.
+#
+# The locks are shared by every factory on the machine, because the resource is: they live
+# in ~/.local/state/agentic-factory/locks (or under $XDG_STATE_HOME), unless LOCK_DIR in
+# factory.env names another folder. Give a resource a name that says what it is: the same
+# name means the same resource to every factory. In that folder, <resource>.lock is the
+# lock and the journal of its holder, <resource>.dirty the mark, and incidents.log one
+# line for every mark, recovery and clearing.
+#
+# The journal also says in which git worktree the command was started, and at which commit
+# that worktree was. bin/status.py reads it: a merge or a commit there while the lock is
+# held moves the tree under the run, and what the run reports is about neither tree.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+LOCK_DIR=""
+# shellcheck disable=SC1091
+if [ -f "$ROOT/factory.env" ]; then . "$ROOT/factory.env"; fi
+LOCKS=${LOCK_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agentic-factory/locks}
+
+if [ $# -eq 0 ]; then usage >&2; exit 2; fi
+RES=$1; shift
+case "$RES" in
+  -h|--help) usage; exit 0 ;;
+  ''|-*|*/*) echo "with-lock: the first argument is the resource name" >&2; exit 2 ;;
+esac
+POLL=30; TIMEOUT=0; MODE=run
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --poll) POLL=${2:?--poll needs seconds}; shift 2 ;;
+    --timeout) TIMEOUT=${2:?--timeout needs seconds}; shift 2 ;;
+    --recover) MODE=recover; shift ;;
+    --clear) MODE=clear; shift ;;
+    --) shift; break ;;
+    *) echo "with-lock: unknown option $1 (put -- before the command)" >&2; exit 2 ;;
+  esac
+done
+if [ "$MODE" = run ] && [ $# -eq 0 ]; then echo "with-lock: no command given" >&2; exit 2; fi
+if [ "$MODE" != run ] && [ $# -gt 0 ]; then echo "with-lock: --$MODE takes no command" >&2; exit 2; fi
+
+mkdir -p "$LOCKS"
+LOCK="$LOCKS/$RES.lock"
+DIRTY="$LOCKS/$RES.dirty"
+PRE="$ROOT/hooks/$RES.pre.sh"
+POST="$ROOT/hooks/$RES.post.sh"
+
+now() { date -u +%FT%TZ; }
+incident() { printf '%s\t%s\t%s\t%s\n' "$(now)" "$RES" "$1" "$2" >> "$LOCKS/incidents.log"; }
+# free: removes the lock, and the mark when there is one. In this order, a call that
+# stops halfway leaves either a resource that is still dirty or a lock that the next
+# holder takes over; never a lock that looks as if a post hook were still owed.
+free() { rm -f "$LOCK/post-owed" "$DIRTY"; rm -rf "$LOCK"; }
+# True when the process that signed the lock is running.
+holder_runs() {
+  local owner pid
+  owner=$(cat "$LOCK/owner" 2> /dev/null || true)
+  pid=${owner%% *}
+  [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
+}
+
+# mark_dirty <why>: writes the mark of the resource. Several calls can find the same dead
+# holder: the mark is made complete and then linked into place, so that only the first
+# one writes it, logs the incident and tells the operator.
+mark_dirty() {
+  local owner root tmp="$LOCKS/.$RES.dirty.$$"
+  owner=$(cat "$LOCK/owner" 2> /dev/null || true)
+  root=$(cat "$LOCK/root" 2> /dev/null || true)
+  {
+    echo "$(now) $RES was left dirty: $1"
+    echo "  holder:  ${owner:-unknown}"
+    echo "  factory: ${root:-unknown}"
+    echo "  Its shared state may not have been put back. Nobody can use $RES until one of:"
+    echo "    ${root:-<factory>}/bin/with-lock.sh $RES --recover   the post hook of that holder runs again"
+    echo "    ${root:-<factory>}/bin/with-lock.sh $RES --clear     after the state was put back by hand"
+  } > "$tmp"
+  if ln "$tmp" "$DIRTY" 2> /dev/null; then
+    incident dirty "$1 (${owner:-unknown})"
+    if [ -x "$ROOT/bin/notify.sh" ]; then
+      "$ROOT/bin/notify.sh" "$RES is dirty" "$1. Nobody can use it until it is recovered or cleared." > /dev/null 2>&1 || true
+    fi
+  fi
+  rm -f "$tmp"
+}
+refuse() {
+  cat "$DIRTY" >&2 2> /dev/null
+  echo "with-lock: $RES is dirty: the command was not run" >&2
+  exit 76
+}
+
+if [ "$MODE" = clear ]; then
+  if [ -d "$LOCK" ] && holder_runs; then
+    echo "with-lock: $RES is held by a running process ($(cat "$LOCK/owner")): nothing to clear" >&2
+    exit 1
+  fi
+  if [ ! -e "$DIRTY" ] && [ ! -d "$LOCK" ]; then echo "with-lock: $RES is free: nothing to clear" >&2; exit 0; fi
+  free
+  incident cleared "from $ROOT"
+  echo "with-lock: $RES cleared: the lock is free. Nothing was run: its shared state is as it was left" >&2
+  exit 0
+fi
+
+if [ "$MODE" = recover ]; then
+  if [ ! -e "$DIRTY" ]; then echo "with-lock: $RES is not dirty: nothing to recover" >&2; exit 1; fi
+  if [ -d "$LOCK" ] && holder_runs; then
+    echo "with-lock: the holder of $RES is still running ($(cat "$LOCK/owner")): wait for it" >&2
+    exit 1
+  fi
+  root=$(cat "$LOCK/root" 2> /dev/null || true)
+  if [ -z "$root" ] || [ ! -f "$root/hooks/$RES.post.sh" ]; then
+    echo "with-lock: there is no post hook to run for $RES (factory: ${root:-unknown}). Put its shared state back by hand, then use --clear" >&2
+    exit 1
+  fi
+  if [ -z "$(find "$LOCK/state" -mindepth 1 -maxdepth 1 2> /dev/null | head -n 1)" ]; then
+    echo "with-lock: the hooks of $RES saved nothing in LOCK_STATE, so the post hook cannot run again. Put its shared state back by hand, then use --clear" >&2
+    exit 1
+  fi
+  # A new shell, as the factory of the holder. The hook has what is in LOCK_STATE, and
+  # nothing that its pre hook left in the shell that died.
+  if ROOT="$root" RES="$RES" LOCK_STATE="$LOCK/state" bash -uo pipefail -c '
+      if [ -f "$ROOT/factory.env" ]; then . "$ROOT/factory.env"; fi
+      . "$ROOT/hooks/$RES.post.sh"'; then
+    free
+    incident recovered "the post hook of $root ran again"
+    echo "with-lock: $RES recovered: the post hook of $root ran again, and the lock is free" >&2
+    exit 0
+  fi
+  incident recover-failed "the post hook of $root failed again"
+  echo "with-lock: the post hook of $RES failed again: it stays dirty" >&2
+  exit 1
+fi
+
+if [ -e "$DIRTY" ]; then refuse; fi
+waited=0
+while ! mkdir "$LOCK" 2> /dev/null; do
+  if [ -e "$DIRTY" ]; then refuse; fi
+  owner=$(cat "$LOCK/owner" 2> /dev/null || true)
+  pid=${owner%% *}
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
+    # The holder is dead. When it had reached its hooks, the post hook is owed: the
+    # shared state may be what its command left, and taking the lock would save that.
+    if [ -e "$LOCK/post-owed" ]; then
+      mark_dirty "its holder stopped before the post hook finished"
+      refuse
+    fi
+    if [ -e "$LOCK/root" ]; then
+      echo "with-lock: removing the stale lock of a dead process ($owner)" >&2
+    else
+      echo "with-lock: removing the stale lock of a dead process, left by an older with-lock.sh that kept no journal: it cannot tell whether a post hook was owed ($owner)" >&2
+    fi
+    rm -rf "$LOCK"
+    continue
+  fi
+  # A holder that died between creating the lock and signing it.
+  if [ -z "$pid" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2> /dev/null)" ]; then
+    echo "with-lock: removing an unsigned lock older than a minute" >&2
+    rm -rf "$LOCK"
+    continue
+  fi
+  if [ "$TIMEOUT" -gt 0 ] && [ "$waited" -ge "$TIMEOUT" ]; then
+    echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
+    exit 75
+  fi
+  echo "with-lock: $RES is held ($owner); waiting ${POLL}s" >&2
+  sleep "$POLL"
+  waited=$((waited + POLL))
+done
+# The journal of this holder: who it is, which factory it belongs to, and a folder for
+# what its hooks save. A later call reads it when this process is gone.
+echo "$$ $(now) $PWD $*" > "$LOCK/owner"
+echo "$ROOT" > "$LOCK/root"
+mkdir "$LOCK/state"
+# journal_head: the worktree this was started in, and the commit it is at. Nothing is
+# written outside a git worktree.
+journal_head() {
+  local top head
+  top=$(git rev-parse --show-toplevel 2> /dev/null) || return 0
+  head=$(git rev-parse HEAD 2> /dev/null) || return 0
+  printf '%s\n%s\n' "$top" "$head" > "$LOCK/head"
+}
+journal_head
+export LOCK_STATE="$LOCK/state"
+# The hooks are sourced in this shell. One that assigns a name used here must not move
+# what release() removes: the assignment fails, with a message, and the hook goes on.
+readonly ROOT LOCKS RES LOCK DIRTY PRE POST LOCK_STATE
+
+release() {
+  local _with_lock_post=0
+  if [ -f "$POST" ]; then
+    # shellcheck disable=SC1090
+    . "$POST" || _with_lock_post=$?
+  fi
+  if [ "$_with_lock_post" -ne 0 ]; then
+    echo "with-lock: the post hook of $RES failed" >&2
+    mark_dirty "its post hook failed with status $_with_lock_post"
+    cat "$DIRTY" >&2 2> /dev/null
+    return
+  fi
+  rm -f "$LOCK/post-owed"; rm -rf "$LOCK"
+  echo "with-lock: $RES released" >&2
+}
+trap release EXIT
+trap 'exit 129' HUP
+trap 'exit 143' INT TERM
+
+if [ -f "$PRE" ] || [ -f "$POST" ]; then : > "$LOCK/post-owed"; fi
+if [ -f "$PRE" ]; then
+  # shellcheck disable=SC1090
+  . "$PRE" || { echo "with-lock: the pre hook of $RES failed" >&2; exit 70; }
+fi
+"$@"

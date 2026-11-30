@@ -1,0 +1,40 @@
+# The checks of the repository, on the two systems a factory can run on.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck
+        if: runner.os == 'macOS'
+        run: command -v shellcheck || brew install shellcheck
+      - name: Show the tools
+        run: |
+          bash --version | head -n 1
+          python3 --version
+          git --version
+          shellcheck --version | sed -n '2p'
+      - name: Run the checks
+        run: tests/run.sh
