@@ -9,6 +9,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 ### Added
 
 - Checks of a factory's own, for what only one product needs. `bin/status.py` runs every `checks/<name>.status.sh` and puts its lines under Attention. `bin/preflight-delivery.sh` runs every `checks/<name>.delivery.sh`, which can refuse a head. `checks/README.md` of a factory has the rules and two examples.
+- The factory of a product: a folder that lasts from round to round. `factory-init.sh --new-product` makes one. `--product` starts a round from it: a file of its `factory/` takes the place of the template of the same path, and its hooks, checks, scripts and documents are added. `--update-product` brings in what the skill changed in a template since the product took it, with a three-way merge.
 
 ## [0.1.0] - 2026-11-30
 

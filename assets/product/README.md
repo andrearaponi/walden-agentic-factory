@@ -1,0 +1,38 @@
+# The factory of this product
+
+This folder is the way a team of coding agents works on one product. It lasts from round to round, its retrospectives change it, and the people who work on the product share it.
+
+The skill that it was made with, Walden Agentic Factory, is the same for every product. Nothing of this product goes into the skill, and no script of the skill is copied here.
+
+## What is here
+
+| Path | What it is |
+| --- | --- |
+| `factory/` | what is laid over the templates of the skill when a round starts. A file that has the path of a template takes its place: `factory/PLAN.md`, `factory/team.tsv`, a role in `factory/roles/`. A file with a path of its own is added: a hook in `factory/hooks/`, a check in `factory/checks/`, a script in `factory/bin/`, a document in `factory/docs/` |
+| `.skeleton/` | the template of the skill that each file of `factory/` was taken from. The update below reads it. Do not edit it |
+| `LESSONS.md` | what the rounds of this product taught about working on it |
+| `rounds/` | what stays of each round: its `RETRO.md`, its plan and its numbers |
+| `local.env` | yours and your machine's: never committed |
+
+## A round
+
+A round works in a folder of its own, outside every repository, made from the skill and from this folder:
+
+```bash
+<the skill>/scripts/factory-init.sh <work-folder> --product <this folder> --name "<round>" --prefix <prefix>
+```
+
+That work folder is what the skill calls a factory folder: the plan, the roles, the board, the worktrees. The goal and the queue of the round are written there, in its `PLAN.md`. The round writes nothing here until it closes.
+
+## What changes this folder
+
+- **The retrospective of a round,** with the operator's OK. An action is a change to `factory/`: a line of the plan, a hook, a check. A lesson is a row of `LESSONS.md`. A retrospective never edits the skill.
+- **A new version of the skill.** `factory-init.sh --update-product <this folder>` brings into the files of `factory/` what the skill changed in their templates since they were taken. Read what it brought, and commit. Where the skill and this product changed the same lines, the file gets the markers of a conflict: decide between them, remove the markers, and commit.
+
+A round does not start on a file that has those markers. It does not start on a file that is behind the skill either, unless it is told `--as-it-is`.
+
+## What never goes here
+
+- A path of somebody's machine, a key, a password. `local.env` says where such things are on your machine, and stays out of the repository.
+- A copy of a script of the skill. `factory/bin/` is for the scripts of this product, under names that the skill does not use: a round refuses a name that the skill has.
+- What a person needs to work on the product without a factory: the rules of the repository, its verify skill, its CI. Those stay in the repository of the product.

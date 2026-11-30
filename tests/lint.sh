@@ -55,6 +55,7 @@ fi
 if python3 - > "$SCRATCH/links.out" 2>&1 <<'PY'
 import glob, os, re, sys
 files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+files += sorted(glob.glob("assets/product/**/*.md", recursive=True))
 files += [page for page in ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md") if os.path.isfile(page)]
 bad, count = [], 0
 for path in files:
