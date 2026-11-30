@@ -3,7 +3,7 @@
 # factory of a product laid over them.
 #
 #   factory-init.sh <factory-dir> [--name "<round name>"] [--prefix <agent-prefix>] [--update-scripts]
-#   factory-init.sh <factory-dir> --product <product-dir> [--name ...] [--prefix ...] [--as-it-is]
+#   factory-init.sh <factory-dir> --product <product-dir> [--name ...] [--prefix ...] [--as-it-is] [--with-open-rounds]
 #   factory-init.sh --new-product <product-dir>
 #   factory-init.sh --update-product <product-dir>
 #
@@ -35,6 +35,11 @@
 # commit. Where the skill and the product changed the same lines it leaves the markers of a
 # conflict and ends with status 1, and a round is refused on a file that has them.
 # --as-it-is starts the round on the product's files as they are.
+#
+# A round that starts from a product is noted in the product's .open-rounds, which is of
+# this machine and never committed, until its bin/close.sh has kept what stays of it. While
+# one is open another is refused, unless it is started --with-open-rounds: a round that is
+# left open is a retrospective that nobody runs.
 set -euo pipefail
 
 SKILL=$(cd "$(dirname "$0")/.." && pwd)
@@ -44,7 +49,7 @@ die() { echo "factory-init: $*" >&2; exit 1; }
 # marked <file>: it has the markers that a merge leaves around a conflict.
 marked() { LC_ALL=C grep -I -q -E '^(<<<<<<<|>>>>>>>) ' "$1" 2> /dev/null; }
 
-DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; MODE=round
+DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; WITH_OPEN=0; MODE=round
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=${2:?--name needs a value}; shift 2 ;;
@@ -52,6 +57,7 @@ while [ $# -gt 0 ]; do
     --update-scripts) UPDATE=1; shift ;;
     --product) PRODUCT=${2:?--product needs the folder of the factory of a product}; shift 2 ;;
     --as-it-is) AS_IT_IS=1; shift ;;
+    --with-open-rounds) WITH_OPEN=1; shift ;;
     --new-product) MODE=new-product; PRODUCT=${2:?--new-product needs a folder}; shift 2 ;;
     --update-product) MODE=update-product; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -77,7 +83,7 @@ if [ "$MODE" = new-product ]; then
     if [ ! -e "$PRODUCT/$rel" ]; then cp "$SKILL/assets/product/$rel" "$PRODUCT/$rel"; fi
   done
   if [ ! -e "$PRODUCT/.gitignore" ]; then
-    printf '%s\n' "# Yours and your machine's: never committed." "local.env" > "$PRODUCT/.gitignore"
+    printf '%s\n' "# Yours and your machine's: never committed." "local.env" ".open-rounds" > "$PRODUCT/.gitignore"
   fi
   cat <<EOF
 factory-init: $PRODUCT is the factory of a product
@@ -177,6 +183,19 @@ if [ -n "$PRODUCT" ]; then
   if [ -n "$stale" ] && [ "$AS_IT_IS" = 0 ]; then
     die "the skill changed these templates since the product took them:$stale. Run $0 --update-product $PRODUCT and read what it brings in, or start this round with --as-it-is"
   fi
+  # A round of this product that was started on this machine and never closed.
+  open=""
+  if [ -f "$PRODUCT/.open-rounds" ] && [ "$WITH_OPEN" = 0 ]; then
+    here=""; if [ -d "$DIR" ]; then here=$(cd "$DIR" && pwd); fi
+    while IFS=$'\t' read -r folder round _; do
+      if [ -n "$folder" ] && [ -d "$folder" ] && [ ! -e "$folder/state/closed" ] && [ "$folder" != "$here" ]; then
+        open="$open \"$round\" in $folder;"
+      fi
+    done < "$PRODUCT/.open-rounds"
+  fi
+  if [ -n "$open" ]; then
+    die "a round of this product is not closed:$open run its bin/close.sh, which keeps what stays of it, or start this one with --with-open-rounds"
+  fi
 fi
 
 made=0; if [ ! -e "$DIR" ]; then made=1; fi
@@ -235,6 +254,10 @@ if [ -n "$PRODUCT" ]; then
     if [ -n "$(git -C "$PRODUCT" status --porcelain 2> /dev/null)" ]; then commit="$commit, with changes that are not committed"; fi
     printf '%s\n' "skill: ${version:-unknown}" "product: $PRODUCT" "product-commit: $commit" \
       "made: $(date '+%Y-%m-%d %H:%M')" > "$DIR/state/origin"
+  fi
+  # The product remembers, on this machine, that this round is open: bin/close.sh takes the line out.
+  if ! awk -F'\t' -v dir="$DIR" '$1 == dir { found = 1 } END { exit found ? 0 : 1 }' "$PRODUCT/.open-rounds" 2> /dev/null; then
+    printf '%s\t%s\t%s\n' "$DIR" "$NAME" "$(date '+%Y-%m-%d %H:%M')" >> "$PRODUCT/.open-rounds"
   fi
 fi
 

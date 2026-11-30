@@ -17,6 +17,8 @@ if ! grep -q -- '--new-product' "$INIT" 2> /dev/null; then
 fi
 
 P="$SCRATCH/product"; W="$SCRATCH/work"
+# The rounds of this file are never closed: each start says --with-open-rounds, so that what
+# is refused is what the test is about. close.test.sh has the refusal of an open round.
 init() { "$INIT" "$@" > "$SCRATCH/init.out" 2>&1; }
 # change <file> <old> <new>: the one place of the file that says <old> says <new>.
 change() {
@@ -29,8 +31,9 @@ if text.count(old) != 1:
 open(path, "w", encoding="utf-8").write(text.replace(old, new))
 PY
 }
-# files <folder>: every file under it, on one line.
-files() { (cd "$1" && find . -type f | LC_ALL=C sort | tr '\n' ' '); }
+# files <folder>: every file under it that would be committed, on one line. .open-rounds is
+# of one machine: the product notes there the rounds that are open.
+files() { (cd "$1" && find . -type f ! -name .open-rounds | LC_ALL=C sort | tr '\n' ' '); }
 
 # --- A new one ---------------------------------------------------------------------------------
 
@@ -62,7 +65,7 @@ echo 'The direction of the product. The folder of the round is {{FACTORY}}.' > "
 printf '\000\001\002{{FACTORY}}\n' > "$P/factory/docs/picture.bin"
 before=$(files "$P")
 
-init "$W" --product "$P" --name "round one" --prefix t
+init "$W" --product "$P" --with-open-rounds --name "round one" --prefix t
 expect_eq "a round starts from the product" "$?" "0"
 expect_grep "its plan is the product's" 'by hand: `dist/` and the lockfile;' "$W/PLAN.md"
 expect_grep "with the folder of the round in it" "^Factory folder: \`$W\`" "$W/PLAN.md"
@@ -83,19 +86,20 @@ expect_grep "and which version of the skill" '^skill: [0-9]+\.[0-9]+\.[0-9]+$' "
 env -u HERDR_ENV "$W/bin/status.py" > "$SCRATCH/status.out" 2>&1
 expect_eq "bin/status.py runs in the folder of the round" "$?" "0"
 expect_grep "and runs the check of the product" '^  ! own: a line of the product$' "$SCRATCH/status.out"
-expect_eq "the round wrote nothing in the product" "$(files "$P")" "$before"
+expect_eq "the round wrote nothing in the product that would be committed" "$(files "$P")" "$before"
+expect_grep "the product notes, on this machine, that the round is open" "^$W	round one	" "$P/.open-rounds"
 
 echo "a line of the round" >> "$W/PLAN.md"
-init "$W" --product "$P" --name "round one" --prefix t
+init "$W" --product "$P" --with-open-rounds --name "round one" --prefix t
 expect_grep "a second run keeps what is there" '^a line of the round$' "$W/PLAN.md"
 
 # --- What a round refuses, before it makes anything ----------------------------------------------
 
-init "$P/work" --product "$P"
+init "$P/work" --product "$P" --with-open-rounds
 expect_eq "a round inside the folder of the product is refused" "$?" "1"
 expect_gone "and no folder is left there" "$P/work"
 cp "$SKILL/scripts/status.py" "$P/factory/bin/status.py"
-init "$SCRATCH/w2" --product "$P"
+init "$SCRATCH/w2" --product "$P" --with-open-rounds
 expect_eq "a product with a script that has the name of one of the skill's is refused" "$?" "1"
 expect_grep "with the reason" 'factory/bin/status\.py: a script of the skill is not replaced by a product' "$SCRATCH/init.out"
 expect_gone "before anything is made" "$SCRATCH/w2"
@@ -112,11 +116,11 @@ cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SCRATCH/skill2/"
 change "$SCRATCH/skill2/assets/factory/PLAN.md" 'so that the scripts can read them.' 'so that the scripts can read them. A sentence of a newer skill.'
 init2() { "$SCRATCH/skill2/scripts/factory-init.sh" "$@" > "$SCRATCH/init.out" 2>&1; }
 
-init2 "$SCRATCH/w3" --product "$P"
+init2 "$SCRATCH/w3" --product "$P" --with-open-rounds
 expect_eq "a round is refused when the skill changed a template that the product took" "$?" "1"
 expect_grep "it names the file, and the way out" 'factory/PLAN\.md\. Run .* --update-product ' "$SCRATCH/init.out"
 expect_gone "and nothing is made" "$SCRATCH/w3"
-init2 "$SCRATCH/w3" --product "$P" --as-it-is
+init2 "$SCRATCH/w3" --product "$P" --with-open-rounds --as-it-is
 expect_eq "--as-it-is starts the round on the product's plan as it is" "$?" "0"
 expect_no_grep "without the sentence of the newer skill" 'A sentence of a newer skill' "$SCRATCH/w3/PLAN.md"
 
@@ -126,7 +130,7 @@ expect_grep "the product's plan has the sentence of the newer skill" 'A sentence
 expect_grep "and still what the product wrote" 'by hand: `dist/` and the lockfile;' "$P/factory/PLAN.md"
 expect_eq "the template that it keeps is the newer one" "$(cmp "$P/.skeleton/PLAN.md" "$SCRATCH/skill2/assets/factory/PLAN.md" 2>&1)" ""
 expect_grep "it says which file changed, for the operator to read" "the skill's changes are in: factory/PLAN\.md\." "$SCRATCH/init.out"
-init2 "$SCRATCH/w4" --product "$P"
+init2 "$SCRATCH/w4" --product "$P" --with-open-rounds
 expect_eq "a round then starts" "$?" "0"
 expect_grep "with both in its plan" 'A sentence of a newer skill' "$SCRATCH/w4/PLAN.md"
 init2 --update-product "$P"
@@ -144,11 +148,11 @@ expect_eq "an update that meets a conflict ends with status 1" "$?" "1"
 expect_grep "it names the file" 'CONFLICT in: factory/PLAN\.md\.' "$SCRATCH/init.out"
 expect_grep "the file has the product's line between markers" '^<<<<<<< this product$' "$P/factory/PLAN.md"
 expect_grep "and the skill's" '^>>>>>>> the skill, now$' "$P/factory/PLAN.md"
-init3 "$SCRATCH/w5" --product "$P"
+init3 "$SCRATCH/w5" --product "$P" --with-open-rounds
 expect_eq "a round is refused on a file that has the markers" "$?" "1"
 expect_grep "with the file" 'still have the markers of a conflict: factory/PLAN\.md\.' "$SCRATCH/init.out"
 expect_gone "and nothing is made" "$SCRATCH/w5"
-init3 "$SCRATCH/w5" --product "$P" --as-it-is
+init3 "$SCRATCH/w5" --product "$P" --with-open-rounds --as-it-is
 expect_eq "also when it is told --as-it-is" "$?" "1"
 init3 --update-product "$P"
 expect_eq "a second update does not call the conflict settled" "$?" "1"
@@ -171,7 +175,7 @@ open(sys.argv[1], "w", encoding="utf-8").write("".join(out))
 PY
 init3 --update-product "$P"
 expect_eq "once the markers are gone the update is content" "$?" "0"
-init3 "$SCRATCH/w5" --product "$P"
+init3 "$SCRATCH/w5" --product "$P" --with-open-rounds
 expect_eq "and a round starts" "$?" "0"
 expect_grep "on the line that the operator chose" 'by hand: `dist/` and the lockfile;' "$SCRATCH/w5/PLAN.md"
 
@@ -180,7 +184,7 @@ expect_grep "on the line that the operator chose" 'by hand: `dist/` and the lock
 mkdir -p "$P/factory/roles"
 cp "$SCRATCH/skill3/assets/factory/roles/reviewer.md" "$P/factory/roles/reviewer.md"
 echo "On this product, read the direction before the first review." >> "$P/factory/roles/reviewer.md"
-init3 "$SCRATCH/w6" --product "$P"
+init3 "$SCRATCH/w6" --product "$P" --with-open-rounds
 expect_eq "a round starts with a role that the product took" "$?" "0"
 expect_grep "the role of the round is the product's" '^On this product, read the direction before the first review\.$' "$SCRATCH/w6/roles/reviewer.md"
 expect_no_grep "with its placeholders filled" '\{\{FACTORY\}\}' "$SCRATCH/w6/roles/reviewer.md"

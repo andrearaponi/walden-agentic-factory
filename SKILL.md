@@ -162,6 +162,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `bin/validate-ci-walden.sh` | you | validates a worktree's specifications with the Walden version its CI pins |
 | `bin/preflight-delivery.sh` | orchestrator, you | refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale: on an item before "ready", on a head before the push |
 | `bin/metrics.py` | you | the numbers of the round, for the retrospective |
+| `bin/close.sh` | you | closes a round: keeps its `RETRO.md`, its plan and its numbers in the factory of its product, and says which worktrees are not needed any more; `--remove-merged` removes them |
 | `bin/session-costs.py` | you | what each agent used and cost, read from the sessions of pi and of Claude Code; `--since` for what was used after a time |
 
 ## Borrowed skills
