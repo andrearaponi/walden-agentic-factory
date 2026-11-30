@@ -30,6 +30,7 @@ When the round is over, `bin/close.sh` in its work folder keeps what stays of it
 ## What changes this folder
 
 - **The retrospective of a round,** with the operator's OK. An action is a change to `factory/`: a line of the plan, a hook, a check. A lesson is a row of `LESSONS.md`. A retrospective never edits the skill.
+- **A file of a round.** `factory-init.sh --take <path> --from <the folder of the round> --product <this folder>` brings in a file that a round changed or wrote: a role, a hook, a document. It puts back the placeholders that the round had filled, so that the next round fills its own. Do not copy the file by hand: the copy would carry the path and the agents of that round.
 - **A new version of the skill.** `factory-init.sh --update-product <this folder>` brings into the files of `factory/` what the skill changed in their templates since they were taken. Read what it brought, and commit. Where the skill and this product changed the same lines, the file gets the markers of a conflict: decide between them, remove the markers, and commit.
 
 A round does not start on a file that has those markers. It does not start on a file that is behind the skill either, unless it is told `--as-it-is`.

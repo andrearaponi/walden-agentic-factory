@@ -12,8 +12,8 @@ names() {
 
 new_factory
 
-expect_eq "bin/ has every script but factory-init.sh" \
-  "$(names "$F/bin")" "$(names "$SKILL/scripts" | sed 's/factory-init\.sh //')"
+expect_eq "bin/ has every script but the two that make factories, factory-init.sh and factory-adopt.py" \
+  "$(names "$F/bin")" "$(names "$SKILL/scripts" | sed 's/factory-init\.sh //; s/factory-adopt\.py //')"
 expect_eq "every file of bin/ is executable" "$(find "$F/bin" -type f ! -perm -100 | tr '\n' ' ')" ""
 
 missing=""
