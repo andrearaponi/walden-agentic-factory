@@ -16,7 +16,9 @@ The first public version. The skill was developed in private, over rounds on rea
 - The templates of a factory folder: the plan, the roles, the board, the retrospective, the team, and the hooks of an exclusive resource.
 - The scripts that `scripts/factory-init.sh` copies into a factory: `agents.py`, `worktree.sh`, `status.py`, `approve.sh`, `wait.py`, `notify.sh`, `with-lock.sh`, `validate-ci-walden.sh`, `preflight-delivery.sh`, `metrics.py` and `session-costs.py`.
 - Seven procedures taken from pstack and adapted, under their MIT licence.
+- `install.sh`, which installs the committed skill for pi and for Claude Code, and replaces a copy that is already there.
 - The checks of the repository, `tests/run.sh`. They run on Ubuntu and on macOS at every push.
+- A prompt in [README.md](README.md), "For your coding agent", that a coding agent follows to install the skill and what it needs.
 
 ### Known limits
 

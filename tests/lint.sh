@@ -6,9 +6,10 @@
 cd "$SKILL" || exit 1
 scratch
 
-# The shell files of the tree under test, as the arguments of this script.
+# The shell files of the tree under test, as the arguments of this script. install.sh is
+# not part of the installed skill: an installed copy has none.
 set --
-for f in scripts/*.sh tests/*.sh; do
+for f in install.sh scripts/*.sh tests/*.sh; do
   if [ -f "$f" ]; then set -- "$@" "$f"; fi
 done
 
@@ -44,6 +45,9 @@ else fail "python syntax" "$(cat "$SCRATCH/python.out")"; fi
 
 expect_eq "scripts/ holds only files" "$(find scripts -mindepth 1 -maxdepth 1 ! -type f | tr '\n' ' ')" ""
 expect_eq "every file of scripts/ is executable" "$(find scripts -maxdepth 1 -type f ! -perm -100 | tr '\n' ' ')" ""
+if [ -f install.sh ]; then
+  expect_eq "install.sh is executable" "$(find install.sh -type f ! -perm -100)" ""
+fi
 
 # README.md is the page for the operator, and the other pages of the repository stand next
 # to it. They are not part of the installed skill, and an older tree has none: each is
@@ -201,6 +205,44 @@ if [ -f CHANGELOG.md ]; then
   in_log=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*$/\1/p' CHANGELOG.md | head -n 1)
   if [ -n "$in_skill" ] && [ "$in_skill" = "$in_log" ]; then pass "SKILL.md and CHANGELOG.md give the same version, $in_skill"
   else fail "the version of SKILL.md and the first of CHANGELOG.md" "SKILL.md: ${in_skill:-none}" "CHANGELOG.md: ${in_log:-none}"; fi
+fi
+
+# README.md gives a prompt that a reader hands to their coding agent. The prompt sends the
+# agent to sections of the page by their names, and to the address of the repository. A
+# heading that is renamed, or an address that is not the one the install commands clone,
+# fails here. A tree without that section has nothing to check.
+if [ -f README.md ] && grep -q '^## For your coding agent$' README.md; then
+  if python3 - > "$SCRATCH/prompt.out" 2>&1 <<'PY'
+import re, sys
+text = open("README.md", encoding="utf-8").read()
+section = re.search(r"^## For your coding agent\n(.*?)(?=^## )", text, re.M | re.S)
+block = re.search(r"^```text\n(.*?)^```$", section.group(1) if section else "", re.M | re.S)
+bad, names, urls = [], [], []
+if not block:
+    bad.append("no ```text block under \"For your coding agent\"")
+else:
+    prompt = block.group(1)
+    headings = set(re.findall(r"^#{2,3} (?:\d+\. )?(.+?)\s*$", text, re.M))
+    names = sorted(set(re.findall(r'"([^"\n]+)"', prompt)))
+    urls = sorted(set(url.rstrip(".") for url in re.findall(r"https://github\.com/[\w.-]+/[\w.-]+", prompt)))
+    cloned = sorted(set(re.sub(r"\.git$", "", url) for url in re.findall(r"^git clone (https://github\.com/\S+)$", text, re.M)))
+    for name in names:
+        if name not in headings:
+            bad.append("the prompt names the section %r, and README.md has no heading of that name" % name)
+    for url in urls:
+        if url not in cloned:
+            bad.append("the prompt clones %s, and the commands of README.md clone %s" % (url, ", ".join(cloned) or "nothing"))
+    if not names:
+        bad.append("the prompt names no section of README.md")
+    if not urls:
+        bad.append("the prompt names no repository")
+for line in bad:
+    print(line)
+print("%d sections and %d repository" % (len(names), len(urls)))
+sys.exit(1 if bad else 0)
+PY
+  then pass "the prompt for a coding agent names $(tail -n 1 "$SCRATCH/prompt.out") that README.md has"
+  else fail "the prompt for a coding agent in README.md" "$(cat "$SCRATCH/prompt.out")"; fi
 fi
 
 # A rule that nothing holds is a rule that is skipped. references/lessons.md pairs every
