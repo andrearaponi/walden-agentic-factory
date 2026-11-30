@@ -15,6 +15,8 @@ The skill that it was made with, Walden Agentic Factory, is the same for every p
 | `local.env` | yours and your machine's: never committed |
 | `.open-rounds` | the rounds that you started from here on this machine and did not close yet: never committed |
 
+In the files of `factory/` the folder of a round is written `{{FACTORY}}`, its name `{{NAME}}`, and an agent `{{PREFIX}}reviewer`: each round fills in its own. Keep them when you edit a file.
+
 ## A round
 
 A round works in a folder of its own, outside every repository, made from the skill and from this folder:
