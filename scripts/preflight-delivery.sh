@@ -15,7 +15,12 @@
 #     named, or for the whole repository with --all. Walden binds the evidence to the
 #     tree: any commit after it makes it stale, also one that changes only a document,
 #     and so does the merge of another item. The evidence is therefore the last commit
-#     of a head. For each stale feature this says what changed after its evidence.
+#     of a head. For each stale feature this says what changed after its evidence;
+#   - what the factory's own checks refuse: every checks/<name>.delivery.sh of the factory
+#     folder is run with bash in the worktree, with ROOT in its environment and the
+#     features or --all as its arguments. Status 0: nothing to say. Status 1: the head is
+#     refused, and what the check printed says why. Any other status: the check could not
+#     check, and neither could this. checks/README.md of the factory has the rules.
 #
 # Without a feature and without --all only the paths are searched: a maintenance item has
 # no evidence. The worktree must be clean: the head is what is delivered, and Walden
@@ -30,7 +35,7 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WT=${1:-}
 if [ -z "$WT" ] || [ "$WT" = -h ] || [ "$WT" = --help ]; then
-  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
   exit 2
 fi
 shift
@@ -137,8 +142,35 @@ elif [ "$ALL" = 1 ] || [ ${#FEATURES[@]} -gt 0 ]; then
   checked="walden release check: RELEASABLE for${good:- nothing}"
 fi
 
+# --- The checks of this factory ------------------------------------------------------------
+# What only this product needs is not in this script: it is a check of the factory's own.
+
+own=""; unchecked=""
+for check in "$ROOT"/checks/*.delivery.sh; do
+  if [ ! -f "$check" ]; then continue; fi
+  name=$(basename "$check" .delivery.sh)
+  out=$(ROOT="$ROOT" bash "$check" "$@" 2>&1); status=$?
+  case "$status" in
+    0) own="$own $name" ;;
+    1)
+      reason=$(printf '%s\n' "$out" | sed -n '1p')
+      refuse "$name: ${reason:-this check of the factory refused the head, and printed no reason}"
+      printf '%s\n' "$out" | sed -n '2,12p' | detail
+      ;;
+    *)
+      unchecked="$unchecked $name"
+      echo "preflight-delivery: the check $name of this factory could not check: it ended with status $status" >&2
+      printf '%s\n' "$out" | head -n 4 | detail >&2
+      ;;
+  esac
+done
+
 if [ "$findings" -gt 0 ]; then
   echo "preflight-delivery: $TOP @ $HEAD_SHA: REFUSED, $findings finding(s)"
   exit 1
 fi
-echo "preflight-delivery: $TOP @ $HEAD_SHA: no local path in $tracked tracked files; $checked"
+if [ -n "$unchecked" ]; then
+  echo "preflight-delivery: $TOP @ $HEAD_SHA: not checked. Fix in checks/ of the factory:$unchecked"
+  exit 2
+fi
+echo "preflight-delivery: $TOP @ $HEAD_SHA: no local path in $tracked tracked files; $checked${own:+; checks of this factory:$own}"

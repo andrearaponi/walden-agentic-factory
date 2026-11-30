@@ -127,6 +127,68 @@ WALDEN_STATUS=1 with_walden "$APP" feat-z
 expect_eq "a feature that walden does not know is refused" "$?" "1"
 expect_grep "with what walden said" 'feature not found: feat-z' "$SCRATCH/preflight.out"
 
+# --- The factory's own checks ----------------------------------------------------------------
+# A product has rules of its own about what may be delivered. A check of the factory holds
+# one of them without a change to this script, which comes from the skill.
+
+# check <name> <line> ...: checks/<name>.delivery.sh with those lines.
+check() { local name=$1; shift; mkdir -p "$F/checks"; printf '%s\n' "$@" > "$F/checks/$name.delivery.sh"; }
+printf '%s\n' "Summary: RELEASABLE — 1 feature(s) certified [feature: feat-a]" "- feat-a: chain=pass validation=pass decisions=pass evidence=pass" > "$WALDEN_ANSWER"
+
+preflight "$APP"
+expect_eq "a factory with no check of its own: the head passes as before" "$?" "0"
+expect_no_grep "and the closing line names none" 'checks of this factory' "$SCRATCH/preflight.out"
+check passes 'exit 0'
+preflight "$APP"
+expect_eq "a check that finds nothing lets the head pass" "$?" "0"
+expect_grep "and the closing line names it" 'checks of this factory: passes$' "$SCRATCH/preflight.out"
+# shellcheck disable=SC2016  # the expressions are the check's own
+check where 'echo "$ROOT|$(pwd -P)|$*"' 'exit 1'
+with_walden "$APP" feat-a
+expect_eq "a check that ends with 1 refuses the head" "$?" "1"
+expect_grep "it runs in the worktree, with ROOT and the arguments of the call" "^REFUSED where: $F\|$APP\|feat-a\$" "$SCRATCH/preflight.out"
+rm "$F/checks/where.delivery.sh"
+check by-hand 'echo "dist/app.js was edited by hand"' 'echo "Change its source and build again."' 'exit 1'
+preflight "$APP"
+expect_grep "the first line that a check printed is the reason" '^REFUSED by-hand: dist/app\.js was edited by hand$' "$SCRATCH/preflight.out"
+expect_grep "the rest follows it" '^  Change its source and build again\.$' "$SCRATCH/preflight.out"
+expect_grep "and the closing line counts the refusal" 'REFUSED, 1 finding' "$SCRATCH/preflight.out"
+check by-hand 'exit 1'
+preflight "$APP"
+expect_grep "a refusal without a reason says that it has none" '^REFUSED by-hand: this check of the factory refused the head, and printed no reason$' "$SCRATCH/preflight.out"
+rm "$F/checks/by-hand.delivery.sh"
+
+# A check that could not check is not a check that passed.
+check broken 'echo "no such tool" >&2' 'exit 7'
+preflight "$APP"
+expect_eq "a check that ends with another status could not check, and neither could this" "$?" "2"
+expect_grep "it says which check, and its status" 'the check broken of this factory could not check: it ended with status 7' "$SCRATCH/preflight.out"
+expect_grep "and the closing line is not a pass" 'not checked\. Fix in checks/ of the factory: broken$' "$SCRATCH/preflight.out"
+check refuses 'echo "no"' 'exit 1'
+preflight "$APP"
+expect_eq "a refusal stays a refusal next to a check that could not check" "$?" "1"
+rm -f "$F/checks/"*.delivery.sh
+
+# The example of checks/README.md, run as it is written.
+# example <file>: the code block that follows `checks/<file>`: in the README of the factory.
+example() {
+  awk -v title="\`checks/$1\`:" '
+    $0 == title { wanted = 1; next }
+    wanted && /^```bash$/ { inside = 1; next }
+    inside && /^```$/ { exit }
+    inside { print }' "$F/checks/README.md"
+}
+example generated.delivery.sh > "$F/checks/generated.delivery.sh"
+expect_grep "the README has a delivery check to copy" 'dist/' "$F/checks/generated.delivery.sh"
+preflight "$APP"
+expect_eq "the example: a head that leaves dist/ alone passes" "$?" "0"
+write dist/app.js "built by hand"
+preflight "$APP"
+expect_eq "the example: a head that changes dist/ is refused" "$?" "1"
+expect_grep "the example: with the files that changed" '^REFUSED generated: generated files changed: dist/app\.js' "$SCRATCH/preflight.out"
+drop dist/app.js
+rm -f "$F/checks/generated.delivery.sh"
+
 # --- What it cannot check -------------------------------------------------------------------
 
 with_walden "$APP" feat-a --all

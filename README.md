@@ -220,6 +220,7 @@ When the round is over, say "run the retrospective". The assistant fills `RETRO.
 | `roles/` | the role of each agent, given to its CLI as a system prompt |
 | `bin/` | the scripts. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
+| `checks/` | the checks that only this product needs: `bin/status.py` and `bin/preflight-delivery.sh` run them |
 | `skills/` | procedures that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |

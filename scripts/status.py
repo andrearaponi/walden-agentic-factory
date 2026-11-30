@@ -14,6 +14,12 @@ a resource that a dead holder left dirty, a full disk.
 A factory that was put on hold says so: its log has "factory paused" after the last
 "factory resumed".
 
+A factory can have checks of its own, for what only its product needs: every
+checks/<name>.status.sh is run with bash in the factory folder, with ROOT in its
+environment, and each line it prints is a line under Attention after its name. Such a check
+reads and changes nothing. It has CHECK_SECONDS; one that takes longer, or that ends with a
+status that is not zero, is said under Attention too. checks/README.md has the rules.
+
 It reads team.tsv, board/STATUS.md and state/, asks Herdr for the agents' state, and looks
 at the machine's lock folder, which every factory on the machine shares.
 An agent counts as this factory's only when it runs in the pane recorded for its name in
@@ -42,12 +48,16 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATUS = os.path.join(ROOT, "board", "STATUS.md")
+# What a check of the factory's own gets before status.py goes on without it. The variable is
+# for the tests of the skill: a factory does not set it.
+CHECK_SECONDS = int(os.environ.get("FACTORY_CHECK_SECONDS") or 10)
 CLOSED = ("ready", "integrated", "delivered", "merged", "done", "dropped")
 REVIEWED = ("ready", "integrated")  # phases in which the last verdict must cover the worktrees
 WITH_WORKTREES = ("spec", "round 0", "implementation", "review", "ready")  # phases of an item that has them
@@ -385,6 +395,48 @@ def cut(text, width):
     return text if len(text) <= width else text[:width - 1] + "…"
 
 
+def own_checks():
+    """What the factory's own checks say: every checks/<name>.status.sh, run with bash in the
+    factory folder. A line that a check prints is a line under Attention, after its name. A
+    check that broke is said too: silent because it broke looks like silent because it found
+    nothing. Each check runs in a process group of its own, so that one that is stopped takes
+    what it started with it."""
+    out = []
+    folder = os.path.join(ROOT, "checks")
+    if not os.path.isdir(folder):
+        return out
+    for file in sorted(os.listdir(folder)):
+        if not file.endswith(".status.sh") or not os.path.isfile(os.path.join(folder, file)):
+            continue
+        name = file[:-len(".status.sh")]
+        try:
+            proc = subprocess.Popen(["bash", os.path.join(folder, file)], cwd=ROOT, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    env=dict(os.environ, ROOT=ROOT), start_new_session=True)
+        except OSError as error:
+            out.append("%s: this check of the factory did not start (%s): checks/%s" % (name, error, file))
+            continue
+        try:
+            printed, errors = proc.communicate(timeout=CHECK_SECONDS)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            proc.communicate()
+            out.append("%s: this check of the factory took more than %d seconds and was stopped: make "
+                       "checks/%s quicker, or it says nothing" % (name, CHECK_SECONDS, file))
+            continue
+        for line in printed.splitlines():
+            if line.strip():
+                out.append("%s: %s" % (name, cut(line.strip(), 300)))
+        if proc.returncode != 0:
+            first = (errors.strip().splitlines() or [""])[0]
+            out.append("%s: this check of the factory ended with status %d%s: what it printed may not be all. "
+                       "Fix checks/%s" % (name, proc.returncode, " (%s)" % cut(first, 120) if first else "", file))
+    return out
+
+
 def main():
     state = agents_state()
     parts = sections()
@@ -493,6 +545,7 @@ def main():
         else:
             attention.append("nobody is working, %d item(s) are open and nothing waits on the operator: "
                              "the orchestrator may have stopped, prompt it" % len(open_items))
+    attention.extend(own_checks())
     if attention:
         print("== Attention")
         for message in attention:

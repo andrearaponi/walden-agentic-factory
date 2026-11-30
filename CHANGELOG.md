@@ -6,6 +6,10 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Added
+
+- Checks of a factory's own, for what only one product needs. `bin/status.py` runs every `checks/<name>.status.sh` and puts its lines under Attention. `bin/preflight-delivery.sh` runs every `checks/<name>.delivery.sh`, which can refuse a head. `checks/README.md` of a factory has the rules and two examples.
+
 ## [0.1.0] - 2026-11-30
 
 The first public version. The skill was developed in private, over rounds on real repositories. [The lessons](references/lessons.md) keep what those rounds taught, with the evidence.
