@@ -15,7 +15,13 @@
 #     named, or for the whole repository with --all. Walden binds the evidence to the
 #     tree: any commit after it makes it stale, also one that changes only a document,
 #     and so does the merge of another item. The evidence is therefore the last commit
-#     of a head. For each stale feature this says what changed after its evidence.
+#     of a head. For each stale feature this says what changed after its evidence;
+#   - what the factory's own checks refuse: every checks/<name>.delivery.sh of the factory
+#     folder is run with bash in the worktree, with ROOT in its environment and the
+#     features or --all as its arguments. Status 0: nothing to say. Status 1: the head is
+#     refused, and what the check printed says why. Any other status: the check could not
+#     check, and neither could this. Nor could it when a check is not a file. It waits
+#     for each check to end. checks/README.md of the factory has the rules.
 #
 # Without a feature and without --all only the paths are searched: a maintenance item has
 # no evidence. The worktree must be clean: the head is what is delivered, and Walden
@@ -30,7 +36,7 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WT=${1:-}
 if [ -z "$WT" ] || [ "$WT" = -h ] || [ "$WT" = --help ]; then
-  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
   exit 2
 fi
 shift
@@ -54,7 +60,8 @@ HEAD_SHA=$(git rev-parse --short HEAD 2>/dev/null) || { echo "preflight-delivery
 
 findings=0
 refuse() { findings=$((findings + 1)); printf 'REFUSED %s\n' "$1"; }
-detail() { sed -e 's/^/  /' | cut -c1-220; }
+# In the C locale a byte that is not UTF-8 does not stop sed or cut: the lines after it are still shown.
+detail() { LC_ALL=C sed -e 's/^/  /' | LC_ALL=C cut -c1-220; }
 
 # --- The head is what is delivered -----------------------------------------------------
 
@@ -137,8 +144,52 @@ elif [ "$ALL" = 1 ] || [ ${#FEATURES[@]} -gt 0 ]; then
   checked="walden release check: RELEASABLE for${good:- nothing}"
 fi
 
+# --- The checks of this factory ------------------------------------------------------------
+# What only this product needs is not in this script: it is a check of the factory's own.
+
+own=""; unchecked=""; own_out=""
+trap 'if [ -n "$own_out" ]; then rm -f "$own_out"; fi' EXIT
+# The checks run in the order of the C locale: the same on every machine.
+while IFS= read -r check; do
+  # No check at all: the shell gives the pattern back.
+  if [ ! -e "$check" ] && [ ! -L "$check" ]; then continue; fi
+  name=$(basename "$check" .delivery.sh)
+  # A check that is not there to run is not a check that passed.
+  if [ ! -f "$check" ]; then
+    unchecked="$unchecked $name"
+    echo "preflight-delivery: checks/$(basename "$check") of this factory is not a file, so it did not check: it is a folder, or a link that leads nowhere" >&2
+    continue
+  fi
+  if [ -z "$own_out" ]; then
+    own_out=$(mktemp "${TMPDIR:-/tmp}/preflight-delivery.XXXXXX") || { echo "preflight-delivery: no temporary file for the checks of the factory" >&2; exit 2; }
+  fi
+  # Its output goes to a file: a process that the check left behind does not hold this script.
+  # It has nothing to read. The characters that move the cursor, ring or colour are taken out.
+  ROOT="$ROOT" bash "$check" "$@" > "$own_out" 2>&1 < /dev/null; status=$?
+  out=$(LC_ALL=C tr -d '\000-\010\013-\037\177' < "$own_out" | head -c 20000)
+  case "$status" in
+    0) own="$own $name" ;;
+    1)
+      reason=$(printf '%s\n' "$out" | LC_ALL=C sed -n '1p' | LC_ALL=C cut -c1-300)
+      refuse "$name: ${reason:-this check of the factory refused the head, and printed no reason}"
+      printf '%s\n' "$out" | LC_ALL=C sed -n '2,12p' | detail
+      more=$(printf '%s\n' "$out" | LC_ALL=C sed -n '13,$p' | grep -c . || true)
+      if [ "$more" != 0 ]; then echo "  and $more more line(s), which are not shown"; fi
+      ;;
+    *)
+      unchecked="$unchecked $name"
+      echo "preflight-delivery: the check $name of this factory could not check: it ended with status $status" >&2
+      printf '%s\n' "$out" | head -n 4 | detail >&2
+      ;;
+  esac
+done < <(LC_ALL=C; printf '%s\n' "$ROOT"/checks/*.delivery.sh)
+
 if [ "$findings" -gt 0 ]; then
   echo "preflight-delivery: $TOP @ $HEAD_SHA: REFUSED, $findings finding(s)"
   exit 1
 fi
-echo "preflight-delivery: $TOP @ $HEAD_SHA: no local path in $tracked tracked files; $checked"
+if [ -n "$unchecked" ]; then
+  echo "preflight-delivery: $TOP @ $HEAD_SHA: not checked. Fix in checks/ of the factory:$unchecked"
+  exit 2
+fi
+echo "preflight-delivery: $TOP @ $HEAD_SHA: no local path in $tracked tracked files; $checked${own:+; checks of this factory:$own}"
