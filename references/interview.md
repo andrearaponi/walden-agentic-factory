@@ -19,6 +19,8 @@ Only the operator knows these, so ask them first, together:
 
 Everything else you can prepare before you ask.
 
+A product that had a round may have a factory of its own: a folder with `factory/`, usually next to its repositories. Ask where it is when you do not find it. When there is one, most of the plan is written. Read its `factory/PLAN.md`, its `LESSONS.md`, and the actions of its last `RETRO.md` in `rounds/`. Then keep the rest of this interview short: show what the plan says and ask what is no longer true, and ask the goal, the queue and the names of this round. Do not ask again what the plan already answers. What changed is written in the product, with the operator's OK, before the round is made.
+
 ## 2. Discover before you ask more
 
 Read, without changing anything. Come back with proposals, not with open questions.

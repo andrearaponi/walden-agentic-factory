@@ -54,7 +54,7 @@ What costs more than it gives: reviews that change nothing, questions nobody nee
 
 Three to five, no more. Each one has an owner, and a way to check it in the next round.
 
-Take each action at the highest level that holds, as `skills/correct/SKILL.md` says. For the factory of this product: a hook or a script of its own, then a field or a line of its plan, and a sentence in a role last. For a repository: a maintenance item proposed for the next round. What only the skill can hold, such as a line under Attention in `bin/status.py`, is not an action of this table: it is a proposal, below. An action that stays at the level of text says why nothing higher holds.
+Take each action at the highest level that holds, as `skills/correct/SKILL.md` says. For the factory of this product: a hook, a check or a script of its own, then a field or a line of its plan, and a sentence in a role last. For a repository: a maintenance item proposed for the next round. What only the skill can hold, such as a line under Attention in `bin/status.py`, is not an action of this table: it is a proposal, below. An action that stays at the level of text says why nothing higher holds.
 
 | Action | Level | Owner | How we check it in the next round | State |
 | --- | --- | --- | --- | --- |

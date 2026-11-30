@@ -59,20 +59,34 @@ Every question you do not settle here comes back during the round as a blocking 
 
 ### 3. Build the factory
 
-Put the factory folder outside every repository, for example next to them.
+A round has two folders, both outside every repository of the product.
+
+**The factory of the product** lasts from round to round. It holds the way of working on that product: its plan, its team, its hooks, checks and scripts, and what its rounds taught. The people who work on the product share it, and its retrospectives change it. Its `README.md` says what goes where. A product that has none gets one before its first round, with the first command below, or with the second when it already had a round:
 
 ```bash
 SKILL=<the folder of this skill>
-"$SKILL/scripts/factory-init.sh" <factory-dir> --name "<round>" --prefix <prefix>
+"$SKILL/scripts/factory-init.sh" --new-product <product-dir>
+"$SKILL/scripts/factory-init.sh" --new-product <product-dir> --from <the factory folder of that round>
+```
+
+The second command lists what only a person can decide: read the list with the operator. In the files of `<product-dir>/factory/` the folder of a round is written `{{FACTORY}}`, its name `{{NAME}}`, and an agent `{{PREFIX}}reviewer`: each round fills in its own. Keep them when you edit those files.
+
+**The factory folder** is the work folder of one round, made from this skill and from the product:
+
+```bash
+"$SKILL/scripts/factory-init.sh" <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>
 cd <factory-dir>
 ```
 
-Fill from the interview:
+The command refuses while a round of the product is not closed. It also refuses when a file of the product is behind this skill: `--update-product <product-dir>` merges what the skill changed, for the operator to read and commit. Without `--product` the command makes a factory folder from the templates alone. That is enough for a trial, and the retrospective of that round has no factory of a product to change.
+
+Fill from the interview. What lasts is written in the product, with the operator's OK, before the factory folder is made: the repositories and their checks, the rules, the team. What is of this round is written in the factory folder: the goal, the queue, the names.
 - `PLAN.md`: every `<…>`. It is the contract that each agent reads first, so write commands, not descriptions.
 - `team.tsv`: one row per agent, with its CLI, its model and the skills it may use. [references/agent-clis.md](references/agent-clis.md) has the row of each CLI.
 - `factory.env`: the branch prefix and the tab label.
-- `hooks/`: the pre and post hooks of each exclusive resource (`hooks/README.md` has an example).
-- `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
+- `hooks/`: the pre and post hooks of each exclusive resource (`hooks/README.md` has an example). They last: in the product, `factory/hooks/`.
+- `checks/`: what only this product needs to see or to refuse. `bin/status.py` puts the lines of a status check under Attention, and `bin/preflight-delivery.sh` lets a delivery check refuse a head (`checks/README.md` has an example of each). They last too: `factory/checks/`.
+- `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, which the product keeps in `rounds/`, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
 
 Several factories can work on one machine, in the same Herdr session. Each has its own folder, its own tab and its own agent names: `<prefix>-orchestrator`, `<prefix>-spec` and so on. `bin/agents.py` refuses a name that another agent of the session already uses, and treats as its own only the agents it started. What the factories share is the machine: its capacity, and the locks of the exclusive resources, which are machine-wide.
 
@@ -126,9 +140,10 @@ When the round is over:
 
 1. `bin/metrics.py` for the numbers of the items, and the agents' usage for the cost (`bin/session-costs.py`, for agents on pi and on Claude Code).
 2. Fill the analysis sections of `RETRO.md` from the signals: what went wrong and why, what almost went wrong, what works, what is not worth it, where the operator was needed. Give every line of "To judge in this round" its result: kept, changed or dropped.
-3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook or a script of its own, a field or a line of its plan, and a sentence in a role last.
-4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product goes in the plan of its next round.
+3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook, a check or a script of its own, a field or a line of its plan, and a sentence in a role last.
+4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product is written in it, in step 6.
 5. Never edit this skill: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. Write what the round would teach the skill in `RETRO.md`, "To propose to the skill": each lesson with its evidence, and with the script, the check or the text that could hold it. Propose a lesson only when it will still hold in six months and would change what an agent does. A rule of the skill that the round judged goes there too, with its number. Show the list to the operator. Whether a proposal reaches the people who maintain the skill is the operator's decision: after their OK, an issue in the repository of the skill, https://github.com/andrearaponi/walden-factory.
+6. Close the round. A product that has no factory yet gets one out of this round first: `factory-init.sh --new-product <product-dir> --from <factory-dir>`. Write in the factory of the product what the actions change: edit its file in `<product-dir>/factory/`, or bring a file that this round changed or wrote with `factory-init.sh --take <path> --from <factory-dir> --product <product-dir>`, which puts the placeholders back. A lesson about working on the product is a row of its `LESSONS.md`. Then run `bin/close.py`, with `--product <product-dir>` in a folder that was made without one. It keeps `RETRO.md`, the plan and the numbers of the round in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. Show that list to the operator. After their OK, stop the agents (`bin/agents.py remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs. Show the operator what changed in the product folder, and commit it there after their OK.
 
 ## What holds a factory together
 
@@ -150,10 +165,10 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 
 | Script | Used by | What it does |
 | --- | --- | --- |
-| `scripts/factory-init.sh` | you | creates the factory folder from `assets/factory/` |
+| `scripts/factory-init.sh` | you | creates the factory folder of a round, from `assets/factory/` and from the factory of the product (`--product`); makes the factory of a product (`--new-product`, also `--from` the folder of a round), brings a file of a round into it (`--take`), and merges into it what the skill changed (`--update-product`) |
 | `bin/agents.py` | you | `up`, `add`, `remove`, `list`: the agents and their panes in Herdr; refuses a name already used in the session, and a row that would start an agent of pi or of Claude Code without its role; gives each agent only the skills of its row |
 | `bin/worktree.sh` | orchestrator, you | `main`, `add`, `integration`, `list`: worktrees and their branches; refuses a branch name already in use |
-| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention |
+| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention, the factory's own status checks included |
 | `bin/approve.sh` | whoever approves: spec, or you | approves a phase of a specification with Walden; refuses a design or a task plan that the reviewer's round 0 did not read, or in which it found a blocker or a major |
 | `bin/wait.py` | orchestrator | waits until an agent stops working or a board says DONE or BLOCKED |
 | `bin/notify.sh` | orchestrator, you | tells the operator that a decision waits |
@@ -161,6 +176,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `bin/validate-ci-walden.sh` | you | validates a worktree's specifications with the Walden version its CI pins |
 | `bin/preflight-delivery.sh` | orchestrator, you | refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale: on an item before "ready", on a head before the push |
 | `bin/metrics.py` | you | the numbers of the round, for the retrospective |
+| `bin/close.py` | you | closes a round: keeps its `RETRO.md`, its plan and its numbers in the factory of its product, and lists the worktrees that are not needed any more; `--remove-merged` removes those that the run before listed, and none while an agent of the factory runs |
 | `bin/session-costs.py` | you | what each agent used and cost, read from the sessions of pi and of Claude Code; `--since` for what was used after a time |
 
 ## Borrowed skills

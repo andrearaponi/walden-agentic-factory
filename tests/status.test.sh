@@ -360,4 +360,171 @@ for phase in queued preparation reproduction "integrated in wt/app/_integration"
   expect_no_grep "nothing is said of an item whose phase is ${phase%% *}" 'no worktree wt/' "$SCRATCH/status.out"
 done
 
+# --- The factory's own checks -------------------------------------------------------------------
+# A product has rules that no other product has. A check of the factory's own holds one of
+# them without a change to bin/status.py, which comes from the skill.
+
+# check <name> <line> ...: checks/<name>.status.sh with those lines.
+check() { local name=$1; shift; mkdir -p "$F/checks"; printf '%s\n' "$@" > "$F/checks/$name.status.sh"; }
+
+items A1 feat-a review
+status
+expect_no_grep "a factory with no check of its own says nothing of one: the README is not a check" 'check of the factory' "$SCRATCH/status.out"
+check lockfile 'echo "wt/app/feat-a changed the lockfile: raise it as a question"' 'echo' 'echo "a second line"'
+status
+expect_grep "a line that a check prints is under Attention, after the name of the check" \
+  '^  ! lockfile: wt/app/feat-a changed the lockfile: raise it as a question$' "$SCRATCH/status.out"
+expect_eq "one line for each line it prints, and none for an empty one" "$(grep -c '^  ! lockfile: ' "$SCRATCH/status.out")" "2"
+# shellcheck disable=SC2016  # the expressions are the check's own
+check where 'echo "$ROOT in $(pwd -P)"'
+status
+expect_grep "a check runs in the factory folder, and has ROOT" "^  ! where: $F in $F\$" "$SCRATCH/status.out"
+check quiet 'true'
+status
+expect_no_grep "a check that prints nothing says nothing" '^  ! quiet' "$SCRATCH/status.out"
+
+# A check that broke looks like a check that found nothing, unless Attention says it broke.
+check broken 'echo "what it saw before it broke"' 'echo "no such tool" >&2' 'exit 3'
+status
+expect_eq "a check that fails does not stop status.py" "$?" "0"
+expect_grep "it is said, with its status and what it wrote to stderr" \
+  '^  ! broken: this check of the factory ended with status 3 \(no such tool\)' "$SCRATCH/status.out"
+expect_grep "and so is what it printed before" '^  ! broken: what it saw before it broke$' "$SCRATCH/status.out"
+# shellcheck disable=SC2016  # the expressions are the check's own
+check slow 'sleep 120 & echo $! > "$ROOT/tmp/slow.pid"' 'wait'
+began=$(date +%s)
+FACTORY_CHECK_SECONDS=1 status
+code=$?; took=$(( $(date +%s) - began ))
+expect_eq "a check that takes too long does not stop status.py" "$code" "0"
+# The check would run for two minutes. A status that comes back within thirty seconds did
+# not wait for it: the bound is wide, so that a busy machine does not fail it.
+if [ "$took" -lt 30 ]; then pass "status.py goes on at the limit, and does not wait for the check to end"
+else fail "status.py goes on at the limit, and does not wait for the check to end" "it took $took seconds"; fi
+expect_grep "it is stopped, and said" '^  ! slow: this check of the factory took more than 1 seconds and was stopped' "$SCRATCH/status.out"
+expect_grep "and the checks after it still run" '^  ! where: ' "$SCRATCH/status.out"
+# On a busy machine the check can be stopped before it has started its command: then there
+# is nothing to look for, and that is not a failure of status.py.
+started=$(cat "$F/tmp/slow.pid" 2> /dev/null)
+if [ -z "$started" ]; then
+  printf 'skip  the slow check was stopped before it started its command\n'
+else
+  gone=no; n=0
+  while [ "$n" -lt 60 ]; do
+    if ! kill -0 "$started" 2> /dev/null; then gone=yes; break; fi
+    n=$((n + 1)); sleep 0.05
+  done
+  expect_eq "what the check had started is stopped with it" "$gone" "yes"
+fi
+rm -f "$F/checks/"*.status.sh "$F/tmp/slow.pid"
+
+# What a check prints is not trusted: it can be the name of a file in somebody's branch.
+check bytes 'printf "caf\351 changed\n"'
+check colour 'printf "\033[31mred\033[0m and a bell\a\n"'
+# shellcheck disable=SC2016  # the expressions are the check's own
+check many 'n=0; while [ $n -lt 25 ]; do n=$((n + 1)); echo "line $n"; done'
+check long 'printf "%0400d\n" 7'
+status
+expect_eq "a byte that is not UTF-8 in what a check prints does not stop status.py" "$?" "0"
+expect_grep "its line is shown, with a mark where the byte was" '^  ! bytes: caf.+ changed$' "$SCRATCH/status.out"
+expect_grep "the characters that colour or ring are taken out" '^  ! colour: \[31mred\[0m and a bell$' "$SCRATCH/status.out"
+expect_eq "Attention shows the first twenty lines of a check" "$(grep -c '^  ! many: line ' "$SCRATCH/status.out")" "20"
+expect_grep "and says how many it does not show" '^  ! many: and 5 more line\(s\), which are not shown' "$SCRATCH/status.out"
+long=$(grep '^  ! long: ' "$SCRATCH/status.out")
+expect_eq "a line of a check is cut at 300 characters: 299 of its own, and the mark of the cut" \
+  "$(printf '%s' "$long" | tr -cd '0' | wc -c | tr -d ' '):${long##*0}" "299:…"
+rm -f "$F/checks/"*.status.sh
+
+check flood 'while :; do echo "the same line, again and again and again"; done'
+began=$(date +%s)
+FACTORY_CHECK_SECONDS=20 status
+took=$(( $(date +%s) - began ))
+expect_grep "a check that prints without end is stopped at 64 KB, and said" \
+  '^  ! flood: this check of the factory printed more than 64 KB and was stopped' "$SCRATCH/status.out"
+if [ "$took" -lt 12 ]; then pass "it is stopped by what it printed, long before its time is over"
+else fail "it is stopped by what it printed, long before its time is over" "it took $took seconds"; fi
+rm -f "$F/checks/"*.status.sh
+
+# A check that leaves a process behind: the process holds the pipes of the check open.
+# shellcheck disable=SC2016  # the expressions are the check's own
+check leaves 'sleep 60 & echo $! > "$ROOT/tmp/left.pid"' 'echo "said before it ended"'
+began=$(date +%s)
+FACTORY_CHECK_SECONDS=20 status
+took=$(( $(date +%s) - began ))
+expect_grep "what a check printed before it ended is shown" '^  ! leaves: said before it ended$' "$SCRATCH/status.out"
+expect_no_grep "and the check is not taken as one that was stopped" '^  ! leaves: this check of the factory' "$SCRATCH/status.out"
+if [ "$took" -lt 12 ]; then pass "a process that a check left behind is not waited for"
+else fail "a process that a check left behind is not waited for" "it took $took seconds"; fi
+kill "$(cat "$F/tmp/left.pid" 2> /dev/null)" 2> /dev/null
+rm -f "$F/checks/"*.status.sh "$F/tmp/left.pid"
+
+# A signal that ends status.py ends the check that is running, with what the check started.
+# shellcheck disable=SC2016  # the expressions are the check's own
+check slow 'sleep 120 & echo $! > "$ROOT/tmp/slow.pid"' 'wait'
+env -u HERDR_ENV "$F/bin/status.py" > /dev/null 2>&1 &
+running=$!
+started=""; n=0
+while [ -z "$started" ] && [ "$n" -lt 400 ]; do
+  started=$(cat "$F/tmp/slow.pid" 2> /dev/null)
+  n=$((n + 1)); sleep 0.05
+done
+kill -TERM "$running" 2> /dev/null; wait "$running" 2> /dev/null
+if [ -z "$started" ]; then
+  printf 'skip  status.py was not seen to start the slow check\n'
+else
+  gone=no; n=0
+  while [ "$n" -lt 60 ]; do
+    if ! kill -0 "$started" 2> /dev/null; then gone=yes; break; fi
+    n=$((n + 1)); sleep 0.05
+  done
+  expect_eq "a signal that ends status.py ends the check too, with what it had started" "$gone" "yes"
+  kill "$started" 2> /dev/null
+fi
+rm -f "$F/checks/"*.status.sh "$F/tmp/slow.pid"
+
+# What is a check, and what it gets.
+mkdir "$F/checks/folder.status.sh"
+ln -s "$F/checks/nowhere" "$F/checks/link.status.sh"
+printf '%s\n' 'echo "a hidden file ran"' > "$F/checks/.hidden.status.sh"
+printf '%s\n' 'echo "a delivery check ran"' > "$F/checks/gate.delivery.sh"
+check warns 'echo "a warning" >&2'
+# shellcheck disable=SC2016  # the expressions are the check's own
+check env 'echo "it has $FACTORY_TEST_MARK"'
+FACTORY_TEST_MARK="the environment of the caller" status
+expect_grep "a folder with the name of a check is said: it did not run" '^  ! folder: checks/folder\.status\.sh is not a file' "$SCRATCH/status.out"
+expect_grep "so is a link that leads nowhere" '^  ! link: checks/link\.status\.sh is not a file' "$SCRATCH/status.out"
+expect_no_grep "a name that starts with a dot is not run" 'a hidden file ran' "$SCRATCH/status.out"
+expect_no_grep "a delivery check is not run by status.py" 'a delivery check ran' "$SCRATCH/status.out"
+expect_no_grep "what a check that ends with 0 writes to its standard error is not shown" 'a warning' "$SCRATCH/status.out"
+expect_grep "a check has the environment of whoever runs status.py" '^  ! env: it has the environment of the caller$' "$SCRATCH/status.out"
+limits=$(cd "$F/bin" && env -u FACTORY_CHECK_SECONDS python3 -B -c '
+import importlib.util
+spec = importlib.util.spec_from_file_location("status", "status.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+print(module.CHECK_SECONDS, module.CHECK_BYTES, module.CHECK_LINES)' 2>&1)
+expect_eq "a check has 10 seconds, 64 KB and 20 lines, as checks/README.md says" "$limits" "10 65536 20"
+expect_grep "checks/README.md says the three" 'has 10 seconds, and 64 KB to print.*first 20 lines' "$F/checks/README.md"
+rmdir "$F/checks/folder.status.sh"
+rm -f "$F/checks/"*.status.sh "$F/checks/.hidden.status.sh" "$F/checks/gate.delivery.sh"
+
+# The example of checks/README.md, run as it is written.
+# example <file>: the code block that follows `checks/<file>`: in the README of the factory.
+example() {
+  awk -v title="\`checks/$1\`:" '
+    $0 == title { wanted = 1; next }
+    wanted && /^```bash$/ { inside = 1; next }
+    inside && /^```$/ { exit }
+    inside { print }' "$F/checks/README.md"
+}
+example dependencies.status.sh > "$F/checks/dependencies.status.sh"
+expect_grep "the README has a status check to copy" 'package\.json' "$F/checks/dependencies.status.sh"
+status
+expect_no_grep "the example: worktrees that left the manifest alone raise nothing" '^  ! dependencies' "$SCRATCH/status.out"
+echo '{"dependencies": {"left-pad": "1.0.0"}}' > "$APP/package.json"
+tgit -C "$APP" add package.json; tgit -C "$APP" commit -q -m "a dependency"
+status
+expect_grep "the example: a worktree that changed the manifest is said, by its path in the factory" \
+  '^  ! dependencies: wt/app/feat-a changed package\.json' "$SCRATCH/status.out"
+expect_eq "the example: once, for that worktree alone" "$(grep -c '^  ! dependencies' "$SCRATCH/status.out")" "1"
+
 finish

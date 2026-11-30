@@ -132,7 +132,7 @@ A factory keeps the scripts it was created with. To give an existing factory the
 5. Read the plan. It fits on one screen: the goal and what "done" means, the items, the team with its names and its likely cost, what the agents never do, and the decisions that come back to you.
 6. Give the OK. The assistant starts no agent before it. From that moment the round costs money.
 
-The assistant writes the plan in a factory folder that it creates outside every repository. After your OK it starts the team in a new Herdr tab. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.
+The assistant writes the plan in a factory folder that it creates outside every repository. From the second round of a product the interview is shorter: [the factory of the product](#the-factory-of-a-product) has the plan, the team and the lessons of its rounds. After your OK it starts the team in a new Herdr tab. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.
 
 When agents run on Claude Code, do three things before the OK:
 
@@ -204,11 +204,31 @@ Each of these comes to you as a question. Everything that leaves the machine lea
 
 ### The retrospective
 
-When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round of this product: they change its plan and its factory folder. The retrospective never edits this skill. What the round would teach it comes to you as a list of proposals, each with its evidence, and you decide whether one becomes an issue in this repository.
+When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round of this product: they change [the factory of the product](#the-factory-of-a-product). The retrospective never edits this skill. What the round would teach it comes to you as a list of proposals, each with its evidence, and you decide whether one becomes an issue in this repository.
+
+## The factory of a product
+
+A product keeps its way of working in a folder of its own, which lasts from round to round. You share it with the people who work on the product, as a repository, and the retrospectives of its rounds change it. The skill stays the same for every product.
+
+| Path | What it is |
+| --- | --- |
+| `factory/` | what a round gets on top of the templates of the skill: the plan, the team, a role that the product changed, and its own hooks, checks, scripts and documents |
+| `LESSONS.md` | what the rounds taught about working on the product |
+| `rounds/` | what stays of each round: its `RETRO.md`, its plan and its numbers |
+| `.skeleton/` | the template of the skill that each file of `factory/` was taken from |
+
+The assistant runs these commands for you:
+
+- `scripts/factory-init.sh --new-product <product-dir>` makes the folder. With `--from <factory-dir>` it makes it out of a round that the product already had, and lists what only you can decide.
+- `scripts/factory-init.sh <factory-dir> --product <product-dir>` starts a round from it. It refuses while a round of the product is not closed.
+- `scripts/factory-init.sh --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit. It wants the product in a git repository, with nothing uncommitted in `factory/`.
+- `bin/close.py`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. It removes them only when it is run again with `--remove-merged`, after your OK: those that it had listed, and none while an agent of the factory runs.
+
+Nothing is committed in that folder without your OK. A path of your machine, a key and a password never go in it.
 
 ## The factory folder
 
-`scripts/factory-init.sh <factory-dir> --name "<round>" --prefix <prefix>` creates it. The assistant runs the command for you.
+It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>` creates it. The assistant runs the command for you.
 
 | Path | What it is |
 | --- | --- |
@@ -220,6 +240,7 @@ When the round is over, say "run the retrospective". The assistant fills `RETRO.
 | `roles/` | the role of each agent, given to its CLI as a system prompt |
 | `bin/` | the scripts. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
+| `checks/` | the checks that only this product needs: `bin/status.py` and `bin/preflight-delivery.sh` run them |
 | `skills/` | procedures that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
@@ -252,6 +273,7 @@ Most rules of the skill come from rounds that ran, and [the lessons](references/
 No round has tried these yet:
 
 - More than three implementers on one machine.
+- A round that starts from the factory of a product, and a retrospective that writes in it. The commands have tests, and they were tried on the folders of rounds that ran, without changing them.
 - Several factories at once on one machine. The names and the locks are made for it.
 - Two spec writers in one round.
 - An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.
@@ -267,7 +289,8 @@ Section 10 of the lessons has the whole list.
 | `SKILL.md` | what the assistant reads first: the cast, the round step by step, and the rules |
 | `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
 | `assets/factory/` | the templates of a factory folder |
-| `scripts/` | `factory-init.sh`, and the scripts that it copies into the `bin/` of a factory |
+| `assets/product/` | the pages of the factory of a product, which `factory-init.sh --new-product` makes |
+| `scripts/` | `factory-init.sh` and `factory-adopt.py`, which make factories, and the scripts that the first copies into the `bin/` of a factory |
 | `install.sh` | installs the skill for your user: the four parts above, as they are committed |
 | `tests/` | the checks of this repository |
 
