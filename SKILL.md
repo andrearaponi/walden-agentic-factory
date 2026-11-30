@@ -126,9 +126,9 @@ When the round is over:
 
 1. `bin/metrics.py` for the numbers of the items, and the agents' usage for the cost (`bin/session-costs.py`, for agents on pi and on Claude Code).
 2. Fill the analysis sections of `RETRO.md` from the signals: what went wrong and why, what almost went wrong, what works, what is not worth it, where the operator was needed. Give every line of "To judge in this round" its result: kept, changed or dropped.
-3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that holds, as `skills/correct/SKILL.md` of the factory folder says: a script that does it or refuses it, a line under Attention, a field in a template, and a sentence in a role last.
-4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory goes in the next round's plan.
-5. Sort what the round teaches this skill into the three lists of `RETRO.md`, "For the skill": accepted, with the edit and its file; rejected, with the reason; backlog, for what a script or a check could hold. Keep a lesson only when it will still hold in six months and would change what an agent does. Show the lists to the operator before you edit the skill. An accepted lesson goes in [references/lessons.md](references/lessons.md) with its evidence, and its rule in the table of what holds each rule.
+3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook or a script of its own, a field or a line of its plan, and a sentence in a role last.
+4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product goes in the plan of its next round.
+5. Never edit this skill: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. Write what the round would teach the skill in `RETRO.md`, "To propose to the skill": each lesson with its evidence, and with the script, the check or the text that could hold it. Propose a lesson only when it will still hold in six months and would change what an agent does. A rule of the skill that the round judged goes there too, with its number. Show the list to the operator. Whether a proposal reaches the people who maintain the skill is the operator's decision: after their OK, an issue in the repository of the skill, https://github.com/andrearaponi/walden-factory.
 
 ## What holds a factory together
 
@@ -142,7 +142,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 6. **Integrate early, and test the whole with fresh eyes.** Problems between items appear only when the items meet.
 7. **The orchestrator never ends a turn with work in flight,** and the status view shows when it did.
 8. **Nothing leaves the machine without the operator's OK,** and it leaves through you: pushes, pull requests, comments, anything on real services or on the operator's own environment. A head is checked by a script before it leaves: three readers approved ten lines that held the path of the operator's home. The final verify is its last commit: three images committed after it cost a second run of two hours.
-9. **The process changes by decision, not by drift.** Signals are logged as they happen and judged at the end.
+9. **The process changes by decision, not by drift.** Signals are logged as they happen and judged at the end. A retrospective changes the factory of its product, and never this skill.
 
 ## Scripts
 

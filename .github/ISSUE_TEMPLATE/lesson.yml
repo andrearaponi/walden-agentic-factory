@@ -1,0 +1,35 @@
+name: A lesson of a round
+description: What one of your rounds would teach the skill, from "To propose to the skill" of its RETRO.md.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A retrospective never edits the skill: it proposes, and a proposal comes here.
+
+        Leave out the names of people, products and repositories, and the paths of your machine.
+  - type: textarea
+    id: lesson
+    attributes:
+      label: The lesson
+      description: What happened, and what an agent or the assistant should do differently.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: "The numbers of the round: how many times it happened, what it cost, and what caught it."
+    validations:
+      required: true
+  - type: textarea
+    id: holds
+    attributes:
+      label: What could hold it
+      description: A script that does it or refuses it, a line under Attention, a field in a template, or a sentence in a role.
+  - type: input
+    id: version
+    attributes:
+      label: Version of the skill
+      description: The `version` in the front matter of the installed SKILL.md.
+    validations:
+      required: true

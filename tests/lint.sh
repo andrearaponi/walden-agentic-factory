@@ -245,6 +245,31 @@ PY
   else fail "the prompt for a coding agent in README.md" "$(cat "$SCRATCH/prompt.out")"; fi
 fi
 
+# The documents send an agent to sections of the factory's RETRO.md by their names. A heading
+# of the template that is renamed has to be renamed where it is cited: an agent that looks
+# for a section that is not there writes its lessons nowhere.
+if python3 - > "$SCRATCH/retro.out" 2>&1 <<'PY'
+import glob, os, re, sys
+headings = set(re.findall(r"^## (.+?)\s*$", open("assets/factory/RETRO.md", encoding="utf-8").read(), re.M))
+files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+files += [page for page in ("README.md", "CONTRIBUTING.md") if os.path.isfile(page)]
+cited, bad = set(), set()
+for path in files:
+    text = open(path, encoding="utf-8").read()
+    names = re.findall(r'`RETRO\.md`(?: of the round)?, "([^"\n]+)"', text)
+    names += re.findall(r'"([^"\n]+)" (?:of|in)(?: each| its| the)? `RETRO\.md`', text)
+    for name in names:
+        cited.add(name)
+        if name not in headings:
+            bad.add("%s cites the section %r of RETRO.md, and its template has no such heading" % (path, name))
+for line in sorted(bad):
+    print(line)
+print("%d sections" % len(cited))
+sys.exit(1 if bad else 0)
+PY
+then pass "the $(tail -n 1 "$SCRATCH/retro.out") of RETRO.md that the documents cite are headings of its template"
+else fail "the sections of RETRO.md that the documents cite" "$(cat "$SCRATCH/retro.out")"; fi
+
 # A rule that nothing holds is a rule that is skipped. references/lessons.md pairs every
 # rule of SKILL.md, "What holds a factory together", with the script or the check that
 # holds it, and what is left to text has a line of backlog or the reason why no check can

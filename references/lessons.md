@@ -262,6 +262,7 @@ So the build and the suite of a shared worktree run in one call of the lock. `bi
 - Sizing a round on the five-hour session of a subscription, and writing what each agent does at its limit. Proposed after a round that the session stopped twice, and not chosen for the next round. [agent-clis.md](agent-clis.md) has the numbers.
 - A change of wording that does not make Walden's evidence stale, and a commit that touches no file of a feature. It is a question for Walden, not for this skill: [issue 92 of Walden](https://github.com/andrearaponi/walden/issues/92).
 - A skill for a framework in the row of an agent. Since 2026-11-27 the interview looks for one in the repository, among the operator's skills, and on skills.sh, and proposes it. No round has given one to an agent yet.
+- A retrospective that changes the factory of its product, and never the skill. Decided on 2026-11-30, before the first public version: the next install replaces a copy that was edited, and a round is the evidence of one product. No retrospective has run that way yet. A factory folder is made anew for each round, so where the factory of a product lives between two rounds is open.
 
 ## 11. The rules and what holds them
 
@@ -279,9 +280,9 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 | 6. Integrate early, and test the whole with fresh eyes | `bin/worktree.sh integration` makes the branch, without an upstream | when to start; a tester that built nothing | Backlog 6 |
 | 7. The orchestrator never ends a turn with work in flight | `bin/wait.py` lets the turn stay open until something changes. `bin/status.py` says when nobody works with items open, when the factory is paused, and when a commit of an open item has no line of its board after it for 15 minutes | staying in the wait loop | Backlog 7, 12 and 23 |
 | 8. Nothing leaves the machine without the operator's OK | `bin/worktree.sh` sets no upstream, so a bare `git push` has no target. `bin/preflight-delivery.sh` refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale | pushing, opening pull requests, commenting; running the script before "ready" and before the push; what a commit message says; committing nothing after the final verify, which the plan names in a field | Backlog 8, 11 and 24 |
-| 9. The process changes by decision, not by drift | nothing | all of it | Backlog 9 |
+| 9. The process changes by decision, not by drift | nothing | all of it | Backlog 9 and 26 |
 
-**Backlog:** what a script or a check could hold, and does not yet. Each retrospective adds to it from "For the skill" of its `RETRO.md`, and takes from it the actions of the next round.
+**Backlog:** what a script or a check could hold, and does not yet. A retrospective does not edit it. Whoever maintains the skill adds to it what they accept from the proposals of the rounds, "To propose to the skill" in each `RETRO.md`, and takes from it the next changes of the skill.
 
 1. `bin/status.py`: a line under Attention when three items have an approved specification and no implementer, and one when two implementers are free and features wait for their specification.
 2. A script that runs every proof of a task plan on the base, and expects each one to fail. Today the spec agent and the reviewer both do it by hand.
@@ -308,6 +309,7 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 23. `bin/status.py`: a line when an item is ready, or a direction waits for the operator, and the assistant was not told. In one round the orchestrator ended its turn there, and the operator's own question found it 7 minutes later.
 24. `bin/preflight-delivery.sh --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.
 25. An output folder for each running instance in the end-to-end harness of a repository, so that a build cannot change an instance that is running. It belongs to the repository: propose it as a maintenance item.
+26. A check that the installed copy of the skill is the commit it was installed from. That a retrospective never edits the skill is a sentence today, and `install.sh` replaces an edited copy without saying that it had changed.
 
 ## 12. Adopted, not yet judged by a round
 
@@ -315,7 +317,7 @@ These rules do not come from a round of this factory. They come from pstack, the
 
 The round of 2026-11-26 judged nine of the twelve. It kept eight, which are now in sections 1, 3, 4, 5, 6 and 8 with their evidence, and it changed one, the rule of the third round (section 3). It did not exercise the three below.
 
-Each rule has the number that will judge it. At setup these lines are copied into the `RETRO.md` of the round, "To judge in this round", so that its retrospective cannot pass them by. The retrospective keeps each rule, changes it or drops it. What it keeps moves to the sections above, with its evidence, and what it drops leaves the roles.
+Each rule has the number that will judge it. At setup these lines are copied into the `RETRO.md` of the round, "To judge in this round", so that its retrospective cannot pass them by. The retrospective gives each rule its verdict, kept, changed or dropped, with the number: a proposal to the skill, like its other lessons. Whoever maintains the skill moves what is kept to the sections above, with its evidence, and takes what is dropped out of the roles.
 
 | Rule | From pstack | Evidence of ours | Judged in the next round by |
 | --- | --- | --- | --- |
