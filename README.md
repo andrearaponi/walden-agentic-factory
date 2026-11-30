@@ -204,7 +204,7 @@ Each of these comes to you as a question. Everything that leaves the machine lea
 
 ### The retrospective
 
-When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round. What the round teaches this skill comes to you as three lists, accepted, rejected, and backlog, before anyone edits the skill.
+When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round of this product: they change its plan and its factory folder. The retrospective never edits this skill. What the round would teach it comes to you as a list of proposals, each with its evidence, and you decide whether one becomes an issue in this repository.
 
 ## The factory folder
 

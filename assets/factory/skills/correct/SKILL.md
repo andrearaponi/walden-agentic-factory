@@ -13,10 +13,10 @@ Assume every contributor is an agent that sees only the files it opened, copies 
 
 The retrospective uses this skill, and it has two targets. Say for each mistake class which one it belongs to.
 
-- **The factory:** how the round was run. Its mistakes are in the signals of `RETRO.md`, in the log and the decisions of `board/STATUS.md`, and in the boards. Its levels are those of "The factory's ladder" below. A fix is a change to the skill that the factory was made from.
+- **The factory of this product:** how the round was run. Its mistakes are in the signals of `RETRO.md`, in the log and the decisions of `board/STATUS.md`, and in the boards. Its levels are those of "The factory's ladder" below. A fix is a change to this factory: its plan, its hooks, a script of its own.
 - **A repository of the round.** Its mistakes are in its commits, its reverts and its review rounds. Its levels are those of "Fix each class at the highest level that works". A fix is a maintenance item proposed for the next round, and a `walden lesson log` in that repository.
 
-The retrospective proposes, and the operator decides. It changes no repository, and it does not edit the skill before the operator saw the list.
+The retrospective proposes, and the operator decides. It changes no repository, and it never edits the skill that the factory was made from: not its repository, and not the installed copy.
 
 ### The factory's ladder
 
@@ -24,6 +24,11 @@ The retrospective proposes, and the operator decides. It changes no repository, 
 2. **A line under Attention in `bin/status.py`,** for what a script can see and cannot prevent: a worktree that moved after its review, a factory where nobody works.
 3. **A field in a template:** of the board, of `PLAN.md`, of `RETRO.md`. An empty field is seen. A missing sentence is not.
 4. **A sentence in a role, last.** Nothing fails when an agent skips it, and a role has a limit of lines: a sentence that goes in pushes another one out.
+
+The scripts of `bin/` come from the skill: a change to one of them is a change to the skill, and the next update of the scripts takes it away. The templates and the roles of this folder are copies, and a change to one holds for this factory alone. So a fix has two parts:
+
+- **In this factory,** the highest level that it holds by itself: a hook of an exclusive resource, or a script of its own in `bin/` under a name that the skill does not use; then a field or a line of its `PLAN.md`; a sentence in a role last.
+- **For the skill,** a proposal: the level above, when only a script of the skill, a line under Attention or one of its templates can hold the rule. It goes in "To propose to the skill" of `RETRO.md`, with its evidence.
 
 ## Find the mistake classes
 
@@ -42,6 +47,6 @@ Each fix is a row of the Actions table of `RETRO.md`, with its level. Whoever th
 
 ## Keep the rule table
 
-Last, keep a table in the agent instruction file that pairs each rule with what enforces it. For the factory that table is "The rules and what holds them", in `references/lessons.md` of the skill. When the operator corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
+Last, keep a table in the agent instruction file that pairs each rule with what enforces it. For the factory that table is "The rules and what holds them", in `references/lessons.md` of the skill: the retrospective reads it and does not edit it, and a rule of this product is a line of its plan. When the operator corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
 
 **Reply:** each class with its evidence, the level you picked, and why a higher level didn't work.

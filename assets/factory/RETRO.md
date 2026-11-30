@@ -18,7 +18,7 @@ Copy the goal from `PLAN.md` at the start. Fill the result at the end, from `bin
 
 ## To judge in this round
 
-Copy here, at the start, what this round has to judge: the actions of the last retrospective, the rules that the skill adopted and that no round has judged yet (`references/lessons.md` of the skill, section 12), and each skill that the operator added for a framework. Each has the number that judges it. For an added skill, that number is how many times its agents loaded it. At the end, fill the result, and say whether it is kept, changed or dropped.
+Copy here, at the start, what this round has to judge: the actions of the last retrospective, the rules that the skill adopted and that no round has judged yet (`references/lessons.md` of the skill, section 12), and each skill that the operator added for a framework. Each has the number that judges it. For an added skill, that number is how many times its agents loaded it. At the end, fill the result, and say whether it is kept, changed or dropped. For a rule of the skill that verdict is a proposal: it goes under "To propose to the skill" too.
 
 | Rule, action or skill | Judged by | Result | Kept, changed or dropped |
 | --- | --- | --- | --- |
@@ -54,19 +54,18 @@ What costs more than it gives: reviews that change nothing, questions nobody nee
 
 Three to five, no more. Each one has an owner, and a way to check it in the next round.
 
-Take each action at the highest level that holds, as `skills/correct/SKILL.md` says. For the factory: a script that does it or refuses it, then a line under Attention in `bin/status.py`, then a field in a template, and a sentence in a role last. For a repository: a maintenance item proposed for the next round. An action that stays at the level of text says why nothing higher holds.
+Take each action at the highest level that holds, as `skills/correct/SKILL.md` says. For the factory of this product: a hook or a script of its own, then a field or a line of its plan, and a sentence in a role last. For a repository: a maintenance item proposed for the next round. What only the skill can hold, such as a line under Attention in `bin/status.py`, is not an action of this table: it is a proposal, below. An action that stays at the level of text says why nothing higher holds.
 
 | Action | Level | Owner | How we check it in the next round | State |
 | --- | --- | --- | --- | --- |
 | | | | | |
 
-## For the skill
+## To propose to the skill
 
-What this round teaches the skill that the factory was made from. Keep a lesson only when it will still hold in six months, and would change what an agent does. Show the three lists to the operator before the skill is edited.
+The retrospective never edits the skill that the factory was made from: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. What the round would teach the skill is written here, as proposals. Propose a lesson only when it will still hold in six months, and would change what an agent does. The operator decides whether a proposal reaches the people who maintain the skill.
 
-- **Accepted:** <the lesson, the edit and its file>
-- **Rejected:** <the lesson, and the reason>
-- **Backlog:** <what a script or a check could hold, and does not yet>
+- **Proposed:** <the lesson, its evidence, and the script, the check or the text that could hold it>
+- **Not proposed:** <the lesson, and the reason: it belongs to this product, or it will not hold>
 
 ## Numbers
 

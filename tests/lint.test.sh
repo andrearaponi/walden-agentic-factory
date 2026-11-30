@@ -108,4 +108,13 @@ if grep -q '^## For your coding agent$' "$SKILL/README.md" 2> /dev/null; then
   caught "a prompt that clones another repository than the commands is caught" "the prompt for a coding agent"
 fi
 
+# The documents cite sections of the factory's RETRO.md by their names. A tree whose template
+# names that section otherwise has nothing to break here.
+if grep -q '^## To propose to the skill$' "$SKILL/assets/factory/RETRO.md"; then
+  copy
+  sed 's/^## To propose to the skill$/## For the skill/' "$TREE/assets/factory/RETRO.md" > "$TREE/retro.new" && mv "$TREE/retro.new" "$TREE/assets/factory/RETRO.md"
+  caught "a section of RETRO.md that a document cites, and the template lost, is caught" "the sections of RETRO.md"
+  expect_grep "the lint names the document and the section" "SKILL.md cites the section 'To propose to the skill' of RETRO.md" "$SCRATCH/lint.out"
+fi
+
 finish
