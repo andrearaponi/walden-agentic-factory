@@ -9,11 +9,11 @@ TREE="$SCRATCH/tree"
 copy() {
   rm -rf "$TREE"; mkdir "$TREE"
   cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/tests" "$TREE/"
-  # The page for the operator, and the files that it links to: a tree older than them has
-  # none.
+  # The page for the operator, the files that it links to, and the script that installs the
+  # skill: a tree older than them has none. cp -p keeps the script executable.
   local f
-  for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md; do
-    if [ -f "$SKILL/$f" ]; then cp "$SKILL/$f" "$TREE/"; fi
+  for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md install.sh; do
+    if [ -f "$SKILL/$f" ]; then cp -p "$SKILL/$f" "$TREE/"; fi
   done
 }
 lint() { SKILL="$TREE" bash "$TESTS/lint.sh" > "$SCRATCH/lint.out" 2>&1; }
@@ -94,6 +94,18 @@ if [ -f "$SKILL/CHANGELOG.md" ]; then
   copy
   grep -v '^  version: ' "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
   caught "a SKILL.md without a version is caught" "the version of SKILL.md"
+fi
+
+# The prompt that README.md gives for a reader's coding agent names sections of the page,
+# and the address of the repository. A tree without that section has nothing to check.
+if grep -q '^## For your coding agent$' "$SKILL/README.md" 2> /dev/null; then
+  copy
+  sed 's/^## Before you start$/## Before the first round/' "$TREE/README.md" > "$TREE/readme.new" && mv "$TREE/readme.new" "$TREE/README.md"
+  caught "a section that the prompt for a coding agent names, and the page lost, is caught" "the prompt for a coding agent"
+  expect_grep "the lint names the section" "names the section 'Before you start'" "$SCRATCH/lint.out"
+  copy
+  sed 's#^git clone https://github.com/.*$#git clone https://github.com/someone/else.git#' "$TREE/README.md" > "$TREE/readme.new" && mv "$TREE/readme.new" "$TREE/README.md"
+  caught "a prompt that clones another repository than the commands is caught" "the prompt for a coding agent"
 fi
 
 finish
