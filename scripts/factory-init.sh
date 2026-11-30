@@ -39,7 +39,8 @@
 # A round that starts from a product is noted in the product's .open-rounds, which is of
 # this machine and never committed, until its bin/close.sh has kept what stays of it. While
 # one is open another is refused, unless it is started --with-open-rounds: a round that is
-# left open is a retrospective that nobody runs.
+# left open is a retrospective that nobody runs. A round takes a folder of its own, and a
+# name that no round kept in the product has: a closed folder and a used name are refused.
 set -euo pipefail
 
 SKILL=$(cd "$(dirname "$0")/.." && pwd)
@@ -183,6 +184,11 @@ if [ -n "$PRODUCT" ]; then
   if [ -n "$stale" ] && [ "$AS_IT_IS" = 0 ]; then
     die "the skill changed these templates since the product took them:$stale. Run $0 --update-product $PRODUCT and read what it brings in, or start this round with --as-it-is"
   fi
+  # A folder that bin/close.sh closed is the record of that round: its board, its plan and
+  # its numbers. One product ran four rounds in one folder, and they could not be told apart.
+  if [ -e "$DIR/state/closed" ]; then
+    die "$DIR is the folder of a round that was closed ($(sed -n 's/^closed: //p' "$DIR/state/closed" | head -n 1)): a new round takes a folder of its own. To go on with that round instead, remove $DIR/state/closed and run this again"
+  fi
   # A round of this product that was started on this machine and never closed.
   open=""
   if [ -f "$PRODUCT/.open-rounds" ] && [ "$WITH_OPEN" = 0 ]; then
@@ -210,6 +216,21 @@ if [ -n "$PRODUCT" ]; then
   esac
 fi
 if [ -z "$NAME" ]; then NAME=$(basename "$DIR"); fi
+# What stays of a round is kept in the product under its name: bin/close.sh makes the same
+# name of a folder out of it. The product is shared, so the name may be somebody else's.
+if [ -n "$PRODUCT" ] && [ ! -e "$DIR/state/origin" ]; then
+  slug=$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')
+  why=""
+  if [ -z "$slug" ]; then
+    why="the name of the round, \"$NAME\", has no letter or digit: what stays of the round is kept in the product under its name"
+  elif [ -n "$(find "$PRODUCT/rounds/$slug" -mindepth 1 -maxdepth 1 2> /dev/null | head -n 1)" ]; then
+    why="the product already keeps a round with the name \"$NAME\", in rounds/$slug: give this round a name of its own with --name"
+  fi
+  if [ -n "$why" ]; then
+    if [ "$made" = 1 ]; then rmdir "$DIR" 2> /dev/null || true; fi
+    die "$why"
+  fi
+fi
 mkdir -p "$DIR/board" "$DIR/roles" "$DIR/hooks" "$DIR/bin" "$DIR/state" "$DIR/wt" "$DIR/tools" "$DIR/tmp"
 
 # Escape what sed would read as syntax in the replacement.
