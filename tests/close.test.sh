@@ -322,6 +322,67 @@ else
   printf 'skip  this git has no merge-tree --write-tree: a squash is not seen, and the worktree stays\n'
 fi
 
+# A run left in a worktree a folder that git ignores and that this user cannot empty. git would
+# take the worktree off its list, and then stop at that folder: the files would stay, in a
+# folder that is no worktree any more. First a folder that cannot be read, then the worktree
+# itself, which cannot be written. A folder that is empty is in nobody's way, and a link is
+# only a link, wherever it leads. The one who runs the tests as root can write anywhere.
+if [ "$(id -u)" != 0 ]; then
+  if ! new_repo st feat-s; then fail "a worktree for the item with a folder that cannot be emptied"; finish; fi
+  ST=$WT
+  echo "cache" >> "$SCRATCH/checkout-st/.git/info/exclude"
+  mkdir -p "$ST/cache/deep" "$ST/cache/empty"; echo "left by a run" > "$ST/cache/deep/file"; echo "left by a run too" > "$ST/cache/log"
+  mkdir "$SCRATCH/of-the-machine"; echo "not of the worktree" > "$SCRATCH/of-the-machine/file"; ln -s "$SCRATCH/of-the-machine" "$ST/cache/link"
+  chmod 000 "$ST/cache/deep"; chmod 555 "$ST/cache/empty" "$SCRATCH/of-the-machine"
+  items S1 feat-s "delivered"
+  close
+  says st/feat-s 'not needed any more\. Everything in it is in origin/main\. What git ignores in it goes with it: cache' \
+    "a worktree with a folder that cannot be emptied is on the list as any other"
+  close --remove-merged
+  known=$(git -C "$SCRATCH/checkout-st" worktree list --porcelain | grep -c "^worktree $ST\$")
+  chmod 755 "$ST/cache/deep" 2> /dev/null
+  expect_exists "--remove-merged does not remove it" "$ST/README"
+  expect_eq "and git still has it as a worktree: nothing was done halfway" "$known" "1"
+  says st/feat-s 'not needed any more, and the folder feat-s/cache/deep cannot be emptied by this user: nothing of it was removed\. Everything in it is in origin/main\. What git ignores in it goes with it: cache' \
+    "it says which folder stands in the way"
+  chmod 555 "$ST"
+  close --remove-merged
+  chmod 755 "$ST" 2> /dev/null
+  expect_exists "nor is it removed when the worktree itself cannot be written" "$ST/README"
+  says st/feat-s 'not needed any more, and the folder feat-s cannot be emptied by this user: nothing of it was removed\. Everything in it is in origin/main\. What git ignores in it goes with it: cache' "and it says so"
+  close --remove-merged
+  expect_gone "once they can be written the worktree is removed, with the empty folder that could not" "$ST"
+  expect_exists "and what a link in it led to is still there" "$SCRATCH/of-the-machine/file"
+  chmod 755 "$SCRATCH/of-the-machine"
+fi
+
+# git refuses a worktree that somebody locked, and keeps it on its list. Then git stops
+# halfway: a stand-in takes the worktree off the list of its checkout, leaves its files, and
+# fails, as git does when a file cannot be deleted.
+if ! new_repo hw feat-w; then fail "a worktree for the item that git removes halfway"; finish; fi
+HW=$WT
+items W1 feat-w "delivered"
+close
+git -C "$HW" worktree lock "$HW"
+close --remove-merged
+says hw/feat-w 'not needed any more, and git did not remove it \(fatal: cannot remove a locked working tree[^)]*\): nothing of it was removed\. Everything in it is in origin/main' \
+  "a worktree that git refuses to remove stays whole, and it says why"
+expect_eq "git still has it as a worktree" "$(git -C "$SCRATCH/checkout-hw" worktree list --porcelain | grep -c "^worktree $HW\$")" "1"
+git -C "$HW" worktree unlock "$HW"
+mkdir -p "$SCRATCH/halfway"
+printf '%s\n' '#!/bin/sh' 'case " $* " in *" worktree remove "*)' '  for last; do :; done' \
+  "  rm -rf \"$SCRATCH/checkout-hw/.git/worktrees/feat-w\"" \
+  '  echo "error: failed to delete '"'"'$last'"'"': Operation not permitted" >&2; exit 1 ;;' 'esac' \
+  "exec \"$(command -v git)\" \"\$@\"" > "$SCRATCH/halfway/git"
+chmod +x "$SCRATCH/halfway/git"
+env -u HERDR_ENV PATH="$SCRATCH/halfway:$PATH" "$F/bin/close.py" --remove-merged > "$SCRATCH/close.out" 2>&1
+expect_exists "when git stops halfway through a removal, the files are still there" "$HW/README"
+says hw/feat-w "not needed any more, and git took it off its list of worktrees and then could not delete its files \\(error: failed to delete '[^']*': Operation not permitted\\): the folder is no worktree any more, and what is in it is still there\\. Remove it by hand\\. Everything in it is in origin/main" \
+  "it says what git did, and what is left to do"
+expect_no_grep "and it does not say that nothing was removed" 'wt/hw/feat-w: .*nothing of it was removed' "$SCRATCH/close.out"
+close
+says hw/feat-w 'stays\. It is not a git worktree' "the run after sees a folder that is no worktree"
+
 # --- What is not a round to close, and what cannot be kept ----------------------------------------
 
 "$SKILL/scripts/close.py" --product "$P" > "$SCRATCH/close.out" 2>&1
