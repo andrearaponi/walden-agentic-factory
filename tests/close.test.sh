@@ -291,6 +291,11 @@ expect_eq "the round that was started after this one is still noted as open" "$(
 : > "$F/state/panes.tsv"
 close --remove-merged
 expect_gone "outside Herdr, with no agent recorded, the listed worktree is removed" "$LIB"
+# The worktrees of the first repository are gone, and the copies were made anew: no worktree
+# says where its checkout was any more. The script remembers it.
+expect_grep "a round that is closed again after its worktrees are gone still takes the path of their checkout out of what it keeps" \
+  'in <the checkout of app>/README' "$K/RETRO.md"
+expect_eq "the path is nowhere in that copy" "$(grep -c -F "$SCRATCH/checkout-app" "$K/RETRO.md")" "0"
 
 # The pull request of an item is merged with a squash: the base has the work of its two
 # commits in one commit of its own. git merge-tree --write-tree, of git 2.38, sees it. The
@@ -337,9 +342,30 @@ env -u HERDR_ENV "$G/bin/close.py" --product "$SCRATCH/nowhere" > "$SCRATCH/clos
 expect_eq "nor is a folder that is not there" "$?" "1"
 env -u HERDR_ENV "$G/bin/close.py" --everything > "$SCRATCH/close.out" 2>&1
 expect_eq "an argument that it does not have is a mistake of the caller" "$?" "2"
+# The worktrees of this round were removed by hand before it was ever closed: its plan is what
+# still names the checkouts. A row as the template gives it; one whose path has no backticks
+# and ends with a slash, and whose name has them; one without the name of the repository;
+# and one that gives no path. Then a table of repositories that has no column for a checkout.
+GONE="$SCRATCH/gone"
+printf '| docs | `%s` | `origin/main` | `make check` | none | everything | ours |\n' "$GONE/docs" > "$SCRATCH/repos"
+{
+  printf '| `site` | %s/ | `origin/main` | `make check` | none | everything | ours |\n' "$GONE/site"
+  printf '|| `%s` | `origin/main` | `make check` | none | everything | ours |\n' "$GONE/unnamed"
+  printf '| notes | the clone in the usual place | `origin/main` | `make check` | none | everything | ours |\n'
+} >> "$SCRATCH/repos"
+awk -v rows="$SCRATCH/repos" '{ print } /^\| <short name> \|/ { while ((getline row < rows) > 0) print row }' "$G/PLAN.md" > "$SCRATCH/PLAN.new" && cp "$SCRATCH/PLAN.new" "$G/PLAN.md"
+printf '\n## Tools of the round\n\n| Repo | Viewer |\n| --- | --- |\n| app-docs | `%s` |\n' "$SCRATCH/tools/viewer" >> "$G/PLAN.md"
+echo "- 2026-11-30 11:00 · g-orchestrator · seen in $GONE/docs/guide.md, in $GONE/site/index.html and in $GONE/unnamed/notes.txt · board/STATUS.md" >> "$G/RETRO.md"
 env -u HERDR_ENV "$G/bin/close.py" --product "$P" > "$SCRATCH/close.out" 2>&1
 expect_eq "--product names the product that keeps what stays of it" "$?" "0"
-expect_exists "under the name of the round" "$P/rounds/a-plain-round/RETRO.md"
+KG="$P/rounds/a-plain-round"
+expect_exists "under the name of the round" "$KG/RETRO.md"
+expect_grep "a round that is closed after its worktrees are gone reads the checkouts in the Repositories table of its plan" \
+  'seen in <the checkout of docs>/guide\.md, in <the checkout of site>/index\.html and in <the checkout of a repository>/notes\.txt' "$KG/RETRO.md"
+expect_grep "the row of the kept plan has a word where the path was" '^\| docs \| `<the checkout of docs>` \| ' "$KG/PLAN.md"
+expect_eq "and no path of those checkouts is in the copies" "$(cat "$KG/RETRO.md" "$KG/PLAN.md" | grep -c -F "$GONE")" "0"
+expect_grep "a cell that gives no path is left as it is" '^\| notes \| the clone in the usual place \| ' "$KG/PLAN.md"
+expect_eq "and so is a table that has no column for the checkout" "$(grep -c -F "| app-docs | \`$SCRATCH/tools/viewer\` |" "$KG/PLAN.md")" "1"
 # The second time the round has no RETRO.md, and its numbers cannot be made.
 rm "$G/RETRO.md"
 printf '#!/bin/sh\necho "the board has a byte that is not text" >&2\nexit 1\n' > "$G/bin/metrics.py"
@@ -379,6 +405,18 @@ if [ "$(id -u)" != 0 ]; then
   expect_eq "and the product still notes it as open" "$(grep -c "^$X	" "$P/.open-rounds")" "1"
 fi
 
+# What the script remembers of the checkouts cannot be written: a later run would not know
+# them, so this one keeps nothing.
+Y="$SCRATCH/no-memory"
+start "$Y" --product "$P" --name "No memory" --prefix m --with-open-rounds
+local_locks "$Y"
+mkdir "$Y/state/close.checkouts"
+env -u HERDR_ENV "$Y/bin/close.py" > "$SCRATCH/close.out" 2>&1
+expect_eq "a round that cannot remember its checkouts is not closed" "$?" "1"
+expect_grep "it says which file could not be written" 'state/close\.checkouts of this folder could not be written .*: the round is not closed' "$SCRATCH/close.out"
+expect_gone "nothing of it is kept in the product" "$P/rounds/no-memory"
+expect_gone "and it is not marked closed" "$Y/state/closed"
+
 # --- A folder that was closed ---------------------------------------------------------------------
 
 start "$F" --product "$P" --name "Round One" --prefix t --with-open-rounds
@@ -392,5 +430,7 @@ expect_eq "and the product notes it as open again" "$(grep -c "^$F	" "$P/.open-r
 close
 expect_eq "and it can be closed again: the folder of the product is known as its own" "$?" "0"
 expect_exists "it is closed" "$F/state/closed"
+expect_grep "after any number of closings the checkout of the worktrees that are gone is still known" 'in <the checkout of app>/README' "$K/RETRO.md"
+expect_eq "and its path is still out of the copy" "$(grep -c -F "$SCRATCH/checkout-app" "$K/RETRO.md")" "0"
 
 finish
