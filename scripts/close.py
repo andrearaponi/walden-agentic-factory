@@ -34,7 +34,9 @@ a worktree goes with it, a file of local settings as much as a build: the list n
 The branch that bin/worktree.sh made for an item is deleted with its worktree when the base
 has all its commits; after a squash it stays, and so does any other branch. Nothing is
 removed when the board cannot be read, while an agent of this factory is running, or when
-that cannot be known: outside Herdr, with agents recorded in state/panes.tsv.
+that cannot be known: outside Herdr, with agents recorded in state/panes.tsv. A worktree
+with a folder that this user cannot empty is not removed either: git would take it off its
+list first, and then leave its files behind.
 
 It commits nothing in the product: the operator reads what changed there, and commits.
 It can be run again: the copies are made anew.
@@ -410,16 +412,42 @@ def look(path, repo, name, remote, fetched, open_items, names, locks):
     return "", {"tip": tip, "ahead": ahead, "base": base, "ignored": ignored, "what": what}
 
 
+def stuck(path):
+    """A folder of a worktree that this user cannot empty, as wt/<repo>/ has it, or "": one
+    that cannot be read, or one that has something in it and cannot be written. git takes a
+    worktree off its list before it deletes the files, and stops at such a folder."""
+    def closed(folder):
+        return not os.access(folder, os.R_OK | os.X_OK) or (not os.access(folder, os.W_OK) and bool(os.listdir(folder)))
+
+    if closed(path):
+        return os.path.basename(path)
+    for where, folders, _ in os.walk(path):
+        for name in sorted(folders):
+            folder = os.path.join(where, name)
+            if not os.path.islink(folder) and closed(folder):
+                return os.path.relpath(folder, os.path.dirname(path))
+    return ""
+
+
 def remove(path, name, facts, prefix):
     """Remove a worktree that is not needed, with git and without force: (removed, what to say)."""
     status, listed, _ = git(path, "worktree", "list", "--porcelain")
     checkout = listed.split("\n")[0][len("worktree "):] if status == 0 and listed.startswith("worktree ") else ""
     _, branch, _ = git(path, "symbolic-ref", "-q", "--short", "HEAD")
     if not checkout:
-        return False, "git did not say which checkout it belongs to"
+        return False, "git did not say which checkout it belongs to: nothing of it was removed"
+    in_the_way = stuck(path)
+    if in_the_way:
+        return False, "the folder %s cannot be emptied by this user: nothing of it was removed" % in_the_way
     status, _, error = git(checkout, "worktree", "remove", path)
     if status != 0:
-        return False, "git did not remove it (%s)" % (error or "status %d" % status)
+        error = error or "status %d" % status
+        status, listed, _ = git(checkout, "worktree", "list", "--porcelain")
+        there = [os.path.realpath(line[len("worktree "):]) for line in listed.split("\n") if line.startswith("worktree ")]
+        if status == 0 and os.path.realpath(path) not in there:
+            return False, ("git took it off its list of worktrees and then could not delete its files (%s): "
+                           "the folder is no worktree any more, and what is in it is still there. Remove it by hand" % error)
+        return False, "git did not remove it (%s): nothing of it was removed" % error
     went = ". What git ignored in it went with it: %s" % facts["ignored"] if facts["ignored"] else ""
     if not branch:
         return True, "removed" + went
@@ -528,7 +556,7 @@ def main():
                 removed += 1
                 print("  %s: %s" % (shown, said))
                 continue
-            print("  %s: not needed any more, and %s: nothing of it was removed. %s%s" % (shown, said, facts["what"], with_it))
+            print("  %s: not needed any more, and %s. %s%s" % (shown, said, facts["what"], with_it))
         elif may_remove:
             print("  %s: not needed any more. %s%s. It was not on the list of the run before, or it changed since: "
                   "it stays, and is on the list now" % (shown, facts["what"], with_it))
