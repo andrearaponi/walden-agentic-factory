@@ -78,9 +78,10 @@ expect_eq "the folder of the round is as it was: it is only read" "$(sums "$R")"
 expect_eq "the product has the plan, the team, the settings, and what the round had of its own" "$(files "$P/factory")" \
   "./PLAN.md ./bin/usage-report.sh ./checks/lockfile.status.sh ./docs/direction.md ./docs/logo.bin ./factory.env ./hooks/pre-e2e.sh ./skills/panel-guide/SKILL.md ./team.tsv "
 expect_eq "and the pages of a product" "$(cd "$P" && find . -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" \
-  ". ./.gitignore ./.skeleton ./LESSONS.md ./README.md ./factory ./rounds "
+  ". ./.gitattributes ./.gitignore ./.skeleton ./LESSONS.md ./README.md ./factory ./rounds "
 expect_eq "the template that each file was taken from is recorded, for the files that have one" "$(files "$P/.skeleton")" \
-  "./PLAN.md ./factory.env ./team.tsv "
+  "./.seen ./PLAN.md ./factory.env ./team.tsv "
+expect_eq "with a line for each in the list of the templates that the product has seen" "$(wc -l < "$P/.skeleton/.seen" | tr -d ' ')" "3"
 for rel in PLAN.md team.tsv factory.env; do
   expect_eq "$rel is recorded as taken from the template of now" "$(cmp -s "$P/.skeleton/$rel" "$T/$rel"; echo $?)" "0"
 done
@@ -125,7 +126,7 @@ expect_grep "it ends with what to do next" 'start a round: .* --product ' "$SCRA
 init --take board/real-test.md --take board/checklist.md --from "$R" --product "$P"
 expect_eq "--take brings the documents that the plan names into the product" "$?" "0"
 expect_grep "at their path, with the placeholders" '^Run it from \{\{FACTORY\}\}, as \{\{PREFIX\}\}tester\.$' "$P/factory/board/real-test.md"
-expect_eq "a file that has no template has none recorded" "$(files "$P/.skeleton")" "./PLAN.md ./factory.env ./team.tsv "
+expect_eq "a file that has no template has none recorded" "$(files "$P/.skeleton")" "./.seen ./PLAN.md ./factory.env ./team.tsv "
 
 # --- A round from that product --------------------------------------------------------------------
 
@@ -150,9 +151,17 @@ expect_grep "the role has the change of the round" '/credits' "$P/factory/roles/
 expect_grep "and the placeholder where the round had its name" '^# Role: MONITOR — \{\{NAME\}\}$' "$P/factory/roles/monitor.md"
 expect_eq "it differs from the template by that change alone" "$(diff "$T/roles/monitor.md" "$P/factory/roles/monitor.md" | grep -c '^[<>]')" "2"
 expect_eq "the template is recorded as what it was taken from" "$(cmp -s "$P/.skeleton/roles/monitor.md" "$T/roles/monitor.md"; echo $?)" "0"
+expect_eq "the template of the role is one that the product has seen" "$(grep -c '  roles/monitor.md$' "$P/.skeleton/.seen")" "1"
+git init -q "$P"; tgit -C "$P" add -A; tgit -C "$P" commit -q -m "the factory of the product"
 init --update-product "$P"
 expect_eq "the product is up to date with the skill" "$?" "0"
 before=$(files "$P")
+# The name of a file is the one that the folder has for it: a disk that does not tell a
+# capital from a small letter would let retro.md pass for RETRO.md, the record of the round.
+for wrong in retro.md Roles/monitor.md Bin/status.py State/panes.tsv; do
+  init --take "$wrong" --from "$R" --product "$P"
+  expect_eq "$wrong is not a name that the folder of the round has: it is not taken" "$?" "1"
+done
 init --take bin/status.py --from "$R" --product "$P"
 expect_eq "a script of the skill is not taken" "$?" "1"
 expect_grep "it says why" 'bin/status\.py is not taken: it is a script of the skill' "$SCRATCH/init.out"
@@ -197,6 +206,59 @@ expect_eq "--take needs the folder of the round" "$?" "2"
 init --take roles/monitor.md --from "$R"
 expect_eq "and the product" "$?" "2"
 expect_eq "the folder of the round is still as it was" "$(sums "$R")" "$(cat "$SCRATCH/before.sums")"
+
+# --- What a round has that is not a plain text of its own ---------------------------------------------
+
+L="$SCRATCH/factory-odd"
+init "$L" --name "odd-r1" --prefix acme
+mkdir -p "$L/docs" "$SCRATCH/elsewhere"
+printf '%s\n' "# A note of somebody else" > "$SCRATCH/elsewhere/note.md"
+ln -s "$SCRATCH/elsewhere" "$L/docs/shared"
+ln -s "$SCRATCH/elsewhere/note.md" "$L/hooks/linked.md"
+rm -rf "$L/checks"; ln -s "$SCRATCH/elsewhere" "$L/checks"
+# A hook in ISO-8859-1, with the path of the round and the name of an agent.
+printf '# caf\351: run from %s as acme-tester\n' "$L" > "$L/hooks/latin.sh"
+printf '# caf\351: run from {{FACTORY}} as {{PREFIX}}tester\n' > "$SCRATCH/latin.expected"
+# A plan with one byte that is not UTF-8, and a folder whose path begins as the round's does.
+printf 'Its designs are in %s-designs/panel.fig, and its caf\351 is closed.\n' "$L" >> "$L/PLAN.md"
+# A key in a text that is large, a file too large to read, and one that cannot be read.
+{ printf '%s%s\n' '-----BEGIN OPENSSH PRIV' 'ATE KEY-----'; head -c 300000 /dev/zero | tr '\0' 'a'; } > "$L/docs/big.md"
+head -c 2200000 /dev/zero > "$L/docs/huge.bin"
+echo "a secret of the machine" > "$L/docs/unreadable.md"; chmod 000 "$L/docs/unreadable.md"
+echo "# changed by the round" >> "$L/bin/status.py"
+init --new-product "$SCRATCH/product-odd" --from "$L"
+code=$?
+chmod 644 "$L/docs/unreadable.md"
+O="$SCRATCH/product-odd/factory"
+expect_eq "a round with links, other encodings and files that cannot be taken is adopted" "$code" "0"
+expect_eq "the product has its plan, its team and its hook, and nothing that a link leads to" "$(files "$O")" "./PLAN.md ./hooks/latin.sh ./team.tsv "
+expect_grep "it says which links it did not follow" 'not read, because a link leads there: hooks/linked\.md, checks/, docs/shared/$' "$SCRATCH/init.out"
+expect_eq "a text that is not UTF-8 gets the placeholders, and keeps its bytes" "$(cmp -s "$O/hooks/latin.sh" "$SCRATCH/latin.expected"; echo $?)" "0"
+expect_grep "a plan with a byte that is not UTF-8 is still read as the plan: it has the placeholders" '^Factory folder: `\{\{FACTORY\}\}`' "$O/PLAN.md"
+expect_eq "its goal is the template's" "$(part Goal "$O/PLAN.md")" "$(part Goal "$T/PLAN.md")"
+expect_grep "a path that only begins as the folder's is another folder: it has no placeholder" "designs are in $L-designs/panel\.fig" "$O/PLAN.md"
+expect_grep "a key is seen in a large text too" 'docs/big\.md \(it holds a private key\)' "$SCRATCH/init.out"
+expect_grep "a file that is too large is not taken, and it says so" 'docs/huge\.bin \(it is larger than 2 MB\)' "$SCRATCH/init.out"
+if [ "$(id -u)" != 0 ]; then
+  expect_grep "nor is a file that cannot be read" 'docs/unreadable\.md \(it cannot be read\)' "$SCRATCH/init.out"
+fi
+expect_grep "a script of the skill that the round changed is listed: it is a proposal to the skill" \
+  '^  the round has these scripts otherwise than the skill has them now: bin/status\.py$' "$SCRATCH/init.out"
+init --take docs/shared/note.md --from "$L" --product "$SCRATCH/product-odd"
+expect_eq "a file behind a link is not taken, also when it is asked by name" "$?" "1"
+ln -s "$SCRATCH/outside.md" "$O/roles-note.md"
+init --take hooks/README.md --from "$L" --product "$SCRATCH/product-odd"
+expect_eq "nothing is taken into a product whose factory/ has a link" "$?" "1"
+expect_gone "and nothing is written where the link leads" "$SCRATCH/outside.md"
+rm "$O/roles-note.md"
+
+# A round without factory.env: the team says the prefix of its agents.
+N="$SCRATCH/factory-no-env"
+init "$N" --name "no-env" --prefix acme
+rm "$N/factory.env"
+init --new-product "$SCRATCH/product-no-env" --from "$N"
+expect_grep "the team of the product has the placeholder, and not the prefix twice" '^\{\{PREFIX\}\}orchestrator	orchestrator	' "$SCRATCH/product-no-env/factory/team.tsv"
+expect_grep "it says where it read the prefix" 'does not say the prefix of its agents: the team says that it is "acme-"' "$SCRATCH/init.out"
 
 # --- A round whose agents had no prefix ----------------------------------------------------------------
 

@@ -42,10 +42,19 @@
 # change into the product's file with a three-way merge, for the operator to read and
 # commit. Where the skill and the product changed the same lines it leaves the markers of a
 # conflict and ends with status 1, and a round is refused on a file that has them.
-# --as-it-is starts the round on the product's files as they are.
+# --as-it-is starts the round on the product's files as they are. The update changes files
+# in place, so it wants the product in a git repository, with nothing uncommitted in
+# factory/ and .skeleton/: git is what shows the change, and takes it back.
+#
+# .skeleton/.seen has every template that a file of the product was taken from or brought up
+# to. A skill whose template is one of those, and not the last, is older than the product:
+# it merges nothing, and a round from it is refused unless it is told --as-it-is. Two people
+# with two versions of the skill would otherwise take each other's update back.
+#
+# The files of a product are files: a link in factory/ is refused.
 #
 # A round that starts from a product is noted in the product's .open-rounds, which is of
-# this machine and never committed, until its bin/close.sh has kept what stays of it. While
+# this machine and never committed, until its bin/close.py has kept what stays of it. While
 # one is open another is refused, unless it is started --with-open-rounds: a round that is
 # left open is a retrospective that nobody runs. A round takes a folder of its own, and a
 # name that no round kept in the product has: a closed folder and a used name are refused.
@@ -56,21 +65,52 @@ TEMPLATES="$SKILL/assets/factory"
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 die() { echo "factory-init: $*" >&2; exit 1; }
 # marked <file>: it has the markers that a merge leaves around a conflict.
-marked() { LC_ALL=C grep -I -q -E '^(<<<<<<<|>>>>>>>) ' "$1" 2> /dev/null; }
+marked() { LC_ALL=C grep -I -q -E '^(<<<<<<<|>>>>>>>)( |$)|^=======$' "$1" 2> /dev/null; }
+# The templates that a file of the product was taken from or brought up to, by their hash:
+# seen <path in factory/> <a template> says whether the product has had that one.
+seen() { grep -q -x -F -- "$(git hash-object --no-filters -- "$2")  $1" "$PRODUCT/.skeleton/.seen" 2> /dev/null; }
+note_seen() { if ! seen "$1" "$2"; then printf '%s  %s\n' "$(git hash-object --no-filters -- "$2")" "$1" >> "$PRODUCT/.skeleton/.seen"; fi; }
+# note_bases: every template that .skeleton/ keeps is one that the product has seen.
+note_bases() {
+  local base
+  while IFS= read -r -d '' base; do
+    if [ "$base" != "$PRODUCT/.skeleton/.seen" ]; then note_seen "${base#"$PRODUCT/.skeleton/"}" "$base"; fi
+  done < <(find "$PRODUCT/.skeleton" -type f -print0)
+}
+# product_pages: what a product has next to factory/, without writing over what is there.
+product_pages() {
+  local rel line
+  for rel in README.md LESSONS.md; do
+    if [ ! -e "$PRODUCT/$rel" ]; then cp "$SKILL/assets/product/$rel" "$PRODUCT/$rel"; fi
+  done
+  # Yours and your machine's are never committed, and two people add to .seen at once.
+  if [ ! -e "$PRODUCT/.gitignore" ]; then printf '%s\n' "# Yours and your machine's: never committed." > "$PRODUCT/.gitignore"; fi
+  for line in "local.env" ".open-rounds"; do
+    if ! grep -q -x -F -- "$line" "$PRODUCT/.gitignore" 2> /dev/null; then
+      if [ -s "$PRODUCT/.gitignore" ] && [ -n "$(tail -c 1 "$PRODUCT/.gitignore")" ]; then echo >> "$PRODUCT/.gitignore"; fi
+      printf '%s\n' "$line" >> "$PRODUCT/.gitignore"
+    fi
+  done
+  if ! grep -q -F -- ".skeleton/.seen merge=union" "$PRODUCT/.gitattributes" 2> /dev/null; then
+    if [ -s "$PRODUCT/.gitattributes" ] && [ -n "$(tail -c 1 "$PRODUCT/.gitattributes")" ]; then echo >> "$PRODUCT/.gitattributes"; fi
+    printf '%s\n' ".skeleton/.seen merge=union" >> "$PRODUCT/.gitattributes"
+  fi
+  note_bases
+}
 
-DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; WITH_OPEN=0; FROM=""; TAKE=(); MODE=round
+DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; PRODUCTS=0; AS_IT_IS=0; WITH_OPEN=0; FROM=""; TAKE=(); MODE=round
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=${2:?--name needs a value}; shift 2 ;;
     --prefix) PREFIX=${2?--prefix needs a value}; shift 2 ;;
     --update-scripts) UPDATE=1; shift ;;
-    --product) PRODUCT=${2:?--product needs the folder of the factory of a product}; shift 2 ;;
+    --product) PRODUCT=${2:?--product needs the folder of the factory of a product}; PRODUCTS=$((PRODUCTS + 1)); shift 2 ;;
     --as-it-is) AS_IT_IS=1; shift ;;
     --with-open-rounds) WITH_OPEN=1; shift ;;
     --from) FROM=${2:?--from needs the factory folder of a round}; shift 2 ;;
     --take) TAKE+=("${2:?--take needs the path of a file in the folder of the round}"); shift 2 ;;
-    --new-product) MODE=new-product; PRODUCT=${2:?--new-product needs a folder}; shift 2 ;;
-    --update-product) MODE=update-product; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; shift 2 ;;
+    --new-product) MODE="new-product"; PRODUCT=${2:?--new-product needs a folder}; PRODUCTS=$((PRODUCTS + 1)); shift 2 ;;
+    --update-product) MODE="update-product"; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; PRODUCTS=$((PRODUCTS + 1)); shift 2 ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "factory-init: unknown option $1" >&2; exit 2 ;;
     *)
@@ -79,6 +119,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$PRODUCTS" -gt 1 ]; then
+  echo "factory-init: give one of --product, --new-product and --update-product, with one folder" >&2; exit 2
+fi
+case "$NAME" in
+  *$'\n'*|*$'\t'*) echo "factory-init: the name of a round is one line, without a tab" >&2; exit 2 ;;
+esac
+# A path that starts with a dash would be read as an option by the commands below.
+case "$DIR" in -*) DIR="./$DIR" ;; esac
+case "$PRODUCT" in -*) PRODUCT="./$PRODUCT" ;; esac
+case "$FROM" in -*) FROM="./$FROM" ;; esac
 if [ "$MODE" = round ] && [ ${#TAKE[@]} -gt 0 ]; then MODE=take; fi
 if [ -n "$FROM" ] && [ "$MODE" != new-product ] && [ "$MODE" != take ]; then
   echo "factory-init: --from goes with --new-product, or with --take and --product" >&2; exit 2
@@ -130,12 +180,7 @@ if [ "$MODE" = new-product ]; then
       cp "$TEMPLATES/$rel" "$PRODUCT/.skeleton/$rel"
     done
   fi
-  for rel in README.md LESSONS.md; do
-    if [ ! -e "$PRODUCT/$rel" ]; then cp "$SKILL/assets/product/$rel" "$PRODUCT/$rel"; fi
-  done
-  if [ ! -e "$PRODUCT/.gitignore" ]; then
-    printf '%s\n' "# Yours and your machine's: never committed." "local.env" ".open-rounds" > "$PRODUCT/.gitignore"
-  fi
+  product_pages
   if [ -n "$FROM" ]; then
     cat <<EOF
 factory-init: $PRODUCT is the factory of a product, made out of $FROM
@@ -165,12 +210,16 @@ if [ -n "$PRODUCT" ]; then
     die "$PRODUCT is not the factory of a product: it has no factory/. --new-product makes one"
   fi
   PRODUCT=$(cd "$PRODUCT" && pwd)
+  if [ -L "$PRODUCT/factory" ] || [ -n "$(find "$PRODUCT/factory" -type l 2> /dev/null | head -n 1)" ]; then
+    die "$PRODUCT/factory is a link, or has a link in it: the files of a product are files, so that what is checked is what a round gets"
+  fi
 fi
 
 # --- The factory of a product: a file of a round ---------------------------------------------
 
 if [ "$MODE" = take ]; then
   report=$(adopt) || exit 1
+  note_bases
   echo "factory-init: $PRODUCT"
   printf '%s\n' "$report"
   echo "Read what was taken, and commit it with the operator's OK."
@@ -182,7 +231,13 @@ fi
 if [ "$MODE" = update-product ]; then
   if [ -n "$DIR" ]; then echo "factory-init: --update-product takes the folder of the product, and no other" >&2; exit 2; fi
   if ! command -v git > /dev/null 2>&1; then die "no git in PATH: the merge is git's"; fi
-  merged=""; conflicts=""; recorded=""; pending=""; current=0
+  if ! git -C "$PRODUCT" rev-parse --git-dir > /dev/null 2>&1; then
+    die "$PRODUCT is not in a git repository. The update changes its files in place: git is what shows the change, and takes it back. Run git init there and commit, then run this again"
+  fi
+  if [ -n "$(git -C "$PRODUCT" status --porcelain -- factory .skeleton 2> /dev/null)" ]; then
+    die "factory/ or .skeleton/ of $PRODUCT has changes that are not committed: commit them or take them back first, so that the update is one change to read"
+  fi
+  merged=""; conflicts=""; recorded=""; pending=""; older=""; current=0
   while IFS= read -r -d '' own; do
     rel=${own#"$PRODUCT/factory/"}
     src="$TEMPLATES/$rel"; base="$PRODUCT/.skeleton/$rel"
@@ -191,14 +246,17 @@ if [ "$MODE" = update-product ]; then
     if marked "$own"; then pending="$pending factory/$rel"; continue; fi
     if [ ! -f "$base" ]; then
       # Seen for the first time: the product's file is taken as made from the template of now.
-      mkdir -p "$(dirname "$base")"; cp "$src" "$base"; recorded="$recorded factory/$rel"; continue
+      mkdir -p "$(dirname "$base")"; cp "$src" "$base"; note_seen "$rel" "$src"; recorded="$recorded factory/$rel"; continue
     fi
+    note_seen "$rel" "$base"
     if cmp -s "$base" "$src"; then current=$((current + 1)); continue; fi
+    # A template that the product has had already, and is not its last: the skill that runs is the older one.
+    if seen "$rel" "$src"; then older="$older factory/$rel"; continue; fi
     count=0
     git merge-file -L "this product" -L "the skill, when the product took it" -L "the skill, now" \
       "$own" "$base" "$src" > /dev/null 2>&1 || count=$?
     if [ "$count" -ge 128 ]; then die "factory/$rel could not be merged: git merge-file failed"; fi
-    cp "$src" "$base"
+    cp "$src" "$base"; note_seen "$rel" "$src"
     if [ "$count" -gt 0 ]; then conflicts="$conflicts factory/$rel"; else merged="$merged factory/$rel"; fi
   done < <(find "$PRODUCT/factory" -type f -print0)
   echo "factory-init: $PRODUCT"
@@ -211,7 +269,10 @@ if [ "$MODE" = update-product ]; then
   if [ -n "$pending" ]; then
     echo "  STILL IN CONFLICT:$pending. The markers of an earlier update are there: decide between them, remove them, and commit. Nothing was merged into these files"
   fi
-  if [ -n "$conflicts$pending" ]; then exit 1; fi
+  if [ -n "$older" ]; then
+    echo "  OLDER SKILL for:$older. The product was brought up to a newer template than the one of the skill that runs: nothing was merged into these files. Install the newer skill"
+  fi
+  if [ -n "$conflicts$pending$older" ]; then exit 1; fi
   exit 0
 fi
 
@@ -237,15 +298,24 @@ fi
 
 # What the product would bring is checked before anything is made.
 if [ -n "$PRODUCT" ]; then
-  stale=""; unresolved=""; shadows=""
+  stale=""; older=""; unresolved=""; shadows=""
+  # The names of the skill's scripts, in small letters: some disks do not tell Bin/ from bin/.
+  scripts_there=" $(for script in "$SKILL"/scripts/*; do basename "$script"; done | tr '[:upper:]' '[:lower:]' | tr '\n' ' ')"
   while IFS= read -r -d '' own; do
     rel=${own#"$PRODUCT/factory/"}
-    case "$rel" in
-      bin/*) if [ -e "$SKILL/scripts/${rel#bin/}" ]; then shadows="$shadows factory/$rel"; fi ;;
+    lower=$(printf '%s' "$rel" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+      bin/*)
+        first=${lower#bin/}; first=${first%%/*}
+        case "$scripts_there" in *" $first "*) shadows="$shadows factory/$rel" ;; esac
+        ;;
     esac
-    if marked "$own"; then unresolved="$unresolved factory/$rel"; fi
     src="$TEMPLATES/$rel"; base="$PRODUCT/.skeleton/$rel"
-    if [ -f "$src" ] && [ -f "$base" ] && ! cmp -s "$base" "$src"; then stale="$stale factory/$rel"; fi
+    # Only a file that has a template is merged, so only such a file can have the markers of a merge.
+    if [ -f "$src" ] && marked "$own"; then unresolved="$unresolved factory/$rel"; fi
+    if [ -f "$src" ] && [ -f "$base" ] && ! cmp -s "$base" "$src"; then
+      if seen "$rel" "$src"; then older="$older factory/$rel"; else stale="$stale factory/$rel"; fi
+    fi
   done < <(find "$PRODUCT/factory" -type f -print0)
   if [ -n "$shadows" ]; then
     die "the product has$shadows: a script of the skill is not replaced by a product. Give it a name of its own, or propose the change to the skill"
@@ -253,26 +323,33 @@ if [ -n "$PRODUCT" ]; then
   if [ -n "$unresolved" ]; then
     die "these files of the product still have the markers of a conflict:$unresolved. Decide, remove the markers and commit, then start the round"
   fi
+  if [ -n "$older" ] && [ "$AS_IT_IS" = 0 ]; then
+    die "the skill that runs is older than this product, which was brought up to a newer template for:$older. Install the newer skill, or start this round with --as-it-is"
+  fi
   if [ -n "$stale" ] && [ "$AS_IT_IS" = 0 ]; then
     die "the skill changed these templates since the product took them:$stale. Run $0 --update-product $PRODUCT and read what it brings in, or start this round with --as-it-is"
   fi
-  # A folder that bin/close.sh closed is the record of that round: its board, its plan and
+  # A folder that bin/close.py closed is the record of that round: its board, its plan and
   # its numbers. One product ran four rounds in one folder, and they could not be told apart.
   if [ -e "$DIR/state/closed" ]; then
     die "$DIR is the folder of a round that was closed ($(sed -n 's/^closed: //p' "$DIR/state/closed" | head -n 1)): a new round takes a folder of its own. To go on with that round instead, remove $DIR/state/closed and run this again"
   fi
   # A round of this product that was started on this machine and never closed.
-  open=""
+  open=""; gone=""
   if [ -f "$PRODUCT/.open-rounds" ] && [ "$WITH_OPEN" = 0 ]; then
-    here=""; if [ -d "$DIR" ]; then here=$(cd "$DIR" && pwd); fi
+    here=""; if [ -d "$DIR" ]; then here=$(cd "$DIR" && pwd -P); fi
     while IFS=$'\t' read -r folder round _; do
-      if [ -n "$folder" ] && [ -d "$folder" ] && [ ! -e "$folder/state/closed" ] && [ "$folder" != "$here" ]; then
-        open="$open \"$round\" in $folder;"
-      fi
+      if [ -z "$folder" ]; then continue; fi
+      if [ ! -d "$folder" ]; then gone="$gone \"$round\" in $folder;"; continue; fi
+      if [ -e "$folder/state/closed" ] || [ "$(cd "$folder" && pwd -P)" = "$here" ]; then continue; fi
+      open="$open \"$round\" in $folder;"
     done < "$PRODUCT/.open-rounds"
   fi
+  if [ -n "$gone" ]; then
+    echo "factory-init: note: the product has these rounds as open, and their folders are not there:$gone a folder that was moved is still a round to close" >&2
+  fi
   if [ -n "$open" ]; then
-    die "a round of this product is not closed:$open run its bin/close.sh, which keeps what stays of it, or start this one with --with-open-rounds"
+    die "a round of this product is not closed:$open run its bin/close.py, which keeps what stays of it, or start this one with --with-open-rounds"
   fi
 fi
 
@@ -288,13 +365,14 @@ if [ -n "$PRODUCT" ]; then
   esac
 fi
 if [ -z "$NAME" ]; then NAME=$(basename "$DIR"); fi
-# What stays of a round is kept in the product under its name: bin/close.sh makes the same
+# What stays of a round is kept in the product under its name: bin/close.py makes the same
 # name of a folder out of it. The product is shared, so the name may be somebody else's.
 if [ -n "$PRODUCT" ] && [ ! -e "$DIR/state/origin" ]; then
   slug=$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')
+  if ! printf '%s' "$slug" | LC_ALL=C grep -q '^[a-z0-9]'; then slug=""; fi
   why=""
   if [ -z "$slug" ]; then
-    why="the name of the round, \"$NAME\", has no letter or digit: what stays of the round is kept in the product under its name"
+    why="the name of the round, \"$NAME\", has no letter from a to z or digit to start the name of a folder with: what stays of the round is kept in the product under its name"
   elif [ -n "$(find "$PRODUCT/rounds/$slug" -mindepth 1 -maxdepth 1 2> /dev/null | head -n 1)" ]; then
     why="the product already keeps a round with the name \"$NAME\", in rounds/$slug: give this round a name of its own with --name"
   fi
@@ -306,17 +384,21 @@ fi
 mkdir -p "$DIR/board" "$DIR/roles" "$DIR/hooks" "$DIR/bin" "$DIR/state" "$DIR/wt" "$DIR/tools" "$DIR/tmp"
 
 # Escape what sed would read as syntax in the replacement.
-esc() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
+esc() { printf '%s' "$1" | LC_ALL=C sed 's/[&|\\]/\\&/g'; }
 dir_e=$(esc "$DIR"); name_e=$(esc "$NAME")
 # put <source> <destination>: the file with the three placeholders filled. What is not text
 # is copied as it is, and a file that can be run stays one.
 put() {
+  local new="$2.new.$$"
+  # In the C locale sed takes a byte that is not UTF-8 as it is: the placeholders are ASCII.
   if [ ! -s "$1" ] || LC_ALL=C grep -I -q . "$1" 2> /dev/null; then
-    sed -e "s|{{FACTORY}}|$dir_e|g" -e "s|{{NAME}}|$name_e|g" -e "s|{{PREFIX}}|$PREFIX|g" "$1" > "$2"
+    LC_ALL=C sed -e "s|{{FACTORY}}|$dir_e|g" -e "s|{{NAME}}|$name_e|g" -e "s|{{PREFIX}}|$PREFIX|g" "$1" > "$new" \
+      || { rm -f "$new"; die "$2 could not be written from $1: nothing of it was left, and this can be run again"; }
   else
-    cp "$1" "$2"
+    cp "$1" "$new" || { rm -f "$new"; die "$2 could not be copied from $1: nothing of it was left, and this can be run again"; }
   fi
-  if [ -x "$1" ]; then chmod +x "$2"; fi
+  if [ -x "$1" ]; then chmod +x "$new"; fi
+  mv "$new" "$2"
 }
 
 created=0; kept=0; taken=0; added=0
@@ -343,14 +425,22 @@ if [ -n "$PRODUCT" ]; then
   # Where this folder came from: the closing of the round, and whoever asks, reads it.
   if [ ! -e "$DIR/state/origin" ]; then
     version=$(sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$SKILL/SKILL.md" | head -n 1)
-    commit=$(git -C "$PRODUCT" rev-parse --short HEAD 2> /dev/null || echo "not a repository")
-    if [ -n "$(git -C "$PRODUCT" status --porcelain 2> /dev/null)" ]; then commit="$commit, with changes that are not committed"; fi
+    top=$(git -C "$PRODUCT" rev-parse --show-toplevel 2> /dev/null || true)
+    if [ -z "$top" ]; then
+      commit="not a repository"
+    else
+      commit=$(git -C "$PRODUCT" rev-parse --short HEAD 2> /dev/null || echo "no commit yet")
+      if [ "$(cd "$top" && pwd -P)" != "$(cd "$PRODUCT" && pwd -P)" ]; then commit="$commit of $top, the repository that it is in"; fi
+      if [ -n "$(git -C "$PRODUCT" status --porcelain -- . 2> /dev/null)" ]; then commit="$commit, with changes that are not committed"; fi
+    fi
     printf '%s\n' "skill: ${version:-unknown}" "product: $PRODUCT" "product-commit: $commit" \
       "made: $(date '+%Y-%m-%d %H:%M')" > "$DIR/state/origin"
   fi
-  # The product remembers, on this machine, that this round is open: bin/close.sh takes the line out.
-  if ! awk -F'\t' -v dir="$DIR" '$1 == dir { found = 1 } END { exit found ? 0 : 1 }' "$PRODUCT/.open-rounds" 2> /dev/null; then
-    printf '%s\t%s\t%s\n' "$DIR" "$NAME" "$(date '+%Y-%m-%d %H:%M')" >> "$PRODUCT/.open-rounds"
+  # The product remembers, on this machine, that this round is open: bin/close.py takes the line out.
+  # A name given to awk with -v would lose its backslashes.
+  here=$(cd "$DIR" && pwd -P)
+  if ! HERE="$here" awk -F'\t' '$1 == ENVIRON["HERE"] { found = 1 } END { exit found ? 0 : 1 }' "$PRODUCT/.open-rounds" 2> /dev/null; then
+    printf '%s\t%s\t%s\n' "$here" "$NAME" "$(date '+%Y-%m-%d %H:%M')" >> "$PRODUCT/.open-rounds"
   fi
 fi
 
@@ -367,6 +457,9 @@ for src in "$SKILL"/scripts/*; do
 done
 
 echo "factory-init: $DIR"
+if inside=$(git -C "$DIR" rev-parse --show-toplevel 2> /dev/null) && [ -n "$inside" ]; then
+  echo "  note: this folder is inside the repository $inside: a factory folder works outside every repository"
+fi
 echo "  templates: $created created, $kept already there"
 if [ -n "$PRODUCT" ]; then
   echo "  product:   $PRODUCT: $taken of its files in place of the skill's, $added of its own"
