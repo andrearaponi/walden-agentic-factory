@@ -6,8 +6,11 @@
 What stays of a round goes in the factory of its product, in rounds/<round>/: RETRO.md, the
 plan of the round, and the numbers of bin/metrics.py. The factory of a product is shared,
 so in those copies the path of this folder, of the checkouts of its repositories and of
-the home are taken out. The product is the one that this folder was made from
-(state/origin), or the one that --product names, for a folder that was made without one.
+the home are taken out. The checkouts are those behind the worktrees of wt/, those that
+the Repositories table of PLAN.md names, and those that an earlier run wrote in
+state/close.checkouts: a round can be closed, and closed again, after its worktrees are
+gone. The product is the one that this folder was made from (state/origin), or the one
+that --product names, for a folder that was made without one.
 
 Then it lists the worktrees of wt/, each with what keeps it, or as not needed any more. A
 worktree is not needed when all of this holds:
@@ -204,12 +207,22 @@ def lock_holders(env):
 
 
 def checkouts():
-    """(repo, path) of the operator's checkout behind each worktree of wt/: paths of this machine."""
+    """(repo, path) of the operator's checkout of each repository of the round: paths of this
+    machine. A worktree of wt/ says where its checkout is, and says it no more once it is
+    removed: so each run writes the checkouts that it knows in state/close.checkouts, and
+    reads those of the run before. The Repositories table of PLAN.md names them too, also
+    for a round whose worktrees were gone before it was ever closed."""
     out, base = [], os.path.join(ROOT, "wt")
+
+    def add(repo, path):
+        pair = (repo.strip() or "a repository", path.strip().rstrip("/"))
+        if os.path.isabs(pair[1]) and pair not in out:
+            out.append(pair)
+
     try:
         repos = sorted(os.listdir(base))
     except OSError:
-        return out
+        repos = []
     for repo in repos:
         try:
             names = sorted(os.listdir(os.path.join(base, repo)))
@@ -218,12 +231,28 @@ def checkouts():
         for name in names:
             status, listed, _ = git(os.path.join(base, repo, name), "worktree", "list", "--porcelain")
             first = listed.split("\n")[0] if status == 0 else ""
-            if first.startswith("worktree ") and (repo, first[len("worktree "):]) not in out:
-                out.append((repo, first[len("worktree "):]))
+            if first.startswith("worktree "):
+                add(repo, first[len("worktree "):])
+    for line in (read(os.path.join(ROOT, "state", "close.checkouts")) or "").splitlines():
+        repo, _, path = line.partition("\t")
+        add(repo, path)
+    # The table of the plan whose second column is the checkout: the first is the name of
+    # the repository. The path is what the cell has between backticks, or the cell itself.
+    inside = False
+    for line in (read(os.path.join(ROOT, "PLAN.md")) or "").splitlines():
+        line = line.strip()
+        cells = [cell.strip() for cell in line[1:].split("|")] if line.startswith("|") else []
+        if len(cells) < 2:
+            inside = False  # a table ends with its rows
+        elif not inside:
+            inside = "checkout" in cells[1].lower()
+        else:
+            quoted = re.search(r"`([^`]+)`", cells[1])
+            add(re.sub(r"[*`]", "", cells[0]), quoted.group(1) if quoted else cells[1])
     return out
 
 
-def scrubber():
+def scrubber(known):
     """A function that takes the paths of this machine out of a text: this folder, also by
     the path that it was made with, the checkouts of its repositories, and the home."""
     pairs = {}
@@ -231,7 +260,7 @@ def scrubber():
     for folder in (ROOT, os.path.realpath(ROOT), made_as.group(1).rstrip("/") if made_as else ""):
         if os.path.isabs(folder):
             pairs[folder] = "<the folder of the round>"
-    for repo, path in checkouts():
+    for repo, path in known:
         for spelling in (path, os.path.realpath(path)):
             pairs.setdefault(spelling, "<the checkout of %s>" % repo)
     home = (os.environ.get("HOME") or "").rstrip("/")
@@ -454,10 +483,17 @@ def main():
     if os.path.isdir(kept) and os.listdir(kept) and (read(os.path.join(kept, ".round")) or "").strip() != mark:
         die('%s is already there, and this folder did not make it: another round of the product has the name "%s". '
             "Give this round a name of its own, ROUND in factory.env, and run this again" % (kept, name))
+    # What this run knows of the checkouts is written before anything is kept: a later run,
+    # with the worktrees gone, takes their paths out of its copies by it.
+    known = checkouts()
+    try:
+        write(os.path.join(ROOT, "state", "close.checkouts"), "".join("%s\t%s\n" % pair for pair in known))
+    except OSError as error:
+        die("state/close.checkouts of this folder could not be written (%s): the round is not closed" % error)
     try:
         os.makedirs(kept, exist_ok=True)
         write(os.path.join(kept, ".round"), mark + "\n")
-        names, notes = keep(kept, scrubber())
+        names, notes = keep(kept, scrubber(known))
     except OSError as error:
         die("what stays of the round could not be written in %s (%s): the round is not closed" % (kept, error))
     print("close: %s" % name)
