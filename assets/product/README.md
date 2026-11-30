@@ -13,6 +13,7 @@ The skill that it was made with, Walden Agentic Factory, is the same for every p
 | `LESSONS.md` | what the rounds of this product taught about working on it |
 | `rounds/` | what stays of each round: its `RETRO.md`, its plan and its numbers |
 | `local.env` | yours and your machine's: never committed |
+| `.open-rounds` | the rounds that you started from here on this machine and did not close yet: never committed |
 
 ## A round
 
@@ -22,7 +23,9 @@ A round works in a folder of its own, outside every repository, made from the sk
 <the skill>/scripts/factory-init.sh <work-folder> --product <this folder> --name "<round>" --prefix <prefix>
 ```
 
-That work folder is what the skill calls a factory folder: the plan, the roles, the board, the worktrees. The goal and the queue of the round are written there, in its `PLAN.md`. The round writes nothing here until it closes.
+That work folder is what the skill calls a factory folder: the plan, the roles, the board, the worktrees. The goal and the queue of the round are written there, in its `PLAN.md`. Nothing of the round is committed here until it closes.
+
+When the round is over, `bin/close.sh` in its work folder keeps what stays of it in `rounds/<round>/` here: its `RETRO.md`, its plan and its numbers, without the paths of your machine. It also says which worktrees are not needed any more. A new round is refused while one that you started is not closed.
 
 ## What changes this folder
 
