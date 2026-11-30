@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# factory-init.sh — create a factory folder from the skill's templates.
+# factory-init.sh — create a factory folder from the skill's templates, alone or with the
+# factory of a product laid over them.
 #
 #   factory-init.sh <factory-dir> [--name "<round name>"] [--prefix <agent-prefix>] [--update-scripts]
+#   factory-init.sh <factory-dir> --product <product-dir> [--name ...] [--prefix ...] [--as-it-is]
+#   factory-init.sh --new-product <product-dir>
+#   factory-init.sh --update-product <product-dir>
 #
 # Creates <factory-dir> with PLAN.md, RETRO.md, team.tsv, factory.env, roles/, board/,
-# hooks/ and skills/ from assets/factory, and bin/ with the runtime scripts. In the copied files
-# {{FACTORY}} becomes the folder's absolute path, {{NAME}} the round's name, and
+# hooks/, checks/ and skills/ from assets/factory, and bin/ with the runtime scripts. In the
+# copied files {{FACTORY}} becomes the folder's absolute path, {{NAME}} the round's name, and
 # {{PREFIX}} the prefix of the agent names followed by a hyphen.
 #
 # --prefix names this factory's agents <prefix>-orchestrator, <prefix>-spec and so on.
@@ -15,24 +19,127 @@
 # which is fine for the only factory of a session.
 #
 # Nothing that exists is overwritten; --update-scripts refreshes bin/ only.
+#
+# The factory of a product is a folder that lasts from round to round: the way of working on
+# that product, which its retrospectives change and its people share. --new-product makes
+# one, with factory/PLAN.md and factory/team.tsv taken from the templates.
+#
+# With --product, the factory folder of a round is made from the two. A file of the
+# product's factory/ takes the place of the template that has its path, and a file with a
+# path of its own is added: a hook, a check, a script in bin/, a document. A script of the
+# skill cannot be replaced that way. The folder of a round stays outside the product's.
+#
+# .skeleton/ in the product keeps the template that each of its files was taken from. When
+# the skill has changed a template since, the round is refused: --update-product brings the
+# change into the product's file with a three-way merge, for the operator to read and
+# commit. Where the skill and the product changed the same lines it leaves the markers of a
+# conflict and ends with status 1, and a round is refused on a file that has them.
+# --as-it-is starts the round on the product's files as they are.
 set -euo pipefail
 
 SKILL=$(cd "$(dirname "$0")/.." && pwd)
-DIR=""; NAME=""; PREFIX=""; UPDATE=0
+TEMPLATES="$SKILL/assets/factory"
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+die() { echo "factory-init: $*" >&2; exit 1; }
+# marked <file>: it has the markers that a merge leaves around a conflict.
+marked() { LC_ALL=C grep -I -q -E '^(<<<<<<<|>>>>>>>) ' "$1" 2> /dev/null; }
+
+DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; AS_IT_IS=0; MODE=round
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=${2:?--name needs a value}; shift 2 ;;
     --prefix) PREFIX=${2?--prefix needs a value}; shift 2 ;;
     --update-scripts) UPDATE=1; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --product) PRODUCT=${2:?--product needs the folder of the factory of a product}; shift 2 ;;
+    --as-it-is) AS_IT_IS=1; shift ;;
+    --new-product) MODE=new-product; PRODUCT=${2:?--new-product needs a folder}; shift 2 ;;
+    --update-product) MODE=update-product; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
     -*) echo "factory-init: unknown option $1" >&2; exit 2 ;;
     *)
       if [ -n "$DIR" ]; then echo "factory-init: give one directory" >&2; exit 2; fi
       DIR=$1; shift ;;
   esac
 done
+
+# --- The factory of a product: a new one -----------------------------------------------------
+
+if [ "$MODE" = new-product ]; then
+  if [ -n "$DIR" ]; then echo "factory-init: --new-product takes the folder of the product, and no other" >&2; exit 2; fi
+  if [ -e "$PRODUCT/factory" ]; then die "$PRODUCT already has a factory/: it is the factory of a product"; fi
+  mkdir -p "$PRODUCT/factory" "$PRODUCT/.skeleton" "$PRODUCT/rounds"
+  PRODUCT=$(cd "$PRODUCT" && pwd)
+  for rel in PLAN.md team.tsv; do
+    cp "$TEMPLATES/$rel" "$PRODUCT/factory/$rel"
+    cp "$TEMPLATES/$rel" "$PRODUCT/.skeleton/$rel"
+  done
+  for rel in README.md LESSONS.md; do
+    if [ ! -e "$PRODUCT/$rel" ]; then cp "$SKILL/assets/product/$rel" "$PRODUCT/$rel"; fi
+  done
+  if [ ! -e "$PRODUCT/.gitignore" ]; then
+    printf '%s\n' "# Yours and your machine's: never committed." "local.env" > "$PRODUCT/.gitignore"
+  fi
+  cat <<EOF
+factory-init: $PRODUCT is the factory of a product
+  factory/PLAN.md and factory/team.tsv are the templates of the skill: fill what lasts
+  from round to round, and leave the goal and the queue to each round
+  README.md says what goes where
+Next:
+  1. make it a repository of its own, so that its changes have a history and its people share it;
+  2. start a round: $0 <work-folder> --product $PRODUCT --name "<round>" --prefix <prefix>
+EOF
+  exit 0
+fi
+
+if [ -n "$PRODUCT" ]; then
+  if [ ! -d "$PRODUCT/factory" ]; then
+    die "$PRODUCT is not the factory of a product: it has no factory/. --new-product makes one"
+  fi
+  PRODUCT=$(cd "$PRODUCT" && pwd)
+fi
+
+# --- The factory of a product: what the skill changed since ----------------------------------
+
+if [ "$MODE" = update-product ]; then
+  if [ -n "$DIR" ]; then echo "factory-init: --update-product takes the folder of the product, and no other" >&2; exit 2; fi
+  if ! command -v git > /dev/null 2>&1; then die "no git in PATH: the merge is git's"; fi
+  merged=""; conflicts=""; recorded=""; pending=""; current=0
+  while IFS= read -r -d '' own; do
+    rel=${own#"$PRODUCT/factory/"}
+    src="$TEMPLATES/$rel"; base="$PRODUCT/.skeleton/$rel"
+    if [ ! -f "$src" ]; then continue; fi  # a file of the product's own: the skill has none to merge
+    # A conflict of an earlier update that nobody decided: nothing is merged on top of it.
+    if marked "$own"; then pending="$pending factory/$rel"; continue; fi
+    if [ ! -f "$base" ]; then
+      # Seen for the first time: the product's file is taken as made from the template of now.
+      mkdir -p "$(dirname "$base")"; cp "$src" "$base"; recorded="$recorded factory/$rel"; continue
+    fi
+    if cmp -s "$base" "$src"; then current=$((current + 1)); continue; fi
+    count=0
+    git merge-file -L "this product" -L "the skill, when the product took it" -L "the skill, now" \
+      "$own" "$base" "$src" > /dev/null 2>&1 || count=$?
+    if [ "$count" -ge 128 ]; then die "factory/$rel could not be merged: git merge-file failed"; fi
+    cp "$src" "$base"
+    if [ "$count" -gt 0 ]; then conflicts="$conflicts factory/$rel"; else merged="$merged factory/$rel"; fi
+  done < <(find "$PRODUCT/factory" -type f -print0)
+  echo "factory-init: $PRODUCT"
+  echo "  up to date with the skill: $current file(s)"
+  if [ -n "$recorded" ]; then echo "  seen for the first time, taken as made from the template of now:$recorded"; fi
+  if [ -n "$merged" ]; then echo "  the skill's changes are in:$merged. Read what changed, and commit"; fi
+  if [ -n "$conflicts" ]; then
+    echo "  CONFLICT in:$conflicts. The skill and the product changed the same lines: decide between the markers, remove them, and commit. A round is refused until then"
+  fi
+  if [ -n "$pending" ]; then
+    echo "  STILL IN CONFLICT:$pending. The markers of an earlier update are there: decide between them, remove them, and commit. Nothing was merged into these files"
+  fi
+  if [ -n "$conflicts$pending" ]; then exit 1; fi
+  exit 0
+fi
+
+# --- A factory folder ---------------------------------------------------------------------------
+
 if [ -z "$DIR" ]; then
-  echo "usage: factory-init.sh <factory-dir> [--name NAME] [--prefix PREFIX] [--update-scripts]" >&2
+  echo "usage: factory-init.sh <factory-dir> [--name NAME] [--prefix PREFIX] [--update-scripts] [--product DIR]" >&2
   exit 2
 fi
 # In most locales [a-z] also matches capitals and accented letters: check in the C locale.
@@ -49,24 +156,87 @@ if [ -n "$PREFIX" ]; then
   PREFIX="$PREFIX-"
 fi
 
+# What the product would bring is checked before anything is made.
+if [ -n "$PRODUCT" ]; then
+  stale=""; unresolved=""; shadows=""
+  while IFS= read -r -d '' own; do
+    rel=${own#"$PRODUCT/factory/"}
+    case "$rel" in
+      bin/*) if [ -e "$SKILL/scripts/${rel#bin/}" ]; then shadows="$shadows factory/$rel"; fi ;;
+    esac
+    if marked "$own"; then unresolved="$unresolved factory/$rel"; fi
+    src="$TEMPLATES/$rel"; base="$PRODUCT/.skeleton/$rel"
+    if [ -f "$src" ] && [ -f "$base" ] && ! cmp -s "$base" "$src"; then stale="$stale factory/$rel"; fi
+  done < <(find "$PRODUCT/factory" -type f -print0)
+  if [ -n "$shadows" ]; then
+    die "the product has$shadows: a script of the skill is not replaced by a product. Give it a name of its own, or propose the change to the skill"
+  fi
+  if [ -n "$unresolved" ]; then
+    die "these files of the product still have the markers of a conflict:$unresolved. Decide, remove the markers and commit, then start the round"
+  fi
+  if [ -n "$stale" ] && [ "$AS_IT_IS" = 0 ]; then
+    die "the skill changed these templates since the product took them:$stale. Run $0 --update-product $PRODUCT and read what it brings in, or start this round with --as-it-is"
+  fi
+fi
+
+made=0; if [ ! -e "$DIR" ]; then made=1; fi
 mkdir -p "$DIR"
 DIR=$(cd "$DIR" && pwd)
+if [ -n "$PRODUCT" ]; then
+  case "$(cd "$DIR" && pwd -P)/" in
+    "$(cd "$PRODUCT" && pwd -P)"/*)
+      if [ "$made" = 1 ]; then rmdir "$DIR" 2> /dev/null || true; fi
+      die "$DIR is inside the factory of the product: a round works in a folder of its own, outside every repository"
+      ;;
+  esac
+fi
 if [ -z "$NAME" ]; then NAME=$(basename "$DIR"); fi
 mkdir -p "$DIR/board" "$DIR/roles" "$DIR/hooks" "$DIR/bin" "$DIR/state" "$DIR/wt" "$DIR/tools" "$DIR/tmp"
 
 # Escape what sed would read as syntax in the replacement.
 esc() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
 dir_e=$(esc "$DIR"); name_e=$(esc "$NAME")
+# put <source> <destination>: the file with the three placeholders filled. What is not text
+# is copied as it is, and a file that can be run stays one.
+put() {
+  if [ ! -s "$1" ] || LC_ALL=C grep -I -q . "$1" 2> /dev/null; then
+    sed -e "s|{{FACTORY}}|$dir_e|g" -e "s|{{NAME}}|$name_e|g" -e "s|{{PREFIX}}|$PREFIX|g" "$1" > "$2"
+  else
+    cp "$1" "$2"
+  fi
+  if [ -x "$1" ]; then chmod +x "$2"; fi
+}
 
-created=0; kept=0
+created=0; kept=0; taken=0; added=0
 while IFS= read -r -d '' src; do
-  rel=${src#"$SKILL/assets/factory/"}
+  rel=${src#"$TEMPLATES/"}
   dst="$DIR/$rel"
   if [ -e "$dst" ]; then kept=$((kept + 1)); continue; fi
+  if [ -n "$PRODUCT" ] && [ -f "$PRODUCT/factory/$rel" ]; then src="$PRODUCT/factory/$rel"; taken=$((taken + 1)); fi
   mkdir -p "$(dirname "$dst")"
-  sed -e "s|{{FACTORY}}|$dir_e|g" -e "s|{{NAME}}|$name_e|g" -e "s|{{PREFIX}}|$PREFIX|g" "$src" > "$dst"
+  put "$src" "$dst"
   created=$((created + 1))
-done < <(find "$SKILL/assets/factory" -type f -print0)
+done < <(find "$TEMPLATES" -type f -print0)
+
+if [ -n "$PRODUCT" ]; then
+  while IFS= read -r -d '' src; do
+    rel=${src#"$PRODUCT/factory/"}
+    if [ -f "$TEMPLATES/$rel" ]; then continue; fi  # it took the place of a template, above
+    dst="$DIR/$rel"
+    if [ -e "$dst" ]; then kept=$((kept + 1)); continue; fi
+    mkdir -p "$(dirname "$dst")"
+    put "$src" "$dst"
+    added=$((added + 1))
+  done < <(find "$PRODUCT/factory" -type f -print0)
+  # Where this folder came from: the closing of the round, and whoever asks, reads it.
+  if [ ! -e "$DIR/state/origin" ]; then
+    version=$(sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$SKILL/SKILL.md" | head -n 1)
+    commit=$(git -C "$PRODUCT" rev-parse --short HEAD 2> /dev/null || echo "not a repository")
+    if [ -n "$(git -C "$PRODUCT" status --porcelain 2> /dev/null)" ]; then commit="$commit, with changes that are not committed"; fi
+    printf '%s\n' "skill: ${version:-unknown}" "product: $PRODUCT" "product-commit: $commit" \
+      "made: $(date '+%Y-%m-%d %H:%M')" > "$DIR/state/origin"
+  fi
+fi
 
 scripts=0
 for src in "$SKILL"/scripts/*; do
@@ -79,9 +249,12 @@ for src in "$SKILL"/scripts/*; do
   scripts=$((scripts + 1))
 done
 
+echo "factory-init: $DIR"
+echo "  templates: $created created, $kept already there"
+if [ -n "$PRODUCT" ]; then
+  echo "  product:   $PRODUCT: $taken of its files in place of the skill's, $added of its own"
+fi
 cat <<EOF
-factory-init: $DIR
-  templates: $created created, $kept already there
   scripts:   $scripts copied to bin/
   agents:    ${PREFIX}orchestrator, ${PREFIX}spec, ${PREFIX}implementer, … (see team.tsv)
 Next:
