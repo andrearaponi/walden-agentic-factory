@@ -1,0 +1,363 @@
+#!/usr/bin/env bash
+# status.test.sh — what bin/status.py says under Attention about the items: a worktree
+# that moved after the last review, rounds that keep finding a blocker or a major, a
+# finding that nobody owns, a commit that no line of the board follows, and a worktree
+# that moved under the command that holds a lock there.
+# shellcheck disable=SC1091
+. "$(dirname "$0")/lib.sh"
+new_factory
+cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"
+
+status() { env -u HERDR_ENV "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1; }
+
+# items <item> <feature> <phase> [...]: the Items table of STATUS.md, in the template of the factory.
+items() {
+  local n=0
+  : > "$SCRATCH/rows"
+  while [ $# -ge 3 ]; do
+    n=$((n + 1))
+    # shellcheck disable=SC2016  # the backticks are the table's
+    printf '| %d | %s | `%s` | %s | t-implementer | |\n' "$n" "$1" "$2" "$3" >> "$SCRATCH/rows"
+    shift 3
+  done
+  awk -v rows="$SCRATCH/rows" '
+    { print }
+    /^\| --- / && !done { while ((getline row < rows) > 0) print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+}
+# say <item> <feature> <line>: a line at the end of the item's board, as an agent writes it.
+say() {
+  local file="$F/board/$1-$2.md"
+  if [ ! -f "$file" ]; then cp "$F/board/_ITEM.md" "$file"; fi
+  printf '%s\n' "$3" >> "$file"
+}
+# forget <item> <feature>: the item's board, empty again.
+forget() { rm -f "$F/board/$1-$2.md"; }
+sha() { git -C "$1" rev-parse --short HEAD; }
+commit() { echo "$2" >> "$1/README"; tgit -C "$1" commit -q -a -m "$2"; }
+
+# A factory without a worktree of any item has prepared none yet, or its round is over: a
+# row can name what is not there. In a round that had ended, nine rows still said "ready"
+# after their worktrees were removed.
+mkdir -p "$F/wt/gone/_main"
+items A1 feat-a ready
+status
+expect_no_grep "a factory with no worktree of an item says nothing of the name in a row" 'no worktree wt/' "$SCRATCH/status.out"
+
+if ! new_repo app feat-a; then fail "a worktree for the item"; finish; fi
+APP=$WT
+
+# --- A verdict covers the commits it names ----------------------------------------------
+
+items A1 feat-a ready
+reviewed=$(sha "$APP")
+say A1 feat-a "DONE A1 review @ app=$reviewed: 0 blocker, 0 major, 2 minor"
+status
+expect_eq "status.py runs" "$?" "0"
+expect_no_grep "a verdict at the commit of the worktree raises nothing" '^  ! A1' "$SCRATCH/status.out"
+
+commit "$APP" "a fix of the minor findings"
+status
+expect_grep "a commit after the verdict is said" "^  ! A1: app is at $(sha "$APP"), the last review saw $reviewed" "$SCRATCH/status.out"
+
+items A1 feat-a "integrated in wt/app/_integration"
+status
+expect_grep "an integrated item is checked too" "^  ! A1: app is at $(sha "$APP")" "$SCRATCH/status.out"
+
+items A1 feat-a review
+status
+expect_no_grep "an item still in review is left alone: its fixes are in progress" '^  ! A1' "$SCRATCH/status.out"
+
+items A1 feat-a ready
+say A1 feat-a "DONE A1 delta @ app=$(sha "$APP"): clean"
+status
+expect_no_grep "a delta pass at the new commit clears it" '^  ! A1' "$SCRATCH/status.out"
+
+# The boards of a round that started before this rule have no commits in their verdicts.
+forget A1 feat-a
+say A1 feat-a "DONE A1 review: 0 blocker, 0 major, 2 minor"
+status
+expect_no_grep "a verdict in the old form raises nothing" '^  ! A1' "$SCRATCH/status.out"
+
+# An item with two repositories: the verdict must name both.
+if ! new_repo api feat-a; then fail "a second worktree for the item"; finish; fi
+API=$WT
+forget A1 feat-a
+say A1 feat-a "DONE A1 review @ app=$(sha "$APP"): 0 blocker, 0 major, 0 minor"
+status
+expect_grep "a repository that the verdict does not name is said" '^  ! A1: the last review names no commit of api' "$SCRATCH/status.out"
+say A1 feat-a "DONE A1 review @ app=$(sha "$APP") api=$(sha "$API"): 0 blocker, 0 major, 0 minor"
+status
+expect_no_grep "a verdict that names both repositories raises nothing" '^  ! A1' "$SCRATCH/status.out"
+say A1 feat-a "DONE A1 review @ app=$(sha "$APP"), api=$(sha "$API"), web=abcdef1: 0 blocker, 0 major, 0 minor"
+status
+expect_eq "a verdict that names a worktree which is gone does not stop status.py" "$?" "0"
+expect_no_grep "and raises nothing" '^  ! A1' "$SCRATCH/status.out"
+
+# --- Rounds that keep finding a blocker or a major ---------------------------------------
+
+# A second item, with its own worktree: an item in review has one.
+if ! new_repo svc feat-c; then fail "a worktree for a second item"; finish; fi
+items A1 feat-a ready A3 feat-c review
+say A3 feat-c "DONE A3 review @ app=1111111: 0 blocker, 2 major, 1 minor"
+say A3 feat-c "DONE A3 fixes"
+say A3 feat-c "DONE A3 review @ app=2222222: 1 blocker, 0 major, 0 minor"
+status
+expect_no_grep "two rounds with a major or a blocker raise nothing" '^  ! A3' "$SCRATCH/status.out"
+say A3 feat-c "DONE A3 fixes"
+say A3 feat-c "DONE A3 review @ app=3333333: 0 blocker, 1 major, 0 minor"
+status
+expect_grep "three such rounds in a row are said" '^  ! A3: the last 3 rounds each found a blocker or a major' "$SCRATCH/status.out"
+say A3 feat-c "DONE A3 fixes"
+say A3 feat-c "DONE A3 review @ app=4444444: 0 blocker, 0 major, 3 minor"
+status
+expect_no_grep "a round without them ends the count" '^  ! A3' "$SCRATCH/status.out"
+
+# A critical reading of the specification is a round too: it closes with "round 0".
+forget A3 feat-c
+say A3 feat-c "DONE A3 round 0 @ app=1111111: 0 blocker, 2 major, 1 minor"
+say A3 feat-c "DONE A3 round 0 @ app=2222222: 0 blocker, 1 major, 0 minor"
+say A3 feat-c "DONE A3 review @ app=3333333: 1 blocker, 0 major, 0 minor"
+status
+expect_grep "the readings of a specification count among the rounds" '^  ! A3: the last 3 rounds each found a blocker or a major' "$SCRATCH/status.out"
+items A1 feat-a ready
+forget A1 feat-a
+say A1 feat-a "DONE A1 review @ app=$(sha "$APP") api=$(sha "$API"): 0 blocker, 0 major, 0 minor"
+say A1 feat-a "DONE A1 round 0 @ app=abcdef1 api=abcdef2: 0 blocker, 0 major, 0 minor"
+status
+expect_no_grep "a round 0 line is not the verdict that a ready item needs" '^  ! A1' "$SCRATCH/status.out"
+items A1 feat-a ready A3 feat-c review
+
+# --- A factory that is paused -------------------------------------------------------------
+# Whether somebody works is asked to Herdr: here a stand-in answers that nobody does.
+
+fake_herdr
+in_herdr() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1; }
+log() { printf -- '- %s — %s\n' "$1" "$2" >> "$F/board/STATUS.md"; }
+
+items A3 feat-c review
+in_herdr
+expect_grep "nobody at work and an item open: the orchestrator may have stopped" \
+  '^  ! nobody is working, 1 item\(s\) are open and nothing waits on the operator' "$SCRATCH/status.out"
+log "2026-11-20 18:00" "factory paused: the budget is reached"
+in_herdr
+expect_grep "a paused factory says since when" '^  ! the factory is paused since 2026-11-20 18:00' "$SCRATCH/status.out"
+expect_no_grep "and the orchestrator is not blamed for it" 'the orchestrator may have stopped' "$SCRATCH/status.out"
+log "2026-11-21 09:00" "factory resumed"
+in_herdr
+expect_no_grep "a factory that resumed is not paused any more" 'the factory is paused' "$SCRATCH/status.out"
+expect_grep "and a stall is a stall again" 'the orchestrator may have stopped' "$SCRATCH/status.out"
+
+# --- Times that do not come from the clock ---------------------------------------------------
+# An agent that writes the time from memory drifts: in a live round an orchestrator was four
+# minutes ahead after four minutes. bin/metrics.py times the round from these lines.
+
+expect_no_grep "a log in the order of the clock is not blamed" 'the clock' "$SCRATCH/status.out"
+log "2026-11-21 08:30" "an event written with a time before the line above"
+in_herdr
+expect_grep "a log that goes back in time is under Attention" \
+  '^  ! the log goes back in time: 2026-11-21 09:00, then 2026-11-21 08:30' "$SCRATCH/status.out"
+items A3 feat-c review
+later=$(python3 -c 'import datetime; print((datetime.datetime.now() + datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M"))')
+log "$later" "an event dated half an hour from now"
+in_herdr
+expect_grep "a line dated after now is under Attention" "^  ! the log has a line dated $later, which is after now" "$SCRATCH/status.out"
+expect_no_grep "and a log in order is not said to go back" 'goes back in time' "$SCRATCH/status.out"
+
+# --- A finding that nobody owns -----------------------------------------------------------------
+# In a live round eight findings, all minors and nits, were still open at the pull request:
+# "if it wants", "to decide", or nobody at all.
+
+# finding <item> <feature> <id> <severity> <owner> <state>: a row of the Findings table of the board.
+finding() {
+  local file="$F/board/$1-$2.md"
+  if [ ! -f "$file" ]; then cp "$F/board/_ITEM.md" "$file"; fi
+  awk -v row="| $3 | $4 | a finding | $5 | $6 |" '{ print } /^\| <round>\.<number> \|/ { print row }' "$file" > "$file.new"
+  mv "$file.new" "$file"
+}
+
+forget A3 feat-c
+items A3 feat-c review
+cp "$F/board/_ITEM.md" "$F/board/A3-feat-c.md"
+status
+expect_no_grep "the row of the template is not a finding" 'have no owner' "$SCRATCH/status.out"
+finding A3 feat-c 1.1 major t-implementer open
+status
+expect_no_grep "a finding with an owner raises nothing" 'have no owner' "$SCRATCH/status.out"
+finding A3 feat-c 1.2 minor "" open
+finding A3 feat-c 1.3 nit "—" open
+finding A3 feat-c 1.4 nit "<the agent that acts>" open
+finding A3 feat-c 1.5 minor "" "closed @ abc1234"
+status
+expect_grep "findings without an owner are said, with their numbers" \
+  '^  ! A3: 3 finding\(s\) of its reviews have no owner \(1\.4, 1\.3, 1\.2\)' "$SCRATCH/status.out"
+items A3 feat-c ready
+status
+expect_grep "they are still said when the item is ready: the pull request is next" '^  ! A3: 3 finding' "$SCRATCH/status.out"
+items A3 feat-c delivered
+status
+expect_no_grep "and not once the item is delivered" 'have no owner' "$SCRATCH/status.out"
+
+# --- A commit that no line of the board follows -----------------------------------------------------
+# The orchestrator waits on the boards. A worker that commits and ends without its closing line
+# leaves a commit that nothing shows: in a live round such waits lasted 27 to 42 minutes.
+
+# ago <minutes> <format>: that time before now, as strftime writes it.
+ago() { python3 -c 'import datetime, sys; print((datetime.datetime.now() - datetime.timedelta(minutes=int(sys.argv[1]))).strftime(sys.argv[2]))' "$1" "$2"; }
+# commit_at <time> <message>: a commit of the worktree, made at that time.
+commit_at() { echo "$2" >> "$APP/README"; GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" tgit -C "$APP" commit -q -a -m "$2"; }
+
+forget A1 feat-a
+items A1 feat-a implementation
+made=$(ago 20 '%Y-%m-%dT%H:%M:%S')
+commit_at "$made" "a task, committed twenty minutes ago"
+status
+expect_no_grep "an item whose board has no dated line has not started: nothing is said" 'no line of the item' "$SCRATCH/status.out"
+say A1 feat-a "- $(ago 40 '%Y-%m-%d %H:%M') t-implementer: task 1 started"
+status
+expect_grep "a commit that no line of the board follows for 15 minutes is said" \
+  "^  ! A1: app is at $(sha "$APP"), committed at $(echo "$made" | cut -c12-16), and no line of the item's board follows it after (19|2[0-9]) minutes" "$SCRATCH/status.out"
+expect_eq "once, for the worktree that has it" "$(grep -c 'no line of the item' "$SCRATCH/status.out")" "1"
+say A1 feat-a "- $(ago 10 '%Y-%m-%d %H:%M') t-implementer: task 1 complete"
+status
+expect_no_grep "a line of the board after the commit clears it" 'no line of the item' "$SCRATCH/status.out"
+commit_at "$(ago 5 '%Y-%m-%dT%H:%M:%S')" "a fix, committed five minutes ago"
+status
+expect_no_grep "a commit of the last 15 minutes is work in progress" 'no line of the item' "$SCRATCH/status.out"
+forget A1 feat-a
+say A1 feat-a "- $(ago 40 '%Y-%m-%d %H:%M') t-implementer: task 1 started"
+commit_at "$(ago 20 '%Y-%m-%dT%H:%M:%S')" "a second task, twenty minutes ago"
+items A1 feat-a ready
+status
+expect_no_grep "a ready item is not checked: its last commit is the one the review saw" 'no line of the item' "$SCRATCH/status.out"
+items A1 feat-a implementation
+log "$(ago 30 '%Y-%m-%d %H:%M')" "factory paused: the night"
+in_herdr
+expect_no_grep "nor is a paused factory: its commits wait on purpose" 'no line of the item' "$SCRATCH/status.out"
+
+# --- A worktree that moves under the command that holds a lock -------------------------------------
+# In a live round a merge moved the head of the integration worktree a minute after the
+# end-to-end suite had started there. bin/with-lock.sh keeps the worktree and its commit in
+# the journal of the lock, and bin/status.py compares.
+
+rm -f "$SCRATCH/started"
+( cd "$APP" && exec "$F/bin/with-lock.sh" e2e --poll 1 -- sh -c "touch '$SCRATCH/started'; exec sleep 60" ) 2> /dev/null &
+holder=$!; BG_PIDS="$BG_PIDS $holder"
+if ! wait_for "$SCRATCH/started"; then fail "a command holds the lock in the worktree"; finish; fi
+before=$(sha "$APP")
+status
+expect_grep "the lock is shown as held by this factory" '^  e2e: held by this factory' "$SCRATCH/status.out"
+expect_no_grep "a worktree that stays at its commit raises nothing" 'while a command holds' "$SCRATCH/status.out"
+commit "$APP" "a merge, while the suite runs"
+status
+expect_grep "a head that moved while the lock is held is said, with both commits" \
+  "^  ! wt/app/feat-a moved from $before to $(sha "$APP") while a command holds e2e there" "$SCRATCH/status.out"
+pkill -P "$holder" 2> /dev/null; kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+status
+expect_no_grep "and no longer when the command has ended" 'while a command holds' "$SCRATCH/status.out"
+
+# The journal of a lock, written by hand: the worktree was one commit back when it was taken.
+# journal <pid> <factory>: a lock "other" that this process holds, for that factory.
+journal() {
+  rm -rf "$LOCKS/other.lock"; mkdir -p "$LOCKS/other.lock"
+  echo "$1 2026-11-28T10:00:00Z $APP sleep 60" > "$LOCKS/other.lock/owner"
+  echo "$2" > "$LOCKS/other.lock/root"
+  printf '%s\n%s\n' "$APP" "$(git -C "$APP" rev-parse HEAD~1)" > "$LOCKS/other.lock/head"
+}
+journal "$$" "$F"
+status
+expect_grep "a journal of this factory, with a running holder, is read" 'while a command holds other there' "$SCRATCH/status.out"
+journal "$$" "$SCRATCH/another-factory"
+status
+expect_no_grep "a worktree that moved under the lock of another factory is theirs to see" 'while a command holds' "$SCRATCH/status.out"
+sh -c 'exit 0' & gone=$!; wait "$gone" 2> /dev/null
+journal "$gone" "$F"
+status
+expect_no_grep "and a holder that is gone runs nothing" 'while a command holds' "$SCRATCH/status.out"
+rm -rf "$LOCKS/other.lock"
+
+# --- A Feature cell with a note after the name ------------------------------------------------------
+# In a live round three rows of the Items table had "(Walden: <feature>, revision)" after the
+# name of the worktree. bin/status.py took the whole cell for the name, found no such worktree,
+# and its checks on the worktrees of those items never ran.
+
+# row <item> <feature cell> <phase>: the Items table with that one row, its Feature cell as given.
+row() {
+  awk -v row="| 1 | $1 | $2 | $3 | t-implementer | |" '
+    { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+}
+
+forget A1 feat-a
+row A1 'feat-a (Walden: feat-x, revision)' ready
+reviewed=$(sha "$APP")
+say A1 feat-a "DONE A1 review @ app=$reviewed api=$(sha "$API"): 0 blocker, 0 major, 0 minor"
+commit "$APP" "a fix, after the verdict"
+status
+expect_grep "the worktree is the name that the cell starts with: a commit after the verdict is said" \
+  "^  ! A1: app is at $(sha "$APP"), the last review saw $reviewed" "$SCRATCH/status.out"
+# shellcheck disable=SC2016  # the backticks are the cell's
+row A1 '`feat-a` (Walden: `feat-x`, revision)' ready
+status
+expect_grep "and with the names between backticks" "^  ! A1: app is at $(sha "$APP"), the last review saw $reviewed" "$SCRATCH/status.out"
+
+forget A1 feat-a
+row A1 'feat-a (Walden: feat-x, revision)' implementation
+say A1 feat-a "- $(ago 40 '%Y-%m-%d %H:%M') t-implementer: task 1 started"
+commit_at "$(ago 20 '%Y-%m-%dT%H:%M:%S')" "a task, committed twenty minutes ago"
+status
+expect_grep "so is a commit that no line of the board follows" \
+  "^  ! A1: app is at $(sha "$APP"), committed at .* and no line of the item's board follows it" "$SCRATCH/status.out"
+
+# The name of a worktree can have dots and underscores: it is read whole.
+if ! new_repo lib feat_b.2; then fail "a worktree with a dot and an underscore in its name"; finish; fi
+LIB=$WT
+row A2 'feat_b.2 (Walden: feat-b, revision)' ready
+reviewed=$(sha "$LIB")
+say A2 feat_b.2 "DONE A2 review @ lib=$reviewed: 0 blocker, 0 major, 0 minor"
+commit "$LIB" "a fix, after the verdict"
+status
+expect_grep "a name with a dot and an underscore is read whole" "^  ! A2: lib is at $(sha "$LIB"), the last review saw $reviewed" "$SCRATCH/status.out"
+
+row A1 '—' implementation
+status
+expect_eq "a cell that names no worktree does not stop status.py" "$?" "0"
+expect_no_grep "and nothing is said of a worktree" '^  ! A1' "$SCRATCH/status.out"
+
+# --- A Feature cell that starts with a name no worktree has ------------------------------------------
+# The template of STATUS.md once gave the path of the worktrees, wt/<repo>/<name>, where it
+# meant their name. In a live round the orchestrator wrote the path: bin/approve.sh read "wt"
+# as the name and refused three approvals, and bin/status.py found no worktree and said nothing.
+
+row A1 'wt/app/feat-a (Walden: feat-x, revision)' spec
+status
+expect_grep "a cell that starts with the path of the worktree is said, with the name that was read" \
+  '^  ! A1: its Feature cell starts with "wt", and no worktree wt/<repo>/wt is there' "$SCRATCH/status.out"
+expect_grep "with the names that the worktrees of the factory do have" \
+  'no worktree wt/<repo>/wt is there \(the factory has feat-a, feat-c, feat_b\.2\)' "$SCRATCH/status.out"
+# shellcheck disable=SC2016  # the backticks are the cell's
+row A1 '`wt/app/feat-a`' "round 0"
+status
+expect_grep "and between backticks" '^  ! A1: its Feature cell starts with "wt"' "$SCRATCH/status.out"
+row A1 'feat-x (Walden: feat-a, revision)' review
+status
+expect_grep "so is a name that no worktree has, in any repository" '^  ! A1: its Feature cell starts with "feat-x"' "$SCRATCH/status.out"
+expect_eq "once for the item" "$(grep -c 'no worktree wt/' "$SCRATCH/status.out")" "1"
+# From its specification until it is integrated, an item has its worktrees.
+for phase in spec "round 0" implementation review ready; do
+  row A1 'feat-x' "$phase"
+  status
+  expect_grep "it is said of an item whose phase is $phase" '^  ! A1: its Feature cell starts with "feat-x"' "$SCRATCH/status.out"
+done
+row A1 'feat-a' review
+status
+expect_no_grep "the name of a worktree raises nothing" 'no worktree wt/' "$SCRATCH/status.out"
+row A2 'feat_b.2' implementation
+status
+expect_no_grep "a worktree in one repository of several is enough" 'no worktree wt/' "$SCRATCH/status.out"
+# Before its preparation an item has no worktree, and after its integration they can be gone.
+for phase in queued preparation reproduction "integrated in wt/app/_integration" delivered; do
+  row A1 'feat-x' "$phase"
+  status
+  expect_no_grep "nothing is said of an item whose phase is ${phase%% *}" 'no worktree wt/' "$SCRATCH/status.out"
+done
+
+finish

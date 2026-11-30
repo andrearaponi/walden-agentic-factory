@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # the backticks in the lines are those a document would have
+# preflight.test.sh — what bin/preflight-delivery.sh refuses: a head that names the machine
+# or the factory in a tracked file, a worktree that is not its head, and Walden evidence
+# that is stale. Walden is a stand-in here: the test needs no walden, and runs no proof.
+# shellcheck disable=SC1091
+. "$(dirname "$0")/lib.sh"
+new_factory
+if ! new_repo app feat-a; then fail "a worktree for the item"; finish; fi
+APP=$WT
+
+preflight() { "$F/bin/preflight-delivery.sh" "$@" > "$SCRATCH/preflight.out" 2>&1; }
+# write <file> <line>: a tracked file of the worktree with that line, committed.
+write() {
+  mkdir -p "$(dirname "$APP/$1")"
+  printf '%s\n' "$2" > "$APP/$1"
+  tgit -C "$APP" add "$1"; tgit -C "$APP" commit -q -m "write $1"
+}
+# drop <file>: the file leaves the head.
+drop() { tgit -C "$APP" rm -q "$1"; tgit -C "$APP" commit -q -m "drop $1"; }
+me=${USER:-$(id -un)}
+
+# --- A head that names nothing ------------------------------------------------------------
+
+preflight "$APP"
+expect_eq "a clean head with no local path passes" "$?" "0"
+expect_grep "and says how far it looked" "@ $(git -C "$APP" rev-parse --short HEAD): no local path in [0-9]+ tracked files; the evidence was not checked" "$SCRATCH/preflight.out"
+
+# Paths of other people are examples, and a repository writes them freely.
+write docs/running.md 'The socket is at `/home/herdr/.config/herdr/herdr.sock`, or `/Users/you/herdr.sock` on a Mac.'
+preflight "$APP"
+expect_eq "a home folder of somebody else is an example, not a leak" "$?" "0"
+
+# --- Paths of this machine and of this factory ---------------------------------------------
+
+write spec.md "The proofs run through \`$HOME/dev/tool.sh\` on this machine."
+preflight "$APP"
+expect_eq "the home folder of whoever runs it is refused" "$?" "1"
+expect_grep "with the file and the line" '^  spec\.md:1:' "$SCRATCH/preflight.out"
+expect_grep "and a closing line that says so" "REFUSED, 1 finding" "$SCRATCH/preflight.out"
+drop spec.md
+
+write spec.md "Set HF_DIR=$F/tmp/e2e before the run."
+preflight "$APP"
+expect_eq "the path of the factory folder is refused" "$?" "1"
+drop spec.md
+
+write spec.md "The logs are in ../$(basename "$F")/tmp/logs."
+preflight "$APP"
+expect_eq "the name of the factory folder in a path is refused" "$?" "1"
+drop spec.md
+
+write spec.md "On the other machine the checkout is in /home/$me/src."
+preflight "$APP"
+expect_eq "the user's name under /home is refused" "$?" "1"
+drop spec.md
+
+write spec.md 'Complete the task through `bin/with-lock.sh e2e` around `walden task complete`.'
+preflight "$APP"
+expect_eq "a script of the factory's bin/ is refused" "$?" "1"
+expect_grep "and the line is shown" 'bin/with-lock\.sh e2e' "$SCRATCH/preflight.out"
+write bin/with-lock.sh '#!/bin/sh'
+preflight "$APP"
+expect_eq "unless the repository tracks a file of that name: then it is its own" "$?" "0"
+drop bin/with-lock.sh; drop spec.md
+
+write spec.md 'The combined-with-lock.sh helper and sbin/with-lock.sh.old are other names.'
+preflight "$APP"
+expect_eq "a longer name that only contains a script's name passes" "$?" "0"
+drop spec.md
+
+# --- The head is what is delivered ----------------------------------------------------------
+
+echo "not committed" >> "$APP/README"
+preflight "$APP"
+expect_eq "a tracked file that differs from the head is refused" "$?" "1"
+expect_grep "as uncommitted" '^REFUSED uncommitted: 1 path' "$SCRATCH/preflight.out"
+git -C "$APP" checkout -q -- README
+echo "left by a run" > "$APP/left-behind.log"
+preflight "$APP"
+expect_eq "an untracked file is refused too: Walden counts it as a change" "$?" "1"
+rm -f "$APP/left-behind.log"
+
+# --- Walden evidence, with a stand-in for walden ----------------------------------------------
+# It records its arguments, prints the answer of the test and exits with the status given.
+
+BIN="$SCRATCH/standin"; mkdir -p "$BIN"
+cat > "$BIN/walden" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$WALDEN_CALLS"
+cat "$WALDEN_ANSWER"
+exit "$WALDEN_STATUS"
+EOF
+chmod +x "$BIN/walden"
+export WALDEN_CALLS="$SCRATCH/walden.calls" WALDEN_ANSWER="$SCRATCH/walden.answer" WALDEN_STATUS=0
+with_walden() { : > "$WALDEN_CALLS"; PATH="$BIN:$PATH" preflight "$@"; }
+
+with_walden "$APP" --all
+expect_eq "--all in a repository without Walden features passes" "$?" "0"
+expect_grep "and says that there is none" 'no Walden feature in this repository' "$SCRATCH/preflight.out"
+expect_eq "without asking walden" "$(wc -l < "$WALDEN_CALLS" | tr -d ' ')" "0"
+
+write .walden/specs/feat-a/tasks.md "tasks"
+write .walden/evidence/feat-a.json '{"evidence": 1}'
+evidence=$(git -C "$APP" rev-parse --short HEAD)
+
+printf '%s\n' "Summary: RELEASABLE — 1 feature(s) certified [feature: feat-a]" "- feat-a: chain=pass validation=pass decisions=pass evidence=pass" "- worktree: clean" > "$WALDEN_ANSWER"
+with_walden "$APP" feat-a
+expect_eq "a feature that walden certifies passes" "$?" "0"
+expect_eq "walden was asked for that feature" "$(cat "$WALDEN_CALLS")" "release check feat-a"
+expect_grep "and the closing line names it" 'walden release check: RELEASABLE for feat-a$' "$SCRATCH/preflight.out"
+with_walden "$APP" --all
+expect_eq "--all asks walden for the whole repository" "$(cat "$WALDEN_CALLS")" "release check"
+
+# A commit after the evidence, of a document only: every proof is stale.
+write docs/running.md "A sentence corrected after the evidence was committed."
+printf '%s\n' "Summary: NOT RELEASABLE — 7 blocker(s) [feature: feat-a]" "- feat-a: chain=pass validation=pass decisions=pass evidence=FAIL" \
+  "  - 1.1: stale-code [binding=current code=stale execution=supported]" "- worktree: clean" > "$WALDEN_ANSWER"
+WALDEN_STATUS=1 with_walden "$APP" feat-a
+expect_eq "evidence that walden calls stale is refused" "$?" "1"
+expect_grep "with walden's summary" '^REFUSED evidence: walden release check feat-a: NOT RELEASABLE — 7 blocker' "$SCRATCH/preflight.out"
+expect_grep "and with what was committed after the evidence" "^  feat-a: its evidence is of $evidence; 1 commit\(s\) after it changed 1 file\(s\): docs/running\.md" "$SCRATCH/preflight.out"
+expect_grep "and with the order that avoids it" 'Evidence is the last commit of a head' "$SCRATCH/preflight.out"
+
+printf '%s\n' "Error: feature not found: feat-z" > "$WALDEN_ANSWER"
+WALDEN_STATUS=1 with_walden "$APP" feat-z
+expect_eq "a feature that walden does not know is refused" "$?" "1"
+expect_grep "with what walden said" 'feature not found: feat-z' "$SCRATCH/preflight.out"
+
+# --- What it cannot check -------------------------------------------------------------------
+
+with_walden "$APP" feat-a --all
+expect_eq "features and --all together are a mistake of the caller" "$?" "2"
+preflight "$SCRATCH"
+expect_eq "a folder outside git cannot be checked" "$?" "2"
+preflight
+expect_eq "no argument prints the usage" "$?" "2"
+expect_grep "of the script" 'preflight-delivery.sh <worktree>' "$SCRATCH/preflight.out"
+# Only git and the system's tools in PATH: no walden.
+mkdir -p "$SCRATCH/gitonly"; ln -s "$(command -v git)" "$SCRATCH/gitonly/git"
+PATH="$SCRATCH/gitonly:/usr/bin:/bin" preflight "$APP" feat-a
+expect_eq "without walden the evidence cannot be checked, and it says so" "$?" "2"
+expect_grep "in one line" 'no walden in PATH' "$SCRATCH/preflight.out"
+
+finish

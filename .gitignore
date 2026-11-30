@@ -1,0 +1,7 @@
+# What a tool or a session leaves in the working folder, and never belongs in a commit.
+.DS_Store
+__pycache__/
+*.pyc
+
+# An exported session of an agent holds the names and the paths of the machine it ran on.
+/pi-session-*.html

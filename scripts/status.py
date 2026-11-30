@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""status.py — the factory at a glance. Read-only.
+
+  bin/status.py
+
+Prints the agents and what each is doing, the items with their phase, the questions that
+wait on the operator, the exclusive resources in use, the last events, and what needs
+attention: an agent blocked on a question in its pane, a factory where nobody works
+although items are open, an item whose row names worktrees that are not there, a worktree
+that moved after the last review of its item, rounds that keep finding a blocker or a
+major, a finding of a review that nobody owns, a commit of an open item that no line of
+its board follows, a worktree whose head moved under the command that holds a lock there,
+a resource that a dead holder left dirty, a full disk.
+A factory that was put on hold says so: its log has "factory paused" after the last
+"factory resumed".
+
+It reads team.tsv, board/STATUS.md and state/, asks Herdr for the agents' state, and looks
+at the machine's lock folder, which every factory on the machine shares.
+An agent counts as this factory's only when it runs in the pane recorded for its name in
+state/panes.tsv: another factory in the same Herdr session may use similar names.
+The section headings of STATUS.md are part of the format: "## Items",
+"## Waiting on the operator" with "### Blocking" and "### Non-blocking", and "## Log".
+So is the start of a Feature cell of the Items table: the name of the item's worktrees,
+<name> for wt/<repo>/<name>, without the path. What follows the name is a note for people,
+such as "(Walden: <feature>, revision)" for a revision whose Walden feature has another name.
+So are the reviewer's closing lines in the item boards:
+"DONE <item> review @ <repo>=<sha> [<repo>=<sha>]: <n> blocker, <n> major, <n> minor" and
+"DONE <item> delta @ <repo>=<sha>: clean". A verdict covers the commits it names. A closing
+line without commits, as the rounds of before wrote it, is not checked. The closing line of
+a critical reading, "DONE <item> round 0 @ <repo>=<sha>: <n> blocker, <n> major, <n> minor",
+counts among the rounds that found a blocker or a major. It is not the verdict that a ready
+item needs: bin/approve.sh reads it.
+So is the journal that bin/with-lock.sh keeps in the lock of a resource: "owner", "root",
+and "head", with the worktree in which the command was started and the commit it was at.
+It names one worktree: a command that builds from several is watched in that one alone.
+So is the table under "### Findings" of an item's board, with its columns "Finding",
+"Owner" and "State", and the lines of a board that start with "- YYYY-MM-DD HH:MM".
+"""
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATUS = os.path.join(ROOT, "board", "STATUS.md")
+CLOSED = ("ready", "integrated", "delivered", "merged", "done", "dropped")
+REVIEWED = ("ready", "integrated")  # phases in which the last verdict must cover the worktrees
+WITH_WORKTREES = ("spec", "round 0", "implementation", "review", "ready")  # phases of an item that has them
+LOW_DISK_GB = 20
+ROUNDS_IN_A_ROW = 3  # this many rounds with a blocker or a major: the fixes may share a premise
+QUIET_COMMIT_MINUTES = 15  # a commit of an open item that no line of its board follows for this long
+NOT_AN_OWNER = ("", "-", "—", "–", "?", "tbd", "none", "nobody", "n/a")
+OVER = ("delivered", "merged", "done", "dropped")  # phases in which a finding is nobody's any more
+DATED = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
+VERDICT = re.compile(r"\bDONE\s+(\S+)\s+(?:review|delta)\s+@\s*((?:[\w.-]+=[0-9a-fA-F]{7,40}[\s,]*)+):")
+ROUND = re.compile(r"\bDONE\s+(\S+)\s+(?:review|round 0)\b.*?(\d+) blocker, (\d+) major, (\d+) minor")
+
+
+def team():
+    rows = []
+    path = os.path.join(ROOT, "team.tsv")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("#") or not line.strip():
+                    continue
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3:
+                    rows.append((parts[0].strip(), parts[1].strip()))
+    return rows
+
+
+def agents_state():
+    """name -> (state, pane) of every named agent of the Herdr session, or None outside Herdr."""
+    if os.environ.get("HERDR_ENV") != "1":
+        return None
+    try:
+        proc = subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True, timeout=20)
+        data = json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return {a["name"]: (a.get("agent_status", "unknown"), a.get("pane_id"))
+            for a in (data.get("result", {}).get("agents") or []) if a.get("name")}
+
+
+def recorded_panes():
+    out = {}
+    path = os.path.join(ROOT, "state", "panes.tsv")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 2:
+                    out[parts[0]] = parts[1]
+    return out
+
+
+def lock_dir():
+    """The same folder bin/with-lock.sh uses: LOCK_DIR of factory.env, or the machine-wide default."""
+    path = os.path.join(ROOT, "factory.env")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                match = re.match(r"^\s*LOCK_DIR=(.*)$", line)
+                if match:
+                    try:
+                        parts = shlex.split(match.group(1), comments=True)
+                    except ValueError:
+                        parts = []
+                    if parts and parts[0]:
+                        return os.path.expanduser(parts[0])
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "agentic-factory", "locks")
+
+
+def sections():
+    """Lines of STATUS.md grouped by '## heading' and '## heading / ### heading'."""
+    out, current, sub = {}, "", ""
+    if not os.path.exists(STATUS):
+        return out
+    with open(STATUS, encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.rstrip("\n")
+            if line.startswith("## "):
+                current, sub = line[3:].strip().lower(), ""
+            elif line.startswith("### "):
+                sub = line[4:].strip().lower()
+            else:
+                out.setdefault(current, []).append(line)
+                if sub:
+                    out.setdefault(current + " / " + sub, []).append(line)
+    return out
+
+
+def items(lines):
+    rows = []
+    for line in lines:
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 4 or cells[1].lower() == "item" or set("".join(cells)) <= set("-: "):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def plain(text):
+    return re.sub(r"[*`_]", "", text).strip()
+
+
+def bare(text):
+    """A name from a cell of the Items table, without its Markdown marks. It keeps its underscores."""
+    return re.sub(r"[*`]", "", text).strip()
+
+
+def worktree_name(cell):
+    """The name of the item's worktrees, the <name> of wt/<repo>/<name>, from the Feature cell
+    of its row: the letters, digits, dots, underscores and hyphens that the cell starts with.
+    The rest of the cell is a note for people. bin/approve.sh finds the row of a worktree by
+    the same name."""
+    match = re.match(r"[A-Za-z0-9._-]+", bare(cell))
+    return match.group(0) if match else ""
+
+
+def no_such_worktree(item, name):
+    """What to say when the Feature cell of an item starts with a name that no worktree has:
+    there is no wt/<repo>/<name>. bin/approve.sh finds the item by that name, and the checks
+    below find its worktrees by it: with another name the first refuses and the others say
+    nothing. A cell that starts with no name at all says nothing here. Nor does a factory
+    without a worktree of any item: it has prepared none yet, or its round is over."""
+    base = os.path.join(ROOT, "wt")
+    if not name or not os.path.isdir(base):
+        return []
+    names = set()
+    for repo in os.listdir(base):
+        folder = os.path.join(base, repo)
+        if os.path.isdir(folder):
+            names.update(entry for entry in os.listdir(folder)
+                         if not entry.startswith("_") and os.path.isdir(os.path.join(folder, entry)))
+    if not names or name in names:
+        return []
+    return ['%s: its Feature cell starts with "%s", and no worktree wt/<repo>/%s is there (the factory has %s). '
+            "Start the cell with the name of the item's worktrees, without their path: bin/approve.sh and "
+            "the checks on its worktrees find them by it. If they were removed, the phase of the row is out "
+            "of date" % (item, name, name, cut(", ".join(sorted(names)), 120))]
+
+
+def board_of(item):
+    """The lines of the item's boards, board/<item>-<feature>.md, in the order they were written."""
+    out = []
+    folder = os.path.join(ROOT, "board")
+    if not item or not os.path.isdir(folder):
+        return out
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".md") and (name.startswith(item + "-") or name.startswith(item + ".")):
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    out.extend(line.rstrip("\n") for line in handle)
+            except OSError:
+                continue
+    return out
+
+
+def head_of(worktree):
+    try:
+        proc = subprocess.run(["git", "-C", worktree, "rev-parse", "HEAD"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def moved_after_review(item, name, lines):
+    """What to say when a worktree of the item, wt/<repo>/<name>, is not at the commit that
+    its last verdict names."""
+    seen = None
+    for line in lines:
+        match = VERDICT.search(line)
+        if match and match.group(1) == item:
+            seen = dict(pair.split("=") for pair in re.findall(r"[\w.-]+=[0-9a-fA-F]{7,40}", match.group(2)))
+    base = os.path.join(ROOT, "wt")
+    if seen is None or not name or not os.path.isdir(base):
+        return []
+    out = []
+    for repo in sorted(os.listdir(base)):
+        head = head_of(os.path.join(base, repo, name)) if os.path.isdir(os.path.join(base, repo, name)) else None
+        if head is None:
+            continue
+        if repo not in seen:
+            out.append("%s: the last review names no commit of %s" % (item, repo))
+        elif not head.lower().startswith(seen[repo].lower()):
+            out.append("%s: %s is at %s, the last review saw %s: the reviewer has to read the delta"
+                       % (item, repo, head[:len(seen[repo])], seen[repo]))
+    return out
+
+
+def paused_since(log):
+    """The time of the log line "factory paused", when no "factory resumed" follows it."""
+    since = None
+    for line in log:
+        text = line.lower()
+        if "factory paused" in text:
+            match = re.match(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})", line)
+            since = match.group(1) if match else "a time the log does not give"
+        elif "factory resumed" in text:
+            since = None
+    return since
+
+
+def clock_trouble(log, now):
+    """What the times of the log lines say about how they were written. They must come from
+    the clock: an agent that writes them from memory drifts, and bin/metrics.py times the
+    round from these lines. `now` is "YYYY-MM-DD HH:MM": such texts sort as times do."""
+    times = [match.group(1) for match in (re.match(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})", line) for line in log) if match]
+    why = "Whoever wrote it did not read the clock: a time comes from `date`, and bin/metrics.py times the round from these lines"
+    out = []
+    for before, after in zip(times, times[1:]):
+        if after < before:
+            out.append("the log goes back in time: %s, then %s. %s" % (before, after, why))
+            break
+    if times and max(times) > now:
+        out.append("the log has a line dated %s, which is after now. %s" % (max(times), why))
+    return out
+
+
+def rounds_in_a_row(item, lines):
+    """How many review rounds of the item, counted back from the last, found a blocker or a major."""
+    streak = 0
+    for line in lines:
+        match = ROUND.search(line)
+        if match and match.group(1) == item:
+            streak = streak + 1 if int(match.group(2)) + int(match.group(3)) > 0 else 0
+    return streak
+
+
+def findings_without_owner(lines):
+    """The findings of the item that nobody owns, from the table under "### Findings" of its
+    board: `| <finding> | <severity> | <what> | <owner> | <state> |`. A row of the template,
+    with `<…>` in its first cell, is not a finding, and a closed finding needs no owner."""
+    out, inside, owner_at, state_at = [], False, None, None
+    for line in lines:
+        if line.startswith("#"):
+            inside, owner_at, state_at = line.lstrip("#").strip().lower() == "findings", None, None
+            continue
+        if not inside or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if set("".join(cells)) <= set("-: "):
+            continue
+        if owner_at is None:
+            names = [plain(cell).lower() for cell in cells]
+            if "owner" in names:
+                owner_at = names.index("owner")
+                state_at = names.index("state") if "state" in names else None
+            continue
+        if not cells[0] or cells[0].startswith("<"):
+            continue
+        if state_at is not None and state_at < len(cells) and plain(cells[state_at]).lower().startswith("closed"):
+            continue
+        owner = cells[owner_at] if owner_at < len(cells) else ""
+        if owner.startswith("<") or plain(owner).lower() in NOT_AN_OWNER:
+            out.append(plain(cells[0]))
+    return out
+
+
+def commit_of(worktree):
+    """(short hash, time) of the commit the worktree is at, or None."""
+    try:
+        proc = subprocess.run(["git", "-C", worktree, "log", "-1", "--format=%h %ct"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    parts = proc.stdout.split()
+    if proc.returncode != 0 or len(parts) != 2 or not parts[1].isdigit():
+        return None
+    return parts[0], datetime.datetime.fromtimestamp(int(parts[1]))
+
+
+def commit_nobody_took(item, name, lines, now):
+    """What to say when a worktree of an open item, wt/<repo>/<name>, has a commit that no line
+    of the item's board follows, QUIET_COMMIT_MINUTES later: whoever made it ended without its
+    closing line, or wrote it before the commit. The orchestrator waits on the boards, so nothing
+    else shows such a commit. A board has minutes and no seconds: a line of the same minute
+    follows it."""
+    times = [match.group(1) for match in (DATED.match(line) for line in lines) if match]
+    base = os.path.join(ROOT, "wt")
+    if not times or not name or not os.path.isdir(base):
+        return []
+    out = []
+    for repo in sorted(os.listdir(base)):
+        path = os.path.join(base, repo, name)
+        found = commit_of(path) if os.path.isdir(path) else None
+        if found is None:
+            continue
+        minutes = int((now - found[1]).total_seconds() // 60)
+        if minutes >= QUIET_COMMIT_MINUTES and found[1].strftime("%Y-%m-%d %H:%M") > max(times):
+            out.append("%s: %s is at %s, committed at %s, and no line of the item's board follows it after %d "
+                       "minutes: read the pane of its holder, and hand the next step out"
+                       % (item, repo, found[0], found[1].strftime("%H:%M"), minutes))
+    return out
+
+
+def moved_under_lock(locks, name):
+    """What to say when the worktree in which the holder of a lock was started is not at the
+    commit it was at then: bin/with-lock.sh wrote both in its journal. Somebody merged or
+    committed there while the command ran, so what the command reports is about a tree that
+    changed under it. Only for a holder of this factory that is still running."""
+    folder = os.path.join(locks, name + ".lock")
+    try:
+        with open(os.path.join(folder, "head"), encoding="utf-8") as handle:
+            journal = handle.read().split("\n")
+        with open(os.path.join(folder, "root"), encoding="utf-8") as handle:
+            root = handle.read().strip()
+        with open(os.path.join(folder, "owner"), encoding="utf-8") as handle:
+            pid = int(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    if len(journal) < 2 or not journal[0] or not journal[1]:
+        return None
+    if os.path.realpath(root) != os.path.realpath(ROOT):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except OSError:
+        pass  # it runs, as another user
+    worktree, was = journal[0], journal[1]
+    now = head_of(worktree)
+    if now is None or now == was:
+        return None
+    shown = os.path.relpath(os.path.realpath(worktree), os.path.realpath(ROOT))
+    if shown.startswith(".."):
+        shown = worktree
+    return ("%s moved from %s to %s while a command holds %s there: what the command reports is about a "
+            "tree that changed under it. Run it again when it ends" % (shown, was[:7], now[:7], name))
+
+
+def cut(text, width):
+    return text if len(text) <= width else text[:width - 1] + "…"
+
+
+def main():
+    state = agents_state()
+    parts = sections()
+    attention = []
+
+    print("== Agents (%s)" % time.strftime("%Y-%m-%d %H:%M"))
+    working = 0
+    recorded = recorded_panes()
+    for name, role in team():
+        if state is None:
+            status, note = "?", ""
+        elif name in state and recorded.get(name) == state[name][1]:
+            status = state[name][0]
+            note = {"blocked": "  <- a question or an approval waits in its pane",
+                    "idle": "  (free)", "done": "  (free)"}.get(status, "")
+            if status == "working":
+                working += 1
+            if status == "blocked":
+                attention.append("%s is blocked on a question in its pane: read it and bring it to the operator" % name)
+        elif name in state:
+            status, note = "not running", "  <- the name is used by another agent, in pane %s" % state[name][1]
+            attention.append("%s: another agent of this Herdr session has this name; it is not this factory's" % name)
+        else:
+            status, note = "not running", ""
+        print("  %-26s %-13s %s%s" % (name, role, status, note))
+    if state is None:
+        print("  (Herdr is not reachable from here: run this from a pane inside Herdr)")
+
+    rows = items(parts.get("items", []))
+    open_items = [row for row in rows if not plain(row[3]).lower().startswith(CLOSED)]
+    paused = paused_since(parts.get("log", []))
+    now = datetime.datetime.now()
+    print("== Items (%d, %d open)" % (len(rows), len(open_items)))
+    for row in rows:
+        print("  %-8s %-30s %s" % (cut(row[1], 8), cut(row[2], 30), cut(plain(row[3]), 96)))
+        item, phase = bare(row[1]), plain(row[3]).lower()
+        worktree = worktree_name(row[2])
+        lines = board_of(item)
+        if phase.startswith(WITH_WORKTREES):
+            attention.extend(no_such_worktree(item, worktree))
+        if phase.startswith(REVIEWED):
+            attention.extend(moved_after_review(item, worktree, lines))
+        if not phase.startswith(CLOSED):
+            streak = rounds_in_a_row(item, lines)
+            if streak >= ROUNDS_IN_A_ROW:
+                attention.append("%s: the last %d rounds each found a blocker or a major: "
+                                 "check what the fixes assume before another fix" % (item, streak))
+            if not paused:
+                attention.extend(commit_nobody_took(item, worktree, lines, now))
+        if not phase.startswith(OVER):
+            orphans = findings_without_owner(lines)
+            if orphans:
+                attention.append("%s: %d finding(s) of its reviews have no owner (%s): write who acts in the "
+                                 "Findings table of its board, or nobody will" % (item, len(orphans), ", ".join(orphans[:8])))
+
+    blocking = [line for line in parts.get("waiting on the operator / blocking", []) if line.startswith("- **")]
+    others = [line for line in parts.get("waiting on the operator / non-blocking", []) if line.startswith("- **")]
+    print("== Waiting on the operator: %d blocking, %d non-blocking" % (len(blocking), len(others)))
+    for line in blocking:
+        print("  " + cut(plain(line[2:]), 150))
+
+    print("== Exclusive resources (shared by every factory on this machine)")
+    locks = lock_dir()
+    entries = sorted(os.listdir(locks)) if os.path.isdir(locks) else []
+    # A dirty resource keeps the lock of its dead holder: it is shown as dirty, not as held.
+    dirty = [name[:-6] for name in entries if name.endswith(".dirty")]
+    held = [name[:-5] for name in entries if name.endswith(".lock") and name[:-5] not in dirty]
+    for name in held:
+        try:
+            with open(os.path.join(locks, name + ".lock", "owner"), encoding="utf-8") as handle:
+                owner = handle.read().strip()
+        except OSError:
+            owner = "(unsigned)"
+        whose = "this factory" if ROOT in owner else "another factory"
+        print("  %s: held by %s: %s" % (name, whose, cut(owner, 110)))
+        moved = moved_under_lock(locks, name)
+        if moved:
+            attention.append(moved)
+    for name in dirty:
+        try:
+            with open(os.path.join(locks, name + ".dirty"), encoding="utf-8") as handle:
+                mark = handle.readline().strip()
+        except OSError:
+            mark = ""
+        print("  %s: DIRTY: %s" % (name, cut(mark, 130) or "(its mark cannot be read)"))
+        attention.append("%s was left dirty: nobody can use it until `bin/with-lock.sh %s --recover`, "
+                         "or `--clear` after its shared state was put back by hand" % (name, name))
+    if not held and not dirty:
+        print("  none in use")
+    free_gb = shutil.disk_usage(ROOT).free / 1e9
+    print("  disk of the factory folder: %.0f GB free" % free_gb)
+    if free_gb < LOW_DISK_GB:
+        attention.append("only %.0f GB free on disk: builds fail when it fills up" % free_gb)
+
+    print("== Last events")
+    for line in [line for line in parts.get("log", []) if line.startswith("- ")][-5:]:
+        print("  " + cut(line[2:], 170))
+
+    attention.extend(clock_trouble(parts.get("log", []), now.strftime("%Y-%m-%d %H:%M")))
+    if paused:
+        attention.append("the factory is paused since %s: to resume it, see \"Stopping and resuming\" "
+                         "in references/running.md" % paused)
+    elif state is not None and working == 0 and open_items:
+        if blocking:
+            attention.append("nobody is working and %d blocking question(s) wait on the operator" % len(blocking))
+        else:
+            attention.append("nobody is working, %d item(s) are open and nothing waits on the operator: "
+                             "the orchestrator may have stopped, prompt it" % len(open_items))
+    if attention:
+        print("== Attention")
+        for message in attention:
+            print("  ! " + message)
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        print(__doc__.strip())
+        sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)
+    sys.exit(main())

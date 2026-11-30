@@ -1,0 +1,48 @@
+# The agents of this factory. One per line, five columns separated by TABs:
+#
+#   name   role   kind   skills   arguments
+#
+# name       lowercase, [a-z][a-z0-9_-]*, 32 characters at most, and unique among all the agents
+#            of the Herdr session, other factories included. The names below carry the prefix
+#            chosen at setup; `bin/agents.py up --dry-run` checks that they are free
+# role       a file of roles/, without .md
+# kind       the agent CLI, as `herdr agent start --kind` names it (see `herdr agent start --help`).
+#            Each row has its own: one team can run on several CLIs
+# skills     the skills that the agent's CLI may list and load by itself: `all`, `none`, or names
+#            separated by commas. It is decided at setup, with the operator. bin/agents.py turns it
+#            into what each CLI takes, and refuses a name that the CLI would not find. A skill
+#            that a role reads by its path is a file like any other: it needs no entry here
+# arguments  what that CLI receives after `--`. {role_file}, {name} and {factory} are filled in.
+#            Give the role file as system prompt when the CLI can take one; when the arguments
+#            do not use {role_file}, bin/agents.py sends the role as the agent's first prompt.
+#
+# A line that starts with "#off " is an agent kept for later: `bin/agents.py add <name>` starts it.
+# `bin/agents.py add <new-name> --like <name>` copies a row, to scale a role.
+#
+# The arguments depend on the kind. Rounds have run on two CLIs, and these are their rows:
+#
+#   pi      --name {name} --model <provider/model> --append-system-prompt {role_file}
+#   claude  --name {name} --model <model> --effort <effort> --autocompact <window> --permission-mode auto --strict-mcp-config --disallowedTools Agent,Workflow,EnterWorktree --append-system-prompt-file {role_file}
+#
+# To move a row to the other CLI, change its kind and its arguments together. The option that
+# takes the role file is not the same: after --append-system-prompt, Claude Code reads the path
+# as the text of the role. bin/agents.py refuses a row of pi or of Claude Code that gives
+# {role_file} to the wrong option.
+#
+# The skill's references/agent-clis.md says what each option of the Claude Code row is for,
+# and what a row may need more: the skills an agent must load (the orchestrator needs the
+# herdr skill; spec needs walden and walden-testability), the tools it should not have, its
+# environment. A worker should not be able to start its own sub-agents: the factory is the
+# delegation.
+#
+# The rows below are written for pi. Replace <provider/model> with the model of each role.
+{{PREFIX}}orchestrator	orchestrator	pi	herdr	--name {name} --model <provider/model> --append-system-prompt {role_file}
+{{PREFIX}}spec	spec	pi	walden, walden-testability	--name {name} --model <provider/model> --append-system-prompt {role_file}
+{{PREFIX}}implementer	implementer	pi	walden	--name {name} --model <provider/model> --append-system-prompt {role_file}
+{{PREFIX}}implementer2	implementer	pi	walden	--name {name} --model <provider/model> --append-system-prompt {role_file}
+{{PREFIX}}reviewer	reviewer	pi	walden, walden-testability	--name {name} --model <provider/model> --append-system-prompt {role_file}
+#off {{PREFIX}}tester	tester	pi	none	--name {name} --model <provider/model> --append-system-prompt {role_file}
+#
+# A pane that never gets work. When agents run on a Claude Code subscription, the assistant
+# reads the account's usage there, with /usage. `bin/agents.py add usage` starts it.
+#off {{PREFIX}}usage	monitor	claude	none	--name {name} --model <model> --permission-mode default --strict-mcp-config --disallowedTools Agent,Workflow,EnterWorktree,Bash,Edit,Write,Read --append-system-prompt-file {role_file}

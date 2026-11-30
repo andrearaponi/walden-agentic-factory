@@ -1,0 +1,38 @@
+name: A problem with a round or a script
+description: The factory, or one of its scripts, did something you did not expect.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove what is private before you post. The boards, the logs and the output of the scripts carry the names and the paths of your repositories.
+
+        A vulnerability is not reported here: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked for or ran, what the factory did, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The output of the script, or of `bin/status.py`, without private names.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version of the skill
+      description: The `version` in the front matter of the installed SKILL.md.
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: Herdr, Walden and the agent CLI
+      description: The output of `herdr --version` and of `walden version`, and the CLI of the agents with its version.
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
