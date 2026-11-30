@@ -391,9 +391,15 @@ expect_grep "it is said, with its status and what it wrote to stderr" \
   '^  ! broken: this check of the factory ended with status 3 \(no such tool\)' "$SCRATCH/status.out"
 expect_grep "and so is what it printed before" '^  ! broken: what it saw before it broke$' "$SCRATCH/status.out"
 # shellcheck disable=SC2016  # the expressions are the check's own
-check slow 'sleep 30 & echo $! > "$ROOT/tmp/slow.pid"' 'wait'
+check slow 'sleep 120 & echo $! > "$ROOT/tmp/slow.pid"' 'wait'
+began=$(date +%s)
 FACTORY_CHECK_SECONDS=1 status
-expect_eq "a check that takes too long does not stop status.py" "$?" "0"
+code=$?; took=$(( $(date +%s) - began ))
+expect_eq "a check that takes too long does not stop status.py" "$code" "0"
+# The check would run for two minutes. A status that comes back within thirty seconds did
+# not wait for it: the bound is wide, so that a busy machine does not fail it.
+if [ "$took" -lt 30 ]; then pass "status.py goes on at the limit, and does not wait for the check to end"
+else fail "status.py goes on at the limit, and does not wait for the check to end" "it took $took seconds"; fi
 expect_grep "it is stopped, and said" '^  ! slow: this check of the factory took more than 1 seconds and was stopped' "$SCRATCH/status.out"
 expect_grep "and the checks after it still run" '^  ! where: ' "$SCRATCH/status.out"
 started=$(cat "$F/tmp/slow.pid" 2> /dev/null); gone=no; n=0
