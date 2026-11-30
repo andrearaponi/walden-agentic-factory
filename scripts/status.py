@@ -46,6 +46,7 @@ import datetime
 import json
 import os
 import re
+import selectors
 import shlex
 import shutil
 import signal
@@ -58,6 +59,8 @@ STATUS = os.path.join(ROOT, "board", "STATUS.md")
 # What a check of the factory's own gets before status.py goes on without it. The variable is
 # for the tests of the skill: a factory does not set it.
 CHECK_SECONDS = int(os.environ.get("FACTORY_CHECK_SECONDS") or 10)
+CHECK_BYTES = 64 * 1024  # what a check may print before it is stopped
+CHECK_LINES = 20  # the lines of one check that Attention shows
 CLOSED = ("ready", "integrated", "delivered", "merged", "done", "dropped")
 REVIEWED = ("ready", "integrated")  # phases in which the last verdict must cover the worktrees
 WITH_WORKTREES = ("spec", "round 0", "implementation", "review", "ready")  # phases of an item that has them
@@ -395,49 +398,111 @@ def cut(text, width):
     return text if len(text) <= width else text[:width - 1] + "…"
 
 
+def shown(text):
+    """A line that a check printed, as Attention shows it: without the characters that move the
+    cursor, ring or colour. What a check prints can come from a repository: the name of a
+    file or of a branch, the subject of a commit."""
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text.replace("\t", " ")).strip()
+
+
+def run_check(script):
+    """(status, printed, errors, stopped) of one check of the factory. The check gets
+    CHECK_SECONDS and CHECK_BYTES of output: past either it is stopped, and `stopped` says
+    which. It runs in a process group of its own, which is killed whole when the check is
+    stopped and when status.py itself is. Once the check has ended, what it printed by then
+    is all that is read: a process that it left behind does not hold status.py."""
+    proc = subprocess.Popen(["bash", script], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=dict(os.environ, ROOT=ROOT), start_new_session=True)
+    read = {proc.stdout: [], proc.stderr: []}
+    stopped, total, deadline = "", 0, time.monotonic() + CHECK_SECONDS
+    try:
+        with selectors.DefaultSelector() as selector:
+            for pipe in read:
+                selector.register(pipe, selectors.EVENT_READ)
+            while selector.get_map():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    stopped = "took more than %d seconds" % CHECK_SECONDS
+                    break
+                ended = proc.poll() is not None
+                events = selector.select(0 if ended else min(left, 0.1))
+                for key, _ in events:
+                    data = os.read(key.fd, 65536)
+                    if data:
+                        read[key.fileobj].append(data)
+                        total += len(data)
+                    else:
+                        selector.unregister(key.fileobj)
+                if total > CHECK_BYTES:
+                    stopped = "printed more than %d KB" % (CHECK_BYTES // 1024)
+                    break
+                if ended and not events:
+                    break
+        if not stopped:
+            try:
+                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                stopped = "took more than %d seconds" % CHECK_SECONDS
+    finally:
+        # A check that has not ended is not reaped, so its pid still names its group and nothing else.
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        for pipe in read:
+            pipe.close()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+    printed, errors = (b"".join(read[pipe]).decode("utf-8", "replace") for pipe in (proc.stdout, proc.stderr))
+    return proc.returncode, printed, errors, stopped
+
+
 def own_checks():
     """What the factory's own checks say: every checks/<name>.status.sh, run with bash in the
     factory folder. A line that a check prints is a line under Attention, after its name. A
     check that broke is said too: silent because it broke looks like silent because it found
-    nothing. Each check runs in a process group of its own, so that one that is stopped takes
-    what it started with it."""
+    nothing. So is a check that is not a file, which did not run."""
     out = []
     folder = os.path.join(ROOT, "checks")
     if not os.path.isdir(folder):
         return out
     for file in sorted(os.listdir(folder)):
-        if not file.endswith(".status.sh") or not os.path.isfile(os.path.join(folder, file)):
+        if file.startswith(".") or not file.endswith(".status.sh"):
             continue
         name = file[:-len(".status.sh")]
+        if not os.path.isfile(os.path.join(folder, file)):
+            out.append("%s: checks/%s is not a file, so this check of the factory did not run: it is a "
+                       "folder, or a link that leads nowhere" % (name, file))
+            continue
         try:
-            proc = subprocess.Popen(["bash", os.path.join(folder, file)], cwd=ROOT, text=True,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=dict(os.environ, ROOT=ROOT), start_new_session=True)
+            status, printed, errors, stopped = run_check(os.path.join(folder, file))
         except OSError as error:
             out.append("%s: this check of the factory did not start (%s): checks/%s" % (name, error, file))
             continue
-        try:
-            printed, errors = proc.communicate(timeout=CHECK_SECONDS)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                pass
-            proc.communicate()
-            out.append("%s: this check of the factory took more than %d seconds and was stopped: make "
-                       "checks/%s quicker, or it says nothing" % (name, CHECK_SECONDS, file))
-            continue
-        for line in printed.splitlines():
-            if line.strip():
-                out.append("%s: %s" % (name, cut(line.strip(), 300)))
-        if proc.returncode != 0:
-            first = (errors.strip().splitlines() or [""])[0]
+        lines = [line for line in (shown(line) for line in printed.splitlines()) if line]
+        for line in lines[:CHECK_LINES]:
+            out.append("%s: %s" % (name, cut(line, 300)))
+        if len(lines) > CHECK_LINES:
+            out.append("%s: and %d more line(s), which are not shown: a check says in a few lines what "
+                       "somebody must look at" % (name, len(lines) - CHECK_LINES))
+        if stopped:
+            out.append("%s: this check of the factory %s and was stopped: what it printed may not be all. "
+                       "Make checks/%s %s" % (name, stopped, file,
+                                              "quicker" if stopped.startswith("took") else "say less"))
+        elif status != 0:
+            first = ([line for line in (shown(line) for line in errors.splitlines()) if line] or [""])[0]
             out.append("%s: this check of the factory ended with status %d%s: what it printed may not be all. "
-                       "Fix checks/%s" % (name, proc.returncode, " (%s)" % cut(first, 120) if first else "", file))
+                       "Fix checks/%s" % (name, status, " (%s)" % cut(first, 120) if first else "", file))
     return out
 
 
 def main():
+    # A signal that ends status.py ends what it started too: a check is stopped on the way out.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda number, _frame: sys.exit(128 + number))
     state = agents_state()
     parts = sections()
     attention = []
