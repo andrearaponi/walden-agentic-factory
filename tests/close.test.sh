@@ -192,6 +192,9 @@ says api/feat-b 'stays\. No row of the board names it, and the item Z9 at implem
 # A board that cannot be read says nothing of which item is over.
 herdr_says "$NOBODY"
 items A1 feat-a "delivered" B1 feat-b "delivered"
+# The run before has the worktree on its list: only the board stands between it and the removal.
+close
+says api/feat-b 'not needed any more\. Everything in it is in origin/main\. What git ignores in it goes with it: local\.vars' "with a board that can be read, the worktree is on the list"
 sed 's/^## Items$/## Things/' "$F/board/STATUS.md" > "$SCRATCH/STATUS.renamed" && cp "$SCRATCH/STATUS.renamed" "$F/board/STATUS.md"
 in_herdr --remove-merged
 expect_exists "with a board that has no Items table nothing is removed" "$API"
