@@ -221,8 +221,8 @@ The assistant runs these commands for you:
 
 - `scripts/factory-init.sh --new-product <product-dir>` makes the folder. With `--from <factory-dir>` it makes it out of a round that the product already had, and lists what only you can decide.
 - `scripts/factory-init.sh <factory-dir> --product <product-dir>` starts a round from it. It refuses while a round of the product is not closed.
-- `scripts/factory-init.sh --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit.
-- `bin/close.sh`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more. It removes them only with `--remove-merged`, after your OK.
+- `scripts/factory-init.sh --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit. It wants the product in a git repository, with nothing uncommitted in `factory/`.
+- `bin/close.py`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. It removes them only when it is run again with `--remove-merged`, after your OK: those that it had listed, and none while an agent of the factory runs.
 
 Nothing is committed in that folder without your OK. A path of your machine, a key and a password never go in it.
 
