@@ -619,7 +619,34 @@ expect_grep "and the name that is taken" '^  t-reviewer +reviewer +not running  
 
 # An argument that it does not have is a mistake of the caller, with --json too.
 env -u HERDR_ENV "$F/bin/status.py" --json --more > "$SCRATCH/status.json" 2>&1
-expect_eq "--json takes nothing after it" "$?" "2"
+expect_eq "--json takes nothing that it does not know" "$?" "2"
 rm -rf "$LOCKS/e2e.lock" "$LOCKS/db.lock" "$LOCKS/stack.dirty"
+
+# --- Another folder: --factory -------------------------------------------------------------------
+# bin/view.py shows several factories on one page, and reads each of them with the script
+# that it has: a folder that an older skill made has no --json of its own.
+
+OTHER="$SCRATCH/other-factory"
+"$SKILL/scripts/factory-init.sh" "$OTHER" --name "another round" --prefix o > /dev/null 2>&1
+grep -v '^LOCK_DIR=' "$OTHER/factory.env" > "$SCRATCH/other.env" && printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$SCRATCH/other.env" && cp "$SCRATCH/other.env" "$OTHER/factory.env"
+# shellcheck disable=SC2016  # the dollar is the check's
+printf '%s\n' 'echo "ran in $ROOT, from $(pwd -P)"' > "$OTHER/checks/where.status.sh"
+# shellcheck disable=SC2016  # the backticks are the table's
+awk -v row='| 1 | Z1 | `feat-z` | spec | o-spec | |' '{ print } /^\| --- / && !done { print row; done = 1 }' "$OTHER/board/STATUS.md" > "$SCRATCH/other.STATUS" && cp "$SCRATCH/other.STATUS" "$OTHER/board/STATUS.md"
+env -u HERDR_ENV "$F/bin/status.py" --json --factory "$OTHER" > "$SCRATCH/status.json" 2> "$SCRATCH/status.err"
+expect_eq "--factory reads another factory folder with this script" "$?" "0"
+expect_eq "the data is of that folder: its path, its round and its team" "$(json '[d["factory"], d["round"], d["agents"][0]["name"]]')" \
+  "[\"$OTHER\", \"another round\", \"o-orchestrator\"]"
+expect_eq "and its board, not the one of the folder that the script is in" "$(json '[[item["item"], item["holder"]] for item in d["items"]]')" '[["Z1", "o-spec"]]'
+expect_eq "the checks of that factory run in it, as its own status.py runs them" "$(json 'd["attention"]')" "[\"where: ran in $OTHER, from $OTHER\"]"
+env -u HERDR_ENV "$F/bin/status.py" --factory "$OTHER" > "$SCRATCH/status.out" 2>&1
+expect_grep "the text reads that folder too" '^  o-orchestrator +orchestrator ' "$SCRATCH/status.out"
+( cd "$SCRATCH" && env -u HERDR_ENV "$F/bin/status.py" --json --factory other-factory > "$SCRATCH/status.json" 2> "$SCRATCH/status.err" )
+expect_eq "a folder that is named from where the caller is has its whole path in the data" "$(json 'd["factory"]')" "$OTHER"
+env -u HERDR_ENV "$F/bin/status.py" --factory "$SCRATCH/nowhere" > "$SCRATCH/status.out" 2>&1
+expect_eq "a folder that is not a factory folder is refused" "$?" "1"
+expect_grep "and it says why" 'nowhere is not a factory folder: it has no team\.tsv' "$SCRATCH/status.out"
+env -u HERDR_ENV "$F/bin/status.py" --json --factory > "$SCRATCH/status.out" 2>&1
+expect_eq "--factory without a folder is a mistake of the caller" "$?" "2"
 
 finish
