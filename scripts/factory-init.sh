@@ -446,6 +446,8 @@ fi
 
 scripts=0
 for src in "$SKILL"/scripts/*; do
+  # A folder there is not a script: Python leaves one, __pycache__, when a script is imported.
+  if [ ! -f "$src" ]; then continue; fi
   base=$(basename "$src")
   # factory-init.sh and factory-adopt.py make factories: they are not the scripts of a round.
   case "$base" in factory-*) continue ;; esac

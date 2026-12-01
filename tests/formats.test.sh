@@ -211,4 +211,20 @@ event "2026-11-21 09:00" "$RESUME"
 in_herdr
 expect_no_grep "status.py reads the log line of a resume" 'the factory is paused' "$SCRATCH/status.out"
 
+# --- The row of the Repositories table: PLAN.md, bin/close.py -------------------------------
+# bin/close.py takes the paths of the operator's checkouts out of what the product keeps of
+# a round. When the worktrees of a repository are gone, the plan is what still names its
+# checkout: the row is taken from the template as it is written there, and filled.
+
+REPO=$(grep -E '^\| <short name> \|' "$F/PLAN.md")
+expect_grep "the plan gives the row of a repository: its name, then the path of the operator's checkout between backticks" \
+  '^\| <short name> \| `<absolute path>` \| ' <(echo "$REPO")
+row=$(printf '%s\n' "$REPO" | sed -e 's/<short name>/docs/' -e "s|<absolute path>|$SCRATCH/elsewhere/docs|")
+awk -v row="$row" '{ print } /^\| <short name> \|/ { print row }' "$F/PLAN.md" > "$SCRATCH/PLAN.new" && cp "$SCRATCH/PLAN.new" "$F/PLAN.md"
+echo "- 2026-11-21 10:00 · t-orchestrator · the guide is at $SCRATCH/elsewhere/docs/guide.md · board/STATUS.md" >> "$F/RETRO.md"
+"$SKILL/scripts/factory-init.sh" --new-product "$SCRATCH/product" > /dev/null 2>&1
+env -u HERDR_ENV "$F/bin/close.py" --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
+expect_grep "close.py reads the checkout of a row written that way, and takes its path out of what the product keeps" \
+  'the guide is at <the checkout of docs>/guide\.md' "$SCRATCH/product/rounds/test-round/RETRO.md"
+
 finish

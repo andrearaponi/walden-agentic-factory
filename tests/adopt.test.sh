@@ -219,8 +219,9 @@ rm -rf "$L/checks"; ln -s "$SCRATCH/elsewhere" "$L/checks"
 # A hook in ISO-8859-1, with the path of the round and the name of an agent.
 printf '# caf\351: run from %s as acme-tester\n' "$L" > "$L/hooks/latin.sh"
 printf '# caf\351: run from {{FACTORY}} as {{PREFIX}}tester\n' > "$SCRATCH/latin.expected"
-# A plan with one byte that is not UTF-8, and a folder whose path begins as the round's does.
+# A plan with one byte that is not UTF-8, and two folders whose path begins as the round's does.
 printf 'Its designs are in %s-designs/panel.fig, and its caf\351 is closed.\n' "$L" >> "$L/PLAN.md"
+printf 'The notes of the round before are in %s.bak/RETRO.md, and this round worked in %s.\n' "$L" "$L" >> "$L/PLAN.md"
 # A key in a text that is large, a file too large to read, and one that cannot be read.
 { printf '%s%s\n' '-----BEGIN OPENSSH PRIV' 'ATE KEY-----'; head -c 300000 /dev/zero | tr '\0' 'a'; } > "$L/docs/big.md"
 head -c 2200000 /dev/zero > "$L/docs/huge.bin"
@@ -237,6 +238,8 @@ expect_eq "a text that is not UTF-8 gets the placeholders, and keeps its bytes" 
 expect_grep "a plan with a byte that is not UTF-8 is still read as the plan: it has the placeholders" '^Factory folder: `\{\{FACTORY\}\}`' "$O/PLAN.md"
 expect_eq "its goal is the template's" "$(part Goal "$O/PLAN.md")" "$(part Goal "$T/PLAN.md")"
 expect_grep "a path that only begins as the folder's is another folder: it has no placeholder" "designs are in $L-designs/panel\.fig" "$O/PLAN.md"
+expect_grep "nor has one whose name goes on after a dot, while the dot that ends a sentence ends the path of the folder" \
+  "are in $L\.bak/RETRO\.md, and this round worked in \{\{FACTORY\}\}\.\$" "$O/PLAN.md"
 expect_grep "a key is seen in a large text too" 'docs/big\.md \(it holds a private key\)' "$SCRATCH/init.out"
 expect_grep "a file that is too large is not taken, and it says so" 'docs/huge\.bin \(it is larger than 2 MB\)' "$SCRATCH/init.out"
 if [ "$(id -u)" != 0 ]; then

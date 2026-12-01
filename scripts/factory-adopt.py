@@ -119,8 +119,9 @@ class Round:
         made_as = re.search(r"(?m)^Factory folder: `([^`\n]+)`", plan)
         if made_as and os.path.isabs(made_as.group(1)):
             folders.add(made_as.group(1).rstrip("/"))
-        # A path that only begins as the folder's does, <folder>-designs, is another folder.
-        self.folders = [(folder, re.compile(re.escape(folder) + r"(?![A-Za-z0-9_-])"))
+        # A path that only begins as the folder's does, <folder>-designs or <folder>.bak, is
+        # another folder. A dot that no name follows ends a sentence, and the path with it.
+        self.folders = [(folder, re.compile(re.escape(folder) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])"))
                         for folder in sorted(folders, key=len, reverse=True)]
         self.home = (os.environ.get("HOME") or "").rstrip("/")
         # The names of its agents: those of the templates, those of its team, and its assistant.

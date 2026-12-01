@@ -61,6 +61,17 @@ if cmp -s "$F/bin/wait.py" "$SKILL/scripts/wait.py"; then pass "--update-scripts
 else fail "--update-scripts refreshes bin/" "bin/wait.py is not scripts/wait.py"; fi
 expect_grep "--update-scripts keeps the plan" '^a line of the operator$' "$F/PLAN.md"
 
+# A folder among the scripts of the skill is not a script. Python leaves one there,
+# __pycache__, when somebody imports a script to read what it does: a factory made from
+# that skill has every script, and its line in the report.
+mkdir -p "$SCRATCH/skill"
+cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SCRATCH/skill/"
+mkdir -p "$SCRATCH/skill/scripts/__pycache__"; echo "bytecode" > "$SCRATCH/skill/scripts/__pycache__/status.cpython-39.pyc"
+"$SCRATCH/skill/scripts/factory-init.sh" "$SCRATCH/second" --name "second round" --prefix s > "$SCRATCH/second.out" 2>&1
+expect_eq "a folder among the scripts of the skill does not stop factory-init.sh" "$?" "0"
+expect_eq "the factory has every script" "$(names "$SCRATCH/second/bin")" "$(names "$F/bin")"
+expect_gone "and not the folder" "$SCRATCH/second/bin/__pycache__"
+
 # Worktrees.
 if new_repo app feat-a; then pass "bin/worktree.sh add makes a worktree"
 else fail "bin/worktree.sh add makes a worktree"; finish; fi

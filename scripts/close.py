@@ -6,8 +6,11 @@
 What stays of a round goes in the factory of its product, in rounds/<round>/: RETRO.md, the
 plan of the round, and the numbers of bin/metrics.py. The factory of a product is shared,
 so in those copies the path of this folder, of the checkouts of its repositories and of
-the home are taken out. The product is the one that this folder was made from
-(state/origin), or the one that --product names, for a folder that was made without one.
+the home are taken out. The checkouts are those behind the worktrees of wt/, those that
+the Repositories table of PLAN.md names, and those that an earlier run wrote in
+state/close.checkouts: a round can be closed, and closed again, after its worktrees are
+gone. The product is the one that this folder was made from (state/origin), or the one
+that --product names, for a folder that was made without one.
 
 Then it lists the worktrees of wt/, each with what keeps it, or as not needed any more. A
 worktree is not needed when all of this holds:
@@ -31,7 +34,9 @@ a worktree goes with it, a file of local settings as much as a build: the list n
 The branch that bin/worktree.sh made for an item is deleted with its worktree when the base
 has all its commits; after a squash it stays, and so does any other branch. Nothing is
 removed when the board cannot be read, while an agent of this factory is running, or when
-that cannot be known: outside Herdr, with agents recorded in state/panes.tsv.
+that cannot be known: outside Herdr, with agents recorded in state/panes.tsv. A worktree
+with a folder that this user cannot empty is not removed either: git would take it off its
+list first, and then leave its files behind.
 
 It commits nothing in the product: the operator reads what changed there, and commits.
 It can be run again: the copies are made anew.
@@ -204,12 +209,22 @@ def lock_holders(env):
 
 
 def checkouts():
-    """(repo, path) of the operator's checkout behind each worktree of wt/: paths of this machine."""
+    """(repo, path) of the operator's checkout of each repository of the round: paths of this
+    machine. A worktree of wt/ says where its checkout is, and says it no more once it is
+    removed: so each run writes the checkouts that it knows in state/close.checkouts, and
+    reads those of the run before. The Repositories table of PLAN.md names them too, also
+    for a round whose worktrees were gone before it was ever closed."""
     out, base = [], os.path.join(ROOT, "wt")
+
+    def add(repo, path):
+        pair = (repo.strip() or "a repository", path.strip().rstrip("/"))
+        if os.path.isabs(pair[1]) and pair not in out:
+            out.append(pair)
+
     try:
         repos = sorted(os.listdir(base))
     except OSError:
-        return out
+        repos = []
     for repo in repos:
         try:
             names = sorted(os.listdir(os.path.join(base, repo)))
@@ -218,12 +233,28 @@ def checkouts():
         for name in names:
             status, listed, _ = git(os.path.join(base, repo, name), "worktree", "list", "--porcelain")
             first = listed.split("\n")[0] if status == 0 else ""
-            if first.startswith("worktree ") and (repo, first[len("worktree "):]) not in out:
-                out.append((repo, first[len("worktree "):]))
+            if first.startswith("worktree "):
+                add(repo, first[len("worktree "):])
+    for line in (read(os.path.join(ROOT, "state", "close.checkouts")) or "").splitlines():
+        repo, _, path = line.partition("\t")
+        add(repo, path)
+    # The table of the plan whose second column is the checkout: the first is the name of
+    # the repository. The path is what the cell has between backticks, or the cell itself.
+    inside = False
+    for line in (read(os.path.join(ROOT, "PLAN.md")) or "").splitlines():
+        line = line.strip()
+        cells = [cell.strip() for cell in line[1:].split("|")] if line.startswith("|") else []
+        if len(cells) < 2:
+            inside = False  # a table ends with its rows
+        elif not inside:
+            inside = "checkout" in cells[1].lower()
+        else:
+            quoted = re.search(r"`([^`]+)`", cells[1])
+            add(re.sub(r"[*`]", "", cells[0]), quoted.group(1) if quoted else cells[1])
     return out
 
 
-def scrubber():
+def scrubber(known):
     """A function that takes the paths of this machine out of a text: this folder, also by
     the path that it was made with, the checkouts of its repositories, and the home."""
     pairs = {}
@@ -231,7 +262,7 @@ def scrubber():
     for folder in (ROOT, os.path.realpath(ROOT), made_as.group(1).rstrip("/") if made_as else ""):
         if os.path.isabs(folder):
             pairs[folder] = "<the folder of the round>"
-    for repo, path in checkouts():
+    for repo, path in known:
         for spelling in (path, os.path.realpath(path)):
             pairs.setdefault(spelling, "<the checkout of %s>" % repo)
     home = (os.environ.get("HOME") or "").rstrip("/")
@@ -381,16 +412,42 @@ def look(path, repo, name, remote, fetched, open_items, names, locks):
     return "", {"tip": tip, "ahead": ahead, "base": base, "ignored": ignored, "what": what}
 
 
+def stuck(path):
+    """A folder of a worktree that this user cannot empty, as wt/<repo>/ has it, or "": one
+    that cannot be read, or one that has something in it and cannot be written. git takes a
+    worktree off its list before it deletes the files, and stops at such a folder."""
+    def closed(folder):
+        return not os.access(folder, os.R_OK | os.X_OK) or (not os.access(folder, os.W_OK) and bool(os.listdir(folder)))
+
+    if closed(path):
+        return os.path.basename(path)
+    for where, folders, _ in os.walk(path):
+        for name in sorted(folders):
+            folder = os.path.join(where, name)
+            if not os.path.islink(folder) and closed(folder):
+                return os.path.relpath(folder, os.path.dirname(path))
+    return ""
+
+
 def remove(path, name, facts, prefix):
     """Remove a worktree that is not needed, with git and without force: (removed, what to say)."""
     status, listed, _ = git(path, "worktree", "list", "--porcelain")
     checkout = listed.split("\n")[0][len("worktree "):] if status == 0 and listed.startswith("worktree ") else ""
     _, branch, _ = git(path, "symbolic-ref", "-q", "--short", "HEAD")
     if not checkout:
-        return False, "git did not say which checkout it belongs to"
+        return False, "git did not say which checkout it belongs to: nothing of it was removed"
+    in_the_way = stuck(path)
+    if in_the_way:
+        return False, "the folder %s cannot be emptied by this user: nothing of it was removed" % in_the_way
     status, _, error = git(checkout, "worktree", "remove", path)
     if status != 0:
-        return False, "git did not remove it (%s)" % (error or "status %d" % status)
+        error = error or "status %d" % status
+        status, listed, _ = git(checkout, "worktree", "list", "--porcelain")
+        there = [os.path.realpath(line[len("worktree "):]) for line in listed.split("\n") if line.startswith("worktree ")]
+        if status == 0 and os.path.realpath(path) not in there:
+            return False, ("git took it off its list of worktrees and then could not delete its files (%s): "
+                           "the folder is no worktree any more, and what is in it is still there. Remove it by hand" % error)
+        return False, "git did not remove it (%s): nothing of it was removed" % error
     went = ". What git ignored in it went with it: %s" % facts["ignored"] if facts["ignored"] else ""
     if not branch:
         return True, "removed" + went
@@ -454,10 +511,17 @@ def main():
     if os.path.isdir(kept) and os.listdir(kept) and (read(os.path.join(kept, ".round")) or "").strip() != mark:
         die('%s is already there, and this folder did not make it: another round of the product has the name "%s". '
             "Give this round a name of its own, ROUND in factory.env, and run this again" % (kept, name))
+    # What this run knows of the checkouts is written before anything is kept: a later run,
+    # with the worktrees gone, takes their paths out of its copies by it.
+    known = checkouts()
+    try:
+        write(os.path.join(ROOT, "state", "close.checkouts"), "".join("%s\t%s\n" % pair for pair in known))
+    except OSError as error:
+        die("state/close.checkouts of this folder could not be written (%s): the round is not closed" % error)
     try:
         os.makedirs(kept, exist_ok=True)
         write(os.path.join(kept, ".round"), mark + "\n")
-        names, notes = keep(kept, scrubber())
+        names, notes = keep(kept, scrubber(known))
     except OSError as error:
         die("what stays of the round could not be written in %s (%s): the round is not closed" % (kept, error))
     print("close: %s" % name)
@@ -492,7 +556,7 @@ def main():
                 removed += 1
                 print("  %s: %s" % (shown, said))
                 continue
-            print("  %s: not needed any more, and %s: nothing of it was removed. %s%s" % (shown, said, facts["what"], with_it))
+            print("  %s: not needed any more, and %s. %s%s" % (shown, said, facts["what"], with_it))
         elif may_remove:
             print("  %s: not needed any more. %s%s. It was not on the list of the run before, or it changed since: "
                   "it stays, and is on the list now" % (shown, facts["what"], with_it))
