@@ -590,6 +590,15 @@ expect_eq "a lock says who holds it, this factory or another" "$(json '[[r["name
 expect_eq "with the line of its holder" "$(json 'd["resources"][1]["owner"]')" "$$ 2026-11-20T18:00:00 $F/wt/app/feat-a pnpm e2e"
 expect_eq "and a resource that was left dirty has its mark" "$(json 'd["resources"][2]["mark"]')" "left by 4242 at 2026-11-20T17:00:00: the stack was not put back"
 expect_eq "the free space of the disk is a number" "$(json 'd["disk_free_gb"] > 0')" "true"
+expect_eq "a disk with room is not said: the tests run with a limit of none, whatever the machine has" \
+  "$(json 'len([line for line in d["attention"] if "free on disk" in line])')" "0"
+# With a limit that no disk has free, the disk is said, in the text and in the data.
+FACTORY_LOW_DISK_GB=1000000000 status
+expect_grep "a disk that is nearly full is under Attention" '^  ! only [0-9]+ GB free on disk: builds fail when it fills up$' "$SCRATCH/status.out"
+FACTORY_LOW_DISK_GB=1000000000 as_data
+expect_eq "and in the data" "$(json 'len([line for line in d["attention"] if line.startswith("only ") and line.endswith(" GB free on disk: builds fail when it fills up")])')" "1"
+status
+as_data
 expect_eq "the last events are the five that the text shows, each with its time" "$(json '[[e["at"], e["text"]] for e in d["events"]]')" \
   '[["2026-11-20 18:03", "event number 3"], ["2026-11-20 18:04", "event number 4"], ["2026-11-20 18:05", "event number 5"], ["2026-11-20 18:06", "event number 6"], [null, "a line of the log without a time"]]'
 expect_eq "a factory that is not paused says so" "$(json 'd["paused_since"]')" "null"

@@ -12,6 +12,10 @@
 #                    Set it to an older checkout to see a test fail there.
 set -uo pipefail
 
+# A test does not depend on how full the disk of the machine is: bin/status.py says nothing
+# of the disk, unless a test sets another limit. The disk of a CI runner had 15 GB free.
+export FACTORY_LOW_DISK_GB=0
+
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
