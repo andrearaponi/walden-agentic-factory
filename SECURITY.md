@@ -8,7 +8,8 @@ A vulnerability here is a script or a template of the factory that does what it 
 
 - a script that runs as a command some text that it read from a board, from a plan or from a file name;
 - a lock that lets two holders in, or that a command can take from a holder that is running;
-- `bin/preflight-delivery.sh` passing a head that it says it refuses.
+- `bin/preflight-delivery.sh` passing a head that it says it refuses;
+- the page of `bin/view.py` answering somebody who is not on your machine, showing a text of a board as markup, or changing anything.
 
 ## How to report
 
