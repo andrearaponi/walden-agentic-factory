@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """status.py — the factory at a glance. Read-only.
 
-  bin/status.py
+  bin/status.py [--json]
 
 Prints the agents and what each is doing, the items with their phase, the questions that
 wait on the operator, the exclusive resources in use, the last events, and what needs
@@ -41,6 +41,28 @@ and "head", with the worktree in which the command was started and the commit it
 It names one worktree: a command that builds from several is watched in that one alone.
 So is the table under "### Findings" of an item's board, with its columns "Finding",
 "Owner" and "State", and the lines of a board that start with "- YYYY-MM-DD HH:MM".
+
+--json prints the same facts as one JSON object, for a page or another program: the board
+is read once, and the text and the data are two ways to show that reading. Its keys:
+  format        1. A key that is added does not change it; one that changes or goes does.
+  factory, round, at   the folder, the name of the round, and the time of this reading.
+  herdr         whether Herdr could be asked for the state of the agents.
+  paused_since  the time of "factory paused" in the log, or null.
+  agents        name, role and status of each row of team.tsv. The status is that of Herdr,
+                "not running", or "?" when Herdr could not be asked. taken_by_pane is there
+                when another agent of the session has the name: the pane it is in.
+  items         item, feature, worktree (the name of its worktrees), phase, step (the phase
+                of the template that the Phase cell starts with, or ""), open (not ready
+                yet), over (delivered, merged, done or dropped), holder and waiting_for.
+  waiting       blocking and non_blocking: each question with its number, asked (its time),
+                item and text. What a line does not have is null, and its text is whole.
+                A text of the board is given without the marks of Markdown for bold and
+                for code, and with everything else that it has.
+  resources     name and state of each lock: "held", with by ("this factory" or "another
+                factory") and owner, or "dirty", with mark.
+  disk_free_gb  the free space of the disk of the factory folder.
+  events        the last lines of the log, each with at (its time, or null) and text.
+  attention     the lines that the text shows under Attention, in the same order.
 """
 import datetime
 import json
@@ -69,6 +91,12 @@ ROUNDS_IN_A_ROW = 3  # this many rounds with a blocker or a major: the fixes may
 QUIET_COMMIT_MINUTES = 15  # a commit of an open item that no line of its board follows for this long
 NOT_AN_OWNER = ("", "-", "—", "–", "?", "tbd", "none", "nobody", "n/a")
 OVER = ("delivered", "merged", "done", "dropped")  # phases in which a finding is nobody's any more
+# The phases that the template of STATUS.md gives, and the three more that count as over.
+PHASES = ("queued", "preparation", "reproduction", "spec", "round 0", "implementation", "review", "ready",
+          "integrated") + OVER
+EVENTS = 5  # the last lines of the log that are shown
+# A question as the template of STATUS.md writes it: "- **<n>** (YYYY-MM-DD HH:MM, <item>) — <text>".
+QUESTION = re.compile(r"^- \*\*(.+?)\*\*\s*(?:\((\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?:,\s*([^)]*))?\))?\s*[—–-]?\s*(.*)$")
 DATED = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 VERDICT = re.compile(r"\bDONE\s+(\S+)\s+(?:review|delta)\s+@\s*((?:[\w.-]+=[0-9a-fA-F]{7,40}[\s,]*)+):")
 ROUND = re.compile(r"\bDONE\s+(\S+)\s+(?:review|round 0)\b.*?(\d+) blocker, (\d+) major, (\d+) minor")
@@ -113,20 +141,29 @@ def recorded_panes():
     return out
 
 
-def lock_dir():
-    """The same folder bin/with-lock.sh uses: LOCK_DIR of factory.env, or the machine-wide default."""
+def setting(key):
+    """The value that factory.env gives to a key, or "". The last line that sets the key
+    counts, as it does for the shell of bin/with-lock.sh, which reads the same file."""
+    value = ""
     path = os.path.join(ROOT, "factory.env")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as handle:
             for line in handle:
-                match = re.match(r"^\s*LOCK_DIR=(.*)$", line)
+                match = re.match(r"^\s*%s=(.*)$" % re.escape(key), line)
                 if match:
                     try:
                         parts = shlex.split(match.group(1), comments=True)
                     except ValueError:
                         parts = []
-                    if parts and parts[0]:
-                        return os.path.expanduser(parts[0])
+                    value = parts[0] if parts else ""
+    return value
+
+
+def lock_dir():
+    """The same folder bin/with-lock.sh uses: LOCK_DIR of factory.env, or the machine-wide default."""
+    folder = setting("LOCK_DIR")
+    if folder:
+        return os.path.expanduser(folder)
     base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     return os.path.join(base, "agentic-factory", "locks")
 
@@ -398,6 +435,24 @@ def cut(text, width):
     return text if len(text) <= width else text[:width - 1] + "…"
 
 
+def question(line):
+    """A line of "Waiting on the operator" as data: its number, when it was asked, its item and
+    its text. A line that is not written as the template has it keeps its text whole."""
+    match = QUESTION.match(line)
+    if not match:
+        return {"number": None, "asked": None, "item": None, "text": bare(line[2:])}
+    number, asked, item, text = match.groups()
+    return {"number": bare(number), "asked": asked, "item": bare(item or "") or None, "text": bare(text)}
+
+
+def event(line):
+    """A line of the log as data: its time, when it starts with one, and what follows it."""
+    match = DATED.match(line)
+    if not match:
+        return {"at": None, "text": line[2:].strip()}
+    return {"at": match.group(1), "text": re.sub(r"^\s*[—–:-]?\s*", "", line[match.end():]).rstrip()}
+
+
 def shown(text):
     """A line that a check printed, as Attention shows it: without the characters that move the
     cursor, ring or colour. What a check prints can come from a repository: the name of a
@@ -499,18 +554,26 @@ def own_checks():
     return out
 
 
-def main():
+def main(as_data=False):
+    """Read the factory once. Each fact is said as a line of the text, as soon as it is known,
+    or kept for the data, which is printed at the end."""
     # A signal that ends status.py ends what it started too: a check is stopped on the way out.
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda number, _frame: sys.exit(128 + number))
+    say = (lambda line: None) if as_data else print
     state = agents_state()
     parts = sections()
     attention = []
+    data = {"format": 1, "factory": ROOT, "round": setting("ROUND") or os.path.basename(ROOT),
+            "at": time.strftime("%Y-%m-%d %H:%M"), "herdr": state is not None, "paused_since": None,
+            "agents": [], "items": [], "waiting": {"blocking": [], "non_blocking": []}, "resources": [],
+            "disk_free_gb": None, "events": [], "attention": attention}
 
-    print("== Agents (%s)" % time.strftime("%Y-%m-%d %H:%M"))
+    say("== Agents (%s)" % data["at"])
     working = 0
     recorded = recorded_panes()
     for name, role in team():
+        agent = {"name": name, "role": role}
         if state is None:
             status, note = "?", ""
         elif name in state and recorded.get(name) == state[name][1]:
@@ -523,22 +586,31 @@ def main():
                 attention.append("%s is blocked on a question in its pane: read it and bring it to the operator" % name)
         elif name in state:
             status, note = "not running", "  <- the name is used by another agent, in pane %s" % state[name][1]
+            agent["taken_by_pane"] = state[name][1]
             attention.append("%s: another agent of this Herdr session has this name; it is not this factory's" % name)
         else:
             status, note = "not running", ""
-        print("  %-26s %-13s %s%s" % (name, role, status, note))
+        agent["status"] = status
+        data["agents"].append(agent)
+        say("  %-26s %-13s %s%s" % (name, role, status, note))
     if state is None:
-        print("  (Herdr is not reachable from here: run this from a pane inside Herdr)")
+        say("  (Herdr is not reachable from here: run this from a pane inside Herdr)")
 
     rows = items(parts.get("items", []))
     open_items = [row for row in rows if not plain(row[3]).lower().startswith(CLOSED)]
     paused = paused_since(parts.get("log", []))
+    data["paused_since"] = paused
     now = datetime.datetime.now()
-    print("== Items (%d, %d open)" % (len(rows), len(open_items)))
+    say("== Items (%d, %d open)" % (len(rows), len(open_items)))
     for row in rows:
-        print("  %-8s %-30s %s" % (cut(row[1], 8), cut(row[2], 30), cut(plain(row[3]), 96)))
+        say("  %-8s %-30s %s" % (cut(row[1], 8), cut(row[2], 30), cut(plain(row[3]), 96)))
         item, phase = bare(row[1]), plain(row[3]).lower()
         worktree = worktree_name(row[2])
+        data["items"].append({
+            "item": item, "feature": bare(row[2]), "worktree": worktree, "phase": bare(row[3]),
+            "step": next((step for step in PHASES if phase.startswith(step)), ""),
+            "open": not phase.startswith(CLOSED), "over": phase.startswith(OVER),
+            "holder": bare(row[4]) if len(row) > 4 else "", "waiting_for": bare(row[5]) if len(row) > 5 else ""})
         lines = board_of(item)
         if phase.startswith(WITH_WORKTREES):
             attention.extend(no_such_worktree(item, worktree))
@@ -559,11 +631,13 @@ def main():
 
     blocking = [line for line in parts.get("waiting on the operator / blocking", []) if line.startswith("- **")]
     others = [line for line in parts.get("waiting on the operator / non-blocking", []) if line.startswith("- **")]
-    print("== Waiting on the operator: %d blocking, %d non-blocking" % (len(blocking), len(others)))
+    data["waiting"] = {"blocking": [question(line) for line in blocking],
+                       "non_blocking": [question(line) for line in others]}
+    say("== Waiting on the operator: %d blocking, %d non-blocking" % (len(blocking), len(others)))
     for line in blocking:
-        print("  " + cut(plain(line[2:]), 150))
+        say("  " + cut(plain(line[2:]), 150))
 
-    print("== Exclusive resources (shared by every factory on this machine)")
+    say("== Exclusive resources (shared by every factory on this machine)")
     locks = lock_dir()
     entries = sorted(os.listdir(locks)) if os.path.isdir(locks) else []
     # A dirty resource keeps the lock of its dead holder: it is shown as dirty, not as held.
@@ -576,7 +650,8 @@ def main():
         except OSError:
             owner = "(unsigned)"
         whose = "this factory" if ROOT in owner else "another factory"
-        print("  %s: held by %s: %s" % (name, whose, cut(owner, 110)))
+        data["resources"].append({"name": name, "state": "held", "by": whose, "owner": owner})
+        say("  %s: held by %s: %s" % (name, whose, cut(owner, 110)))
         moved = moved_under_lock(locks, name)
         if moved:
             attention.append(moved)
@@ -586,19 +661,22 @@ def main():
                 mark = handle.readline().strip()
         except OSError:
             mark = ""
-        print("  %s: DIRTY: %s" % (name, cut(mark, 130) or "(its mark cannot be read)"))
+        data["resources"].append({"name": name, "state": "dirty", "mark": mark})
+        say("  %s: DIRTY: %s" % (name, cut(mark, 130) or "(its mark cannot be read)"))
         attention.append("%s was left dirty: nobody can use it until `bin/with-lock.sh %s --recover`, "
                          "or `--clear` after its shared state was put back by hand" % (name, name))
     if not held and not dirty:
-        print("  none in use")
+        say("  none in use")
     free_gb = shutil.disk_usage(ROOT).free / 1e9
-    print("  disk of the factory folder: %.0f GB free" % free_gb)
+    data["disk_free_gb"] = round(free_gb, 1)
+    say("  disk of the factory folder: %.0f GB free" % free_gb)
     if free_gb < LOW_DISK_GB:
         attention.append("only %.0f GB free on disk: builds fail when it fills up" % free_gb)
 
-    print("== Last events")
-    for line in [line for line in parts.get("log", []) if line.startswith("- ")][-5:]:
-        print("  " + cut(line[2:], 170))
+    say("== Last events")
+    for line in [line for line in parts.get("log", []) if line.startswith("- ")][-EVENTS:]:
+        data["events"].append(event(line))
+        say("  " + cut(line[2:], 170))
 
     attention.extend(clock_trouble(parts.get("log", []), now.strftime("%Y-%m-%d %H:%M")))
     if paused:
@@ -612,13 +690,17 @@ def main():
                              "the orchestrator may have stopped, prompt it" % len(open_items))
     attention.extend(own_checks())
     if attention:
-        print("== Attention")
+        say("== Attention")
         for message in attention:
-            print("  ! " + message)
+            say("  ! " + message)
+    if as_data:
+        print(json.dumps(data, indent=2))
     return 0
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--json"]:
+        sys.exit(main(as_data=True))
     if len(sys.argv) > 1:
         print(__doc__.strip())
         sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)

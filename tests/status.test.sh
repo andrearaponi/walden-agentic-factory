@@ -527,4 +527,99 @@ expect_grep "the example: a worktree that changed the manifest is said, by its p
   '^  ! dependencies: wt/app/feat-a changed package\.json' "$SCRATCH/status.out"
 expect_eq "the example: once, for that worktree alone" "$(grep -c '^  ! dependencies' "$SCRATCH/status.out")" "1"
 
+# --- The same facts as data: bin/status.py --json ---------------------------------------------
+# A page, or another program, shows the factory without reading the board a second time: the
+# text and the data are made from one reading. In one round the whole team waited twelve
+# hours, and then nineteen, on a request that only the board had.
+
+# json <expression>: a value of what --json printed last, where `d` is the data.
+json() { json_of "$SCRATCH/status.json" "$1"; }
+as_data() { env -u HERDR_ENV "$F/bin/status.py" --json > "$SCRATCH/status.json" 2> "$SCRATCH/status.err"; }
+in_herdr_as_data() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/status.py" --json > "$SCRATCH/status.json" 2> "$SCRATCH/status.err"; }
+
+# Two items on worktrees that are there, without a board of their own: nothing that is said
+# of them depends on the minute. The second row is written as an orchestrator writes one.
+items J1 feat-a review
+# shellcheck disable=SC2016  # the backticks are the table's
+printf '%s\n' '| 2 | **J2** | `feat-c` (Walden: other, revision) | **integrated** — @abc1234 | `t-reviewer` | the merge of the operator, then `walden_release` |' > "$SCRATCH/row"
+awk -v row="$SCRATCH/row" '{ print } /^\| 1 \| J1 / { while ((getline line < row) > 0) print line }' "$F/board/STATUS.md" > "$SCRATCH/STATUS.new" && cp "$SCRATCH/STATUS.new" "$F/board/STATUS.md"
+awk '
+  { print }
+  /^### Blocking/ { print ""; print "- **7** (2026-11-20 17:00, J1) — Which contract? Options: A the `old_one`; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"; print "- **a question whose mark never closes"; print "- a line that is not a question" }
+  /^### Non-blocking/ { print ""; print "- **8** (2026-11-20 17:10, J2) — Which name? Decided by default: A, because the plan has it. Risk: none"; print "- **9** Which colour? Decided by default: blue" }' "$F/board/STATUS.md" > "$SCRATCH/STATUS.new" && cp "$SCRATCH/STATUS.new" "$F/board/STATUS.md"
+for n in 1 2 3 4 5 6; do log "2026-11-20 18:0$n" "event number $n"; done
+printf '%s\n' "- a line of the log without a time" >> "$F/board/STATUS.md"
+# A lock that this factory holds, one of another factory, and a resource that was left dirty.
+mkdir -p "$LOCKS/e2e.lock" "$LOCKS/db.lock"
+echo "$$ 2026-11-20T18:00:00 $F/wt/app/feat-a pnpm e2e" > "$LOCKS/e2e.lock/owner"
+echo "999999 2026-11-20T18:00:00 /somewhere/else/wt/app/feat-z make test" > "$LOCKS/db.lock/owner"
+echo "left by 4242 at 2026-11-20T17:00:00: the stack was not put back" > "$LOCKS/stack.dirty"
+
+status
+as_data
+expect_eq "--json ends as the text does" "$?" "0"
+expect_eq "it prints the data and nothing else: what it writes is one JSON object" "$(json 'type(d).__name__')" "dict"
+expect_eq "nothing goes to its standard error" "$(cat "$SCRATCH/status.err")" ""
+expect_eq "the data says which form it has" "$(json 'd["format"]')" "1"
+expect_eq "the folder of the factory" "$(json 'd["factory"]')" "$F"
+expect_eq "and the name of its round" "$(json 'd["round"]')" "test round"
+# factory.env is a file that a shell reads: the last line that sets a name is the one that counts.
+echo 'ROUND="a name that was set again"' >> "$F/factory.env"
+as_data
+expect_eq "a name that factory.env sets twice is the second one, as for the scripts that read it with a shell" "$(json 'd["round"]')" "a name that was set again"
+grep -v '^ROUND="a name that was set again"$' "$F/factory.env" > "$SCRATCH/factory.env" && cp "$SCRATCH/factory.env" "$F/factory.env"
+as_data
+expect_eq "outside Herdr it says that the agents could not be asked" "$(json 'd["herdr"]')" "false"
+expect_eq "and has the team, each agent with its role" "$(json '[[a["name"], a["role"], a["status"]] for a in d["agents"]][:2]')" \
+  '[["t-orchestrator", "orchestrator", "?"], ["t-spec", "spec", "?"]]'
+expect_eq "an item has its name, its worktrees, its phase, who holds it and what it waits for" "$(json 'd["items"][0]')" \
+  '{"feature": "feat-a", "holder": "t-implementer", "item": "J1", "open": true, "over": false, "phase": "review", "step": "review", "waiting_for": "", "worktree": "feat-a"}'
+expect_eq "the marks of bold and of code are not in the data, an underscore is, and a note stays in the feature and not in the name of the worktrees" "$(json 'd["items"][1]')" \
+  '{"feature": "feat-c (Walden: other, revision)", "holder": "t-reviewer", "item": "J2", "open": false, "over": false, "phase": "integrated — @abc1234", "step": "integrated", "waiting_for": "the merge of the operator, then walden_release", "worktree": "feat-c"}'
+expect_eq "the text and the data count the same items" "== Items ($(json '"%d, %d open" % (len(d["items"]), len([i for i in d["items"] if i["open"]]))'))" "$(grep '^== Items' "$SCRATCH/status.out")"
+expect_eq "a question has its number, when it was asked, its item and its text" "$(json 'd["waiting"]["blocking"][0]')" \
+  '{"asked": "2026-11-20 17:00", "item": "J1", "number": "7", "text": "Which contract? Options: A the old_one; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"}'
+expect_eq "a question that is not written as the template has it is still one: what it lacks is null, and its text is whole" "$(json 'd["waiting"]["blocking"][1]')" \
+  '{"asked": null, "item": null, "number": null, "text": "a question whose mark never closes"}'
+expect_eq "a line that is not a question is none, in the data as in the text" "$(json 'len(d["waiting"]["blocking"])')" "2"
+expect_eq "the text counts the same questions" "$(grep -c '^== Waiting on the operator: 2 blocking, 2 non-blocking$' "$SCRATCH/status.out")" "1"
+expect_eq "a choice that was taken by default is among those that do not block, and one without its time has its number" "$(json '[[q["number"], q["asked"], q["item"], q["text"][:12]] for q in d["waiting"]["non_blocking"]]')" \
+  '[["8", "2026-11-20 17:10", "J2", "Which name? "], ["9", null, null, "Which colour"]]'
+expect_eq "a lock says who holds it, this factory or another" "$(json '[[r["name"], r["state"], r.get("by")] for r in d["resources"]]')" \
+  '[["db", "held", "another factory"], ["e2e", "held", "this factory"], ["stack", "dirty", null]]'
+expect_eq "with the line of its holder" "$(json 'd["resources"][1]["owner"]')" "$$ 2026-11-20T18:00:00 $F/wt/app/feat-a pnpm e2e"
+expect_eq "and a resource that was left dirty has its mark" "$(json 'd["resources"][2]["mark"]')" "left by 4242 at 2026-11-20T17:00:00: the stack was not put back"
+expect_eq "the free space of the disk is a number" "$(json 'd["disk_free_gb"] > 0')" "true"
+expect_eq "the last events are the five that the text shows, each with its time" "$(json '[[e["at"], e["text"]] for e in d["events"]]')" \
+  '[["2026-11-20 18:03", "event number 3"], ["2026-11-20 18:04", "event number 4"], ["2026-11-20 18:05", "event number 5"], ["2026-11-20 18:06", "event number 6"], [null, "a line of the log without a time"]]'
+expect_eq "a factory that is not paused says so" "$(json 'd["paused_since"]')" "null"
+expect_eq "what needs attention is the same in the text and in the data, in the same order" "$(json '"\n".join(d["attention"])')" "$(sed -n 's/^  ! //p' "$SCRATCH/status.out")"
+expect_eq "and there is something to compare: the dirty resource and the check of the factory are there" \
+  "$(json 'len([m for m in d["attention"] if m.startswith("stack was left dirty") or m.startswith("dependencies: ")])')" "2"
+
+# Inside Herdr: an agent at work, one blocked, one free, and one whose name another pane has.
+printf 't-orchestrator\tw1:p1\nt-spec\tw1:p2\nt-implementer\tw1:p3\nt-reviewer\tw1:p4\n' > "$F/state/panes.tsv"
+# shellcheck disable=SC2016  # the dollars are those of the stand-in
+printf '%s\n' '#!/bin/sh' 'if [ "$1 $2" = "agent list" ]; then' \
+  '  echo '"'"'{"result": {"agents": [{"name": "t-orchestrator", "pane_id": "w1:p1", "agent_status": "working"}, {"name": "t-spec", "pane_id": "w1:p2", "agent_status": "blocked"}, {"name": "t-implementer", "pane_id": "w1:p3", "agent_status": "idle"}, {"name": "t-reviewer", "pane_id": "w9:p9", "agent_status": "working"}]}}'"'"'' \
+  '  exit 0' 'fi' 'exit 1' > "$FAKE/herdr"
+log "2026-11-20 18:07" "factory paused: the budget is reached"
+in_herdr
+in_herdr_as_data
+expect_eq "inside Herdr the data says so" "$(json 'd["herdr"]')" "true"
+expect_eq "each agent has its state, and one that does not run has none of Herdr" "$(json '{a["name"]: a["status"] for a in d["agents"]}')" \
+  '{"t-implementer": "idle", "t-implementer2": "not running", "t-orchestrator": "working", "t-reviewer": "not running", "t-spec": "blocked"}'
+expect_eq "a name that another agent of the session has says in which pane" "$(json '[[a["name"], a["taken_by_pane"]] for a in d["agents"] if "taken_by_pane" in a]')" '[["t-reviewer", "w9:p9"]]'
+expect_eq "a factory that is paused says since when" "$(json 'd["paused_since"]')" "2026-11-20 18:07"
+expect_eq "what needs attention is the same in both, inside Herdr too" "$(json '"\n".join(d["attention"])')" "$(sed -n 's/^  ! //p' "$SCRATCH/status.out")"
+expect_eq "the agent that is blocked and the name that is taken are among it" \
+  "$(json 'len([m for m in d["attention"] if m.startswith("t-spec is blocked") or m.startswith("t-reviewer: another agent")])')" "2"
+expect_grep "the text is as it was: the agents with their notes" '^  t-implementer +implementer +idle  \(free\)$' "$SCRATCH/status.out"
+expect_grep "and the name that is taken" '^  t-reviewer +reviewer +not running  <- the name is used by another agent, in pane w9:p9$' "$SCRATCH/status.out"
+
+# An argument that it does not have is a mistake of the caller, with --json too.
+env -u HERDR_ENV "$F/bin/status.py" --json --more > "$SCRATCH/status.json" 2>&1
+expect_eq "--json takes nothing after it" "$?" "2"
+rm -rf "$LOCKS/e2e.lock" "$LOCKS/db.lock" "$LOCKS/stack.dirty"
+
 finish

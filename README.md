@@ -167,7 +167,7 @@ Ask the assistant for everything else:
 | "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
 
-To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `bin/status.py --json` prints the same facts as data, for a page or a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
 
 One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
 
