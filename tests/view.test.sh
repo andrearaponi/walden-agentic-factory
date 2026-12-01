@@ -31,7 +31,18 @@ view() {
   URL=$(sed -n 's|^view: \(http://[^ ]*\).*|\1|p' "$SCRATCH/view.out")
 }
 # stop: end the view with a signal, as a pane that is closed does. Its status is in $STOPPED.
-stop() { kill "$VIEW_PID" 2> /dev/null; wait "$VIEW_PID" 2> /dev/null; STOPPED=$?; }
+# A view that does not end in ten seconds is killed, and its status is "it did not stop": a
+# test waits for what must happen, and never without an end.
+stop() {
+  local n=0
+  kill "$VIEW_PID" 2> /dev/null
+  while kill -0 "$VIEW_PID" 2> /dev/null; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then kill -KILL "$VIEW_PID" 2> /dev/null; wait "$VIEW_PID" 2> /dev/null; STOPPED="it did not stop"; return; fi
+    sleep 0.05
+  done
+  wait "$VIEW_PID" 2> /dev/null; STOPPED=$?
+}
 # get <path> [<method> [<host>]]: an answer of the view. Its status is in $SCRATCH/code, its
 # headers in $SCRATCH/head and its body in $SCRATCH/body.
 get() {

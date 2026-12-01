@@ -91,7 +91,10 @@ CHECK_LINES = 20  # the lines of one check that Attention shows
 CLOSED = ("ready", "integrated", "delivered", "merged", "done", "dropped")
 REVIEWED = ("ready", "integrated")  # phases in which the last verdict must cover the worktrees
 WITH_WORKTREES = ("spec", "round 0", "implementation", "review", "ready")  # phases of an item that has them
-LOW_DISK_GB = 20
+# The free space under which the disk is said under Attention. The variable is for the tests
+# of the skill, which must not depend on the disk of the machine that runs them: a factory
+# does not set it.
+LOW_DISK_GB = int(os.environ.get("FACTORY_LOW_DISK_GB") or 20)
 ROUNDS_IN_A_ROW = 3  # this many rounds with a blocker or a major: the fixes may share a premise
 QUIET_COMMIT_MINUTES = 15  # a commit of an open item that no line of its board follows for this long
 NOT_AN_OWNER = ("", "-", "—", "–", "?", "tbd", "none", "nobody", "n/a")

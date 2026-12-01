@@ -508,9 +508,10 @@ def main():
     server.names = ("127.0.0.1:%d" % port, "localhost:%d" % port)
     server.reading, server.every = Reading(unique), every
     url = "http://127.0.0.1:%d/" % port
-    print("view: %s  (%d factory folder(s), read again every %d s; Ctrl-C stops it)" % (url, len(unique), every), flush=True)
+    # Before the address is printed: whoever reads it may stop the view at once.
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda *_: sys.exit(0))
+    print("view: %s  (%d factory folder(s), read again every %d s; Ctrl-C stops it)" % (url, len(unique), every), flush=True)
     if opening:
         import webbrowser
         webbrowser.open(url)
