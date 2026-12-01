@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """status.py — the factory at a glance. Read-only.
 
-  bin/status.py [--json]
+  bin/status.py [--json] [--factory <factory-dir>]
 
 Prints the agents and what each is doing, the items with their phase, the questions that
 wait on the operator, the exclusive resources in use, the last events, and what needs
@@ -63,6 +63,11 @@ is read once, and the text and the data are two ways to show that reading. Its k
   disk_free_gb  the free space of the disk of the factory folder.
   events        the last lines of the log, each with at (its time, or null) and text.
   attention     the lines that the text shows under Attention, in the same order.
+
+--factory reads another factory folder with this script, in place of the folder that the
+script is in. bin/view.py shows several factories on one page that way: a folder that an
+older skill made has no --json of its own. The checks of that factory run in it, as its
+own status.py would run them.
 """
 import datetime
 import json
@@ -699,9 +704,18 @@ def main(as_data=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--json"]:
-        sys.exit(main(as_data=True))
-    if len(sys.argv) > 1:
-        print(__doc__.strip())
-        sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)
-    sys.exit(main())
+    words, json_wanted = sys.argv[1:], False
+    while words:
+        word = words.pop(0)
+        if word == "--json":
+            json_wanted = True
+        elif word == "--factory" and words:
+            ROOT = os.path.abspath(words.pop(0))
+            STATUS = os.path.join(ROOT, "board", "STATUS.md")
+            if not os.path.isfile(os.path.join(ROOT, "team.tsv")):
+                print("status: %s is not a factory folder: it has no team.tsv" % ROOT, file=sys.stderr)
+                sys.exit(1)
+        else:
+            print(__doc__.strip())
+            sys.exit(0 if word in ("-h", "--help") else 2)
+    sys.exit(main(as_data=json_wanted))
