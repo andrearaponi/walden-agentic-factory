@@ -47,6 +47,16 @@ expect_no_grep() {  # <name> <extended regex> <file>
   else pass "$1"; fi
 }
 
+# json_of <file> <expression>: a value of the JSON in a file, where `d` is the data. A text
+# is printed as it is, anything else as JSON with its keys in order.
+json_of() {
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+value = eval(sys.argv[2])
+print(value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False))' "$1" "$2" 2>&1
+}
+
 # finish: the last line of a test. Prints the count, and fails when a check failed.
 finish() {
   printf '# %s: %d passed, %d failed\n' "$TEST_NAME" "$PASSED" "$FAILED"
