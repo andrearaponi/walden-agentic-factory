@@ -211,6 +211,52 @@ event "2026-11-21 09:00" "$RESUME"
 in_herdr
 expect_no_grep "status.py reads the log line of a resume" 'the factory is paused' "$SCRATCH/status.out"
 
+# --- The data of bin/status.py --json: board/STATUS.md, bin/status.py ---------------------------
+# A page shows the factory from this data, without reading the board a second time. What the
+# data has is what the template of STATUS.md tells the orchestrator to write: the phases, the
+# columns of the Items table, the line of a question and the line of an event.
+
+data() { env -u HERDR_ENV "$F/bin/status.py" --json > "$SCRATCH/status.json" 2> /dev/null; }
+json() { json_of "$SCRATCH/status.json" "$1"; }
+
+PHASES=$(grep '^Phases: ' "$SCRATCH/STATUS.template")
+expect_grep "the template gives the phases of an item" '^Phases: queued, .*, delivered\.$' <(echo "$PHASES")
+unknown=""; count=0
+while IFS= read -r word; do
+  count=$((count + 1))
+  phase "$word — a detail after it"
+  data
+  if [ "$(json 'd["items"][0]["step"]')" != "$word" ]; then unknown="$unknown [$word]"; fi
+done < <(printf '%s\n' "$PHASES" | sed -e 's/^Phases: //' -e 's/\.$//' | tr ',' '\n' | sed 's/^ *//')
+expect_eq "each of the $count phases of the template is the step of an item that is in it" "$unknown" ""
+phase "waiting for something that is no phase"
+data
+expect_eq "a Phase cell that starts with none of them has no step" "$(json 'd["items"][0]["step"]')" ""
+
+HEADER=$(grep -E '^\| # \| Item ' "$SCRATCH/STATUS.template")
+expect_eq "the template gives the columns of the Items table" "$HEADER" "| # | Item | Feature | Phase | Holder | Waiting for |"
+# shellcheck disable=SC2016  # the backticks are the table's
+awk -v row='| 1 | A1 | `feat-a` | review | t-reviewer | the answer to question 8 |' '
+  { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+data
+expect_eq "status.py --json reads who holds an item, and what it waits for, from the last two" \
+  "$(json '[d["items"][0]["holder"], d["items"][0]["waiting_for"]]')" '["t-reviewer", "the answer to question 8"]'
+
+awk -v question="$question" -v chosen="$default" '
+  { print }
+  /^### Blocking/ { print ""; print question }
+  /^### Non-blocking/ { print ""; print chosen }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+data
+expect_eq "status.py --json reads the number, the time and the item of a question written as the template says" \
+  "$(json '[d["waiting"]["blocking"][0][key] for key in ("number", "asked", "item")]')" '["8", "2026-11-20 17:00", "A1"]'
+expect_eq "and its text starts where the question does" "$(json 'd["waiting"]["blocking"][0]["text"][:15]')" "Which contract?"
+expect_eq "it reads those of a choice taken by default too" \
+  "$(json '[d["waiting"]["non_blocking"][0][key] for key in ("number", "asked", "item")]')" '["9", "2026-11-20 17:10", "A1"]'
+event "2026-11-21 10:00" "A1 ready"
+data
+expect_eq "status.py --json reads the time and the text of an event written as the template says" \
+  "$(json 'd["events"][-1]')" '{"at": "2026-11-21 10:00", "text": "A1 ready"}'
+
 # --- The row of the Repositories table: PLAN.md, bin/close.py -------------------------------
 # bin/close.py takes the paths of the operator's checkouts out of what the product keeps of
 # a round. When the worktrees of a repository are gone, the plan is what still names its

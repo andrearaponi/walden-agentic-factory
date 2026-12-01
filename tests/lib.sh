@@ -12,6 +12,10 @@
 #                    Set it to an older checkout to see a test fail there.
 set -uo pipefail
 
+# A test does not depend on how full the disk of the machine is: bin/status.py says nothing
+# of the disk, unless a test sets another limit. The disk of a CI runner had 15 GB free.
+export FACTORY_LOW_DISK_GB=0
+
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
@@ -45,6 +49,16 @@ expect_grep() {     # <name> <extended regex> <file>
 expect_no_grep() {  # <name> <extended regex> <file>
   if grep -q -E -- "$2" "$3" 2>/dev/null; then fail "$1" "a line matches: $2" "$(grep -n -E -- "$2" "$3" | head -n 5)"
   else pass "$1"; fi
+}
+
+# json_of <file> <expression>: a value of the JSON in a file, where `d` is the data. A text
+# is printed as it is, anything else as JSON with its keys in order.
+json_of() {
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+value = eval(sys.argv[2])
+print(value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False))' "$1" "$2" 2>&1
 }
 
 # finish: the last line of a test. Prints the count, and fails when a check failed.

@@ -105,6 +105,7 @@ herdr agent prompt <prefix>-orchestrator "Read <factory-dir>/PLAN.md and start."
 The factory now works by itself. [references/running.md](references/running.md) has the details of what follows.
 
 - **Status.** When the operator asks, run `bin/status.py` and answer in their language: a short table of the items by state, each blocking question with its options and your recommendation, an estimate, and whatever the script lists under Attention.
+- **A page for the operator.** When they want to look themselves: `bin/view.py --open`, in a pane inside Herdr, shows the same in the browser and reads it again by itself. Name the folders of the other factories of the machine after it, and one page has them all. It only shows: an answer still comes to you.
 - **Check before you ask.** Before a question reaches the operator, verify what you can verify yourself, and say what you found. A recommendation with its evidence gets a one-word answer.
 - **Carry the answers.** `herdr agent prompt <prefix>-orchestrator "<question number>: <the answer>"`, all the answers in one message.
 - **Approve through the script.** When the plan gives you the phase approvals: `bin/approve.sh <feature> <phase> <worktree>`. It approves a design or a task plan only after the reviewer's round 0, and only the text that round 0 read. When it refuses, the phase goes to the reviewer first.
@@ -168,7 +169,8 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `scripts/factory-init.sh` | you | creates the factory folder of a round, from `assets/factory/` and from the factory of the product (`--product`); makes the factory of a product (`--new-product`, also `--from` the folder of a round), brings a file of a round into it (`--take`), and merges into it what the skill changed (`--update-product`) |
 | `bin/agents.py` | you | `up`, `add`, `remove`, `list`: the agents and their panes in Herdr; refuses a name already used in the session, and a row that would start an agent of pi or of Claude Code without its role; gives each agent only the skills of its row |
 | `bin/worktree.sh` | orchestrator, you | `main`, `add`, `integration`, `list`: worktrees and their branches; refuses a branch name already in use |
-| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention, the factory's own status checks included |
+| `bin/status.py` | you | agents, items, questions, locks, last events, and what needs attention, the factory's own status checks included. `--json` prints the same as data, for a page or another program |
+| `bin/view.py` | you, for the operator | a page in the browser with what `bin/status.py` knows of this factory and of the others that are named: the questions and for how long they have waited, the items, the agents; it changes nothing, and listens on 127.0.0.1 alone |
 | `bin/approve.sh` | whoever approves: spec, or you | approves a phase of a specification with Walden; refuses a design or a task plan that the reviewer's round 0 did not read, or in which it found a blocker or a major |
 | `bin/wait.py` | orchestrator | waits until an agent stops working or a board says DONE or BLOCKED |
 | `bin/notify.sh` | orchestrator, you | tells the operator that a decision waits |

@@ -167,7 +167,7 @@ Ask the assistant for everything else:
 | "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
 
-To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `bin/view.py --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/status.py --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
 
 One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
 
@@ -251,6 +251,8 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 
 Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds.
 
+One page shows them all. Name the other folders after the command, `bin/view.py --open <factory-dir> <factory-dir>`, or run the script of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/view.py --open <factory-dir> <factory-dir>`. It reads each folder with its own `status.py`, so a factory that an older skill made is shown too, and nothing in that folder changes.
+
 ## Documentation
 
 The documents of the skill are written for the assistant. They are also the full documentation of the factory, for when this page is not enough.
@@ -275,6 +277,7 @@ No round has tried these yet:
 - More than three implementers on one machine.
 - A round that starts from the factory of a product, and a retrospective that writes in it. The commands have tests, and they were tried on the folders of rounds that ran, without changing them.
 - Several factories at once on one machine. The names and the locks are made for it.
+- The page of `bin/view.py`, kept open by an operator during a round. Its server has tests. The page was read in a browser by hand, on the folders of rounds that ran and without changing them: what the script of the page does when it reads again has no test.
 - Two spec writers in one round.
 - An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.
 - A skill for a framework, given to an agent. The interview proposes such skills.
