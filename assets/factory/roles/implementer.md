@@ -40,4 +40,5 @@ Read the board first, the Handover above all: what it records as verified is not
 
 - No `git stash`: it is shared with the operator's checkout. Use a temporary commit.
 - Do not leave processes, containers or volumes behind your tests: stop what you started.
+- Do not hide a failing or hung command behind a pipe: use `set -o pipefail`, or write the output to a file and check its exit status before filtering it.
 - A command that would install or upgrade a tool on the machine is not yours to run. Say so in the board.

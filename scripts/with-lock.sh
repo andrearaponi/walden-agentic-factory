@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # with-lock.sh — run a command while holding one of the machine's exclusive resources.
 #
-#   bin/with-lock.sh <resource> [--timeout SECONDS] [--poll SECONDS] -- <command...>
+#   bin/with-lock.sh <resource> [--timeout SECONDS] [--run-timeout SECONDS] [--poll SECONDS] -- <command...>
 #   bin/with-lock.sh <resource> --recover
 #   bin/with-lock.sh <resource> --clear
 #
@@ -16,7 +16,10 @@
 #      shared state back, and releases the lock.
 # It exits with the command's own exit status; its messages go to stderr, so the output of
 # the command stays clean for proofs that match on it. --timeout 0 (the default) waits
-# without limit; when the limit passes it exits 75 without running the command.
+# without limit for the lock; when the limit passes it exits 75 without running the command.
+# --run-timeout 0 (the default) lets the command run without limit; when the limit passes
+# the wrapper stops the command with SIGTERM (then SIGKILL after 5s), runs the post hook,
+# logs a timed-out incident, releases the lock cleanly, and exits 124.
 #
 # A dirty resource. When a holder stops before its post hook finished (it was killed, the
 # machine restarted, the hook failed), the shared state can still be what the command
@@ -54,17 +57,21 @@ case "$RES" in
   -h|--help) usage; exit 0 ;;
   ''|-*|*/*) echo "with-lock: the first argument is the resource name" >&2; exit 2 ;;
 esac
-POLL=30; TIMEOUT=0; MODE=run
+POLL=30; TIMEOUT=0; RUN_TIMEOUT=0; MODE=run
 while [ $# -gt 0 ]; do
   case "$1" in
     --poll) POLL=${2:?--poll needs seconds}; shift 2 ;;
     --timeout) TIMEOUT=${2:?--timeout needs seconds}; shift 2 ;;
+    --run-timeout) RUN_TIMEOUT=${2:?--run-timeout needs seconds}; shift 2 ;;
     --recover) MODE=recover; shift ;;
     --clear) MODE=clear; shift ;;
     --) shift; break ;;
     *) echo "with-lock: unknown option $1 (put -- before the command)" >&2; exit 2 ;;
   esac
 done
+case "$RUN_TIMEOUT" in
+  ''|*[!0-9]*) echo "with-lock: --run-timeout needs whole seconds" >&2; exit 2 ;;
+esac
 if [ "$MODE" = run ] && [ $# -eq 0 ]; then echo "with-lock: no command given" >&2; exit 2; fi
 if [ "$MODE" != run ] && [ $# -gt 0 ]; then echo "with-lock: --$MODE takes no command" >&2; exit 2; fi
 
@@ -213,8 +220,21 @@ export LOCK_STATE="$LOCK/state"
 # what release() removes: the assignment fails, with a message, and the hook goes on.
 readonly ROOT LOCKS RES LOCK DIRTY PRE POST LOCK_STATE
 
+_with_lock_cmd_pid=""
+_with_lock_timer_pid=""
+
 release() {
   local _with_lock_post=0
+  if [ -n "$_with_lock_timer_pid" ]; then
+    kill "$_with_lock_timer_pid" 2> /dev/null || true
+    wait "$_with_lock_timer_pid" 2> /dev/null || true
+    _with_lock_timer_pid=""
+  fi
+  if [ -n "$_with_lock_cmd_pid" ] && kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
+    kill -TERM "$_with_lock_cmd_pid" 2> /dev/null || true
+    wait "$_with_lock_cmd_pid" 2> /dev/null || true
+    _with_lock_cmd_pid=""
+  fi
   if [ -f "$POST" ]; then
     # shellcheck disable=SC1090
     . "$POST" || _with_lock_post=$?
@@ -237,4 +257,40 @@ if [ -f "$PRE" ]; then
   # shellcheck disable=SC1090
   . "$PRE" || { echo "with-lock: the pre hook of $RES failed" >&2; exit 70; }
 fi
-"$@"
+if [ "$RUN_TIMEOUT" -gt 0 ]; then
+  "$@" &
+  _with_lock_cmd_pid=$!
+  (
+    sleep "$RUN_TIMEOUT" &
+    spid=$!
+    trap 'kill "$spid" 2> /dev/null; exit 0' TERM INT
+    wait "$spid" 2> /dev/null || exit 0
+    if kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
+      printf '1\n' > "$LOCK/timed-out"
+      echo "with-lock: $RES command exceeded --run-timeout ${RUN_TIMEOUT}s; stopping pid $_with_lock_cmd_pid" >&2
+      kill -TERM "$_with_lock_cmd_pid" 2> /dev/null || true
+      grace=0
+      while [ "$grace" -lt 5 ] && kill -0 "$_with_lock_cmd_pid" 2> /dev/null; do
+        sleep 1
+        grace=$((grace + 1))
+      done
+      if kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
+        kill -KILL "$_with_lock_cmd_pid" 2> /dev/null || true
+      fi
+    fi
+  ) &
+  _with_lock_timer_pid=$!
+  _with_lock_rc=0
+  wait "$_with_lock_cmd_pid" || _with_lock_rc=$?
+  _with_lock_cmd_pid=""
+  kill "$_with_lock_timer_pid" 2> /dev/null || true
+  wait "$_with_lock_timer_pid" 2> /dev/null || true
+  _with_lock_timer_pid=""
+  if [ -e "$LOCK/timed-out" ]; then
+    incident timed-out "command exceeded --run-timeout ${RUN_TIMEOUT}s ($*)"
+    exit 124
+  fi
+  exit "$_with_lock_rc"
+else
+  "$@"
+fi

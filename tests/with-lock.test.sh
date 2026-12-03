@@ -243,4 +243,20 @@ rm -f "$FAKE_TAGS.broken"
 expect_eq "the example: --recover works once the engine does" "$?" "0"
 expect_gone "the example: and the resource is free" "$LOCKS/images.dirty"
 
+# --- --run-timeout: a hung command stops cleanly and still runs its post hook ---------------
+
+"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; sleep 10' 2> "$SCRATCH/err"
+expect_eq "--run-timeout stops a hung command with status 124" "$?" "124"
+expect_eq "the post hook still ran and restored the shared state" "$(cat "$FAKE_TAGS")" "localhost/app:latest operator"
+expect_gone "the resource is not left dirty after --run-timeout" "$LOCKS/images.dirty"
+expect_gone "and the lock is free" "$LOCKS/images.lock"
+expect_grep "incidents.log records the timeout" '	images	timed-out	' "$LOCKS/incidents.log"
+
+"$WITH_LOCK" plain --run-timeout 10 -- sh -c 'exit 7' 2> "$SCRATCH/err"
+expect_eq "a command that finishes before --run-timeout keeps its exit status" "$?" "7"
+expect_gone "and frees the lock" "$LOCKS/plain.lock"
+
+"$WITH_LOCK" plain --run-timeout nope -- true 2> "$SCRATCH/err"
+expect_eq "--run-timeout refuses a non-numeric limit" "$?" "2"
+
 finish
