@@ -5,7 +5,7 @@
 #   factory-init.sh <factory-dir> [--name "<round name>"] [--prefix <agent-prefix>] [--update-scripts]
 #   factory-init.sh <factory-dir> --product <product-dir> [--name ...] [--prefix ...] [--as-it-is] [--with-open-rounds]
 #   factory-init.sh --new-product <product-dir> [--from <factory-dir> [--take <path>]...]
-#   factory-init.sh --take <path> [--take <path>]... --from <factory-dir> --product <product-dir>
+#   factory-init.sh --take <path> [--take <path>]... [--update] --from <factory-dir> --product <product-dir>
 #   factory-init.sh --update-product <product-dir>
 #
 # Creates <factory-dir> with PLAN.md, RETRO.md, team.tsv, factory.env, roles/, board/,
@@ -98,7 +98,7 @@ product_pages() {
   note_bases
 }
 
-DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; PRODUCTS=0; AS_IT_IS=0; WITH_OPEN=0; FROM=""; TAKE=(); MODE=round
+DIR=""; NAME=""; PREFIX=""; UPDATE=0; PRODUCT=""; PRODUCTS=0; AS_IT_IS=0; WITH_OPEN=0; FROM=""; TAKE=(); TAKE_UPDATE=0; MODE=round
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=${2:?--name needs a value}; shift 2 ;;
@@ -109,6 +109,7 @@ while [ $# -gt 0 ]; do
     --with-open-rounds) WITH_OPEN=1; shift ;;
     --from) FROM=${2:?--from needs the factory folder of a round}; shift 2 ;;
     --take) TAKE+=("${2:?--take needs the path of a file in the folder of the round}"); shift 2 ;;
+    --update) TAKE_UPDATE=1; shift ;;
     --new-product) MODE="new-product"; PRODUCT=${2:?--new-product needs a folder}; PRODUCTS=$((PRODUCTS + 1)); shift 2 ;;
     --update-product) MODE="update-product"; PRODUCT=${2:?--update-product needs the folder of the factory of a product}; PRODUCTS=$((PRODUCTS + 1)); shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -139,6 +140,9 @@ fi
 if [ "$MODE" = take ] && { [ -z "$PRODUCT" ] || [ -n "$DIR" ]; }; then
   echo "factory-init: --take needs --product, the factory of the product that takes the file, and no other folder" >&2; exit 2
 fi
+if [ "$TAKE_UPDATE" = 1 ] && [ "$MODE" != take ]; then
+  echo "factory-init: --update goes with --take, --from and --product" >&2; exit 2
+fi
 if [ -n "$FROM" ]; then
   if [ ! -d "$FROM" ]; then die "$FROM is not a folder: --from takes the factory folder of a round"; fi
   FROM=$(cd "$FROM" && pwd)
@@ -148,6 +152,7 @@ adopt() {
   local args=() path
   if ! command -v python3 > /dev/null 2>&1; then die "no python3 in PATH: it reads the folder of the round"; fi
   for path in ${TAKE[@]+"${TAKE[@]}"}; do args+=(--take "$path"); done
+  if [ "$TAKE_UPDATE" = 1 ]; then args+=(--update); fi
   python3 "$SKILL/scripts/factory-adopt.py" "$SKILL" "$FROM" "$PRODUCT" "$@" ${args[@]+"${args[@]}"}
 }
 

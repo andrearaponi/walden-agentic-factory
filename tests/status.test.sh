@@ -658,4 +658,21 @@ expect_grep "and it says why" 'nowhere is not a factory folder: it has no team\.
 env -u HERDR_ENV "$F/bin/status.py" --json --factory > "$SCRATCH/status.out" 2>&1
 expect_eq "--factory without a folder is a mistake of the caller" "$?" "2"
 
+# --- Stale held locks: FACTORY_LOCK_STALE_MIN ---------------------------------------------------
+
+mkdir -p "$LOCKS/slow.lock" "$LOCKS/fresh.lock" "$LOCKS/unsigned.lock"
+echo "$$ 2026-11-20T18:00:00Z $F cargo test" > "$LOCKS/slow.lock/owner"
+echo "$$ $(date -u +%FT%TZ) $F cargo build" > "$LOCKS/fresh.lock/owner"
+FACTORY_LOCK_STALE_MIN=15 status
+expect_grep "a lock held past FACTORY_LOCK_STALE_MIN is under Attention" \
+  "^  ! slow has been held for [0-9]+ minutes \(pid $$\): check whether the command is hung$" "$SCRATCH/status.out"
+expect_no_grep "a freshly taken lock is not flagged" '^  ! fresh has been held for' "$SCRATCH/status.out"
+expect_no_grep "an unsigned lock is not flagged as hung" '^  ! unsigned has been held for' "$SCRATCH/status.out"
+FACTORY_LOCK_STALE_MIN=15 as_data
+expect_eq "the stale lock warning appears in --json too" \
+  "$(json 'len([m for m in d["attention"] if m.startswith("slow has been held for ")])')" "1"
+FACTORY_LOCK_STALE_MIN=0 status
+expect_no_grep "FACTORY_LOCK_STALE_MIN=0 disables the stale lock warning" '^  ! slow has been held for' "$SCRATCH/status.out"
+rm -rf "$LOCKS/slow.lock" "$LOCKS/fresh.lock" "$LOCKS/unsigned.lock"
+
 finish

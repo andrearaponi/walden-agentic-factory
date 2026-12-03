@@ -275,4 +275,37 @@ expect_grep "a row that the round changed gets the placeholder of the prefix bef
 expect_eq "and so is its plan" "$(cmp -s "$SCRATCH/product-plain/factory/PLAN.md" "$T/PLAN.md"; echo $?)" "0"
 expect_gone "settings that are the template's are not taken" "$SCRATCH/product-plain/factory/factory.env"
 
+# --- Updating an existing product file with --take --update -----------------------------------
+
+printf '#!/usr/bin/env bash\n# Updated hook from %s for nx-tester\necho ok\n' "$R" > "$R/hooks/pre-e2e.sh"
+chmod +x "$R/hooks/pre-e2e.sh"
+before_hook=$(cat "$P/factory/hooks/pre-e2e.sh")
+init --take hooks/pre-e2e.sh --from "$R" --product "$P"
+expect_eq "--take without --update still refuses an existing product file" "$?" "1"
+expect_grep "and hints at --update" 'or pass --update' "$SCRATCH/init.out"
+expect_eq "leaving the existing file untouched" "$(cat "$P/factory/hooks/pre-e2e.sh")" "$before_hook"
+
+init --take hooks/pre-e2e.sh --update --from "$R" --product "$P"
+expect_eq "--take --update replaces an existing product file" "$?" "0"
+expect_grep "reporting it as updated" '^  updated in factory/, as asked: hooks/pre-e2e\.sh$' "$SCRATCH/init.out"
+expect_grep "with placeholders restored in the updated file" '^# Updated hook from \{\{FACTORY\}\}' "$P/factory/hooks/pre-e2e.sh"
+expect_eq "and keeping its executable bit" "$(if [ -x "$P/factory/hooks/pre-e2e.sh" ]; then echo yes; else echo no; fi)" "yes"
+
+# Updating a file that has a template also keeps .skeleton/ in sync.
+printf '\n# Second edit of monitor\n' >> "$R/roles/monitor.md"
+init --take roles/monitor.md --update --from "$R" --product "$P"
+expect_eq "--take --update also updates a template-backed file" "$?" "0"
+expect_grep "carrying the new edit" '^# Second edit of monitor$' "$P/factory/roles/monitor.md"
+expect_eq "and keeping its .skeleton/ copy equal to the template" "$(cmp -s "$P/.skeleton/roles/monitor.md" "$T/roles/monitor.md"; echo $?)" "0"
+
+# --update never weakens safety guards: symlinks, skill scripts, RETRO.md, private keys, bad flags.
+init --take bin/status.py --update --from "$R" --product "$P"
+expect_eq "--take --update still refuses a script of the skill" "$?" "1"
+init --take RETRO.md --update --from "$R" --product "$P"
+expect_eq "--take --update still refuses RETRO.md" "$?" "1"
+init --take docs/access.md --update --from "$R" --product "$P"
+expect_eq "--take --update still refuses a file with a private key" "$?" "1"
+init --update "$SCRATCH/w-bad-update"
+expect_eq "--update without --take is rejected" "$?" "2"
+
 finish
