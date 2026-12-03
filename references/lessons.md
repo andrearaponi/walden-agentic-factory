@@ -240,6 +240,7 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 - **Premises proven first.** Two premises of a test harness took 2 minutes to prove, while another item waited for an answer.
 - **The check after the merge:** the same tree, CI on the base branch, and the end-to-end suite on the base branch.
 - **Actions above the level of text.** Of five actions that a retrospective proposed, four were a script or a template field with a line under Attention. The operator chose two of them.
+- **Round 0 before approval (`bin/approve.sh`), framework skills, worst-case UI fixtures, and `bin/view.py`.** In the 7-item round of 2026-12-02: all 6 specifications passed round 0 before approval with zero approvals superseded (~24 majors caught pre-code); two framework skills were loaded 65 times across four roles; worst-case UI fixtures surfaced a layout clip and a live accessibility defect before delivery; one final `walden verify` (~10 min across 6 features) ran cleanly after the last README commit with zero commits after evidence; `bin/view.py` ran cleanly for the full 7.7 h; and the retrospective updated only the product factory while opening issue #5 on the skill.
 
 ## 9. What was not worth it
 
@@ -255,21 +256,16 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 ## 10. Still open
 
 - More than three implementers on one machine.
-- Several factories at once on one machine. The names and the locks are made for it; no round has run that way yet.
-- A second spec writer: one was the queue for two hours in a round of six features, and no round has run with two. A second reviewer: it was never the queue.
+- Several factories running active rounds at once on one machine. The names and the locks are made for it; no two rounds have run concurrently yet.
+- A second spec writer: one was the queue for two hours in two separate rounds of six features, and no round has run with two. A second reviewer: it was never the queue.
 - Daily integration from the first ready items: decided after the first round, not tried yet.
-- The right reasoning effort for each role.
+- The right reasoning effort for each role (in the 2026-12-02 round, a mid-tier model on the second implementer delivered half the UI items at 2.4x lower estimated cost than the top-tier model on the first implementer, with comparable review quality).
 - How to reach the operator outside working hours, and what the factory may decide alone meanwhile.
-- Round 0 before the approval of a design and of a task plan, through `bin/approve.sh`. Decided on 2026-11-28, after two rounds in which a later round 0 superseded approvals three times each (section 3). No round has run in that order yet. What judges it: the approvals that a round 0 supersedes, which should be none.
-- The last repository change before the verify as a field of the plan, with the time of one run. Decided on 2026-11-28 (section 5), and not tried yet. What judges it: one final verify, and no commit after the evidence.
-- The build and the end-to-end suite of a shared worktree in one call of the lock, and the line of `bin/status.py` for a head that moved under a holder. Decided on 2026-11-28 (section 7), and not tried yet. What judges it: the runs on a tree that moved or was rebuilt under them, which were two.
-- The worst-case data of an interface, asked at the interview. Decided on 2026-11-28 (section 5), and not tried yet. What judges it: the defects of the interface that the tester finds and that a screenshot of an item would have shown, which were three.
 - Who approves a phase when the spec agent cannot. The assistant's approval, a second reading of 1 to 4 minutes per phase, caught three things and missed three, among them the ten lines with a local path. Round 0 read the same documents and caught more. In the round after it, the same reading came before round 0 and found one problem, against the 1 blocker and 9 majors of round 0.
 - Planning the delivery at the interview: its documentation, a first run of a new CI workflow, the confirmation of the choices taken by default before the pull request. Proposed after a round whose delivery took 2 h 44 min, and not chosen for the next round.
 - Sizing a round on the five-hour session of a subscription, and writing what each agent does at its limit. Proposed after a round that the session stopped twice, and not chosen for the next round. [agent-clis.md](agent-clis.md) has the numbers.
 - A change of wording that does not make Walden's evidence stale, and a commit that touches no file of a feature. It is a question for Walden, not for this skill: [issue 92 of Walden](https://github.com/andrearaponi/walden/issues/92).
-- A skill for a framework in the row of an agent. Since 2026-11-27 the interview looks for one in the repository, among the operator's skills, and on skills.sh, and proposes it. No round has given one to an agent yet.
-- A retrospective that changes the factory of its product, and never the skill. Decided on 2026-11-30, before the first public version: the next install replaces a copy that was edited, and a round is the evidence of one product. No retrospective has run that way yet. A factory folder is made anew for each round, so where the factory of a product lives between two rounds is open.
+- `bin/close.py --remove-merged` closing a shipped round whose pull request was merged. The round of 2026-12-02 started from a product factory and wrote its retrospective actions back into it, and `tests/close.test.sh` covers `close.py`, but no shipped round has run `--remove-merged` live yet.
 
 ## 11. The rules and what holds them
 
