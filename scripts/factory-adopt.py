@@ -2,7 +2,7 @@
 """factory-adopt.py — what a round has of its product, taken into the factory of the product.
 
   factory-adopt.py <skill> <factory-dir> <product-dir> --new [--take <path>]...
-  factory-adopt.py <skill> <factory-dir> <product-dir> --take <path> [--take <path>]...
+  factory-adopt.py <skill> <factory-dir> <product-dir> --take <path> [--take <path>]... [--update]
 
 factory-init.sh calls it, for --new-product <product-dir> --from <factory-dir> and for
 --take. It reads the factory folder of a round and never changes it.
@@ -222,9 +222,10 @@ def team_of_the_product(round_, text):
 class Adoption:
     """What is going to be written in the product: nothing is, until all of it is known."""
 
-    def __init__(self, round_, product):
-        self.round, self.product = round_, product
+    def __init__(self, round_, product, update=False):
+        self.round, self.product, self.update = round_, product, update
         self.files = {}  # rel -> (the bytes to write, whether it can be run)
+        self.updated = set()  # paths that already existed in the product and are updated
         self.homes = {}  # rel -> how many times it names the home
         self.rewritten = set()  # the Markdown files where the home became ~
         self.extra_sections = []  # the headings of the plan that the template does not have
@@ -239,9 +240,16 @@ class Adoption:
             return "it is the record of one round: bin/close.py keeps it in rounds/ of the product"
         if self.round.is_script_of_the_skill(rel):
             return "it is a script of the skill, which a product does not replace"
-        target = os.path.join(self.product, "factory", rel)
-        if os.path.lexists(target) or rel in self.files:
+        if rel in self.files:
             return "the product already has factory/%s: bring the change there by hand" % rel
+        target = os.path.join(self.product, "factory", rel)
+        if os.path.lexists(target):
+            if os.path.islink(target):
+                return "factory/%s is a link: the files of a product are files" % rel
+            if os.path.isdir(target):
+                return "factory/%s is a folder" % rel
+            if not self.update:
+                return "the product already has factory/%s: bring the change there by hand, or pass --update" % rel
         # The folder that it would be written in is inside the product, also by its real path.
         there, inside = target, os.path.realpath(self.product)
         while not os.path.lexists(there):
@@ -283,6 +291,8 @@ class Adoption:
                 self.rewritten.add(rel)
         if template is not None and text == template and rel not in ("PLAN.md", "team.tsv"):
             return False
+        if self.update and os.path.isfile(os.path.join(self.product, "factory", rel)):
+            self.updated.add(rel)
         self.files[rel] = (text.encode("utf-8", "surrogateescape"), can_run)
         if homes:
             self.homes[rel] = homes
@@ -293,37 +303,63 @@ class Adoption:
 
     def write(self):
         """Write every file, or none: what was written is taken back when one of them fails."""
-        written, made = [], []
+        written, replaced, made = [], [], []
 
-        def put(path, data, can_run=False):
+        def put(path, data, can_run=False, allow_replace=False):
             folder = os.path.dirname(path)
             missing = folder
             while not os.path.isdir(missing):
                 made.append(missing)
                 missing = os.path.dirname(missing)
             os.makedirs(folder, exist_ok=True)
+            mode = 0o755 if can_run else 0o644
+            if allow_replace and os.path.lexists(path):
+                if os.path.islink(path) or os.path.isdir(path):
+                    raise OSError("%s cannot be replaced" % path)
+                with open(path, "rb") as existing:
+                    old_data = existing.read()
+                old_mode = os.stat(path).st_mode & 0o777
+                tmp = os.path.join(folder, ".adopt.%d.%d.tmp" % (os.getpid(), len(replaced)))
+                handle = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+                try:
+                    with os.fdopen(handle, "wb") as file:
+                        file.write(data)
+                    os.replace(tmp, path)
+                except OSError:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    raise
+                replaced.append((path, old_data, old_mode))
+                return
             # A new file, and never through a link: what is there is not written over.
-            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o755 if can_run else 0o644)
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
             written.append(path)
             with os.fdopen(handle, "wb") as file:
                 file.write(data)
 
         try:
             for rel, (data, can_run) in sorted(self.files.items()):
-                put(os.path.join(self.product, "factory", rel), data, can_run)
+                put(os.path.join(self.product, "factory", rel), data, can_run, allow_replace=self.update)
                 # What the skill changes in the template later is merged from here.
                 if os.path.isfile(os.path.join(self.round.templates, rel)):
                     template, _ = content_of(os.path.join(self.round.templates, rel))
                     if template is None:
                         raise OSError("the template of %s cannot be read" % rel)
                     base = os.path.join(self.product, ".skeleton", rel)
-                    if os.path.lexists(base):
-                        os.remove(base)
-                    put(base, template)
+                    put(base, template, allow_replace=True)
         except OSError as error:
             for path in reversed(written):
                 try:
                     os.remove(path)
+                except OSError:
+                    pass
+            for path, old_data, old_mode in reversed(replaced):
+                try:
+                    with open(path, "wb") as restore:
+                        restore.write(old_data)
+                    os.chmod(path, old_mode)
                 except OSError:
                     pass
             for folder in sorted(set(made), key=len, reverse=True):
@@ -440,26 +476,30 @@ def main():
     args = sys.argv[1:]
     # An empty name would be read as the folder that this runs in.
     if len(args) < 3 or not all(args[:3]):
-        fail("usage: factory-adopt.py <skill> <factory-dir> <product-dir> [--new] [--take <path>]...", 2)
+        fail("usage: factory-adopt.py <skill> <factory-dir> <product-dir> [--new] [--take <path>]... [--update]", 2)
     skill, source, product = (os.path.abspath(arg) for arg in args[:3])
-    new, wanted, rest = False, [], args[3:]
+    new, update, wanted, rest = False, False, [], args[3:]
     while rest:
         word = rest.pop(0)
         if word == "--new":
             new = True
+        elif word == "--update":
+            update = True
         elif word == "--take" and rest:
             wanted.append(os.path.normpath(rest.pop(0)))
         else:
             fail("%s is not an argument of this script" % word, 2)
     if not new and not wanted:
         fail("nothing to take: name a file of the folder with --take", 2)
+    if update and (new or not wanted):
+        fail("--update goes with --take, not with --new", 2)
     for file in ("PLAN.md", "team.tsv"):
         if not exact(source, file):
             fail("%s is not the factory folder of a round: it has no %s" % (source, file))
         if text_of(os.path.join(source, file)) is None:
             fail("%s of %s is not a text that can be read: nothing was taken" % (file, source))
     round_ = Round(skill, source)
-    adoption = Adoption(round_, product)
+    adoption = Adoption(round_, product, update=update)
 
     # What was asked for by name is refused aloud, before anything is written.
     refused = [(rel, adoption.refusal(rel)) for rel in wanted]
@@ -498,8 +538,12 @@ def main():
 
     if by_itself:
         report.insert(0, "  taken into factory/: " + listed(by_itself))
-    if asked:
-        report.append("  taken into factory/, as asked: " + ", ".join(asked))
+    added = [rel for rel in asked if rel not in adoption.updated]
+    changed = [rel for rel in asked if rel in adoption.updated]
+    if added:
+        report.append("  taken into factory/, as asked: " + ", ".join(added))
+    if changed:
+        report.append("  updated in factory/, as asked: " + ", ".join(changed))
     if named:
         report.append("  the plan names these files of the round, and they were not taken: " + listed(named))
         report.append("    a document that lasts is taken with --take; what was of one round, or is of one machine, stays there")

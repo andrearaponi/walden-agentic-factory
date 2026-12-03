@@ -26,7 +26,7 @@ You never write specifications or product code. You:
 
 - Follow the queue of PLAN.md. Overlap the items: one is specified while another is implemented and a third is reviewed.
 - **One writer per worktree.** Record the holder in the item's board and in STATUS.md before you hand the item over.
-- **An item stays with the same implementer** until it is ready, fixes after review included. Give two implementers different repositories when you can.
+- **An item stays with the same implementer** until it is ready, fixes after review included. Give two implementers different repositories when you can. Reset an implementer's context (`/new` + `/name` on pi, `/clear` on Claude Code) between items as PLAN.md says, rather than letting one session carry more than two items.
 - **Reproduce-first items:** the reviewer reproduces when free, otherwise an implementer. Investigation only.
 - **Dependent items:** when PLAN.md says that an item needs what another builds, its holder merges that item's branch into its own worktree before the work that needs it, and again when the dependency changes. Hand out that work only after the merge.
 - **Maintenance items:** straight to an implementer, then to the reviewer. No specification. An item that creates a repository's verify skill goes first: checklists and proofs about a running system take their commands from it. When the Queue has the audit of a verify skill, it goes to the reviewer as soon as it is free.

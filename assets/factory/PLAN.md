@@ -90,7 +90,7 @@ For the agents that the table gives to Claude Code. <Delete this part when no ag
 
 For the agents that the table gives to pi. <Delete this part when no agent runs on it.>
 
-- **A fresh context for every new item.** Before the orchestrator gives one of these agents a new item, it sends `/new` as a prompt of its own, without `--wait`, then `/name <the agent's name>` in the same way, then the go, with pointers to this plan, to the item's board and to the findings the agent needs. Never in the middle of an item, and never to itself. An agent that still holds an open item gets the next one without `/new`. The role survives `/new`. The name of the session does not, and without it `bin/session-costs.py` cannot tell whose session it is.
+- **A fresh context for every new item.** Before the orchestrator gives one of these agents a new item, it sends `/new` as a prompt of its own, without `--wait`, then `/name <the agent's name>` in the same way, then the go, with pointers to this plan, to the item's board and to the findings the agent needs. Never in the middle of an item, and never to itself. Even when an implementer still owns an earlier item in review, reset it with `/new` and `/name` once it has carried two items or its context exceeds 60% (after recording its state in the board). The role survives `/new`. The name of the session does not, and without it `bin/session-costs.py` cannot tell whose session it is.
 - **No delegation of your own.** No sub-agents: the factory is the delegation. Worktrees are made only by `bin/worktree.sh`.
 
 ## Item cycle
@@ -131,7 +131,7 @@ An item can need what another item of the round builds: the Notes of the Queue s
 
 ## Exclusive resources
 
-These exist once on this machine. Whoever needs one runs its command through `bin/with-lock.sh <resource> -- <command>`. The hooks `hooks/<resource>.pre.sh` and `hooks/<resource>.post.sh` save and restore what the command overwrites.
+These exist once on this machine. Whoever needs one runs its command through `bin/with-lock.sh <resource> -- <command>` (pass `--run-timeout <seconds>` for commands that can hang, so the post hook still runs and releases the lock cleanly on expiry). The hooks `hooks/<resource>.pre.sh` and `hooks/<resource>.post.sh` save and restore what the command overwrites.
 
 The lock belongs to the machine, not to this factory: every factory on the machine that names the same resource waits for the same lock. Give each resource a name that says what it is.
 

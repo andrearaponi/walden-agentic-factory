@@ -9,8 +9,8 @@ attention: an agent blocked on a question in its pane, a factory where nobody wo
 although items are open, an item whose row names worktrees that are not there, a worktree
 that moved after the last review of its item, rounds that keep finding a blocker or a
 major, a finding of a review that nobody owns, a commit of an open item that no line of
-its board follows, a worktree whose head moved under the command that holds a lock there,
-a resource that a dead holder left dirty, a full disk.
+its board follows, a worktree whose head moved under the command that holds a lock there, a lock held longer
+than LOCK_STALE_MINUTES, a resource that a dead holder left dirty, a full disk.
 A factory that was put on hold says so: its log has "factory paused" after the last
 "factory resumed".
 
@@ -95,6 +95,9 @@ WITH_WORKTREES = ("spec", "round 0", "implementation", "review", "ready")  # pha
 # of the skill, which must not depend on the disk of the machine that runs them: a factory
 # does not set it.
 LOW_DISK_GB = int(os.environ.get("FACTORY_LOW_DISK_GB") or 20)
+# Minutes a lock may be held before status.py flags it under Attention (0 disables).
+# The variable is for the tests of the skill and for factories whose runs take longer.
+LOCK_STALE_MINUTES = int(os.environ.get("FACTORY_LOCK_STALE_MIN") or 15)
 ROUNDS_IN_A_ROW = 3  # this many rounds with a blocker or a major: the fixes may share a premise
 QUIET_COMMIT_MINUTES = 15  # a commit of an open item that no line of its board follows for this long
 NOT_AN_OWNER = ("", "-", "—", "–", "?", "tbd", "none", "nobody", "n/a")
@@ -439,6 +442,29 @@ def moved_under_lock(locks, name):
             "tree that changed under it. Run it again when it ends" % (shown, was[:7], now[:7], name))
 
 
+def held_too_long(name, owner):
+    """What to say when a lock has been held for LOCK_STALE_MINUTES or more: a test or build
+    may have hung while blocking every other waiter on the machine."""
+    if LOCK_STALE_MINUTES <= 0:
+        return None
+    parts = owner.split()
+    if len(parts) < 2:
+        return None
+    since = None
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            since = datetime.datetime.strptime(parts[1], fmt).replace(tzinfo=datetime.timezone.utc)
+            break
+        except ValueError:
+            pass
+    if since is None:
+        return None
+    minutes = int((datetime.datetime.now(datetime.timezone.utc) - since).total_seconds() // 60)
+    if minutes >= LOCK_STALE_MINUTES:
+        return "%s has been held for %d minutes (pid %s): check whether the command is hung" % (name, minutes, parts[0])
+    return None
+
+
 def cut(text, width):
     return text if len(text) <= width else text[:width - 1] + "…"
 
@@ -663,6 +689,9 @@ def main(as_data=False):
         moved = moved_under_lock(locks, name)
         if moved:
             attention.append(moved)
+        stale = held_too_long(name, owner)
+        if stale:
+            attention.append(stale)
     for name in dirty:
         try:
             with open(os.path.join(locks, name + ".dirty"), encoding="utf-8") as handle:
