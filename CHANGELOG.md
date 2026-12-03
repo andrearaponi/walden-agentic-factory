@@ -6,6 +6,12 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+### Changed
+
+- Updated repository URLs, clone commands, CI badge, and the coding-agent install prompt in `README.md` and `SKILL.md` to `andrearaponi/walden-agentic-factory`.
+
 ## [0.2.0] - 2026-12-03
 
 First public release. Adds persistent product factories, round closing, per-product status and delivery checks, the local browser status view, pull request comment triage, and script and role improvements from a full 7-item trial round.
