@@ -8,7 +8,7 @@ You are the operator. You set the goal, you answer the decisions that are yours,
 
 This page is for the operator. [SKILL.md](SKILL.md) is what the assistant reads.
 
-**Status: experimental.** Version 0.1.0 is the first public one. One operator has run the factory, on macOS, with pi and Claude Code, and every round so far has changed the process. Read [Before you start](#before-you-start) first. [CHANGELOG.md](CHANGELOG.md) has the versions.
+**Status: experimental.** Version 0.2.0 is the first public release. One operator has run the factory, on macOS, with pi and Claude Code, and every round so far has changed the process. Read [Before you start](#before-you-start) first. [CHANGELOG.md](CHANGELOG.md) has the versions.
 
 ## For your coding agent
 
@@ -37,6 +37,7 @@ These are the numbers of two rounds, from [the lessons](references/lessons.md):
 | --- | --- | --- | --- |
 | 14 items in five repositories | five to seven agents | 27 hours to finish development, and 42 to have everything merged on the base branches | 59, of which 25 were never needed |
 | 9 items in one new repository | six to eight agents, all on Claude Code | 11 h 37 min from the first agent to the pull request. For 2 h 57 min of them every agent stood still at a usage limit | 8, and 23 choices taken by default |
+| 7 items in one new repository | six agents, all on pi | 7.7 hours to finish, integrate, and verify (including a 35-minute fix pass for a live accessibility defect found by the tester) | 11 decisions, and 12 choices taken by default |
 
 ## Before you start
 
@@ -119,7 +120,7 @@ cd walden-factory
 
 The script copies what is committed on the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that is already there. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds more than the four parts, such as a clone of this repository.
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.1.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.2.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/` and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
@@ -275,13 +276,11 @@ Most rules of the skill come from rounds that ran, and [the lessons](references/
 No round has tried these yet:
 
 - More than three implementers on one machine.
-- A round that starts from the factory of a product, and a retrospective that writes in it. The commands have tests, and they were tried on the folders of rounds that ran, without changing them.
-- Several factories at once on one machine. The names and the locks are made for it.
-- The page of `bin/view.py`, kept open by an operator during a round. Its server has tests. The page was read in a browser by hand, on the folders of rounds that ran and without changing them: what the script of the page does when it reads again has no test.
+- `bin/close.py --remove-merged` closing a shipped round whose pull request was merged. A round has started from a product factory and written its retrospective actions back into it, and `close.py` has full test coverage, but no shipped round has run `--remove-merged` live yet.
+- Several factories running active rounds at the same time on one machine. The names and the locks are made for it.
 - Two spec writers in one round.
 - An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.
-- A skill for a framework, given to an agent. The interview proposes such skills.
-- The approval of a design and of a task plan after the reviewer's reading, through `bin/approve.sh`. In two rounds the approval came first, and the reading then changed the approved text three times in each.
+- A round on Linux. The checks of this repository pass on Ubuntu and macOS, and every round so far has run on macOS.
 
 Section 10 of the lessons has the whole list.
 
