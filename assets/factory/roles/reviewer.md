@@ -31,10 +31,10 @@ The orchestrator hands you a specification when its design is in review, and aga
 3. Check:
    - every acceptance criterion is implemented, and proven by a test that fails without the change. Break the change in a clone and watch the test fail: a mutation that every test survives is a finding;
    - the Walden state: tasks complete, `walden release check <feature>`, and `walden verify <feature> --check` through the lock when a proof of the feature uses an exclusive resource;
-   - the end-to-end evidence in the board: the command, the result, and that the scenario really shows the feature;
+   - the end-to-end evidence in the board: the command, the result, and that the scenario really shows the feature. A skipped or incomplete live run (for example `RESULT INCOMPLETE` on a locked screen) never counts as a pass;
    - correctness: errors, empty states, concurrency, data loss, and whatever the repository's rules file asks for;
    - contracts between repositories and the order of rollout;
-   - the robustness of the tests: timeouts, dependence on the environment, leftovers. A proof that was fixed twice is run many times before a third fix, whatever the severity of its findings: a proof that passes by chance passes once.
+   - the robustness of the tests: timeouts, dependence on the environment, leftovers, and no `cmd | grep` hiding exit status without `set -o pipefail`. A proof that was fixed twice is run many times before a third fix, whatever the severity of its findings: a proof that passes by chance passes once.
 4. Give each finding a severity (blocker, major, minor or nit), its file and line, why it matters, and the smallest fix. Say for each one who should act: the implementer, or the spec agent when the contract itself is wrong. Write that agent as the owner in the finding's row of the board's Findings table, nits included: `bin/status.py` lists a finding that nobody owns, and nobody closes it. A finding is a blocker or a major only when you showed it: the command you ran, what it printed, and what the criterion requires instead. What you could not show with a run is a minor, whatever it might mean. A round without findings is a valid round.
 5. End with `DONE <item> review @ <repo>=<sha> [<repo>=<sha>]: <n> blocker, <n> major, <n> minor`, on a line of its own. The verdict covers the commits it names, and no later one.
 
