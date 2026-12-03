@@ -6,18 +6,21 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+First public release. Adds persistent product factories, round closing, per-product status and delivery checks, the local browser status view, pull request comment triage, and script and role improvements from a full 7-item trial round.
+
 ### Added
 
 - Checks of a factory's own, for what only one product needs. `bin/status.py` runs every `checks/<name>.status.sh` and puts its lines under Attention. `bin/preflight-delivery.sh` runs every `checks/<name>.delivery.sh`, which can refuse a head. A status check has 10 seconds and 64 KB of output, and a check that is not a file is said, not skipped. `checks/README.md` of a factory has the rules and two examples.
 - The factory of a product: a folder that lasts from round to round. `factory-init.sh --new-product` makes one. `--product` starts a round from it: a file of its `factory/` takes the place of the template of the same path, and its hooks, checks, scripts and documents are added. `--update-product` brings in what the skill changed in a template since the product took it, with a three-way merge, in a git repository and on committed files. A skill that is older than the product merges nothing, and a round from it is refused.
 - `bin/close.py` closes a round. It keeps the round's `RETRO.md`, its plan and its numbers in the factory of its product, without the paths of the machine, also when it is run again after the worktrees are gone. It lists the worktrees that are not needed any more, also after a squash, each with what git ignores in it. `--remove-merged` removes those that the run before listed, and no other. It removes none while an agent of the factory runs, none whose item the board does not have as over, none in which the holder of a lock runs, none with a folder that it could not empty, and it follows no link. A new round of a product is refused while one is open on the machine, unless it is started `--with-open-rounds`. A round takes a folder of its own, and a name that no round kept in the product has.
-- `factory-init.sh --new-product <dir> --from <factory-dir>` makes the factory of a product out of the factory folder of a round: its plan, its team, and what it has of its own, with the placeholders back where the round had filled them. `--take <path>` brings one file of a round into a product. `scripts/factory-adopt.py` does both, and only reads the folder.
+- `factory-init.sh --new-product <dir> --from <factory-dir>` makes the factory of a product out of the factory folder of a round: its plan, its team, and what it has of its own, with the placeholders back where the round had filled them. `--take <path>` brings one file of a round into a product, and `--take <path> --update` updates a file that the product factory already has, with atomic replacement and rollback on failure. `scripts/factory-adopt.py` does both, and only reads the folder.
 - `bin/view.py` shows a factory in a page of the browser: the questions that wait on the operator and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks and the last events. The page reads the factory again every twenty seconds and has the number of waiting questions in its title. It shows the other factories that are named too, each read with `bin/status.py --json --factory <folder>`, so one page holds every factory of a machine. It changes nothing, answers GET alone, listens on 127.0.0.1 alone, and shows what comes from a board as text.
 - `bin/status.py --json` prints what the status view knows as one JSON object, for a page or another program: the agents, the items with their step, their holder and what they wait for, the questions with the time they were asked, the locks, the last events, and what needs attention. The board is read once for both, and the text view is as it was.
 - A triage rubric for pull request review and bot comments in `references/integration-and-delivery.md` (`fix`, `dismiss`, `ask`), verifying every claim against the code and passing reply bodies through a file instead of interpolating comment text in a shell command.
 - `bin/with-lock.sh --run-timeout <seconds>` bounds a wrapped command that can hang, sending `SIGTERM` (then `SIGKILL` after 5 s), recording a `timed-out` incident, running the post hook so the lock releases cleanly instead of turning dirty, and exiting `124`.
 - `bin/status.py` warns under Attention (and in `--json`) when an exclusive lock has been held for `LOCK_STALE_MINUTES` or more (default 15 minutes, overridable via `FACTORY_LOCK_STALE_MIN`).
-- `factory-init.sh --take <path> --update --from <factory-dir> --product <product-dir>` (and `scripts/factory-adopt.py --update`) updates a file that the product factory already has, with atomic replacement and rollback on failure.
 - Role, plan and reference updates from a full 7-item trial round (issue #5): promoted the dirty-lock rule out of `references/lessons.md` §12 after live verification; recorded confirmation of the PR description standard and reviewer fact-check; forbade unguarded `cmd | grep` pipelines without `set -o pipefail`; added a `/new` + `/name` session reset threshold for `pi` implementers; added T=0 host prerequisite checks and forbade treating skipped/incomplete live GUI runs as passing.
 
 ### Fixed
@@ -27,7 +30,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [0.1.0] - 2026-11-30
 
-The first public version. The skill was developed in private, over rounds on real repositories. [The lessons](references/lessons.md) keep what those rounds taught, with the evidence.
+The initial version. The skill was developed in private, over rounds on real repositories. [The lessons](references/lessons.md) keep what those rounds taught, with the evidence.
 
 ### Added
 
