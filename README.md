@@ -1,6 +1,6 @@
 # Walden Agentic Factory
 
-[![tests](https://github.com/andrearaponi/walden-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/andrearaponi/walden-factory/actions/workflows/tests.yml)
+[![tests](https://github.com/andrearaponi/walden-agentic-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/andrearaponi/walden-agentic-factory/actions/workflows/tests.yml)
 
 Walden Agentic Factory is a skill for a coding agent. With it, the agent sets up and runs a factory. A factory is a team of coding agents on [Herdr](https://herdr.dev), each in its own pane with one role. The team takes a list of work items from [Walden](https://github.com/andrearaponi/walden) specifications to pull requests that were reviewed, integrated, and tested together.
 
@@ -18,7 +18,7 @@ To have your coding agent install everything, give this prompt to pi or to Claud
 Install the Walden Agentic Factory skill on this machine, with what a factory needs: Herdr, the walden CLI, three more skills, and Herdr's integration for the agent CLI that you are.
 
 1. Check that git, python3 and npx run. If one is missing, stop and tell me: install none of them yourself.
-2. Clone https://github.com/andrearaponi/walden-factory into ~/walden-factory. If that folder is already a clone of it with nothing uncommitted, switch it to main and pull instead. If it is anything else, stop and tell me. Read "Before you start" and "Getting started" in its README.md.
+2. Clone https://github.com/andrearaponi/walden-agentic-factory into ~/walden-agentic-factory. If that folder is already a clone of it with nothing uncommitted, switch it to main and pull instead. If it is anything else, stop and tell me. Read "Before you start" and "Getting started" in its README.md.
 3. Check what "Check what you need" lists. Make the list of what is missing, each with the exact command that installs it, taken from that section and from the install pages it links. Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
 4. After my OK, install what is on the list. Then run install.sh of the clone, by its full path: "Install the skill" says what it does. Do not clone again. If the script refuses, change nothing and tell me what it said.
 5. Check it: the script said which version it installed, and tests/run.sh of the clone, run by its full path, ends with the line tests: all green. That takes about a minute.
@@ -113,14 +113,14 @@ The assistant checks Herdr, `walden`, `git`, and `python3` before it asks you an
 The skill is four parts of this repository: `SKILL.md`, `assets/`, `references/`, and `scripts/`. `install.sh` copies them where the CLIs look for skills.
 
 ```bash
-git clone https://github.com/andrearaponi/walden-factory.git
-cd walden-factory
+git clone https://github.com/andrearaponi/walden-agentic-factory.git
+cd walden-agentic-factory
 ./install.sh
 ```
 
 The script copies what is committed on the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that is already there. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds more than the four parts, such as a clone of this repository.
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.2.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.2.1` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/` and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
