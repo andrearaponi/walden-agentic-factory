@@ -885,6 +885,159 @@ c_R8_AC3() {
   end_crit
 }
 
+# ================================================================ R2 (failing answers), R9
+
+# The three failing answers of bin/status.py are run once per run of this file, in the scratch
+# factory of the first criterion that needs them, and read by R2.AC6 and R2.AC8: the third one
+# takes the 60 seconds of NFR7. What each left is kept in these variables.
+FR_DONE=""; FR_RC1=""; FR_RC2=""; FR_RC3=""; FR_ERR1=""; FR_ERR2=""; FR_ERR3=""
+FR_SPOOL=""; FR_ELAPSED=""; FR_ALIVE=""
+run_failing() {
+  if [ -n "$FR_DONE" ]; then return; fi
+  FR_DONE=1
+  start_mock
+  item_row A spec
+  stub_status exit1; sm; FR_RC1=$RC; FR_ERR1=$(ERR)
+  stub_status notjson; sm; FR_RC2=$RC; FR_ERR2=$(ERR)
+  stub_status hang
+  local t0 t1 pid
+  t0=$(now); sm; t1=$(now)
+  FR_RC3=$RC; FR_ERR3=$(ERR)
+  FR_ELAPSED=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  pid=$(cat "$SCRATCH/status.pid" 2> /dev/null)
+  if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then FR_ALIVE=running; kill -KILL "$pid" 2> /dev/null; else FR_ALIVE=gone; fi
+  FR_SPOOL=$(spl "print(len(kind('metric')), len(ev('factory.attention')))")
+}
+
+c_R2_AC6() {
+  begin R2.AC6
+  run_failing
+  eq "after the three failing answers the spool has no metric and no factory.attention line" "$FR_SPOOL" "0 0"
+  eq "the stand-in that sleeps took at least 60 seconds to be given up" "$(python3 -B -c "print($FR_ELAPSED >= 60)")" True
+  eq "and at most 75 seconds" "$(python3 -B -c "print($FR_ELAPSED <= 75)")" True
+  eq "the stand-in that sleeps is no longer running when --sample returned" "$FR_ALIVE" gone
+  unstub_status; : > "$LOCKS/x.dirty"
+  sm
+  eq "contrast: the real bin/status.py writes metric lines" "$([ "$(spl "print(len(kind('metric')))")" -gt 0 ] && echo yes)" yes
+  eq "contrast: and a factory.attention line" "$(spl "print(len(ev('factory.attention')))")" 1
+  end_crit
+}
+
+c_R2_AC7() {
+  begin R2.AC7; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open
+  blocking "- **1** (2026-12-04 09:30, A) — one?"
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
+  stub_status exit1
+  sm
+  eq "--sample exits 1" "$RC" 1
+  eq "it appended one operator.question, one operator.decision, one review.finding and one retro.signal" \
+    "$(spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding', 'retro.signal')])")" "[1, 1, 1, 1]"
+  eq "and no metric" "$(spl "print(len(kind('metric')))")" 0
+  end_crit
+}
+
+c_R2_AC8() {
+  begin R2.AC8
+  run_failing
+  eq "the first run exits 1" "$FR_RC1" 1
+  eq "the second run exits 1" "$FR_RC2" 1
+  eq "the third run exits 1" "$FR_RC3" 1
+  local n e
+  for n in 1 2 3; do
+    case $n in 1) e=$FR_ERR1 ;; 2) e=$FR_ERR2 ;; *) e=$FR_ERR3 ;; esac
+    eq "run $n: one line on standard error" "$(printf '%s\n' "$e" | wc -l | tr -d ' ')" 1
+    has "run $n: the line names bin/status.py" "$e" "bin/status.py"
+    lacks "run $n: no traceback" "$e" "Traceback"
+  done
+  end_crit
+}
+
+boards_for_r9() {
+  item_row A spec; item_board A
+  blocking "- **1** (2026-12-04 09:30, A) — one?"; nonblocking "- **2** (2026-12-04 09:40, A) — two. Decided by default: A"
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:16 — question 4 (asked 2026-12-04 09:30): B (changed)"
+  finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open; finding A 0.3 nit "third" wf-spec open
+  signal "- 2026-12-04 11:00 · wf-spec · one · board/D"; signal "- 2026-12-04 11:05 · wf-reviewer · two · board/A"
+}
+kinds_counts() {    # <first line to count after>: questions, decisions, findings, signals
+  SKIP=$1 spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding', 'retro.signal')])"
+}
+
+c_R9_AC1() {
+  begin R9.AC1; start_mock
+  full_boards
+  sm
+  local n
+  n=$(nlines); sm
+  eq "the second sample exits 0" "$RC" 0
+  eq "the lines the second sample appended are all metrics" "$(SKIP=$n spl "print(sorted(set(r['kind'] for r in S)), len(S) > 0)")" "['metric'] True"
+  end_crit
+}
+
+c_R9_AC2() {
+  begin R9.AC2; start_mock
+  boards_for_r9
+  sm
+  eq "two questions, two decisions, three findings and two signals" "$(kinds_counts 0)" "[2, 2, 3, 2]"
+  end_crit
+}
+
+c_R9_AC3() {
+  begin R9.AC3; start_mock
+  boards_for_r9
+  mkdir -p "$F/state/telemetry"; printf 'not json' > "$F/state/telemetry/lifecycle.json"
+  sm
+  eq "--sample exits 0" "$RC" 0
+  eq "lifecycle.json.bad holds the file that was there" "$(cat "$F/state/telemetry/lifecycle.json.bad")" "not json"
+  eq "the records of R9.AC2 are written" "$(kinds_counts 0)" "[2, 2, 3, 2]"
+  eq "a valid lifecycle.json is left" "$(json_of "$F/state/telemetry/lifecycle.json" "d['version']")" 1
+  local n
+  n=$(nlines)
+  printf '{"version": 1, "items": []}' > "$F/state/telemetry/lifecycle.json"
+  sm
+  eq "a JSON file of the wrong shape: --sample exits 0" "$RC" 0
+  eq "it was renamed to lifecycle.json.bad" "$(cat "$F/state/telemetry/lifecycle.json.bad")" '{"version": 1, "items": []}'
+  eq "the same records are written again" "$(kinds_counts "$n")" "[2, 2, 3, 2]"
+  eq "and a valid lifecycle.json is left" "$(json_of "$F/state/telemetry/lifecycle.json" "d['version']")" 1
+  end_crit
+}
+
+c_R9_AC4() {
+  begin R9.AC4; start_mock
+  boards_for_r9
+  stub_status slow
+  local p1 p2 e=()
+  e=("$(ep "$M_PORT")")
+  env "${e[@]}" "$F/bin/telemetry.py" --sample > "$SCRATCH/o1" 2>&1 & p1=$!
+  env "${e[@]}" "$F/bin/telemetry.py" --sample > "$SCRATCH/o2" 2>&1 & p2=$!
+  BG_PIDS="$BG_PIDS $p1 $p2"
+  wait "$p1"; eq "the first sample exits 0" "$?" 0
+  wait "$p2"; eq "the second sample exits 0" "$?" 0
+  eq "each question, decision, finding and signal is recorded exactly once" "$(kinds_counts 0)" "[2, 2, 3, 2]"
+  end_crit
+}
+
+c_R9_AC5() {
+  begin R9.AC5; start_mock
+  boards_for_r9
+  local n keep
+  keep="$SCRATCH/RETRO.md.kept"; cp "$F/RETRO.md" "$keep"
+  rm -f "$F/RETRO.md"
+  n=$(nlines); sm
+  eq "no RETRO.md: --sample exits 0" "$RC" 0
+  eq "no RETRO.md: the records of the other files are written, no signal" "$(kinds_counts "$n")" "[2, 2, 3, 0]"
+  cp "$keep" "$F/RETRO.md"
+  rm -f "$F/state/telemetry/lifecycle.json" "$F/board/A-feat-A.md"; mkdir "$F/board/A-feat-A.md"
+  n=$(nlines); sm
+  eq "a board of an item that cannot be read: --sample exits 0" "$RC" 0
+  eq "its records are missing and those of the other files are written" "$(kinds_counts "$n")" "[2, 2, 0, 2]"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {

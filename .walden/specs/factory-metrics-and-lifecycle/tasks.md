@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:55:58Z
+last_modified: 2026-12-04T15:00:08Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -255,7 +255,7 @@ Conventions of every task below:
     - `R8.AC2`: a second sample with the resource still dirty appends no `factory.attention` line; a third after the `.dirty` file was removed and a fourth after it was written again append none and one.
     - `R8.AC3`: the dirty resource named with a marker: in `full` the log has `factory.attention.text` naming it; in `metadata` no received request text holds the marker.
 
-- [ ] 7. Keep the samples right when `bin/status.py` fails, when the state is broken, when two samples meet, and when a board cannot be read
+- [x] 7. Keep the samples right when `bin/status.py` fails, when the state is broken, when two samples meet, and when a board cannot be read
   - Requirements: `R2.AC6`, `R2.AC7`, `R2.AC8`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `NFR7`
   - Design: Architecture ("Taking a sample" steps 2, 4, 5, 6 and 9, "Running `bin/status.py`": the failures, "The sampler state"), Failure Modes And Tradeoffs (the 60-second bound), Testability Matrix (gap lines of `R2.AC6`, `R2.AC8`, `R9.AC4`, `R9.AC5`)
   - Verification:
