@@ -138,6 +138,125 @@
       "result": "passed",
       "verified_at": "2026-12-04T12:45:34Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:41efcffbd937717c97653958b882c93b4818a0a587a21ef40cef55e098e8ae44",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:6fa67890ac3d7a90b0faaed217f07e0f4c52e26f911f25e98ebbbedd7f22483b"
+      },
+      "requirements_fingerprint": "sha256:e6422a4bbffacc44f3a8f5e904903852d72f0622d7c388d3338fc0c4ffe6e5fa",
+      "design_fingerprint": "sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241",
+      "tasks_fingerprint": "sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29",
+      "code_identity": "sha256:6fa67890ac3d7a90b0faaed217f07e0f4c52e26f911f25e98ebbbedd7f22483b",
+      "tree": {
+        "commit": "46ca8eea33b7042067cdcf1518d79b8eb25f488c"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:6d9ad5e092cc706e2fc47aad998cb281b3edcfc04cb67550e7c802344ac81973",
+          "C6": "sha256:2f4a35a49e0f8443a9e8173672e3d9f52abf5497d916f0281e843a29cb415759",
+          "NFR1": "sha256:e5e1be3f69943703834c3b85b86e6886a6f3183886864332f0045f0cba70069a",
+          "NFR2": "sha256:07103a039f220740cdb87e5b093943c6836f405c3ea22bcf52ddaaa56987b154",
+          "NFR3": "sha256:c1cc33df5514e243363989c6e8c600e4a8a679fec6a3428d3ade1e98e1c80daa",
+          "R1.AC3": "sha256:bc786a3bfe12dcbea39ddd5e96df3b7bb8c81e90dd5cd112089d80e1dffd98ae"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "env",
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9",
+            "OTEL_EXPORTER_OTLP_HEADERS=x-a=b",
+            "OTEL_EXPORTER_OTLP_COMPRESSION=none",
+            "OTEL_EXPORTER_OTLP_TIMEOUT=500",
+            "OTEL_SERVICE_NAME=s",
+            "OTEL_RESOURCE_ATTRIBUTES=a=b",
+            "OTEL_SDK_DISABLED=false",
+            "FACTORY_OTEL_CAPTURE=full",
+            "bash",
+            "-c",
+            ". tests/lib.sh; for v in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE; do if [ -n \"${!v+set}\" ]; then echo \"still set: $v\"; exit 1; fi; done; echo lib.sh-unsets-the-otel-settings"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0ef1ba0742306a1d64722e220dfd597a3f2373ce291eb27af5e2b9cc4f2e46b4",
+          "duration_ms": 17
+        },
+        {
+          "command": [
+            "env",
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9",
+            "FACTORY_OTEL_CAPTURE=full",
+            "bash",
+            "tests/run.sh",
+            "with-lock",
+            "approve",
+            "preflight",
+            "agents",
+            "close"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:372ca8c798e08fec2645111ac668786b26ab3da9241baa093318615b068da8a9",
+          "duration_ms": 130701
+        },
+        {
+          "command": [
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:89a3aa4a36001e9d3dc9361b83b3cd3ecdd42d5fdce4738fe7b78d420769fe85",
+          "duration_ms": 442008
+        },
+        {
+          "command": [
+            "env",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a77fb52eb7a241b5b077df279e9c450012cbc98b9ebfc64865574dd9a9720e30",
+          "duration_ms": 380083
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" \u0026\u0026 echo no-bytecode-in-scripts-or-tests"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b49ab83938848e9fef07751fdaad008f7a59ea417005194748ab4eac04ef8f3d",
+          "duration_ms": 5
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- scripts tests; then exit 1; fi; echo no-home-path-in-scripts-or-tests"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:df31ac2a72590b9925ab969100386819f51acac245f6692626d0b9ef9af37975",
+          "duration_ms": 78
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T13:29:51Z"
+    },
     "2": {
       "task_fingerprint": "sha256:bba5a8e75a87b7d978de3c3ed6f4de59e2c46fd69a54a19cd27fdd7b2d681a23",
       "task_fingerprint_scheme": "walden/task-definition/v2",

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T13:11:01Z
+last_modified: 2026-12-04T13:29:51Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -337,7 +337,7 @@ Conventions of every task below:
     - `R2.AC7`: in those runs, the standard error of each of the six scripts has a line that holds `state/telemetry`, and none has a line `Traceback`.
     - `R2.AC11`: for `with-lock.sh plain -- sleep 0.2`, the approved `approve.sh` call and the clean `preflight-delivery.sh` call, the test reads its clock to the microsecond just before and just after each call: each received span has `startTimeUnixNano` not before the first reading less 10 ms, `endTimeUnixNano` not after the second plus 10 ms, and a start not after its end.
 
-- [ ] 10. The existing tests keep passing, and the whole suite passes under both `PATH`s
+- [x] 10. The existing tests keep passing, and the whole suite passes under both `PATH`s
   - Requirements: `R1.AC3`, `NFR1`, `NFR2`, `NFR3`, `C5`, `C6`
   - Design: Architecture ("Tests": `tests/lib.sh`), Verification Plan, Testability Matrix (`R1.AC3` gap line)
   - Verification:
