@@ -245,7 +245,7 @@ expect_gone "the example: and the resource is free" "$LOCKS/images.dirty"
 
 # --- --run-timeout: a hung command stops cleanly and still runs its post hook ---------------
 
-"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; sleep 10' 2> "$SCRATCH/err"
+"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; sleep 10' > /dev/null 2> "$SCRATCH/err"
 expect_eq "--run-timeout stops a hung command with status 124" "$?" "124"
 expect_eq "the post hook still ran and restored the shared state" "$(cat "$FAKE_TAGS")" "localhost/app:latest operator"
 expect_gone "the resource is not left dirty after --run-timeout" "$LOCKS/images.dirty"
