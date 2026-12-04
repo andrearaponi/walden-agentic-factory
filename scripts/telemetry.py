@@ -1427,7 +1427,7 @@ class Reader:
             elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
                 held["texts"].append(part["text"])
         held["usage"] = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-        held["model"] = _name(message.get("model"))
+        held["model"] = _name(message.get("model")) or held["model"]
         if moment is not None:
             held["end"] = moment
 
