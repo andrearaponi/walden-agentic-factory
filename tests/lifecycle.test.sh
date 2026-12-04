@@ -754,6 +754,104 @@ c_R5_AC12() {
   end_crit
 }
 
+# ================================================================ R6
+
+c_R6_AC1() {
+  begin R6.AC1; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open
+  local n
+  n=$(nlines); sm; eq "two review.finding lines after one sample" "$(added "$n" review.finding)" 2
+  xp
+  eq "they have the traceId of item A" "$(q "$M_DIR" "print(sorted(set(l['traceId'] for l in ev('review.finding'))))")" "['$(item_trace A)']"
+  n=$(nlines); sm; eq "none after a second sample" "$(added "$n" review.finding)" 0
+  end_crit
+}
+
+c_R6_AC2() {
+  begin R6.AC2; start_mock
+  item_row A spec; item_board A
+  finding A 1.2 major "the what" wf-impl open
+  sm; xp
+  eq "the row is exported with 1.2, major, wf-impl and open" \
+    "$(q "$M_DIR" "l = ev('review.finding')[0]; print([A(l)[k] for k in ('review.finding.id', 'review.finding.severity', 'review.finding.owner', 'review.finding.state')])")" "['1.2', 'major', 'wf-impl', 'open']"
+  end_crit
+}
+
+c_R6_AC3() {
+  begin R6.AC3; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open
+  sm
+  brep "$F/board/A-feat-A.md" "| 0.1 | major | first | wf-spec | open |" "| 0.1 | major | first | wf-spec | closed @ abc1234 |"
+  local n
+  n=$(nlines); sm
+  eq "one log after the State cell changed" "$(added "$n" review.finding)" 1
+  eq "it is for 0.1, with state closed" "$(SKIP=$n spl "print([(r['attrs']['review.finding.id'], r['attrs']['review.finding.state']) for r in ev('review.finding')])")" "[('0.1', 'closed')]"
+  end_crit
+}
+
+c_R6_AC4() {
+  begin R6.AC4; start_mock
+  item_row A spec; item_board A
+  finding A 1.1 major "a major" wf-spec open
+  sm
+  brep "$F/board/A-feat-A.md" "| 1.1 | major | a major | wf-spec | open |" "| 1.1 | major | a major | wf-spec | closed @ abc1234 |"
+  sm
+  finding A 1.2 minor "a minor" wf-spec open
+  sm; xp
+  eq "WARN for the open major, INFO once closed, INFO for the open minor" \
+    "$(q "$M_DIR" "print([(A(l)['review.finding.id'], A(l)['review.finding.state'], l['severityText']) for l in ev('review.finding')])")" \
+    "[('1.1', 'open', 'WARN'), ('1.1', 'closed', 'INFO'), ('1.2', 'open', 'INFO')]"
+  end_crit
+}
+
+c_R6_AC5() {
+  begin R6.AC5; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "the what FMARK-$$-2b9d" wf-spec open
+  sm
+  capture_check review.finding review.finding.text "FMARK-$$-2b9d"
+  end_crit
+}
+
+# ================================================================ R7
+
+c_R7_AC1() {
+  begin R7.AC1; start_mock
+  signal "- 2026-12-04 11:00 · wf-spec · one · board/D"; signal "- 2026-12-04 11:05 · wf-reviewer · two · board/A"
+  local n
+  n=$(nlines); sm; eq "two retro.signal lines after one sample" "$(added "$n" retro.signal)" 2
+  xp
+  eq "they have the traceId of the round" "$(q "$M_DIR" "print(sorted(set(l['traceId'] for l in ev('retro.signal'))))")" "['$(round_trace)']"
+  n=$(nlines); sm; eq "none after a second sample" "$(added "$n" retro.signal)" 0
+  end_crit
+}
+
+c_R7_AC2() {
+  begin R7.AC2; start_mock
+  signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
+  sm; xp
+  eq "retro.who is wf-spec and retro.source board/D" "$(q "$M_DIR" "l = ev('retro.signal')[0]; print(A(l)['retro.who'], A(l)['retro.source'])")" "wf-spec board/D"
+  end_crit
+}
+
+c_R7_AC3() {
+  begin R7.AC3; start_mock
+  signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
+  sm "$(EAST)"; xp
+  eq "the log has the time of its line, local" "$(q "$M_DIR" "print(int(ev('retro.signal')[0]['timeUnixNano']) == ($(stamp "2026-12-04 11:00") - 7200) * 10**9)")" True
+  end_crit
+}
+
+c_R7_AC4() {
+  begin R7.AC4; start_mock
+  signal "- 2026-12-04 11:00 · wf-spec · SMARK-$$-8e41 here · board/D"
+  sm
+  capture_check retro.signal retro.fact "SMARK-$$-8e41"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
