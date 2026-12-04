@@ -336,9 +336,12 @@ c_R2_AC10() {
   ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
   if ! new_repo other nobody; then fail "$(nm "a worktree no row names")"; end_crit; return; fi
   ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  # a worktree named like the header of the Items table is no item either
+  if ! new_repo third Feature; then fail "$(nm "a worktree named Feature")"; end_crit; return; fi
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
   once
-  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
-  eq "both have the trace of the round" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp("lock.run")))')" "$(round_trace),$(round_trace)"
+  eq "three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+  eq "all have the trace of the round" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp("lock.run")))')" "$(round_trace),$(round_trace),$(round_trace)"
   end_crit
 }
 
