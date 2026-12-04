@@ -66,12 +66,46 @@ The agents work in git worktrees inside the factory folder. They never work in y
 
 ### The path of an item
 
-```
-item ──▶ specification ──▶ round 0 ──▶ implementation ──▶ code review ──▶ ready
-         spec              reviewer    implementer        reviewer
+```mermaid
+flowchart TB
+    subgraph Human["Outside the pipeline"]
+        OP["Operator (you)<br/>goal · reserved decisions · merge"]
+        AS["Assistant<br/>interview · setup · status · integration · PRs · retro"]
+        OP <-->|"decisions & OK"| AS
+    end
 
-ready items ──▶ integration ──▶ manual test ──▶ pull requests ──▶ merge
-                assistant       tester          assistant         you
+    subgraph Factory["Herdr factory team (per item, in parallel worktrees)"]
+        OR["Orchestrator<br/>worktrees · board · dispatch"]
+        SP["Spec<br/>Walden requirements, design & tasks"]
+        RV["Reviewer<br/>round 0 critical reading · code review"]
+        IM["Implementer (1..N)<br/>approved tasks · proofs · local commits"]
+
+        OR -->|"prepare & assign"| SP
+        SP -->|"design & tasks"| RV
+        RV -.->|"round 0 findings"| SP
+        RV -->|"clean round 0, approve"| IM
+        IM -->|"local commits"| RV
+        RV -.->|"code review findings"| IM
+        RV -->|"0 blocker, 0 major"| RD["Ready item"]
+    end
+
+    subgraph Delivery["Together, before anything leaves the machine"]
+        IN["Local integration<br/>Assistant merges ready items"]
+        TE["Tester<br/>manual checklist on integrated build"]
+        PR["Pull requests & merge<br/>preflight, operator OK, merge"]
+        RT["Retrospective<br/>updates product factory only"]
+
+        IN --> TE
+        TE -.->|"product defects"| OR
+        TE -->|"verified"| PR
+        PR --> RT
+    end
+
+    AS <-->|"answers & scaling"| OR
+    RD --> IN
+    AS --> IN
+    OP -->|"OK to push & merge"| PR
+    AS --> RT
 ```
 
 The orchestrator prepares the worktrees and the board file of each item, hands the work out through Herdr, and keeps the board.
