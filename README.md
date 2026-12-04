@@ -296,6 +296,12 @@ Each factory has its own folder, its own Herdr tab, and its own agent names. The
 
 One page shows them all. Name the other folders after the command, `bin/view.py --open <factory-dir> <factory-dir>`, or run the script of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/view.py --open <factory-dir> <factory-dir>`. It reads each folder with its own `status.py`, so a factory that an older skill made is shown too, and nothing in that folder changes.
 
+## Telemetry
+
+A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/agents.py up` starts the exporter. It works with any collector that speaks OTLP, needs no package, and costs nothing while it is off.
+
+`FACTORY_OTEL_CAPTURE` chooses what leaves the machine. `metadata`, the default, sends names, times, numbers and identifiers. `full` also sends prompts, completions, tool calls and the texts of the boards, with secrets replaced by `[REDACTED]` and each text cut at 64 KB. A collector that is not on your machine, and `full`, are your decisions: the assistant asks before it uses either. [Running the round](references/running.md), section 11, has every setting and every name that is exported.
+
 ## Documentation
 
 The documents of the skill are written for the assistant. They are also the full documentation of the factory, for when this page is not enough.
@@ -304,7 +310,7 @@ The documents of the skill are written for the assistant. They are also the full
 | --- | --- |
 | the round step by step, the rules that hold a factory together, and what each script does | [SKILL.md](SKILL.md) |
 | what the assistant reads and asks before a round, and how it sizes the team | [The setup interview](references/interview.md) |
-| the status reports, your questions, scaling the team, stalls, stopping and resuming | [Running the round](references/running.md) |
+| the status reports, your questions, scaling the team, stalls, stopping and resuming, and telemetry | [Running the round](references/running.md) |
 | what differs between pi and Claude Code, the usage limits of a subscription, and what another CLI needs | [The agent CLIs](references/agent-clis.md) |
 | the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
 | what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |

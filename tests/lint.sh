@@ -123,21 +123,22 @@ def documents():
     found += [page for page in ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md") if os.path.isfile(page)]
     return sorted(found)
 
-def section(text, title_words, level="## "):
-    """The text of the first heading of that level that holds every word, up to the next heading of it."""
-    lines, start = text.split("\n"), None
+def section(text, title_words, level=2):
+    """The text of the first heading of that level that holds every word, up to the next heading of
+    that level or a higher one. A line inside a fenced block is not a heading."""
+    lines, start, fence = text.split("\n"), None, False
+    heading = re.compile(r"^(#{1,6}) ")
     for number, line in enumerate(lines):
-        if line.startswith(level) and all(word.lower() in line.lower() for word in title_words):
-            start = number
-            break
-    if start is None:
-        return None
-    end = len(lines)
-    for number in range(start + 1, len(lines)):
-        if lines[number].startswith(level):
-            end = number
-            break
-    return "\n".join(lines[start:end])
+        if line.startswith("```"):
+            fence = not fence
+        match = None if fence else heading.match(line)
+        if start is None:
+            if match and len(match.group(1)) == level and all(word.lower() in line.lower() for word in title_words):
+                start = number
+                fence = False
+        elif match and len(match.group(1)) <= level:
+            return "\n".join(lines[start:number])
+    return None if start is None else "\n".join(lines[start:])
 
 DOCS = documents()
 TEXT = {path: read(path) for path in DOCS}
@@ -209,7 +210,7 @@ for path in DOCS:
         elif rest[:1] == "<":
             value = rest.split(">", 1)[0] + ">" if ">" in rest.split("\n", 1)[0] else rest.split("\n", 1)[0]
         else:
-            value = re.split(r"[\s`]", rest, 1)[0].rstrip(".,;:)")
+            value = re.split(r"[\s`]", rest, maxsplit=1)[0].rstrip(".,;:)")
         value = value.strip()
         if value == "" or (value.startswith("<") and value.endswith(">")):
             continue
@@ -221,10 +222,192 @@ for path in DOCS:
             bad.append("%s: %s" % (path, value))
 check("R4.AC4", "the endpoints the documents give are loopback or a placeholder", sorted(set(bad)))
 
-table = section(TEXT["SKILL.md"], ["Scripts"]) or ""
+table = section(TEXT["SKILL.md"], ["Scripts"], 2) or ""
 named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
       [name for name in sorted(os.listdir("scripts")) if not name.startswith("factory-") and name not in named])
+
+# ---- Block 2: what the documents say ----
+def has(text, *words):
+    return [word for word in words if word.lower() not in text.lower()]
+
+def table(text, header):
+    """The rows of the first table whose header row has these cells, as lists of cells."""
+    rows, found = [], False
+    for line in (text or "").split("\n"):
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if not found:
+            found = line.startswith("|") and cells == header
+            continue
+        if not line.startswith("|"):
+            break
+        if set("".join(cells)) <= set("-: "):
+            continue
+        rows.append(cells)
+    return rows if found else None
+
+def name_of(cell):
+    match = re.match(r"^`([^`]+)`$", cell)
+    return match.group(1) if match else None
+
+def missing_text(failures, words, text):
+    failures.extend("missing: %s" % word for word in has(text, *words))
+
+PLAN = TEXT.get("assets/factory/PLAN.md", "")
+INTERVIEW = TEXT.get("references/interview.md", "")
+SKILL = TEXT["SKILL.md"]
+RUNNING = section(TEXT.get("references/running.md", ""), ["telemetry"], 2)
+README = section(TEXT["README.md"], ["telemetry"], 2) if "README.md" in TEXT else None
+CLIS = TEXT.get("references/agent-clis.md", "")
+
+bad = []
+lines = [line for line in PLAN.split("\n") if "OTEL_EXPORTER_OTLP_ENDPOINT" in line and "FACTORY_OTEL_CAPTURE" in line and re.search(r"<[^<>]+>", line)]
+if not lines:
+    bad.append("assets/factory/PLAN.md: no line names OTEL_EXPORTER_OTLP_ENDPOINT and FACTORY_OTEL_CAPTURE with a placeholder")
+check("R1.AC4", "the plan template has a line for the telemetry of the round", bad)
+
+bad = []
+reserved = section(PLAN, ["Decisions reserved to the operator"], 2) or ""
+items = [line for line in reserved.split("\n") if line.startswith("- ")]
+if not any(not has(item, "telemetry", "full", "collector", "machine") for item in items):
+    bad.append("assets/factory/PLAN.md: no item under the reserved decisions names telemetry, full, a collector and the machine")
+check("R1.AC5", "the plan template reserves a collector off the machine and full capture", bad)
+
+bad = []
+missing_text(bad, ["telemetry", "collector", "FACTORY_OTEL_CAPTURE"], section(INTERVIEW, ["Round C"], 3) or "")
+check("R1.AC6", "the setup interview asks about telemetry", bad)
+
+bad = []
+rows = [line for line in section(SKILL, ["Scripts"], 2).split("\n") if line.startswith("| `bin/telemetry.py` |")] if section(SKILL, ["Scripts"], 2) else []
+if not rows:
+    bad.append("SKILL.md: no row of the Scripts table starts with bin/telemetry.py")
+else:
+    missing_text(bad, ["--once", "--daemon", "--stop", "--status", "--sample"], rows[0])
+check("R3.AC1", "the Scripts table of SKILL.md names the modes of bin/telemetry.py", bad)
+
+bad = []
+paragraphs = [p for p in re.split(r"\n\s*\n", SKILL) if "OTEL_EXPORTER_OTLP_ENDPOINT" in p]
+if not any(not has(p, "operator") and "](references/running.md" in p for p in paragraphs):
+    bad.append("SKILL.md: no paragraph names OTEL_EXPORTER_OTLP_ENDPOINT and the operator, with a link to references/running.md")
+check("R3.AC2", "SKILL.md says that telemetry is off and the operator decides", bad)
+
+bad = []
+if "README.md" in TEXT:
+    if README is None:
+        bad.append("README.md: no heading names telemetry")
+    else:
+        missing_text(bad, ["OTEL_EXPORTER_OTLP_ENDPOINT", "FACTORY_OTEL_CAPTURE", "metadata", "full", "](references/running.md"], README)
+    check("R3.AC3", "README.md has a section on telemetry", bad)
+
+if RUNNING is None:
+    for criterion, name in (("R3.AC4", "the telemetry section has a settings table"), ("R3.AC5", "the telemetry section says that the environment wins"),
+                            ("R3.AC6", "the telemetry section says how the daemon is run"), ("R3.AC7", "the telemetry section says what full adds and how texts are cut"),
+                            ("R3.AC8", "the telemetry section says how traces are made"), ("R3.AC9", "the telemetry section has the catalog of exported names"),
+                            ("R3.AC10", "the telemetry section names the files of state/telemetry")):
+        check(criterion, name, ["references/running.md: no section names telemetry"])
+else:
+    bad = []
+    rows = table(RUNNING, ["Setting", "Default", "What it changes"])
+    if rows is None:
+        bad.append("the telemetry section has no table with the header | Setting | Default | What it changes |")
+    else:
+        by_name = {name_of(row[0]): row for row in rows if len(row) == 3}
+        for name in SETTINGS or []:
+            if name not in by_name:
+                bad.append("%s: no row" % name)
+            elif not all(by_name[name]):
+                bad.append("%s: an empty cell" % name)
+    check("R3.AC4", "the settings table of the telemetry section has a filled row for each setting", bad)
+
+    bad = []
+    prose = " ".join(line for line in RUNNING.split("\n") if not line.startswith("|"))
+    sentences = re.split(r"(?<=[.!?])\s+", prose)
+    if not any(not has(sentence, "factory.env", "environment") for sentence in sentences):
+        bad.append("no sentence of the telemetry section holds factory.env and environment")
+    check("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env", bad)
+
+    bad = []
+    missing_text(bad, ["bin/agents.py up", "--status", "bin/status.py", "--stop", "bin/close.py"], RUNNING)
+    check("R3.AC6", "the telemetry section says how the daemon is run", bad)
+
+    bad = []
+    missing_text(bad, ["full", "[REDACTED]", "64 KB", "truncated"], RUNNING)
+    check("R3.AC7", "the telemetry section says what full adds, the redaction and the cut", bad)
+
+    bad = []
+    missing_text(bad, ["factory.round.id", "trace of the round", "link"], RUNNING)
+    check("R3.AC8", "the telemetry section says how traces are made", bad)
+
+    bad = []
+    rows = table(RUNNING, ["Name", "Kind", "Written by", "Trace"])
+    if not rows:
+        bad.append("the telemetry section has no catalog table with the header | Name | Kind | Written by | Trace |")
+    else:
+        seen = set()
+        for row in rows:
+            name = name_of(row[0]) if len(row) == 4 else None
+            if name is None:
+                bad.append("a row without one name in backticks: %s" % " | ".join(row))
+                continue
+            if name in seen:
+                bad.append("%s: in two rows" % name)
+            seen.add(name)
+            if row[1] not in ("span", "log", "metric"):
+                bad.append("%s: kind %r is not span, log or metric" % (name, row[1]))
+            if not row[2]:
+                bad.append("%s: Written by is empty" % name)
+    check("R3.AC9", "the catalog table of the telemetry section has a kind and a source for each name", bad)
+
+    bad = []
+    rows = table(RUNNING, ["File", "What it is for"])
+    by_name = {name_of(row[0]): row for row in rows or [] if len(row) == 2}
+    for name in ("events.jsonl", "cursors.json", "lifecycle.json"):
+        if name not in by_name or not by_name[name][1]:
+            bad.append("%s: no row, or an empty second cell" % name)
+    check("R3.AC10", "the files table of the telemetry section says what each file is for", bad)
+
+bad = []
+missing_text(bad, ["bin/telemetry.py", "~/.pi/agent/sessions/"], section(CLIS, ["2. pi"], 2) or "")
+check("R3.AC11", "the section of pi in agent-clis.md says where the sessions are read", bad)
+
+bad = []
+missing_text(bad, ["bin/telemetry.py", "~/.claude/projects/", "CLAUDE_CONFIG_DIR"], section(CLIS, ["3. Claude Code"], 2) or "")
+check("R3.AC12", "the section of Claude Code in agent-clis.md says where the sessions are read", bad)
+
+CHANGES = None
+if "CHANGELOG.md" in TEXT:
+    CHANGES = re.search(r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## \[|\Z)", TEXT["CHANGELOG.md"], re.M | re.S)
+    CHANGES = CHANGES.group(1) if CHANGES else ""
+    bad = []
+    missing_text(bad, ["bin/telemetry.py", "OTEL_EXPORTER_OTLP_ENDPOINT"], CHANGES)
+    check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased", bad)
+
+# NFR5, the part of it that words show: the telemetry texts have no dash, no curly quote and none
+# of the words that unslop names. The rest is for the reader of the review.
+texts = {}
+if RUNNING:
+    texts["references/running.md"] = RUNNING
+if README:
+    texts["README.md"] = README
+if CHANGES:
+    texts["CHANGELOG.md"] = CHANGES
+texts["SKILL.md"] = "\n".join(p for p in re.split(r"\n\s*\n", SKILL) if "OTEL_EXPORTER_OTLP_ENDPOINT" in p)
+question = re.search(r"^20\. .*$", INTERVIEW, re.M)
+texts["references/interview.md"] = question.group(0) if question else ""
+env = TEXT.get("assets/factory/factory.env", "")
+texts["assets/factory/factory.env"] = env[env.index("# Telemetry:"):] if "# Telemetry:" in env else ""
+bad = []
+for path, text in sorted(texts.items()):
+    if not text:
+        bad.append("%s: no telemetry text found" % path)
+    for char, label in (("\u2014", "an em dash"), ("\u2013", "an en dash"), ("\u2018", "a curly quote"),
+                        ("\u2019", "a curly quote"), ("\u201c", "a curly quote"), ("\u201d", "a curly quote")):
+        if char in text:
+            bad.append("%s: %s" % (path, label))
+    for word in ("additionally", "crucial", "delve", "enhance", "foster", "landscape", "pivotal", "showcase", "testament", "underscore", "vibrant"):
+        if re.search(r"\b%s\b" % word, text, re.I):
+            bad.append("%s: the word %s" % (path, word))
+check("NFR5", "the telemetry texts have no dash, curly quote or word that unslop names", bad)
 
 print("\n".join(OUT))
 PY

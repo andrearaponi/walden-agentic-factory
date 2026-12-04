@@ -175,6 +175,18 @@ caught "a script that the Scripts table does not name is caught ($OTEL R4.AC5)" 
 expect_grep "the lint names the script ($OTEL R4.AC5)" "extra\.sh" "$SCRATCH/lint.out"
 crit R4.AC5 "$mark"
 
+# What the documents say: a copy whose running.md has no telemetry section fails the checks of
+# the words, which see a missing section and not only a missing word.
+copy
+python3 - "$TREE/references/running.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+open(path, "w", encoding="utf-8").write(text[:text.index("## 11. Telemetry")])
+PY
+caught "a running.md without its telemetry section is caught ($OTEL R3.AC4)" "the settings table of the telemetry section"
+expect_grep "the lint says that no section names telemetry ($OTEL R3.AC4)" "no section names telemetry" "$SCRATCH/lint.out"
+
 crit R4.AC6 "$all"
 
 finish
