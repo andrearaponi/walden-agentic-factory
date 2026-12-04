@@ -180,6 +180,8 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `bin/metrics.py` | you | the numbers of the round, for the retrospective |
 | `bin/close.py` | you | closes a round: keeps its `RETRO.md`, its plan and its numbers in the factory of its product, and lists the worktrees that are not needed any more; `--remove-merged` removes those that the run before listed, and none while an agent of the factory runs |
 | `bin/session-costs.py` | you | what each agent used and cost, read from the sessions of pi and of Claude Code; `--since` for what was used after a time |
+| `bin/telemetry.py` | the other scripts, you | sends what a round does to an OpenTelemetry collector, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: `--once` sends the spool once, `--daemon` keeps sending (`bin/agents.py up` starts it), `--stop` ends it, `--status` tells its state, `--sample` reads the boards and `bin/status.py --json` into the spool once |
+| `bin/telemetry-hook.sh` | `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh`, `bin/notify.sh` | a file that these scripts source and nobody runs, so it has no `--help`: it appends a record to the spool in under a millisecond, and does nothing when telemetry is off |
 
 ## Borrowed skills
 

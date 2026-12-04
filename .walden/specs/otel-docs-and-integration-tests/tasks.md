@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:24:50Z
+last_modified: 2026-12-04T15:52:33Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -27,7 +27,7 @@ Conventions of every task below:
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the tree as it is, then writes the documents. Tasks 4 to 8 change no code: their checks hold the code of the four features as it is.
 - **Proofs run when this plan was written.** Every proof was run once on this worktree at the approved design, with `script-event-hooks` @2351d8d and `agent-session-tracing` @9809bce merged and `factory-metrics-and-lifecycle` not yet implemented. The 24 steps of `tests/lint.sh`, the step of `tests/lint.test.sh`, the four of `tests/init.test.sh` and the eight of `tests/formats.test.sh` exited 0 without their line (`lint.sh: 16 passed`, `lint.test.sh: 26 passed`, `init.test.sh: 25 passed`, `formats.test.sh: 49 passed`); the 17 steps of `tests/telemetry-round.test.sh` failed with `No such file or directory` (exit 127); the two runs of `tests/run.sh` of task 8 ended `tests: all green` without the line of the 16 criteria (507 seconds under the default `PATH`, 447 under the system's). Three steps held, as guards must: the check of the version (`R3.AC14`, task 3) and the two reads of the tree (task 8); their tasks fail through their other steps. The form of every proof was checked on a `git clone` of the worktree whose five test files had placeholders that print the closing lines (the 16 names and the selector of `tests/telemetry-round.test.sh`, an unknown name `R9.AC9` failing): the 54 steps of tasks 1 to 7 and the two reads of task 8 passed, and `tests/run.sh telemetry-round`, under both `PATH`s, printed the line of the 16 criteria and `tests: all green`. The two whole runs of `tests/run.sh` were not repeated on that copy: the lock of the full suites was wanted by another item. Cost: a step of `tests/lint.sh` about 4 seconds; `tests/lint.test.sh` about 80 seconds today and about 100 with its new cases; a step of `tests/init.test.sh` 2 seconds, of `tests/formats.test.sh` about 6 seconds today and a few more with its section; a step of `tests/telemetry-round.test.sh` one round, estimated at 10 to 20 seconds, and the whole file about a minute; task 8 about 17 minutes, the two full suites.
 
-- [ ] 1. Hold the settings, the options, the endpoints and the scripts that the documents name to the code
+- [x] 1. Hold the settings, the options, the endpoints and the scripts that the documents name to the code
   - Requirements: `R1.AC2`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `NFR4`
   - Design: Architecture ("The templates": `assets/factory/factory.env`; "The documents": the two rows of `SKILL.md`; "The checks of `tests/lint.sh`": Block 1; "The cases of `tests/lint.test.sh`"), Verification Plan
   - Verification:
