@@ -116,6 +116,81 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-04T15:52:33Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:20501cce69214e7b5392b9935a47f5dbfa5c3b0c848937a65cb415b71aa6aee0",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:e106b7fd808bfd06aaf766b7f88665214f72e4604a755a757a3c706ee17affe6"
+      },
+      "requirements_fingerprint": "sha256:2a1798ed9a14dae7dd024ceb911dd9056dd2c4a313f59485b5b2879ba1893e2e",
+      "design_fingerprint": "sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde",
+      "tasks_fingerprint": "sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a",
+      "code_identity": "sha256:e106b7fd808bfd06aaf766b7f88665214f72e4604a755a757a3c706ee17affe6",
+      "tree": {
+        "commit": "36049175510ce95ece9b679ccc4177a0408fe867",
+        "paths": {
+          "CHANGELOG.md": "100644:f50dd6cb816c3cfabc19e0fd54705fd6e83adcd9",
+          "README.md": "100644:4524ad1a63380a95f1f04a4fe3c44abb6c687e32",
+          "SKILL.md": "100644:e4ce12555b8c7e52751e47a518faeffce5c4033a",
+          "assets/factory/PLAN.md": "100644:ab3db041786689ce6bbe6f619a03bfe83d001a9f",
+          "references/agent-clis.md": "100644:1595376642b30f26b50926a83cb58ed95b02b69e",
+          "references/interview.md": "100644:181a639f8332a9a9aca051d6f380cf52899a7721",
+          "references/running.md": "100644:31188b2eee9aaae1cc21aad805af1c861cf00298",
+          "tests/lint.sh": "100755:7845a5b14bf64bac6a0aa792920ae918a8fa19ad",
+          "tests/lint.test.sh": "100755:2a7165ebfeeff01617914d19727b4f5deb92d480"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R1.AC4": "sha256:f1faab919f9242394b6e32b280014875355040b9bfbfa796ec92ad90e9208a7a",
+          "R1.AC5": "sha256:07e6fab4b59ee0cf15cda5fc6b8fe5f95c6017d857052e5b910d51b0bba591ec",
+          "R1.AC6": "sha256:c78851c45fae87ec6a7fd8113536c15b7b8d1b27c6f8f379b710feb5981f7854"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a2ae9379a1aa75f2d9bf90a7cf1cefad5faa356e16400dc484809a5593874eb8",
+          "duration_ms": 4680
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a2ae9379a1aa75f2d9bf90a7cf1cefad5faa356e16400dc484809a5593874eb8",
+          "duration_ms": 4677
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a2ae9379a1aa75f2d9bf90a7cf1cefad5faa356e16400dc484809a5593874eb8",
+          "duration_ms": 4679
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T15:55:06Z"
     }
   }
 }

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:52:33Z
+last_modified: 2026-12-04T15:55:06Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -59,7 +59,7 @@ Conventions of every task below:
     - `tests/lint.test.sh`: the cases and contrasts of the design's table for `R4.AC1` to `R4.AC5`, each with `copy`, then `caught` on the start of the descriptive line of its check, then `expect_grep` of the name the line must give (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `--flush`, `README.md`, `extra.sh`); a contrast checks that the lint prints no `FAIL` line of that criterion's check. The non-loopback endpoint is `http://192.0.2.20:4318`. Each case ends with the closing line of its criterion; after the five, `criterion holds (otel-docs-and-integration-tests R4.AC6)` is printed only when the five closing lines of this run were `ok`.
     - Before this task, the tree holds the code of `factory-metrics-and-lifecycle` (Conventions), so `--help` names `--sample` and `--sample-interval`; no document names `bin/telemetry.py --<option>` yet, so `R4.AC3` holds on the tree either way.
 
-- [ ] 2. Ask about telemetry at setup, and write it in the plan
+- [x] 2. Ask about telemetry at setup, and write it in the plan
   - Requirements: `R1.AC4`, `R1.AC5`, `R1.AC6`
   - Design: Architecture ("The templates": `assets/factory/PLAN.md`, `references/interview.md`; "The checks of `tests/lint.sh`": Block 2), Verification Plan
   - Verification:
