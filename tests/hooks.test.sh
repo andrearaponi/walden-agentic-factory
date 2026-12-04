@@ -520,6 +520,109 @@ c_R4_AC5() {
   end_crit
 }
 
+# ================================================================ R5
+
+# approve_setup: the worktree of feat with item B, its board, the specification committed, and the
+# stand-in walden. approve <arguments> runs bin/approve.sh in the worktree as the spec agent does.
+approve_setup() {
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; return 1; fi
+  item_row B feat
+  cp "$F/board/_ITEM.md" "$F/board/B-feat.md"
+  local doc
+  for doc in requirements design; do
+    mkdir -p "$WT/.walden/specs/feat"
+    printf '%s\n' "---" "status: in-review" "approved_at:" "---" "" "# The $doc" "" "One sentence." > "$WT/.walden/specs/feat/$doc.md"
+    tgit -C "$WT" add ".walden/specs/feat/$doc.md"; tgit -C "$WT" commit -q -m "$doc of feat"
+  done
+  BIN="$SCRATCH/standin"; mkdir -p "$BIN" "$SCRATCH/outside"
+  printf '#!/bin/sh\necho "Summary: review gate approved"\nexit 0\n' > "$BIN/walden"
+  chmod +x "$BIN/walden"
+}
+approve() {
+  RC=0
+  ( cd "$WT" && PATH="$BIN:$PATH" "$F/bin/approve.sh" "$@" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# three_approvals: an approved call, a refused one (the last round 0 found a major) and one that
+# could not check (a folder outside git), then the export.
+three_approvals() {
+  approve_setup || return 1
+  HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
+  approve feat requirements "$WT"
+  eq "the approved call exits 0" "$RC" 0
+  echo "DONE B round 0 @ repo=${HEAD_BEFORE%"${HEAD_BEFORE#???????}"}: 0 blocker, 1 major, 0 minor" >> "$F/board/B-feat.md"
+  approve feat design "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  REFUSED_OUT=$(cat "$SCRATCH/out")
+  approve feat design "$SCRATCH/outside"
+  eq "the call that could not check exits 2" "$RC" 2
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R5_AC1() {
+  begin R5.AC1; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "three spans named walden.approve are received" "$(q "$M_DIR" 'print(len(sp()), set(s["name"] for s in sp()))')" "3 {'walden.approve'}"
+  end_crit
+}
+
+c_R5_AC2() {
+  begin R5.AC2; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "the refused call has walden.feature feat and walden.phase design" "$(q "$M_DIR" 's = sp()[1]; print(V(s, "walden.feature"), V(s, "walden.phase"))')" "feat design"
+  end_crit
+}
+
+c_R5_AC3() {
+  begin R5.AC3; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "exit_code is 0, 1 and 2" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp()))')" "0,1,2"
+  eq "status.code is 1, 2 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp()))')" "1,2,2"
+  end_crit
+}
+
+c_R5_AC4() {
+  begin R5.AC4; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "approve.outcome is approved, refused and unchecked" "$(q "$M_DIR" 'print(",".join(V(s, "approve.outcome") for s in sp()))')" "approved,refused,unchecked"
+  end_crit
+}
+
+c_R5_AC5() {
+  begin R5.AC5; start_mock; enable
+  three_approvals || { end_crit; return; }
+  local reason
+  reason=$(printf '%s\n' "$REFUSED_OUT" | sed -n 's/^REFUSED //p' | head -n 1)
+  eq "the reason is the text after REFUSED on the first such line" "$reason" "the last round 0 of B found 0 blocker and 1 major"
+  eq "approve.reason of the refused span is that text" "$(q "$M_DIR" 'print(V(sp()[1], "approve.reason"))')" "$reason"
+  eq "the approved span has no approve.reason" "$(q "$M_DIR" 'print("approve.reason" in A(sp()[0]))')" "False"
+  end_crit
+}
+
+c_R5_AC6() {
+  begin R5.AC6; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "the approved span has the worktree" "$(q "$M_DIR" 'print(V(sp()[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "and the commit of its head" "$(q "$M_DIR" 'print(V(sp()[0], "commit_sha"))')" "$HEAD_BEFORE"
+  eq "the unchecked span has neither" "$(q "$M_DIR" 'a = A(sp()[2]); print("worktree" in a, "commit_sha" in a)')" "False False"
+  end_crit
+}
+
+c_R5_AC7() {
+  begin R5.AC7; start_mock; enable
+  approve_setup || { end_crit; return; }
+  approve
+  eq "no argument exits 2" "$RC" 2
+  approve feat bogus "$WT"
+  eq "the phase bogus exits 2" "$RC" 2
+  approve feat design "$WT" extra
+  eq "four arguments exit 2" "$RC" 2
+  eq "none of them wrote a walden.approve line" "$(spool_count walden.approve)" 0
+  approve feat requirements "$WT"
+  eq "contrast: an approved call writes one" "$(spool_count walden.approve)" 1
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
