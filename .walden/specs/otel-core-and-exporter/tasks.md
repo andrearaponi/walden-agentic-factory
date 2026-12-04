@@ -1,20 +1,330 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-04T10:19:36Z
-approved_fingerprint:
-source_design_approved_at:
-source_design_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-04T11:10:54Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
 
-- [ ] 1. [Top-level implementation objective]
-  - [ ] 1.1 [Concrete coding step]
-    - Requirements: `R1.AC1`, `NFR1`
-    - Design: [Relevant section]
-    - Verification:
-      - command: ["go", "test", "-v", "-count=1", "-run", "^TestExample$", "./pkg/example"]
-        expect_output: "--- PASS: TestExample"
-        covers: ["R1.AC1"]
+Conventions of every task below:
+
+- **Files.** Three new files and no other change: `scripts/telemetry.py` (executable, `#!/usr/bin/env python3`, standard library only), `tests/mock-collector.py` and `tests/telemetry.test.sh`. Each task grows them; the design names their parts. `tests/lint.sh` runs `bash -n` and `shellcheck` on the test file and compiles the script, so both stay clean at every task.
+- **Running one criterion.** `bash tests/telemetry.test.sh` runs every check. `bash tests/telemetry.test.sh <criterion> ...`, such as `R2.AC8`, runs only the checks of the criteria it names. A name that is not one of the 61 criteria of the test prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory, mock collectors and spool, so it runs alone and in any order.
+- **The line a proof matches.** Every check of a criterion ends its name with the marker `(otel-core-and-exporter <criterion>)`, as the design says. The function of a criterion starts with a helper that notes the count of checks, and ends with a helper that prints `ok    criterion holds (otel-core-and-exporter <criterion>)` only when at least one check ran since the start and none failed, and `FAIL  criterion holds (...)` otherwise. A proof matches that `ok` line and the exit status 0 of `finish`, so a missing function, a function without checks, a skipped criterion or a failed check cannot pass. `R1.AC1)` is not a substring of `R1.AC10)`: the closing parenthesis is part of the marker.
+- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of otel-core-and-exporter holds (61)`, which passes only when the closing `ok` line of each of the 61 criteria, listed literally in the test from `requirements.md`, was printed in this run. The end-to-end proof (task 8) matches it.
+- **Environment of every check.** Every `OTEL_*`, `FACTORY_OTEL_CAPTURE` and proxy variable (`http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `all_proxy`) is unset, and `no_proxy`/`NO_PROXY` are `127.0.0.1`. A check sets only the variables its case names, on the command line of the run (`VAR=value "$F/bin/telemetry.py" --once`) or in the scratch `factory.env`.
+- **Mock collector.** `python3 -B "$TESTS/mock-collector.py" <folder> [<port>] &`, its pid added to `BG_PIDS`, then `wait_for <folder>/port`. A check reads `<folder>/requests.jsonl` with `json_of` or a short inline `python3 -c`. A *closed port* is the port of a mock that was started and then killed, read from its `port` file.
+- **Daemons.** Every check that starts a daemon adds the pid of `state/telemetry/daemon.pid` to `BG_PIDS` as soon as it is known, and ends with `--stop`, so no daemon outlives the test even when a check fails. Daemons run with `--interval 0.2`.
+- **Waiting.** No fixed sleep. A check polls for a file or a line with a limit (`wait_for` of `tests/lib.sh`, or a loop of `sleep 0.05` up to 10 seconds).
+- **Expected values.** Literals of the requirements and of this plan: names, markers, times, numbers. Identifiers are computed by the test with `hashlib` from the formulas of the design ("Identifiers"), never by `scripts/telemetry.py`. Nothing imports `scripts/telemetry.py`, and every Python run of the tests uses `-B`, so no `__pycache__` appears in `scripts/` or `tests/`.
+- **Secret samples.** The test builds each secret sample at run time from pieces (`"gh""p_"` and 36 letters and digits, `"-----BEGIN "` and `"PRIVATE KEY-----"`), so no tracked line looks like a real token to a secret scanner.
+- **Read-only.** Every check works in the scratch folder of `tests/lib.sh` under `$TMPDIR` and writes nothing in the repository, so `walden verify` can run every proof again.
+- **Timing.** `R2.AC8` decides a time bound in one run, with a margin of ten (a 500 ms timeout against an answer held 5 seconds; the run must end in under 4 seconds). It and the daemon checks of task 7 are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
+- **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: each failed because `tests/telemetry.test.sh` and `scripts/telemetry.py` do not exist yet (`bash: tests/telemetry.test.sh: No such file or directory`, exit 127), and the end-to-end proofs failed because `tests/run.sh` printed no line of the telemetry test. The third step of task 8 holds today: it is a guard on the tree after the two runs, and its task fails through the first two. The form of every proof was checked too, on a copy of the tree with a frame of `tests/telemetry.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
+
+- [ ] 1. Send span records to `/v1/traces` with `--once`, configured by the environment or `factory.env`
+  - Requirements: `R1.AC6`, `R1.AC7`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC12`, `NFR1`, `NFR6`
+  - Design: Architecture ("Where the script finds things", "Settings", "Transport", "Command line", "Test harness"), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC6)"
+      covers: ["R1.AC6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC7)"
+      covers: ["R1.AC7"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC1)"
+      covers: ["R2.AC1"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC4)"
+      covers: ["R2.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC5)"
+      covers: ["R2.AC5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC6)"
+      covers: ["R2.AC6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC7)"
+      covers: ["R2.AC7"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC8"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC8)"
+      covers: ["R2.AC8", "NFR6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC1)"
+      covers: ["R7.AC1"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC2)"
+      covers: ["R7.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC3)"
+      covers: ["R7.AC3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC12"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC12)"
+      covers: ["R7.AC12"]
+  - Notes: write `tests/mock-collector.py` whole, as the design's "Test harness" says (port file, `answer` file `<status> [<delay ms>]`, request logged and flushed before the delay, gzip decoded when the header says so, `allow_reuse_address`, `BrokenPipeError` and `ConnectionResetError` ignored). Write the frame of `tests/telemetry.test.sh` (selector, closing helpers, environment, the 61 names) and, in `scripts/telemetry.py`, the settings, the argument reading, the span records of the spool (`kind`, `name`, `start`, `end`), the resource with `service.name`, and `post` with `--once`. The cursor comes in task 3: until then every `--once` sends the whole spool. Checks, with the marker of their criterion:
+    - `R2.AC1`: spans `alpha` and `beta`: one request, method `POST`, path `/v1/traces`, `Content-Type: application/json`, a body with `resourceSpans` whose span names are exactly `alpha` and `beta`.
+    - `R2.AC4`: the endpoints `http://127.0.0.1:<port>/`, `http://127.0.0.1:<port>/otlp` and `http://127.0.0.1:<port>/otlp/` give the paths `/v1/traces`, `/otlp/v1/traces` and `/otlp/v1/traces`.
+    - `R2.AC5`: with the compression unset, then `gzip`: the header `Content-Encoding: gzip`, and the mock decoded the body (its decoded body is the JSON with `resourceSpans`).
+    - `R2.AC6`: `OTEL_EXPORTER_OTLP_COMPRESSION=none`: no `Content-Encoding` header, and the raw body parsed as JSON with `resourceSpans`.
+    - `R2.AC7`: `OTEL_EXPORTER_OTLP_HEADERS=x-one=a%20b,x-two=c`, two `--once` runs with spans: every request has `x-one: a b` and `x-two: c`, and the resource's `service.name` is exactly `walden-agentic-factory` (a short header value rewrites no text).
+    - `R2.AC8`: answer `200 5000`, `OTEL_EXPORTER_OTLP_TIMEOUT=500`: exit 1; the time of the run, measured by the test's own clock, under 4 seconds; one request on `/v1/traces` in `requests.jsonl`; standard error has a line with `traces` and `timed out`.
+    - `R7.AC1`: answer 200: exit 0; and an enabled factory whose spool exists but is empty: exit 0, no request.
+    - `R7.AC2`: answer 503: exit 1; a closed port: exit 1.
+    - `R7.AC3`: answer 503: standard error has exactly one line, which holds `traces` and `503`, and no `Traceback`.
+    - `R7.AC12`: with the endpoint set and records in the spool, no argument, `--once --daemon`, `--bogus`, `--interval 1` without `--daemon`, `--daemon --interval 0`, `--daemon --interval nan`: each exits 2, its standard error names `--once`, `--daemon`, `--stop` and `--status` (the usage), and the mock received no request.
+    - `R1.AC6`: mock A named in `factory.env`, mock B in the environment: B received the spans, A received nothing; then `OTEL_EXPORTER_OTLP_ENDPOINT=` (present and empty) in the environment with A in `factory.env`: nothing is sent to A.
+    - `R1.AC7`: no endpoint in the environment, mock A in `factory.env` (a line `OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:<port>"`): A receives the spans.
+
+- [ ] 2. Do nothing while telemetry is disabled
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `NFR2`
+  - Design: Architecture ("Settings": `enabled`; "Command line": the early exit of each mode)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC1)"
+      covers: ["R1.AC1", "NFR2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC2)"
+      covers: ["R1.AC2", "NFR2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC3)"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC4)"
+      covers: ["R1.AC4", "NFR2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R1.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R1.AC5)"
+      covers: ["R1.AC5", "NFR2"]
+  - Notes: the check of `enabled` comes before any file of `state/telemetry/` is opened and before `urllib`, `gzip` or `fcntl` are imported. `--daemon` and `--status` exist here only as their disabled branch; task 7 writes the rest. Each negative check has a contrast run, so it cannot pass on a script that never sends or never writes:
+    - `R1.AC1`: endpoint unset in the environment and in `factory.env`, mock listening, two spans in the spool: `--once` exits 0 and the mock has no request; then the same spool with the endpoint in the environment: the mock receives the spans.
+    - `R1.AC2`: a listing of `state/telemetry/` (each file's path, size and `cksum`) is taken before and after `--once`, `--daemon` and `--status`, each run with the endpoint unset: the three are equal to the first. The folder holds a spool and the files that an enabled `--once` left there before the listing. In a second factory with no `state/telemetry/`, the folder still does not exist after the three runs.
+    - `R1.AC3`: endpoint unset: `--daemon` exits 0; `ps -Aww -o command=` has no line that holds `$F/bin/telemetry.py`; there is no `state/telemetry/daemon.pid`.
+    - `R1.AC4`: endpoint unset: `--status` exits 0 and its output has a line that holds `disabled`; with the endpoint set and `OTEL_SDK_DISABLED=true`, too.
+    - `R1.AC5`: endpoint at the mock, spans in the spool: `OTEL_SDK_DISABLED=TRUE` and `OTEL_SDK_DISABLED=true` send nothing; then `OTEL_SDK_DISABLED=false` sends the spans.
+
+- [ ] 3. Read the spool from its cursor, and move the cursor only after every request succeeded
+  - Requirements: `R5.AC1`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R7.AC11`, `NFR3`, `NFR5`
+  - Design: Architecture ("The spool record, version 1", "An export cycle", `write_whole`, "Command line": `cannot write state/telemetry`), Failure Modes And Tradeoffs
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC1)"
+      covers: ["R5.AC1"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC6)"
+      covers: ["R5.AC6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC7)"
+      covers: ["R5.AC7"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC8"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC8)"
+      covers: ["R5.AC8"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC9"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC9)"
+      covers: ["R5.AC9"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC10"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC10)"
+      covers: ["R5.AC10"]
+    - command: ["bash", "tests/telemetry.test.sh", "R6.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R6.AC1)"
+      covers: ["R6.AC1", "NFR3", "NFR5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R6.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R6.AC2)"
+      covers: ["R6.AC2", "NFR3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R6.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R6.AC3)"
+      covers: ["R6.AC3", "NFR3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R6.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R6.AC4)"
+      covers: ["R6.AC4", "NFR3", "NFR5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC11"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC11)"
+      covers: ["R7.AC11"]
+  - Notes: the export cycle of the design: `export.lock`, `cursors.json` written with `write_whole`, generation, batches of at most 500 records or 4 MiB (and always the first complete line), validation of every field of the record table, `last.json`. Span names below are the records' `name`; the checks read the names of the spans received, per run. Checks:
+    - `R5.AC1`: spans `s1`, `s2`, `s3`, `--once`; `s4`, `s5`, `s6` appended, `--once`: the second run's requests hold exactly `s4`, `s5`, `s6`.
+    - `R5.AC6`: the spool is the complete line of `p1` and the line of `p2` without its newline: `--once` sends only `p1`; the newline appended, `--once` sends only `p2`; a third `--once` sends nothing.
+    - `R5.AC7`: the lines: span `v1`; `not json`; a record of kind `bogus`; span `bad-version` with `"v": 2`; span `bad-bool` with `"start": true`; span `bad-nan` with `"start": NaN`; span `bad-attrs` with `"attrs": [1]`; span `v2`. `--once` exits 0 and sends exactly `v1` and `v2`; the next `--once` sends nothing.
+    - `R5.AC8`: endpoint set, no spool: `--once` exits 0 and the mock has no request.
+    - `R5.AC9`: spans `o1` to `o5` exported; the spool replaced (`mv` of a new file) by the spans `n1` and `n2`, shorter than the cursor: `--once` sends exactly `n1` and `n2`.
+    - `R5.AC10`: 2000 spans `s0000` to `s1999`: after one `--once`, exit 0, the requests on `/v1/traces` hold the 2000 names, each once, over more than one request, and none holds more than 500 spans; a second `--once` sends nothing.
+    - `R6.AC1`: after a successful `--once`, the offset of `events.jsonl` in `cursors.json` equals the size of the spool from `wc -c`.
+    - `R6.AC2`: `a1`, `a2` exported (offset X); `b1`, `b2` appended; answer 503: `--once` exits 1 and the offset is still X; a closed port: exit 1, offset X; answer 200 on a mock: `--once` sends exactly `b1` and `b2`, and the offset is the size of the spool.
+    - `R6.AC3`: after a successful `--once`, a second `--once` with nothing appended adds no line to `requests.jsonl`.
+    - `R6.AC4`: three spans, and `cursors.json` holds `not json`: `--once` exits 0 and sends the three; `cursors.json.bad` holds `not json`; `cursors.json` parses and its offset is the size of the spool.
+    - `R7.AC11`: `state/telemetry` is a regular file, the endpoint set: `--once` exits 1; standard error has a line that starts with `telemetry: cannot write state/telemetry`; it has no `Traceback`, and holds neither the scratch folder's path nor `$HOME`.
+
+- [ ] 4. Give every round and item its identifiers, and build the resource
+  - Requirements: `R2.AC9`, `R2.AC10`, `R2.AC11`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `NFR3`, `NFR4`
+  - Design: Architecture ("Identifiers", "OTLP JSON mapping": resource and span)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC9"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC9)"
+      covers: ["R2.AC9"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC10"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC10)"
+      covers: ["R2.AC10"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC11"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC11)"
+      covers: ["R2.AC11"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC1)"
+      covers: ["R3.AC1"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC2)"
+      covers: ["R3.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC3)"
+      covers: ["R3.AC3", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC4)"
+      covers: ["R3.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC5)"
+      covers: ["R3.AC5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC6)"
+      covers: ["R3.AC6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC7)"
+      covers: ["R3.AC7", "NFR3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R3.AC8"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R3.AC8)"
+      covers: ["R3.AC8"]
+  - Notes: the test computes the expected identifiers itself, with `hashlib.sha256` and the formulas of the design: `round_id` from `"walden-agentic-factory/round\0" + <real path of the factory> + "\0" + <ROUND>`, the first 16 hex characters; `trace_id` from `"trace\0" + round_id` (round) or `"trace\0" + round_id + "\0" + item` (item), the first 32. `ROUND` is what `new_factory` wrote in `factory.env` (`test round`), or what the check wrote. Checks:
+    - `R2.AC9`: `OTEL_SERVICE_NAME=chosen-name` gives `service.name` = `chosen-name`; unset, and set but empty, give `walden-agentic-factory`; each resource has `service.name` exactly once.
+    - `R2.AC10`: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test,team=a%2Cb,service.name=ignored` with `OTEL_SERVICE_NAME=chosen`: `deployment.environment` = `test`, `team` = `a,b`, one `service.name`, equal to `chosen`; the same without `OTEL_SERVICE_NAME`: `service.name` = `ignored`.
+    - `R2.AC11`: `factory.round.id` equals the test's `round_id`; with `OTEL_RESOURCE_ATTRIBUTES=factory.round.id=forged` too.
+    - `R3.AC1`: a symbolic link to the factory folder; one `--once` through `$F/bin/telemetry.py`, one through `<link>/bin/telemetry.py`, each with a new span: the two `factory.round.id` are equal.
+    - `R3.AC2`: two scratch factories with the same `ROUND`: their `factory.round.id` differ, and each equals the test's `round_id` of its own real path.
+    - `R3.AC3`: a factory in a folder named `quokka-zebra-meadow`, with `ROUND="pelican-round"`: `factory.round.id` matches `^[0-9a-f]{16}$`, and holds neither `quokka-zebra-meadow`, `pelican-round`, `factory` nor `/`.
+    - `R3.AC4`: one run sends a span of item `A`; a second run sends a span of item `A` and one of item `B`: the two `traceId` of `A` are equal and equal to the test's `trace_id` of `A`; that of `B` differs and equals the test's `trace_id` of `B`.
+    - `R3.AC5`: two runs, each with a span without `item` (one of them with `"item": ""`): the two `traceId` are equal, equal to the test's round `trace_id`, and differ from the `trace_id` of item `A`.
+    - `R3.AC6`: spans with and without an item, with and without `span_id`, and one with `"span_id": "0000000000000000"`: every `traceId` matches `^[0-9a-f]{32}$` and is not all zeros; every `spanId` and `parentSpanId` matches `^[0-9a-f]{16}$` and is not all zeros.
+    - `R3.AC7`: three spans without `span_id`; answer 503, `--once` (exit 1); answer 200, `--once` (exit 0): the lists of `spanId` of the two requests are equal and hold three distinct values.
+    - `R3.AC8`: a span with `"span_id": "00f067aa0ba902b7"` and `"parent_span_id": "53995c3f42cd8ad8"` arrives with that `spanId` and `parentSpanId`; a span with `"parent_span_id": "xyz"` arrives without `parentSpanId`.
+
+- [ ] 5. Export span, log and metric records with their fields and typed attributes
+  - Requirements: `R2.AC2`, `R2.AC3`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`
+  - Design: Architecture ("The spool record, version 1", "OTLP JSON mapping")
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC2)"
+      covers: ["R2.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC3)"
+      covers: ["R2.AC3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC2)"
+      covers: ["R5.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC3)"
+      covers: ["R5.AC3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC4)"
+      covers: ["R5.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R5.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R5.AC5)"
+      covers: ["R5.AC5"]
+  - Notes: times are written in the spool as JSON numbers and read with `Decimal`, so the expected nanoseconds below are exact literals. Checks:
+    - `R2.AC2`: logs with the bodies `first log` and `second log`: one `POST` on `/v1/logs`, a body with `resourceLogs` that holds both bodies.
+    - `R2.AC3`: metrics `factory.items` and `factory.agents`: one `POST` on `/v1/metrics`, a body with `resourceMetrics` that holds both names.
+    - `R5.AC2`: the span `deploy`, `start` `1764843000.5`, `end` `1764843001.25`, `attrs` `{"s": "text", "i": 42, "d": 1.5, "b": true}`, `status` `error`, `status_message` `boom` arrives with `name` `deploy`, `startTimeUnixNano` `"1764843000500000000"`, `endTimeUnixNano` `"1764843001250000000"`, the four attributes, and `status` `{"code": 2, "message": "boom"}`; a span with `start` `1764843000.123456789` arrives with `"1764843000123456789"`; a span with `status` `ok` has `status.code` 1.
+    - `R5.AC3`: the log of item `A`, `time` `1764843002`, `severity` `WARN`, `body` `lock waited`, `attrs` `{"k": "v"}` arrives with `timeUnixNano` `"1764843002000000000"`, `severityText` `WARN`, `severityNumber` 13, `body.stringValue` `lock waited`, the attribute `k`, and the `traceId` of the test's `trace_id` of `A`; a log with `severity` `WARNING` arrives with `WARN` and 13; one without `severity`, with `INFO` and 9.
+    - `R5.AC4`: the metric `factory.items`, `value` 3, `unit` `{item}`, `time` `1764843003`, `attrs` `{"state": "ready"}` arrives as a `gauge` whose one data point has `asInt` `"3"`, `timeUnixNano` `"1764843003000000000"` and the attribute `state`, with the metric's `unit` `{item}`; a metric with `value` `2.5` arrives with `asDouble` 2.5; one with `value` `-1`, with `asInt` `"-1"`.
+    - `R5.AC5`: on a span and on a log, the attributes `t` = `"text"`, `n` = 42, `f` = 1.5, `b` = true arrive as `{"stringValue": "text"}`, `{"intValue": "42"}`, `{"doubleValue": 1.5}`, `{"boolValue": true}`.
+
+- [ ] 6. Capture content only in `full`, redact secrets, replace paths, and cut long texts
+  - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC8`, `NFR4`
+  - Design: Architecture ("Cleaning a text", "OTLP JSON mapping": capture and `truncated`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC1)"
+      covers: ["R4.AC1", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC2)"
+      covers: ["R4.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC3)"
+      covers: ["R4.AC3", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC4)"
+      covers: ["R4.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC5)"
+      covers: ["R4.AC5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC6)"
+      covers: ["R4.AC6", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC8"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC8)"
+      covers: ["R4.AC8", "NFR4"]
+  - Notes: `clean` as the design orders it: paths, then secrets, then size. The secret values of the settings (header values and the endpoint's password of 8 characters or more) are part of step 2 here; their check is `R4.AC7`, in task 7, because it reads the output of `--status` and the files of the daemon. Checks:
+    - `R4.AC1`: a span and a log whose `content` is `{"prompt": "content-marker-91"}` and whose `attrs` hold `{"visible": "attr-marker-37"}`: with `FACTORY_OTEL_CAPTURE` unset, `metadata` and `verbose`, no received body holds `content-marker-91`, and the bodies hold `attr-marker-37` (they were exported).
+    - `R4.AC2`: the same records with `full`: the span and the log have the attribute `prompt` = `content-marker-91`.
+    - `R4.AC3`: in `full`, one record whose `attrs` and `content` hold one sample of each kind, under names that are not secret keys (`note1`, `note2`, ...): `Bearer <token>`, a `ghp_` token, a `github_pat_` token, an `sk-` token, a `BEGIN PRIVATE KEY` block and a `BEGIN RSA PRIVATE KEY` block (each with its `END` line), `password="s3 cr3t"`, `{"api_key": "<value>"}`, `GITHUB_TOKEN=<value>`, `Authorization: Basic <value>`; and the attribute `access_token` = `<value>`. No received body holds any secret part of a sample (the tokens, the key blocks' bodies, `s3 cr3t` and the values); `password="s3 cr3t"` arrives as `password="[REDACTED]"`, `{"api_key": "<value>"}` as `{"api_key": "[REDACTED]"}`, and `access_token` as `[REDACTED]`; every other sample's attribute holds `[REDACTED]`. Beside them, the text attribute `usage` = `gen_ai.usage.input_tokens=1500` arrives as it is, and the integer attribute `gen_ai.usage.input_tokens` = 1500 arrives as `{"intValue": "1500"}`.
+    - `R4.AC4`: an attribute of 70000 bytes of `a` arrives with exactly 65536 bytes of `a`; an attribute of 30000 `€` (90000 bytes) arrives as 21845 `€`, 65535 bytes of valid UTF-8.
+    - `R4.AC5`: the span with the 70000-byte attribute has `truncated` = `{"boolValue": true}`; a log whose body has 70000 bytes has it too; a span with no long text has no `truncated` attribute.
+    - `R4.AC6`: in `full`, an attribute made of 65519 bytes of `a`, a space, a 40-character `ghp_` token (from byte 65520), a space and 100 bytes of `z` arrives equal to 65519 `a`, ` [REDACTED] ` and 5 `z` (65536 bytes); no body holds `ghp_` or the token's last 36 characters; the span has `truncated` = true.
+    - `R4.AC8`: with `HOME` set to `$SCRATCH/home-of-test`, the attributes `$F/wt/repo/x` and `$HOME/.config/x` arrive as `<factory>/wt/repo/x` and `~/.config/x`; no received body holds the path of `$F` or the value of `$HOME`.
+
+- [ ] 7. Run a daemon, stop it, report the state, and keep header values out of every output
+  - Requirements: `R4.AC7`, `R6.AC5`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `R7.AC10`, `NFR3`, `NFR4`, `NFR6`
+  - Design: Architecture ("Command line": `--daemon`, `--daemon-loop`, `--stop`, `--status`; "An export cycle": `export.lock`; "Cleaning a text": secret values)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC7)"
+      covers: ["R4.AC7", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R6.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R6.AC5)"
+      covers: ["R6.AC5", "NFR3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC4)"
+      covers: ["R7.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC5)"
+      covers: ["R7.AC5"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC6"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC6)"
+      covers: ["R7.AC6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC7"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC7)"
+      covers: ["R7.AC7", "NFR3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC8"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC8)"
+      covers: ["R7.AC8", "NFR6"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC9"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC9)"
+      covers: ["R7.AC9"]
+    - command: ["bash", "tests/telemetry.test.sh", "R7.AC10"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R7.AC10)"
+      covers: ["R7.AC10", "NFR4"]
+  - Notes: the daemon of the design: `daemon.lock` held for its life, `daemon.pid` and `last.json` with `write_whole`, `daemon.log`, `--stop` with its bounded waits. Checks:
+    - `R7.AC4`: `--daemon --interval 0.2` exits 0 and prints `daemon started (pid N)`; then the span `late` is appended: the mock receives `late` with no other command; `--stop`.
+    - `R7.AC5`: two `--daemon` runs: both exit 0; the second prints `a daemon runs (pid N)` with the pid of the first; `ps -Aww -o pid=,command=` has exactly one line that holds `$F/bin/telemetry.py` and `--daemon-loop`; `--stop`.
+    - `R7.AC6`: `state/telemetry/daemon.pid` holds the pid of a process that has ended: `--daemon` exits 0; `--status` has `daemon: running (pid M)`, M is not the old pid, and `kill -0 M` succeeds; `--stop`.
+    - `R7.AC7`: a closed port; spans in the spool; `--daemon --interval 0.2` on that port; once `last.json` exists, it says `"ok": false`; then a mock on that port: it receives the spans; `kill -0` of the daemon's pid still succeeds; `--stop`.
+    - `R7.AC8`: a daemon of pid N: `--stop` exits 0 and prints `daemon stopped (pid N)`; right after it returns, `kill -0 N` fails and `--status` has `daemon: not running`.
+    - `R7.AC9`: no daemon, endpoint set: `--stop` exits 0 and prints `no daemon runs`; the same with the endpoint unset.
+    - `R7.AC10`: the endpoint `http://user:pw@127.0.0.1:<port>/?k=v`; spans; answer 503, `--once`; answer 200, `--once`; `--status` exits 0 and prints, as lines, `telemetry: enabled`, `endpoint: http://127.0.0.1:<port>/`, `capture: metadata`, `daemon: not running`, `pending: events.jsonl 0 bytes`, and `last export: <YYYY-MM-DD HH:MM:SS> ok`; its output holds neither `pw` nor `k=v`. The mock received `Authorization: Basic` with `user:pw` in base64.
+    - `R4.AC7`: `OTEL_EXPORTER_OTLP_HEADERS=x-marker=hdrmark-7f3a9c`; spans that do not hold the marker; answer 503, `--once`; answer 200, `--once`; `--status`; `--daemon --interval 0.2`, a span appended and a wait until the mock receives it, `--stop`. Every request has `x-marker: hdrmark-7f3a9c`; no received body, no standard output or error of these runs, and no file under `state/telemetry/` but `events.jsonl` (`cursors.json`, `last.json`, `daemon.log` and the others) holds `hdrmark-7f3a9c`. Then a span whose attribute `note` is `x hdrmark-7f3a9c y`, `--once`: the body holds no `hdrmark-7f3a9c`.
+    - `R6.AC5`: spans `r0` to `r9`; answer `200 1000`; `--daemon --interval 0.2`; wait for `requests.jsonl`, which the mock writes before it holds its answer, so the daemon's cycle holds `export.lock`; then `--once`: it exits 0; after `--stop`, the `spanId` values of all the requests received are ten, each once.
+
+- [ ] 8. The whole suite passes under both `PATH`s
+  - Requirements: `NFR1`, `C5`
+  - Design: Verification Plan
+  - Verification:
+    - command: ["bash", "tests/run.sh"]
+      expect_output: "ok    every criterion of otel-core-and-exporter holds (61)"
+      covers: ["NFR1", "C5"]
+      timeout: 20m
+    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/run.sh"]
+      expect_output: "ok    every criterion of otel-core-and-exporter holds (61)"
+      covers: ["NFR1", "C5"]
+      timeout: 20m
+    - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
+      expect_output: "no-bytecode-in-scripts-or-tests"
+      covers: ["NFR1"]
+  - Notes: `tests/run.sh` is the repository's own command: `tests/lint.sh` and every test file, the telemetry test with no argument. The expected line is printed only by a run of the whole telemetry test in which all 61 criteria held, and `tests/run.sh` exits 0 only when every other file passed too. Under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` the run uses the system's `bash` and `python3` (3.9 on macOS). The last step reads the tree after both runs: no Python run of the tests or of the script left bytecode. A full run took 155 seconds before this feature; the telemetry test adds about a minute.
