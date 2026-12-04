@@ -49,10 +49,10 @@ When you are not inside Herdr, stop and say so: the factory needs panes that it 
 Read [references/interview.md](references/interview.md) and follow it. In short:
 
 1. Ask the two things only the operator knows: **what to work on** and **in which repositories**.
-2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the skills for their frameworks, and what already runs on the machine, other factories included.
-3. Ask what is left in at most three short rounds: **the goal**, **the work**, **the rules of engagement**. Give every question a recommended answer.
+2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the available agent CLIs (`herdr integration status`), installed and framework skills, and what already runs on the machine, other factories included.
+3. Grill what is left in focused rounds, one decision area at a time: **the goal**, **the work**, **the team (harness/CLI, model, effort/thinking, and additional skills per role)**, and **the rules of engagement and delivery**. Give every question a recommended answer, and never silently assume the current CLI, default models, effort levels, or skills.
 4. Choose the names with the operator: a short prefix for the agents and the label of their tab. Agent names are unique in a Herdr session, so look at `herdr agent list` first.
-5. Write the plan and show it on one screen: the goal, the items, the team with its names, what the agents may not do, what you will come back to ask.
+5. Write the plan and show it on one screen: the goal, the items, the full team table (`Agent | Role | Harness (CLI) | Model | Effort | Skills`), what the agents may not do, and what you will come back to ask.
 6. Get an explicit OK before you start any agent. From that moment the round costs money.
 
 Every question you do not settle here comes back during the round as a blocking question, with agents waiting on it.

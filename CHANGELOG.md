@@ -14,6 +14,15 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 - Samples of the boards and of `bin/status.py --json`: seven metrics, `item.phase` spans, and logs for questions, decisions, findings, signals and what needs attention. `bin/agents.py up` starts the daemon when telemetry is enabled, `bin/close.py` stops it, and `bin/status.py` shows a `telemetry:` line with the lag of the export.
 - The documents and the checks: a telemetry section in `references/running.md` with the settings and the catalog of what is exported, the settings in the `factory.env` template, a line and a reserved decision in the plan template, a question in the setup interview, and lint checks that hold the documents to the code. `tests/telemetry-round.test.sh` runs one round with every source against one mock collector.
 
+### Changed
+
+- Restructured `references/interview.md` (with matching updates in `SKILL.md` and `README.md`) into four focused rounds, giving **team, harness (CLI), models, reasoning effort, and per-role skills** its own dedicated grilling round instead of burying it inside the rules-of-engagement bundle, and requiring an explicit `Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills` table before the operator's OK.
+
+### Fixed
+
+- `install.sh` writes `git archive` to a temporary tar file inside its work directory instead of piping directly to `tar -x`, preventing intermittent `SIGPIPE` (`141`) failures under `set -o pipefail` with BSD `tar` on macOS.
+- `tests/with-lock.test.sh` matches the running `bash`'s own localized readonly-variable error message instead of hardcoding English `"LOCK: readonly variable"`, so `tests/run.sh` passes under non-English locales (such as Italian `it_IT.UTF-8`), and uses `exec sleep 10` in the `--run-timeout` test so no orphan `sleep` process is left behind.
+
 ## [0.2.1] - 2026-12-03
 
 ### Changed
