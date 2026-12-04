@@ -274,7 +274,7 @@ if not any(not has(item, "telemetry", "full", "collector", "machine") for item i
 check("R1.AC5", "the plan template reserves a collector off the machine and full capture", bad)
 
 bad = []
-missing_text(bad, ["telemetry", "collector", "FACTORY_OTEL_CAPTURE"], section(INTERVIEW, ["Round C"], 3) or "")
+missing_text(bad, ["telemetry", "collector", "FACTORY_OTEL_CAPTURE"], section(INTERVIEW, ["Round D"], 3) or "")
 check("R1.AC6", "the setup interview asks about telemetry", bad)
 
 bad = []
