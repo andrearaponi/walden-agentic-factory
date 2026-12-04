@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-04T14:24:23Z
-last_modified: 2026-12-04T14:24:23Z
-approved_fingerprint: sha256:9a4abf8b26e9ffae24b4b3a0f53fe43d5bb7f6d8e41748e32ca766677da9f3fc
+status: in-review
+approved_at: 
+last_modified: 2026-12-04T14:45:46Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -126,7 +126,7 @@ In this document:
 3. `R4.AC3` IF a document writes `bin/telemetry.py` followed by an option that the usage of `bin/telemetry.py` does not name, THEN `tests/lint.sh` SHALL fail with a line that names the option.
    - Acceptance check: a copy of the tree in which `references/running.md` writes `bin/telemetry.py --flush` makes the lint fail with a line naming `--flush`.
 4. `R4.AC4` IF a document or a template gives `OTEL_EXPORTER_OTLP_ENDPOINT` a value that is not empty, not a placeholder between `<` and `>`, and not a URL whose host is a loopback address, THEN `tests/lint.sh` SHALL fail with a line that names the file.
-   - Acceptance check: a copy of the tree in which `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.168.1.20:4318` makes the lint fail with a line naming `README.md`; values `http://127.0.0.1:4318`, `http://localhost:4318` and `<collector>` pass.
+   - Acceptance check: a copy of the tree in which `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range, makes the lint fail with a line naming `README.md`; values `http://127.0.0.1:4318`, `http://localhost:4318` and `<collector>` pass.
 5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
    - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes the lint fail with a line naming `extra.sh`; the tree as it is passes, `bin/telemetry-hook.sh` included.
 6. `R4.AC6` The system SHALL show each failure of `R4.AC1` to `R4.AC5` in `tests/lint.test.sh`, on a copy of the tree broken in that one way.
