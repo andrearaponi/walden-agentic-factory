@@ -312,10 +312,6 @@ c_R1_AC1() {
   end_crit
 }
 
-c_R1_AC2() {
-  begin R1.AC2
-  end_crit
-}
 c_R1_AC3() {
   begin R1.AC3
   end_crit
@@ -1090,6 +1086,200 @@ c_R2_AC9() {
   if until_true "$M_DIR" "len(pv('factory.items')) >= 1"; then pass "$(nm "factory.items points reach the mock with no other command")"
   else fail "$(nm "factory.items points reach the mock with no other command")"; fi
   tel -- --stop
+  end_crit
+}
+
+# ================================================================ R1.AC2, R10
+
+# agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file (the one of
+# tests/agents.test.sh, with `test restart`), and a team of two agents on and a third row that is
+# off. ag [VAR=value ...] -- <arguments> runs bin/agents.py as inside Herdr; $RC is its status,
+# $SCRATCH/out and $SCRATCH/err what it printed. The agents the stand-in holds: nagents.
+agents_setup() {
+  FAKE="$SCRATCH/fake"; mkdir -p "$FAKE" "$SCRATCH/home"
+  cat > "$FAKE/herdr" <<'STUB'
+#!/usr/bin/env python3
+"""A stand-in for herdr: tabs, panes and agents live in the file $FAKE_HERDR."""
+import json, os, sys
+
+path = os.environ["FAKE_HERDR"]
+state = json.load(open(path)) if os.path.exists(path) else {"panes": {}, "agents": {}, "next": 1}
+args = sys.argv[1:]
+
+def option(name):
+    return args[args.index(name) + 1] if name in args else None
+
+def new_pane(tab, width, height):
+    pane = "p%d" % state["next"]
+    state["next"] += 1
+    state["panes"][pane] = {"tab": tab, "width": width, "height": height}
+    return pane
+
+def answer(result=None, code=0, write=True):
+    if write:                  # `agent list` only reads: a daemon that samples must not rewrite the file
+        json.dump(state, open(path, "w"))
+    if result is not None:
+        print(json.dumps({"result": result}))
+    sys.exit(code)
+
+command = " ".join(args[:2])
+if command == "agent list":
+    answer({"agents": [{"name": name, "pane_id": agent["pane"], "agent_status": agent["status"]}
+                       for name, agent in sorted(state["agents"].items())]}, write=False)
+if command == "tab create":
+    tab = "t%d" % state["next"]
+    state["next"] += 1
+    answer({"tab": {"tab_id": tab}, "root_pane": {"pane_id": new_pane(tab, 240, 60)}})
+if command == "pane layout":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    answer({"layout": {"panes": [{"pane_id": name, "rect": {"width": other["width"], "height": other["height"]}}
+                                 for name, other in sorted(state["panes"].items()) if other["tab"] == pane["tab"]]}})
+if command == "pane split":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    side = "width" if option("--direction") == "right" else "height"
+    pane[side] //= 2
+    answer({"pane": {"pane_id": new_pane(pane["tab"], pane["width"], pane["height"])}})
+if command == "agent start":
+    name, pane = args[2], option("--pane")
+    if name in state["agents"] or pane not in state["panes"]:
+        answer(code=1)            # a name is unique in a session
+    state["agents"][name] = {"pane": pane, "status": "idle"}
+    answer({})
+if command == "pane close":
+    pane = args[2]
+    state["panes"].pop(pane, None)
+    state["agents"] = {name: agent for name, agent in state["agents"].items() if agent["pane"] != pane}
+    answer({})
+if command == "test restart":     # Herdr restarted: every pane and every agent is gone
+    state["panes"], state["agents"] = {}, {}
+    answer({})
+answer(code=1)
+STUB
+  chmod +x "$FAKE/herdr"
+  local pi_args='--name {name} --model test/model --append-system-prompt {role_file}'
+  local claude_args='--name {name} --model test-model --permission-mode auto --append-system-prompt-file {role_file}'
+  printf '%s\t%s\t%s\t%s\n' t-spec spec pi "$pi_args" t-reviewer reviewer claude "$claude_args" > "$F/team.tsv"
+  printf '#off %s\t%s\t%s\t%s\n' t-implementer implementer pi "$pi_args" >> "$F/team.tsv"
+  export FAKE_HERDR="$SCRATCH/herdr.json" HERDR_WORKSPACE_ID=w1
+}
+ag() {
+  local -a e=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
+  shift
+  RC=0
+  env ${e[@]+"${e[@]}"} HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+restart_herdr() { HERDR_ENV=1 "$FAKE/herdr" test restart > /dev/null; }
+nagents() { json_of "$FAKE_HERDR" "len(d['agents'])"; }
+# recorder: bin/telemetry.py of the scratch factory replaced by a stand-in that appends its
+# arguments to $SCRATCH/telemetry.calls. failing_telemetry: one that exits 1.
+recorder() { printf '#!/bin/sh\necho "$@" >> "%s/telemetry.calls"\nexit 0\n' "$SCRATCH" > "$F/bin/telemetry.py"; chmod +x "$F/bin/telemetry.py"; }
+failing_telemetry() { printf '#!/bin/sh\nexit 1\n' > "$F/bin/telemetry.py"; chmod +x "$F/bin/telemetry.py"; }
+calls_with_daemon() { if [ -f "$SCRATCH/telemetry.calls" ]; then grep -c -- '--daemon' "$SCRATCH/telemetry.calls"; else echo 0; fi; }
+# status_pid: the pid in the --status of the real bin/telemetry.py, with the endpoint of the current mock.
+status_pid() { tel "$(ep "$M_PORT")" -- --status; OUT | sed -n 's/^daemon: running (pid \([0-9]*\))$/\1/p'; }
+
+c_R1_AC2() {
+  begin R1.AC2; agents_setup; recorder
+  ag -- up
+  eq "up with the endpoint unset exits 0" "$RC" 0
+  eq "and started the two agents of the team" "$(nagents)" 2
+  expect_gone "$(nm "the stand-in was not run")" "$SCRATCH/telemetry.calls"
+  restart_herdr
+  ag "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9" OTEL_SDK_DISABLED=true -- up
+  eq "up with OTEL_SDK_DISABLED=true exits 0" "$RC" 0
+  eq "and started the two agents again" "$(nagents)" 2
+  expect_gone "$(nm "the stand-in was not run")" "$SCRATCH/telemetry.calls"
+  restart_herdr
+  ag "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9" -- up
+  eq "contrast: up with the endpoint set exits 0" "$RC" 0
+  eq "contrast: the stand-in was run with --daemon" "$(calls_with_daemon)" 1
+  end_crit
+}
+
+c_R10_AC1() {
+  begin R10.AC1; start_mock; agents_setup
+  ag "$(ep "$M_PORT")" -- up
+  eq "up exits 0" "$RC" 0
+  track_daemon
+  tel "$(ep "$M_PORT")" -- --status
+  has "--status says that a daemon runs" "$(OUT)" "daemon: running"
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"later","start":1764843000,"end":1764843001}' >> "$(spool_file)"
+  if until_true "$M_DIR" "'later' in [s['name'] for s in spans()]"; then pass "$(nm "a span appended later reached the mock with no other command")"
+  else fail "$(nm "a span appended later reached the mock with no other command")"; fi
+  tel -- --stop
+  end_crit
+}
+
+c_R10_AC2() {
+  begin R10.AC2; start_mock; agents_setup
+  ag "$(ep "$M_PORT")" -- up
+  track_daemon
+  local pid first
+  first=$(OUT)
+  pid=$(status_pid)
+  has "the output of up has the line of the daemon, with the pid that --status shows" "$first" "telemetry: daemon started (pid $pid)"
+  eq "the pid is that of daemon.pid" "$pid" "$DPID"
+  restart_herdr
+  ag "$(ep "$M_PORT")" -- up
+  eq "up again exits 0" "$RC" 0
+  has "up again says that a daemon runs, with the same pid" "$(OUT)" "telemetry: a daemon runs (pid $pid)"
+  tel -- --stop
+  end_crit
+}
+
+# two_failures: up with a telemetry.py that exits 1, then, after Herdr restarted, with none.
+two_failures() {
+  failing_telemetry
+  ag "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9" -- up
+  RC1=$RC; ERR1=$(ERR); N1=$(nagents)
+  restart_herdr
+  rm -f "$F/bin/telemetry.py"
+  ag "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9" -- up
+  RC2=$RC; ERR2=$(ERR); N2=$(nagents)
+}
+
+c_R10_AC3() {
+  begin R10.AC3; agents_setup
+  two_failures
+  eq "up exits 0 with a telemetry.py that exits 1" "$RC1" 0
+  eq "and started the two agents" "$N1" 2
+  eq "up exits 0 with no telemetry.py" "$RC2" 0
+  eq "and started the two agents" "$N2" 2
+  end_crit
+}
+
+c_R10_AC4() {
+  begin R10.AC4; agents_setup
+  two_failures
+  eq "a telemetry.py that exits 1: one line says that the daemon did not start" "$(printf '%s\n' "$ERR1" | grep -c 'the telemetry daemon did not start')" 1
+  eq "no telemetry.py: one line says that the daemon did not start" "$(printf '%s\n' "$ERR2" | grep -c 'the telemetry daemon did not start')" 1
+  lacks "no traceback after the first" "$ERR1" Traceback
+  lacks "no traceback after the second" "$ERR2" Traceback
+  has "the line names the cause" "$ERR2" "no bin/telemetry.py"
+  end_crit
+}
+
+c_R10_AC5() {
+  begin R10.AC5; agents_setup; recorder
+  local endpoint="OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9"
+  ag "$endpoint" -- up --dry-run; eq "up --dry-run exits 0" "$RC" 0
+  ag "$endpoint" -- list; eq "list exits 0" "$RC" 0
+  ag "$endpoint" -- add t-implementer; eq "add exits 0" "$RC" 0
+  eq "add started one agent" "$(nagents)" 1
+  ag "$endpoint" -- up
+  if [ "$RC" -ne 0 ]; then pass "$(nm "an up refused because that agent already runs exits other than 0")"; else fail "$(nm "an up refused because that agent already runs exits other than 0")" "status 0"; fi
+  eq "that up started nobody" "$(nagents)" 1
+  ag "$endpoint" -- remove t-implementer; eq "remove exits 0" "$RC" 0
+  eq "no call of the stand-in has --daemon" "$(calls_with_daemon)" 0
+  restart_herdr
+  ag "$endpoint" -- up; eq "contrast: an up that starts the team exits 0" "$RC" 0
+  eq "contrast: it called the stand-in with --daemon" "$(calls_with_daemon)" 1
   end_crit
 }
 
