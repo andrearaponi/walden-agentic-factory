@@ -1,42 +1,415 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-04T14:20:59Z
-approved_fingerprint:
-source_requirements_approved_at:
-source_requirements_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-04T14:46:27Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
 
 ## Architecture
 
-[Smallest shape that satisfies the approved requirements; relevant interfaces and data flow]
+This feature changes no script. It writes what the four telemetry features added into the documents and the templates, adds checks that hold those documents to the code, and adds one end-to-end check of a whole round.
+
+| File | Change |
+| --- | --- |
+| `assets/factory/factory.env` | a block of comment lines: the eight settings of telemetry, off (`R1.AC1` to `R1.AC3`) |
+| `assets/factory/PLAN.md` | a Telemetry line under "Goal" and one reserved decision (`R1.AC4`, `R1.AC5`) |
+| `references/interview.md` | question 20 of Round C (`R1.AC6`) |
+| `SKILL.md` | two rows of the Scripts table and one paragraph under it (`R3.AC1`, `R3.AC2`, `R4.AC5`) |
+| `README.md` | a section `## Telemetry` (`R3.AC3`) |
+| `references/running.md` | a section `## 11. Telemetry` (`R3.AC4` to `R3.AC10`, `R6.AC9`) |
+| `references/agent-clis.md` | one sentence in the section of pi, one in the section of Claude Code (`R3.AC11`, `R3.AC12`) |
+| `CHANGELOG.md` | an `### Added` list under `## [Unreleased]`; the version stays `0.2.1` (`R3.AC13`, `R3.AC14`) |
+| `tests/lint.sh` | two blocks: the settings, options, endpoints and scripts that the documents name (`R4.AC1` to `R4.AC5`, `R1.AC2`); what the documents say (`R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`) |
+| `tests/lint.test.sh` | one case per criterion of `R4`, and one for the second block (`R4.AC6`) |
+| `tests/init.test.sh` | the factory that `factory-init.sh` makes is disabled, can be enabled from its template line, and has both telemetry scripts (`R1.AC1`, `R1.AC3`, `R2`) |
+| `tests/formats.test.sh` | a section on the lines that the telemetry reads (`R5`) |
+| `tests/telemetry-round.test.sh` | new: the round of the end-to-end check, three times (`R6`, `R7`) |
+
+### Built on
+
+The four features are merged into this worktree, in the order of the plan: `script-event-hooks` @591cf7f (which holds `otel-core-and-exporter` @4e41999), `agent-session-tracing` @486cb3a, `factory-metrics-and-lifecycle` @fccc93b. The first three are code reviewed. The last one is an approved specification without code: the names, the modes and the files it adds (`--sample`, `--sample-interval`, `lifecycle.json`, `sample.lock`, the daemon that `bin/agents.py up` starts and the line it prints, the `telemetry:` line of `bin/status.py`) are taken from its approved design. Every name and formula below comes from those designs and that code. When one of the four changes, it is merged here again, and this design is read against it.
+
+Until the code of `factory-metrics-and-lifecycle` is merged, the checks of `R4.AC3` (the usage has no `--sample`), `R5.AC2` to `R5.AC7`, `R6` and `R7` fail. Implementation starts when every dependency has reached `DONE <item> implementation` (PLAN.md, "Dependent items").
+
+### The templates (`R1`)
+
+**`assets/factory/factory.env`** gets, after `LOCK_DIR`, one block. Every line of it starts with `#`, so the shell, `bin/telemetry.py` (`read_env_file`: `^\s*NAME=`), `bin/telemetry-hook.sh` and `bin/status.py#setting` read none of it, and a factory just made is disabled (`R1.AC1`):
+
+```
+# Telemetry: OpenTelemetry traces, logs and metrics of the round, which bin/telemetry.py
+# sends to an OTLP/HTTP collector. Off while OTEL_EXPORTER_OTLP_ENDPOINT is empty. A variable
+# of the environment wins over its line here. A collector that is not on this machine, and
+# full capture, are decisions of the operator.
+# The collector. Remove the "#" and write its address to turn telemetry on.
+# OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+# Headers of every request: key=value,key=value. Keep a token in the environment.
+# OTEL_EXPORTER_OTLP_HEADERS=""
+# gzip, or none.
+# OTEL_EXPORTER_OTLP_COMPRESSION="gzip"
+# Milliseconds before a request gives up.
+# OTEL_EXPORTER_OTLP_TIMEOUT="10000"
+# The service.name of every record.
+# OTEL_SERVICE_NAME="walden-agentic-factory"
+# More attributes of every record: key=value,key=value.
+# OTEL_RESOURCE_ATTRIBUTES=""
+# true turns telemetry off, whatever the endpoint.
+# OTEL_SDK_DISABLED="false"
+# metadata: names, times, numbers. full: also prompts, completions, tool calls and board texts.
+# FACTORY_OTEL_CAPTURE="metadata"
+```
+
+Each setting has exactly one line of the form `# NAME="value"`. Taken out of the template, without its `#` and its blank, the line of the endpoint is a line that every reader of `factory.env` reads (`R1.AC3`). Its example value is a loopback address, the default port of OTLP/HTTP.
+
+<!-- assumed: the example value of the endpoint is http://127.0.0.1:4318, a collector on this machine, not a placeholder: a placeholder made enabled by mistake would make every export fail on its scheme, and a loopback address is what R4.AC4 allows (source: otel-core-and-exporter design, "Settings"; requirements R4.AC4). -->
+
+**`assets/factory/PLAN.md`**, under "Goal", after the line of the operator:
+
+```
+- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>. They are written in factory.env.
+```
+
+and under "Decisions reserved to the operator", before the item of the operator's own decisions:
+
+```
+- sending the telemetry of the round to a collector that is not on this machine, and choosing `full` capture: prompts, completions, tool calls and board texts then leave the machine;
+```
+
+**`references/interview.md`**, Round C, a question 20 after "Languages": whether the round sends telemetry, to which collector, and with which capture. Recommend off, or a collector on this machine with `metadata`. Say that `full` sends prompts, completions and tool calls, cleaned of secrets but not of what the code itself says. The answer fills the Telemetry line of the plan and the lines of `factory.env`. No question is renumbered.
+
+### The documents (`R3`)
+
+- **`SKILL.md`**, table under "Scripts": a row `bin/telemetry.py` (used by the scripts of the factory, and by you) that names `--once`, `--daemon`, `--stop`, `--status` and `--sample` and what each does; a row `bin/telemetry-hook.sh` (used by `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh` and `bin/notify.sh`), a file that they source, never run, and the one script without `--help`: the row says so, since the sentence above the table says that each script prints its usage. Under the table, one paragraph: telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`; a collector off the machine and `full` capture are the operator's decision, as rule 8 says; a link to `references/running.md` (its telemetry section). No rule of "What holds a factory together" changes (`C3`).
+- **`README.md`**: a section `## Telemetry`, before `## Documentation`: off by default; turned on by `OTEL_EXPORTER_OTLP_ENDPOINT`, in the environment or in `factory.env`; `metadata` sends names, times, numbers and identifiers, `full` adds prompts, completions, tool calls and the texts of the boards, cleaned of secrets and cut at 64 KB; any OTLP/HTTP collector, no vendor; a link to `references/running.md`. The row of `references/running.md` in the Documentation table names telemetry too.
+- **`references/running.md`**: a section `## 11. Telemetry`, and its line in the contents. Its parts:
+  - *Turning it on.* A table with the header `| Setting | Default | What it changes |` and one row per setting of telemetry, each cell filled (`R3.AC4`). A sentence that a setting of the environment wins over `factory.env`, even an empty one, so an endpoint exported in the operator's shell turns telemetry on, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command (`R3.AC5`). A collector off the machine and `full` capture are the operator's decisions.
+  - *The daemon.* `bin/agents.py up` starts it when telemetry is enabled; `bin/telemetry.py --status` and the `telemetry:` line of `bin/status.py` show it, with the bytes not exported yet and the last export; `bin/telemetry.py --stop` stops it; `bin/close.py` stops it and sends what is left; `bin/telemetry.py --daemon` starts it again, with `--interval` and `--sample-interval`; `--once` sends once; `--sample` reads the boards and `bin/status.py --json` once (`R3.AC6`).
+  - *What it sends.* `metadata` and `full`; in both, the folder of the factory becomes `<factory>` and the home `~`; secrets become `[REDACTED]`; each text is cut at 64 KB and its record gets `truncated` = `true` (`R3.AC7`).
+  - *Traces.* Each item of `## Items` has a trace of its own; a record that belongs to no item is in the trace of the round; each response span of an item has a link to the trace of the round; every record carries `factory.round.id`, which tells two rounds apart (`R3.AC8`).
+  - *What is exported.* A table with the header `| Name | Kind | Written by | Trace |`, one row per name (`R3.AC9`, `R6.AC9`):
+
+    | Name | Kind | Written by | Trace |
+    | --- | --- | --- | --- |
+    | `lock.run` | span | `bin/with-lock.sh` | the item of its worktree, else the round |
+    | `walden.approve` | span | `bin/approve.sh` | the item of its worktree, else the round |
+    | `delivery.preflight` | span | `bin/preflight-delivery.sh` | the item of its worktree, else the round |
+    | `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
+    | `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
+    | `agent.tool_call` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
+    | `agent.compaction` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+    | `lock.incident` | log | `bin/with-lock.sh` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
+    | `operator.notify` | log | `bin/notify.sh` | the round |
+    | `agent.lifecycle` | log | `bin/agents.py` | the round |
+    | `round.closed` | log | `bin/close.py` | the round |
+    | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
+    | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
+    | `review.finding` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+    | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
+    | `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
+    | `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+    | `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+
+    A log's name is its attribute `event.name`. Each row holds one name. A sample is taken by `bin/telemetry.py --sample`, and by the daemon when it starts and at each sample interval.
+  - *Files on the machine.* A table with the header `| File | What it is for |`, one row per file of `state/telemetry/`: `events.jsonl`, `cursors.json`, `cursors.json.bad`, `lifecycle.json`, `lifecycle.json.bad`, `last.json`, `daemon.pid`, `daemon.log`, `daemon.lock`, `export.lock`, `sample.lock`. That `events.jsonl` grows for the life of the factory, and that nothing in that folder is sent but what the records hold (`R3.AC10`).
+- **`references/agent-clis.md`**: in section 2, after the line on sessions, that `bin/telemetry.py` reads the folder of the factory under `~/.pi/agent/sessions/` while telemetry is enabled, and only reads it (`R3.AC11`); in section 3, that it reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set (`R3.AC12`).
+- **`CHANGELOG.md`**: under `## [Unreleased]`, `### Added`, one entry per feature: `bin/telemetry.py` and the settings (`OTEL_EXPORTER_OTLP_ENDPOINT` named), the hooks of the six scripts and `bin/telemetry-hook.sh`, the sessions of pi and Claude Code, the samples, the metrics and the daemon of `bin/agents.py up`, and these documents and checks (`R3.AC13`). No version is added: `0.2.1` stays the first numbered entry (`R3.AC14`).
+
+Every text follows `assets/factory/skills/technical-writing/SKILL.md` and `assets/factory/skills/unslop/SKILL.md` (`NFR5`), names no vendor and no address but a loopback address or a placeholder (`NFR4`).
+
+### The checks of `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`, `R3`, `R4`)
+
+Two Python blocks, run like the others of the file (`python3 -`, a heredoc, output in `$SCRATCH`), after the check of the `bin/` names. Each prints one line per check, `ok<TAB><name>` or `FAIL<TAB><name><TAB><detail>`; `lint.sh` turns each line into `pass` or `fail` of `tests/lib.sh`, detail under the name. Each name ends with `(otel-docs-and-integration-tests <criterion>)`.
+
+*The documents* are the files of the `documents` array that `lint.sh` already builds (`SKILL.md`, `references/`, all of `assets/`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` when they exist), every regular file below a folder of it, read as UTF-8 with `errors="replace"`. That array holds the templates too: the files of `assets/factory/`.
+
+**Block 1: what the documents name.**
+
+- *The settings* are read from `scripts/telemetry.py` without running it: `ast.parse` of the file, the assignment `SETTINGS = (...)`, `ast.literal_eval` of its value. No import, so no bytecode. A file without that assignment fails the block, with a line that says so.
+- *The usage* is the output of `python3 -B scripts/telemetry.py --help`, with the eight settings unset (`tests/lib.sh` unsets them). Its options are the words `--[a-z][a-z-]*` it holds, plus `--help` and `-h`. `--help` writes nothing (`otel-core-and-exporter`, "Command line"). A run that fails fails the block.
+
+| Check | Rule | Fails with |
+| --- | --- | --- |
+| `R4.AC1` | each match of `(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_*])` in a document is a setting. A family such as `OTEL_EXPORTER_OTLP_*` matches nothing: no prefix of it is followed by a character the rule allows | `<file>: <name>` for each |
+| `R4.AC2` | each setting is named in `assets/factory/factory.env` | `<name>` for each missing |
+| `R1.AC2` | in that template, each line that names a setting starts with `#`, and each setting has exactly one line `^#\s*NAME=` | `<line number>: <line>` |
+| `R4.AC3` | for each `bin/telemetry.py` in a document, the text after it up to the next `` ` `` or the end of the line; each match of `(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*` there is an option of the usage | `<file>: <option>` for each |
+| `R4.AC4` | each `OTEL_EXPORTER_OTLP_ENDPOINT` followed by `=` gives a value: the text between quotes when one follows, the text up to the matching `>` when `<` follows, otherwise the text up to a blank, a `` ` `` or the end of the line. It is empty, or a placeholder `<…>`, or a URL whose `urlsplit(...).hostname` is `127.0.0.1`, `localhost` or `::1` | `<file>: <value>` for each |
+| `R4.AC5` | each file of `scripts/` whose name does not start with `factory-` is the first cell of a row of the table under `## Scripts` of `SKILL.md`, written `` `bin/<name>` `` | `<name>` for each |
+
+**Block 2: what the documents say.** One check per criterion. A word is matched without regard to case, a name in backticks exactly. *The telemetry section* is the text of `references/running.md` from the `## ` heading that holds `telemetry` to the next `## ` heading. A check of `README.md` or `CHANGELOG.md` is not run when the file does not exist, as the other checks of those pages.
+
+| Check | What is checked |
+| --- | --- |
+| `R1.AC4` | `assets/factory/PLAN.md` has one line with `OTEL_EXPORTER_OTLP_ENDPOINT`, `FACTORY_OTEL_CAPTURE` and a placeholder `<…>` |
+| `R1.AC5` | a list item under `## Decisions reserved to the operator` of that template holds `telemetry`, `full`, `collector` and `machine` |
+| `R1.AC6` | the text under `### Round C` of `references/interview.md` holds `telemetry`, `collector` and `FACTORY_OTEL_CAPTURE` |
+| `R3.AC1` | a row of the Scripts table starts with `` | `bin/telemetry.py` | `` and holds `--once`, `--daemon`, `--stop`, `--status`, `--sample` |
+| `R3.AC2` | a paragraph of `SKILL.md` holds `OTEL_EXPORTER_OTLP_ENDPOINT`, `operator` and a link `](references/running.md` |
+| `R3.AC3` | `README.md` has a `## ` heading that holds `telemetry`; its section holds `OTEL_EXPORTER_OTLP_ENDPOINT`, `FACTORY_OTEL_CAPTURE`, `metadata`, `full` and a link `](references/running.md` |
+| `R3.AC4` | the settings table of the telemetry section has a row for each setting, each cell not empty |
+| `R3.AC5` | a sentence of the section holds `factory.env` and `environment` |
+| `R3.AC6` | the section holds `bin/agents.py up`, `--status`, `bin/status.py`, `--stop` and `bin/close.py` |
+| `R3.AC7` | the section holds `full`, `[REDACTED]`, `64 KB` and `truncated` |
+| `R3.AC8` | the section holds `factory.round.id`, `trace of the round` and `link` |
+| `R3.AC9` | the catalog table has at least one row; each row has one name in backticks, a kind of `span`, `log` or `metric`, and a Written by cell not empty; no name is in two rows |
+| `R3.AC10` | the files table has rows for `events.jsonl`, `cursors.json` and `lifecycle.json`, each with its second cell not empty |
+| `R3.AC11` | the text of `## 2. pi` of `references/agent-clis.md` holds `bin/telemetry.py` and `~/.pi/agent/sessions/` |
+| `R3.AC12` | the text of `## 3. Claude Code` holds `bin/telemetry.py`, `~/.claude/projects/` and `CLAUDE_CONFIG_DIR` |
+| `R3.AC13` | the text of `CHANGELOG.md` between `## [Unreleased]` and the next `## [` holds `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT` |
+
+These checks see words, not meaning. Whether a row says what a setting changes, or a sentence says that the environment wins, is read by the reviewer at code review (`NFR5`). `R3.AC14` is the check of the version that `lint.sh` already has: it stays as it is, and the version stays `0.2.1`.
+
+### The cases of `tests/lint.test.sh` (`R4.AC6`)
+
+Each case uses the file's own `copy` and `caught`, and names its criterion with the same marker:
+
+| Case | Break | Lint fails on | And names |
+| --- | --- | --- | --- |
+| `R4.AC1` | `README.md` names `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | block 1, `R4.AC1` | the variable |
+| `R4.AC1`, contrast | `README.md` names `OTEL_EXPORTER_OTLP_*` | no line of `R4.AC1` | — |
+| `R4.AC2` | the template loses its line of `OTEL_EXPORTER_OTLP_TIMEOUT` | `R4.AC2` | the variable |
+| `R4.AC3` | `references/running.md` writes `bin/telemetry.py --flush` | `R4.AC3` | `--flush` |
+| `R4.AC4` | `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range (RFC 5737): no LAN address is written in a tracked file (`C6`) | `R4.AC4` | `README.md` |
+| `R4.AC4`, contrast | `README.md` writes the endpoint as `http://127.0.0.1:4318`, `http://localhost:4318`, `http://[::1]:4318` and `<collector>` | no line of `R4.AC4` | — |
+| `R4.AC5` | an executable `scripts/extra.sh` | `R4.AC5` | `extra.sh` |
+| block 2 | `references/running.md` without its telemetry section | the lines of block 2 | — |
+
+### `tests/init.test.sh` (`R1.AC1`, `R1.AC3`, `R2`)
+
+After the checks of `bin/`, on the factory that `new_factory` made, with the eight settings unset by `tests/lib.sh`:
+
+- `R1.AC1`: `$F/bin/telemetry.py --status` exits 0 and prints a line with `disabled` and `OTEL_EXPORTER_OTLP_ENDPOINT`; `$F/state/telemetry` does not exist after it.
+- `R1.AC3`: a mock collector (`tests/mock-collector.py`, port 0, in the background, in `BG_PIDS`); the line `^#\s*OTEL_EXPORTER_OTLP_ENDPOINT=` of `$SKILL/assets/factory/factory.env`, without `^#\s*` and with its value replaced by `"http://127.0.0.1:<port>"`, appended to `$F/factory.env`; `bin/telemetry.py --status` prints `telemetry: enabled` and `endpoint: http://127.0.0.1:<port>`. `--status` reads only, so the mock receives nothing. `$F/factory.env` is then put back as it was, so the checks after it run disabled.
+- `R2.AC1`: `bin/telemetry.py` and `bin/telemetry-hook.sh` exist in `$F/bin`, are executable, and `cmp` equal to their files in `$SKILL/scripts`.
+- `R2.AC2`: both removed from `$F/bin`; `factory-init.sh "$F" … --update-scripts`; both back, executable and equal.
+
+The existing check that `bin/` has every script but `factory-*` stays as it is.
+
+### `tests/formats.test.sh` (`R5`)
+
+A section "The lines that the telemetry reads", before the section of the Repositories table. It turns telemetry on only on its own command lines (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` of a mock collector of its own), so the sections before and after it run with telemetry disabled. `HERDR_ENV` and `CLAUDE_CONFIG_DIR` are unset on those lines, `HOME` is `$SCRATCH/home`, and `TZ=UTC`.
+
+1. `board/STATUS.md` is written from the template: under `## Items`, one item per phase of the template's `Phases:` line, item `A1` in `spec` with the Feature cell taken from the template (`<name> (Walden: <feature>, revision)` filled with `feat-a`, as the section on the Feature cell does), the other items `P1`, `P2`, … in the other phases; under Decisions, Blocking and Non-blocking, the decision, question and default lines taken from the template with the `given` helper, filled as that section fills them (question 8 of `A1`, choice 9 of `A1`, decision of question 7 asked `2026-11-20 10:00` and decided `2026-11-20 16:00`).
+2. `board/A1-feat-a.md` from `board/_ITEM.md`, with the finding row taken from the template and filled `1.2`, `minor`, `t-implementer`, `open` (the `row` and `put` helpers). `RETRO.md` gets, under `## Signals`, the line given by the template, filled with `2026-11-20 18:00`, `t-spec`, a fact and `board/A1`.
+3. A pi session under `$SCRATCH/home/.pi/agent/sessions/--<the factory path, "/" as "-">--/`: a `session` line, a prompt that is the spec agent's prompt of `$F/roles/orchestrator.md` (the text between the quotes after `herdr agent prompt t-spec "`), with `<id>` as `A1` and `<feature>` as `feat-a`, and an assistant response after it.
+4. `bin/with-lock.sh fmt -- true` in `$WT`.
+5. `bin/telemetry.py --sample`, then `bin/telemetry.py --once`; the checks read the requests of the mock.
+
+| Criterion | Observed in what the mock received |
+| --- | --- |
+| `R5.AC1` | the `agent.turn` span has the `traceId` of `A1` and `factory.item.source` = `prompt` |
+| `R5.AC2` | one `operator.question` log with `operator.question.number` = `8` and the `traceId` of `A1` |
+| `R5.AC3` | the `operator.question` log of number `9` has `operator.question.by_default` = `true` |
+| `R5.AC4` | one `operator.decision` log with `wait_seconds` = `21600` and `operator.decision.outcome` = `as recommended` |
+| `R5.AC5` | one `review.finding` log with `review.finding.id` `1.2`, `.severity` `minor`, `.owner` `t-implementer`, `.state` `open` |
+| `R5.AC6` | one `retro.signal` log with `retro.who` = `t-spec` and `retro.source` = `board/A1` |
+| `R5.AC7` | for each phase of the template's list, a `factory.items` point whose `factory.item.phase` is that phase with `_` for a space |
+| `R5.AC8` | the `lock.run` span has the `traceId` of `A1` |
+
+The trace identifiers are computed by the test with `hashlib`, from the formulas of `otel-core-and-exporter` ("Identifiers"): the round from the real path of `$F` and its `ROUND`, the item from the round. Each check ends its name with the marker of its criterion. The section reads the requests with a short inline Python, as `tests/telemetry.test.sh` does.
+
+### `tests/telemetry-round.test.sh` (`R6`, `R7`)
+
+A new file in the frame of `tests/telemetry.test.sh`: `bash tests/telemetry-round.test.sh <criterion> …` runs only the named criteria and fails on an unknown name; one function per criterion; each check ends its name with `(otel-docs-and-integration-tests <criterion>)`; a criterion ends with `ok    criterion holds (otel-docs-and-integration-tests <criterion>)` only when at least one check ran and none failed; run whole, the file ends with `every criterion of otel-docs-and-integration-tests holds (16)`. It unsets every `OTEL_*`, `FACTORY_OTEL_CAPTURE`, `CLAUDE_CONFIG_DIR`, `HERDR_ENV` and proxy variable, sets `no_proxy=127.0.0.1` and `PYTHONDONTWRITEBYTECODE=1`, and runs every Python with `-B`.
+
+**Three runs of the round.** The round of the requirements runs in three modes. Each mode runs at most once per run of the file, the first time a criterion asks for it, in a folder of its own under the file's scratch folder; the criteria read what it left there.
+
+| Mode | `factory.env` | The mock collector | Criteria |
+| --- | --- | --- | --- |
+| `full` | endpoint of the mock, `FACTORY_OTEL_CAPTURE="full"` | answers 200 | `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4` |
+| `metadata` | endpoint of the mock, no capture line | answers 503 until `bin/close.py` has returned; then 200, and the round ends with one `bin/telemetry.py --once` | `R6.AC10`, `R7.AC1` |
+| `off` | no endpoint | listens, answers 200 | `R7.AC5`, `R7.AC6` |
+
+**The round**, the same in each mode. Its folder `R` holds the factory, the home, the product, the mock and the outputs. The environment of every step: `HOME=$R/home`, `CLAUDE_CONFIG_DIR=$R/home/claude`, `PATH` with the stand-ins first, `FAKE_HERDR=$R/herdr.json`, `HERDR_WORKSPACE_ID=w1`.
+
+0. *Setup.* The factory `$R/factory`, made by `scripts/factory-init.sh --name "e2e round" --prefix t`, with `LOCK_DIR` in `$R/locks`, as `tests/lib.sh#new_factory` makes one. The real `scripts/notify.sh` copied over the stand-in of `new_factory`. Stand-ins: `herdr`, the one of `tests/hooks.test.sh#agents_setup` (tabs, panes and agents in `$FAKE_HERDR`), copied; `osascript` and `notify-send`, which exit 0; `walden`, which exits 0. `team.tsv`: `t-spec` on pi and `t-reviewer` on Claude Code. The repository `app` and its worktree `wt/app/feat`, made by `bin/worktree.sh add`, with `.walden/specs/feat/requirements.md`. `hooks/r-dirty.post.sh` holds `false`. `board/STATUS.md` from the template, with item `A` (Feature `feat`, Phase `spec`, Holder `t-spec`) and item `B` (Feature `other`, Phase `spec`); `board/A-feat.md` from `board/_ITEM.md`. The product `$R/product`, made by `factory-init.sh --new-product`. The mock collector in `$R/mock`, its answer set, its port in `factory.env` as the mode says.
+1. `HERDR_ENV=1 bin/agents.py up`. Its standard output is kept: in `full` and `metadata` it holds `telemetry: daemon started (pid N)`; `N` goes into the list of pids that the file kills at its end.
+2. In `wt/app/feat`: `bin/with-lock.sh r-ok -- true <command marker> "Bearer <token>"`; `bin/with-lock.sh r-timeout --run-timeout 1 -- sleep 30`; `bin/with-lock.sh r-dirty -- true`, whose post hook fails, so `r-dirty` is left dirty.
+3. `bin/approve.sh feat requirements $R/factory/wt/app/feat`; `bin/preflight-delivery.sh $R/factory/wt/app/feat feat`.
+4. `HERDR_ENV=1 bin/notify.sh "a decision waits" "<notify marker>"`.
+5. `board/STATUS.md` gets the blocking question 1 of item `A`, whose text holds the question marker and a `ghp_` token, and the non-blocking question 2 of item `B`, in the forms of the template. `HERDR_ENV=1 bin/telemetry.py --sample`.
+6. Item `A` moves to `round 0`. Decisions gets the line of question 1, in the form of the template, with the decision marker, `(as recommended)`. The Findings table of `board/A-feat.md` gets `1.1 | major | <finding marker> | t-implementer | open`. `RETRO.md`, under `## Signals`, gets a signal line whose fact holds the signal marker.
+7. The sessions, each written whole under another name and renamed into its folder, so a reader never meets half a file:
+   - pi, under `$R/home/.pi/agent/sessions/--<the factory path, "/" as "-">--/`: `session`; `session_info` named `t-spec`; the prompt `Item A: <pi marker> …`; a response with a `toolCall`; its `toolResult`; a `compaction`.
+   - Claude Code, under `$R/home/claude/projects/<the factory path, each character not a letter, digit or "-" as "-">/`: a prompt that names no item; a response whose `tool_use` reads `<factory>/wt/app/feat/README` with an argument that holds the arguments marker; its `tool_result`, whose text holds the result marker and an `sk-` key; a prompt after it, which completes the response.
+8. In the background, from the factory folder, `bin/with-lock.sh r-held -- sh -c '<touch $R/held; wait for $R/release>'`; once `$R/held` exists, `HERDR_ENV=1 bin/telemetry.py --sample`; then `$R/release`, and the call is waited for.
+9. `HERDR_ENV=1 bin/agents.py remove t-reviewer`.
+10. `bin/close.py --product $R/product`, with `HERDR_ENV` unset, as the tests of that script run it.
+11. In `metadata` only: the answer of the mock becomes 200, and `bin/telemetry.py --once` runs.
+
+The exit status of each step is written in `$R/steps`, one line `<step> <status>`. Expected: 0 for every step but `r-timeout` (124) and `preflight-delivery.sh` (0 or 1: it may refuse the head, and its span is written either way). Each criterion checks this list first, with the expected statuses written in the test, so a round whose stand-in broke fails every criterion instead of passing one on nothing.
+
+The markers (nine) are words of letters and digits, starting with `zq`, such as `zqcommand71`: no `-` or `_`, and none of the words that `otel-core-and-exporter` treats as a secret key, so that no rule of redaction meets them. The secrets (a `Bearer` token, a `ghp_` token, an `sk-` key) are built at run time from parts, as `tests/telemetry.test.sh` builds its token, so that no secret-shaped text is in a tracked file.
+
+**The oracles.** The expected identifiers are computed by the test with `hashlib` from the formulas of `otel-core-and-exporter`: `round_id` from the real path of `$R/factory` and `e2e round`, the traces of the round, of `A` and of `B` from it. What the mock received is read with a short inline Python over `requests.jsonl`: the spans, the logs (by `event.name`), the metrics, the resources, the text of each body, the status each request was answered. Nothing imports `scripts/telemetry.py`.
+
+| Criterion | Mode | Check |
+| --- | --- | --- |
+| `R6.AC1` | full | at least one record of each of the eleven names; each received record of those names has the trace of `A`, except the two the round made for others: the `lock.run` whose `lock.resource` is `r-held` (from the factory folder: the round) and the `operator.question` of number `2` (item `B`) |
+| `R6.AC2` | full | the `agent.turn` span whose `agent.kind` is `claude` has the trace of `A` and `factory.item.source` = `path` |
+| `R6.AC3` | full | the `operator.question` log of number `2` has the trace of `B`, which differs from that of `A` |
+| `R6.AC4` | full | at least one log of each of the five names, and each has the trace of the round |
+| `R6.AC5` | full | each `agent.turn` span with the trace of `A` has exactly one link, whose `traceId` is that of the round |
+| `R6.AC6` | full | every resource of every request has `factory.round.id` equal to the computed `round_id` |
+| `R6.AC7` | full | at least one point of each of the seven metrics |
+| `R6.AC8` | full | after step 10, the pid printed at step 1 is not a running process (`kill -0`), no process's command line holds the factory's `bin/telemetry.py` (`ps -Aww -o pid=,command=`), and `bin/telemetry.py --status` prints `pending: events.jsonl 0 bytes` |
+| `R6.AC9` | full | the names received (span names, values of `event.name`, metric names) are a subset of the first cells of the catalog table of `$SKILL/references/running.md`; and the same comparison, on a copy of that file without the row of `agent.compaction`, fails and names it |
+| `R6.AC10` | metadata | at least one request was answered 503; each `spanId` of a span received in any request is in exactly one request answered 200; the span names in requests answered 200 include the seven span names of `R6.AC1` |
+| `R7.AC1` | metadata | the round sent requests, and no body holds any of the nine markers |
+| `R7.AC2` | full | each of the nine markers is in a body |
+| `R7.AC3` | full | no body holds any of the three secrets; the `command` of the `lock.run` of `r-ok`, the `operator.question.text` of question 1 and the `gen_ai.tool.call.result` of the Claude Code call each hold `[REDACTED]` |
+| `R7.AC4` | full | no body holds the real path of `$R/factory` or the value of `HOME` |
+| `R7.AC5` | off | the mock received no request |
+| `R7.AC6` | off | `$R/factory/state/telemetry` does not exist, and no process's command line holds the factory's `bin/telemetry.py` |
+
+In `full` the daemon and `bin/close.py` can both send a record: a daemon stopped between a 2xx and its cursor sends it again later, with the same identifiers (`otel-core-and-exporter`, at least once). So the checks of `full` count names and traces, never requests. The one check that counts deliveries, `R6.AC10`, runs in `metadata`, where no request is answered 200 before the daemon is stopped.
+
+No process is left: the file kills, at its end, every pid it listed (the mocks, the daemons that `up` printed, a background call), as `BG_PIDS` of `tests/lib.sh` does; the round's own steps stop what they start (`bin/close.py` stops the daemon; `--run-timeout` stops `sleep 30`; `r-held` is released). No step reaches an address other than `127.0.0.1`, and none reaches a real Herdr, a session of the person who runs the tests, or the lock folder of the machine (`NFR2`).
+
+### Shared files
+
+No file that this feature changes is changed by another item of the Queue: `script-event-hooks` changes `tests/lib.sh`, `factory-metrics-and-lifecycle` changes `tests/telemetry.test.sh` and `tests/hooks.test.sh`, and none of them changes the documents, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh` or `tests/formats.test.sh`. This feature reads `tests/mock-collector.py` of `otel-core-and-exporter` as it is, and copies the Herdr stand-in of `tests/hooks.test.sh` of `script-event-hooks` into its new file. It is merged last (A → B → C → D → E). Block 1 of the lint ties `scripts/` to the Scripts table: an item after this one that adds a script adds its row.
 
 ## Options Considered
 
-[Chosen approach and a real alternative; if none is meaningful, explain why in one line]
+1. **Where the checks of the documents live. Chosen: `tests/lint.sh`.** The facts of `R1.AC4` to `R1.AC6` and `R3` must keep holding at every change, need no factory, and fit what `lint.sh` already holds (the names, links and prompt sections of the documents). Rejected: the new test file, which `C2` keeps for the end-to-end check; a second new file, which `C2` does not allow.
+2. **The round. Chosen: three modes, each run once per run of the file and read by several criteria.** One round per criterion would run it sixteen times. One round for everything cannot hold `full` and `metadata` at once, nor enabled and disabled. Joining the 503 run to `metadata` costs nothing to `R7.AC1`: every body counts, those answered 503 included.
+3. **The settings that the lint knows. Chosen: `SETTINGS` of `scripts/telemetry.py`, read with `ast`.** The lint then holds the documents to the code, as `R4` asks; a list written in the lint would be a third copy of the eight names. The cases of `lint.test.sh` use literal names, so the oracle of `R4` does not come from the code.
+4. **The usage. Chosen: the output of `bin/telemetry.py --help`.** It is what a user reads. Parsing `USAGE` in the source would read a constant that the script could stop printing.
+5. **The catalog. Chosen: a table with a fixed header in the telemetry section.** The requirements place it there; the header lets the lint and the round find it among the three tables of the section.
+6. **The Herdr stand-in. Chosen: a copy in the new file.** A shared stand-in would be a new file and changes to `tests/agents.test.sh` and `tests/hooks.test.sh`, outside `C2`.
 
 ## Simplicity And Elegance Review
 
-[What keeps this design simple and avoids unnecessary coupling]
+- No script changes, no new helper file, no environment variable. The checks use the public commands (`--status`, `--help`, `--sample`, `--once`, `bin/agents.py`, `bin/close.py`) and what a backend receives.
+- The lint blocks reuse the `documents` array, the output pattern and the `pass` and `fail` of `tests/lib.sh`; the new cases reuse `copy` and `caught`.
+- The end-to-end file has one function that runs a round, parametrised by its mode, and sixteen short functions that read what the mock received.
+- Not added: a check that each catalog name appears in `scripts/` (the round already proves each name it receives is in the catalog), a documentation-only test file, a stand-in for `bin/status.py` (the real one runs, with the Herdr stand-in).
 
 ## Failure Modes And Tradeoffs
 
-[Relevant failure, containment, and accepted tradeoff; explain non-applicability briefly]
+- **A dependency changes after this design.** The minor fixes of `script-event-hooks` and `agent-session-tracing` are in progress, and `factory-metrics-and-lifecycle` has no code. Each is merged here again when it changes, and the checks are run against it. Until the code of `factory-metrics-and-lifecycle` is merged, the checks that need `--sample` or the daemon of `up` fail; that is expected, and implementation waits for it.
+- **The lint checks words, not meaning.** A section that holds the names and says something wrong passes. The reviewer reads the text at code review (`NFR5`). Accepted: a check of meaning would need a model.
+- **The lint refuses some honest texts.** A document that names an `OTEL_` variable to say that the factory does not read it fails `R4.AC1`; it must write the family with `*`. An endpoint given in prose, without `=`, is not checked by `R4.AC4`; the rule of `C6` and the reviewer cover it.
+- **The lint runs `scripts/telemetry.py --help`.** A script that cannot run fails the lint, where before only its syntax was checked. Accepted: the usage is what the documents must agree with.
+- **Three copies of the Herdr stand-in** (`tests/agents.test.sh`, `tests/hooks.test.sh`, this file). A change of the Herdr calls of `bin/agents.py` must be made in all three. Accepted within `C2`; a shared helper is a later maintenance item.
+- **Duplicates in `full`.** The daemon and `bin/close.py` may both deliver a record (at least once). The checks of `full` are on names and traces; only `R6.AC10`, in `metadata`, counts deliveries.
+- **The 503 run.** The daemon retries every 5 seconds during the round: a few more requests, all answered 503. `bin/close.py` reports that the export failed and exits 0, as `script-event-hooks` specifies; the `--once` that follows sends everything once.
+- **A Claude Code response held for 60 seconds** would make the round wait. The session holds a prompt after the response, so the response is complete when it is read, and no step waits for the clock.
+- **Timing.** The round waits for files (`$R/held`, the port of the mock), never for a fixed time. `--run-timeout 1` bounds `sleep 30`. The checks read the mock after `bin/close.py` returned, so every request is in `requests.jsonl`.
+- **Cost.** A round takes about 10 to 20 seconds; the whole file, three rounds, about a minute; one criterion alone, one round. `lint.test.sh` takes about 80 seconds today, and its seven new cases add about 20.
 
 ## Verification Plan
 
-[Observable checks for the requirements and the evidence needed to evaluate them]
+Every criterion is proven by a check whose name ends with `(otel-docs-and-integration-tests <criterion>)`, in the file below, through the command a user or a contributor runs:
+
+| Criteria | File | What the check observes |
+| --- | --- | --- |
+| `R1.AC2`, `R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`, `R4.AC1` to `R4.AC5` (the tree as it is) | `tests/lint.sh` | the documents and templates of the tree |
+| `R3.AC14` | `tests/lint.sh` | its existing line `SKILL.md and CHANGELOG.md give the same version, 0.2.1` |
+| `R4.AC1` to `R4.AC6` | `tests/lint.test.sh` | the lint on a copy of the tree broken in one way: its `FAIL` line and the name in it |
+| `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` | `tests/init.test.sh` | a factory that `factory-init.sh` made: `--status`, its files |
+| `R5.AC1` to `R5.AC8` | `tests/formats.test.sh` | lines taken from the templates and roles, read by the telemetry; what a mock collector received |
+| `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6` | `tests/telemetry-round.test.sh` | the round of the end-to-end check; what a mock collector received, processes, files |
+
+The expected values come from the test: literals of the requirements (names, numbers, the version), markers and secrets it wrote, and identifiers it computed with `hashlib` from the formulas of `otel-core-and-exporter` (`NFR3`). Each file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and leaves no bytecode in `scripts/` or `tests/`. The end-to-end proof of the feature is the repository's own command, `tests/run.sh`, on both `PATH`s, with `tests/lint.sh` among its files.
+
+### Testability Matrix
+
+Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard library. Footprint: `scripts/telemetry.py` (`SETTINGS`, `--help`, `--status`, `--sample`, `--once`), `scripts/factory-init.sh`, `scripts/with-lock.sh`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/notify.sh`, `scripts/agents.py` (`up`, `remove`), `scripts/close.py`, `scripts/status.py` (`--json`), `tests/lib.sh` (`new_factory`, `new_repo`, `wait_for`, `BG_PIDS`), `tests/mock-collector.py`, `tests/hooks.test.sh#agents_setup`, `tests/lint.sh`, `tests/lint.test.sh#copy`, `tests/lint.test.sh#caught`, `tests/init.test.sh`, `tests/formats.test.sh#given`, `tests/formats.test.sh#row`, `assets/factory/roles/orchestrator.md`, the templates of `assets/factory/`.
+
+| Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
+| --- | --- | --- | --- | --- | --- | --- |
+| `R1.AC1` | `factory-init.sh`, settings unset | `--status` output; no `state/telemetry` | stated words | example | inner loop | none |
+| `R1.AC2` | the template as it is | lint line, Block 1 | stated rule | example | inner loop | none |
+| `R1.AC3` | template line uncommented, mock address | `--status` output | the address the test wrote | example | inner loop | none |
+| `R1.AC4` | the template as it is | lint line, Block 2 | stated names | example | inner loop | none |
+| `R1.AC5` | the template as it is | lint line, Block 2 | stated words | example | inner loop | none |
+| `R1.AC6` | `interview.md` as it is | lint line, Block 2 | stated words | example | inner loop | none |
+| `R2.AC1` | `factory-init.sh` | files of `bin/` | `cmp` with `scripts/` | example | inner loop | none |
+| `R2.AC2` | both removed, `--update-scripts` | files of `bin/` | `cmp` with `scripts/` | example | inner loop | none |
+| `R3.AC1` | `SKILL.md` as it is | lint line, Block 2 | five stated modes | example | inner loop | none |
+| `R3.AC2` | `SKILL.md` as it is | lint line, Block 2 | stated name, word, link | example | inner loop | none |
+| `R3.AC3` | `README.md` as it is | lint line, Block 2 | stated names, link | example | inner loop | none |
+| `R3.AC4` | running.md as it is | lint line, settings table | eight names, cells filled | example | inner loop | oracle (meaning): settings table; reviewer |
+| `R3.AC5` | running.md as it is | lint line, Block 2 | two stated words in one sentence | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC6` | running.md as it is | lint line, Block 2 | five stated names | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC7` | running.md as it is | lint line, Block 2 | four stated words | example | inner loop | none |
+| `R3.AC8` | running.md as it is | lint line, Block 2 | stated name and words | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC9` | running.md as it is | lint line, catalog table | three columns per row | example | inner loop | observability: catalog header |
+| `R3.AC10` | running.md as it is | lint line, files table | three stated files | example | inner loop | none |
+| `R3.AC11` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
+| `R3.AC12` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
+| `R3.AC13` | CHANGELOG.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
+| `R3.AC14` | the tree as it is | existing lint line | `0.2.1` | example | inner loop | none |
+| `R4.AC1` | copy naming a foreign `OTEL_` name; a family | lint `FAIL` line and detail | literal name | example | checkpoint | none |
+| `R4.AC2` | copy without one template line | lint `FAIL` line and detail | literal name | example | checkpoint | none |
+| `R4.AC3` | copy writing `--flush` | lint `FAIL` line and detail | literal option | example | checkpoint | none |
+| `R4.AC4` | copy with a non-loopback endpoint; loopback contrast | lint `FAIL` line and detail | literal file name | example | checkpoint | none |
+| `R4.AC5` | copy with `scripts/extra.sh` | lint `FAIL` line and detail | literal name | example | checkpoint | none |
+| `R4.AC6` | the five cases | `lint.test.sh` lines | `caught` on the named check | example | checkpoint | none |
+| `R5.AC1` | role prompt in a pi session; `--once` | mock: `agent.turn` | `hashlib` trace of `A1`; `prompt` | contract | inner loop | none |
+| `R5.AC2` | template question line; `--sample`, `--once` | mock: `operator.question` | number 8; trace of `A1` | contract | inner loop | none |
+| `R5.AC3` | template default line | mock: `operator.question` | `true` | contract | inner loop | none |
+| `R5.AC4` | template decision line, 10:00/16:00 | mock: `operator.decision` | 21600; `as recommended` | contract | inner loop | controllability (time zone): `TZ=UTC` |
+| `R5.AC5` | template finding row | mock: `review.finding` | four literals | contract | inner loop | none |
+| `R5.AC6` | template signal line | mock: `retro.signal` | two literals | contract | inner loop | none |
+| `R5.AC7` | one item per template phase | mock: `factory.items` points | the template's list, `_` for space | contract | inner loop | none |
+| `R5.AC8` | template Feature cell; `with-lock.sh` in `wt/app/feat-a` | mock: `lock.run` | `hashlib` trace of `A1` | contract | inner loop | none |
+| `R6.AC1` | round, `full` | mock: spans and logs | names; `hashlib` trace of `A` | end-to-end | checkpoint | controllability (daemon, delivery): set-based checks |
+| `R6.AC2` | round, `full` | mock: Claude `agent.turn` | trace of `A`; `path` | end-to-end | checkpoint | controllability (60 s hold): prompt after the response |
+| `R6.AC3` | round, `full` | mock: question 2 | `hashlib` trace of `B` | end-to-end | checkpoint | none |
+| `R6.AC4` | round, `full` | mock: five logs | `hashlib` trace of the round | end-to-end | checkpoint | none |
+| `R6.AC5` | round, `full` | mock: links of `agent.turn` | trace of the round | end-to-end | checkpoint | none |
+| `R6.AC6` | round, `full` | mock: resources | `hashlib` `round_id` | end-to-end | checkpoint | none |
+| `R6.AC7` | round, `full`, a held lock at a sample | mock: metrics | seven stated names | end-to-end | checkpoint | none |
+| `R6.AC8` | round, `full`, `close.py` | pid, `ps`, `--status` | pid printed by `up`; 0 bytes | end-to-end | checkpoint | none |
+| `R6.AC9` | round, `full` | mock: names; running.md table | catalog rows; contrast copy | end-to-end | checkpoint | observability: catalog header |
+| `R6.AC10` | round, `metadata`, 503 then 200 | mock: statuses and span ids | exactly one 200 per span | end-to-end | checkpoint | oracle (at least once): count in `metadata` only |
+| `R7.AC1` | round, `metadata`, nine markers | mock: bodies | markers the test wrote | end-to-end | checkpoint | none |
+| `R7.AC2` | round, `full`, nine markers | mock: bodies | markers the test wrote | end-to-end | checkpoint | none |
+| `R7.AC3` | round, `full`, three secrets | mock: bodies, three attributes | secrets the test built; `[REDACTED]` | end-to-end | checkpoint | none |
+| `R7.AC4` | round, `full` | mock: bodies | real path of the factory; `HOME` | end-to-end | checkpoint | none |
+| `R7.AC5` | round, `off` | mock: no request | zero | end-to-end | checkpoint | none |
+| `R7.AC6` | round, `off` | files; `ps` | no folder; no process | end-to-end | checkpoint | none |
+
+Why end-to-end for `R6` and `R7`: what they state is the correlation of records written by several processes (six scripts, the daemon, two kinds of session files, the boards) in one backend. Each source alone is proven by the example proofs of its own feature; only a round with every source at once shows that their traces, links and round identifier agree. Why checkpoint: each round starts a daemon, a mock collector and about thirty processes, for 10 to 20 seconds. `R4` is checkpoint because `tests/lint.test.sh` runs the whole lint on a copy of the tree once per case, about 80 seconds for the file.
+
+Gap lines:
+
+- `R3.AC4`, oracle: "a reader finds for each one what it changes" is meaning. Change: the settings of the telemetry section are a table `| Setting | Default | What it changes |`, so the lint checks one row per setting with each cell filled; the meaning is read at code review (Architecture, "The documents"; "The checks of `tests/lint.sh`"). Accepted.
+- `R3.AC5`, `R3.AC6`, `R3.AC8`, oracle: the lint sees the names and words of each fact, not the fact. Change: none beyond the word checks; the reviewer reads the section at code review (`NFR5`). Accepted as a limit (Failure Modes, "The lint checks words").
+- `R3.AC9`, `R6.AC9`, observability: the section has three tables, and a parser must find the catalog among them. Change: the catalog has the header `| Name | Kind | Written by | Trace |`, one name per row (Architecture, "The documents"). Accepted.
+- `R5.AC4`, controllability: board times are local, so a run across a change of summer time could shift `wait_seconds`. Change: the sample of the section runs with `TZ=UTC` (platform control; Architecture, "`tests/formats.test.sh`"). Accepted.
+- `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4`, controllability: the daemon that `up` starts exports during the round, at its own times, and a record can be delivered twice. Change: the checks of `full` are on names and traces, never on counts of requests; every check reads the mock after `bin/close.py` has returned (Architecture, "`tests/telemetry-round.test.sh`"). Accepted.
+- `R6.AC2`, controllability: a Claude Code response with nothing after it is held 60 seconds. Change: the session holds a prompt after the response, and each session file is renamed into place whole (Architecture, the round, step 7). Accepted.
+- `R6.AC10`, oracle: "exactly once" cannot be checked where a daemon may deliver before `bin/close.py`. Change: the count runs in `metadata`, where every request before the final `--once` is answered 503 (Architecture, "Three runs of the round"). Accepted.
+- Cost of `R6` and `R7`: sixteen criteria over one round each would run sixteen rounds. Change: each mode runs once per run of the file and is read by several criteria; a criterion run alone runs one round. Accepted. Rejected: a fourth mode only for `R6.AC10`, which would add a round for no observation that `metadata` lacks.
+
+No criterion is unverifiable. The next step is the reviewer's critical reading (round 0) of this design.
 
 ## Requirement Coverage
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | [Component or flow and its check] |
-| `NFR1` | [Control or measurement] |
-
-<!-- Only these six headings are required by the kernel. Add optional detail
-     when it records a relevant decision, contract, or verification need.
-     Coverage and verification need substantive content, not non-applicability. -->
+| `R1` | `assets/factory/factory.env` block, `assets/factory/PLAN.md` lines, `references/interview.md` question 20; checked by `tests/init.test.sh` (`R1.AC1`, `R1.AC3`) and `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`) |
+| `R2` | `scripts/factory-init.sh` as it is; checked by `tests/init.test.sh` (`R2.AC1`, `R2.AC2`) |
+| `R3` | `SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`, `CHANGELOG.md`; checked by `tests/lint.sh`, Block 2 and the version check |
+| `R4` | `tests/lint.sh`, Block 1; its failures shown by `tests/lint.test.sh` |
+| `R5` | the templates and roles as they are, read by the four features; checked by the telemetry section of `tests/formats.test.sh` |
+| `R6` | `tests/telemetry-round.test.sh`, modes `full` and `metadata`; the catalog of `references/running.md` (`R6.AC9`) |
+| `R7` | `tests/telemetry-round.test.sh`, modes `metadata`, `full` and `off` |
+| `NFR1` | Bash 3.2 and Python 3.9 standard library in every check, `python3 -B`, no GNU-only option; `tests/run.sh` on both `PATH`s |
+| `NFR2` | scratch `HOME`, `CLAUDE_CONFIG_DIR`, `LOCK_DIR`; stand-ins for Herdr, notifiers and Walden; mock on `127.0.0.1`; every pid killed at the end |
+| `NFR3` | identifiers from `hashlib` and the formulas of `otel-core-and-exporter`; markers, secrets, times and counts written by the test; nothing imports `scripts/telemetry.py` |
+| `NFR4` | `tests/lint.sh`, Block 1 (`R4.AC1`, `R4.AC2`, `R4.AC4`) |
+| `NFR5` | the reviewer's reading of the documents and templates at code review |
