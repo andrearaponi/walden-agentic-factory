@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T13:11:12Z
-last_modified: 2026-12-04T13:11:12Z
+last_modified: 2026-12-04T13:52:53Z
 approved_fingerprint: sha256:19d5a5f2ddf30ab140037f49cdc87c1fb574bd8548222a8be02112194e5078c2
 source_design_approved_at: 2026-12-04T12:39:16Z
 source_design_fingerprint: sha256:10fdd449bb0aa606bcadcf39974786f89146fdeeaf29398f39a9e038ff8523f1
@@ -31,7 +31,7 @@ Conventions of every task below:
 - **Timing.** No criterion states a measured number. The daemon checks of `R1.AC8` and `R7.AC2` poll with a limit of 10 seconds; the proofs carry no lock.
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree (`otel-core-and-exporter` merged at its reviewed code): each criterion's proof failed because `tests/sessions.test.sh` does not exist yet (`bash: tests/sessions.test.sh: No such file or directory`, exit 127), the two runs of `tests/run.sh` in task 9 ended `tests: all green` with no line of this feature, and its last step failed at `test -f tests/sessions.test.sh`. The third step of task 9 holds today: it is a guard on the tree after the two runs, and its task fails through the others. The form of every proof was checked too, on a copy of the tree with a frame of `tests/sessions.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
 
-- [ ] 1. Read the pi session files of the factory and send one `agent.turn` span per response
+- [x] 1. Read the pi session files of the factory and send one `agent.turn` span per response
   - Requirements: `R1.AC1`, `R1.AC3`, `R1.AC5`, `R1.AC7`, `R2.AC11`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `NFR2`, `NFR5`
   - Design: Architecture ("Where the cycle reads sessions", "Session folders", "The cursor of a session file", "Reading a session file": numbers, times, pi lines; "The records": times, identifiers; "Batches"; "Test harness")
   - Verification:
@@ -69,7 +69,7 @@ Conventions of every task below:
     - `R7.AC6`: the lines of a pi file: response `p-1`, `not json`, `{"type": "message", "x": NaN}`, and response `p-2` without its newline: `--once` sends exactly the turn of `p-1`; the newline appended, `--once` sends exactly the turn of `p-2`; a third `--once` sends no span.
     - `R7.AC7`: a pi file with responses `p-1`, `p-2`, `p-3` exported; the file replaced (`mv` of a new file) by one with the `session` line and the response `p-new` only, shorter than the cursor: `--once` sends exactly the turn of `p-new`.
 
-- [ ] 2. Send one `agent.tool_call` span per pi tool call once its result is read
+- [x] 2. Send one `agent.tool_call` span per pi tool call once its result is read
   - Requirements: `R3.AC4`, `R3.AC7`, `R7.AC3`, `NFR5`, `NFR6`
   - Design: Architecture ("The cursor of a session file": `calls`; "Reading a session file": pi `toolResult`; "The records": `agent.tool_call`)
   - Verification:
@@ -87,7 +87,7 @@ Conventions of every task below:
     - `R3.AC7`: a pi response with one tool call `call-9` and no result: `--once` sends one `agent.turn` and no `agent.tool_call`; the result appended, `--once` sends exactly one `agent.tool_call`, whose `spanId` is `call pi/<file> call-9`; a third `--once` sends no span.
     - `R7.AC3`: the same file and runs: the second run's spans are one `agent.tool_call` and no `agent.turn`, and over the three runs the turn's `spanId` arrived once.
 
-- [ ] 3. Read the Claude Code session files, holding a response until it is complete
+- [x] 3. Read the Claude Code session files, holding a response until it is complete
   - Requirements: `R1.AC2`, `R1.AC4`, `R1.AC6`, `R1.AC8`, `R2.AC1`, `R2.AC12`, `R2.AC13`, `R3.AC1`, `R3.AC2`, `R3.AC5`, `R3.AC6`, `NFR3`, `NFR6`
   - Design: Architecture ("Session folders": Claude Code, the files, unreadable folders and files; "Reading a session file": Claude Code lines; "Claude Code responses"; "The records": `agent.tool_call`; "Batches": the checkpoint)
   - Verification:
@@ -137,7 +137,7 @@ Conventions of every task below:
     - `R3.AC5`: a Claude Code `tool_use` part on a line at `2026-01-01T00:00:10.000Z`, its `tool_result` on a line at `2026-01-01T00:00:12.500Z`, then a prompt: the tool call span has `"1767225610000000000"`/`"1767225612500000000"`.
     - `R3.AC6`: a pi result with `isError` true and a Claude Code `tool_result` with `is_error` true give tool call spans with `status.code` 2; a pi result with `isError` false and a Claude Code result without `is_error` give spans with no `status.code` 2.
 
-- [ ] 4. Give turns and tool calls their `gen_ai.*`, token, cost and agent attributes, and send compactions
+- [x] 4. Give turns and tool calls their `gen_ai.*`, token, cost and agent attributes, and send compactions
   - Requirements: `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R2.AC10`, `R2.AC14`, `R2.AC15`, `R3.AC3`
   - Design: Architecture ("The records": the table of `agent.turn`, numbers of a record, agent attributes, `agent.tool_call`, `agent.compaction`; "Claude Code responses": the late part)
   - Verification:
@@ -191,7 +191,7 @@ Conventions of every task below:
     - `R2.AC15`: a pi response with `responseId` `r-one` has `gen_ai.response.id` `r-one`; one without has no such attribute; a Claude Code response `msg-one` has `msg-one`.
     - `R3.AC3`: `team.tsv` and `state/panes.tsv` as in `R2.AC9` and `R2.AC10`; a pi session named `wf-spec` with a call of the tool `bash` of id `toolu_x` and its result: the tool call span has `gen_ai.operation.name` `execute_tool`, `gen_ai.tool.name` `bash`, `gen_ai.tool.call.id` `toolu_x`, `agent.name` `wf-spec`, `agent.kind` `pi`, `agent.role` `spec` and `agent.pane` `p-7`.
 
-- [ ] 5. Put each response in the trace of its item
+- [x] 5. Put each response in the trace of its item
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R6.AC6`, `NFR4`
   - Design: Architecture ("Prompts and the item of a response", "The records": item attributes)
   - Verification:
@@ -237,7 +237,7 @@ Conventions of every task below:
     - `R4.AC9`: an unnamed session: `Item C: start`, a response, a pi `compaction` line: the `agent.compaction` span has the `traceId` of `C`; an unnamed session with a `compaction` line and no prompt: the round.
     - `R6.AC6`: `FACTORY_OTEL_CAPTURE=metadata`, an unnamed session without naming prompt: a response that calls `read` with `{"path": "wt/repo/core/marker-file.py"}`, and its result: no received body holds `marker-file`, and the turn has the `traceId` of `A`.
 
-- [ ] 6. Link the spans of an item to the round
+- [x] 6. Link the spans of an item to the round
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`
   - Design: Architecture ("The records": identifiers, links; "Changes to the mapping of `otel-core-and-exporter`")
   - Verification:
@@ -255,7 +255,7 @@ Conventions of every task below:
     - `R5.AC2`: a pi session with `Item C: one` and a response, `--once`; then a Claude Code session with `Item A: two`, a response and a prompt, `--once`: the `spanId` of the two links are equal, and equal to `round_span`.
     - `R5.AC3`: the session of `R4.AC6`: its turn has no `links` key or an empty list. Contrast: a span of the spool without `links` arrives without `links` too.
 
-- [ ] 7. Export prompts, thinking, completions, arguments and results only in `full` capture
+- [x] 7. Export prompts, thinking, completions, arguments and results only in `full` capture
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `NFR4`
   - Design: Architecture ("The records": content; "Reading a session file": texts read again with `seek`)
   - Verification:
@@ -281,7 +281,7 @@ Conventions of every task below:
     - `R6.AC4`: `full`; a pi call whose arguments hold `Authorization: <Bearer sample>` and whose result holds a `ghp_` sample: no received body holds the token of either sample, and the two attributes hold `[REDACTED]`.
     - `R6.AC5`: `full`; a pi call whose result is 70000 bytes of `r`: its `gen_ai.tool.call.result` arrives with at most 65536 bytes, its tool call span has `truncated` = `{"boolValue": true}`, and the turn of its response has no `truncated` attribute.
 
-- [ ] 8. Send each span once across batches, restarts and failed cycles
+- [x] 8. Send each span once across batches, restarts and failed cycles
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC4`, `NFR5`, `NFR6`
   - Design: Architecture ("Batches", "The cursor of a session file", "Where the cycle reads sessions")
   - Verification:
@@ -299,7 +299,7 @@ Conventions of every task below:
     - `R7.AC2`: a pi file with responses `p-1` and `p-2`; `--daemon --interval 0.2`; poll until both turns arrived; `--stop`; `p-3` appended; `--daemon --interval 0.2`; poll until the turn of `p-3` arrived; `--stop`: over all requests, the turn `spanId` values are exactly the three computed ones, each once.
     - `R7.AC4`: a pi file with two responses, each with one tool call and its result, and a Claude Code file with one response with one tool call, its result and a prompt; answer 503: `--once` exits 1; answer 200: `--once` exits 0: the second run sends every `agent.turn` and `agent.tool_call` span of both files, and its set of `spanId` values equals the set computed by the test, and holds every `spanId` that the first attempt sent (the first attempt stops at its first failed request, so it may have sent the spans of one file only).
 
-- [ ] 9. The whole suite passes under both `PATH`s
+- [x] 9. The whole suite passes under both `PATH`s
   - Requirements: `NFR1`, `C5`, `C6`
   - Design: Verification Plan
   - Verification:

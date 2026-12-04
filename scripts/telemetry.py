@@ -37,6 +37,15 @@ seconds since the Unix epoch, as JSON numbers):
   value    number, unit text                                     (metric; required, gauge)
   attrs    object of attributes                                  (all)
   content  object of attributes, exported only in full capture   (span, log)
+  links    list of {trace_id, span_id} span links                 (span)
+
+The session files of the factory's agents are a second kind of source of the same pass: the pi
+and Claude Code files of the folders named after the factory folder. Each response of a model
+becomes an agent.turn span, each tool call an agent.tool_call span, each compaction an
+agent.compaction span, with the gen_ai.* attributes. A response is in the trace of the item it
+worked on, with a link to the trace of the round. The records of a session are built in memory
+and never go through the spool; the cursor of a session file, with the state of its reader, is
+saved in cursors.json under the real path of the file, after the collector answered 2xx.
 Standard library only, Python 3.9 or later.
 """
 import os
@@ -44,6 +53,7 @@ import re
 import shlex
 import sys
 import time
+from decimal import Decimal
 
 NAME = "walden-agentic-factory"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -380,6 +390,21 @@ def _hex16(value):
     return None
 
 
+def _links(value):
+    """The valid span links of a list: objects with trace_id (32 hex) and span_id (16 hex), not all zero."""
+    out = []
+    if not isinstance(value, list):
+        return out
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        trace, span = item.get("trace_id"), item.get("span_id")
+        if (isinstance(trace, str) and re.fullmatch(r"[0-9a-f]{32}", trace) and set(trace) != {"0"}
+                and _hex16(span)):
+            out.append({"trace_id": trace, "span_id": span})
+    return out
+
+
 def _check_record(obj):
     version = obj.get("v")
     if version is not None and (isinstance(version, bool) or not isinstance(version, int) or version != 1):
@@ -414,6 +439,7 @@ def _check_record(obj):
         rec["status"] = status if status in ("ok", "error") else None
         ok, message = _opt_text(obj, "status_message")
         rec["status_message"] = message if ok else None
+        rec["links"] = _links(obj.get("links"))
     elif kind == "log":
         moment = _time_ns(obj.get("time"))
         body = obj.get("body")
@@ -527,6 +553,9 @@ def to_span(rec, offset, generation, cfg):
             cut = cut or message_cut
     span["status"] = status
     span["attributes"] = _truncated(attributes, cut or name_cut)
+    links = [{"traceId": link["trace_id"], "spanId": link["span_id"]} for link in _links(rec.get("links"))]
+    if links:
+        span["links"] = links
     return span
 
 
@@ -738,6 +767,793 @@ def write_last(ok, detail):
     write_whole("last.json", json.dumps({"time": time.time(), "ok": ok, "detail": detail}) + "\n")
 
 
+# ---------------------------------------------------------------- session files
+
+SESSION_IDLE = 60
+MAX_CALLS = 256
+MAX_KEPT = 262144
+ISO_TIME = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,9})?(Z|[+-]\d\d:\d\d)?")
+DECIMAL_TEXT = re.compile(r"-?\d+(\.\d+)?")
+WORKTREE_PATH = re.compile(r"(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)")
+ID_CHARS = r"[A-Za-z0-9._-]"
+SESSION_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last")
+
+
+def session_folders(environ):
+    """[(kind, folder)] of the factory: pi and Claude Code, for ROOT and for REAL when they differ."""
+    home = os.path.expanduser("~")
+    config = environ.get("CLAUDE_CONFIG_DIR", "")
+    config = os.path.expanduser(config) if config else os.path.join(home, ".claude")
+    paths = [ROOT] if ROOT == REAL else [ROOT, REAL]
+    folders = []
+    for path in paths:
+        folders.append(("pi", os.path.join(home, ".pi", "agent", "sessions",
+                                           "--" + path.strip("/").replace("/", "-") + "--")))
+    projects = os.path.join(config, "projects")
+    for path in paths:
+        encoded = re.sub(r"[^A-Za-z0-9-]", "-", path)
+        if len(encoded) <= 200:
+            folders.append(("claude", os.path.join(projects, encoded)))
+            continue
+        try:
+            names = sorted(n for n in os.listdir(projects) if n.startswith(encoded[:200]))
+        except OSError:
+            names = []
+        for name in names:
+            folders.append(("claude", os.path.join(projects, name)))
+    return folders
+
+
+def session_files(environ):
+    """[(kind, real path)] of every session file of the factory, in the order of their paths."""
+    found = {}
+    for kind, folder in session_folders(environ):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            if name.endswith(".jsonl"):
+                found.setdefault(os.path.realpath(os.path.join(folder, name)), kind)
+    return [(found[path], path) for path in sorted(found)]
+
+
+def _parse_json(raw):
+    import json
+    from decimal import Decimal
+    try:
+        obj = json.loads(raw.decode("utf-8"), parse_float=Decimal, parse_constant=_reject)
+    except (ValueError, RecursionError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _count(value):
+    """An int that is not a bool, else None."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _tokens(value):
+    number = _count(value)
+    return number if number is not None and number >= 0 else 0
+
+
+def _name(value):
+    return value if isinstance(value, str) and value != "" else None
+
+
+def _iso_seconds(text):
+    """Decimal seconds of an ISO 8601 text, or None."""
+    from datetime import datetime
+    from decimal import Decimal
+    if not isinstance(text, str):
+        return None
+    match = ISO_TIME.fullmatch(text)
+    if not match:
+        return None
+    zone = match.group(3)
+    if zone is None or zone == "Z":
+        zone = "+00:00"
+    try:
+        whole = int(datetime.fromisoformat(match.group(1) + zone).timestamp())
+    except (ValueError, OverflowError, OSError):
+        return None
+    if whole < 0:
+        return None
+    return Decimal(whole) + (Decimal("0" + match.group(2)) if match.group(2) else 0)
+
+
+def _ms_seconds(value):
+    from decimal import Decimal
+    number = _number(value)
+    if number is None or number < 0:
+        return None
+    return Decimal(number) / 1000
+
+
+def _dec(text):
+    from decimal import Decimal
+    return Decimal(text) if text is not None else None
+
+
+def _fmt(value):
+    return format(value, "f") if value is not None else None
+
+
+def _dumps(value):
+    import json
+    return json.dumps(value, default=_json_default, ensure_ascii=False, separators=(",", ":"))
+
+
+def _text_parts(content):
+    """The text of a message content: a string, or its text parts joined with a newline;
+    None when it is neither."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(p["text"] for p in content
+                         if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+    return None
+
+
+def _new_session(kind):
+    return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
+            "item": None, "prompt": None, "time": None, "calls": [], "last": None}
+
+
+def _copy_session(state):
+    copy = dict(state)
+    copy["calls"] = [dict(call) for call in state["calls"]]
+    copy["last"] = dict(state["last"]) if state["last"] else None
+    return copy
+
+
+def _is_offset(value, below):
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < below
+
+
+def _is_decimal_text(value):
+    return isinstance(value, str) and DECIMAL_TEXT.fullmatch(value) is not None
+
+
+def _valid_session(state, kind, offset):
+    """True when a session object read from cursors.json is in the shape the reader writes."""
+    if not isinstance(state, dict) or set(state) != set(SESSION_FIELDS) or state["kind"] != kind:
+        return False
+    for key in ("conversation", "agent", "model", "provider", "item"):
+        if state[key] is not None and not isinstance(state[key], str):
+            return False
+    if state["prompt"] is not None and not _is_offset(state["prompt"], offset):
+        return False
+    if state["time"] is not None and not _is_decimal_text(state["time"]):
+        return False
+    calls = state["calls"]
+    if not isinstance(calls, list) or len(calls) > MAX_CALLS:
+        return False
+    for call in calls:
+        if not isinstance(call, dict) or set(call) != {"id", "parent", "item", "source", "name", "start", "line"}:
+            return False
+        if not isinstance(call["id"], str) or _hex16(call["parent"]) is None:
+            return False
+        for key in ("item", "source", "name"):
+            if call[key] is not None and not isinstance(call[key], str):
+                return False
+        if call["start"] is not None and not _is_decimal_text(call["start"]):
+            return False
+        if not _is_offset(call["line"], offset):
+            return False
+    last = state["last"]
+    if last is not None:
+        if not isinstance(last, dict) or set(last) != {"id", "span", "item", "source"}:
+            return False
+        if not isinstance(last["id"], str) or _hex16(last["span"]) is None:
+            return False
+        for key in ("item", "source"):
+            if last[key] is not None and not isinstance(last[key], str):
+                return False
+    return True
+
+
+# What one export cycle reads once and every session file uses.
+
+def _cells(line):
+    return [re.sub(r"[`*]", "", cell).strip() for cell in line.split("|")]
+
+
+def read_items():
+    """{id: {"worktree", "phase", "holders"}} from board/STATUS.md, "## Items", as scripts/approve.sh reads it."""
+    items = {}
+    try:
+        with open(os.path.join(ROOT, "board", "STATUS.md"), encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+    except (OSError, ValueError):
+        return items
+    inside, rows = False, []
+    for line in lines:
+        if line.startswith("## "):
+            inside = re.match(r"^## Items[ \t\r\f\v]*$", line) is not None
+            continue
+        if not inside or not line.startswith("|"):
+            continue
+        cells = _cells(line)
+        if all(re.fullmatch(r"[-: ]*", cell) for cell in cells):
+            if rows:
+                rows.pop()      # the row before the separator is the header
+            continue
+        rows.append(cells)
+    for cells in rows:
+        cells = cells + [""] * 6
+        item = cells[2]
+        if not re.fullmatch(ID_CHARS + "+", item) or item in items:
+            continue
+        match = re.match(ID_CHARS + "+", cells[3])
+        words = cells[4].split()
+        items[item] = {"worktree": match.group(0) if match else "",
+                       "phase": words[0] if words else "",
+                       "holders": set(re.findall(ID_CHARS + "+", cells[5]))}
+    return items
+
+
+def _read_table(path, role):
+    """{name: column 2} of team.tsv (role=True) or state/panes.tsv, read as scripts/agents.py reads them."""
+    table = {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+    except (OSError, ValueError):
+        return table
+    for raw in lines:
+        line = raw
+        if role:
+            if raw.startswith("#off "):
+                line = raw[len("#off "):]
+            elif raw.startswith("#") or not raw.strip():
+                continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        table.setdefault(parts[0].strip(), parts[1].strip())
+    return table
+
+
+class Context:
+    """What an export cycle reads once for every session file."""
+
+    def __init__(self, cfg):
+        self.full = cfg.capture_full
+        self.round_trace = trace_id(cfg.round_id, None)
+        self.round_span = sha("round.span\0" + cfg.round_id, 16)
+        self.items = read_items()
+        self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
+        self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
+
+
+class Reader:
+    """The state of one session file at a cursor, and the records of what it reads from there."""
+
+    def __init__(self, ctx, path, kind, generation, state):
+        self.ctx, self.path, self.kind, self.generation, self.s = ctx, path, kind, generation, state
+        base = os.path.basename(path)
+        self.session = "%s/%s" % (kind, base[:-len(".jsonl")] if base.endswith(".jsonl") else base)
+        self.records = []
+        self.content = 0
+        self.held = None            # Claude Code: the response that is not complete
+        self.checkpoint = None      # (offset, state, number of records) at its first line
+        self.args = {}              # call id -> arguments text, from this run (full capture only)
+        self.prompts = {}           # offset -> prompt text, from this run (full capture only)
+
+    # ------------------------------------------------------------ lines
+
+    def feed(self, start, raw):
+        obj = _parse_json(raw)
+        if obj is None:
+            return
+        if self.kind == "claude" and obj.get("isSidechain") is True:
+            return
+        moment = _iso_seconds(obj.get("timestamp"))
+        try:
+            if self.kind == "pi":
+                self.pi_line(start, obj, moment)
+            else:
+                self.claude_line(start, obj, moment)
+        except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
+            pass    # a line of a shape nobody foresaw is skipped: it never stops the file
+        if moment is not None:
+            self.s["time"] = _fmt(moment)
+
+    def pi_line(self, start, obj, moment):
+        s, kind = self.s, obj.get("type")
+        if kind == "session":
+            s["conversation"] = _name(obj.get("id")) or s["conversation"]
+        elif kind == "session_info":
+            s["agent"] = _name(obj.get("name")) or s["agent"]
+        elif kind == "model_change":
+            s["model"] = _name(obj.get("modelId")) or s["model"]
+            s["provider"] = _name(obj.get("provider")) or s["provider"]
+        elif kind == "compaction":
+            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment)
+        elif kind == "message" and isinstance(obj.get("message"), dict):
+            message = obj["message"]
+            role = message.get("role")
+            if role == "user":
+                self.prompt(start, _text_parts(message.get("content")) or "")
+            elif role == "assistant":
+                self.pi_response(start, obj, message, moment)
+            elif role == "toolResult":
+                self.pi_result(message, moment)
+
+    def claude_line(self, start, obj, moment):
+        s, kind = self.s, obj.get("type")
+        s["conversation"] = _name(obj.get("sessionId")) or s["conversation"]
+        s["agent"] = _name(obj.get("agentName")) or s["agent"]
+        message = obj.get("message") if isinstance(obj.get("message"), dict) else None
+        if kind == "assistant" and message is not None:
+            self.claude_part(start, message, moment)
+        elif kind == "user" and message is not None:
+            content = message.get("content")
+            results = [p for p in content if isinstance(p, dict) and p.get("type") == "tool_result"] \
+                if isinstance(content, list) else []
+            if results:
+                s["prompt"] = None
+                for part in results:
+                    self.claude_result(part, moment)
+                return
+            if isinstance(content, str) or (isinstance(content, list) and any(
+                    isinstance(p, dict) and p.get("type") == "text" for p in content)):
+                self.finalize_held()
+                self.prompt(start, _text_parts(content) or "")
+        elif kind == "system" and obj.get("subtype") == "compact_boundary":
+            self.compaction(start, _name(obj.get("uuid")), None, moment)
+
+    # ------------------------------------------------------------ prompts and items
+
+    def prompt(self, start, text):
+        s = self.s
+        item = self.prompt_item(text)
+        if item:
+            s["item"] = item
+        s["prompt"] = start
+        if self.ctx.full:
+            self.prompts = {start: text[:MAX_KEPT]}
+
+    def prompt_item(self, text):
+        items = self.ctx.items
+        match = re.match(r"^\s*Item (" + ID_CHARS + r"+):", text)
+        if match and match.group(1) in items:
+            return match.group(1)
+        found = [i for i in items if re.search(r"(?<!" + ID_CHARS + r")board/" + re.escape(i) + "-", text)]
+        return found[0] if len(found) == 1 else None
+
+    def choose(self, names):
+        """(item, source) of a response or a compaction: prompt, path, holder, or (None, None)."""
+        s, items = self.s, self.ctx.items
+        if s["item"] in items:
+            return s["item"], "prompt"
+        if names:
+            wanted = [i for i, row in items.items() if row["worktree"] in names]
+            if len(wanted) == 1:
+                return wanted[0], "path"
+        if s["agent"]:
+            held = [i for i, row in items.items() if s["agent"] in row["holders"]]
+            if len(held) == 1:
+                return held[0], "holder"
+        return None, None
+
+    # ------------------------------------------------------------ records
+
+    def agent_attrs(self):
+        attrs = {"agent.kind": self.kind}
+        name = self.s["agent"]
+        if name:
+            attrs["agent.name"] = name
+            attrs["gen_ai.agent.name"] = name
+            if name in self.ctx.roles:
+                attrs["agent.role"] = self.ctx.roles[name]
+            if name in self.ctx.panes:
+                attrs["agent.pane"] = self.ctx.panes[name]
+        return attrs
+
+    def item_attrs(self, item, source):
+        if not item:
+            return {}
+        attrs = {"factory.item.id": item, "factory.item.source": source}
+        phase = self.ctx.items.get(item, {}).get("phase")
+        if phase:
+            attrs["factory.item.phase"] = phase
+        return attrs
+
+    def times(self, start, end):
+        """(start, end) in integer nanoseconds, with the fallbacks of the design, or None."""
+        if start is None:
+            start = end
+        if end is None:
+            end = start
+        if start is None:
+            start = end = _dec(self.s["time"])
+        if start is None:
+            return None
+        if start > end:
+            start = end
+        first, last = _time_ns(start), _time_ns(end)
+        if first is None or last is None:
+            return None
+        return first, last
+
+    def add(self, name, span_id, parent, item, start, end, status, attrs, content, links):
+        times = self.times(start, end)
+        if times is None:
+            return
+        content = {k: v for k, v in content.items() if v}
+        for text in content.values():
+            self.content += min(len(text.encode("utf-8", "replace")), MAX_TEXT)
+        self.records.append({
+            "kind": "span", "name": name, "item": item, "start": times[0], "end": times[1],
+            "span_id": span_id, "parent_span_id": parent, "status": status, "status_message": None,
+            "attrs": attrs, "content": content if self.ctx.full else {}, "links": links})
+
+    def tokens(self, attrs, inp, out, read, write):
+        attrs["gen_ai.usage.input_tokens"] = _tokens(inp) + _tokens(read) + _tokens(write)
+        attrs["gen_ai.usage.output_tokens"] = _tokens(out)
+        attrs["gen_ai.usage.cache_read.input_tokens"] = _tokens(read)
+        attrs["gen_ai.usage.cache_creation.input_tokens"] = _tokens(write)
+
+    def pi_cost(self, attrs, usage):
+        cost = usage.get("cost")
+        if isinstance(cost, dict):
+            cost = cost.get("total")
+        cost = _number(cost)
+        if cost is not None:
+            attrs["factory.cost.estimated_usd"] = Decimal(cost)
+
+    def emit_turn(self, rid, attrs, start, end, item, source, content):
+        """The agent.turn record of a response; its span identifier."""
+        span_id = sha("agent.turn\0%s\0%s" % (self.session, rid), 16)
+        attrs.update(self.agent_attrs())
+        attrs.update(self.item_attrs(item, source))
+        links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if item else []
+        self.add("agent.turn", span_id, None, item, start, end, None, attrs, content, links)
+        return span_id
+
+    def compaction(self, start, entry_id, usage, moment):
+        item, source = self.choose(None)
+        entry_id = entry_id or "@%d:%d" % (self.generation, start)
+        attrs = {}
+        if isinstance(usage, dict):
+            self.tokens(attrs, usage.get("input"), usage.get("output"), usage.get("cacheRead"), usage.get("cacheWrite"))
+            self.pi_cost(attrs, usage)
+        attrs.update(self.agent_attrs())
+        attrs.update(self.item_attrs(item, source))
+        span_id = sha("agent.compaction\0%s\0%s" % (self.session, entry_id), 16)
+        self.add("agent.compaction", span_id, None, item, moment, moment, None, attrs, {}, [])
+
+    # ------------------------------------------------------------ tool calls
+
+    def pend(self, call_id, name, parent, item, source, when, line):
+        calls = self.s["calls"]
+        calls[:] = [c for c in calls if c["id"] != call_id]
+        calls.append({"id": call_id, "parent": parent, "item": item, "source": source,
+                      "name": name, "start": _fmt(when), "line": line})
+        del calls[:-MAX_CALLS]
+
+    def pop_call(self, call_id):
+        calls = self.s["calls"]
+        for index in range(len(calls) - 1, -1, -1):
+            if calls[index]["id"] == call_id:
+                return calls.pop(index)
+        return None
+
+    def reread(self, offset):
+        """The JSON object of the complete line at offset, or None."""
+        try:
+            with open(self.path, "rb") as handle:
+                handle.seek(offset)
+                line = handle.readline()
+        except OSError:
+            return None
+        if not line.endswith(b"\n"):
+            return None
+        return _parse_json(line)
+
+    def call_arguments(self, call):
+        if call["id"] in self.args:
+            return self.args[call["id"]]
+        obj = self.reread(call["line"])
+        if obj is None:
+            return None
+        message = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        if self.kind == "pi":
+            if obj.get("type") != "message" or message.get("role") != "assistant":
+                return None
+            kinds, key = "toolCall", "arguments"
+        else:
+            if obj.get("type") != "assistant":
+                return None
+            kinds, key = "tool_use", "input"
+        content = message.get("content")
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict) and part.get("type") == kinds and part.get("id") == call["id"]:
+                return _dumps(part[key]) if key in part else None
+        return None
+
+    def prompt_text(self, offset):
+        if offset in self.prompts:
+            return self.prompts[offset]
+        obj = self.reread(offset)
+        if obj is None:
+            return None
+        message = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        if self.kind == "pi":
+            if obj.get("type") != "message" or message.get("role") != "user":
+                return None
+            return _text_parts(message.get("content"))
+        content = message.get("content")
+        if obj.get("type") != "user" or obj.get("isSidechain") is True:
+            return None
+        if isinstance(content, list) and any(isinstance(p, dict) and p.get("type") == "tool_result" for p in content):
+            return None
+        return _text_parts(content)
+
+    def emit_call(self, call, end, error, text, duration):
+        """The agent.tool_call record of a call whose result is read."""
+        if self.kind == "pi":
+            start = None
+            if end is not None:
+                start = max(end - Decimal(duration) / 1000, Decimal(0))
+        else:
+            start = _dec(call["start"])
+        attrs = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.call.id": call["id"]}
+        if call["name"]:
+            attrs["gen_ai.tool.name"] = call["name"]
+        attrs.update(self.agent_attrs())
+        attrs.update(self.item_attrs(call["item"], call["source"]))
+        content = {}
+        if self.ctx.full:
+            content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
+            content["gen_ai.tool.call.result"] = text
+        span_id = sha("agent.tool_call\0%s\0%s" % (self.session, call["id"]), 16)
+        self.add("agent.tool_call", span_id, call["parent"], call["item"], start, end,
+                 "error" if error else None, attrs, content, [])
+
+    # ------------------------------------------------------------ pi
+
+    def pi_response(self, start, obj, message, moment):
+        s = self.s
+        rid = _name(obj.get("id")) or "@%d:%d" % (self.generation, start)
+        content = message.get("content") if isinstance(message.get("content"), list) else []
+        calls, names, thinking, texts = [], set(), [], []
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            kind = part.get("type")
+            if kind == "toolCall" and _name(part.get("id")):
+                text = _dumps(part["arguments"]) if "arguments" in part else None
+                if text:
+                    names.update(WORKTREE_PATH.findall(text))
+                    if self.ctx.full:
+                        self.args[part["id"]] = text[:MAX_KEPT]
+                calls.append((part["id"], _name(part.get("name")), moment))
+            elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
+                thinking.append(part["thinking"])
+            elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
+                texts.append(part["text"])
+        item, source = self.choose(names)
+        usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+        attrs = {"gen_ai.operation.name": "chat"}
+        provider = _name(message.get("provider")) or s["provider"]
+        model = _name(message.get("model")) or s["model"]
+        if provider:
+            attrs["gen_ai.provider.name"] = provider
+        if model:
+            attrs["gen_ai.request.model"] = model
+        if _name(message.get("responseModel")):
+            attrs["gen_ai.response.model"] = message["responseModel"]
+        if _name(message.get("responseId")):
+            attrs["gen_ai.response.id"] = message["responseId"]
+        if s["conversation"]:
+            attrs["gen_ai.conversation.id"] = s["conversation"]
+        self.tokens(attrs, usage.get("input"), usage.get("output"), usage.get("cacheRead"), usage.get("cacheWrite"))
+        self.pi_cost(attrs, usage)
+        begin = _ms_seconds(message.get("timestamp"))
+        if begin is None:
+            begin = moment if moment is not None else _dec(s["time"])
+        duration = _count(message.get("durationMs"))
+        duration = duration if duration is not None and duration >= 0 else 0
+        end = begin + Decimal(duration) / 1000 if begin is not None else None
+        content_texts = self.turn_content(s["prompt"], thinking, texts)
+        s["prompt"] = None
+        span_id = self.emit_turn(rid, attrs, begin, end, item, source, content_texts)
+        for call_id, name, when in calls:
+            self.pend(call_id, name, span_id, item, source, when if when is not None else _dec(s["time"]), start)
+
+    def turn_content(self, prompt, thinking, texts):
+        if not self.ctx.full:
+            return {}
+        return {"factory.prompt": self.prompt_text(prompt) if prompt is not None else None,
+                "factory.thinking": "\n".join(thinking), "factory.completion": "\n".join(texts)}
+
+    def pi_result(self, message, moment):
+        self.s["prompt"] = None
+        call = self.pop_call(message.get("toolCallId"))
+        if call is None:
+            return
+        end = _ms_seconds(message.get("timestamp"))
+        if end is None:
+            end = moment if moment is not None else _dec(self.s["time"])
+        duration = _count(message.get("durationMs"))
+        duration = duration if duration is not None and duration >= 0 else 0
+        text = _text_parts(message.get("content")) if self.ctx.full else None
+        self.emit_call(call, end, message.get("isError") is True, (text or "")[:MAX_KEPT], duration)
+
+    # ------------------------------------------------------------ Claude Code
+
+    def claude_part(self, start, message, moment):
+        model = message.get("model")
+        if isinstance(model, str) and model.startswith("<"):
+            return
+        s, held, last = self.s, self.held, self.s["last"]
+        mid = _name(message.get("id"))
+        if mid and last and last["id"] == mid and not (held and held["id"] == mid):
+            self.late_part(start, message, moment)
+            return
+        if not (held and mid and held["id"] == mid):
+            self.finalize_held()
+            self.checkpoint = (start, _copy_session(s), len(self.records))
+            prompt, s["prompt"] = s["prompt"], None
+            begin = _dec(s["time"])
+            self.held = {"id": mid, "first": start, "begin": begin if begin is not None else moment,
+                         "end": None, "usage": None, "model": None, "calls": [], "results": {}, "names": set(),
+                         "thinking": [], "texts": [], "prompt": prompt}
+        held = self.held
+        content = message.get("content")
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict):
+                continue
+            kind = part.get("type")
+            if kind == "tool_use" and _name(part.get("id")):
+                if all(c[0] != part["id"] for c in held["calls"]):
+                    held["calls"].append((part["id"], _name(part.get("name")),
+                                          moment if moment is not None else _dec(s["time"]), start))
+                text = _dumps(part["input"]) if "input" in part else None
+                if text:
+                    held["names"].update(WORKTREE_PATH.findall(text))
+                    if self.ctx.full:
+                        self.args[part["id"]] = text[:MAX_KEPT]
+            elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
+                held["thinking"].append(part["thinking"])
+            elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
+                held["texts"].append(part["text"])
+        held["usage"] = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+        held["model"] = _name(message.get("model"))
+        if moment is not None:
+            held["end"] = moment
+
+    def late_part(self, start, message, moment):
+        s, last = self.s, self.s["last"]
+        content = message.get("content")
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and _name(part.get("id")):
+                text = _dumps(part["input"]) if "input" in part else None
+                if text and self.ctx.full:
+                    self.args[part["id"]] = text[:MAX_KEPT]
+                self.pend(part["id"], _name(part.get("name")), last["span"], last["item"], last["source"],
+                          moment if moment is not None else _dec(s["time"]), start)
+
+    def claude_result(self, part, moment):
+        call_id = part.get("tool_use_id")
+        text = None
+        if self.ctx.full:
+            text = (_text_parts(part.get("content")) or "")[:MAX_KEPT]
+        end = moment if moment is not None else _dec(self.s["time"])
+        result = (end, part.get("is_error") is True, text)
+        held = self.held
+        if held is not None and any(c[0] == call_id for c in held["calls"]):
+            held["results"].setdefault(call_id, result)
+            return
+        call = self.pop_call(call_id)
+        if call is not None:
+            self.emit_call(call, result[0], result[1], result[2], 0)
+
+    def finalize_held(self):
+        """The response that was held is complete: its records, its pending calls, `last`."""
+        held, s = self.held, self.s
+        if held is None:
+            return
+        self.held = None
+        rid = held["id"] or "@%d:%d" % (self.generation, held["first"])
+        item, source = self.choose(held["names"])
+        usage = held["usage"] or {}
+        attrs = {"gen_ai.operation.name": "chat", "gen_ai.provider.name": "anthropic"}
+        if held["model"]:
+            attrs["gen_ai.request.model"] = held["model"]
+            attrs["gen_ai.response.model"] = held["model"]
+        if held["id"]:
+            attrs["gen_ai.response.id"] = held["id"]
+        if s["conversation"]:
+            attrs["gen_ai.conversation.id"] = s["conversation"]
+        self.tokens(attrs, usage.get("input_tokens"), usage.get("output_tokens"),
+                    usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens"))
+        texts = self.turn_content(held["prompt"], held["thinking"], held["texts"])
+        end = held["end"] if held["end"] is not None else held["begin"]
+        span_id = self.emit_turn(rid, attrs, held["begin"], end, item, source, texts)
+        for call_id, name, when, line in held["calls"]:
+            if call_id in held["results"]:
+                result = held["results"][call_id]
+                call = {"id": call_id, "parent": span_id, "item": item, "source": source, "name": name,
+                        "start": _fmt(when), "line": line}
+                self.emit_call(call, result[0], result[1], result[2], 0)
+            else:
+                self.pend(call_id, name, span_id, item, source, when, line)
+        s["last"] = {"id": held["id"], "span": span_id, "item": item, "source": source} if held["id"] else None
+
+
+def read_session_batch(ctx, path, kind, generation, offset, state):
+    """(records, offset, state, done) of the next batch of a session file, read from offset with
+    the reader state. The offset and the state are those to save once the records are delivered."""
+    reader = Reader(ctx, path, kind, generation, state)
+    with open(path, "rb") as handle:
+        modified = os.fstat(handle.fileno()).st_mtime
+        handle.seek(offset)
+        position = offset
+        while True:
+            line = handle.readline()
+            if not line or not line.endswith(b"\n"):
+                break
+            start = position
+            position += len(line)
+            reader.feed(start, line)
+            if len(reader.records) >= BATCH_RECORDS or reader.content >= BATCH_BYTES:
+                if reader.held is None:
+                    return reader.records, position, reader.s, False
+                if reader.checkpoint[2] > 0:
+                    cut, cut_state, count = reader.checkpoint
+                    return reader.records[:count], cut, cut_state, False
+    if reader.held is not None:
+        if time.time() - modified >= SESSION_IDLE:
+            reader.finalize_held()
+        else:
+            cut, cut_state, count = reader.checkpoint
+            return reader.records[:count], cut, cut_state, True
+    return reader.records, position, reader.s, True
+
+
+def _export_session(cfg, ctx, cursors, kind, path):
+    """(True, "ok") or (False, detail): every batch of the file, the entry saved after each 2xx."""
+    try:
+        size = os.stat(path).st_size
+    except OSError:
+        return True, "ok"
+    old = cursors["sources"].get(path)
+    offset, generation, state = (old["offset"], old["generation"], old.get("session")) if old else (0, 0, None)
+    if size < offset:
+        offset, generation, state = 0, generation + 1, None
+    elif offset > 0 and not _valid_session(state, kind, offset):
+        offset, state = 0, None
+    if size == offset:
+        return True, "ok"
+    state = _copy_session(state) if state else _new_session(kind)
+    while True:
+        try:
+            records, end, new_state, done = read_session_batch(ctx, path, kind, generation, offset, state)
+        except OSError:
+            return True, "ok"
+        if records:
+            spans = [to_span(rec, 0, generation, cfg) for rec in records]
+            failure = post("traces", payload("traces", spans, cfg), cfg)
+            if failure:
+                return False, failure
+        entry = {"offset": end, "generation": generation, "session": new_state}
+        if cursors["sources"].get(path) != entry:
+            cursors["sources"][path] = entry
+            save_cursors(cursors)
+        if done:
+            return True, "ok"
+        offset, state = end, _copy_session(new_state)
+
+
 # ---------------------------------------------------------------- an export pass
 
 def export_pass(cfg):
@@ -762,6 +1578,20 @@ def _export_locked(cfg):
     if cfg.endpoint_error:
         return False, cfg.endpoint_error
     cursors = load_cursors(True)
+    ok, detail = _export_spool(cfg, cursors)
+    if not ok:
+        return ok, detail
+    files = session_files(os.environ)
+    if files:
+        ctx = Context(cfg)
+        for kind, path in files:
+            ok, detail = _export_session(cfg, ctx, cursors, kind, path)
+            if not ok:
+                return ok, detail
+    return True, "ok"
+
+
+def _export_spool(cfg, cursors):
     spool = state_path(SOURCE)
     entry = cursors["sources"].setdefault(SOURCE, {"offset": 0, "generation": 0})
     try:
