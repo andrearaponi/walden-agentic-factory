@@ -1,0 +1,1080 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "otel-core-and-exporter",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:b95c53b49948e76f5fde6bdafbc2e7837c5bbf4197a7586b562fb4c516843131",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR1": "sha256:e207e603a2593a5b4bf7b0fe25403deac600b045b7728d2217e469b63b5f7d70",
+          "NFR6": "sha256:8995e6011264a36f195e85c514e0d64a6e38d6e0f3b167a4b8585a7a4840f5d1",
+          "R1.AC6": "sha256:349f4d1b72ece1b03be74a97ebeffaac3ba936325ebe89edde8ca977b9515b78",
+          "R1.AC7": "sha256:e513c7e549b5c3600e1c827549dc565f970003347a9942fd418322d29ae6c45c",
+          "R2.AC1": "sha256:c4cb1c4c546ef61d9f4e36ad81b269499e240288e36ea9408f5d344973e1b356",
+          "R2.AC4": "sha256:daee9b18432aaee52bae5f7b01fe18f0c8a8026871f98cfcbca6e8bac734e735",
+          "R2.AC5": "sha256:962a2b90d8bd7808a8e429102920299adf7dfdbc9caeb4c17bc841d06ee0087a",
+          "R2.AC6": "sha256:3509fe2d6459db85ddec0e0a15a19b1ee9b32c226447600fbbc243740149c38f",
+          "R2.AC7": "sha256:de6ca95211306f57462aad0dd5e5612ed7fb6ba823313546900d6974745ca734",
+          "R2.AC8": "sha256:175b81106ff7aed0279e8bc939dc2c3b1b2bfd12d25b08b71d270462ed6bd658",
+          "R7.AC1": "sha256:903f2258f510541b1d1c431f9152f28f1d718e929089a1e00c49a32bd616e5a9",
+          "R7.AC12": "sha256:6a74851e890f180f6a42ed1529b99d4e80e71e13f04b7fabe2b6661327fbc73e",
+          "R7.AC2": "sha256:4179ffd5e1a0db13292e9addff062cf8dd52607ce3eed9ffde76d1297e74aa67",
+          "R7.AC3": "sha256:82d8c770f7c15a227457c8c81564650632d90033be2599aa10fdf11b7c6b1ece"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d35e11bfdc807af5f852d169dac3e1505d4db64f7147fcf9ad603bd2e7d23da4",
+          "duration_ms": 829
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6fc25c491808a86bc65574de5d1127d9f1d5f11c5639cb405fcbf7da8183b533",
+          "duration_ms": 659
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0aa9da43c80b016efa67e14cf03669d415aa10606efad32480790f2a3c6f249c",
+          "duration_ms": 675
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4cf5a9fb6ea7de4df2c9ecc61411c4a9d87b7f0e70d82b9518f1452b0d7ac7e1",
+          "duration_ms": 793
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f51376cea6ded57b28fda54ea7d017f0ab0189411ca2c6f6502869df6bc6f2d2",
+          "duration_ms": 719
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f257cc4a31feaae3386969b1cb34f0a8b3ff63474bd149276591a469e6bf2a02",
+          "duration_ms": 647
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2168aaf287f10f396a048c47b487c6c784db878d7656504e826ca56d7bf428ad",
+          "duration_ms": 705
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3c6132cf6186c88530ed9fee54ff506f8e11d90284c5f71df8285e7718fa905d",
+          "duration_ms": 1169
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:996bdf9cac37b69ddddc9e2fb3f5a1672aab157dea636e690cfb9aa75aa7ee6f",
+          "duration_ms": 1103
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8a29897109acbbb8056d10825a087b6b2fe78b78c4997d1292d7d2d9a75c66f4",
+          "duration_ms": 925
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f97a461c6bc316d1446241ed2f7149de5e08942c48151851679fb5a669ed4cf3",
+          "duration_ms": 607
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC12"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a246a8ffb51f05ab1c42f75023e305e40fd00115f0ad07d448115af0db48a758",
+          "duration_ms": 797
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:a552deaa00d36bac5395c44c52b1ef029338fa2d59d4d2ad317cb60bf4ccea7b",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR2": "sha256:c35c5c0e627b91c71cae6ec2827fa5d9a01c410b9d39b8681b3fd3f4328213d0",
+          "R1.AC1": "sha256:eb693a3394a5d1f471ed6eb6ddaef481970b2f2abf7b4e0d6ba121465d068a2f",
+          "R1.AC2": "sha256:7f0825f1d8b39335c837eef873cbcd3b8c7b8d6423291eceaeaa5428136a818f",
+          "R1.AC3": "sha256:23adcea772190a0414b6226c1145d4dc258f66732e339e35dbfa0a93e05a0e76",
+          "R1.AC4": "sha256:3553ddcd65607aa0767d1a2b4562ce8bc11af5f4930869d0568bc72998f8f095",
+          "R1.AC5": "sha256:7cd28f18ea179f10a7b274cbb2f8e5a993c9c19222d03becd9db609fe4525576"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ffb01026b22c50eeec44fcb3464cf4a5f554af1c60f71446eea12a5b2b6ab853",
+          "duration_ms": 646
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:487360374b2d60fa24e1f20fa27d302daee7702381dc4fdf4e696ede7d2f628e",
+          "duration_ms": 1329
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0f187d9cad677b6e302b54abd776f380487114b718c935e2348767a52314ccf2",
+          "duration_ms": 560
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:97b524336f5e9aa0d4caef7367dca6b0e89dfc89e40d004c446324b64dd62e5d",
+          "duration_ms": 538
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R1.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:997a61c1d4cbab09d40a8e69d67cb3645e288edb375ac1065396ac3d02db8d84",
+          "duration_ms": 675
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:495918192f04c23806a84e1108924f34c286ea31bf4d6bf49897591cfcc1e69d",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:756a8049d94356913fab264e2e3c4a3d57c60039e896e47a4dcb4d30b573b713",
+          "NFR5": "sha256:bc3ba0ef1022ac3e955bb730b89c1c5207a15fd87a9d6446b9bfdbcbc9fe74c0",
+          "R5.AC1": "sha256:a7c8c5466945837d3c1cd6a84be14ef21e209db244db248f77c65b2fd38e1843",
+          "R5.AC10": "sha256:7e111633a8b120123d8f0d9d66c099aa7e474f868510f8b4463a24af8fffa4e4",
+          "R5.AC6": "sha256:fb36b2aa531314136045e51e0d491d7250cc26f44dc5e5cac47aadbab526d354",
+          "R5.AC7": "sha256:0bd8bf281294d667cc74e21718ba506caba3b7ac14e3baa493bd1aeb35f5249b",
+          "R5.AC8": "sha256:96f9e58a9aee7ac95b8b54800b00ec7579bee5f738004246c24810322ba2fa87",
+          "R5.AC9": "sha256:ea58bf5f02a8e01b56d95d1da3c969840f99ae439c98142289147d5375ac23e4",
+          "R6.AC1": "sha256:e7be44b30b112a97be94f9652453e594b9eef971d3d82b79f8fe800fc96307a4",
+          "R6.AC2": "sha256:98b4940d3aadd517e77fc9b7f827d014a19f2eee1ac8d2f74089190cfcb17a2d",
+          "R6.AC3": "sha256:9bba179b6cb696afb20a74d4a458d0d11c3e10dcb992e21d7eeea0476d89f1e7",
+          "R6.AC4": "sha256:6fdc30a9b633d3b35775f1b36f3ac4ffb8124939f90a08bd342e826a9bbe8c30",
+          "R7.AC11": "sha256:c73cdf2692e89f60c4c90293dc610a74c58f9b3a86234b915eb3e263b2e274ce"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2b78af9eef6061a9857510ec1f9ca8a1612652ca9aa111bf2179575714c733bc",
+          "duration_ms": 722
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a462c28a55917bbcd36e2e1fc218d29f7ec60b0d3efc59c86df47b05d16416ec",
+          "duration_ms": 739
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b4ee6ea4ee488ad71437ea5b48f243eb868bc2552fbc7b7b789832b001ed2d08",
+          "duration_ms": 666
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8b9b0df414f4efac72132f06ae3e8b9f496f907e1fa3dc289657a74472e1c57c",
+          "duration_ms": 581
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ca738c64004200095f9f56467e194f288802bd0081b173cd7024f25341ea7238",
+          "duration_ms": 687
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC10"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:598191fadf44fd6abc80f883f7aa9ff9fdda0ce92f32424a6d5124dab858726f",
+          "duration_ms": 755
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R6.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a99d54df118cbb2574d3e47f5065976029eb2b505e09d8a4c47ee97393cbb0e1",
+          "duration_ms": 610
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R6.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:11302a4b42b10ee1a4bf2a64e830ddc5c884830f32d2e0a43e95c5941f77f7d5",
+          "duration_ms": 1198
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R6.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:af127d7d00352c83be6b4a220e3493fbb9e99b2f14fe328fa820c22596999358",
+          "duration_ms": 648
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R6.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e7bdd827be8f1cea5148ac6e3659cd38873599ea34c60f1bf5d398caf9c00dc0",
+          "duration_ms": 649
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC11"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:91f2acbebe9db3f7a0cad266ab98cd5b414aebe4f4bcdf620865b597a9745c5c",
+          "duration_ms": 583
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:d0ced5757417347e4b329efa7782342bebc73a8ea53334e80174a8605259ed98",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:756a8049d94356913fab264e2e3c4a3d57c60039e896e47a4dcb4d30b573b713",
+          "NFR4": "sha256:a72f252bc110bf6d25dc36e6b49173edb67f1db4e73d9ecca4dae41ee037c10b",
+          "R2.AC10": "sha256:1083b146ce786c02e6948426e67e7f97c030f90e9f853832cd64402fd39488ed",
+          "R2.AC11": "sha256:47ca6d7f62fd35de4bade736b1328721c10bdd5eac190597a486132a2a3801b9",
+          "R2.AC9": "sha256:cd33848a99ae7617b44526724d434f6a941d6ec337c9ccf58fd4596c684769c2",
+          "R3.AC1": "sha256:e8dbb7ac2800becdf2a51985cc068e16d5417c6ee56236c9d0e9e46f44c2bbe0",
+          "R3.AC2": "sha256:41376a94ce8bec39e9d6bbbf2285747101c0ef129dc020d03a03f8c53d163874",
+          "R3.AC3": "sha256:d667b2ce5780564758cd2f6182f87f0fbe2909544d3f1f4137eb8c65244b590b",
+          "R3.AC4": "sha256:edf0c7e65d5ae64bbd1373852ff81e232b51fd1039c4308372a8a21ec1ab642b",
+          "R3.AC5": "sha256:6dd8b168899f63d4614cec9cc6fbc59cde30770ca5f30dd8d1f81149b520c216",
+          "R3.AC6": "sha256:4613ebdc99d0b47f5332ae1d800b66d813d06a73a5d864821bba66ef1cef4e9a",
+          "R3.AC7": "sha256:953f341d485b4c7087af29e19dc38af8e0f61f4d86e052701d835e7784f966fe",
+          "R3.AC8": "sha256:5920537ae72bdaf7eaba06a11e33d120d497e7a8e36c6a56fa35c7bfc8336c1d"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b46950e9c66d2a5316b77db67d2379fdb00bf6ba5ac7c0f19bb42bcc36620c7d",
+          "duration_ms": 801
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC10"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ed2c320560e7b3a5f8983f44c3d7725619b3c7fd743fa8dbe124b60c7e6cb8b6",
+          "duration_ms": 691
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC11"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2593aa10d38cd2c209f032640cdfcd7e7407862461d9a5933825ee4b5b7187bf",
+          "duration_ms": 718
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1356732b063bcd450680efa104fc915cbe8e60818da50c791cbc7456aac87c5f",
+          "duration_ms": 725
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c67799646903c2053ee9ba15d95cad34d1cd21eed01406dfa7242c710e3bab11",
+          "duration_ms": 1185
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:977d9994e9f1f3d3ad876882a86dc883b8d0b8b9a11118c7b94c5ea6e858a150",
+          "duration_ms": 993
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f1dd3976091e4497c4ca2c595012e7bcbef1f29347d93ed306c2ee59d634fcef",
+          "duration_ms": 762
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6596705e50f54ef7719ad6194752bb75c52f4cf9d133dc7557263e7d313937f4",
+          "duration_ms": 726
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:462d7c5eeafc8867c3be04fc8805627e065d6c66d3ff6cfebda89c1264b3c0fe",
+          "duration_ms": 659
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bfcc6d6666cc4dbafeac00452bbd5e48511f3e437507096dd1fa2a23a65699a8",
+          "duration_ms": 689
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R3.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1162c260ebf1cbb106d037b2f4899de34713a0303b0e6b5dbe8176fc0887f385",
+          "duration_ms": 639
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "5": {
+      "task_fingerprint": "sha256:60b0f94b4bab29ada9035ec1828a2571fb7fbf90721bdaab85da5da58f8944e2",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R2.AC2": "sha256:74741b2c6b3fd3582f0d71cf890892998aa6e0ee8afda8b674bf6a7fafef9c21",
+          "R2.AC3": "sha256:6f4753fdbdb3327e67e67af84aa3948a803667f1eecb0b831b49ba6a6d71b89f",
+          "R5.AC2": "sha256:2c5ffc2e8a7416b94ac271fd64898e55b5168828fbc66eae57f2aecda1ed2538",
+          "R5.AC3": "sha256:e6b4b4797eb6e26e2849987b895dbc96a0a1321d24624cd87849012bb3732078",
+          "R5.AC4": "sha256:bb5076f42dba7987712b496f60efbbe379656b5fc49b4a7a14be693496c33649",
+          "R5.AC5": "sha256:2d786b5aae813be1ab39da9c8b78f068b855d7e46f0053b190c61144181f033f"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:625b97b1e69ee72ae39cb1d4dd83e4f4f65e1ff758c38d646cfb9961c6876eb7",
+          "duration_ms": 632
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R2.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e2b1ccc277b7b6cb04d2ee26297f62f0ef5ec05f0421d9c8b974ccff7d9aa90a",
+          "duration_ms": 630
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2e5ee665ae799dec0f48ae7ffc2b0a3b4009a88ec5b57a803c7e28a994623b9b",
+          "duration_ms": 696
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:416d333a25be7603fe053c6c7eae6e063fd2ce910cd542b17bd911d4ac2df996",
+          "duration_ms": 705
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f5456217f899116666d2c382e8df0cf350354c7b68506f90a9472f3aeec1bffb",
+          "duration_ms": 661
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R5.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:52e9ecc1616ce32748c5c142be83ec841ff18ae7b5d25500c47fa6dd8f5c08e9",
+          "duration_ms": 640
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "6": {
+      "task_fingerprint": "sha256:9a02939eb6639eb5315fe6dbf62e3a19d2c5301562a1a0cbfeda6c39616ba61a",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR4": "sha256:a72f252bc110bf6d25dc36e6b49173edb67f1db4e73d9ecca4dae41ee037c10b",
+          "R4.AC1": "sha256:6cc424bb730fbcc84cf6809d140299acebb15871aa51bb6d05485adee00a1d85",
+          "R4.AC2": "sha256:3b366d6ab49bff5d903df07f70f8176d6fe34aba2b4fe27fa1b1ad78be145ddf",
+          "R4.AC3": "sha256:b8df46106432f9b21d9c23fca351765abdb41a156d8430dc616cc4817a7eed04",
+          "R4.AC4": "sha256:6c41c4989fc0f5181c7ccdb802e0fe533f5ccdcea2d210b435b85d9f91b3f339",
+          "R4.AC5": "sha256:f8fb6632dc118c8d10713fd59a25ad73419942e2f091047c7d280e718bf5e8a0",
+          "R4.AC6": "sha256:4b3de6f5a1565718613b9429cd72f1055a1a0edf40832df94be9e16ec2a0dfec",
+          "R4.AC8": "sha256:78f0d575e9d2a7442ecaf99a2c7e857f3160c68af494abb12cd1db41eb487680"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c05cf20826bf5ceda37de27f694bb3f52b5031d65957906c72d07fc16f72730a",
+          "duration_ms": 962
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0481c6202ba718b1b447c26a10cffb09a2b8ec79e08c1ffd2dcafb1aa2adddca",
+          "duration_ms": 664
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bed02d68fcf54d64d7083f812e0dfb7e5000ffe1faa0c5f36d0e96f237fbcf64",
+          "duration_ms": 821
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1407d80bb2d31f338413b90681de36314059cbfa34cefcc5f9aff86dd9a6cf62",
+          "duration_ms": 748
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ac354ba141e3fb081a9515f04acb65c73c973afe397ff431e717bf3ca8922955",
+          "duration_ms": 820
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a9eab9b5409e5d949eb0ed0c194bde70c7a51e02824d03f9a979951a40499778",
+          "duration_ms": 690
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b197ae8ae03deb2b743ee211d10c3b146ec763ad9de3cc614298cc6e6be08a6e",
+          "duration_ms": 657
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "7": {
+      "task_fingerprint": "sha256:7737b855b79894112719d836e11ad453d0f278d63e814b477083b82ade7255ac",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:756a8049d94356913fab264e2e3c4a3d57c60039e896e47a4dcb4d30b573b713",
+          "NFR4": "sha256:a72f252bc110bf6d25dc36e6b49173edb67f1db4e73d9ecca4dae41ee037c10b",
+          "NFR6": "sha256:8995e6011264a36f195e85c514e0d64a6e38d6e0f3b167a4b8585a7a4840f5d1",
+          "R4.AC7": "sha256:a8b5321c4ea2fdec051033610a55d6711832faf9fb8f42529404f50d3b33cb31",
+          "R6.AC5": "sha256:67d51ea0879661dfffd85504b42653c04acdfa544499bf6e740872d48fd118c9",
+          "R7.AC10": "sha256:b534187662d5a019f4ea580d31f1be932107e8ee3b8e3a7aa1e2de8b898aa7d7",
+          "R7.AC4": "sha256:4ea6ef8e6cf7843020c12c109457ccd250bd5682dbf3befa6b402436e116fbeb",
+          "R7.AC5": "sha256:42244c2bbf86e259af24a3de71878330fd3fcac4d0637856ead0d38ead8094dd",
+          "R7.AC6": "sha256:54190b38da0940dee5082c90035de90bece280db5014811f2bf4bf09944e1b00",
+          "R7.AC7": "sha256:92094730657ed3a647b808c3584a92324074a52a6a39bea1ef8f23da0caa4f57",
+          "R7.AC8": "sha256:7838f0bcf1b1bd0eba21ce94e08eb32e067dad7d4f2868f45d9a229685b76700",
+          "R7.AC9": "sha256:ca58a4d244f6aef073475df78faf43c47a992cc3eb6483fadc62750187450eea"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R4.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:13fdf668b23efb83c9bbe02943aa71524c929ea18ce786e81e7ff533e82d09ac",
+          "duration_ms": 1321
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R6.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:006f2e3551dbb0ac296f46dee87a383c7f15159ed4e9dbcfe180f3ae675fd9e9",
+          "duration_ms": 1773
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:55986293cd7c659a4dc6c04dd72aa5410eef44b6423de5560eccb7f4bc276c94",
+          "duration_ms": 975
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:40477c992c317abc9549d5a84e2f0ed772c4cbb817055c424dc16ab5b3462784",
+          "duration_ms": 811
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6f2c06eae5789b44afaf5d6db6831c7fca6db624ca935995b1c87aab7e2bd6ef",
+          "duration_ms": 762
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a8dd1e690c46a1af802940c58573dd3948cd95cf764ed893f7226967aa709d8a",
+          "duration_ms": 955
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8c18336b77fec0682bd5416aa5c4eb8a14671f2aa8238f32f506e369831ba6c0",
+          "duration_ms": 817
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:687dc24e340ee9e89a144f32445af26964c2d362d215102789707eec3c164158",
+          "duration_ms": 602
+        },
+        {
+          "command": [
+            "bash",
+            "tests/telemetry.test.sh",
+            "R7.AC10"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7ba6429c8892367e8968e39b3f51c9c245643f74535d0f7a5dd78f9d39a35095",
+          "duration_ms": 764
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:683968f9464513c8b555ec8319a4b61953c0716e690c35df8ab386237b7feb69",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+        "after_code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248"
+      },
+      "requirements_fingerprint": "sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e",
+      "design_fingerprint": "sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb",
+      "tasks_fingerprint": "sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa",
+      "code_identity": "sha256:2777d34faf78162a6321eca9ef632f6fffb0cc4a4d852ec3ac088a5703055248",
+      "tree": {
+        "commit": "6b181cf482326513c247eb9280b75bd6b29e885e",
+        "paths": {
+          "scripts/telemetry.py": "100755:e164e2b06c2ca2c7cd151d2c0a45f37a79e3612c",
+          "tests/mock-collector.py": "100755:417918ef98f6cab992964eecb61415740fa98411",
+          "tests/telemetry.test.sh": "100755:8057f4cbbecf9e2b21fd0cd30955633665a4b217"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:ff3d869418935e34020ae3fae074a4673bcc7250f036e3d7b16e392e952e8ec4",
+          "NFR1": "sha256:e207e603a2593a5b4bf7b0fe25403deac600b045b7728d2217e469b63b5f7d70"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cb9fd27ba1a093bcc88c8b54ae05af1f012da3bcfd746f41b8efc732c77c3cc7",
+          "duration_ms": 230099
+        },
+        {
+          "command": [
+            "env",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3ac60e048e19f5cea6945d39d05078fbeb2ff18125845194810aad22d2d06b82",
+          "duration_ms": 168707
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" \u0026\u0026 echo no-bytecode-in-scripts-or-tests"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b49ab83938848e9fef07751fdaad008f7a59ea417005194748ab4eac04ef8f3d",
+          "duration_ms": 6
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T11:55:51Z"
+    }
+  }
+}
