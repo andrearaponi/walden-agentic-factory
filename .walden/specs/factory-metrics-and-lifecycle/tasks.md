@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:54:04Z
+last_modified: 2026-12-04T14:55:06Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -141,7 +141,7 @@ Conventions of every task below:
     - `R4.AC5`: the exported span has the `traceId` that the test computes for item `A`.
     - `R4.AC6`: the `spec` span has `factory.item.phase.entry_seen` `false`, the `round_0` span `true`.
 
-- [ ] 4. Write a log for each question to the operator, and for each decision with the time it waited
+- [x] 4. Write a log for each question to the operator, and for each decision with the time it waited
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `NFR4`
   - Design: Architecture ("Reading `board/STATUS.md`": questions and decisions, "Times of the boards", "The records of a sample": question and decision, "The sampler state": questions and decisions), Testability Matrix (gap line of `R5.AC4`, `R5.AC10`, `R7.AC3`)
   - Verification:
