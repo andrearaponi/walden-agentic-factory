@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:55:06Z
+last_modified: 2026-12-04T14:55:42Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -195,7 +195,7 @@ Conventions of every task below:
     - `R5.AC11`: a sample that records question 3 of item `A`; the question removed and its decision added; a sample: the decision has the `traceId` of item `A`; a decision of question 9, never asked, has the round's.
     - `R5.AC12`: a decision whose text holds a marker: `operator.decision.text` holds it in `full`; in `metadata` no received request text holds it.
 
-- [ ] 5. Write a log for each finding of a review and each change of its state, and for each signal of the retrospective
+- [x] 5. Write a log for each finding of a review and each change of its state, and for each signal of the retrospective
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `NFR4`
   - Design: Architecture ("Reading the board of an item", "Reading `RETRO.md`", "Times of the boards", "The records of a sample": finding and signal, "The sampler state": findings and signals)
   - Verification:
