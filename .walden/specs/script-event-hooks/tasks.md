@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:57:22Z
+last_modified: 2026-12-04T12:58:25Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -205,7 +205,7 @@ Conventions of every task below:
     - `R6.AC7`: `preflight-delivery.sh` with no argument and `preflight-delivery.sh "$WT" --bogus` each exit 2, and the spool has no `delivery.preflight` line; contrast: the clean call then adds one.
     - `R2.AC9`: a row of `board/STATUS.md` gives `feat` the item `B`; a call `with-lock.sh plain -- true` started in `$WT`, `approve.sh feat requirements "$WT"` (stand-in `walden` answering 0) and `preflight-delivery.sh "$WT"`: the three spans are received with the `traceId` that the test computes for item `B`, which differs from the round's.
 
-- [ ] 6. Write an `operator.notify` log for each notification, and read the endpoint from `factory.env`
+- [x] 6. Write an `operator.notify` log for each notification, and read the endpoint from `factory.env`
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R2.AC8`, `NFR6`
   - Design: Architecture (`bin/notify.sh`, "Enabled or not, without a process": the reading of `factory.env`)
   - Verification:

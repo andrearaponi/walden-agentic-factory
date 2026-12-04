@@ -122,6 +122,7 @@ def V(x, k):
 def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
 def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
 def inc(): return [l for l in logs() if "lock.incident" in A(l)]
+def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
 def code(s): return s.get("status", {}).get("code")
 def ms(ns): return int(ns) / 1e6
 T = "\n".join(r["text"] for r in R)
@@ -741,6 +742,100 @@ c_R2_AC9() {
   eq "three spans are received" "$(q "$M_DIR" 'print(",".join(s["name"] for s in sp()))')" "lock.run,walden.approve,delivery.preflight"
   eq "they have the trace of item B" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp()))')" "$(item_trace B),$(item_trace B),$(item_trace B)"
   eq "which is not the trace of the round" "$(item_trace B | grep -c "^$(round_trace)$" || true)" 0
+  end_crit
+}
+
+# ================================================================ R7
+
+# notify_setup: the real scripts/notify.sh in the scratch factory, and stand-ins for herdr,
+# osascript and notify-send first in PATH, each answering the status in its file <name>.rc.
+notify_setup() {
+  cp "$SKILL/scripts/notify.sh" "$F/bin/notify.sh"
+  FAKE="$SCRATCH/notifiers"; mkdir -p "$FAKE"
+  local name
+  for name in herdr osascript notify-send; do
+    printf '#!/bin/sh\nexit "$(cat "%s/%s.rc" 2> /dev/null || echo 0)"\n' "$FAKE" "$name" > "$FAKE/$name"
+    chmod +x "$FAKE/$name"
+  done
+  stubs herdr=0 osascript=0 notify-send=0
+}
+# stubs name=status ...: what each stand-in answers.
+stubs() { local a; for a in "$@"; do printf '%s\n' "${a#*=}" > "$FAKE/${a%%=*}.rc"; done; }
+# notify <arguments>: bin/notify.sh with the stand-ins first in PATH; $RC is its status.
+notify() {
+  RC=0
+  PATH="$FAKE:$PATH" "$F/bin/notify.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+
+c_R7_AC1() {
+  begin R7.AC1; start_mock; enable; notify_setup
+  HERDR_ENV=1 notify "title" "body"
+  eq "the call exits 0" "$RC" 0
+  once
+  eq "exactly one log is received" "$(q "$M_DIR" 'print(len(logs()))')" 1
+  eq "with event.name operator.notify" "$(q "$M_DIR" "print(len(notes()))")" 1
+  end_crit
+}
+
+c_R7_AC2() {
+  begin R7.AC2; start_mock; enable; notify_setup; settings 'ROUND="r1"'
+  HERDR_ENV=1 notify "title" "body"
+  once
+  eq "the body of the log is [r1] title" "$(q "$M_DIR" "print(notes()[0]['body']['stringValue'])")" "[r1] title"
+  end_crit
+}
+
+c_R7_AC3() {
+  begin R7.AC3; start_mock; enable; notify_setup
+  local n
+  HERDR_ENV=1 notify "title" notify-marker-8d2f
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the log is received" "$(q "$M_DIR" "print(len(notes()))")" 1
+  has "and notify.body holds the marker" "$(q "$M_DIR" "print(V(notes()[0], 'notify.body'))")" "notify-marker-8d2f"
+  n=$(nreq "$M_DIR")
+  HERDR_ENV=1 notify "title" notify-marker-8d2f
+  once
+  eq "in metadata capture the log is received" "$(FROM=$n q "$M_DIR" "print(len(notes()))")" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("notify-marker-8d2f" in T)')" "False"
+  end_crit
+}
+
+c_R7_AC4() {
+  begin R7.AC4; start_mock; enable; notify_setup
+  HERDR_ENV=1 notify "in herdr" "b"
+  eq "the herdr call exits 0" "$RC" 0
+  stubs herdr=1 osascript=0 notify-send=0
+  notify "on the desktop" "b"
+  eq "the desktop call exits 0" "$RC" 0
+  stubs herdr=1 osascript=1 notify-send=1
+  HERDR_ENV=1 notify "bell" "b"
+  eq "the call whose notifiers all fail exits 0" "$RC" 0
+  once
+  eq "notify.channel is herdr, desktop and bell" "$(q "$M_DIR" "print(','.join(V(l, 'notify.channel') for l in notes()))")" "herdr,desktop,bell"
+  end_crit
+}
+
+c_R7_AC5() {
+  begin R7.AC5; start_mock; enable; notify_setup
+  notify
+  eq "no argument exits 2" "$RC" 2
+  notify --help
+  eq "--help exits 2" "$RC" 2
+  expect_gone "$(nm "neither made a spool")" "$F/state/telemetry/events.jsonl"
+  HERDR_ENV=1 notify t
+  eq "contrast: a call with a title writes one line" "$(spool_lines)" 1
+  end_crit
+}
+
+c_R2_AC8() {
+  begin R2.AC8; start_mock; notify_setup
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s  # mock' "$M_PORT" >> "$F/factory.env"
+  lock plain -- true
+  eq "with-lock.sh exits 0" "$RC" 0
+  eq "and wrote a lock.run line" "$(spool_count lock.run)" 1
+  HERDR_ENV=1 notify t
+  eq "notify.sh exits 0" "$RC" 0
+  eq "and wrote an operator.notify line" "$(spool_count operator.notify)" 1
   end_crit
 }
 
