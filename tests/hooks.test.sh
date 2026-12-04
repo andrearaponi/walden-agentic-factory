@@ -123,6 +123,7 @@ def sp(name=None): return [s for s in spans() if name is None or s["name"] == na
 def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
 def inc(): return [l for l in logs() if "lock.incident" in A(l)]
 def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
+def agent_logs(): return [l for l in logs() if V(l, "event.name") == "agent.lifecycle"]
 def code(s): return s.get("status", {}).get("code")
 def ms(ns): return int(ns) / 1e6
 T = "\n".join(r["text"] for r in R)
@@ -836,6 +837,160 @@ c_R2_AC8() {
   HERDR_ENV=1 notify t
   eq "notify.sh exits 0" "$RC" 0
   eq "and wrote an operator.notify line" "$(spool_count operator.notify)" 1
+  end_crit
+}
+
+# ================================================================ R8
+
+# agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file (the one of
+# tests/agents.test.sh, with a switch that makes `agent start` fail), and a team of two agents
+# on, and a third row that is off. agents <arguments> runs bin/agents.py as inside Herdr.
+agents_setup() {
+  FAKE="$SCRATCH/fake"; mkdir -p "$FAKE" "$SCRATCH/home"
+  cat > "$FAKE/herdr" <<'STUB'
+#!/usr/bin/env python3
+"""A stand-in for herdr: tabs, panes and agents live in the file $FAKE_HERDR."""
+import json, os, sys
+
+path = os.environ["FAKE_HERDR"]
+state = json.load(open(path)) if os.path.exists(path) else {"panes": {}, "agents": {}, "next": 1}
+args = sys.argv[1:]
+
+def option(name):
+    return args[args.index(name) + 1] if name in args else None
+
+def new_pane(tab, width, height):
+    pane = "p%d" % state["next"]
+    state["next"] += 1
+    state["panes"][pane] = {"tab": tab, "width": width, "height": height}
+    return pane
+
+def answer(result=None, code=0):
+    json.dump(state, open(path, "w"))
+    if result is not None:
+        print(json.dumps({"result": result}))
+    sys.exit(code)
+
+command = " ".join(args[:2])
+if command == "agent list":
+    answer({"agents": [{"name": name, "pane_id": agent["pane"], "agent_status": agent["status"]}
+                       for name, agent in sorted(state["agents"].items())]})
+if command == "tab create":
+    tab = "t%d" % state["next"]
+    state["next"] += 1
+    answer({"tab": {"tab_id": tab}, "root_pane": {"pane_id": new_pane(tab, 240, 60)}})
+if command == "pane layout":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    answer({"layout": {"panes": [{"pane_id": name, "rect": {"width": other["width"], "height": other["height"]}}
+                                 for name, other in sorted(state["panes"].items()) if other["tab"] == pane["tab"]]}})
+if command == "pane split":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    side = "width" if option("--direction") == "right" else "height"
+    pane[side] //= 2
+    answer({"pane": {"pane_id": new_pane(pane["tab"], pane["width"], pane["height"])}})
+if command == "agent start":
+    name, pane = args[2], option("--pane")
+    if os.path.exists(os.environ.get("FAKE_HERDR_FAIL", "/nonexistent")):
+        answer(code=1)            # the switch of the test: Herdr refuses every start
+    if name in state["agents"] or pane not in state["panes"]:
+        answer(code=1)            # a name is unique in a session
+    state["agents"][name] = {"pane": pane, "status": "idle"}
+    answer({})
+if command == "pane close":
+    pane = args[2]
+    state["panes"].pop(pane, None)
+    state["agents"] = {name: agent for name, agent in state["agents"].items() if agent["pane"] != pane}
+    answer({})
+answer(code=1)
+STUB
+  chmod +x "$FAKE/herdr"
+  local pi_args='--name {name} --model test/model --append-system-prompt {role_file}'
+  local claude_args='--name {name} --model test-model --permission-mode auto --append-system-prompt-file {role_file}'
+  printf '%s\t%s\t%s\t%s\n' t-spec spec pi "$pi_args" t-reviewer reviewer claude "$claude_args" > "$F/team.tsv"
+  printf '#off %s\t%s\t%s\t%s\n' t-implementer implementer pi "$pi_args" >> "$F/team.tsv"
+  export FAKE_HERDR="$SCRATCH/herdr.json" HERDR_WORKSPACE_ID=w1
+  unset FAKE_HERDR_FAIL
+}
+agents() {
+  RC=0
+  HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# up_and_add: up with the two agents that are on, then add the third.
+up_and_add() {
+  agents up
+  eq "up exits 0" "$RC" 0
+  agents add t-implementer
+  eq "add exits 0" "$RC" 0
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R8_AC1() {
+  begin R8.AC1; start_mock; enable; agents_setup
+  up_and_add
+  eq "three agent.lifecycle logs are received" "$(q "$M_DIR" "print(len(agent_logs()))")" 3
+  eq "each has agent.action start" "$(q "$M_DIR" "print(set(V(l, 'agent.action') for l in agent_logs()))")" "{'start'}"
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2; start_mock; enable; agents_setup
+  up_and_add
+  local expected
+  expected=$(python3 -B -c '
+import sys
+panes = {}
+for line in open(sys.argv[2], encoding="utf-8"):
+    p = line.rstrip("\n").split("\t")
+    panes[p[0]] = p[1]
+rows = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line.startswith("#off "): line = line[5:]
+    p = line.split("\t")
+    if len(p) >= 3: rows.append("%s %s %s %s" % (p[0], p[1], p[2], panes[p[0]]))
+print(",".join(sorted(rows)))' "$F/team.tsv" "$F/state/panes.tsv")
+  eq "name, role, kind and pane of each log are those of team.tsv and state/panes.tsv" \
+    "$(q "$M_DIR" "print(','.join(sorted('%s %s %s %s' % tuple(V(l, k) for k in ('agent.name', 'agent.role', 'agent.kind', 'agent.pane')) for l in agent_logs())))")" "$expected"
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3; start_mock; enable; agents_setup
+  agents up
+  agents remove t-reviewer
+  eq "remove exits 0" "$RC" 0
+  once
+  eq "one log has agent.action remove" "$(q "$M_DIR" "print([V(l, 'agent.name') for l in agent_logs() if V(l, 'agent.action') == 'remove'])")" "['t-reviewer']"
+  end_crit
+}
+
+c_R8_AC4() {
+  begin R8.AC4; start_mock; enable; agents_setup
+  : > "$SCRATCH/herdr.fail"
+  FAKE_HERDR_FAIL="$SCRATCH/herdr.fail" agents add t-implementer
+  eq "add exits 1" "$RC" 1
+  once
+  eq "one log is received" "$(q "$M_DIR" "print(len(agent_logs()))")" 1
+  eq "it has agent.action start-failed, ERROR and the name of the agent" "$(q "$M_DIR" "l = agent_logs()[0]; print(V(l, 'agent.action'), l['severityText'], V(l, 'agent.name'))")" "start-failed ERROR t-implementer"
+  end_crit
+}
+
+c_R8_AC5() {
+  begin R8.AC5; start_mock; enable; agents_setup
+  agents list
+  eq "list exits 0" "$RC" 0
+  agents up --dry-run
+  eq "up --dry-run exits 0" "$RC" 0
+  agents add t-implementer --dry-run
+  eq "add --dry-run exits 0" "$RC" 0
+  expect_gone "$(nm "none of them made a spool")" "$F/state/telemetry/events.jsonl"
+  agents add t-implementer
+  eq "contrast: add writes one line" "$(spool_lines)" 1
   end_crit
 }
 

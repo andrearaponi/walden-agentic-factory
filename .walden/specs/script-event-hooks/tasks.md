@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:58:25Z
+last_modified: 2026-12-04T13:00:03Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -235,7 +235,7 @@ Conventions of every task below:
     - `R7.AC5`: `notify.sh` with no argument and `notify.sh --help` each exit 2 and leave the spool absent; contrast: `notify.sh t` then writes one line.
     - `R2.AC8`: no endpoint in the environment; `factory.env` ends with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>  # mock`, written with no newline after it: `with-lock.sh plain -- true` appends one `lock.run` line, and `notify.sh t` one `operator.notify` line.
 
-- [ ] 7. Write an `agent.lifecycle` log for each agent started, not started or removed
+- [x] 7. Write an `agent.lifecycle` log for each agent started, not started or removed
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`
   - Design: Architecture (`bin/agents.py`), Failure Modes And Tradeoffs (`R8.AC4` costs 12 seconds)
   - Verification:
