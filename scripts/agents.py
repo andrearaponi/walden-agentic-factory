@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agents.py — the factory's agents in Herdr: start the team, add one, remove one.
 
-  bin/agents.py up [--dry-run]               start every enabled agent of team.tsv in a new tab
+  bin/agents.py up [--dry-run]               start every enabled agent of team.tsv in a new tab,
+                                             and the telemetry daemon when telemetry is enabled
   bin/agents.py add NAME [--like OTHER] [--dry-run]
                                              start one more agent: a row of team.tsv that is
                                              off, or a copy of OTHER's row under the new name
@@ -452,6 +453,31 @@ def show(command):
     print("  " + " ".join(shlex.quote(part) for part in command))
 
 
+def start_telemetry_daemon():
+    """Start bin/telemetry.py --daemon when telemetry is enabled, and print what it printed. It never
+    changes what `up` does: a failure is one line on standard error."""
+    if not telemetry_enabled():
+        return
+    command = [os.path.join(ROOT, "bin", "telemetry.py"), "--daemon"]
+    try:
+        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
+        why = "no bin/telemetry.py"
+    except OSError as error:
+        why = error.strerror or "error"
+    except subprocess.TimeoutExpired:
+        why = "no answer in 30 s"
+    else:
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                print(line)
+            return
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        why = lines[-1] if lines else "exit %d" % proc.returncode
+    print("agents: the telemetry daemon did not start (%s): bin/telemetry.py --daemon starts it"
+          % " ".join(why.split()), file=sys.stderr)
+
+
 def cmd_up(dry):
     rows = [row for row in load_team() if not row["off"]]
     if not rows:
@@ -486,6 +512,7 @@ def cmd_up(dry):
         save_panes(panes)
         start_agent(row, pane)
     cmd_list()
+    start_telemetry_daemon()
 
 
 def cmd_add(name, like, dry):

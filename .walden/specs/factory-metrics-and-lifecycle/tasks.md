@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T15:01:15Z
+last_modified: 2026-12-04T15:18:55Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -315,7 +315,7 @@ Conventions of every task below:
     - `R2.AC4`: an item in `## Items`; `--daemon --interval 0.2 --sample-interval 1`, the test's clock read when it returns: the mock receives `factory.items` points with three distinct times within 10 seconds; consecutive times are at least 0.9 seconds apart; the distinct times are no more than the whole seconds elapsed since the start, plus one; `--stop`. Then `--daemon --interval 0.2` alone: once the first `factory.items` point arrived, 3 seconds later the points have exactly one distinct time; `--stop`.
     - `R2.AC9`: the stand-in `bin/status.py` that exits 1; `--daemon --interval 0.2 --sample-interval 1`; after 2.5 seconds `kill -0` of its pid succeeds and `daemon.log` has a line `sample failed`; the real `bin/status.py` put back: `factory.items` points reach the mock within 10 seconds with no other command; `--stop`.
 
-- [ ] 9. Start the daemon from `bin/agents.py up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
+- [x] 9. Start the daemon from `bin/agents.py up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
   - Requirements: `R1.AC2`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `NFR2`, `NFR3`
   - Design: Architecture ("`bin/agents.py up`", "What the sampling changes for the tests of `otel-core-and-exporter`": `tests/hooks.test.sh`)
   - Verification:
