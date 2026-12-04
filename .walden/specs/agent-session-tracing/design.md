@@ -33,7 +33,7 @@ The records of a session never go through the spool: they are built in memory, i
 
 ### Where the cycle reads sessions
 
-`cycle(ROOT, settings)` of `otel-core-and-exporter` handles its sources in order: first `events.jsonl`, then each session file, in the order of `sorted()` on their paths. Everything runs under `export.lock`, and the first failed request stops the cycle as it does for the spool (`R7.AC4`). While telemetry is disabled, `--once` and `--daemon` exit before the cycle, so no session file is opened and nothing is written (`R1.AC7`, `NFR2`).
+`export_pass(cfg)` of `otel-core-and-exporter` takes `export.lock` and runs `_export_locked(cfg)`, which handles its sources in order: first `events.jsonl`, then each session file, in the order of `sorted()` on their paths. Everything runs under `export.lock`, and the first failed request stops the cycle as it does for the spool (`R7.AC4`); `write_last` records the result of the whole cycle. While telemetry is disabled, `--once` and `--daemon` exit before the cycle, so no session file is opened and nothing is written (`R1.AC7`, `NFR2`).
 
 ### Session folders (`R1`)
 
@@ -41,9 +41,9 @@ The records of a session never go through the spool: they are built in memory, i
 
 - *The folders of the factory:* `ROOT` and `REAL` of `otel-core-and-exporter`, once each when they are equal (`R1.AC3`).
 - *pi:* `<home>/.pi/agent/sessions/--<folder.strip("/").replace("/", "-")>--/`, where `<home>` is `os.path.expanduser("~")`, so `HOME` decides it.
-- *Claude Code:* `<config>/projects/<re.sub(r"[^A-Za-z0-9-]", "-", folder)>/`, where `<config>` is `os.path.expanduser(environ["CLAUDE_CONFIG_DIR"])` when that variable is set and not empty, and `<home>/.claude` otherwise (`R1.AC2`). A name longer than 200 characters is looked up as `glob(<projects>/<name[:200]>*)`, as `scripts/session-costs.py#claude_folders` does.
-- *The files:* `glob(<session folder>/*.jsonl)`, so only files directly in the folder: a `subagents/` folder below it and folders named after other paths are never read (`R1.AC4`). Each file is taken once, by its real path. The kind of a file, `pi` or `claude`, is the kind of the folder it was found in.
-- A folder that does not exist gives no file (`R1.AC5`). An `OSError` while listing a folder, or while opening or reading a file (`PermissionError`, `IsADirectoryError`, a file removed between the listing and the read), skips that folder or file for this cycle: its cursor entry stays as it was and the cycle goes on (`R1.AC6`). Such a skip is not a failure of the cycle.
+- *Claude Code:* `<config>/projects/<re.sub(r"[^A-Za-z0-9-]", "-", folder)>/`, where `<config>` is `os.path.expanduser(environ["CLAUDE_CONFIG_DIR"])` when that variable is set and not empty, and `<home>/.claude` otherwise (`R1.AC2`). A name longer than 200 characters is looked up as every entry of `os.listdir(<projects>)` that starts with `name[:200]`, the rule of `scripts/session-costs.py#claude_folders` without `glob`, so a `[` or `]` in the factory path is never read as a pattern.
+- *The files:* the entries of `os.listdir(<session folder>)` whose name ends with `.jsonl`, joined to the folder, so only entries directly in the folder: a `subagents/` folder below it and folders named after other paths are never read (`R1.AC4`). Each file is taken once, by its real path. The kind of a file, `pi` or `claude`, is the kind of the folder it was found in. An entry that is a folder (such as one named `bad.jsonl`) fails at `open` with `IsADirectoryError` and is skipped by the rule below.
+- A folder that does not exist gives no file (`R1.AC5`). An `OSError` while listing a folder (`os.listdir` of a `chmod 000` folder raises `PermissionError`), or while opening or reading a file (`PermissionError`, `IsADirectoryError`, a file removed between the listing and the read), skips that folder or file for this cycle: its cursor entry stays as it was and the cycle goes on (`R1.AC6`). Such a skip is not a failure of the cycle.
 - Files are opened with `open(path, "rb")` and only read: never written, moved, locked or touched (`R1.AC8`, `NFR3`).
 
 No new environment variable (`C3`): `HOME` and `CLAUDE_CONFIG_DIR` only, read like `scripts/session-costs.py` reads them.
@@ -78,15 +78,24 @@ No new environment variable (`C3`): `HOME` and `CLAUDE_CONFIG_DIR` only, read li
 
 The state in `session` is the state of the reader at `offset`: reading from `offset` with it gives the same records as reading the file from its start. So a cycle reads only the bytes after `offset` (`R7.AC1`, `NFR6`), plus, while a Claude Code response is held, the lines of that response and those after it, again. The two exceptions are a few single lines read again with `seek` in `full` capture: the prompt at `prompt` and the line of a pending call at its `line`, for their texts.
 
-The entry is saved with the `write_whole` of `otel-core-and-exporter`, only after every request of the batch got a 2xx (`R7.AC4`). A file whose size is smaller than `offset` starts again at 0 with `generation` + 1 and an empty `session` (`R7.AC7`). A file whose size equals `offset` and that holds no Claude Code response is not opened.
+The entry is saved with the `write_whole` of `otel-core-and-exporter` (through `save_cursors`), only after every request of the batch got a 2xx (`R7.AC4`). A file whose size is smaller than `offset` starts again at 0 with `generation` + 1 and an empty `session` (`R7.AC7`); as for the spool, that reset reaches the disk only with the first batch the collector accepts. A file whose size equals `offset` and that holds no Claude Code response is not opened.
+
+A `session` object that is not in the shape above (not an object, `kind` not `pi` or `claude`, a field of the wrong type, an offset in `prompt` or a call's `line` not a non-negative integer below `offset`, a time that is not a decimal text, a span identifier not 16 lowercase hex) is not trusted: the file is read again from offset 0 with its `generation` and an empty `session`. Its spans keep their derived identifiers, so a backend sees the same spans again, as after a lost `cursors.json` (`R7.AC5`). `valid_cursors` of `otel-core-and-exporter` checks only `offset` and `generation`, so a bad `session` never sets aside the cursors of the other sources.
 
 <!-- assumed: the session entries share cursors.json with the spool's entry; otel-core-and-exporter's design says that later features add keys for their sources (source: otel-core-and-exporter design, "Where the script finds things"). -->
 
 ### Reading a session file
 
-`read_session(path, entry, ctx)` reads complete lines from `offset` (a last line without `\n` is left for a later cycle, `R7.AC6`), parses each with `json.loads`, and skips a line that is not a JSON object (`R7.AC6`). A field of the wrong type counts as absent; a line never raises an error. `ctx` holds what the cycle read once: the capture mode, the items of `board/STATUS.md`, the roles of `team.tsv`, the panes of `state/panes.tsv`, the round identifier.
+`read_session(path, entry, ctx)` reads complete lines from `offset` (a last line without `\n` is left for a later cycle, `R7.AC6`), parses each with `json.loads(text, parse_float=Decimal, parse_constant=_reject)`, the parser of `parse_line` of `otel-core-and-exporter`, and skips a line that is not UTF-8, not JSON, or not a JSON object, and a line with `NaN`, `Infinity` or `-Infinity` (`R7.AC6`). So a fraction is a `Decimal`, never a `float`, and the mapping of `otel-core-and-exporter` writes it as `doubleValue`. A field of the wrong type counts as absent; a line never raises an error. `ctx` holds what the cycle read once: the capture mode, the items of `board/STATUS.md`, the roles of `team.tsv`, the panes of `state/panes.tsv`, the round identifier.
 
-Times. A pi `message.timestamp` is milliseconds as a JSON number; a `timestamp` of a line is ISO 8601 text such as `2026-01-01T00:00:01.250Z`. Both become seconds as `Decimal`, exact to the nanosecond: whole seconds from `datetime` in UTC plus the fraction digits of the text, or the milliseconds divided by 1000. A time that cannot be read is absent.
+Numbers. A *count* (a token count, `durationMs`) is a JSON integer: an `int` that is not a `bool`. A *number* (a cost, a pi millisecond time) is a count or a `Decimal`, finite, through `_number` of `otel-core-and-exporter`, which drops `bool`, overflow and non-finite values.
+
+Times. A pi `message.timestamp` is milliseconds as a JSON number; a `timestamp` of a line is ISO 8601 text such as `2026-01-01T00:00:01.250Z`. Both become seconds as `Decimal`, exact to the nanosecond:
+
+- milliseconds: `Decimal(number) / 1000`;
+- ISO text: it must match `(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,9})?(Z|[+-]\d\d:\d\d)?` whole. The whole seconds are `int(datetime.fromisoformat(<date and time> + <offset>).timestamp())`, where `<offset>` is `+00:00` for `Z` or no offset; the fraction is `Decimal("0" + <fraction>)` and is added after. The fraction is split off before `fromisoformat` because Python 3.9 refuses a `Z` and any fraction of other than 3 or 6 digits (`.250Z`, `.25+00:00` and nine digits all raise `ValueError` on Python 3.9.6).
+
+A time that does not match, that `fromisoformat` refuses, or that is before 1970 is absent. A record's times are converted to integer nanoseconds with `_time_ns` of `otel-core-and-exporter` when the record is built (see "The records").
 
 **pi lines** (`type`):
 
@@ -101,7 +110,7 @@ Times. A pi `message.timestamp` is milliseconds as a JSON number; a `timestamp` 
 **Claude Code lines** (`type`), skipping every line whose `isSidechain` is `true` (a sub-agent's line in an older file, out of scope):
 
 - any line with `sessionId` → `conversation`; with `agentName` → `agent`.
-- `assistant` whose `message.model` does not start with `<` → a part of a response (see "Claude Code responses").
+- `assistant` whose `message.model` does not start with `<` → a part of a response (see "Claude Code responses"). Two parts belong to the same response only when both have a `message.id` that is a non-empty string and the two are equal. A part without one is a response of its own: the next `assistant` line, whatever its `message.id`, is a line of another response.
 - `user` whose content has a `tool_result` part → for each such part, the result of the pending call whose `id` equals its `tool_use_id`. A line that is both text and `tool_result` counts as results only.
 - `user` whose content is text: a string, or a list of parts of which none is a `tool_result` and at least one is `text` → a prompt.
 - `system` with `subtype` = `compact_boundary` → an `agent.compaction` record.
@@ -124,7 +133,7 @@ A tool result does not end it: its call becomes a span when the response is comp
 
 When its first line is read, the reader notes a *checkpoint*: the offset of that line and a copy of the state. The start time of the response is `time` at that moment, the time of the line before it, or the time of its own first line when no line before it had one (`R2.AC12`).
 
-<!-- assumed: "the time of the session line before its first line" is the time of the last line before it that has a valid timestamp; Claude Code writes lines without one (such as `last-prompt` and `ai-title`), and they are skipped (source: R2.AC12, local session files). --> Each later part adds its `tool_use` parts to the response. When the response is complete:
+<!-- assumed: "the time of the session line before its first line" is the time of the last line before it that has a valid timestamp; Claude Code writes lines without one (such as `last-prompt` and `ai-title`), and they are skipped (source: R2.AC12, local session files). --> Each later part adds its `tool_use` parts to the response and, in `full` capture, appends its `thinking` and `text` parts to the response's thinking and completion texts, in the order of the lines (`R6.AC2`). When the response is complete:
 
 - its `agent.turn` record takes the `usage` and `message.model` of its last line, so its tokens count once (`R2.AC5`), and the time of its last line as end time (`R2.AC12`);
 - the results read while it was held give their `agent.tool_call` records; its other calls become pending;
@@ -148,14 +157,14 @@ A missing file, or no `## Items` table, gives no item (`R4.AC8`).
 The text of a prompt is its string, or its `text` parts joined with `\n`. It is read for the item in both capture modes; it is exported only in `full` (`R6.AC1`). A prompt:
 
 1. names item `<id>` when the text matches `^\s*Item ([A-Za-z0-9._-]+):` and `<id>` is an item (`R4.AC1`);
-2. otherwise names the one item for which `board/<id>-`, not preceded by a letter, digit, `.`, `_` or `-`, appears in the text, when exactly one does (`R4.AC2`);
+2. otherwise, for each id of `ctx.items`, the reader looks for `board/<id>-` not preceded by a letter, digit, `.`, `_` or `-`; the prompt names that item when exactly one id is found (`R4.AC2`). The search is one per known id, never a capture of `board/([A-Za-z0-9._-]+)-`: such a capture is greedy and reads `board/A-otel-core-and-exporter.md` as id `A-otel-core-and`;
 3. otherwise names none.
 
 A prompt that names an item sets `item`; one that names none leaves it (`R4.AC3`). Every prompt sets `prompt` to its offset. A response takes `prompt` at its first line and clears it; a tool result clears it too, so only a response that follows its prompt directly carries the prompt's text (`R6.AC2`).
 
 When a response is complete, its item and the rule that chose it are, in this order:
 
-1. `item`, the sticky item at its start: source `prompt` (`R4.AC1` to `R4.AC3`);
+1. `item`, the sticky item at its start, when it is still an item of `ctx.items` of this cycle: source `prompt` (`R4.AC1` to `R4.AC3`). A sticky item that is no longer in the table (a row removed, or `board/STATUS.md` gone, `R4.AC8`) is passed over, and the next rules decide;
 2. the paths of its tool calls: each match of `(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)` in the JSON text of each call's arguments gives a worktree name; when the names match the worktree name of exactly one item, that item, source `path` (`R4.AC4`);
 3. the agent of the session, when it is a holder of exactly one item: that item, source `holder` (`R4.AC5`);
 4. none: the trace of the round (`R4.AC6`).
@@ -166,7 +175,11 @@ A compaction takes rules 1, 3 and 4 at its line (`R4.AC9`). The pending calls of
 
 ### The records
 
-Each record is a dict in the shape of spool record version 1: `kind: "span"`, `name`, `start`, `end` (seconds as `Decimal`), `item`, `span_id`, `parent_span_id`, `status`, `attrs`, and, only in `full` capture, `content`. One field is new: `links`.
+Each record is the dict that `_check_record` of `otel-core-and-exporter` returns for a valid span line, built directly, with every key that `to_span` reads: `kind: "span"`, `name`, `item` (`None` for the round), `start` and `end` as integer nanoseconds, `span_id`, `parent_span_id` (`None` when it has none), `status` (`"error"` or `None`), `status_message` (`None`), `attrs` (a dict), `content` (a dict, empty in `metadata` capture), and one new key, `links` (a list, possibly empty). `to_span(rec, 0, generation, cfg)` maps it; its `offset` argument is never used, because every record of a session has its `span_id`.
+
+Times of a record. The reader keeps times as `Decimal` seconds ("Times" above) and converts each with `_time_ns` when it builds the record, so `startTimeUnixNano` is `1764843000500000000`, never `1764843000.5`. A start or end that is absent takes the other one; when both are absent, they take `time` of the state, the last valid time read before the line; when that is absent too, the record is not made, and the reader's state moves on as if it had been (its calls still become pending, the cursor still passes the line), so such a line never jams the file. A start after its end is set to the end. `_time_ns` refuses negative times, so no record has a time before 1970.
+
+Numbers of a record. Each token attribute is a count, else 0, so it is an `int` and maps to `intValue` (`R2.AC4`). `factory.cost.estimated_usd` is a number converted with `Decimal(value)`, so an integer cost such as `0` or `2` maps to `doubleValue` too (`R2.AC6`); a cost that is not a number gives no attribute.
 
 **Identifiers** (`R7.AC5`), each the first 16 hex characters of a SHA-256, with the zero rule of `otel-core-and-exporter` (an all-zero value has its last character replaced with `1`):
 
@@ -195,7 +208,7 @@ The trace identifier is the `trace_id(round_id, item)` of `otel-core-and-exporte
 | `factory.cost.estimated_usd` | `usage.cost.total`, or `usage.cost` when it is a number | never |
 | start, end | `message.timestamp`; + `durationMs` | see "Claude Code responses" |
 
-A token count that is absent or not an integer counts as 0, so the four token attributes are always integers (`R2.AC4`). A pi response without `message.timestamp` starts at the time of its line; without `durationMs` it ends when it starts.
+A token count that is absent or not a count counts as 0, so the four token attributes are always integers (`R2.AC4`). A pi response without `message.timestamp` starts at the time of its line; without `durationMs`, or with one that is not a count or is negative, it ends when it starts.
 
 Agent attributes, on every span of this feature (`R2.AC7` to `R2.AC10`, `R3.AC3`): `agent.kind` (`pi` or `claude`); `agent.name` and `gen_ai.agent.name` when `agent` is known; `agent.role`, the second column of its row of `team.tsv`, read as `scripts/agents.py#load_team` reads it (a row that starts with `#off ` counts, other `#` lines do not); `agent.pane`, the second column of its row of `state/panes.tsv`.
 
@@ -203,7 +216,7 @@ Item attributes, on `agent.turn`, `agent.tool_call` and `agent.compaction` spans
 
 Links (`R5`): an `agent.turn` span in the trace of an item has `links` = `[{"trace_id": trace_id(round_id, None), "span_id": round_span_id}]`; one in the trace of the round has none.
 
-**`agent.tool_call`** (`R3`): child of the response (`parent_span_id` = the response's span identifier, same `item`, `R3.AC2`); `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id` (`R3.AC3`); `status` = `error` when the pi result's `isError` or the Claude Code part's `is_error` is `true`, else no status (`R3.AC6`). Times: pi, end = the result's `message.timestamp` and start = end − `durationMs` (`R3.AC4`); Claude Code, start = the time of the line of the `tool_use` part, end = the time of the line of the result (`R3.AC5`). A start after its end is set to the end.
+**`agent.tool_call`** (`R3`): child of the response (`parent_span_id` = the response's span identifier, same `item`, `R3.AC2`); `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id` (`R3.AC3`); `status` = `error` when the pi result's `isError` or the Claude Code part's `is_error` is `true`, else no status (`R3.AC6`). Times: pi, end = the result's `message.timestamp`, else the time of the result's line, and start = end − `durationMs`, where a `durationMs` that is absent, not a count or negative counts as 0 and a start below 0 is 0 (`R3.AC4`); Claude Code, start = the time of the line of the `tool_use` part, end = the time of the line of the result (`R3.AC5`). The rules of "Times of a record" fill an absent time and set a start after its end to the end.
 
 **`agent.compaction`** (`R2.AC14`): start and end = the time of its line; the agent and item attributes; for pi, the four token attributes and the cost from its `usage` when it has one. A Claude Code compaction has no token attribute.
 
@@ -217,18 +230,18 @@ Links (`R5`): an `agent.turn` span in the trace of an item has `links` = `[{"tra
 | `agent.tool_call` | `gen_ai.tool.call.arguments` | the call's `arguments` (pi) or `input` (Claude Code) as compact JSON text |
 | `agent.tool_call` | `gen_ai.tool.call.result` | the result's text: its string, or its `text` parts joined with `\n` |
 
-An empty text gives no attribute. In `metadata` capture no record gets `content`, and the reader does not keep the texts of thinking, completions or results; it reads the arguments of a call only to find worktree names, and keeps none of them (`R6.AC1`, `NFR4`). No path of a tool call reaches any other attribute: the worktree name it gives is used only to choose the item (`R6.AC6`).
+An empty text gives no attribute. A text read again with `seek` (the prompt at `prompt`, or the line of a pending call at its `line`, in `full` capture only) is used only when the line at that offset can be read, is a complete line, parses as above, and is still that prompt or that call (the same `type` and role, and for a call a part with the same call id); otherwise the text is absent, and the span is exported without it. An `OSError` at that read is handled the same way, never as a skip of the file. In `metadata` capture no record gets `content`, and the reader does not keep the texts of thinking, completions or results; it reads the arguments of a call only to find worktree names, and keeps none of them (`R6.AC1`, `NFR4`). No path of a tool call reaches any other attribute: the worktree name it gives is used only to choose the item (`R6.AC6`).
 
 <!-- assumed: the texts use factory.prompt, factory.thinking and factory.completion, because the OpenTelemetry semantic conventions carry messages as structured gen_ai.input.messages and gen_ai.output.messages, not as one text each; gen_ai.tool.call.arguments and gen_ai.tool.call.result are the conventions' own names (source: requirements, names that this feature adds take the prefix factory.). -->
 
 ### Changes to the mapping of `otel-core-and-exporter`
 
-- A span record may carry `links`: a list of objects with `trace_id` (32 lowercase hex) and `span_id` (16 lowercase hex), not all zero. The mapping writes them as OTLP `links: [{"traceId", "spanId"}]`; an invalid entry is dropped. It is optional in spool record version 1, so a writer of the spool may use it too.
-- The records of a session are handed to the mapping directly, not read from the spool, so they are not validated as spool lines; they follow the same rules.
+- A span record may carry `links`: a list of objects with `trace_id` (32 lowercase hex) and `span_id` (16 lowercase hex), not all zero. `to_span` writes them as OTLP `links: [{"traceId", "spanId"}]`, and writes no `links` key when the list is absent or empty; an invalid entry is dropped. `_check_record` keeps a valid `links` of a spool line, so it is optional in spool record version 1 and a writer of the spool may use it too.
+- The records of a session are handed to `to_span` directly, not read from the spool, so they do not pass `_check_record`: the reader builds them in its output form ("The records"), with integer nanoseconds, `Decimal` or `int` numbers and every key present.
 
 ### Batches (`R7`)
 
-The records of one session file are sent in batches of at most 500 records, or fewer when the texts of their `content`, each counted at no more than 65536 bytes, reach 4 MiB, and always at least one record. A batch ends only at a line after which no Claude Code response is held, so the cursor saved after it is that line's end and the state there. After every request of a batch got a 2xx, the file's entry is saved; on a failure the cycle stops and the entry stays (`R7.AC4`). With nothing to send, the entry is still saved when it changed (for example a new `time`), so a file of system lines is not read again.
+The records of one session file are sent in batches of at most 500 records, or fewer when the texts of their `content`, each counted at no more than 65536 bytes, reach 4 MiB, and always at least one record. A batch ends only at a line after which no Claude Code response is held, so the cursor saved after it is that line's end and the state there. When a batch reaches its limit while a Claude Code response is held, it is cut at the checkpoint of that response: the records made before the checkpoint are sent, the cursor saved is the checkpoint's offset and state, and the next batch starts by reading the response again from its first line. A batch is larger than the limits only when it starts at a checkpoint and the held response alone, with its tool calls, goes past them; the reader then keeps reading until the response is complete or held at the end of the file. After every request of a batch got a 2xx, the file's entry is saved; on a failure the cycle stops and the entry stays (`R7.AC4`). With nothing to send, the entry is still saved when it changed (for example a new `time`), so a file of system lines is not read again.
 
 ### Test harness
 
@@ -265,6 +278,9 @@ The records of one session file are sent in batches of at most 500 records, or f
 - **One request per session file with new lines**: twenty active agents make up to twenty requests per cycle. Accepted for a simple cursor per file.
 - **Paths in prompts and tool texts**: in `full` capture, `clean` of `otel-core-and-exporter` replaces the factory path and `HOME`; other paths stay (as for the spool).
 - **Claude Code's `isSidechain` lines**: skipped, as sub-agent work, which is out of scope.
+- **A line with `NaN` or `Infinity`**: skipped whole, like any line that is not valid JSON (`R7.AC6`). The CLIs write JSON with `JSON.stringify`, which never writes them.
+- **A line whose span has no time at all** (no time on it and no valid time before it in the file): no span is made for it, and the cursor passes it. Its calls still wait for their results, under the identifier of the span that was not made.
+- **A cursor entry whose `session` object is damaged**: the file is read again from its start; the backend receives its spans a second time, with the same identifiers.
 - **A Claude Code meta prompt** (a `user` text line that the CLI writes itself, `isMeta`): it is a prompt by the requirements' definition, so it completes a held response and can be the prompt of `factory.prompt`. It names no item, so it changes no attribution.
 
 ## Verification Plan
@@ -277,64 +293,64 @@ Cost: about 55 criteria, each with its own scratch factory (about 0.7 s) and one
 
 ### Testability Matrix
 
-Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (of `otel-core-and-exporter`: `cycle`, `clean`, the span mapping, `trace_id`, `write_whole`, `save_cursors`; not written yet, read from its design), `scripts/session-costs.py#pi_folders`, `#claude_folders` and `#main` (the folder rule), `scripts/approve.sh` (the Items rule), `scripts/agents.py#load_team`, `#load_panes`, `tests/mock-collector.py`, `tests/lib.sh#new_factory`, `#wait_for`.
+Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` of `otel-core-and-exporter`, merged at its reviewed code (`export_pass`, `_export_locked`, `parse_line` and `_reject`, `_number`, `_time_ns`, `_check_record`, `to_span`, `any_value`, `Cleaner`, `sha`, `trace_id`, `load_cursors`, `valid_cursors`, `save_cursors`, `write_whole`, `write_last`), `scripts/session-costs.py#pi_folders`, `#claude_folders` and `#main` (the folder rule), `scripts/approve.sh` (the Items rule), `scripts/agents.py#load_team`, `#load_panes`, `tests/mock-collector.py`, `tests/lib.sh#new_factory`, `#wait_for`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
 | `R1.AC1` | scratch `HOME`; pi file with 2 responses in the folder of `$F`; `--once` | spans received | 2 `agent.turn` | example | inner loop | none: platform control (`HOME`) |
 | `R1.AC2` | Claude file with 2 responses (released by a prompt) under `$HOME/.claude/projects`, then a second factory with `CLAUDE_CONFIG_DIR` | spans received per run | 2 `agent.turn` each | example | inner loop | none |
-| `R1.AC3` | `$F` reached by a link; one pi file in the folder of the link path, one in the folder of the real path; `--once` through the link | `gen_ai.response.id` of spans | both files' ids | example | inner loop | none |
+| `R1.AC3` | `$F` reached by a link named `l[1]`; one pi file in the folder of the link path, one in the folder of the real path; `--once` through the link | `gen_ai.response.id` of spans | both files' ids | example | inner loop | none |
 | `R1.AC4` | pi and Claude files in folders of another path; Claude file in `<session>/subagents/`; one factory file | response ids received | only the factory file's | example | inner loop | none |
 | `R1.AC5` | empty scratch `HOME`, no `CLAUDE_CONFIG_DIR`; one spool span | exit; spans | 0; the spool span only | example | inner loop | none |
 | `R1.AC6` | a readable file beside a folder named `bad.jsonl`; when not root, also a `chmod 000` file and a `chmod 000` Claude folder | exit; spans; `last.json` | 0; the readable file's turns; `"ok": true` | example | inner loop | none: a folder named `*.jsonl` cannot be read even by root |
 | `R1.AC7` | session files; endpoint unset; `--once` | `requests.jsonl`; `state/telemetry/` | no request; not created | example | inner loop | none |
 | `R1.AC8` | session files; `--once`; then `--daemon --interval 0.2` until a request, `--stop` | `cksum` and `st_mtime_ns` of each file | equal before and after | example | checkpoint | none |
-| `R2.AC1` | pi file with 3 responses; Claude response over 3 part lines, then a prompt; Claude response with parts around a `tool_result` | span counts | 3; 1; 1 with both tool calls as children | example | inner loop | none |
+| `R2.AC1` | pi file with 3 responses; Claude response over 3 part lines, then a prompt; Claude response with parts around a `tool_result`; two consecutive Claude `assistant` lines without `message.id`, then a prompt | span counts | 3; 1; 1 with both tool calls as children; 2 | example | inner loop | none |
 | `R2.AC2` | pi response `m-one`, `p-one`, session `s-one`; Claude response of model `c-model` | 4 attributes | `chat`, `p-one`, `m-one`, `s-one`; `anthropic`, `c-model` | example | inner loop | none |
 | `R2.AC3` | pi with and without `responseModel` `m-two`; Claude response | `gen_ai.response.model` | `m-two`; absent; its `message.model` | example | inner loop | none |
 | `R2.AC4` | pi usage 4/196/1305/5824; Claude same under its names | 4 `intValue`s | `"196"`, `"1305"`, `"5824"`, `"7133"` | example | inner loop | none |
 | `R2.AC5` | Claude response of 3 parts, `output_tokens` 50 each; a second response released by idle, then a late part with a `tool_use` and its result | output tokens; spans | `"50"`; one `agent.turn` for the second, and its tool call span with that parent | example | inner loop | none |
-| `R2.AC6` | pi `usage.cost.total` 0.033317; Claude response | `factory.cost.estimated_usd` | `doubleValue` 0.033317; absent | example | inner loop | none |
+| `R2.AC6` | pi `usage.cost.total` 0.033317; pi `usage.cost.total` 2 (a JSON integer); Claude response | `factory.cost.estimated_usd` | `doubleValue` 0.033317; `doubleValue` 2; absent | example | inner loop | none |
 | `R2.AC7` | pi file and Claude file | `agent.kind` | `pi`; `claude` | example | inner loop | none |
 | `R2.AC8` | pi `session_info` `wf-spec`; Claude `agent-name` line `wf-impl`; unnamed pi file | `agent.name`, `gen_ai.agent.name` | the names; both absent | example | inner loop | none |
 | `R2.AC9` | `team.tsv` with `wf-spec` role `spec`; an agent without a row | `agent.role` | `spec`; absent | example | inner loop | none |
 | `R2.AC10` | `state/panes.tsv` with `wf-spec` pane `p-7`; an agent without a row | `agent.pane` | `p-7`; absent | example | inner loop | none |
-| `R2.AC11` | pi response `message.timestamp` T ms, `durationMs` 6758 | start, end nanos | T·10⁶; (T+6758)·10⁶ as literals | example | inner loop | none |
-| `R2.AC12` | Claude prompt at T0, parts up to T1; a response on line 1 at T2 | start, end nanos | T0, T1; T2 (literals) | example | inner loop | none |
+| `R2.AC11` | pi response `message.timestamp` T ms, `durationMs` 6758; one without `durationMs`; one with `durationMs` −5 | start, end nanos, as decimal digits | T·10⁶; (T+6758)·10⁶ as literals; end = start for the other two | example | inner loop | none |
+| `R2.AC12` | Claude prompt at T0 written `…01.25+00:00`, parts up to T1 written with `Z` and nine fraction digits; a response on line 1 at T2 written `….250Z` | start, end nanos | T0, T1; T2 (literals) | example | inner loop | none |
 | `R2.AC13` | Claude file ending with a part; `--once`; append part 2 and a `system` line; `--once`; append a prompt; `--once`; second file same, `os.utime` 61 s back | spans per run | 0; 0; 1 with both parts; 1 | example | inner loop | none: platform control (`os.utime`) |
 | `R2.AC14` | pi `compaction` with `usage`; Claude `compact_boundary` | `agent.compaction` spans | with token values; without | example | inner loop | none |
 | `R2.AC15` | pi `responseId` `r-one` and one without; Claude `msg-one` | `gen_ai.response.id` | `r-one`; absent; `msg-one` | example | inner loop | none |
 | `R3.AC1` | pi response with 2 `toolCall`s and 2 results; same in Claude | `agent.tool_call` spans | 2 each | example | inner loop | none |
 | `R3.AC2` | same | `parentSpanId`, `traceId` | the response's `spanId` and `traceId`, computed by the test | example | inner loop | none |
 | `R3.AC3` | call of `bash` id `toolu_x`; agent with role and pane | attributes | `execute_tool`, `bash`, `toolu_x`, name, kind, role, pane | example | inner loop | none |
-| `R3.AC4` | pi result at T ms, `durationMs` 615 | start, end | (T−615)·10⁶, T·10⁶ | example | inner loop | none |
+| `R3.AC4` | pi result at T ms, `durationMs` 615; a result without `durationMs` | start, end | (T−615)·10⁶, T·10⁶; start = end | example | inner loop | none |
 | `R3.AC5` | Claude `tool_use` line at T0, result line at T1 | start, end | T0, T1 | example | inner loop | none |
 | `R3.AC6` | pi `isError` true; Claude `is_error` true; results without error | `status.code` | 2; 2; not 2 | example | inner loop | none |
 | `R3.AC7` | pi response with a call, no result; `--once`; append result; `--once` | spans per run | turn, no tool call; one tool call | example | inner loop | none |
 | `R4.AC1` | `STATUS.md` with items `A` and `C`; prompt `Item C: read the board`, 2 responses | `traceId` | `trace_id(round, "C")`, test's hashlib | example | inner loop | none |
-| `R4.AC2` | prompt `go on with board/A-core.md`; another naming `board/A-x.md` and `board/C-y.md` | `traceId` | item `A`'s; round's | example | inner loop | none |
+| `R4.AC2` | items `A` and `C`; prompt `go on with board/A-core.md`; prompt `read board/A-otel-core-and-exporter.md`; another naming `board/A-x.md` and `board/C-y.md` | `traceId` | item `A`'s; item `A`'s; round's | example | inner loop | none |
 | `R4.AC3` | `Item C: start`, response, `continue`, response, `Item A: start`, response | `traceId`s | C, C, A | example | inner loop | none |
 | `R4.AC4` | item `A` worktree `core`; call reading `wt/repo/core/x.py`; another response naming two items' worktrees | `traceId` | A's; round's | example | inner loop | none |
 | `R4.AC5` | `wf-impl` holder of `B` only; then holder of `B` and `D` | `traceId` | B's; round's | example | inner loop | none |
 | `R4.AC6` | unnamed session, no naming prompt, no path | `traceId` | round's | example | inner loop | none |
 | `R4.AC7` | the sessions of `R4.AC1`, `R4.AC4`, `R4.AC5`, `R4.AC6`; Phase cells set | 3 item attributes | item, phase word, `prompt`/`path`/`holder`; none | example | inner loop | none |
-| `R4.AC8` | `STATUS.md` removed; `Item C: go` and a response | `traceId`; exit | round's; 0 | example | inner loop | none |
+| `R4.AC8` | `STATUS.md` removed; `Item C: go` and a response. Second session: `Item C: go`, a response, `--once`; remove `STATUS.md`; append a response; `--once` | `traceId`; exit | round's; 0. C's, then round's; 0 and 0 | example | inner loop | none |
 | `R4.AC9` | compaction after `Item C: start`; compaction in an unnamed session | `traceId` | C's; round's | example | inner loop | none |
 | `R5.AC1` | the session of `R4.AC1` | `links` | one entry: round `traceId`, `spanId` = test's `round_span_id`, 16 hex not all zero | example | inner loop | none |
 | `R5.AC2` | two sessions, two runs | link `spanId`s | equal | example | inner loop | none |
 | `R5.AC3` | the session of `R4.AC6` | `links` | absent or empty | example | inner loop | none |
 | `R6.AC1` | prompt, thinking, text, arguments, result with 5 markers; capture unset, then `metadata` | every body | no marker | example | inner loop | none |
-| `R6.AC2` | same, `full`; a second response after a tool result | turn attributes | 3 markers, one per attribute; no prompt marker on the second | example | inner loop | none |
+| `R6.AC2` | same, `full`; a second response after a tool result; a Claude response whose thinking and text markers are on two different part lines | turn attributes | 3 markers, one per attribute; no prompt marker on the second; both Claude markers | example | inner loop | none |
 | `R6.AC3` | same, `full` | tool call attributes | argument and result markers | example | inner loop | none |
 | `R6.AC4` | `full`; argument with a `Bearer` token, result with a `ghp_` token, built from pieces | bodies | tokens absent, `[REDACTED]` present | example | inner loop | none |
 | `R6.AC5` | `full`; a 70000-byte result | attribute bytes; `truncated` | ≤ 65536; `true` on the tool span, absent on the turn | example | inner loop | none |
 | `R6.AC6` | `metadata`; call reading `wt/repo/core/marker-file.py`; item of worktree `core` | bodies; `traceId` | no `marker-file`; the item's trace | example | inner loop | none |
-| `R7.AC1` | 2 responses, `--once`, append 1, `--once` | turn spans in the second run | 1 | example | inner loop | none |
-| `R7.AC2` | `--daemon`, 2 responses, `--stop`, append 1, `--daemon`, `--stop` | turn `spanId`s over all requests | 3, each once | example | checkpoint | none |
+| `R7.AC1` | 2 responses, `--once`, append 1, `--once`. Claude file of 300 responses with one tool call each, then a prompt; `--once` | turn spans in the second run; spans and requests | 1; 300 turns and 300 tool calls, each `spanId` once, in 2 or more requests | example | inner loop | none |
+| `R7.AC2` | `--daemon`, 2 responses; poll `requests.jsonl` until both turns arrived; `--stop`; append 1; `--daemon`; poll until the third arrived; `--stop` | turn `spanId`s over all requests | 3, each once | example | checkpoint | none |
 | `R7.AC3` | the check of `R3.AC7` | second run's spans | 1 tool call, 0 turns | example | inner loop | none |
 | `R7.AC4` | answer 503, `--once`; answer 200, `--once` | span ids of both | every turn and tool call in the second, same ids | example | inner loop | none |
-| `R7.AC5` | export; remove `cursors.json`; export | turn `spanId`s | equal, and equal to the test's sha256 of the formula | example | inner loop | none |
-| `R7.AC6` | response, a non-JSON line, a response without `\n`; `--once`; append `\n`; `--once` | spans per run | 1; 1, the second | example | inner loop | none |
+| `R7.AC5` | export; remove `cursors.json`; export. Then set the file's `session` object in `cursors.json` to `5`; append a response; export | turn `spanId`s; exit | equal, and equal to the test's sha256 of the formula; 0, and the old `spanId`s again with the new one | example | inner loop | none |
+| `R7.AC6` | response, a non-JSON line, a line with `NaN`, a response without `\n`; `--once`; append `\n`; `--once` | spans per run | 1; 1, the second | example | inner loop | none |
 | `R7.AC7` | export; replace the file with a shorter one holding a new response | spans | the new response | example | inner loop | none |
 
 Gap lines:
@@ -346,6 +362,14 @@ Gap lines:
 - `R2.AC1`, `R2.AC5`: the design's rule for Claude Code parts around tool results, and for a part after the response was delivered, is not stated by a criterion. Accepted change: the `R2.AC1` row adds a response whose parts surround a `tool_result`, and the `R2.AC5` row a part that arrives after an idle release, so both rules are proven where the criterion they serve is.
 - `R2.AC3`: the requirements' check names pi only; the design gives Claude Code spans `gen_ai.response.model` too. Accepted change: the row checks the Claude Code value.
 - `R2.AC11`, `R2.AC12`, `R3.AC4`, `R3.AC5`: expected times are literals of the test (ISO texts with their nanoseconds written beside them), never converted by the script under test.
+
+Changes after round 0 (findings 0.1 to 0.5), all accepted:
+
+- `R2.AC6` (0.1): a cost parsed by plain `json.loads` is a `float`, which the mapping of `otel-core-and-exporter` writes as `stringValue`. The design parses with `parse_float=Decimal` and converts every cost to `Decimal`; the row adds an integer cost, whose oracle is `doubleValue` too. Checked on Python 3.9.6 with the merged `any_value`: `Decimal("0.033317")` gives `{"doubleValue": 0.033317}`, `Decimal(0)` gives `{"doubleValue": 0.0}`.
+- `R2.AC11`, `R3.AC4` (0.2): `to_span` writes `start` and `end` as they are, so the reader converts them to integer nanoseconds with `_time_ns`; the oracle reads the decimal digits of `startTimeUnixNano`, so a value in seconds fails it. The rows add a missing and a negative `durationMs`.
+- `R2.AC1`, `R6.AC2` (0.3): the rows add two Claude lines without `message.id`, which stay two spans, and a response whose thinking and text are on different part lines.
+- `R2.AC12`, `R1.AC3`, `R4.AC8`, `R7.AC5` (0.4): ISO times in the forms Python 3.9's `fromisoformat` refuses; a `[` and `]` in the factory path, which `glob` would read as a pattern; a sticky item whose row is gone; a `session` object of the wrong shape.
+- `R7.AC1`, `R4.AC2`, `R7.AC2` (0.5): a file whose records pass 500 while a response is held, so a batch is cut at its checkpoint; an item id followed by a name with dashes; the daemon proof waits for the spans in `requests.jsonl` before each `--stop`, so it cannot pass with nothing sent in the first run.
 
 No proposed change was rejected. No criterion is unverifiable.
 
