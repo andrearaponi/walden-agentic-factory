@@ -1,20 +1,266 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-04T14:20:59Z
-approved_fingerprint:
-source_design_approved_at:
-source_design_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-04T15:22:57Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
 
-- [ ] 1. [Top-level implementation objective]
-  - [ ] 1.1 [Concrete coding step]
-    - Requirements: `R1.AC1`, `NFR1`
-    - Design: [Relevant section]
-    - Verification:
-      - command: ["go", "test", "-v", "-count=1", "-run", "^TestExample$", "./pkg/example"]
-        expect_output: "--- PASS: TestExample"
-        covers: ["R1.AC1"]
+Conventions of every task below:
+
+- **Before task 1.** The tree holds the code of the four features it documents and checks (`C1`). `otel-core-and-exporter`, `script-event-hooks` @2351d8d and `agent-session-tracing` @9809bce are merged. The implementer merges `factory-metrics-and-lifecycle` once it reaches its own `DONE` of the implementation, and again any of the four that changed since, with `git merge --no-ff`, and records each merge on the boards of both items. Tasks 1, 3 and 5 to 8 use its `--sample`, its usage, its daemon started by `bin/agents.py up` and its sampler.
+- **Files.** One new file, `tests/telemetry-round.test.sh`. Changed files: `assets/factory/factory.env`, `assets/factory/PLAN.md`, `references/interview.md`, `SKILL.md`, `README.md`, `references/running.md`, `references/agent-clis.md`, `CHANGELOG.md`, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh` and `tests/formats.test.sh`. No file of `scripts/` changes (`C2`): a defect that a check finds in a script goes back to the item that owns it.
+- **The line a proof matches.** In each of the five test files, every check that proves a criterion ends its name with `(otel-docs-and-integration-tests <criterion>)`, and each criterion ends with one more line, `ok    criterion holds (otel-docs-and-integration-tests <criterion>)`, printed only when at least one check of that criterion ran in this run and none failed; otherwise `FAIL  criterion holds (...)`. A proof matches that `ok` line, so a missing check, a skipped criterion or a failed check cannot pass. `R3.AC1)` is not a substring of `R3.AC10)`: the closing parenthesis is part of the marker. In `tests/lint.sh` the closing line comes from the Python block that runs the check, which prints `ok<TAB>criterion holds (…)` or `FAIL<TAB>criterion holds (…)`, turned into `pass` or `fail` of `tests/lib.sh` like the block's other lines.
+- **Exit status.** Every proof also needs its command to exit 0. `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh` and `tests/formats.test.sh` exit 1 when any of their checks fails, so a proof of one criterion holds only on a tree where the whole file passes: each task leaves the files it touches green.
+- **Running one criterion of the round.** `bash tests/telemetry-round.test.sh <criterion> ...` runs only the criteria it names, and a name that is not one of the 16 (`R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6`, listed literally in the test) prints a `FAIL` line and makes the file exit 1. A criterion runs the mode it needs (`full`, `metadata` or `off`) once, in a folder of its own; another criterion of the same run reads it again. Run with no argument, the file runs the three modes once each and ends with `every criterion of otel-docs-and-integration-tests holds (16)`, which passes only when the closing `ok` line of each of the 16 was printed in this run. The frame of `tests/telemetry.test.sh` (`begin`, `end_crit`, `start_mock`, `q`, the selector) is the model; the file does not source that test.
+- **Environment.** `tests/lib.sh` unsets the eight settings. `tests/telemetry-round.test.sh` also unsets every other `OTEL_*` variable, `CLAUDE_CONFIG_DIR`, `HERDR_ENV` and the proxy variables, and sets `no_proxy` and `NO_PROXY` to `127.0.0.1` and `PYTHONDONTWRITEBYTECODE=1`; the section of `tests/formats.test.sh` does the same on its own command lines. Telemetry is turned on only with the endpoint of a mock collector of `tests/mock-collector.py`, on `127.0.0.1`. A check that needs Herdr uses a stand-in first in `PATH`; no check reaches a real Herdr, the lock folder of the machine, a session of the person who runs it, or any address but `127.0.0.1` (`NFR2`).
+- **What is observed.** For the documents: the files of the tree. For the factory: the exit status and output of `bin/telemetry.py`, `bin/agents.py` and the other scripts of a scratch factory, its files, `ps -Aww -o pid=,command=`, and what a backend receives: the requests that the mock wrote in its `requests.jsonl`. Nothing imports a script, and every Python run of the tests uses `-B`.
+- **Expected values.** Literals of the requirements and of the design: names, numbers, the version, exit statuses. Markers and secrets written by the test; a secret is built at run time from parts (`"gh" + "p_" + ...`), so no secret-shaped text is in a tracked file. Trace identifiers computed by the test with `hashlib.sha256` from the formulas of `otel-core-and-exporter` ("Identifiers"): `round_id` is the first 16 hex characters of the hash of `"walden-agentic-factory/round\0" + <real path of the factory> + "\0" + <ROUND>`, and the `trace_id` the first 32 of `"trace\0" + round_id` (the round) or `"trace\0" + round_id + "\0" + <item>` (an item). The cases of `tests/lint.test.sh` use literal names, never the `SETTINGS` or the usage that the lint reads (`NFR3`).
+- **Negative checks.** A check that something is not written, not sent or not run has a contrast: the run that does it (the enabled `--status` of `R1.AC1`, the requests of `full` against the markers of `R7.AC1`, the contrast at the end of the mode `off` (task 7), the contrasts of `tests/lint.test.sh`), so the check cannot pass on a tree that never does it.
+- **Waiting and background processes.** No fixed sleep but the commands under test. A check polls with a limit (`wait_for` of `tests/lib.sh`). Every process started in the background (mock collectors, the daemon that `bin/agents.py up` printed, the holder of `r-held`) goes into the list of pids that the file kills when it ends.
+- **Read-only.** Every check works in the scratch folder of `tests/lib.sh` under `$TMPDIR`, or on a copy of the tree there, and writes nothing in the repository, so `walden verify` can run every proof again.
+- **Timing.** No criterion states a time or a size: `tests/telemetry-round.test.sh` waits for files, and its `--run-timeout 1` bounds `sleep 30`. The round starts a daemon and about thirty processes: run tasks 6 to 8 where the full suites are serialised. The proofs carry no lock.
+- **Test-first.** The implementer writes the checks of a task, sees them fail on the tree as it is, then writes the documents. Tasks 4 to 8 change no code: their checks hold the code of the four features as it is.
+- **Proofs run when this plan was written.** Every proof was run once on this worktree at the approved design, with `script-event-hooks` @2351d8d and `agent-session-tracing` @9809bce merged and `factory-metrics-and-lifecycle` not yet implemented. The 24 steps of `tests/lint.sh`, the step of `tests/lint.test.sh`, the four of `tests/init.test.sh` and the eight of `tests/formats.test.sh` exited 0 without their line (`lint.sh: 16 passed`, `lint.test.sh: 26 passed`, `init.test.sh: 25 passed`, `formats.test.sh: 49 passed`); the 17 steps of `tests/telemetry-round.test.sh` failed with `No such file or directory` (exit 127); the two runs of `tests/run.sh` of task 8 ended `tests: all green` without the line of the 16 criteria (507 seconds under the default `PATH`, 447 under the system's). Three steps held, as guards must: the check of the version (`R3.AC14`, task 3) and the two reads of the tree (task 8); their tasks fail through their other steps. The form of every proof was checked on a `git clone` of the worktree whose five test files had placeholders that print the closing lines (the 16 names and the selector of `tests/telemetry-round.test.sh`, an unknown name `R9.AC9` failing): the 54 steps of tasks 1 to 7 and the two reads of task 8 passed, and `tests/run.sh telemetry-round`, under both `PATH`s, printed the line of the 16 criteria and `tests: all green`. The two whole runs of `tests/run.sh` were not repeated on that copy: the lock of the full suites was wanted by another item. Cost: a step of `tests/lint.sh` about 4 seconds; `tests/lint.test.sh` about 80 seconds today and about 100 with its new cases; a step of `tests/init.test.sh` 2 seconds, of `tests/formats.test.sh` about 6 seconds today and a few more with its section; a step of `tests/telemetry-round.test.sh` one round, estimated at 10 to 20 seconds, and the whole file about a minute; task 8 about 17 minutes, the two full suites.
+
+- [ ] 1. Hold the settings, the options, the endpoints and the scripts that the documents name to the code
+  - Requirements: `R1.AC2`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `NFR4`
+  - Design: Architecture ("The templates": `assets/factory/factory.env`; "The documents": the two rows of `SKILL.md`; "The checks of `tests/lint.sh`": Block 1; "The cases of `tests/lint.test.sh`"), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC2)"
+      covers: ["R1.AC2"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC1)"
+      covers: ["R4.AC1", "NFR4"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC2)"
+      covers: ["R4.AC2", "NFR4"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC3)"
+      covers: ["R4.AC3"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC4)"
+      covers: ["R4.AC4", "NFR4"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC5)"
+      covers: ["R4.AC5"]
+    - command: ["bash", "tests/lint.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC6)"
+      covers: ["R4.AC1", "R4.AC2", "R4.AC3", "R4.AC4", "R4.AC5", "R4.AC6", "NFR4"]
+  - Notes:
+    - `assets/factory/factory.env`: the block of the design, after `LOCK_DIR`, as written there: every line starts with `#`, and each of the eight settings has exactly one line `# NAME="value"`.
+    - `SKILL.md`: the rows `bin/telemetry.py` (its five modes) and `bin/telemetry-hook.sh` (sourced by the four bash hooks, never run, no `--help`) in the table under `## Scripts`. The paragraph under the table is task 3.
+    - `tests/lint.sh`, Block 1, after the check of the `bin/` names: the settings from `SETTINGS` of `scripts/telemetry.py` with `ast` (no import); the usage from `python3 -B scripts/telemetry.py --help`; the five rules of the design's table (`R4.AC1` with the lookahead `(?![A-Za-z0-9_])`; `R4.AC3` reading up to the first `` ` ``, `bin/`, `;`, `,`, `.` before a blank or the end, or the end of the line; `R4.AC4` dropping a trailing `.,;:)` from an unquoted value) and `R1.AC2`. Each failing line names what it found (`<file>: <name>`, `<name>`, `<file>: <option>`, `<file>: <value>`, `<line number>: <line>`). Each of the six criteria ends with its closing line (Conventions).
+    - `tests/lint.test.sh`: the cases and contrasts of the design's table for `R4.AC1` to `R4.AC5`, each with `copy`, then `caught` on the start of the descriptive line of its check, then `expect_grep` of the name the line must give (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `--flush`, `README.md`, `extra.sh`); a contrast checks that the lint prints no `FAIL` line of that criterion's check. The non-loopback endpoint is `http://192.0.2.20:4318`. Each case ends with the closing line of its criterion; after the five, `criterion holds (otel-docs-and-integration-tests R4.AC6)` is printed only when the five closing lines of this run were `ok`.
+    - Before this task, the tree holds the code of `factory-metrics-and-lifecycle` (Conventions), so `--help` names `--sample` and `--sample-interval`; no document names `bin/telemetry.py --<option>` yet, so `R4.AC3` holds on the tree either way.
+
+- [ ] 2. Ask about telemetry at setup, and write it in the plan
+  - Requirements: `R1.AC4`, `R1.AC5`, `R1.AC6`
+  - Design: Architecture ("The templates": `assets/factory/PLAN.md`, `references/interview.md`; "The checks of `tests/lint.sh`": Block 2), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC4)"
+      covers: ["R1.AC4"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC5)"
+      covers: ["R1.AC5"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC6)"
+      covers: ["R1.AC6"]
+  - Notes:
+    - `assets/factory/PLAN.md`: the Telemetry line under "Goal", after the line of the operator, and the reserved decision before the item of the operator's own decisions, as the design writes them.
+    - `references/interview.md`: question 20 of Round C, after "Languages". No question is renumbered.
+    - `tests/lint.sh`, Block 2, after Block 1: the three checks of the design's table for `R1.AC4`, `R1.AC5` and `R1.AC6`, each with its closing line. Task 3 adds the others to the same block.
+
+- [ ] 3. Document the telemetry where the operator and the assistant read about a factory
+  - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R3.AC12`, `R3.AC13`, `R3.AC14`, `NFR5`
+  - Design: Architecture ("The documents"; "The checks of `tests/lint.sh`": Block 2; "The cases of `tests/lint.test.sh`": the case of Block 2), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC1)"
+      covers: ["R3.AC1"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC2)"
+      covers: ["R3.AC2"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC3)"
+      covers: ["R3.AC3"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC4)"
+      covers: ["R3.AC4"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC5)"
+      covers: ["R3.AC5"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC6)"
+      covers: ["R3.AC6"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC7)"
+      covers: ["R3.AC7"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC8)"
+      covers: ["R3.AC8"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC9)"
+      covers: ["R3.AC9"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC10)"
+      covers: ["R3.AC10"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC11)"
+      covers: ["R3.AC11"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC12)"
+      covers: ["R3.AC12"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC13)"
+      covers: ["R3.AC13"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    SKILL.md and CHANGELOG.md give the same version, 0.2.1"
+      covers: ["R3.AC14"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests NFR5)"
+      covers: ["NFR5"]
+  - Notes:
+    - `SKILL.md`: the paragraph under the Scripts table. `README.md`: the section `## Telemetry` before `## Documentation`, and the word telemetry in the row of `references/running.md` of the Documentation table. `references/running.md`: `## 11. Telemetry`, its line in the contents, and its parts; the three tables with the headers of the design, the catalog with its 23 rows, one name each. `references/agent-clis.md`: one sentence in section 2, one in section 3. `CHANGELOG.md`: `### Added` under `## [Unreleased]`; no version is added.
+    - `tests/lint.sh`, Block 2: the thirteen checks of the design's table for `R3.AC1` to `R3.AC13`, each with its closing line. `R3.AC14` is the existing check of the version, unchanged.
+    - `NFR5`, the part of it that words show, in Block 2: in the telemetry texts this feature adds (the telemetry section of `references/running.md`, the `## Telemetry` section of `README.md`, the `## [Unreleased]` entry of `CHANGELOG.md`, the paragraph of `SKILL.md` that names `OTEL_EXPORTER_OTLP_ENDPOINT`, question 20 of `references/interview.md`, and the lines of `assets/factory/factory.env` from `# Telemetry:` to its end), no em dash or en dash, no curly quote, and none of the words of rule 7 of `assets/factory/skills/unslop/SKILL.md` (additionally, crucial, delve, enhance, foster, landscape, pivotal, showcase, testament, underscore, vibrant), as whole words without regard to case. Its closing line is `criterion holds (otel-docs-and-integration-tests NFR5)`. The rest of `NFR5` is the reviewer's reading at code review.
+    - `tests/lint.test.sh`: the case of Block 2 of the design (`references/running.md` without its telemetry section), with `caught` on the start of the descriptive line of the check of `R3.AC4`.
+    - The documents name `bin/telemetry.py --sample`, `--interval` and `--sample-interval`: Block 1 (`R4.AC3`) holds them to the usage of `factory-metrics-and-lifecycle`.
+
+- [ ] 4. A factory starts with telemetry off, can turn it on from its template line, and has both scripts
+  - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`
+  - Design: Architecture ("`tests/init.test.sh`"), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC1)"
+      covers: ["R1.AC1"]
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC3)"
+      covers: ["R1.AC3"]
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R2.AC1)"
+      covers: ["R2.AC1"]
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R2.AC2)"
+      covers: ["R2.AC2"]
+  - Notes: no code is expected: `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*`, and task 1 made the template disabled. The checks of the design, after the checks of `bin/` in `tests/init.test.sh`, each criterion with its closing line. `R1.AC1` also has a contrast: with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` on the command line, `--status` prints `telemetry: enabled`. `R1.AC3` saves `$F/factory.env` before it appends the line and puts it back after the check; its mock goes into `BG_PIDS`.
+
+- [ ] 5. The lines that the templates and the roles tell an agent to write are read by the telemetry
+  - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `NFR3`
+  - Design: Architecture ("`tests/formats.test.sh`"), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC1)"
+      covers: ["R5.AC1", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC2)"
+      covers: ["R5.AC2", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC3)"
+      covers: ["R5.AC3", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC4)"
+      covers: ["R5.AC4", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC5)"
+      covers: ["R5.AC5", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC6)"
+      covers: ["R5.AC6", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC7)"
+      covers: ["R5.AC7", "NFR3"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC8)"
+      covers: ["R5.AC8", "NFR3"]
+  - Notes: no code is expected. One section of `tests/formats.test.sh`, "The lines that the telemetry reads", before the section of the Repositories table, as the design describes it: one `board/STATUS.md` with one item per phase of the template's list and `A1` in `spec` with the template's Feature cell; the question, choice and decision lines taken with `given` and filled (8 and 9 of `A1`; decision of question 7, asked `2026-11-20 10:00`, decided `2026-11-20 16:00`); the finding row with `row` and `put`; the signal line; a pi session whose prompt is the spec prompt of `$F/roles/orchestrator.md`, filled with `A1` and `feat-a`; `bin/with-lock.sh fmt -- true` in `$WT`; then one `--sample` and one `--once`. Telemetry is on only on those command lines (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` of a mock of the section), with `HERDR_ENV`, `CLAUDE_CONFIG_DIR` and the six proxy variables unset, `no_proxy` and `NO_PROXY` at `127.0.0.1`, `HOME=$SCRATCH/home` and `TZ=UTC`; the mock goes into `BG_PIDS`. The traces of `A1` and of the round are computed with `hashlib` (Conventions). Each criterion has its checks and its closing line.
+
+- [ ] 6. One round, every source, one backend: the round of the end-to-end check with `full` capture
+  - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `NFR2`, `NFR3`
+  - Design: Architecture ("`tests/telemetry-round.test.sh`": the frame, the round, the markers, the oracles, the mode `full`), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC1"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC1)"
+      covers: ["R6.AC1", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC2"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC2)"
+      covers: ["R6.AC2", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC3"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC3)"
+      covers: ["R6.AC3", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC4"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC4)"
+      covers: ["R6.AC4", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC5"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC5)"
+      covers: ["R6.AC5", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC6"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC6)"
+      covers: ["R6.AC6", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC7"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC7)"
+      covers: ["R6.AC7", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC8"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC8)"
+      covers: ["R6.AC8", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC9"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC9)"
+      covers: ["R6.AC9", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC2"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC2)"
+      covers: ["R7.AC2", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC3"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC3)"
+      covers: ["R7.AC3", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC4"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC4)"
+      covers: ["R7.AC4", "NFR2", "NFR3"]
+  - Notes: no code is expected. The new file `tests/telemetry-round.test.sh`: the frame (Conventions: selector, the 16 names, closing lines, the whole-file line), the function that runs the round in a mode, steps 0 to 11 of the design, with the exit status of each step in `$R/steps`, the Herdr stand-in copied from `tests/hooks.test.sh#agents_setup`, the stand-ins of `osascript`, `notify-send` and `walden`, the nine markers (`zq` and letters and digits) and the three secrets built from parts, `q` over the mock's requests, and the twelve criteria of the mode `full`. Each criterion first checks `$R/steps` against the statuses written in the test (0, `r-timeout` 124, preflight 0 or 1). `R6.AC9` reads the catalog of `references/running.md` of task 3. The two other modes and their four criteria are task 7; until then their names are in the list of the file, and the file run whole does not print its last line.
+
+- [ ] 7. Capture and off across every source: the modes `metadata` and `off`
+  - Requirements: `R6.AC10`, `R7.AC1`, `R7.AC5`, `R7.AC6`, `NFR2`, `NFR3`
+  - Design: Architecture ("`tests/telemetry-round.test.sh`": the modes `metadata` and `off`, the oracles), Verification Plan
+  - Verification:
+    - command: ["bash", "tests/telemetry-round.test.sh", "R6.AC10"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R6.AC10)"
+      covers: ["R6.AC10", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC1"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC1)"
+      covers: ["R7.AC1", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC5"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC5)"
+      covers: ["R7.AC5", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh", "R7.AC6"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R7.AC6)"
+      covers: ["R7.AC6", "NFR2", "NFR3"]
+    - command: ["bash", "tests/telemetry-round.test.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      covers: ["R6.AC1", "R6.AC10", "R7.AC1", "R7.AC5", "NFR2"]
+      timeout: 10m
+  - Notes: no code is expected. In `metadata` the mock answers 503 from before step 1 until `bin/close.py` has returned, then 200, and step 11 runs `bin/telemetry.py --once`; in `off` `factory.env` has no endpoint and the mock listens. In `off`, after step 10, the round writes down what `R7.AC5` and `R7.AC6` read: the number of requests the mock received, whether `$R/factory/state/telemetry` exists, and the lines of `ps -Aww -o pid=,command=` that hold the factory's `bin/telemetry.py`. Then, as their contrast, it runs `bin/notify.sh` and `bin/telemetry.py --once` with the mock's endpoint on their command lines, and writes down the number of requests after them: it must be above 0, so the mock and the stand-ins of that run could have received what the round did not send. The last step runs the file whole: the three modes once each, and the 16 closing lines; the file kills every pid it listed, so no process is left after it.
+
+- [ ] 8. The whole suite passes under both `PATH`s
+  - Requirements: `NFR1`, `C5`, `C6`
+  - Design: Verification Plan
+  - Verification:
+    - command: ["bash", "tests/run.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      covers: ["NFR1", "C5"]
+      timeout: 30m
+    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/run.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      covers: ["NFR1", "C5"]
+      timeout: 30m
+    - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
+      expect_output: "no-bytecode-in-scripts-or-tests"
+      covers: ["NFR1"]
+    - command: ["sh", "-c", "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; if git grep -n -I -E '(^|[^0-9])192[.]168[.][0-9]' -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; echo no-home-path-or-lan-address"]
+      expect_output: "no-home-path-or-lan-address"
+      covers: ["C6"]
+  - Notes: no new code is expected. `tests/run.sh` is the repository's own command: `tests/lint.sh` and every test file, `tests/telemetry-round.test.sh` with no argument among them, so it exits 0 only when every file passed, and the line it is matched on is printed only when the 16 criteria held. Under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` it uses the system's `bash` 3.2 and `python3` (3.9 on macOS). The last two steps read the tree after the runs: no Python run left bytecode, and no document, template or test names the home folder of the person who runs it or an address of `192.168.0.0/16` (the search fails when `HOME` is empty or `/`, where it would match every line).
