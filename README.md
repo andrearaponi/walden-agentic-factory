@@ -19,9 +19,9 @@ Install the Walden Agentic Factory skill on this machine, with what a factory ne
 
 1. Check that git, python3 and npx run. If one is missing, stop and tell me: install none of them yourself.
 2. Clone https://github.com/andrearaponi/walden-agentic-factory into ~/walden-agentic-factory. If that folder is already a clone of it with nothing uncommitted, switch it to main and pull instead. If it is anything else, stop and tell me. Read "Before you start" and "Getting started" in its README.md.
-3. Check what "Check what you need" lists. Make the list of what is missing, each with the exact command that installs it, taken from that section and from the install pages it links. Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
-4. After my OK, install what is on the list. Then run install.sh of the clone, by its full path: "Install the skill" says what it does. Do not clone again. If the script refuses, change nothing and tell me what it said.
-5. Check it: the script said which version it installed, and tests/run.sh of the clone, run by its full path, ends with the line tests: all green. That takes about a minute.
+3. Check what "Check what you need" and "Install the skill" list. Make the list of what is missing, each with the exact command that installs it, taken from those sections and from the install pages they link (use npx skills add with --global, --agent for the CLI that you are, and --yes). Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
+4. After my OK, install what is on the list. Do not clone again. If an install command refuses, change nothing and tell me what it said.
+5. Check it: ~/.agents/skills/walden-agentic-factory/SKILL.md exists with its version, and tests/run.sh of the clone, run by its full path, ends with the line tests: all green. That takes about a minute.
 6. Start no factory, no agent and no Herdr session. End with what you installed, what is still missing, what "Before you start" says a factory can do on my machine, and how "Start a round" says I begin.
 ```
 
@@ -31,7 +31,7 @@ The agent installs nothing that [Getting started](#getting-started) does not lis
 
 A factory pays for its coordination when there is parallel work: about five items or more, or work across several repositories. For one feature, use the `walden` skill in one session.
 
-These are the numbers of two rounds, from [the lessons](references/lessons.md):
+These are the numbers of three rounds, from [the lessons](references/lessons.md):
 
 | Round | Team | Time | Questions to the operator |
 | --- | --- | --- | --- |
@@ -144,7 +144,15 @@ The assistant checks Herdr, `walden`, `git`, and `python3` before it asks you an
 
 ### 2. Install the skill
 
-The skill is four parts of this repository: `SKILL.md`, `assets/`, `references/`, and `scripts/`. `install.sh` copies them where the CLIs look for skills.
+Install the skill globally with the [Skills CLI](https://skills.sh):
+
+```bash
+npx skills add andrearaponi/walden-agentic-factory --global
+```
+
+Add `--agent pi` or `--agent claude-code` to target a specific CLI, and `--yes` to skip confirmations. The CLI copies the skill into `~/.agents/skills/walden-agentic-factory` (and links it into `~/.claude/skills/` for Claude Code), keeping executable permissions on `scripts/`. Update later with `npx skills update`.
+
+To install from a local clone instead (for example to pin a tag, work on the repository, or run `tests/run.sh`), use `install.sh`:
 
 ```bash
 git clone https://github.com/andrearaponi/walden-agentic-factory.git
@@ -152,7 +160,7 @@ cd walden-agentic-factory
 ./install.sh
 ```
 
-The script copies what is committed on the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that is already there. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds more than the four parts, such as a clone of this repository.
+The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
 `main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.2.1` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
