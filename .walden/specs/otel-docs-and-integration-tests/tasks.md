@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:59:54Z
+last_modified: 2026-12-04T16:07:33Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -181,7 +181,7 @@ Conventions of every task below:
       covers: ["R5.AC8", "NFR3"]
   - Notes: no code is expected. One section of `tests/formats.test.sh`, "The lines that the telemetry reads", before the section of the Repositories table, as the design describes it: one `board/STATUS.md` with one item per phase of the template's list and `A1` in `spec` with the template's Feature cell; the question, choice and decision lines taken with `given` and filled (8 and 9 of `A1`; decision of question 7, asked `2026-11-20 10:00`, decided `2026-11-20 16:00`); the finding row with `row` and `put`; the signal line; a pi session whose prompt is the spec prompt of `$F/roles/orchestrator.md`, filled with `A1` and `feat-a`; `bin/with-lock.sh fmt -- true` in `$WT`; then one `--sample` and one `--once`. Telemetry is on only on those command lines (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` of a mock of the section), with `HERDR_ENV`, `CLAUDE_CONFIG_DIR` and the six proxy variables unset, `no_proxy` and `NO_PROXY` at `127.0.0.1`, `HOME=$SCRATCH/home` and `TZ=UTC`; the mock goes into `BG_PIDS`. The traces of `A1` and of the round are computed with `hashlib` (Conventions). Each criterion has its checks and its closing line.
 
-- [ ] 6. One round, every source, one backend: the round of the end-to-end check with `full` capture
+- [x] 6. One round, every source, one backend: the round of the end-to-end check with `full` capture
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `NFR2`, `NFR3`
   - Design: Architecture ("`tests/telemetry-round.test.sh`": the frame, the round, the markers, the oracles, the mode `full`), Verification Plan
   - Verification:
@@ -223,7 +223,7 @@ Conventions of every task below:
       covers: ["R7.AC4", "NFR2", "NFR3"]
   - Notes: no code is expected. The new file `tests/telemetry-round.test.sh`: the frame (Conventions: selector, the 16 names, closing lines, the whole-file line), the function that runs the round in a mode, steps 0 to 11 of the design, with the exit status of each step in `$R/steps`, the Herdr stand-in copied from `tests/hooks.test.sh#agents_setup`, the stand-ins of `osascript`, `notify-send` and `walden`, the nine markers (`zq` and letters and digits) and the three secrets built from parts, `q` over the mock's requests, and the twelve criteria of the mode `full`. Each criterion first checks `$R/steps` against the statuses written in the test (0, `r-timeout` 124, preflight 0 or 1). `R6.AC9` reads the catalog of `references/running.md` of task 3. The two other modes and their four criteria are task 7; until then their names are in the list of the file, and the file run whole does not print its last line.
 
-- [ ] 7. Capture and off across every source: the modes `metadata` and `off`
+- [x] 7. Capture and off across every source: the modes `metadata` and `off`
   - Requirements: `R6.AC10`, `R7.AC1`, `R7.AC5`, `R7.AC6`, `NFR2`, `NFR3`
   - Design: Architecture ("`tests/telemetry-round.test.sh`": the modes `metadata` and `off`, the oracles), Verification Plan
   - Verification:
