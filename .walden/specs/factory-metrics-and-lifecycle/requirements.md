@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-04T11:53:24Z
-approved_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-04T11:57:17Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
