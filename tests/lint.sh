@@ -300,10 +300,13 @@ if "README.md" in TEXT:
     check("R3.AC3", "README.md has a section on telemetry", bad)
 
 if RUNNING is None:
-    for criterion, name in (("R3.AC4", "the telemetry section has a settings table"), ("R3.AC5", "the telemetry section says that the environment wins"),
-                            ("R3.AC6", "the telemetry section says how the daemon is run"), ("R3.AC7", "the telemetry section says what full adds and how texts are cut"),
-                            ("R3.AC8", "the telemetry section says how traces are made"), ("R3.AC9", "the telemetry section has the catalog of exported names"),
-                            ("R3.AC10", "the telemetry section names the files of state/telemetry")):
+    for criterion, name in (("R3.AC4", "the settings table of the telemetry section has a filled row for each setting"),
+                            ("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env"),
+                            ("R3.AC6", "the telemetry section says how the daemon is run"),
+                            ("R3.AC7", "the telemetry section says what full adds, the redaction and the cut"),
+                            ("R3.AC8", "the telemetry section says how traces are made"),
+                            ("R3.AC9", "the catalog table of the telemetry section has a kind and a source for each name"),
+                            ("R3.AC10", "the files table of the telemetry section says what each file is for")):
         check(criterion, name, ["references/running.md: no section names telemetry"])
 else:
     bad = []
