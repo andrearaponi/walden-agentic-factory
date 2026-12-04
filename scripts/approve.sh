@@ -51,6 +51,32 @@ case "$PHASE" in
   *) echo "approve: the phase is requirements, design or tasks" >&2; exit 2 ;;
 esac
 
+# Telemetry, when the factory has it and it is enabled: one span for this call, written when it
+# ends, with the status it ends with (bin/telemetry-hook.sh). A refusal sets its reason once.
+_telemetry_on=0
+TOP=""; _telemetry_reason=""; _telemetry_t0=""; _telemetry_id=""
+approve_span() {
+  local status=$1 st=error outcome=unchecked sha=""
+  if [ "$_telemetry_on" != 1 ]; then return 0; fi
+  case "$status" in 0) st=ok; outcome=approved ;; 1) outcome=refused ;; esac
+  local -a fields=("start=$_telemetry_t0" "id=$_telemetry_id" "status=$st" "s:walden.feature=$FEATURE"
+    "s:walden.phase=$PHASE" "i:exit_code=$status" "s:approve.outcome=$outcome")
+  if [ -n "$_telemetry_reason" ]; then fields+=("s:approve.reason=$_telemetry_reason"); fi
+  if [ -n "$TOP" ]; then
+    sha=$(git -C "$TOP" rev-parse HEAD 2> /dev/null || true)
+    fields+=("item-of=$TOP" "s:worktree=$TOP")
+    if [ -n "$sha" ]; then fields+=("s:commit_sha=$sha"); fi
+  fi
+  telemetry_emit span walden.approve "${fields[@]}"
+}
+if [ -f "$ROOT/bin/telemetry-hook.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$ROOT/bin/telemetry-hook.sh"
+  telemetry_on
+  telemetry_now _telemetry_t0 _telemetry_id
+  trap 'approve_span $?' EXIT
+fi
+
 cd "$WT" 2> /dev/null || { echo "approve: no directory $WT" >&2; exit 2; }
 TOP=$(git rev-parse --show-toplevel 2> /dev/null) || { echo "approve: $WT is not in a git worktree" >&2; exit 2; }
 cd "$TOP" || exit 2
@@ -93,6 +119,7 @@ body() {
     END { for (i = (closed ? closed + 1 : 1); i <= NR; i++) print line[i] }'
 }
 refuse() {
+  if [ -z "$_telemetry_reason" ]; then _telemetry_reason=$1; fi
   printf 'REFUSED %s\n' "$1"; shift
   local more
   for more in "$@"; do printf '  %s\n' "$more" | cut -c1-240; done
@@ -167,6 +194,7 @@ if [ "$PHASE" != requirements ]; then
     fi
     if ! cmp -s <(git show "$SHA:$SPEC/$doc.md" | body) <(body < "$SPEC/$doc.md"); then
       changed=$(diff <(git show "$SHA:$SPEC/$doc.md" | body) <(body < "$SPEC/$doc.md") | grep -E '^[<>]' | head -n 4)
+      if [ -z "$_telemetry_reason" ]; then _telemetry_reason="$SPEC/$doc.md changed after round 0: below its front matter it is not the text at $SHA"; fi
       printf 'REFUSED %s\n' "$SPEC/$doc.md changed after round 0: below its front matter it is not the text at $SHA"
       printf '%s\n' "$changed" | sed -e 's/^/  /' | cut -c1-240
       echo "  The reviewer reads what changed, and ends with a round 0 line at $REPO=$HEAD_SHA."
