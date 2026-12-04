@@ -522,9 +522,9 @@ c_R4_AC5() {
 
 # ================================================================ R5
 
-# approve_setup: the worktree of feat with item B, its board, the specification committed, and the
+# worktree_setup: the worktree of feat with item B, its board, the specification committed, and the
 # stand-in walden. approve <arguments> runs bin/approve.sh in the worktree as the spec agent does.
-approve_setup() {
+worktree_setup() {
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; return 1; fi
   item_row B feat
   cp "$F/board/_ITEM.md" "$F/board/B-feat.md"
@@ -545,7 +545,7 @@ approve() {
 # three_approvals: an approved call, a refused one (the last round 0 found a major) and one that
 # could not check (a folder outside git), then the export.
 three_approvals() {
-  approve_setup || return 1
+  worktree_setup || return 1
   HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
   approve feat requirements "$WT"
   eq "the approved call exits 0" "$RC" 0
@@ -610,7 +610,7 @@ c_R5_AC6() {
 
 c_R5_AC7() {
   begin R5.AC7; start_mock; enable
-  approve_setup || { end_crit; return; }
+  worktree_setup || { end_crit; return; }
   approve
   eq "no argument exits 2" "$RC" 2
   approve feat bogus "$WT"
@@ -620,6 +620,127 @@ c_R5_AC7() {
   eq "none of them wrote a walden.approve line" "$(spool_count walden.approve)" 0
   approve feat requirements "$WT"
   eq "contrast: an approved call writes one" "$(spool_count walden.approve)" 1
+  end_crit
+}
+
+# ================================================================ R6
+
+# pf <arguments>: bin/preflight-delivery.sh with the stand-in walden first in PATH.
+pf() {
+  RC=0
+  PATH="$BIN:$PATH" "$F/bin/preflight-delivery.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# refuse_head: what makes the head refused: an uncommitted file, and a committed file that names this factory.
+refuse_head() {
+  echo "Set HF_DIR=$F/tmp/e2e before the run." > "$WT/spec.md"
+  tgit -C "$WT" add spec.md; tgit -C "$WT" commit -q -m "a path"
+  echo "left by a run" > "$WT/left.log"
+}
+# two_preflights: a clean call and a refused one, then the export.
+two_preflights() {
+  worktree_setup || return 1
+  HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
+  pf "$WT"
+  eq "the clean call exits 0" "$RC" 0
+  refuse_head
+  pf "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  REFUSED_LINES=$(grep -c '^REFUSED' "$SCRATCH/out")
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R6_AC1() {
+  begin R6.AC1; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "two spans named delivery.preflight are received" "$(q "$M_DIR" 'print(len(sp()), set(s["name"] for s in sp()))')" "2 {'delivery.preflight'}"
+  end_crit
+}
+
+c_R6_AC2() {
+  begin R6.AC2; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "exit_code is 0 and 1" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp()))')" "0,1"
+  eq "status.code is 1 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp()))')" "1,2"
+  end_crit
+}
+
+c_R6_AC3() {
+  begin R6.AC3; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf "$WT"
+  eq "the clean call exits 0" "$RC" 0
+  mkdir -p "$F/checks"
+  printf 'exit 3\n' > "$F/checks/x.delivery.sh"
+  pf "$WT"
+  eq "a call whose factory check exits 3 exits 2" "$RC" 2
+  rm -f "$F/checks/x.delivery.sh"
+  pf "$SCRATCH/outside"
+  eq "a folder outside git exits 2" "$RC" 2
+  refuse_head
+  pf "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  once
+  eq "delivery.outcome is passed, unchecked, unchecked and refused" "$(q "$M_DIR" 'print(",".join(V(s, "delivery.outcome") for s in sp()))')" "passed,unchecked,unchecked,refused"
+  eq "the call outside git has no worktree attribute" "$(q "$M_DIR" 'print("worktree" in A(sp()[2]))')" "False"
+  end_crit
+}
+
+c_R6_AC4() {
+  begin R6.AC4; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "the refused call printed two REFUSED lines" "$REFUSED_LINES" 2
+  eq "delivery.findings is 0 and 2, as integers" "$(q "$M_DIR" 'print(",".join(str(V(s, "delivery.findings")) for s in sp()), A(sp()[1])["delivery.findings"])')" "0,2 {'intValue': '2'}"
+  end_crit
+}
+
+c_R6_AC5() {
+  begin R6.AC5; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf "$WT"
+  eq "a call with no feature exits 0" "$RC" 0
+  pf "$WT" feat-a feat-b
+  eq "a call with two features exits 0" "$RC" 0
+  pf "$WT" --all
+  eq "a call with --all exits 0" "$RC" 0
+  once
+  eq "delivery.features is absent, then the two features, then --all" "$(q "$M_DIR" 'print([V(s, "delivery.features") for s in sp()])')" "[None, 'feat-a feat-b', '--all']"
+  end_crit
+}
+
+c_R6_AC6() {
+  begin R6.AC6; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "the clean span has the worktree" "$(q "$M_DIR" 'print(V(sp()[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "and the commit of its head" "$(q "$M_DIR" 'print(V(sp()[0], "commit_sha"))')" "$HEAD_BEFORE"
+  end_crit
+}
+
+c_R6_AC7() {
+  begin R6.AC7; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf
+  eq "no argument exits 2" "$RC" 2
+  pf "$WT" --bogus
+  eq "an unknown option exits 2" "$RC" 2
+  eq "neither wrote a delivery.preflight line" "$(spool_count delivery.preflight)" 0
+  pf "$WT"
+  eq "contrast: a clean call writes one" "$(spool_count delivery.preflight)" 1
+  end_crit
+}
+
+c_R2_AC9() {
+  begin R2.AC9; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  approve feat requirements "$WT"
+  eq "the approved call exits 0" "$RC" 0
+  pf "$WT"
+  eq "the clean preflight exits 0" "$RC" 0
+  once
+  eq "three spans are received" "$(q "$M_DIR" 'print(",".join(s["name"] for s in sp()))')" "lock.run,walden.approve,delivery.preflight"
+  eq "they have the trace of item B" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp()))')" "$(item_trace B),$(item_trace B),$(item_trace B)"
+  eq "which is not the trace of the round" "$(item_trace B | grep -c "^$(round_trace)$" || true)" 0
   end_crit
 }
 
