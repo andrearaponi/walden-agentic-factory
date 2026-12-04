@@ -220,7 +220,7 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 
 **What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. Each text is cut at 64 KB and its record gets `truncated` set to `true`. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
 
-**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. Each response span of an item has a link to the trace of the round. Every record carries `factory.round.id`, which tells two rounds of the same factory apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
+**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. Each response span of an item has a link to the trace of the round. Every record carries `factory.round.id`, which tells two rounds apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
 
 **What is exported.** A log's name is its attribute `event.name`. A sample is taken by `bin/telemetry.py --sample`.
 
