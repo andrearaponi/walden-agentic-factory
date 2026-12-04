@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:18:24Z
+last_modified: 2026-12-04T14:53:06Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -31,7 +31,7 @@ Conventions of every task below:
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree; what each printed is under "Proofs run when this plan was written" below.
 - **Proofs run when this plan was written.** Every proof was run once on the code of this worktree at its approved design, which holds the code of `otel-core-and-exporter` and the specification of `script-event-hooks`, not yet its code. The 68 steps of `tests/lifecycle.test.sh` and the three of `tests/hooks.test.sh` failed with `No such file or directory` (exit 127). The two runs of `tests/run.sh` of task 11 exited 0 without the line of the 68 criteria (285 seconds under the default `PATH`, 234 under the system's). Five steps held, as guards must: the two of `tests/telemetry.test.sh` (task 8), `tests/run.sh status` (task 10) and the two reads of the tree (task 11); their tasks fail through their other steps. On a copy of the tree of `script-event-hooks` with its implementation up to its task 9, the three steps of `tests/hooks.test.sh` printed `ok    criterion holds (script-event-hooks R8.AC<n>)` and not the new check, so they failed for the reason of task 9, and the two steps of `tests/telemetry.test.sh` held. The form of every proof was checked on that copy, with a frame of `tests/lifecycle.test.sh` whose checks were placeholders (the 68 names, the selector, the closing lines) and the new check of the three functions of `tests/hooks.test.sh` as a placeholder: all 78 steps passed, the two runs of `tests/run.sh` included (466 and 398 seconds). Cost: tasks 1 to 10 about 5 minutes together, of which about 130 seconds are the two runs of the 60-second answer; task 11 about 20 minutes, the two full suites with this feature's file added.
 
-- [ ] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
+- [x] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
   - Requirements: `R1.AC1`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC8`, `R3.AC10`, `NFR2`, `NFR6`
   - Design: Architecture ("The command line", "Taking a sample" steps 1 to 5, 7 to 9, "Running `bin/status.py`" without the failures, "The phase of an item", "The gauges" without `factory.lock.held_seconds` and the zero points, "The records of a sample": gauge, "Tests"), Verification Plan
   - Verification:
