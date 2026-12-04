@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T16:07:33Z
+last_modified: 2026-12-04T16:45:14Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -245,7 +245,7 @@ Conventions of every task below:
       timeout: 10m
   - Notes: no code is expected. In `metadata` the mock answers 503 from before step 1 until `bin/close.py` has returned, then 200, and step 11 runs `bin/telemetry.py --once`; in `off` `factory.env` has no endpoint and the mock listens. In `off`, after step 10, the round writes down what `R7.AC5` and `R7.AC6` read: the number of requests the mock received, whether `$R/factory/state/telemetry` exists, and the lines of `ps -Aww -o pid=,command=` that hold the factory's `bin/telemetry.py`. Then, as their contrast, it runs `bin/notify.sh` and `bin/telemetry.py --once` with the mock's endpoint on their command lines, and writes down the number of requests after them: it must be above 0, so the mock and the stand-ins of that run could have received what the round did not send. The last step runs the file whole: the three modes once each, and the 16 closing lines; the file kills every pid it listed, so no process is left after it.
 
-- [ ] 8. The whole suite passes under both `PATH`s
+- [x] 8. The whole suite passes under both `PATH`s
   - Requirements: `NFR1`, `C5`, `C6`
   - Design: Verification Plan
   - Verification:

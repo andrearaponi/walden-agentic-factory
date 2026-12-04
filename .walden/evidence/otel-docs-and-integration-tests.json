@@ -866,6 +866,84 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-04T16:07:33Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:2c7cb57918c0206e9dbbabfc26f7b50445f7d161a9300a369a3573ea99461567",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:00a9a260a2cacf5f29233272879ef0f4e6c339c68151b31455b4648fcd681472"
+      },
+      "requirements_fingerprint": "sha256:2a1798ed9a14dae7dd024ceb911dd9056dd2c4a313f59485b5b2879ba1893e2e",
+      "design_fingerprint": "sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde",
+      "tasks_fingerprint": "sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a",
+      "code_identity": "sha256:00a9a260a2cacf5f29233272879ef0f4e6c339c68151b31455b4648fcd681472",
+      "tree": {
+        "commit": "4ecfe29f1d96fced9f8a524d778a45971de33135"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:6d9ad5e092cc706e2fc47aad998cb281b3edcfc04cb67550e7c802344ac81973",
+          "C6": "sha256:2f4a35a49e0f8443a9e8173672e3d9f52abf5497d916f0281e843a29cb415759",
+          "NFR1": "sha256:583e3029979516ead3d1a253b2279002f5033d03716c49c355349547ef4f3f39"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:be8247ec14390a451445e38c0cbe26900e02fd346f6674acfa7f1bc8f2568192",
+          "duration_ms": 683154
+        },
+        {
+          "command": [
+            "env",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "bash",
+            "tests/run.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d9bf7ad05280ca87d60de744c48c83fa608f001e5d4952dd2f2606af9b004d7f",
+          "duration_ms": 562290
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" \u0026\u0026 echo no-bytecode-in-scripts-or-tests"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b49ab83938848e9fef07751fdaad008f7a59ea417005194748ab4eac04ef8f3d",
+          "duration_ms": 5
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; if git grep -n -I -E '(^|[^0-9])192[.]168[.][0-9]' -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; echo no-home-path-or-lan-address"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7ee3e1b3978d0c5283c79b9140fc69901b76f5dd95b5846a2367569496c04063",
+          "duration_ms": 547
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T16:45:14Z"
     }
   }
 }
