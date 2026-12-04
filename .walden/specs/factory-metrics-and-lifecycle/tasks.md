@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T15:21:14Z
+last_modified: 2026-12-04T15:41:32Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -383,7 +383,7 @@ Conventions of every task below:
     - `R11.AC3`: a listing of `state/telemetry/` (path, size, `cksum` of each file) taken before and after `bin/status.py` and `bin/status.py --json`, enabled: with no `state/telemetry/` it stays missing; with a daemon at rest (`--interval 3600 --sample-interval 3600`, after its first cycle) the listing is the same; `--stop`.
     - `R11.AC4`: enabled, with no `state/telemetry/`, and with `cursors.json` and `last.json` holding `not json`: `bin/status.py` exits 0, prints a line that starts with `telemetry:`, and has no line `Traceback`.
 
-- [ ] 11. The whole suite passes under both `PATH`s
+- [x] 11. The whole suite passes under both `PATH`s
   - Requirements: `NFR1`, `C6`, `C7`
   - Design: Verification Plan
   - Verification:
