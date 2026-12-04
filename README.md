@@ -18,10 +18,10 @@ To have your coding agent install everything, give this prompt to pi or to Claud
 Install the Walden Agentic Factory skill on this machine, with what a factory needs: Herdr, the walden CLI, three more skills, and Herdr's integration for the agent CLI that you are.
 
 1. Check that git, python3 and npx run. If one is missing, stop and tell me: install none of them yourself.
-2. Clone https://github.com/andrearaponi/walden-agentic-factory into ~/walden-agentic-factory. If that folder is already a clone of it with nothing uncommitted, switch it to main and pull instead. If it is anything else, stop and tell me. Read "Before you start" and "Getting started" in its README.md.
-3. Check what "Check what you need" and "Install the skill" list. Make the list of what is missing, each with the exact command that installs it, taken from those sections and from the install pages they link (use npx skills add with --global, --agent for the CLI that you are, and --yes). Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
-4. After my OK, install what is on the list. Do not clone again. If an install command refuses, change nothing and tell me what it said.
-5. Check it: ~/.agents/skills/walden-agentic-factory/SKILL.md exists with its version, and tests/run.sh of the clone, run by its full path, ends with the line tests: all green. That takes about a minute.
+2. Read "Before you start" and "Getting started" in the README of https://github.com/andrearaponi/walden-agentic-factory (fetch it directly or clone it if you need to read it locally).
+3. Check what "Check what you need" and "Install the skill" list. Make the list of what is missing, each with the exact command that installs it, including npx skills add andrearaponi/walden-agentic-factory --global --agent <your-cli> --yes (where <your-cli> is pi or claude-code, matching the CLI that you are) and the matching npx skills add commands for the three required skills. Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
+4. After my OK, install everything on the list. If a command refuses, change nothing and tell me what it said.
+5. Check it: ~/.agents/skills/walden-agentic-factory/SKILL.md exists with its version, and ~/.agents/skills/walden-agentic-factory/tests/run.sh ends with the line tests: all green. That takes about a minute.
 6. Start no factory, no agent and no Herdr session. End with what you installed, what is still missing, what "Before you start" says a factory can do on my machine, and how "Start a round" says I begin.
 ```
 
@@ -170,9 +170,9 @@ A factory keeps the scripts it was created with. To give an existing factory the
 
 1. Open your agent CLI in a pane of Herdr. This session is your assistant.
 2. Say what you want done, in your own words and in your language. For example: "Set up the factory for issues 12 to 20 of ~/dev/app." In Claude Code, `/walden-agentic-factory` loads the skill by its name.
-3. Answer the interview. The assistant first asks what to work on and in which repositories. It then reads the repositories and the machine, and changes nothing. It asks the rest in at most three messages: the goal, the work, and the rules of engagement. Every question has a recommended answer, so you can reply "yes to all" or change one line.
+3. Answer the interview. The assistant first asks what to work on and in which repositories. It then reads the repositories and the machine, and changes nothing. It walks through four focused rounds: the goal, the work, the team (explicitly confirming harness/CLI, model, reasoning effort, and extra skills per role), and the rules of engagement. Every question has a recommended answer.
 4. Choose the names. The agents get a short prefix, because agent names are unique in a Herdr session: `<prefix>-orchestrator`, `<prefix>-spec`, and so on.
-5. Read the plan. It fits on one screen: the goal and what "done" means, the items, the team with its names and its likely cost, what the agents never do, and the decisions that come back to you.
+5. Read the plan. It fits on one screen: the goal and what "done" means, the items, the full team table (agent, role, CLI, model, effort, skills) with its likely cost, what the agents never do, and the decisions that come back to you.
 6. Give the OK. The assistant starts no agent before it. From that moment the round costs money.
 
 The assistant writes the plan in a factory folder that it creates outside every repository. From the second round of a product the interview is shorter: [the factory of the product](#the-factory-of-a-product) has the plan, the team and the lessons of its rounds. After your OK it starts the team in a new Herdr tab. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.

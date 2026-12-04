@@ -100,7 +100,11 @@ printf 'LOCK="%s"\ntrue\n' "$SCRATCH/precious" > "$F/hooks/names.pre.sh"
 "$WITH_LOCK" names -- true 2> "$SCRATCH/err"
 expect_exists "a hook that assigns LOCK does not make the wrapper remove that path" "$SCRATCH/precious"
 expect_gone "and the lock of the resource is released" "$LOCKS/names.lock"
-expect_grep "and the assignment is refused with a message" "LOCK: readonly variable" "$SCRATCH/err"
+# Bash localizes "readonly variable" (e.g. Italian, French, German): match what this bash prints.
+ro_msg=$(bash -c 'readonly _ro=1; _ro=2' 2>&1 || true)
+ro_msg=${ro_msg##*_ro: }
+if [ -n "$ro_msg" ] && grep -q -F "LOCK: $ro_msg" "$SCRATCH/err"; then pass "and the assignment is refused with a message"
+else fail "and the assignment is refused with a message" "expected: LOCK: $ro_msg" "$(cat "$SCRATCH/err")"; fi
 
 # --- A holder that is killed: hooks in the old style ------------------------------------
 
@@ -245,7 +249,7 @@ expect_gone "the example: and the resource is free" "$LOCKS/images.dirty"
 
 # --- --run-timeout: a hung command stops cleanly and still runs its post hook ---------------
 
-"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; sleep 10' > /dev/null 2> "$SCRATCH/err"
+"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; exec sleep 10' > /dev/null 2> "$SCRATCH/err"
 expect_eq "--run-timeout stops a hung command with status 124" "$?" "124"
 expect_eq "the post hook still ran and restored the shared state" "$(cat "$FAKE_TAGS")" "localhost/app:latest operator"
 expect_gone "the resource is not left dirty after --run-timeout" "$LOCKS/images.dirty"

@@ -138,7 +138,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 work=$(mktemp -d "$HOME/.agents/.$NAME.XXXXXX")
 mkdir "$work/new"
-git -C "$ROOT" archive HEAD "${PARTS[@]}" | tar -x -C "$work/new"
+# Write the tar to a file instead of piping to tar -x: BSD tar on macOS can exit on EOF
+# before draining trailing zero padding, causing git archive to fail with SIGPIPE under pipefail.
+git -C "$ROOT" archive --format=tar -o "$work/skill.tar" HEAD "${PARTS[@]}"
+tar -xf "$work/skill.tar" -C "$work/new"
 for part in "${PARTS[@]}"; do
   if [ ! -e "$work/new/$part" ]; then echo "install: $part could not be copied" >&2; exit 1; fi
 done

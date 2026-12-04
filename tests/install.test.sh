@@ -28,8 +28,9 @@ install() { HOME="$ROOM" "$REPO/install.sh" "$@" > "$SCRATCH/install.out" 2>&1; 
 entries() { find "$1" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' '; }
 # committed: the four parts of the commit the clone is on, in $SCRATCH/committed.
 committed() {
-  rm -rf "$SCRATCH/committed"; mkdir "$SCRATCH/committed"
-  git -C "$REPO" archive HEAD SKILL.md assets references scripts | tar -x -C "$SCRATCH/committed"
+  rm -rf "$SCRATCH/committed" "$SCRATCH/committed.tar"; mkdir "$SCRATCH/committed"
+  git -C "$REPO" archive --format=tar -o "$SCRATCH/committed.tar" HEAD SKILL.md assets references scripts
+  tar -xf "$SCRATCH/committed.tar" -C "$SCRATCH/committed"
 }
 # mark: a file inside the installed copy, which the next install that succeeds removes.
 MARK="$DEST/references/mark"
@@ -78,6 +79,7 @@ expect_eq "and goes with the old copy" "$(entries "$DEST")" "$FOUR"
 
 mkdir "$ROOM/.claude"
 install
+expect_eq "install.sh succeeds in a home with .claude" "$?" "0"
 expect_eq "a home with .claude gets the link, a relative one" "$(readlink "$LINK" 2> /dev/null)" "../../.agents/skills/walden-agentic-factory"
 expect_exists "and Claude Code finds the skill through it" "$LINK/SKILL.md"
 mark
