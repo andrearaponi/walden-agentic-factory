@@ -11,6 +11,7 @@ Contents:
 8. Signals
 9. Several factories on one machine
 10. Stopping and resuming
+11. Telemetry
 
 ## 1. Your part
 
@@ -195,3 +196,72 @@ A factory stops for the night, for a restart, when the budget of the plan is rea
 3. On your next report, check that each open item has a holder at work, and that no `wip:` commit is left under an item that says DONE.
 
 **An item that changes hands.** The agent that leaves it fills the Handover first. When that agent is gone, the orchestrator writes there what the board, `walden task status` and `git log` show. The agent that takes the item starts from the Handover, and does not redo what it records as verified.
+
+## 11. Telemetry
+
+A factory can send what a round does to an OpenTelemetry collector: traces of each item, logs of what the operator and the boards say, and metrics of the factory. It speaks OTLP over HTTP with JSON, to any collector that does, and needs no package. It is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Sending to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator (rule 8 of [SKILL.md](../SKILL.md)).
+
+**Turning it on.** These settings are read by `bin/telemetry.py` and by the scripts that write records. Each one is a line of `factory.env`, commented in a new factory.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty: telemetry is off | the address of the collector, such as `http://127.0.0.1:4318`; records go to its `/v1/traces`, `/v1/logs` and `/v1/metrics` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | empty | headers of every request, `key=value,key=value`, for a collector that wants a token; keep the token in the environment, not in `factory.env` |
+| `OTEL_EXPORTER_OTLP_COMPRESSION` | `gzip` | `gzip` compresses each body; `none` sends it as it is |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | `10000` | the milliseconds a request waits before it gives up and is tried again later |
+| `OTEL_SERVICE_NAME` | `walden-agentic-factory` | the `service.name` of every record |
+| `OTEL_RESOURCE_ATTRIBUTES` | empty | more attributes on every record, `key=value,key=value` |
+| `OTEL_SDK_DISABLED` | `false` | `true` turns telemetry off, whatever the endpoint |
+| `FACTORY_OTEL_CAPTURE` | `metadata` | `metadata` sends names, times, numbers and identifiers; `full` also sends prompts, completions, tool calls and the texts of the boards |
+
+A setting in the environment wins over its line in `factory.env`, even an empty one. So an endpoint exported in the operator's shell turns telemetry on for every script started from it, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command. Check with `bin/telemetry.py --status` before you tell the operator that it is off.
+
+**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` sends what is left, and stops it. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` sends the spool once. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
+
+**What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. Each text is cut at 64 KB and its record gets `truncated` set to `true`. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
+
+**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. Each response span of an item has a link to the trace of the round. Every record carries `factory.round.id`, which tells two rounds of the same factory apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
+
+**What is exported.** A log's name is its attribute `event.name`. A sample is taken by `bin/telemetry.py --sample`.
+
+| Name | Kind | Written by | Trace |
+| --- | --- | --- | --- |
+| `lock.run` | span | `bin/with-lock.sh` | the item of its worktree, else the round |
+| `walden.approve` | span | `bin/approve.sh` | the item of its worktree, else the round |
+| `delivery.preflight` | span | `bin/preflight-delivery.sh` | the item of its worktree, else the round |
+| `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
+| `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
+| `agent.tool_call` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
+| `agent.compaction` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+| `lock.incident` | log | `bin/with-lock.sh` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
+| `operator.notify` | log | `bin/notify.sh` | the round |
+| `agent.lifecycle` | log | `bin/agents.py` | the round |
+| `round.closed` | log | `bin/close.py` | the round |
+| `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
+| `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
+| `review.finding` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+| `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
+| `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
+| `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+
+**Files on the machine.** `bin/telemetry.py` keeps these in `state/telemetry/` of the factory. Nothing in that folder is sent but what the records hold. `events.jsonl` grows for the life of the factory: it is the spool, and no script trims it.
+
+| File | What it is for |
+| --- | --- |
+| `events.jsonl` | the spool: one record per line, appended by the scripts and by samples |
+| `cursors.json` | how far each source was exported, moved only after the collector answered 2xx |
+| `cursors.json.bad` | a `cursors.json` that could not be read, kept aside; the exporter starts from the beginning |
+| `lifecycle.json` | what the samples remember between two runs: items, phases, questions |
+| `lifecycle.json.bad` | a `lifecycle.json` that could not be read, kept aside |
+| `last.json` | the time and the result of the last export, shown by `--status` |
+| `daemon.pid` | the pid of the daemon |
+| `daemon.log` | what the daemon wrote to its standard output and error |
+| `daemon.lock` | keeps a second daemon from starting |
+| `export.lock` | keeps two exports from running at once |
+| `sample.lock` | keeps two samples from running at once |

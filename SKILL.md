@@ -183,6 +183,8 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `bin/telemetry.py` | the other scripts, you | sends what a round does to an OpenTelemetry collector, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: `--once` sends the spool once, `--daemon` keeps sending (`bin/agents.py up` starts it), `--stop` ends it, `--status` tells its state, `--sample` reads the boards and `bin/status.py --json` into the spool once |
 | `bin/telemetry-hook.sh` | `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh`, `bin/notify.sh` | a file that these scripts source and nobody runs, so it has no `--help`: it appends a record to the spool in under a millisecond, and does nothing when telemetry is off |
 
+Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`. Sending it to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator, as rule 8 says. [references/running.md](references/running.md), section 11, has the settings, the daemon, and every name that a round exports.
+
 ## Borrowed skills
 
 `assets/factory/skills/` holds procedures taken from someone else's practice and adapted. `scripts/factory-init.sh` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed.

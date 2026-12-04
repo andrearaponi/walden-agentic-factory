@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:55:06Z
+last_modified: 2026-12-04T15:56:21Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -77,7 +77,7 @@ Conventions of every task below:
     - `references/interview.md`: question 20 of Round C, after "Languages". No question is renumbered.
     - `tests/lint.sh`, Block 2, after Block 1: the three checks of the design's table for `R1.AC4`, `R1.AC5` and `R1.AC6`, each with its closing line. Task 3 adds the others to the same block.
 
-- [ ] 3. Document the telemetry where the operator and the assistant read about a factory
+- [x] 3. Document the telemetry where the operator and the assistant read about a factory
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R3.AC12`, `R3.AC13`, `R3.AC14`, `NFR5`
   - Design: Architecture ("The documents"; "The checks of `tests/lint.sh`": Block 2; "The cases of `tests/lint.test.sh`": the case of Block 2), Verification Plan
   - Verification:
