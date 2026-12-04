@@ -168,6 +168,7 @@ class Config:
             values.append(password)
         self.secret_values = sorted({v for v in values if len(v) >= 8}, key=lambda v: (-len(v), v))
         self.cleaner = Cleaner(self.secret_values)
+        _CLEANER[:] = [self.cleaner]    # what the script prints and writes is cleaned with them too
 
         self.service_name = settings["OTEL_SERVICE_NAME"].strip()
         self.resource_pairs = parse_pairs(settings["OTEL_RESOURCE_ATTRIBUTES"])
@@ -201,7 +202,7 @@ class Config:
 
 def sha(text, size):
     import hashlib
-    value = hashlib.sha256(text.encode("utf-8")).hexdigest()[:size]
+    value = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:size]
     if set(value) == {"0"}:
         value = value[:-1] + "1"
     return value
@@ -228,6 +229,7 @@ _KEY = r"[A-Za-z0-9_.\-]*" + _KEY_WORD + r"[A-Za-z0-9_.\-]*"
 SECRET_NAME = re.compile("^" + _KEY + "$", re.I)
 KEY_VALUE = re.compile(r"(?<![A-Za-z0-9])" + _KEY + r"[\"']?[ \t]*[=:][ \t]*", re.I)
 UNQUOTED = re.compile(r"(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?(?:\[REDACTED\]|[^\s,;&\"'}\)\]])+", re.I)
+LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 PEM = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)", re.S)
 BEARER = re.compile(r"\b(Bearer[ \t]+)[A-Za-z0-9._~+/=\-]+", re.I)
 TOKENS = (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
@@ -292,6 +294,7 @@ class Cleaner:
         return SECRET_NAME.match(name) is not None
 
     def basic(self, text):
+        text = LONE_SURROGATE.sub("\ufffd", text)
         for pattern, replacement in self.paths:
             text = pattern.sub(replacement, text)
         text = PEM.sub(REDACTED, text)
@@ -495,6 +498,7 @@ def _record_attributes(rec, cfg):
 
 def _truncated(attributes, cut):
     if cut:
+        attributes = [a for a in attributes if a["key"] != "truncated"]
         attributes.append({"key": "truncated", "value": {"boolValue": True}})
     return attributes
 
@@ -594,18 +598,18 @@ def post(signal, body, cfg):
         def redirect_request(self, *args, **kwargs):
             return None
 
-    data = json.dumps(body, separators=(",", ":")).encode("utf-8")
     headers = {"Content-Type": "application/json"}
-    if cfg.gzip:
-        data = gzip.compress(data, mtime=0)
-        headers["Content-Encoding"] = "gzip"
-    for key, value in cfg.headers:
-        headers[key] = value
-    if cfg.basic is not None and not any(k.lower() == "authorization" for k in headers):
-        import base64
-        token = base64.b64encode(("%s:%s" % cfg.basic).encode("utf-8")).decode("ascii")
-        headers["Authorization"] = "Basic " + token
     try:
+        data = json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if cfg.gzip:
+            data = gzip.compress(data, mtime=0)
+            headers["Content-Encoding"] = "gzip"
+        for key, value in cfg.headers:
+            headers[key] = value
+        if cfg.basic is not None and not any(k.lower() == "authorization" for k in headers):
+            import base64
+            token = base64.b64encode(("%s:%s" % cfg.basic).encode("utf-8")).decode("ascii")
+            headers["Authorization"] = "Basic " + token
         request = urllib.request.Request(cfg.url(signal), data=data, method="POST")
         for key, value in headers.items():
             request.add_header(key, value)
@@ -730,6 +734,7 @@ def read_batch(path, offset):
 
 def write_last(ok, detail):
     import json
+    detail = _basic_cleaner().basic(detail)
     write_whole("last.json", json.dumps({"time": time.time(), "ok": ok, "detail": detail}) + "\n")
 
 
@@ -763,13 +768,17 @@ def _export_locked(cfg):
         size = os.stat(spool).st_size
     except FileNotFoundError:
         return True, "ok"
-    if size < entry["offset"]:
+    reset = size < entry["offset"]
+    if reset:
+        # The spool was replaced by a shorter one. The reset reaches the disk only with the
+        # first batch the collector accepts, so a failed cycle leaves cursors.json as it was.
         entry["offset"] = 0
         entry["generation"] += 1
-        save_cursors(cursors)
     while True:
         lines, end = read_batch(spool, entry["offset"])
         if not lines:
+            if reset:
+                save_cursors(cursors)
             return True, "ok"
         grouped = {"traces": [], "logs": [], "metrics": []}
         for offset, line in lines:
@@ -797,7 +806,7 @@ def try_lock(name, create):
     """The descriptor of the lock when it was taken; None when someone holds it; FileNotFoundError
     when it does not exist and create is false."""
     import fcntl
-    flags = os.O_RDWR | (os.O_CREAT if create else 0)
+    flags = (os.O_RDWR | os.O_CREAT) if create else os.O_RDONLY
     fd = os.open(state_path(name), flags, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
