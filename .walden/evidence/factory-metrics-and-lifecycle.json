@@ -195,6 +195,113 @@
       "result": "passed",
       "verified_at": "2026-12-04T14:53:06Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:ac382c9db39bfc8e0424d3204fcf2d2636d5b31d3b5ab12639466835262e190a",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:72fe8f6dfd167b79a30ad6bc42dfb26213c0fc6c99309ba68975747a483e1715"
+      },
+      "requirements_fingerprint": "sha256:c9ce07fcd84b366f29e9268d05549f5a668420d7a3e495b8f6d75aa9b17162b2",
+      "design_fingerprint": "sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba",
+      "tasks_fingerprint": "sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13",
+      "code_identity": "sha256:72fe8f6dfd167b79a30ad6bc42dfb26213c0fc6c99309ba68975747a483e1715",
+      "tree": {
+        "commit": "2c822abc1d3e3980239e566a5c05bb17825075e8",
+        "paths": {
+          "scripts/status.py": "100755:310e22aaa4feaaa62172accf5efff2d6f167d06b",
+          "tests/lifecycle.test.sh": "100755:32029a89249fedbd7a68bbfe5ebbec351ccda41b"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:064290d2882fc5140e3eca2546e9e9a802fe9942d127eb87e023ba20e924ddab",
+          "R1.AC3": "sha256:161a9ef7dc6cac07cb45c4c98d7f7ad9d9a82c834fd11c4a21f2bab88d61ccef",
+          "R11.AC1": "sha256:7f2f3b63fb0a596dce61153b4bd263486093a9beb9f97ef538de6fd428e475a4",
+          "R11.AC2": "sha256:4ee9e314e7d0f182673e50540783a20304bcc14b32ad11c50ea4e198a42c8614",
+          "R11.AC3": "sha256:4481b839332682a231fa670fd56ef3bcd30621ef4e80876e065a287bb9226744",
+          "R11.AC4": "sha256:2df8e7fd12de6705064ddc13190fdb37a4656de8d9c4f088a4e8fab82adb14a1"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R1.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:609b638c62c99f10841dcde7c1e421a7ef6b940998e31b34113a5c07f3539677",
+          "duration_ms": 829
+        },
+        {
+          "command": [
+            "bash",
+            "tests/run.sh",
+            "status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:076cc5cb763cdf349030599cac4781716e6455322e2fee318e0e7f4406213df9",
+          "duration_ms": 11388
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R11.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:747feb4f23b11a421d3ae367e01cfd759039056375f685fc47b579ebce84b170",
+          "duration_ms": 16531
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R11.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:af425adac8e45c0fbcb94b4991bb7cf53660570940a947fa9f19ddfcd9f40e27",
+          "duration_ms": 850
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R11.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:030c57b0763a9c4dd96caa17fd94f3bfda63f618f2b3b92900d971d616dd5b7f",
+          "duration_ms": 1291
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R11.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b01a19d3ed075a5c85db254a45a59e87a79e800ea24e4fd66e47427dc8a42f75",
+          "duration_ms": 690
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T15:21:14Z"
+    },
     "2": {
       "task_fingerprint": "sha256:5bf5cda97e498f16b0060e479864fa45236c4a6d8954c7489f823fe3784fb71f",
       "task_fingerprint_scheme": "walden/task-definition/v2",

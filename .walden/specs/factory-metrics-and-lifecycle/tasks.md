@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T15:18:55Z
+last_modified: 2026-12-04T15:21:14Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -354,7 +354,7 @@ Conventions of every task below:
     - `R10.AC4`: in those two runs the standard error of `up` has exactly one line holding `the telemetry daemon did not start`, and no line `Traceback`.
     - `R10.AC5`: enabled, the recording stand-in: `up --dry-run`, `list`, `add <name>`, an `up` refused because that agent already runs (it exits other than 0 and starts nobody), and `remove <name>`: the stand-in's file has no line with `--daemon`. Contrast: after the stand-in's `test restart`, an `up` that starts the team adds one.
 
-- [ ] 10. Say the lag of the export in `bin/status.py`
+- [x] 10. Say the lag of the export in `bin/status.py`
   - Requirements: `R1.AC3`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `NFR3`
   - Design: Architecture ("`bin/status.py`"), Testability Matrix (gap line of `R11.AC1`, `R11.AC3`)
   - Verification:
