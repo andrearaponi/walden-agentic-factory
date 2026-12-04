@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T11:14:28Z
-last_modified: 2026-12-04T11:14:28Z
+last_modified: 2026-12-04T11:42:11Z
 approved_fingerprint: sha256:f2833f6041a25dc874794d2d1f4004cc3420a8a7b7c221998ac17ace929987aa
 source_design_approved_at: 2026-12-04T10:51:39Z
 source_design_fingerprint: sha256:a09a7210943318aa92f280f558a1e6f601618208f7c02ca1098c2b016e1896cb
@@ -26,7 +26,7 @@ Conventions of every task below:
 - **Timing.** `R2.AC8` decides a time bound in one run, with a margin of ten (a 500 ms timeout against an answer held 5 seconds; the run must end in under 4 seconds). It and the daemon checks of task 7 are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: each failed because `tests/telemetry.test.sh` and `scripts/telemetry.py` do not exist yet (`bash: tests/telemetry.test.sh: No such file or directory`, exit 127), and the end-to-end proofs failed because `tests/run.sh` printed no line of the telemetry test. The third step of task 8 holds today: it is a guard on the tree after the two runs, and its task fails through the first two. The form of every proof was checked too, on a copy of the tree with a frame of `tests/telemetry.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
 
-- [ ] 1. Send span records to `/v1/traces` with `--once`, configured by the environment or `factory.env`
+- [x] 1. Send span records to `/v1/traces` with `--once`, configured by the environment or `factory.env`
   - Requirements: `R1.AC6`, `R1.AC7`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC12`, `NFR1`, `NFR6`
   - Design: Architecture ("Where the script finds things", "Settings", "Transport", "Command line", "Test harness"), Verification Plan
   - Verification:
@@ -80,7 +80,7 @@ Conventions of every task below:
     - `R1.AC6`: mock A named in `factory.env`, mock B in the environment: B received the spans, A received nothing; then `OTEL_EXPORTER_OTLP_ENDPOINT=` (present and empty) in the environment with A in `factory.env`: nothing is sent to A.
     - `R1.AC7`: no endpoint in the environment, mock A in `factory.env` (a line `OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:<port>"`): A receives the spans.
 
-- [ ] 2. Do nothing while telemetry is disabled
+- [x] 2. Do nothing while telemetry is disabled
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `NFR2`
   - Design: Architecture ("Settings": `enabled`; "Command line": the early exit of each mode)
   - Verification:
@@ -106,7 +106,7 @@ Conventions of every task below:
     - `R1.AC4`: endpoint unset: `--status` exits 0 and its output has a line that holds `disabled`; with the endpoint set and `OTEL_SDK_DISABLED=true`, too.
     - `R1.AC5`: endpoint at the mock, spans in the spool: `OTEL_SDK_DISABLED=TRUE` and `OTEL_SDK_DISABLED=true` send nothing; then `OTEL_SDK_DISABLED=false` sends the spans.
 
-- [ ] 3. Read the spool from its cursor, and move the cursor only after every request succeeded
+- [x] 3. Read the spool from its cursor, and move the cursor only after every request succeeded
   - Requirements: `R5.AC1`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R7.AC11`, `NFR3`, `NFR5`
   - Design: Architecture ("The spool record, version 1", "An export cycle", `write_whole`, "Command line": `cannot write state/telemetry`), Failure Modes And Tradeoffs
   - Verification:
@@ -156,7 +156,7 @@ Conventions of every task below:
     - `R6.AC4`: three spans, and `cursors.json` holds `not json`: `--once` exits 0 and sends the three; `cursors.json.bad` holds `not json`; `cursors.json` parses and its offset is the size of the spool.
     - `R7.AC11`: `state/telemetry` is a regular file, the endpoint set: `--once` exits 1; standard error has a line that starts with `telemetry: cannot write state/telemetry`; it has no `Traceback`, and holds neither the scratch folder's path nor `$HOME`.
 
-- [ ] 4. Give every round and item its identifiers, and build the resource
+- [x] 4. Give every round and item its identifiers, and build the resource
   - Requirements: `R2.AC9`, `R2.AC10`, `R2.AC11`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `NFR3`, `NFR4`
   - Design: Architecture ("Identifiers", "OTLP JSON mapping": resource and span)
   - Verification:
@@ -206,7 +206,7 @@ Conventions of every task below:
     - `R3.AC7`: three spans without `span_id`; answer 503, `--once` (exit 1); answer 200, `--once` (exit 0): the lists of `spanId` of the two requests are equal and hold three distinct values.
     - `R3.AC8`: a span with `"span_id": "00f067aa0ba902b7"` and `"parent_span_id": "53995c3f42cd8ad8"` arrives with that `spanId` and `parentSpanId`; a span with `"parent_span_id": "xyz"` arrives without `parentSpanId`.
 
-- [ ] 5. Export span, log and metric records with their fields and typed attributes
+- [x] 5. Export span, log and metric records with their fields and typed attributes
   - Requirements: `R2.AC2`, `R2.AC3`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`
   - Design: Architecture ("The spool record, version 1", "OTLP JSON mapping")
   - Verification:
@@ -236,7 +236,7 @@ Conventions of every task below:
     - `R5.AC4`: the metric `factory.items`, `value` 3, `unit` `{item}`, `time` `1764843003`, `attrs` `{"state": "ready"}` arrives as a `gauge` whose one data point has `asInt` `"3"`, `timeUnixNano` `"1764843003000000000"` and the attribute `state`, with the metric's `unit` `{item}`; a metric with `value` `2.5` arrives with `asDouble` 2.5; one with `value` `-1`, with `asInt` `"-1"`.
     - `R5.AC5`: on a span and on a log, the attributes `t` = `"text"`, `n` = 42, `f` = 1.5, `b` = true arrive as `{"stringValue": "text"}`, `{"intValue": "42"}`, `{"doubleValue": 1.5}`, `{"boolValue": true}`.
 
-- [ ] 6. Capture content only in `full`, redact secrets, replace paths, and cut long texts
+- [x] 6. Capture content only in `full`, redact secrets, replace paths, and cut long texts
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC8`, `NFR4`
   - Design: Architecture ("Cleaning a text", "OTLP JSON mapping": capture and `truncated`)
   - Verification:
@@ -270,7 +270,7 @@ Conventions of every task below:
     - `R4.AC6`: in `full`, an attribute made of 65519 bytes of `a`, a space, a 40-character `ghp_` token (from byte 65520), a space and 100 bytes of `z` arrives equal to 65519 `a`, ` [REDACTED] ` and 5 `z` (65536 bytes); no body holds `ghp_` or the token's last 36 characters; the span has `truncated` = true.
     - `R4.AC8`: with `HOME` set to `$SCRATCH/home-of-test`, the attributes `$F/wt/repo/x` and `$HOME/.config/x` arrive as `<factory>/wt/repo/x` and `~/.config/x`; no received body holds the path of `$F` or the value of `$HOME`.
 
-- [ ] 7. Run a daemon, stop it, report the state, and keep header values out of every output
+- [x] 7. Run a daemon, stop it, report the state, and keep header values out of every output
   - Requirements: `R4.AC7`, `R6.AC5`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `R7.AC10`, `NFR3`, `NFR4`, `NFR6`
   - Design: Architecture ("Command line": `--daemon`, `--daemon-loop`, `--stop`, `--status`; "An export cycle": `export.lock`; "Cleaning a text": secret values)
   - Verification:
@@ -312,7 +312,7 @@ Conventions of every task below:
     - `R4.AC7`: `OTEL_EXPORTER_OTLP_HEADERS=x-marker=hdrmark-7f3a9c`; spans that do not hold the marker; answer 503, `--once`; answer 200, `--once`; `--status`; `--daemon --interval 0.2`, a span appended and a wait until the mock receives it, `--stop`. Every request has `x-marker: hdrmark-7f3a9c`; no received body, no standard output or error of these runs, and no file under `state/telemetry/` but `events.jsonl` (`cursors.json`, `last.json`, `daemon.log` and the others) holds `hdrmark-7f3a9c`. Then a span whose attribute `note` is `x hdrmark-7f3a9c y`, `--once`: the body holds no `hdrmark-7f3a9c`.
     - `R6.AC5`: spans `r0` to `r9`; answer `200 1000`; `--daemon --interval 0.2`; wait for `requests.jsonl`, which the mock writes before it holds its answer, so the daemon's cycle holds `export.lock`; then `--once`: it exits 0; after `--stop`, the `spanId` values of all the requests received are ten, each once.
 
-- [ ] 8. The whole suite passes under both `PATH`s
+- [x] 8. The whole suite passes under both `PATH`s
   - Requirements: `NFR1`, `C5`
   - Design: Verification Plan
   - Verification:
