@@ -6,6 +6,11 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh` writes `git archive` to a temporary tar file inside its work directory instead of piping directly to `tar -x`, preventing intermittent `SIGPIPE` (`141`) failures under `set -o pipefail` with BSD `tar` on macOS.
+- `tests/with-lock.test.sh` matches the running `bash`'s own localized readonly-variable error message instead of hardcoding English `"LOCK: readonly variable"`, so `tests/run.sh` passes under non-English locales (such as Italian `it_IT.UTF-8`), and uses `exec sleep 10` in the `--run-timeout` test so no orphan `sleep` process is left behind.
+
 ## [0.2.1] - 2026-12-03
 
 ### Changed
