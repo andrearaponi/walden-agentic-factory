@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:53:35Z
+last_modified: 2026-12-04T14:54:04Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -111,7 +111,7 @@ Conventions of every task below:
     - `R3.AC9`: a sample with an item, the agents of the scratch `team.tsv`, a question of each kind and a held lock whose owner line has a UTC time: the seven metrics are received, each with the `unit` of the table of R3 (`factory.items` `{item}`, `factory.agents` `{agent}`, both question metrics `{question}`, `factory.lock.held_seconds` `s`, `factory.disk.free_gb` `GBy`, `factory.attention.count` `{line}`).
     - `R3.AC11`: a sample with one item in `spec` and the lock `x` held; the item moved to `review` and the lock removed; a second sample writes `factory.items` `spec` 0 with unit `{item}` and `factory.lock.held_seconds` 0 for `x` with unit `s`; a third writes neither.
 
-- [ ] 3. Write an `item.phase` span for each phase an item leaves
+- [x] 3. Write an `item.phase` span for each phase an item leaves
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`
   - Design: Architecture ("Reading `board/STATUS.md`": items, "The phase of an item", "The records of a sample": phase left, "The sampler state": items)
   - Verification:

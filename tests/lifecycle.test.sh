@@ -535,6 +535,78 @@ c_R3_AC11() {
   end_crit
 }
 
+# ================================================================ R4
+
+c_R4_AC1() {
+  begin R4.AC1; start_mock
+  item_row A "spec (requirements)"
+  local n
+  n=$(nlines); sm; eq "the first sample exits 0" "$RC" 0
+  eq "item A in spec: no item.phase line" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 0
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"
+  n=$(nlines); sm
+  eq "the Phase cell changed: exactly one item.phase line" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 1
+  n=$(nlines); sm
+  eq "nothing changed: none" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 0
+  end_crit
+}
+
+c_R4_AC2() {
+  begin R4.AC2; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; sm
+  brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; sm
+  xp
+  eq "the first span has factory.item.phase spec, the next round_0" "$(q "$M_DIR" "print([A(s)['factory.item.phase'] for s in sp('item.phase')])")" "['spec', 'round_0']"
+  end_crit
+}
+
+c_R4_AC3() {
+  begin R4.AC3; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; sm
+  xp
+  eq "the first span has factory.item.next_phase round_0" "$(q "$M_DIR" "print([A(s)['factory.item.next_phase'] for s in sp('item.phase')])")" "['round_0']"
+  end_crit
+}
+
+c_R4_AC4() {
+  begin R4.AC4; start_mock
+  item_row A spec
+  local a0 a1 b0 b1
+  a0=$(now); sm; a1=$(now)
+  brep "$(STATUS_MD)" "| spec |" "| review |"
+  b0=$(now); sm; b1=$(now)
+  xp
+  eq "the span starts at the first sample and ends at the sample that found the change" \
+    "$(q "$M_DIR" "s = sp('item.phase')[0]; print(len(sp('item.phase')), $a0 <= int(s['startTimeUnixNano']) / 1e9 <= $a1, $b0 <= int(s['endTimeUnixNano']) / 1e9 <= $b1)")" "1 True True"
+  end_crit
+}
+
+c_R4_AC5() {
+  begin R4.AC5; start_mock
+  item_row A spec
+  sm
+  brep "$(STATUS_MD)" "| spec |" "| review |"; sm
+  xp
+  eq "the span has the traceId of item A" "$(q "$M_DIR" "print([s['traceId'] for s in sp('item.phase')])")" "['$(item_trace A)']"
+  end_crit
+}
+
+c_R4_AC6() {
+  begin R4.AC6; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; sm
+  brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; sm
+  xp
+  eq "the spec span has entry_seen false, the round_0 span true" \
+    "$(q "$M_DIR" "print([(A(s)['factory.item.phase'], A(s)['factory.item.phase.entry_seen']) for s in sp('item.phase')])")" "[('spec', False), ('round_0', True)]"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
