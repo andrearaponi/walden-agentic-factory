@@ -277,6 +277,112 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-04T14:53:35Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:9304eb02eb974a019428a2eaefd4902d2bb431005219c4bb26038c986a0439cc",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:43081f171af8189f6596d6f777fcb8867ac135e5a21ff1261a14de0f516be267"
+      },
+      "requirements_fingerprint": "sha256:c9ce07fcd84b366f29e9268d05549f5a668420d7a3e495b8f6d75aa9b17162b2",
+      "design_fingerprint": "sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba",
+      "tasks_fingerprint": "sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13",
+      "code_identity": "sha256:43081f171af8189f6596d6f777fcb8867ac135e5a21ff1261a14de0f516be267",
+      "tree": {
+        "commit": "533be45f9e14f26cbae2246ed72ae26bdc315331",
+        "paths": {
+          "tests/lifecycle.test.sh": "100755:e5c7ad60f47cf21a1d68ffcfa98e7c72a3381327"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R4.AC1": "sha256:d0fe7950b6a3215f27687c74a2a24ba7b9596574da0e510535e90b1fa6f69378",
+          "R4.AC2": "sha256:4b3ca96c1e98a854f977f0989407d62b922c5adb5d591261155b44f45ae957a8",
+          "R4.AC3": "sha256:d3dfa2368706a1852db4539f90c55eaba784ddab27f82ff56ad9ffa7a62059da",
+          "R4.AC4": "sha256:ef53ebadcd5cf862b404142f2768d1bcdbc326a00cfd83ba759eebba313d5e88",
+          "R4.AC5": "sha256:5371ed21c1b286baaa43761a1c635213d2b6ffcbe7982ffb152bd4533fd7981f",
+          "R4.AC6": "sha256:1b4e642fd17c2a03afe03ccd4426d9004911ea3b4919e30f6fa39f654a4e308f"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:88ec438bb038dacf05d607a00fb6ac2cd157e0dddaf6921f14a7d88332e68a68",
+          "duration_ms": 936
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f6ebaaf4baea6faebe17f4390dd2399c00b9b01f89cea31fc9fab625d44d12ca",
+          "duration_ms": 952
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:81b458c457f7cdf2337294fac1f36da5164c2316fb46d078c03271bf1b5933d2",
+          "duration_ms": 876
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:529fcaa90a596d214bf7502b59113b0fe9aee8adef25f04318e67420850f2671",
+          "duration_ms": 949
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5c0fe7cc5ac2d3bfaef43c5b6979a4192993bee966c5e77a2b734b4594f4f986",
+          "duration_ms": 906
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a659bc11f16c5f8b360739748cf29f584dbf3fd664a0c700f688c158be0d8e8f",
+          "duration_ms": 954
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T14:54:04Z"
     }
   }
 }
