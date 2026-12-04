@@ -194,6 +194,89 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-04T14:53:06Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:5bf5cda97e498f16b0060e479864fa45236c4a6d8954c7489f823fe3784fb71f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:1cbb29679319a3d60bb19d6e7070b9a2d8d85b36466d374f1d57f9cbef1249fe"
+      },
+      "requirements_fingerprint": "sha256:c9ce07fcd84b366f29e9268d05549f5a668420d7a3e495b8f6d75aa9b17162b2",
+      "design_fingerprint": "sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba",
+      "tasks_fingerprint": "sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13",
+      "code_identity": "sha256:1cbb29679319a3d60bb19d6e7070b9a2d8d85b36466d374f1d57f9cbef1249fe",
+      "tree": {
+        "commit": "1df02d7f1b3dc35a5745d89cca55f2cb5e7b85c7",
+        "paths": {
+          "tests/lifecycle.test.sh": "100755:b4ec3c5705494fc35535d904e3711dfebdddaadb"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR5": "sha256:30d5447ce9341667c8a809d7d571e132db585fc4f9ce5eaf2ab936fdb0e31e6c",
+          "R3.AC11": "sha256:050d86cff8371a5e762b60c7ae6831bf4d5a7100bf9c7cdab859403720e39f60",
+          "R3.AC5": "sha256:afc81e00d20cafdc9404a97fa1d2d6909bd38a3357fdb1372c5235f99f24583f",
+          "R3.AC6": "sha256:1345cab2c9202252e99084c2b6ae4f58c0973e9477c44f81223c9822bb764019",
+          "R3.AC9": "sha256:06ce87f33804eee04fec000f2b0ef702f8030a8afedc96bb979e86b0af83a832"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4ac63c6bd84145c829a9627bce2bb56fae38dbcdd90c9a99d90d74c1efbef585",
+          "duration_ms": 866
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3d83b2232f49c085fefd144cb39e24844bded7e7a71b29bcff0afcbeb0663166",
+          "duration_ms": 811
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:942c9c98507c43b8216d3b95a7d18a1146f51b8c620054e7764151bd72d3fa5b",
+          "duration_ms": 889
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC11"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b98dea6e3f9f2f2ad04f78ded7a1760d90a74c00f3883a89cebc5e88acdae695",
+          "duration_ms": 982
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T14:53:35Z"
     }
   }
 }

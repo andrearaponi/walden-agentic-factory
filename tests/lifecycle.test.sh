@@ -467,6 +467,74 @@ c_R3_AC10() {
   end_crit
 }
 
+# hold <resource> <seconds before now>: a held lock in the scratch lock folder, taken that long ago.
+# SINCE is the time of its owner line, as the test wrote it.
+hold() {
+  mkdir -p "$LOCKS/$1.lock"
+  SINCE=$(python3 -B -c 'import calendar, sys, time
+t = time.time() - float(sys.argv[1])
+print(calendar.timegm(time.gmtime(t)))' "$2")
+  printf '%s %s %s/wt/r/f cmd\n' "$$" "$(python3 -B -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(sys.argv[1]))))' "$SINCE")" "$F" > "$LOCKS/$1.lock/owner"
+}
+
+c_R3_AC5() {
+  begin R3.AC5; start_mock
+  hold x 120
+  local t0 t1
+  t0=$(now); sm; t1=$(now)
+  eq "--sample exits 0" "$RC" 0
+  xp
+  eq "one factory.lock.held_seconds point, for x, held by this factory" \
+    "$(q "$M_DIR" "print([(p['a']['lock.resource'], p['a']['lock.held_by']) for p in pv('factory.lock.held_seconds')])")" "[('x', 'this factory')]"
+  eq "its value is the seconds since the owner line, as the clock read" \
+    "$(q "$M_DIR" "v = pv('factory.lock.held_seconds')[0]['v']; print($t0 - $SINCE <= v <= $t1 - $SINCE)")" True
+  end_crit
+}
+
+c_R3_AC6() {
+  begin R3.AC6; start_mock
+  mkdir -p "$LOCKS/x.lock"; printf 'unsigned\n' > "$LOCKS/x.lock/owner"
+  item_row A spec
+  sm; eq "--sample exits 0" "$RC" 0
+  xp
+  eq "no factory.lock.held_seconds point" "$(q "$M_DIR" "print(len(pv('factory.lock.held_seconds')))")" 0
+  eq "the six other metrics are written" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  end_crit
+}
+
+c_R3_AC9() {
+  begin R3.AC9; start_mock
+  item_row A spec
+  blocking "- **1** (2026-12-04 09:30, A) — one"; nonblocking "- **2** (2026-12-04 09:32, A) — two. Decided by default: A"
+  hold x 30
+  sm; xp
+  eq "seven metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 7
+  eq "each has the unit of the table of R3" "$(q "$M_DIR" "print(sorted(set((m['name'], m['unit']) for m in metrics())))")" \
+    "[('factory.agents', '{agent}'), ('factory.attention.count', '{line}'), ('factory.disk.free_gb', 'GBy'), ('factory.items', '{item}'), ('factory.lock.held_seconds', 's'), ('factory.questions.blocking', '{question}'), ('factory.questions.non_blocking', '{question}')]"
+  end_crit
+}
+
+c_R3_AC11() {
+  begin R3.AC11; start_mock
+  item_row A spec; hold x 30
+  sm; eq "the first sample exits 0" "$RC" 0
+  local n
+  n=$(nlines)
+  brep "$(STATUS_MD)" "| spec |" "| review |"; rm -rf "$LOCKS/x.lock"
+  sm; eq "the second sample exits 0" "$RC" 0
+  eq "the second sample writes factory.items spec 0, with its unit" \
+    "$(SKIP=$n spl "print([(r['value'], r['unit']) for r in met('factory.items') if r['attrs'] == {'factory.item.phase': 'spec'}])")" "[(0, '{item}')]"
+  eq "and factory.lock.held_seconds 0 for x, with its unit" \
+    "$(SKIP=$n spl "print([(r['value'], r['unit']) for r in met('factory.lock.held_seconds') if r['attrs'].get('lock.resource') == 'x'])")" "[(0.0, 's')]"
+  n=$(nlines)
+  sm; eq "the third sample exits 0" "$RC" 0
+  eq "the third sample writes neither" \
+    "$(SKIP=$n spl "print([r['attrs'] for r in S if r['kind'] == 'metric' and r['name'] in ('factory.lock.held_seconds', 'factory.items') and r['value'] == 0])")" "[]"
+  eq "contrast: it writes the point of the phase the item is in" "$(SKIP=$n spl "print(len(met('factory.items')))")" 1
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
