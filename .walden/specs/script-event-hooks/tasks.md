@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:55:37Z
+last_modified: 2026-12-04T12:57:22Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -167,7 +167,7 @@ Conventions of every task below:
     - `R5.AC6`: the approved span has `worktree` = `<factory>/wt/repo/feat` (the exporter of `otel-core-and-exporter` writes `<factory>` for `$F` in every exported text, `R4.AC8` of that feature; only the spool holds `$F`) and `commit_sha` equal to `git -C "$WT" rev-parse HEAD` read by the test before the call; the unchecked span has neither.
     - `R5.AC7`: `approve.sh` with no argument, `approve.sh feat bogus "$WT"` and `approve.sh feat design "$WT" extra` each exit 2, and the spool has no `walden.approve` line; contrast: the approved call then adds one.
 
-- [ ] 5. Write a `delivery.preflight` span for each call of `bin/preflight-delivery.sh` that accepted its arguments, and name the item of a worktree
+- [x] 5. Write a `delivery.preflight` span for each call of `bin/preflight-delivery.sh` that accepted its arguments, and name the item of a worktree
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R2.AC9`
   - Design: Architecture (`bin/preflight-delivery.sh`, "The item of a worktree")
   - Verification:
