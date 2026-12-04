@@ -6,6 +6,14 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Added
+
+- OpenTelemetry for a round, off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `bin/telemetry.py` exports traces, logs and metrics over OTLP/HTTP with JSON, with no package and no vendor: `--once` sends the spool, `--daemon` keeps sending, `--stop`, `--status` and `--sample`. It reads the settings from the environment or from `factory.env`, redacts secrets, cuts texts at 64 KB, and moves its cursors only after a 2xx answer. `FACTORY_OTEL_CAPTURE` is `metadata` by default and `full` adds the content.
+- The scripts that run a round write records for it: `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh`, `bin/notify.sh`, `bin/agents.py` and `bin/close.py`, through `bin/telemetry-hook.sh`, which `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh` and `bin/notify.sh` source. A record is one append to the spool, and a script never fails because of it.
+- The sessions of pi and of Claude Code become `agent.turn` and `agent.tool_call` spans with `gen_ai.*` attributes, in the trace of the item that the prompt, a path or the holder names, each linked to the trace of the round.
+- Samples of the boards and of `bin/status.py --json`: seven metrics, `item.phase` spans, and logs for questions, decisions, findings, signals and what needs attention. `bin/agents.py up` starts the daemon when telemetry is enabled, `bin/close.py` stops it, and `bin/status.py` shows a `telemetry:` line with the lag of the export.
+- The documents and the checks: a telemetry section in `references/running.md` with the settings and the catalog of what is exported, the settings in the `factory.env` template, a line and a reserved decision in the plan template, a question in the setup interview, and lint checks that hold the documents to the code. `tests/telemetry-round.test.sh` runs one round with every source against one mock collector.
+
 ## [0.2.1] - 2026-12-03
 
 ### Changed
