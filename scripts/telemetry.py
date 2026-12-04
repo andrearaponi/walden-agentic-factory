@@ -1046,8 +1046,8 @@ def item_of(path):
         if not (inside and line.startswith("|")):
             continue
         cells = line.split("|")      # the text before the first | is cells[0], the number is cells[1]
-        if len(cells) < 4:
-            continue
+        if len(cells) < 4 or cells[2].strip().lower() == "item" or set("".join(cells)) <= set("-: "):
+            continue    # the header and the separator of the table are no row
         feature = re.sub(r"[`*]", "", cells[3]).lstrip()
         match = re.match(r"[A-Za-z0-9._-]+", feature)
         if match and match.group(0) == parts[1]:
