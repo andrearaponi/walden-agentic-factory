@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:56:21Z
+last_modified: 2026-12-04T15:57:09Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -133,7 +133,7 @@ Conventions of every task below:
     - `tests/lint.test.sh`: the case of Block 2 of the design (`references/running.md` without its telemetry section), with `caught` on the start of the descriptive line of the check of `R3.AC4`.
     - The documents name `bin/telemetry.py --sample`, `--interval` and `--sample-interval`: Block 1 (`R4.AC3`) holds them to the usage of `factory-metrics-and-lifecycle`.
 
-- [ ] 4. A factory starts with telemetry off, can turn it on from its template line, and has both scripts
+- [x] 4. A factory starts with telemetry off, can turn it on from its template line, and has both scripts
   - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`
   - Design: Architecture ("`tests/init.test.sh`"), Verification Plan
   - Verification:
