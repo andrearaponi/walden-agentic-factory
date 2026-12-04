@@ -58,7 +58,7 @@ A daemon that already runs keeps its intervals: `--daemon --sample-interval 5` a
 1. **Enabled.** `--sample` reads the settings and returns 0 when telemetry is disabled, before it opens any file under `state/telemetry` and before it runs `bin/status.py` (`R1.AC1`, `R1.AC4`, `NFR2`).
 2. **One sample at a time.** `ensure_state()`, then an exclusive, blocking `fcntl.flock` on `state/telemetry/sample.lock` (created when missing), held to the end of the sample. A second sample waits there, and reads the sampler state only after the first has written it (`R9.AC4`).
 3. **The time of the sample** is `T = time.time()`, read once the lock is held. Samples therefore get their times in the order in which they read and write the sampler state, so the start of an `item.phase` span is never after its end.
-4. **The sampler state** is read from `state/telemetry/lifecycle.json` (format below). A file that is not JSON, or not of that format, is renamed to `lifecycle.json.bad` (`os.replace`) and the sample starts from an empty state (`R9.AC3`). A missing file is an empty state.
+4. **The sampler state** is read from `state/telemetry/lifecycle.json` (format below). A file that is not JSON, or not of that format, is renamed to `lifecycle.json.bad` (`os.replace`) and the sample starts from an empty state (`R9.AC3`). *Of that format* is checked field by field, not only as JSON: an object with `version` 1; `items` an object whose values are objects with `phase` a text, `since` a finite number (an `int` or a `float`, not a `bool`) and `entry_seen` a `bool`; `questions` an object of texts; `decisions`, `signals` and `attention` lists of texts; `findings` an object of objects of texts; `points` a list of pairs `[<text>, <object of texts>]`. A missing key counts as empty; any other type renames the file. A missing file is an empty state.
 5. **The answer of `bin/status.py --json`** ("Running `bin/status.py`" below). When it succeeds, the sample builds the gauges of R3 and the Attention logs of R8 from it. When it fails, it builds neither, and keeps the gauge points and the Attention lines of the sampler state as they were (`R2.AC6`).
 6. **The boards**, read whatever the answer was (`R2.AC7`): `board/STATUS.md` gives the items (`R4`), the questions and the decisions (`R5`); the board of each item gives its findings (`R6`); `RETRO.md` gives the signals (`R7`). A file that is missing, or whose `open` or read raises `OSError`, gives no records, and the part of the sampler state that it feeds is kept as it was (`R9.AC5`). Files are read as UTF-8 with `errors="replace"`, so a byte that is not UTF-8 does not make a board unreadable.
 7. **The records are appended** to `state/telemetry/events.jsonl`, each as one line of spool record version 1, `json.dumps(record, ensure_ascii=False, separators=(",", ":"))` and `\n`, with `"v": 1` and times as JSON numbers with 6 decimals. The writer is the one of `script-event-hooks`: one `os.write` per line on a descriptor opened with `O_WRONLY | O_APPEND | O_CREAT` and mode `0o644`. When that feature's code has the append as a function, the sample calls it; it does not write a second writer.
@@ -87,7 +87,7 @@ The file is cut into sections as `scripts/status.py#sections` cuts it: `## ` hea
 
 - **Items.** The rows of the table under `## Items`, as `scripts/status.py#items` takes them: lines that start with `|`, at least four cells, not the header (second cell `Item`) and not the separator. The item is the second cell without `` ` ``, `*` and blanks; a row whose item is empty is skipped. The phase is `phase_of` of the fourth cell. This is the rule by which `script-event-hooks` names the item of a worktree (`item-of`), except that `item-of` also keeps only a name made of `[A-Za-z0-9._-]`: an item named with another character is still an item here, as `R4.AC5` asks, and the records that `script-event-hooks` writes from its worktrees go to the trace of the round. That feature's reader of the Items table is used when its code has it as a function; `agent-session-tracing` reads the same table by the same rule, and the merge keeps one reader.
 - **Questions.** The lines under `waiting on the operator / blocking` and `waiting on the operator / non-blocking` that start with `- **`, matched with the regular expression `QUESTION` of `scripts/status.py`: number (without `*` and `` ` ``), asked time, item, text. A line that does not match has no number and gives no record. `by_default` is true when the line holds `decided by default:`, ignoring case.
-- **Decisions.** The lines under `decisions` that match `^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*[—–-]?\s*(.*)$`. In the rest of the line: the question is `\bquestion\s+\**([A-Za-z0-9._-]+)`, ignoring case; the asked time is `\(asked (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\)`, as `scripts/metrics.py#ASKED` reads it; the mark is `\((as recommended|changed)\)[\s.]*$`, ignoring case, written in lowercase. The text is the rest of the line after the time and the dash.
+- **Decisions.** The lines under `decisions` that match `^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*[—–-]?\s*(.*)$`. In the rest of the line: the question is `^question\s+\**([A-Za-z0-9._-]+)`, ignoring case, anchored at the start of the rest as the template writes it (`— question <n> (asked …)`), so `decided without question number` names no question; the asked time is `\(asked (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\)`, as `scripts/metrics.py#ASKED` reads it; the mark is `\((as recommended|changed)\)[\s.]*$`, ignoring case, written in lowercase. The text is the rest of the line after the time and the dash.
 
 ### Reading the board of an item (`R6`)
 
@@ -101,7 +101,7 @@ The lines under `## Signals` that start with `- ` followed by `YYYY-MM-DD HH:MM 
 
 ### Times of the boards (`R4`, `R5`, `R7`)
 
-A time `YYYY-MM-DD HH:MM` of a board is local time: `time.mktime(time.strptime(text, "%Y-%m-%d %H:%M"))`, which follows `TZ` and the summer time of that date. A time that `strptime` refuses (`2026-13-40 10:00`) counts as absent: a question takes the time of the sample, a decision and a signal too. `wait_seconds` is `int(decided − asked)`, written as it is, also when it is negative because the board was written so.
+A time `YYYY-MM-DD HH:MM` of a board is local time: `time.mktime(time.strptime(text, "%Y-%m-%d %H:%M"))`, which follows `TZ` and the summer time of that date. A time that `strptime` refuses (`2026-13-40 10:00`) counts as absent: a question takes the time of the sample, a decision and a signal too. `wait_seconds` is `int(decided − asked)`, written only when both the decided time and the asked time parsed, and written as it is, also when it is negative because the board was written so. A decision whose time does not parse takes the time of the sample for its record and has no `wait_seconds`.
 
 ### The records of a sample
 
@@ -109,9 +109,9 @@ Every log has `event.name` among its attributes and a body made of metadata only
 
 | Record | Kind, name, time | `item` | Attributes | Content | Body, severity |
 | --- | --- | --- | --- | --- | --- |
-| phase left | span `item.phase`, start = `since` of the state, end = `T` | the item | `factory.item.phase` (left), `factory.item.next_phase` (entered), `factory.item.phase.entry_seen` (bool) | — | — |
+| phase left | span `item.phase`, start = `since` of the state, end = `max(T, since)`, so a wall clock set back never gives an end before the start | the item | `factory.item.phase` (left), `factory.item.next_phase` (entered), `factory.item.phase.entry_seen` (bool) | — | — |
 | question | log, time = asked time, else `T` | the bracket item when it is an item of `## Items`, else none | `event.name` = `operator.question`, `operator.question.number` (text), `operator.question.blocking`, `operator.question.by_default` (bools) | `operator.question.text` | `question <number>`, `INFO` |
-| decision | log, time = decided time | the item recorded with its question, else none | `event.name` = `operator.decision`; `operator.question.number` when named; `wait_seconds` (int) when asked; `operator.decision.outcome` when marked | `operator.decision.text` | `decision of question <number>` or `decision`, `INFO` |
+| decision | log, time = decided time | the item recorded with its question, else none | `event.name` = `operator.decision`; `operator.question.number` when named; `wait_seconds` (int) when both its times parsed; `operator.decision.outcome` when marked | `operator.decision.text` | `decision of question <number>` or `decision`, `INFO` |
 | finding | log, time = `T` | the item of the board | `event.name` = `review.finding`, `review.finding.id`, `.severity`, `.owner`, `.state` | `review.finding.text` (the What cell) | `finding <id> <state>`; `WARN` when the state is `open` and the severity `blocker` or `major`, else `INFO` |
 | signal | log, time = the line's time | none | `event.name` = `retro.signal`, `retro.who`, `retro.source` | `retro.fact` | `signal from <who>`, `INFO` |
 | Attention | log, time = `T` | none | `event.name` = `factory.attention` | `factory.attention.text` | `attention`, `WARN` |
@@ -128,11 +128,11 @@ From the answer `d` of `bin/status.py --json`, all with time `T`:
 | `factory.items` (`{item}`) | one per value of `phase_of(i["phase"])` over `d["items"]`, with its count |
 | `factory.agents` (`{agent}`) | one per value of `a["status"]` over `d["agents"]`, with its count |
 | `factory.questions.blocking`, `factory.questions.non_blocking` (`{question}`) | `len(d["waiting"]["blocking"])`, `len(d["waiting"]["non_blocking"])` |
-| `factory.lock.held_seconds` (`s`) | one per entry of `d["resources"]` with `state` `held` whose `owner` has, as its second word, a time that `%Y-%m-%dT%H:%M:%SZ` or `%Y-%m-%dT%H:%M:%S` reads (as UTC, as `scripts/status.py#held_too_long` reads it): `lock.resource` = `name`, `lock.held_by` = `by`, value `round(T − since, 3)`. No time: no point (`R3.AC6`) |
+| `factory.lock.held_seconds` (`s`) | one per entry of `d["resources"]` with `state` `held` whose `owner` has, as its second word, a time that `%Y-%m-%dT%H:%M:%SZ` or `%Y-%m-%dT%H:%M:%S` reads (as UTC, as `scripts/status.py#held_too_long` reads it): `lock.resource` = `name`, `lock.held_by` = `by`, value `max(0.0, round(T − since, 3))`, so an owner time ahead of the clock gives 0, never a negative value. No time: no point (`R3.AC6`) |
 | `factory.disk.free_gb` (`GBy`) | `d["disk_free_gb"]`, when it is a number |
 | `factory.attention.count` (`{line}`) | `len(d["attention"])` |
 
-A value that is not a list or a dict where one is expected (an answer of another shape) gives no point for that metric, and the others are written. Each point is remembered in the sampler state as its metric name and its attributes. A point that the last successful sample remembered and this one does not have is written once with the value 0 and is not remembered (`R3.AC11`); the metrics without attributes always have their point, so only `factory.items`, `factory.agents` and `factory.lock.held_seconds` ever get one.
+A value that is not a list or a dict where one is expected (an answer of another shape) gives no point for that metric, and the others are written. Each point is remembered in the sampler state as its metric name and its attributes. A point that the last successful sample remembered and this one does not have is written once with the value 0, with the `unit` of its metric in the table above (`R3.AC9`), and is not remembered (`R3.AC11`); the metrics without attributes always have their point, so only `factory.items`, `factory.agents` and `factory.lock.held_seconds` ever get one.
 
 ### The sampler state (`R4` to `R9`)
 
@@ -169,14 +169,14 @@ Lists and maps grow with the round: rotating them is out of scope.
 next_sample = now()                      # a sample when the daemon starts
 loop:
     if now() >= next_sample:
-        began = now(); ok = sample(cfg)  # every exception caught: the daemon goes on
+        began = now(); ok = sample(cfg)  # except Exception (Fatal included): the daemon goes on
         next_sample = began + sample_interval
         a line in daemon.log when ok differs from the last sample's
     export_pass(cfg)                     # as before
     sleep(min(interval, max(0, next_sample - now())))
 ```
 
-`now()` is `time.monotonic()`, so a step of the wall clock does not move the schedule. A sample that took longer than the interval is followed by the next at once. The export follows each sample in the same turn, so its points leave within one cycle. A sample that fails, or raises, writes `sample failed: <detail>` in `daemon.log` once, and the daemon keeps its schedule (`R2.AC9`). `start_daemon` passes `--sample-interval` to `--daemon-loop` with `repr()`, as it passes `--interval`.
+`now()` is `time.monotonic()`, so a step of the wall clock does not move the schedule. A sample that took longer than the interval is followed by the next at once. The export follows each sample in the same turn, so its points leave within one cycle. A sample that fails, or raises an `Exception` (`Fatal` of `otel-core-and-exporter` included), writes `sample failed: <detail>` in `daemon.log` once, and the daemon keeps its schedule (`R2.AC9`). The loop catches `Exception`, never `BaseException`: the `SystemExit` that the daemon's `SIGTERM` handler raises still leaves `sample()`, runs its `finally` (the `killpg` of `bin/status.py`) and stops the daemon. `start_daemon` passes `--sample-interval` to `--daemon-loop` with `repr()`, as it passes `--interval`.
 
 ### `bin/agents.py up` (`R10`, `R1.AC2`)
 
@@ -211,10 +211,11 @@ Every read catches `OSError` and `ValueError` and says what it could not read, s
 The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.test.sh` appends metric records and sends a `/v1/metrics` request in its first cycle. Read against that file:
 
 - `c_R7_AC4` waits for one request (`wait_reqs "$M_DIR" 1`) and then expects the spans received to be `late`. When the span is appended after the first sample has been written, the first request is the metrics one and the check fails. Change: it polls, with the same limit, until the spans received are `late`.
-- `c_R6_AC5`, `c_R7_AC7` and `c_R4_AC7` look only at spans, or wait for a count that a metrics request also meets without failing a check: unchanged. `c_R7_AC5` counts `--daemon-loop` processes; `bin/status.py` is not one: unchanged.
+- `c_R4_AC7` reads the count of requests, appends the span `k3` and waits for one more request (`wait_reqs "$M_DIR" $((n + 1))`). The daemon's first `/v1/metrics` request can meet that count before `k3` is sent, so the check would stop the daemon without proving that its export of `k3` kept the header value out. Change: it polls, with the same limit, until a span named `k3` was received.
+- `c_R6_AC5` and `c_R7_AC7` look only at spans, or wait for a count after which the spans are already in (an export sends the traces of a batch before its logs and metrics): unchanged. `c_R7_AC5` counts `--daemon-loop` processes; `bin/status.py` is not one: unchanged.
 - The file unsets `HERDR_ENV` with the other variables it unsets, so the `bin/status.py` that a daemon runs never asks a real Herdr when the tests run inside one.
 
-`tests/hooks.test.sh` of `script-event-hooks` starts a daemon only in its `R9.AC4`, which checks pids, and `tests/sessions.test.sh` of `agent-session-tracing` checks only spans: neither needs a change. Each is read again when it is merged.
+`tests/hooks.test.sh` of `script-event-hooks` (B's approved tasks, task 7: the functions `c_R8_AC1` to `c_R8_AC3`) runs `bin/agents.py up` while telemetry is enabled, against a listening mock collector. With this feature `up` starts `bin/telemetry.py --daemon` there, in a new session: a daemon that no check tracks or stops would outlive the test file, export beside the check's own `--once`, and add `factory.attention` logs and metrics to what the mock receives. Change to that file, made in this feature after B's code is merged here (B is merged before D's code is written): each check that runs `up` while enabled adds the pid of `state/telemetry/daemon.pid` to `BG_PIDS` as soon as `up` returns, and ends with `$F/bin/telemetry.py --stop`; and `c_R8_AC1` to `c_R8_AC4` count only the logs whose `event.name` is `agent.lifecycle`. `c_R8_AC5` runs `up --dry-run`, which returns before the start: unchanged. `c_R9_AC4` starts its own daemon, tracked, and checks pids: unchanged. `tests/sessions.test.sh` of `agent-session-tracing` waits for spans by their identifiers and unsets `HERDR_ENV`: no change. Each file is read again when it is merged.
 
 ### Tests
 
@@ -224,7 +225,7 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 - It writes the boards itself: rows of `## Items`, question lines, decision lines, findings rows, signal lines, in the formats of the templates of `assets/factory/`.
 - Stand-ins: `bin/status.py` replaced by a shell script (exits 1; prints `not json`; writes its pid and `exec sleep 300`; sleeps 1 second and `exec`s the real one, kept beside it); `bin/telemetry.py` replaced by a script that appends its arguments to a file, or that exits 1, or removed; the Herdr of `tests/agents.test.sh`, copied, whose state file the test can also write (agent statuses, panes), with `state/panes.tsv` written to match; a held lock written in the scratch lock folder (`owner` line with a UTC time chosen by the test); a dirty resource (`<name>.dirty`).
 - Observation: the lines of `state/telemetry/events.jsonl` (spool record version 1 is a public format), and what a backend receives: `$F/bin/telemetry.py --once`, then the requests that the mock recorded. Output, exit status and files of `state/telemetry` for the command line, `bin/agents.py` and `bin/status.py`.
-- Expected values come from the test: the texts and times it wrote, numbers of the requirements, its own clock readings, `df -Pk` for the free disk, and the identifiers of the round and of an item computed by the test with `hashlib` from the formulas of `otel-core-and-exporter`, "Identifiers". Local times are checked with `TZ` set to a fixed zone two hours east of UTC (`TZ=XYZ-2`, a POSIX `TZ` form that stock macOS and Linux read), and the expected value computed with `calendar.timegm` minus two hours: a sample that read board times as UTC fails.
+- Expected values come from the test: the texts and times it wrote, numbers of the requirements, its own clock readings, `df -Pk "$F"` for the free disk (its `Available` column counts 1024-byte blocks, converted to decimal gigabytes as `bin/status.py` computes `disk_free_gb`: `available × 1024 / 10⁹`), and the identifiers of the round and of an item computed by the test with `hashlib` from the formulas of `otel-core-and-exporter`, "Identifiers". Local times are checked with `TZ` set to a fixed zone two hours east of UTC (`TZ=XYZ-2`, a POSIX `TZ` form that stock macOS and Linux read), and the expected value computed with `calendar.timegm` minus two hours: a sample that read board times as UTC fails.
 - The three failing answers of `bin/status.py` (`R2.AC6`, `R2.AC8`) are run once per run of the file and kept in a folder that the file removes when it ends, so the 60-second run is paid once when both criteria run.
 
 ### Shared files
@@ -232,7 +233,8 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 - `scripts/telemetry.py`: created by `otel-core-and-exporter` (A); `script-event-hooks` (B) adds `--now`, `--emit` and a reader of the Items table; `agent-session-tracing` (C) adds the session sources to the export cycle and its own reader of the same table. This feature adds `--sample`, `--sample-interval`, the sampler and the sample step of `daemon_loop`, and changes `parse_args`, `run`, `start_daemon` and `USAGE`. A and B are merged here (A @4e41999, B @f3fff81). Order at integration: A, B, C, D. C and D both touch the reader of the Items table: the merge keeps one reader, B's.
 - `scripts/agents.py`: B adds `telemetry_log` and the enabled check; this feature adds `start_telemetry_daemon` at the end of `cmd_up`. B first (merged here).
 - `scripts/status.py`: this feature only.
-- `tests/telemetry.test.sh`: A's; this feature changes the wait of `c_R7_AC4` and adds `HERDR_ENV` to the unset list. A first (merged here).
+- `tests/telemetry.test.sh`: A's; this feature changes the waits of `c_R7_AC4` and `c_R4_AC7` and adds `HERDR_ENV` to the unset list. A first (merged here).
+- `tests/hooks.test.sh`: B's; this feature changes its checks that run `bin/agents.py up` while enabled (`c_R8_AC1` to `c_R8_AC4`: the daemon tracked and stopped, logs filtered by `event.name`). B first: its code is merged here before this feature's code.
 - `tests/mock-collector.py`: A's, reused unchanged. `tests/lib.sh`: not changed (B changes it). `tests/lifecycle.test.sh`: new, this feature only.
 - For `otel-docs-and-integration-tests` (E): `--sample`, `--sample-interval`, the `telemetry:` line of `bin/status.py`, `state/telemetry/lifecycle.json` and `sample.lock`, and the daemon that `bin/agents.py up` starts are to be documented.
 
@@ -271,7 +273,7 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 
 Every criterion is proven by `tests/lifecycle.test.sh`, through the commands a user runs in a scratch factory: `$F/bin/telemetry.py --sample`, `--daemon`, `--once`, `--status`; `$F/bin/agents.py up` with a stand-in Herdr; `$F/bin/status.py`. The checks look where a user or a backend would: exit status and output, the files of `state/telemetry` in their stated formats, the lines of the spool, and the requests that the mock collector received after `$F/bin/telemetry.py --once`. Nothing imports a script, and every Python run of the tests uses `-B`. `R1.AC3` is also proven by `tests/status.test.sh`, run as it is.
 
-The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and `tests/lint.sh` runs `bash -n` and `shellcheck` on it. The end-to-end proof is `tests/run.sh` under both `PATH`s, which also runs `tests/telemetry.test.sh` with its changed `c_R7_AC4`.
+The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and `tests/lint.sh` runs `bash -n` and `shellcheck` on it. The end-to-end proof is `tests/run.sh` under both `PATH`s, which also runs `tests/telemetry.test.sh` with its changed `c_R7_AC4` and `c_R4_AC7`, and `tests/hooks.test.sh` with its changed checks of `bin/agents.py up`.
 
 Times. `R2.AC4`, `R2.AC6`, `R3.AC5`, `R3.AC10` and `R4.AC4` state bounds, each decided by one run. `R3.AC5`, `R3.AC10` and `R4.AC4` compare with readings of the test's own clock taken around the command, so a loaded machine widens both sides and cannot fail a correct run. `R2.AC6` measures a 60-second bound: the check expects `--sample` to return after at least 60 and at most 75 seconds, a margin of 15 seconds for the kill and a loaded machine. `R2.AC4` polls until three distinct sample times arrived (limit 10 seconds), then checks that consecutive times are at least 0.9 seconds apart and that there are no more distinct times than whole seconds elapsed since the daemon started, plus one. The factory serialises full suites; the proofs carry no lock.
 
@@ -279,7 +281,7 @@ Cost: about 68 scratch factories at 0.5 to 1 second, the 60-second run of `R2.AC
 
 ### Testability Matrix
 
-Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (`parse_args`, `run`, `start_daemon`, `daemon_loop`, `write_whole`, `ensure_state`, `read_settings`, `disabled_reason`; new `sample`), `scripts/status.py` (`sections`, `items`, `QUESTION`, `board_of`, `findings_without_owner`, `held_too_long`, `setting`, `main`), `scripts/metrics.py#ASKED`, `scripts/agents.py` (`cmd_up`, `start_agent`, `main`), `scripts/with-lock.sh` (owner line), `tests/lib.sh` (`new_factory`, `wait_for`, `json_of`), `tests/mock-collector.py`, `tests/telemetry.test.sh` (frame, `c_R7_AC4`), the stand-in Herdr of `tests/agents.test.sh`, the templates `assets/factory/board/STATUS.md`, `assets/factory/board/_ITEM.md`, `assets/factory/RETRO.md`.
+Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (`parse_args`, `run`, `start_daemon`, `daemon_loop`, `write_whole`, `ensure_state`, `read_settings`, `disabled_reason`; new `sample`), `scripts/status.py` (`sections`, `items`, `QUESTION`, `board_of`, `findings_without_owner`, `held_too_long`, `setting`, `main`), `scripts/metrics.py#ASKED`, `scripts/agents.py` (`cmd_up`, `start_agent`, `main`), `scripts/with-lock.sh` (owner line), `tests/lib.sh` (`new_factory`, `wait_for`, `json_of`), `tests/mock-collector.py`, `tests/telemetry.test.sh` (frame, `c_R7_AC4`, `c_R4_AC7`), `tests/hooks.test.sh` of `script-event-hooks` (its checks that run `bin/agents.py up`, as its approved tasks describe them), the stand-in Herdr of `tests/agents.test.sh`, the templates `assets/factory/board/STATUS.md`, `assets/factory/board/_ITEM.md`, `assets/factory/RETRO.md`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -302,11 +304,11 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R3.AC4` | the same boards | `factory.questions.non_blocking` | 1; 0 | example | inner loop | none |
 | `R3.AC5` | lock `x.lock/owner` = `<pid> <UTC time t0−120 s> $F/wt/r/f cmd`; test clock t0, t1 around `--sample` | `factory.lock.held_seconds` point | `lock.resource` `x`, `lock.held_by` `this factory`, t0 − since ≤ value ≤ t1 − since | example | inner loop | none |
 | `R3.AC6` | owner file `unsigned` | points | no `factory.lock.held_seconds`; the six other metrics present | example | inner loop | none |
-| `R3.AC7` | `--sample`; `df -Pk "$F"` before and after | `factory.disk.free_gb` | within 1 of both readings | example | inner loop | none |
+| `R3.AC7` | `--sample`; `df -Pk "$F"` before and after | `factory.disk.free_gb` | within 1 of both readings, each `Available` × 1024 / 10⁹ (decimal GB, as `bin/status.py`) | example | inner loop | none |
 | `R3.AC8` | dirty resource and `FACTORY_LOW_DISK_GB=100000`; then neither | `factory.attention.count` | 2; 0 | example | inner loop | none |
 | `R3.AC9` | a sample with every metric present (items, agents, a held lock) | `unit` of each metric | the table of R3 | example | inner loop | none |
 | `R3.AC10` | test clock t0, t1 around one `--sample` | every point's `timeUnixNano` | one value, t0 ≤ it ≤ t1 | example | inner loop | none |
-| `R3.AC11` | sample with an item in `spec` and a held lock; item to `review`, lock removed; sample; sample | `factory.items`, `factory.lock.held_seconds` of samples 2 and 3 | `spec` 0 and lock 0 in 2; neither in 3 | example | inner loop | none |
+| `R3.AC11` | sample with an item in `spec` and a held lock; item to `review`, lock removed; sample; sample | `factory.items`, `factory.lock.held_seconds` of samples 2 and 3, with their `unit` | `spec` 0 and lock 0 in 2, with `{item}` and `s`; neither in 3 | example | inner loop | none |
 | `R4.AC1` | item `A` in `spec`; sample; cell to `round 0 (design)`; sample; sample | `item.phase` lines added per sample | 0, 1, 0 | example | inner loop | none |
 | `R4.AC2` | then cell to `implementation`; sample | `factory.item.phase` of the two spans | `spec`; `round_0` | example | inner loop | none |
 | `R4.AC3` | the span of `R4.AC1` | `factory.item.next_phase` | `round_0` | example | inner loop | none |
@@ -319,8 +321,8 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R5.AC4` | `TZ=XYZ-2`; a question asked `2026-12-04 09:30`; a line `- **7** — text`; clock around the sample | `timeUnixNano` | `timegm(2026-12-04 09:30) − 7200`; within the clock readings | example | inner loop | none: platform control (`TZ`) |
 | `R5.AC5` | a question of item `A`, one of `all` | `traceId` | item `A`'s; the round's | example | inner loop | none |
 | `R5.AC6` | a question text with a marker; `full`, then `metadata` | log attributes; all bodies | `operator.question.text` holds it; marker absent | example | inner loop | none |
-| `R5.AC7` | `- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)`; two samples | `operator.decision` lines; `operator.question.number` | 1 then 0; `3` | example | inner loop | none |
-| `R5.AC8` | that line; a line without `(asked …)` | `wait_seconds` | `intValue` `"2700"`; absent | example | inner loop | none |
+| `R5.AC7` | `- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)`; `- 2026-12-04 10:20 — decided without question number`; two samples | `operator.decision` lines; `operator.question.number` | 2 then 0; `3`; absent on the second | example | inner loop | none |
+| `R5.AC8` | that line; a line without `(asked …)`; a line `- 2026-13-40 10:00 — question 4 (asked 2026-12-04 09:30): B` | `wait_seconds` | `intValue` `"2700"`; absent; absent | example | inner loop | none |
 | `R5.AC9` | that line; one ending `(changed)`; one without a mark | `operator.decision.outcome` | `as recommended`; `changed`; absent | example | inner loop | none |
 | `R5.AC10` | `TZ=XYZ-2`; that line | `timeUnixNano` | `timegm(2026-12-04 10:15) − 7200` | example | inner loop | none: platform control (`TZ`) |
 | `R5.AC11` | sample with question 3 of item `A`; question removed, its decision added; sample; a decision of question 9 never asked | `traceId` | item `A`'s; the round's | example | inner loop | none |
@@ -339,7 +341,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R8.AC3` | the dirty resource named with a marker; `full`, then `metadata` | attributes; bodies | `factory.attention.text` names it; absent | example | inner loop | none |
 | `R9.AC1` | boards of every kind; two samples, separate processes | kinds of the lines the second adds | metrics only | example | inner loop | none |
 | `R9.AC2` | 2 questions, 2 decisions, 3 findings, 2 signals before the first sample | records of each kind | 2, 2, 3, 2 | example | inner loop | none |
-| `R9.AC3` | `lifecycle.json` = `not json`; sample | exit; `lifecycle.json.bad`; records; new file | 0; holds `not json`; those of `R9.AC2`; parses | example | inner loop | none |
+| `R9.AC3` | `lifecycle.json` = `not json`; sample; then `lifecycle.json` = `{"version": 1, "items": []}` (JSON, wrong shape); sample | exit; `lifecycle.json.bad`; records; new file | 0; holds `not json`; those of `R9.AC2`; parses | example | inner loop | none |
 | `R9.AC4` | stand-in `bin/status.py`: sleeps 1 s, then the real one; two `--sample` started together | records per question, decision, finding, signal | exactly one each | example | checkpoint | none: the stand-in makes the overlap certain |
 | `R9.AC5` | no `RETRO.md`; then the board of `A` made a folder (unreadable even as root) | exit; records | 0; those of the other files | example | inner loop | none |
 | `R10.AC1` | stand-in Herdr; endpoint of a mock; `up`; then a span appended | `--status`; mock | `daemon: running`; the span arrives | example | checkpoint | none |
@@ -363,6 +365,13 @@ Gap lines:
 - `R11.AC1`, `R11.AC3`: a daemon writes `last.json` and the spool at every cycle, so the listings and the pending bytes would move under the check. Accepted: those checks run the daemon with `--interval 3600 --sample-interval 3600` and wait for its first cycle (a new `last.json`) before they read; no design change.
 - `R4.AC4`, `R3.AC10`: the time of a sample must be observable from outside and lie between readings of the test's clock. Accepted: the time is read once the lock is held, and every record of the sample carries it (Architecture, "Taking a sample").
 - `tests/telemetry.test.sh#c_R7_AC4` (a check of `otel-core-and-exporter`, not of this feature): the daemon's first sample can make the first request a metrics one, which fails that check under load. Accepted change: it polls until the spans received are `late`; and that file unsets `HERDR_ENV` (Architecture, "What the sampling changes for the tests of `otel-core-and-exporter`").
+
+Changes after round 0 (findings 0.1 to 0.4), all accepted:
+
+- `R10.AC1` (0.1): the daemon that `up` starts reaches the checks of `script-event-hooks` that run `up` while enabled, and `c_R4_AC7` of `otel-core-and-exporter`. Accepted change: those checks track and stop the daemon and filter logs by `event.name`, and `c_R4_AC7` polls for its span (Architecture, "What the sampling changes for the tests of `otel-core-and-exporter`").
+- `R3.AC7` (0.2): `bin/status.py` gives decimal gigabytes (`free / 10⁹`), and `df -Pk` gives 1024-byte blocks; read as binary gigabytes the oracle is off by about 7%, more than its margin of 1 on a disk of 15 GB or more. The oracle converts `Available × 1024 / 10⁹`.
+- `R5.AC7`, `R5.AC8` (0.3): the question number is read only at the start of a decision's text, and `wait_seconds` only when both times parsed.
+- `R2.AC9`, `R4.AC4`, `R3.AC5`, `R3.AC11`, `R9.AC3` (0.4): the daemon catches `Exception` and not `BaseException`; `item.phase` ends at `max(T, since)` and `held_seconds` is at least 0; zero points carry their unit; `lifecycle.json` is checked field by field.
 
 No criterion is unverifiable.
 
