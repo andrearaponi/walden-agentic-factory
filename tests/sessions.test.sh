@@ -326,10 +326,12 @@ c_R1_AC4() {
   PI_DIR=$(pidir "$SCRATCH/other") sess 'put(pip("o"), *pi_head("o"), pi_asst("other-p"))'
   CC_DIR=$(ccdir "$SCRATCH/other") sess 'put(ccp("o"), cc_asst("o", "other-c", [cc_text("a")], T(1)), cc_user("o", "n", T(2)))'
   CC_DIR="$CC_DIR/subagents" sess 'put(ccp("sub"), cc_asst("sub", "sub-c", [cc_text("a")], T(1)), cc_user("sub", "n", T(2)))'
-  sess 'put(pip("mine"), *pi_head("mine"), pi_asst("p-1"))'
+  sess 'put(pip("mine"), *pi_head("mine"), pi_asst("p-1"))
+side = cc_asst("mixed", "side-c", [cc_text("a")], T(1)); side["isSidechain"] = True
+put(ccp("mixed"), cc_asst("mixed", "main-c", [cc_text("a")], T(2)), side, cc_user("mixed", "next", T(3)))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "only the session file of the factory is exported" 'chk(ids("agent.turn"), exp("agent.turn", PS("mine"), "p-1"))'
+  ok "only the session file of the factory is exported, and no sidechain line of it" 'chk(ids("agent.turn"), sorted(exp("agent.turn", PS("mine"), "p-1") + exp("agent.turn", CS("mixed"), "main-c")))'
   end_crit
 }
 
@@ -425,11 +427,11 @@ put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-mod
 c_R2_AC3() {
   begin R2.AC3; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", responseModel="m-two"), pi_asst("p-2"))
-put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_user("c-sess", "next", T(2)))'
+put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_asst("c-sess", "msg-1", [cc_text("b")], T(2), model=None), cc_user("c-sess", "next", T(3)))'
   once
   ok "pi responseModel is gen_ai.response.model" 'chk(V(turn(PS("s-one"), "p-1"), "gen_ai.response.model"), "m-two")'
   ok "a pi response without it has no such attribute" 'chk("gen_ai.response.model" in A(turn(PS("s-one"), "p-2")), False)'
-  ok "Claude Code: the message model" 'chk(V(turn(CS("c-sess"), "msg-1"), "gen_ai.response.model"), "c-model")'
+  ok "Claude Code: the message model, kept when a later part omits it" 'x = turn(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model")], ["c-model", "c-model"])'
   end_crit
 }
 
