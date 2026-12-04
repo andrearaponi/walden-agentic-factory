@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:55:42Z
+last_modified: 2026-12-04T14:55:58Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -237,7 +237,7 @@ Conventions of every task below:
     - `R7.AC3`: `TZ=XYZ-2`; that log has `timeUnixNano` of `calendar.timegm(2026-12-04 11:00) − 7200`.
     - `R7.AC4`: a fact that holds a marker: `retro.fact` holds it in `full`; in `metadata` no received request text holds it.
 
-- [ ] 6. Write a log for each new line under Attention
+- [x] 6. Write a log for each new line under Attention
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `NFR4`
   - Design: Architecture ("The records of a sample": Attention, "The sampler state": attention)
   - Verification:
