@@ -6,6 +6,10 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Changed
+
+- Restructured `references/interview.md` (with matching updates in `SKILL.md` and `README.md`) into four focused rounds, giving **team, harness (CLI), models, reasoning effort, and per-role skills** its own dedicated grilling round instead of burying it inside the rules-of-engagement bundle, and requiring an explicit `Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills` table before the operator's OK.
+
 ### Fixed
 
 - `install.sh` writes `git archive` to a temporary tar file inside its work directory instead of piping directly to `tar -x`, preventing intermittent `SIGPIPE` (`141`) failures under `set -o pipefail` with BSD `tar` on macOS.
