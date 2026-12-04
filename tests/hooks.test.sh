@@ -440,6 +440,87 @@ c_R3_AC13() {
   end_crit
 }
 
+# ================================================================ R4
+
+# incident_sequence: a run stopped by --run-timeout, a run whose post hook fails, a --recover that
+# fails, one that succeeds, a post hook that fails again and a --clear; then the export. NLINES is
+# the number of lines those calls added to incidents.log.
+incident_sequence() {
+  local before=0
+  if [ -f "$LOCKS/incidents.log" ]; then before=$(wc -l < "$LOCKS/incidents.log" | tr -d ' '); fi
+  printf 'echo saved > "$LOCK_STATE/saved"\n' > "$F/hooks/d1.pre.sh"
+  printf '[ ! -e "%s/fail" ]\n' "$SCRATCH" > "$F/hooks/d1.post.sh"
+  echo "false" > "$F/hooks/d2.post.sh"
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2>&1
+  touch "$SCRATCH/fail"
+  lock d1 -- true
+  lock d1 --recover
+  eq "a --recover that fails exits 1" "$RC" 1
+  rm -f "$SCRATCH/fail"
+  lock d1 --recover
+  eq "a --recover that succeeds exits 0" "$RC" 0
+  lock d2 -- true
+  lock d2 --clear
+  eq "--clear exits 0" "$RC" 0
+  NLINES=$(( $(wc -l < "$LOCKS/incidents.log" | tr -d ' ') - before ))
+  once
+  eq "the export succeeds" "$RC" 0
+}
+INC='[l for l in logs() if "lock.incident" in A(l)]'
+
+c_R4_AC1() {
+  begin R4.AC1; start_mock; enable
+  incident_sequence
+  eq "the calls added six lines to incidents.log" "$NLINES" 6
+  eq "six incident logs are received" "$(q "$M_DIR" "print(len($INC))")" 6
+  end_crit
+}
+
+c_R4_AC2() {
+  begin R4.AC2; start_mock; enable
+  incident_sequence
+  eq "the kinds, in order" "$(q "$M_DIR" "print(','.join(V(l, 'lock.incident') for l in $INC))")" "timed-out,dirty,recover-failed,recovered,dirty,cleared"
+  eq "the resources, in order" "$(q "$M_DIR" "print(','.join(V(l, 'lock.resource') for l in $INC))")" "plain,d1,d1,d1,d2,d2"
+  eq "each log has event.name lock.incident" "$(q "$M_DIR" "print(set(V(l, 'event.name') for l in $INC))")" "{'lock.incident'}"
+  end_crit
+}
+
+c_R4_AC3() {
+  begin R4.AC3; start_mock; enable
+  incident_sequence
+  eq "WARN for timed-out, dirty and recover-failed, INFO for recovered and cleared" \
+    "$(q "$M_DIR" "print(','.join(l['severityText'] for l in $INC))")" "WARN,WARN,WARN,INFO,WARN,INFO"
+  end_crit
+}
+
+c_R4_AC4() {
+  begin R4.AC4; start_mock; enable
+  local n
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the incident log is received" "$(q "$M_DIR" "print(len($INC))")" 1
+  has "its lock.incident.detail holds the marker" "$(q "$M_DIR" "print(V($INC[0], 'lock.incident.detail'))")" "inc-marker-3b7d"
+  n=$(nreq "$M_DIR")
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  once
+  eq "in metadata capture the incident log is received" "$(FROM=$n q "$M_DIR" "print(len($INC))")" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("inc-marker-3b7d" in T)')" "False"
+  end_crit
+}
+
+c_R4_AC5() {
+  begin R4.AC5; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
+  once
+  eq "the incident log has the spanId of the lock.run span" \
+    "$(q "$M_DIR" "print($INC[0]['spanId'] == sp('lock.run')[0]['spanId'])")" "True"
+  eq "and the traceId of that span" "$(q "$M_DIR" "print($INC[0]['traceId'] == sp('lock.run')[0]['traceId'])")" "True"
+  eq "which is the trace of item B" "$(q "$M_DIR" "print($INC[0]['traceId'])")" "$(item_trace B)"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
