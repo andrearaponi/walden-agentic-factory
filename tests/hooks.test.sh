@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# hooks.test.sh — the scripts that write events to the spool: bin/with-lock.sh, bin/approve.sh,
+# bin/preflight-delivery.sh, bin/notify.sh, bin/agents.py and bin/close.py.
+#
+#   tests/hooks.test.sh                 every criterion of script-event-hooks
+#   tests/hooks.test.sh R3.AC5 R4.AC3   only those criteria
+#
+# Each criterion has one function that makes its own scratch factory, its own mock collectors
+# (tests/mock-collector.py, on 127.0.0.1), its stand-ins and its spool, so it runs alone and in
+# any order. Every check of a criterion ends its name with "(script-event-hooks <criterion>)",
+# and a criterion that ran at least one check, none of which failed, ends with the line
+# "criterion holds (script-event-hooks <criterion>)". R1.AC3 is proven by the other test files of
+# the hooked scripts (tests/run.sh with-lock approve preflight agents close), with tests/lib.sh
+# unsetting every OTEL_* variable. Nothing imports a script, and every Python run uses -B.
+# shellcheck disable=SC1091,SC2119,SC2120  # start_mock takes an optional port
+. "$(dirname "$0")/lib.sh"
+
+# What the person who runs the tests has in the environment must not reach the scripts.
+for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE \
+  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  unset "$v"
+done
+export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
+
+# Every criterion but R1.AC3, as requirements.md numbers them.
+CRITERIA=" R1.AC1 R1.AC2 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 \
+R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
+R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 "
+CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
+M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
+
+# ---------------------------------------------------------------- frame of a criterion
+
+stop_bg() {
+  local pid
+  for pid in $BG_PIDS; do
+    kill -KILL "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+  done
+  BG_PIDS=""
+}
+
+# begin <criterion>: a clean scratch factory, no process of the criterion before. A check sets
+# or unsets HERDR_ENV itself: whoever runs the tests can be inside Herdr.
+begin() {
+  CUR=$1
+  # shellcheck disable=SC2153  # PASSED and FAILED are counted by tests/lib.sh
+  B_PASSED=$PASSED
+  # shellcheck disable=SC2153
+  B_FAILED=$FAILED
+  stop_bg
+  if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; SCRATCH=""; fi
+  unset HERDR_ENV
+  new_factory
+  MOCKN=0
+}
+
+# end_crit: the closing line of the criterion.
+end_crit() {
+  stop_bg
+  if [ "$PASSED" -gt "$B_PASSED" ] && [ "$FAILED" -eq "$B_FAILED" ]; then
+    pass "criterion holds (script-event-hooks $CUR)"
+    HELD="$HELD $CUR"; HELD_N=$((HELD_N + 1))
+  else
+    fail "criterion holds (script-event-hooks $CUR)" "checks run: $((PASSED - B_PASSED)), failed: $((FAILED - B_FAILED))"
+  fi
+}
+
+nm() { printf '%s (script-event-hooks %s)' "$1" "$CUR"; }
+eq() { expect_eq "$(nm "$1")" "$2" "$3"; }      # <what> <actual> <expected>
+# has <what> <text> <needle>: the text holds the needle
+has() { case "$2" in *"$3"*) pass "$(nm "$1")" ;; *) fail "$(nm "$1")" "no '$3' in: $2" ;; esac; }
+# lacks <what> <text> <needle>
+lacks() { case "$2" in *"$3"*) fail "$(nm "$1")" "found '$3' in: $2" ;; *) pass "$(nm "$1")" ;; esac; }
+# ok <what> <status of a test>: a command that succeeded
+ok() { if [ "$2" = 0 ]; then pass "$(nm "$1")"; else fail "$(nm "$1")" "status $2"; fi; }
+
+# ---------------------------------------------------------------- the mock collector
+
+# start_mock [port]: a mock collector in $M_DIR on $M_PORT, stopped with the criterion.
+start_mock() {
+  MOCKN=$((MOCKN + 1)); M_DIR="$SCRATCH/mock$MOCKN"; mkdir -p "$M_DIR"
+  python3 -B "$TESTS/mock-collector.py" "$M_DIR" ${1:+"$1"} > "$M_DIR/mock.log" 2>&1 &
+  M_PID=$!
+  BG_PIDS="$BG_PIDS $M_PID"
+  if ! wait_for "$M_DIR/port"; then fail "$(nm "the mock collector starts")" "$(cat "$M_DIR/mock.log")"; fi
+  M_PORT=$(cat "$M_DIR/port" 2> /dev/null)
+}
+answer() { printf '%s\n' "$2" > "$1/answer"; }        # <mock folder> "<status> [<delay ms>]"
+nreq() { if [ -f "$1/requests.jsonl" ]; then wc -l < "$1/requests.jsonl" | tr -d ' '; else echo 0; fi; }
+
+PRE='
+import json, os, sys
+D = sys.argv[1]
+P = os.path.join(D, "requests.jsonl")
+R = [json.loads(l) for l in open(P, encoding="utf-8")] if os.path.exists(P) else []
+R = R[int(os.environ.get("FROM", "0")):]
+def reqs(path): return [r for r in R if r["method"] == "POST" and r["path"].endswith(path)]
+def _walk(path, top, scope, inner):
+    out = []
+    for r in reqs(path):
+        for x in (r["body"] or {}).get(top, []):
+            for s in x.get(scope, []):
+                out.extend(s.get(inner, []))
+    return out
+def spans(): return _walk("/v1/traces", "resourceSpans", "scopeSpans", "spans")
+def logs(): return _walk("/v1/logs", "resourceLogs", "scopeLogs", "logRecords")
+def A(x): return {a["key"]: a["value"] for a in x.get("attributes", [])}
+def V(x, k):
+    v = A(x).get(k)
+    if v is None: return None
+    for t in ("stringValue", "boolValue"):
+        if t in v: return v[t]
+    if "intValue" in v: return int(v["intValue"])
+    return v
+def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
+def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
+def code(s): return s.get("status", {}).get("code")
+def ms(ns): return int(ns) / 1e6
+T = "\n".join(r["text"] for r in R)
+'
+# q <mock folder> <python code>: runs the code with the requests of the mock loaded.
+# FROM=<n> q ... looks only at the requests after the n first.
+q() { python3 -B -c "$PRE
+$2" "$1" 2>&1; }
+
+# ---------------------------------------------------------------- the factory, its settings and its spool
+
+spool_file() { printf '%s/state/telemetry/events.jsonl' "$F"; }
+# settings <line> ...: lines added to the factory.env of the scratch factory.
+settings() { local line; for line in "$@"; do printf '%s\n' "$line" >> "$F/factory.env"; done; }
+# enable: telemetry on, with the endpoint of the mock in $M_PORT.
+enable() { settings "OTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:$M_PORT\""; }
+# once [VAR=value ...]: the export of the spool, as a user runs it; $RC is its status.
+once() {
+  RC=0
+  env "$@" "$F/bin/telemetry.py" --once > "$SCRATCH/once.out" 2>&1 || RC=$?
+}
+# spool_count <name>: the lines of the spool that are a span of that name or a log of that event.
+spool_count() {
+  python3 -B -c '
+import json, os, sys
+n = 0
+if os.path.exists(sys.argv[1]):
+    for line in open(sys.argv[1], encoding="utf-8"):
+        r = json.loads(line)
+        if r.get("name") == sys.argv[2] or r.get("attrs", {}).get("event.name") == sys.argv[2]:
+            n += 1
+print(n)' "$(spool_file)" "$1"
+}
+spool_lines() { if [ -f "$(spool_file)" ]; then wc -l < "$(spool_file)" | tr -d ' '; else echo 0; fi; }
+# lock <arguments>: bin/with-lock.sh; $RC is its status, $SCRATCH/out and $SCRATCH/err what it printed.
+lock() {
+  RC=0
+  "$F/bin/with-lock.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+OUT() { cat "$SCRATCH/out"; }
+ERR() { cat "$SCRATCH/err"; }
+now() { python3 -B -c 'import time; print("%.6f" % time.time())'; }
+# rid <factory real path> <round>, tid <round id> [<item>]: the identifiers of otel-core-and-exporter.
+rid() { python3 -B -c 'import hashlib, sys
+print(hashlib.sha256(("walden-agentic-factory/round\0" + sys.argv[1] + "\0" + sys.argv[2]).encode()).hexdigest()[:16])' "$1" "$2"; }
+tid() { python3 -B -c 'import hashlib, sys
+s = "trace\0" + sys.argv[1] + ("\0" + sys.argv[2] if len(sys.argv) > 2 else "")
+print(hashlib.sha256(s.encode()).hexdigest()[:32])' "$@"; }
+round_of() { sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env"; }
+# round_trace / item_trace <item>: the trace identifiers of this factory's round and of an item.
+round_trace() { tid "$(rid "$F" "$(round_of)")"; }
+item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
+
+# ================================================================ R2
+
+c_R2_AC2() {
+  begin R2.AC2; start_mock; enable
+  expect_gone "$(nm "there is no state/telemetry before the call")" "$F/state/telemetry"
+  lock plain -- true
+  eq "the call exits 0" "$RC" 0
+  expect_exists "$(nm "state/telemetry exists after it")" "$F/state/telemetry"
+  eq "the spool has one line" "$(spool_lines)" 1
+  eq "which is the lock.run span" "$(python3 -B -c '
+import json, sys
+r = json.loads(open(sys.argv[1], encoding="utf-8").readline())
+print(r["kind"], r["name"])' "$(spool_file)")" "span lock.run"
+  end_crit
+}
+
+# ================================================================ R3
+
+c_R3_AC1() {
+  begin R3.AC1; start_mock; enable
+  lock plain -- true
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "exactly one span is received" "$(q "$M_DIR" 'print(len(spans()))')" 1
+  eq "named lock.run" "$(q "$M_DIR" 'print(spans()[0]["name"])')" "lock.run"
+  eq "no request was sent by the call itself: the export is the only one" "$(nreq "$M_DIR")" 1
+  end_crit
+}
+
+c_R3_AC2() {
+  begin R3.AC2; start_mock; enable
+  lock plain -- true
+  once
+  eq "the span has lock.resource = plain" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "lock.resource"))')" "plain"
+  end_crit
+}
+
+# three_calls: a call that succeeds, one that exits 7, one stopped by --run-timeout, exported.
+three_calls() {
+  lock plain -- true
+  eq "the first call exits 0" "$RC" 0
+  lock plain -- sh -c 'exit 7'
+  eq "the second call exits 7" "$RC" 7
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2> "$SCRATCH/err"
+  eq "the third call exits 124" "$?" 124
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+}
+
+c_R3_AC3() {
+  begin R3.AC3; start_mock; enable
+  three_calls
+  eq "exit_code is 0, 7 and 124" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "0,7,124"
+  eq "exit_code is an integer" "$(q "$M_DIR" 'print(A(sp("lock.run")[1])["exit_code"])')" "{'intValue': '7'}"
+  end_crit
+}
+
+c_R3_AC4() {
+  begin R3.AC4; start_mock; enable
+  three_calls
+  eq "status.code is 1, 2 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run")))')" "1,2,2"
+  end_crit
+}
+
+c_R3_AC7() {
+  begin R3.AC7; start_mock; enable
+  three_calls
+  eq "timed_out is false, false and true" "$(q "$M_DIR" 'print(",".join(str(V(s, "timed_out")) for s in sp("lock.run")))')" "False,False,True"
+  eq "timed_out is a boolean" "$(q "$M_DIR" 'print(A(sp("lock.run")[2])["timed_out"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC11() {
+  begin R3.AC11; start_mock; enable
+  local n
+  lock plain -- echo cmd-marker-5c1e
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the span is received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  has "and its command holds the marker" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "command"))')" "cmd-marker-5c1e"
+  n=$(nreq "$M_DIR")
+  lock plain -- echo cmd-marker-5c1e
+  once
+  eq "in metadata capture the span is received" "$(FROM=$n q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("cmd-marker-5c1e" in T)')" "False"
+  eq "it has no command attribute" "$(FROM=$n q "$M_DIR" 'print(V(sp("lock.run")[0], "command"))')" "None"
+  end_crit
+}
+
+c_R3_AC14() {
+  begin R3.AC14; start_mock; enable
+  lock plain --recover
+  eq "--recover on a resource that is not dirty exits 1" "$RC" 1
+  lock plain --clear
+  eq "--clear on a free resource exits 0" "$RC" 0
+  lock plain --bogus -- true
+  eq "an unknown option exits 2" "$RC" 2
+  lock plain --
+  eq "a call with no command exits 2" "$RC" 2
+  eq "none of them wrote a lock.run line" "$(spool_count lock.run)" 0
+  lock plain -- true
+  eq "contrast: a call that runs a command writes one" "$(spool_count lock.run)" 1
+  end_crit
+}
+
+# ================================================================ the whole file
+
+run_criterion() {
+  local fn="c_${1//./_}"
+  if [ "$(type -t "$fn")" = function ]; then
+    "$fn"
+  else
+    begin "$1"
+    fail "$(nm "criterion $1 has no function in this file")"
+    end_crit
+  fi
+}
+
+if [ $# -gt 0 ]; then
+  for id in "$@"; do
+    case "$CRITERIA" in
+      *" $id "*) run_criterion "$id" ;;
+      *) fail "unknown criterion: $id" ;;
+    esac
+  done
+else
+  for id in $CRITERIA; do run_criterion "$id"; done
+  missing=""
+  for id in $CRITERIA; do
+    case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
+  done
+  if [ "$HELD_N" -eq 64 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (64)"
+  else
+    fail "every criterion of script-event-hooks holds (64)" "held: $HELD_N" "missing:$missing"
+  fi
+fi
+finish

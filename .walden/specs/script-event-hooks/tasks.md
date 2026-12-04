@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:39:12Z
+last_modified: 2026-12-04T12:45:34Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -27,7 +27,7 @@ Conventions of every task below:
 - **Timing.** Four criteria state a time bound, each decided by one run: `R2.AC11` (the span inside the test's two clock readings, 10 ms allowed), `R3.AC5` (`wait_ms` of at least 1500 behind a holder that keeps the resource 2 seconds), `R3.AC6` (`hold_ms` of at least 500 for a command that sleeps 0.5 seconds), and `R9.AC8` (under 6 seconds for a bound of 5.5, where the run takes 0.06 to 0.16 seconds disabled, three runs measured when this plan was written). The first three compare with the test's own clock around the call, so a loaded machine makes both sides longer. They and `R2.AC3` (200 calls from 8 writers) are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: the proofs of tasks 1 to 9 failed because `tests/hooks.test.sh` does not exist yet (`bash: tests/hooks.test.sh: No such file or directory`, exit 127); the proof of `tests/lib.sh` in task 10 failed because the file unsets nothing yet; the two runs of `tests/run.sh` failed because they printed no line of the hooks test. Three steps of task 10 hold today: the run of the existing test files (`R1.AC3`, a guard that must keep holding) and the two guards on the tree after the runs; their task fails through the other steps. The form of every proof was checked too, on a copy of the tree with a frame of `tests/hooks.test.sh` whose checks were placeholders and a `tests/lib.sh` that unsets the variables: each proof passed there, the two runs of `tests/run.sh` included.
 
-- [ ] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
+- [x] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
   - Requirements: `R2.AC2`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC11`, `R3.AC14`, `NFR4`, `NFR6`
   - Design: Architecture ("Enabled or not, without a process", "The writer", `bin/with-lock.sh` steps 1, 2, 4 and 5, `with_lock_span`, "Tests"), Verification Plan
   - Verification:
