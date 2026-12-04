@@ -607,6 +607,153 @@ c_R4_AC6() {
   end_crit
 }
 
+# ================================================================ R5
+
+# added <n> <event>: how many records with that event.name the spool got after its line n.
+added() { SKIP=$1 spl "print(len(ev('$2')))"; }
+# capture_check <event> <attribute> <marker>: the records of the current spool are exported twice, in
+# metadata capture and in full capture. In metadata no received text holds the marker and the log
+# was received (so the check is not vacuous); in full the attribute holds it.
+capture_check() {
+  local first=$M_DIR
+  xp; eq "the export in metadata capture exits 0" "$RC" 0
+  eq "in metadata capture the log was received" "$(q "$first" "print(len(ev('$1')) >= 1)")" True
+  eq "in metadata capture no received text holds the marker" "$(q "$first" "print('$3' in T)")" False
+  rm -f "$F/state/telemetry/cursors.json"
+  start_mock
+  xp FACTORY_OTEL_CAPTURE=full; eq "the export in full capture exits 0" "$RC" 0
+  eq "in full capture $2 holds the marker" "$(q "$M_DIR" "print(any('$3' in str(A(l).get('$2')) for l in ev('$1')))")" True
+}
+EAST() { printf 'TZ=XYZ-2'; }   # a zone two hours east of UTC
+# stamp <YYYY-MM-DD HH:MM>: those local-zone-free seconds since the epoch, as calendar.timegm reads them.
+stamp() { python3 -B -c 'import calendar, sys, time
+print(calendar.timegm(time.strptime(sys.argv[1], "%Y-%m-%d %H:%M")))' "$1"; }
+
+c_R5_AC1() {
+  begin R5.AC1; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one?"; nonblocking "- **2** (2026-12-04 09:40, A) — two. Decided by default: A"
+  local n
+  n=$(nlines); sm; eq "two operator.question lines after one sample" "$(added "$n" operator.question)" 2
+  n=$(nlines); sm; eq "none after a second sample" "$(added "$n" operator.question)" 0
+  end_crit
+}
+
+c_R5_AC2() {
+  begin R5.AC2; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one?"; nonblocking "- **2** (2026-12-04 09:40, A) — two. Decided by default: A"
+  sm; xp
+  eq "the logs carry their numbers, and true and false" \
+    "$(q "$M_DIR" "print(sorted((A(l)['operator.question.number'], A(l)['operator.question.blocking']) for l in ev('operator.question')))")" "[('1', True), ('2', False)]"
+  end_crit
+}
+
+c_R5_AC3() {
+  begin R5.AC3; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one?"; nonblocking "- **2** (2026-12-04 09:40, A) — two. Decided by default: A"
+  sm; xp
+  eq "by_default is false for the blocking line and true for the default one" \
+    "$(q "$M_DIR" "print(sorted((A(l)['operator.question.number'], A(l)['operator.question.by_default']) for l in ev('operator.question')))")" "[('1', False), ('2', True)]"
+  end_crit
+}
+
+c_R5_AC4() {
+  begin R5.AC4; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one?"; blocking "- **7** — text"
+  local t0 t1
+  t0=$(now); sm "$(EAST)"; t1=$(now)
+  xp
+  eq "the question asked 2026-12-04 09:30 has the time of that local time" \
+    "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '1'][0]; print(int(l['timeUnixNano']) == ($(stamp "2026-12-04 09:30") - 7200) * 10**9)")" True
+  eq "the line with no asked time has the time of the sample" \
+    "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '7'][0]; print($t0 <= int(l['timeUnixNano']) / 1e9 <= $t1)")" True
+  end_crit
+}
+
+c_R5_AC5() {
+  begin R5.AC5; start_mock
+  item_row A spec
+  blocking "- **1** (2026-12-04 09:30, A) — of A"; blocking "- **2** (2026-12-04 09:31, all) — of all"
+  sm; xp
+  eq "the question of item A has the traceId of item A" "$(q "$M_DIR" "print([l['traceId'] for l in ev('operator.question') if A(l)['operator.question.number'] == '1'])")" "['$(item_trace A)']"
+  eq "the question of all has the traceId of the round" "$(q "$M_DIR" "print([l['traceId'] for l in ev('operator.question') if A(l)['operator.question.number'] == '2'])")" "['$(round_trace)']"
+  end_crit
+}
+
+c_R5_AC6() {
+  begin R5.AC6; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — should we do QMARK-$$-5f3a?"
+  sm
+  capture_check operator.question operator.question.text "QMARK-$$-5f3a"
+  end_crit
+}
+
+c_R5_AC7() {
+  begin R5.AC7; start_mock
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:20 — decided without question number"
+  local n
+  n=$(nlines); sm; eq "two operator.decision lines after one sample" "$(added "$n" operator.decision)" 2
+  n=$(nlines); sm; eq "none after a second sample" "$(added "$n" operator.decision)" 0
+  xp
+  eq "the first has operator.question.number 3, the second none" \
+    "$(q "$M_DIR" "print(sorted((l['body']['stringValue'], A(l).get('operator.question.number')) for l in ev('operator.decision')))")" "[('decision', None), ('decision of question 3', '3')]"
+  end_crit
+}
+
+c_R5_AC8() {
+  begin R5.AC8; start_mock
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:20 — question 5: B"
+  decision "- 2026-13-40 10:00 — question 4 (asked 2026-12-04 09:30): B"
+  sm; xp
+  eq "the first line has wait_seconds 2700, the others have none" \
+    "$(q "$M_DIR" "print(sorted((l['body']['stringValue'], str(A(l).get('wait_seconds'))) for l in ev('operator.decision')))")" \
+    "[('decision of question 3', \"{'intValue': '2700'}\"), ('decision of question 4', 'None'), ('decision of question 5', 'None')]"
+  end_crit
+}
+
+c_R5_AC9() {
+  begin R5.AC9; start_mock
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:16 — question 5 (asked 2026-12-04 09:30): B (changed)"
+  decision "- 2026-12-04 10:17 — question 6 (asked 2026-12-04 09:30): C"
+  sm; xp
+  eq "outcomes: as recommended, changed, none" \
+    "$(q "$M_DIR" "print(sorted((l['body']['stringValue'], A(l).get('operator.decision.outcome')) for l in ev('operator.decision')))")" \
+    "[('decision of question 3', 'as recommended'), ('decision of question 5', 'changed'), ('decision of question 6', None)]"
+  end_crit
+}
+
+c_R5_AC10() {
+  begin R5.AC10; start_mock
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  sm "$(EAST)"; xp
+  eq "the log has the time of the decided time, local" "$(q "$M_DIR" "print(int(ev('operator.decision')[0]['timeUnixNano']) == ($(stamp "2026-12-04 10:15") - 7200) * 10**9)")" True
+  end_crit
+}
+
+c_R5_AC11() {
+  begin R5.AC11; start_mock
+  item_row A spec
+  blocking "- **3** (2026-12-04 09:30, A) — a question"
+  sm
+  brm "$(STATUS_MD)" "- **3** (2026-12-04 09:30, A) — a question"
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:16 — question 9 (asked 2026-12-04 09:30): B"
+  sm; xp
+  eq "the decision of question 3 has the traceId of item A" "$(q "$M_DIR" "print([l['traceId'] for l in ev('operator.decision') if A(l)['operator.question.number'] == '3'])")" "['$(item_trace A)']"
+  eq "the decision of question 9, never asked, has the traceId of the round" "$(q "$M_DIR" "print([l['traceId'] for l in ev('operator.decision') if A(l)['operator.question.number'] == '9'])")" "['$(round_trace)']"
+  end_crit
+}
+
+c_R5_AC12() {
+  begin R5.AC12; start_mock
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): DMARK-$$-7c1e (as recommended)"
+  sm
+  capture_check operator.decision operator.decision.text "DMARK-$$-7c1e"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
