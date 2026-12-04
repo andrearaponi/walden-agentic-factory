@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T13:08:00Z
+last_modified: 2026-12-04T13:11:01Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -299,7 +299,7 @@ Conventions of every task below:
     - `R9.AC7`: in those three runs the standard error of `close.py` has exactly one line holding `not all exported`, and no line `Traceback`; its standard output equals the one of the same run with telemetry disabled, from the same state (Conventions, "Comparing with a disabled run").
     - `R9.AC8`: first the disabled run, timed by the test: under 1 second. Then `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a mock answering `200 20000`: `close.py` exits 0 in under 6 seconds by the test's clock. Then a stand-in `bin/telemetry.py` (a shell script) that exits 0 at once for `--emit` and `--stop`, and for `--once` writes its pid to a file and runs `exec sleep 30`: `close.py` returns in under 10 seconds, and `kill -0` of the stand-in's pid fails.
 
-- [ ] 9. Across the six scripts: nothing while disabled, one valid line each while enabled, no request, and no harm when the spool cannot be written
+- [x] 9. Across the six scripts: nothing while disabled, one valid line each while enabled, no request, and no harm when the spool cannot be written
   - Requirements: `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`, `NFR2`, `NFR3`, `NFR4`, `NFR5`
   - Design: Architecture ("Enabled or not, without a process": `telemetry_source_env`; "The writer"), Testability Matrix (`R1.AC1`, `R1.AC2` gap lines)
   - Verification:

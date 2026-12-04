@@ -56,7 +56,7 @@ begin() {
   B_FAILED=$FAILED
   stop_bg
   if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; SCRATCH=""; fi
-  unset HERDR_ENV
+  unset HERDR_ENV OTEL_EXPORTER_OTLP_ENDPOINT
   new_factory
   MOCKN=0
 }
@@ -759,20 +759,20 @@ c_R2_AC9() {
 # osascript and notify-send first in PATH, each answering the status in its file <name>.rc.
 notify_setup() {
   cp "$SKILL/scripts/notify.sh" "$F/bin/notify.sh"
-  FAKE="$SCRATCH/notifiers"; mkdir -p "$FAKE"
+  NFAKE="$SCRATCH/notifiers"; mkdir -p "$NFAKE"
   local name
   for name in herdr osascript notify-send; do
-    printf '#!/bin/sh\nexit "$(cat "%s/%s.rc" 2> /dev/null || echo 0)"\n' "$FAKE" "$name" > "$FAKE/$name"
-    chmod +x "$FAKE/$name"
+    printf '#!/bin/sh\nexit "$(cat "%s/%s.rc" 2> /dev/null || echo 0)"\n' "$NFAKE" "$name" > "$NFAKE/$name"
+    chmod +x "$NFAKE/$name"
   done
   stubs herdr=0 osascript=0 notify-send=0
 }
 # stubs name=status ...: what each stand-in answers.
-stubs() { local a; for a in "$@"; do printf '%s\n' "${a#*=}" > "$FAKE/${a%%=*}.rc"; done; }
+stubs() { local a; for a in "$@"; do printf '%s\n' "${a#*=}" > "$NFAKE/${a%%=*}.rc"; done; }
 # notify <arguments>: bin/notify.sh with the stand-ins first in PATH; $RC is its status.
 notify() {
   RC=0
-  PATH="$FAKE:$PATH" "$F/bin/notify.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  PATH="$NFAKE:$PATH" "$F/bin/notify.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 
 c_R7_AC1() {
@@ -1169,6 +1169,216 @@ STUB
   eq "with the stand-in, bin/close.py exits 0" "$RC" 0
   eq "and returns before 10 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" True
   eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
+  end_crit
+}
+
+# ================================================================ the six scripts together
+
+SIX="lock approve preflight notify agents close"
+# six_setup: one round that the six scripts can run in: a product for bin/close.py, the worktree of
+# feat with item B and its board, the stand-in walden, the real bin/notify.sh with stand-in
+# notifiers, and the team of agents_setup. LOCK_CMD is what the call of bin/with-lock.sh runs.
+six_setup() {
+  start_mock
+  close_setup
+  worktree_setup || return 1
+  notify_setup
+  agents_setup
+  cp "$F/factory.env" "$F/factory.env.base"
+  cp "$F/team.tsv" "$F/team.tsv.base"
+  LOCK_CMD=(true)
+}
+# six <script>: one run of that script; $RC, $SCRATCH/out and $SCRATCH/err are what it did.
+six() {
+  case $1 in
+    lock) RC=0; ( cd "$WT" && "$F/bin/with-lock.sh" plain -- "${LOCK_CMD[@]}" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$? ;;
+    approve) approve feat requirements "$WT" ;;
+    preflight) pf "$WT" ;;
+    notify) HERDR_ENV=1 notify t b ;;
+    agents) rm -f "$FAKE_HERDR" "$F/state/panes.tsv"; cp "$F/team.tsv.base" "$F/team.tsv"; agents add t-implementer ;;
+    close) close_py ;;
+  esac
+}
+# apply_setting <unset|env-empty|sdk-disabled|enabled>: how telemetry is set for the next runs.
+apply_setting() {
+  cp "$F/factory.env.base" "$F/factory.env"
+  unset OTEL_EXPORTER_OTLP_ENDPOINT
+  case $1 in
+    unset) ;;
+    env-empty) enable; export OTEL_EXPORTER_OTLP_ENDPOINT="" ;;
+    sdk-disabled) enable; settings 'OTEL_SDK_DISABLED=TRUE  # off' ;;
+    enabled) enable ;;
+  esac
+}
+# state_listing: the files of state/telemetry with size and checksum, or "absent".
+state_listing() {
+  local d="$F/state/telemetry" f
+  if [ ! -d "$d" ]; then echo absent; return; fi
+  (cd "$d" && find . -type f | sort | while read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+}
+# post_fails_run: the call of bin/with-lock.sh whose command is bin/notify.sh and whose post hook
+# fails, so that bin/with-lock.sh runs bin/notify.sh from mark_dirty too; then the resource is cleared.
+post_fails_run() {
+  echo "false" > "$F/hooks/pf.post.sh"
+  ( cd "$WT" && PATH="$NFAKE:$PATH" HERDR_ENV=1 "$F/bin/with-lock.sh" pf -- "$F/bin/notify.sh" t ) > /dev/null 2>&1
+  "$F/bin/with-lock.sh" pf --clear > /dev/null 2>&1
+}
+# save_state / restore_state: what the six scripts change, put back before the next run.
+save_state() {
+  rm -rf "$SCRATCH/saved"; mkdir "$SCRATCH/saved"
+  cp -Rp "$F/state" "$SCRATCH/saved/state"; cp -Rp "$P" "$SCRATCH/saved/product"; cp -p "$F/team.tsv" "$SCRATCH/saved/team.tsv"
+}
+restore_state() {
+  rm -rf "$F/state" "$P"; cp -Rp "$SCRATCH/saved/state" "$F/state"; cp -Rp "$SCRATCH/saved/product" "$P"; cp -p "$SCRATCH/saved/team.tsv" "$F/team.tsv"
+}
+
+c_R1_AC1() {
+  begin R1.AC1; six_setup || { end_crit; return; }
+  local setting x before
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+    eq "$setting: no state/telemetry is made in a factory that had none" "$(state_listing)" absent
+  done
+  apply_setting enabled
+  six lock
+  before=$(state_listing)
+  has "an enabled run wrote a spool" "$before" "./events.jsonl"
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+    eq "$setting: state/telemetry is as it was" "$(state_listing)" "$before"
+  done
+  eq "the collector received nothing" "$(nreq "$M_DIR")" 0
+  apply_setting enabled
+  before=$(spool_lines)
+  for x in $SIX; do six "$x"; done
+  eq "contrast: the six runs enabled add six lines" "$(( $(spool_lines) - before ))" 6
+  end_crit
+}
+
+c_R1_AC2() {
+  begin R1.AC2; six_setup || { end_crit; return; }
+  local setting x
+  printf '#!/bin/sh\necho "$*" >> "%s/telemetry.calls"\ncase "$1" in --now) echo "1764843000.000000 00f067aa0ba902b7" ;; esac\nexit 0\n' "$SCRATCH" > "$F/bin/telemetry.py"
+  chmod +x "$F/bin/telemetry.py"
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+  done
+  expect_gone "$(nm "no run of bin/telemetry.py while disabled")" "$SCRATCH/telemetry.calls"
+  expect_gone "$(nm "and no state/telemetry")" "$F/state/telemetry"
+  apply_setting enabled
+  six lock
+  has "contrast: an enabled run starts it for the time" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--now"
+  has "and for the record" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
+  end_crit
+}
+
+c_R2_AC1() {
+  begin R2.AC1; six_setup || { end_crit; return; }
+  local x
+  apply_setting enabled
+  for x in $SIX; do six "$x"; done
+  once
+  eq "the last export succeeds" "$RC" 0
+  eq "every line of the spool is a JSON object with v 1" "$(python3 -B -c '
+import json, sys
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    assert isinstance(r, dict) and r["v"] == 1
+    n += 1
+print(n)' "$(spool_file)" 2>&1)" "$(spool_lines)"
+  eq "as many spans and logs are received as the spool has lines" "$(q "$M_DIR" 'print(len(spans()) + len(logs()))')" "$(spool_lines)"
+  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans())))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
+  eq "and the logs of the three others" "$(q "$M_DIR" 'print(sorted(set(V(l, "event.name") for l in logs())))')" "['agent.lifecycle', 'operator.notify', 'round.closed']"
+  end_crit
+}
+
+c_R2_AC4() {
+  begin R2.AC4; six_setup || { end_crit; return; }
+  local x
+  apply_setting enabled
+  for x in lock approve preflight notify agents; do six "$x"; done
+  eq "the spool has the line of each of the five scripts" "$(for x in lock.run walden.approve delivery.preflight operator.notify agent.lifecycle; do spool_count "$x"; done | tr '\n' ' ')" "1 1 1 1 1 "
+  eq "the mock collector received no request" "$(nreq "$M_DIR")" 0
+  end_crit
+}
+
+# faulty_runs: each of the six scripts run with telemetry disabled and then enabled, from the same
+# files, while state/telemetry is a regular file: $SCRATCH/<script>.{d,}{rc,out,err}.
+faulty_runs() {
+  six_setup || return 1
+  local x
+  LOCK_CMD=(sh -c 'echo cmd-out; exit 7')
+  apply_setting enabled
+  mkdir -p "$F/state"; : > "$F/state/telemetry"
+  for x in $SIX; do
+    save_state
+    OTEL_EXPORTER_OTLP_ENDPOINT='' six "$x"
+    printf '%s' "$RC" > "$SCRATCH/$x.drc"; cp "$SCRATCH/out" "$SCRATCH/$x.dout"
+    restore_state
+    six "$x"
+    printf '%s' "$RC" > "$SCRATCH/$x.rc"; cp "$SCRATCH/out" "$SCRATCH/$x.out"; cp "$SCRATCH/err" "$SCRATCH/$x.err"
+  done
+}
+
+c_R2_AC5() {
+  begin R2.AC5
+  faulty_runs || { end_crit; return; }
+  local x
+  eq "bin/with-lock.sh with a command that exits 7 exits 7" "$(cat "$SCRATCH/lock.rc")" 7
+  for x in approve preflight notify agents close; do
+    eq "$x exits as in the same run with telemetry disabled" "$(cat "$SCRATCH/$x.rc")" "$(cat "$SCRATCH/$x.drc")"
+  done
+  end_crit
+}
+
+c_R2_AC6() {
+  begin R2.AC6
+  faulty_runs || { end_crit; return; }
+  local x
+  eq "the standard output of bin/with-lock.sh is the command's alone" "$(cat "$SCRATCH/lock.out")" "cmd-out"
+  for x in approve preflight notify agents close; do
+    eq "$x prints on standard output what it prints with telemetry disabled" "$(cat "$SCRATCH/$x.out")" "$(cat "$SCRATCH/$x.dout")"
+    eq "$x: and that is not empty" "$([ -s "$SCRATCH/$x.dout" ] && echo yes || echo no)" yes
+  done
+  end_crit
+}
+
+c_R2_AC7() {
+  begin R2.AC7
+  faulty_runs || { end_crit; return; }
+  local x
+  for x in $SIX; do
+    eq "$x: a line of standard error names state/telemetry" "$([ "$(grep -c 'state/telemetry' "$SCRATCH/$x.err" || true)" -ge 1 ] && echo yes || echo no)" yes
+    eq "$x: no line Traceback" "$(grep -c 'Traceback' "$SCRATCH/$x.err" || true)" 0
+  done
+  end_crit
+}
+
+c_R2_AC11() {
+  begin R2.AC11; six_setup || { end_crit; return; }
+  local pairs="" before after
+  apply_setting enabled
+  LOCK_CMD=(sleep 0.2)
+  for x in lock approve preflight; do
+    before=$(now); six "$x"; after=$(now)
+    eq "$x exits 0" "$RC" 0
+    pairs="$pairs$before,$after;"
+  done
+  once
+  eq "each span starts and ends inside the readings of the test, 10 ms allowed" "$(PAIRS=$pairs q "$M_DIR" '
+out = []
+for span, pair in zip([sp("lock.run")[0], sp("walden.approve")[0], sp("delivery.preflight")[0]], os.environ["PAIRS"].strip(";").split(";")):
+    b, a = [float(x) for x in pair.split(",")]
+    start, end = int(span["startTimeUnixNano"]), int(span["endTimeUnixNano"])
+    out.append(start >= b * 1e9 - 1e7 and end <= a * 1e9 + 1e7 and start <= end)
+print(out)')" "[True, True, True]"
   end_crit
 }
 
