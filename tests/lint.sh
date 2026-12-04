@@ -86,6 +86,158 @@ while IFS= read -r name; do
 done < <(grep -rhoE 'bin/[a-z-]+\.(py|sh)' "${documents[@]}" | sort -u)
 expect_eq "the $names bin/ names used in the documents exist in scripts/" "$missing" ""
 
+# What the documents say about telemetry, held to the code. Block 1 ties the names, options,
+# endpoints and scripts that the documents give to scripts/telemetry.py and scripts/. The python
+# below prints one line per check, `ok<TAB>name` or `FAIL<TAB>name<TAB>detail...`, and after each
+# criterion a closing line, `criterion holds (...)`, that is `ok` only when its check ran and
+# held. The settings are read from the source with ast, so nothing is imported (no bytecode).
+if [ -f scripts/telemetry.py ]; then
+  python3 -B - > "$SCRATCH/otel.out" 2>&1 <<'PY'
+import ast, glob, os, re, subprocess, sys
+from urllib.parse import urlsplit
+
+FEATURE = "otel-docs-and-integration-tests"
+OUT = []
+
+def check(criterion, name, failures):
+    label = "%s (%s %s)" % (name, FEATURE, criterion)
+    closing = "criterion holds (%s %s)" % (FEATURE, criterion)
+    if failures:
+        shown = [line.replace("\t", " ") for line in failures]
+        OUT.append("FAIL\t" + label + "\t" + "\t".join(shown))
+        OUT.append("FAIL\t" + closing + "\ta check of this criterion failed")
+    else:
+        OUT.append("ok\t" + label)
+        OUT.append("ok\t" + closing)
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+def documents():
+    found = ["SKILL.md"]
+    for folder in ("references", "assets"):
+        for top, _, names in os.walk(folder):
+            for name in names:
+                found.append(os.path.join(top, name))
+    found += [page for page in ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md") if os.path.isfile(page)]
+    return sorted(found)
+
+def section(text, title_words, level="## "):
+    """The text of the first heading of that level that holds every word, up to the next heading of it."""
+    lines, start = text.split("\n"), None
+    for number, line in enumerate(lines):
+        if line.startswith(level) and all(word.lower() in line.lower() for word in title_words):
+            start = number
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for number in range(start + 1, len(lines)):
+        if lines[number].startswith(level):
+            end = number
+            break
+    return "\n".join(lines[start:end])
+
+DOCS = documents()
+TEXT = {path: read(path) for path in DOCS}
+
+def settings_of_source():
+    tree = ast.parse(read("scripts/telemetry.py"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
+            return list(ast.literal_eval(node.value))
+    return None
+
+def usage_options():
+    run = subprocess.run([sys.executable, "-B", "scripts/telemetry.py", "--help"], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, universal_newlines=True)
+    if run.returncode != 0:
+        return None
+    return set(re.findall(r"--[a-z][a-z-]*", run.stdout)) | {"--help", "-h"}
+
+# ---- Block 1: what the documents name ----
+SETTINGS = settings_of_source()
+OPTIONS = usage_options()
+if SETTINGS is None:
+    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py has no SETTINGS"])
+    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py has no SETTINGS"])
+    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py has no SETTINGS"])
+else:
+    NAME = re.compile(r"(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])")
+    bad = []
+    for path in DOCS:
+        for match in NAME.finditer(TEXT[path]):
+            if match.group(0) not in SETTINGS:
+                bad.append("%s: %s" % (path, match.group(0)))
+    check("R4.AC1", "the documents name only settings of telemetry", sorted(set(bad)))
+
+    template = read("assets/factory/factory.env")
+    check("R4.AC2", "factory.env names every setting of telemetry", [name for name in SETTINGS if name not in template])
+
+    bad = []
+    for number, line in enumerate(template.split("\n"), 1):
+        if any(name in line for name in SETTINGS) and not line.lstrip().startswith("#"):
+            bad.append("%d: %s" % (number, line))
+    for name in SETTINGS:
+        count = len(re.findall(r"^#[ \t]*%s=" % re.escape(name), template, re.M))
+        if count != 1:
+            bad.append("%s: %d lines of the form # NAME=value" % (name, count))
+    check("R1.AC2", "factory.env holds each setting on a comment line", bad)
+
+if OPTIONS is None:
+    check("R4.AC3", "the options the documents give bin/telemetry.py are in its usage", ["bin/telemetry.py --help fails"])
+else:
+    bad = []
+    for path in DOCS:
+        for line in TEXT[path].split("\n"):
+            for found in re.finditer(r"bin/telemetry\.py", line):
+                rest = line[found.end():]
+                cut = re.search(r"`|bin/|;|,|\.(?:\s|$)", rest)
+                rest = rest[:cut.start()] if cut else rest
+                for option in re.findall(r"(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*", rest):
+                    if option not in OPTIONS:
+                        bad.append("%s: %s" % (path, option))
+    check("R4.AC3", "the options the documents give bin/telemetry.py are in its usage", sorted(set(bad)))
+
+bad = []
+for path in DOCS:
+    for found in re.finditer(r"OTEL_EXPORTER_OTLP_ENDPOINT=", TEXT[path]):
+        rest = TEXT[path][found.end():]
+        if rest[:1] in ('"', "'"):
+            value = rest[1:].split(rest[0], 1)[0].split("\n", 1)[0]
+        elif rest[:1] == "<":
+            value = rest.split(">", 1)[0] + ">" if ">" in rest.split("\n", 1)[0] else rest.split("\n", 1)[0]
+        else:
+            value = re.split(r"[\s`]", rest, 1)[0].rstrip(".,;:)")
+        value = value.strip()
+        if value == "" or (value.startswith("<") and value.endswith(">")):
+            continue
+        try:
+            host = urlsplit(value).hostname
+        except ValueError:
+            host = None
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            bad.append("%s: %s" % (path, value))
+check("R4.AC4", "the endpoints the documents give are loopback or a placeholder", sorted(set(bad)))
+
+table = section(TEXT["SKILL.md"], ["Scripts"]) or ""
+named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
+check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
+      [name for name in sorted(os.listdir("scripts")) if not name.startswith("factory-") and name not in named])
+
+print("\n".join(OUT))
+PY
+  while IFS= read -r line; do
+    IFS=$'\t' read -r -a parts <<< "$line"
+    case "${parts[0]:-}" in
+      ok) pass "${parts[1]}" ;;
+      FAIL) fail "${parts[1]}" "${parts[@]:2}" ;;
+      *) fail "the documents and telemetry checks of lint.sh" "$line" ;;
+    esac
+  done < "$SCRATCH/otel.out"
+fi
+
 # A borrowed skill is used by its path, skills/<name>/SKILL.md: the documents must not send
 # an agent to a file that is not there. A path under .agents/, .pi/ or .claude/ is the
 # skill of a repository, not one of these.

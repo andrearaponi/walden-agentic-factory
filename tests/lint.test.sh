@@ -117,4 +117,64 @@ if grep -q '^## To propose to the skill$' "$SKILL/assets/factory/RETRO.md"; then
   expect_grep "the lint names the document and the section" "SKILL.md cites the section 'To propose to the skill' of RETRO.md" "$SCRATCH/lint.out"
 fi
 
+# What the documents name about telemetry is held to the code: a setting, an option, an endpoint
+# and a script that the code does not have. The names below are written here, not read from the
+# code, so that the oracle is not the thing under test. Each criterion closes with a line that is
+# printed only when every case of it held.
+all=$FAILED
+OTEL=otel-docs-and-integration-tests
+# crit <criterion> <failed before>: the closing line of the cases of a criterion.
+crit() {
+  if [ "$FAILED" -eq "$2" ]; then pass "criterion holds ($OTEL $1)"; else fail "criterion holds ($OTEL $1)" "a case of it failed"; fi
+}
+mark=$FAILED
+copy; printf '\nThe variable **OTEL_EXPORTER_OTLP_TRACES_ENDPOINT** is not read.\n' >> "$TREE/README.md"
+caught "a variable of the OTEL family that telemetry does not read is caught ($OTEL R4.AC1)" "the documents name only settings of telemetry"
+expect_grep "the lint names the variable ($OTEL R4.AC1)" "README.md: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" "$SCRATCH/lint.out"
+copy; printf '\nThe variables OTEL_EXPORTER_OTLP_* and OTEL_* are the standard ones.\n' >> "$TREE/README.md"
+lint || true
+expect_no_grep "a family written with a star is not taken for a variable ($OTEL R4.AC1)" "^FAIL  the documents name only settings of telemetry" "$SCRATCH/lint.out"
+crit R4.AC1 "$mark"
+
+mark=$FAILED
+copy; grep -v 'OTEL_EXPORTER_OTLP_TIMEOUT' "$TREE/assets/factory/factory.env" > "$TREE/env.new" && mv "$TREE/env.new" "$TREE/assets/factory/factory.env"
+caught "a setting that factory.env does not name is caught ($OTEL R4.AC2)" "factory.env names every setting of telemetry"
+expect_grep "the lint names the setting ($OTEL R4.AC2)" "OTEL_EXPORTER_OTLP_TIMEOUT" "$SCRATCH/lint.out"
+crit R4.AC2 "$mark"
+
+mark=$FAILED
+copy
+# shellcheck disable=SC2016  # the backticks are the text of the document
+printf '\nRun `bin/telemetry.py --flush` now.\n' >> "$TREE/references/running.md"
+caught "an option that bin/telemetry.py does not have is caught ($OTEL R4.AC3)" "the options the documents give bin/telemetry.py are in its usage"
+expect_grep "the lint names the option ($OTEL R4.AC3)" "running.md: --flush" "$SCRATCH/lint.out"
+copy; printf '\nRun bin/telemetry.py, then bin/status.py --json.\n' >> "$TREE/references/running.md"
+lint || true
+expect_no_grep "the option of another script on the same line is not checked ($OTEL R4.AC3)" "^FAIL  the options the documents give" "$SCRATCH/lint.out"
+crit R4.AC3 "$mark"
+
+mark=$FAILED
+copy; printf '\nOTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318\n' >> "$TREE/README.md"
+caught "an endpoint that is not on this machine is caught ($OTEL R4.AC4)" "the endpoints the documents give are loopback or a placeholder"
+expect_grep "the lint names the file ($OTEL R4.AC4)" "README.md: http://192.0.2.20:4318" "$SCRATCH/lint.out"
+copy
+{
+  printf '\nOTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\n'
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318\n'
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://[::1]:4318\n'
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT=<collector>\n'
+  printf 'Set it as OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318.\n'
+} >> "$TREE/README.md"
+lint || true
+expect_no_grep "loopback addresses and a placeholder pass ($OTEL R4.AC4)" "^FAIL  the endpoints the documents give" "$SCRATCH/lint.out"
+crit R4.AC4 "$mark"
+
+mark=$FAILED
+copy; printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/extra.sh"; chmod +x "$TREE/scripts/extra.sh"
+caught "a script that the Scripts table does not name is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
+expect_grep "the lint names the script ($OTEL R4.AC5)" "extra\.sh" "$SCRATCH/lint.out"
+crit R4.AC5 "$mark"
+
+crit R4.AC6 "$all"
+
 finish
