@@ -875,8 +875,9 @@ def new_pane(tab, width, height):
     state["panes"][pane] = {"tab": tab, "width": width, "height": height}
     return pane
 
-def answer(result=None, code=0):
-    json.dump(state, open(path, "w"))
+def answer(result=None, code=0, write=True):
+    if write:                  # `agent list` only reads: a daemon that samples must not rewrite the file
+        json.dump(state, open(path, "w"))
     if result is not None:
         print(json.dumps({"result": result}))
     sys.exit(code)
@@ -884,7 +885,7 @@ def answer(result=None, code=0):
 command = " ".join(args[:2])
 if command == "agent list":
     answer({"agents": [{"name": name, "pane_id": agent["pane"], "agent_status": agent["status"]}
-                       for name, agent in sorted(state["agents"].items())]})
+                       for name, agent in sorted(state["agents"].items())]}, write=False)
 if command == "tab create":
     tab = "t%d" % state["next"]
     state["next"] += 1
@@ -929,10 +930,28 @@ agents() {
   RC=0
   HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
+# up starts the telemetry daemon while telemetry is enabled (factory-metrics-and-lifecycle): its pid is
+# tracked as soon as up returns (UPPID), and up_daemon_stopped ends it with --stop and checks it was
+# running before and gone after.
+UPPID=""
+up_daemon_tracked() { track_daemon; UPPID=$DPID; }
+up_daemon_stopped() {
+  local before="" after="" n=0
+  if [ -n "$UPPID" ]; then before=$(alive "$UPPID"); fi
+  "$F/bin/telemetry.py" --stop > /dev/null 2>&1
+  after=$(alive "$UPPID")
+  while [ "$after" = running ] && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.05; after=$(alive "$UPPID"); done
+  if [ -n "$UPPID" ] && [ "$before" = running ] && [ "$after" = gone ]; then
+    pass "$(nm "the telemetry daemon that up started was stopped")"
+  else
+    fail "$(nm "the telemetry daemon that up started was stopped")" "pid '$UPPID': $before before --stop, $after after"
+  fi
+}
 # up_and_add: up with the two agents that are on, then add the third.
 up_and_add() {
   agents up
   eq "up exits 0" "$RC" 0
+  up_daemon_tracked
   agents add t-implementer
   eq "add exits 0" "$RC" 0
   once
@@ -944,6 +963,7 @@ c_R8_AC1() {
   up_and_add
   eq "three agent.lifecycle logs are received" "$(q "$M_DIR" "print(len(agent_logs()))")" 3
   eq "each has agent.action start" "$(q "$M_DIR" "print(set(V(l, 'agent.action') for l in agent_logs()))")" "{'start'}"
+  up_daemon_stopped
   end_crit
 }
 
@@ -966,16 +986,19 @@ for line in open(sys.argv[1], encoding="utf-8"):
 print(",".join(sorted(rows)))' "$F/team.tsv" "$F/state/panes.tsv")
   eq "name, role, kind and pane of each log are those of team.tsv and state/panes.tsv" \
     "$(q "$M_DIR" "print(','.join(sorted('%s %s %s %s' % tuple(V(l, k) for k in ('agent.name', 'agent.role', 'agent.kind', 'agent.pane')) for l in agent_logs())))")" "$expected"
+  up_daemon_stopped
   end_crit
 }
 
 c_R8_AC3() {
   begin R8.AC3; start_mock; enable; agents_setup
   agents up
+  up_daemon_tracked
   agents remove t-reviewer
   eq "remove exits 0" "$RC" 0
   once
   eq "one log has agent.action remove" "$(q "$M_DIR" "print([V(l, 'agent.name') for l in agent_logs() if V(l, 'agent.action') == 'remove'])")" "['t-reviewer']"
+  up_daemon_stopped
   end_crit
 }
 
