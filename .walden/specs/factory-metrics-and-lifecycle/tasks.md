@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T15:00:08Z
+last_modified: 2026-12-04T15:01:15Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -295,7 +295,7 @@ Conventions of every task below:
     - `R9.AC4`: a stand-in `bin/status.py` that sleeps 1 second and then `exec`s the real one; the board of `R9.AC2`; two `--sample` started together in the background, both waited for: each question, decision, finding and signal is recorded exactly once in the spool.
     - `R9.AC5`: a factory with no `RETRO.md`: `--sample` exits 0 and writes the records of `board/STATUS.md` and of the board of `A`; a factory where `board/A-feat.md` is a folder: `--sample` exits 0 and writes the records of `board/STATUS.md` and of `RETRO.md`, and no `review.finding`.
 
-- [ ] 8. Sample from the daemon, at its start and at each sample interval, and keep the tests of `otel-core-and-exporter` exact
+- [x] 8. Sample from the daemon, at its start and at each sample interval, and keep the tests of `otel-core-and-exporter` exact
   - Requirements: `R2.AC4`, `R2.AC9`, `NFR5`, `C1`
   - Design: Architecture ("The daemon", "The command line": `--sample-interval` given to `--daemon-loop`, "What the sampling changes for the tests of `otel-core-and-exporter`"), Testability Matrix (gap line of `tests/telemetry.test.sh#c_R7_AC4`)
   - Verification:
