@@ -1,0 +1,497 @@
+#!/usr/bin/env bash
+# lifecycle.test.sh — bin/telemetry.py --sample, the daemon that samples, bin/agents.py up, and
+# the telemetry line of bin/status.py: the state of the round as records of the spool.
+#
+#   tests/lifecycle.test.sh                 every criterion of factory-metrics-and-lifecycle
+#   tests/lifecycle.test.sh R3.AC5 R4.AC1   only those criteria
+#
+# Each criterion has one function that makes its own scratch factory, its own mock collectors
+# (tests/mock-collector.py, on 127.0.0.1), its own boards and its own spool, so it runs alone.
+# Every check of a criterion ends its name with "(factory-metrics-and-lifecycle <criterion>)", and
+# a criterion that ran at least one check, none of which failed, ends with the line
+# "criterion holds (factory-metrics-and-lifecycle <criterion>)". Nothing imports a script.
+# shellcheck disable=SC1091,SC2016,SC2119,SC2120
+. "$(dirname "$0")/lib.sh"
+
+# What the person who runs the tests has in the environment must not reach the scripts.
+for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE HERDR_ENV \
+  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  unset "$v"
+done
+export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
+
+CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 \
+R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
+R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 \
+R8.AC1 R8.AC2 R8.AC3 \
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 \
+R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 "
+CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
+M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
+
+# ---------------------------------------------------------------- frame of a criterion
+
+stop_bg() {
+  local pid
+  for pid in $BG_PIDS; do
+    kill -KILL "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+  done
+  BG_PIDS=""
+}
+
+# begin <criterion>: a clean scratch factory, no process of the criterion before.
+begin() {
+  CUR=$1
+  # shellcheck disable=SC2153  # PASSED and FAILED are counted by tests/lib.sh
+  B_PASSED=$PASSED
+  # shellcheck disable=SC2153
+  B_FAILED=$FAILED
+  stop_bg
+  if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; SCRATCH=""; fi
+  new_factory
+  MOCKN=0
+  mkdir -p "$LOCKS"
+}
+
+# end_crit: the closing line of the criterion.
+end_crit() {
+  stop_bg
+  if [ "$PASSED" -gt "$B_PASSED" ] && [ "$FAILED" -eq "$B_FAILED" ]; then
+    pass "criterion holds (factory-metrics-and-lifecycle $CUR)"
+    HELD="$HELD $CUR"; HELD_N=$((HELD_N + 1))
+  else
+    fail "criterion holds (factory-metrics-and-lifecycle $CUR)" "checks run: $((PASSED - B_PASSED)), failed: $((FAILED - B_FAILED))"
+  fi
+}
+
+nm() { printf '%s (factory-metrics-and-lifecycle %s)' "$1" "$CUR"; }
+eq() { expect_eq "$(nm "$1")" "$2" "$3"; }      # <what> <actual> <expected>
+# has <what> <text> <needle>: the text holds the needle
+has() { case "$2" in *"$3"*) pass "$(nm "$1")" ;; *) fail "$(nm "$1")" "no '$3' in: $2" ;; esac; }
+# lacks <what> <text> <needle>
+lacks() { case "$2" in *"$3"*) fail "$(nm "$1")" "found '$3' in: $2" ;; *) pass "$(nm "$1")" ;; esac; }
+
+# ---------------------------------------------------------------- the mock collector
+
+# start_mock [port]: a mock collector in $M_DIR on $M_PORT, stopped with the criterion.
+start_mock() {
+  MOCKN=$((MOCKN + 1)); M_DIR="$SCRATCH/mock$MOCKN"; mkdir -p "$M_DIR"
+  python3 -B "$TESTS/mock-collector.py" "$M_DIR" ${1:+"$1"} > "$M_DIR/mock.log" 2>&1 &
+  M_PID=$!
+  BG_PIDS="$BG_PIDS $M_PID"
+  if ! wait_for "$M_DIR/port"; then fail "$(nm "the mock collector starts")" "$(cat "$M_DIR/mock.log")"; fi
+  M_PORT=$(cat "$M_DIR/port" 2> /dev/null)
+}
+answer() { printf '%s\n' "$2" > "$1/answer"; }        # <mock folder> "<status> [<delay ms>]"
+ep() { printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s' "$1"; }
+nreq() { if [ -f "$1/requests.jsonl" ]; then wc -l < "$1/requests.jsonl" | tr -d ' '; else echo 0; fi; }
+wait_reqs() {       # <mock folder> <count>: until that many requests arrived
+  local n=0
+  while [ "$(nreq "$1")" -lt "$2" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then return 1; fi
+    sleep 0.05
+  done
+}
+
+PRE='
+import json, os, sys
+D = sys.argv[1]
+P = os.path.join(D, "requests.jsonl")
+R = [json.loads(l) for l in open(P, encoding="utf-8")] if os.path.exists(P) else []
+R = R[int(os.environ.get("FROM", "0")):]
+def reqs(path): return [r for r in R if r["method"] == "POST" and r["path"].endswith(path)]
+def _walk(path, top, scope, inner):
+    out = []
+    for r in reqs(path):
+        for x in (r["body"] or {}).get(top, []):
+            for s in x.get(scope, []):
+                out.extend(s.get(inner, []))
+    return out
+def spans(): return _walk("/v1/traces", "resourceSpans", "scopeSpans", "spans")
+def logs(): return _walk("/v1/logs", "resourceLogs", "scopeLogs", "logRecords")
+def metrics(): return _walk("/v1/metrics", "resourceMetrics", "scopeMetrics", "metrics")
+def val(v):
+    for t in ("stringValue", "boolValue", "doubleValue"):
+        if t in v: return v[t]
+    if "intValue" in v: return {"intValue": v["intValue"]}
+    return v
+def A(x): return {a["key"]: val(a["value"]) for a in x.get("attributes", [])}
+def ev(name): return [l for l in logs() if A(l).get("event.name") == name]
+def sp(name): return [s for s in spans() if s["name"] == name]
+def pv(name):
+    out = []
+    for m in metrics():
+        if m["name"] != name: continue
+        for p in m["gauge"]["dataPoints"]:
+            v = float(p["asInt"]) if "asInt" in p else p["asDouble"]
+            out.append({"a": A(p), "v": v, "t": int(p["timeUnixNano"]), "u": m.get("unit")})
+    return out
+def pmap(name, key): return sorted((p["a"].get(key), p["v"]) for p in pv(name))
+def mnames(): return sorted(set(m["name"] for m in metrics()))
+T = "\n".join(r["text"] for r in R)
+'
+# q <mock folder> <python code>: runs the code with the requests of the mock loaded.
+# FROM=<n> q ... looks only at the requests after the n first.
+q() { python3 -B -c "$PRE
+$2" "$1" 2>&1; }
+
+# ---------------------------------------------------------------- the factory, its spool and its boards
+
+spool_file() { printf '%s/state/telemetry/events.jsonl' "$F"; }
+nlines() { if [ -f "$(spool_file)" ]; then wc -l < "$(spool_file)" | tr -d ' '; else echo 0; fi; }
+SPL='
+import json, os, sys
+P = sys.argv[1]
+S = [json.loads(l) for l in open(P, encoding="utf-8")] if os.path.exists(P) else []
+S = S[int(os.environ.get("SKIP", "0")):]
+def ev(name): return [r for r in S if r.get("attrs", {}).get("event.name") == name]
+def kind(k): return [r for r in S if r["kind"] == k]
+def met(name): return [r for r in S if r["kind"] == "metric" and r["name"] == name]
+'
+# spl <python code>: runs the code with the records of the spool of the scratch factory loaded.
+# SKIP=<n> spl ... looks only at the records after the n first.
+spl() { python3 -B -c "$SPL
+$1" "$(spool_file)" 2>&1; }
+state_listing() {   # the files of state/telemetry with size and checksum, or "absent"
+  local d="$F/state/telemetry" f
+  if [ ! -d "$d" ]; then echo absent; return; fi
+  (cd "$d" && find . -type f | sort | while read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+}
+round_of() { sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env"; }
+# rid <factory real path> <round>, tid <round id> [<item>]: the identifiers, from the design of
+# otel-core-and-exporter.
+rid() { python3 -B -c 'import hashlib, sys
+print(hashlib.sha256(("walden-agentic-factory/round\0" + sys.argv[1] + "\0" + sys.argv[2]).encode()).hexdigest()[:16])' "$1" "$2"; }
+tid() { python3 -B -c 'import hashlib, sys
+s = "trace\0" + sys.argv[1] + ("\0" + sys.argv[2] if len(sys.argv) > 2 else "")
+print(hashlib.sha256(s.encode()).hexdigest()[:32])' "$@"; }
+round_trace() { tid "$(rid "$F" "$(round_of)")"; }
+item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
+now() { python3 -B -c 'import time; print("%.6f" % time.time())'; }
+
+# tel [VAR=value ...] -- <arguments>: runs the factory's bin/telemetry.py with those variables
+# in its environment. $RC is its status, $SCRATCH/out and $SCRATCH/err what it printed.
+tel() {
+  local -a e=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
+  shift
+  RC=0
+  env ${e[@]+"${e[@]}"} "$F/bin/telemetry.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+OUT() { cat "$SCRATCH/out"; }
+ERR() { cat "$SCRATCH/err"; }
+# sm [VAR=value ...]: --sample with the endpoint of the current mock. xp [VAR=value ...]: --once.
+sm() { tel "$(ep "$M_PORT")" ${@+"$@"} -- --sample; }
+xp() { tel "$(ep "$M_PORT")" ${@+"$@"} -- --once; }
+procs() {           # the lines of ps that hold the factory's bin/telemetry.py and the needle
+  ps -Aww -o pid=,command= | NEEDLE="$F/bin/telemetry.py" EXTRA="${1:-}" python3 -B -c '
+import os, sys
+needle, extra = os.environ["NEEDLE"], os.environ["EXTRA"]
+for line in sys.stdin:
+    if needle in line and extra in line:
+        print(line.rstrip())'
+}
+track_daemon() { DPID=$(cat "$F/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $DPID"; }
+
+# The boards, in the formats of the templates of assets/factory/.
+# bput <file> <heading> <line>: the line right after the heading (for "## Items", after the separator).
+bput() { python3 -B -c '
+import sys
+path, head, text = sys.argv[1:4]
+lines = open(path, encoding="utf-8").read().split("\n")
+for i, line in enumerate(lines):
+    if line == head:
+        j = i + 1
+        if head == "## Items":
+            while not lines[j].startswith("| ---"):
+                j += 1
+            j += 1
+        lines.insert(j, text)
+        break
+else:
+    sys.exit("no heading " + head)
+open(path, "w", encoding="utf-8").write("\n".join(lines))' "$@"; }
+# brm <file> <exact line>: removes the line. brep <file> <old> <new>: replaces a text.
+brm() { python3 -B -c '
+import sys
+path, text = sys.argv[1:3]
+lines = open(path, encoding="utf-8").read().split("\n")
+lines.remove(text)
+open(path, "w", encoding="utf-8").write("\n".join(lines))' "$@"; }
+brep() { python3 -B -c '
+import sys
+path, old, new = sys.argv[1:4]
+text = open(path, encoding="utf-8").read()
+if old not in text:
+    sys.exit("no text " + old)
+open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))' "$@"; }
+STATUS_MD() { printf '%s/board/STATUS.md' "$F"; }
+# item_row <item> <phase cell> [<feature>]
+item_row() { bput "$(STATUS_MD)" "## Items" "| 1 | $1 | ${3:-feat-$1} | $2 | agent | |"; }
+blocking() { bput "$(STATUS_MD)" "### Blocking" "$1"; }
+nonblocking() { bput "$(STATUS_MD)" "### Non-blocking" "$1"; }
+decision() { bput "$(STATUS_MD)" "## Decisions" "$1"; }
+signal() { bput "$F/RETRO.md" "## Signals" "$1"; }
+# item_board <item>: the board of an item with the template's row in its Findings table.
+item_board() {
+  printf '# %s — feat-%s\n\n## Review\n\n### Findings\n\n| Finding | Severity | What | Owner | State |\n| --- | --- | --- | --- | --- |\n| <round>.<number> | <blocker, major, minor or nit> | <one line> | <the agent that acts> | <open, closed @ sha, or left: why> |\n' \
+    "$1" "$1" > "$F/board/$1-feat-$1.md"
+}
+# finding <item> <id> <severity> <what> <owner> <state>
+finding() { printf '| %s | %s | %s | %s | %s |\n' "$2" "$3" "$4" "$5" "$6" >> "$F/board/$1-feat-$1.md"; }
+# full_boards: items, a question of each kind, a decision, findings and signals.
+full_boards() {
+  item_row A "spec (requirements)"; item_row B "round 0 (design)"
+  blocking "- **1** (2026-12-04 09:30, A) — Which option? Options: A; B. Recommended: A"
+  nonblocking "- **2** (2026-12-04 09:40, B) — Naming. Decided by default: A, because it is short. Risk: none"
+  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  item_board A
+  finding A 0.1 major "the wrong thing" wf-spec open
+  finding A 0.2 minor "a small thing" wf-spec open
+  signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
+  signal "- 2026-12-04 11:05 · wf-reviewer · a note · board/A"
+}
+# stub_status <exit1|notjson|hang|slow>: bin/status.py of the scratch factory replaced by a
+# stand-in; the real one stays beside it as bin/status.real.py.
+stub_status() {
+  if [ ! -e "$F/bin/status.real.py" ]; then cp "$F/bin/status.py" "$F/bin/status.real.py"; fi
+  case $1 in
+    exit1) printf '#!/bin/sh\nexit 1\n' > "$F/bin/status.py" ;;
+    notjson) printf '#!/bin/sh\necho "not json"\n' > "$F/bin/status.py" ;;
+    hang) printf '#!/bin/sh\necho $$ > "%s/status.pid"\nexec sleep 300\n' "$SCRATCH" > "$F/bin/status.py" ;;
+    slow) printf '#!/bin/sh\nsleep 1\nexec "$(dirname "$0")/status.real.py" "$@"\n' > "$F/bin/status.py" ;;
+  esac
+  chmod +x "$F/bin/status.py"
+}
+unstub_status() { cp "$F/bin/status.real.py" "$F/bin/status.py"; chmod +x "$F/bin/status.py"; }
+# fake_herdr_agents <name:status:pane> ...: a Herdr that lists those agents; state/panes.tsv written to match.
+fake_agents() {
+  FAKE="$SCRATCH/fake"; mkdir -p "$FAKE"
+  local spec json="" sep=""
+  : > "$F/state/panes.tsv"
+  for spec in "$@"; do
+    json="$json$sep{\"name\": \"${spec%%:*}\", \"pane_id\": \"${spec##*:}\", \"agent_status\": \"$(echo "$spec" | cut -d: -f2)\"}"
+    sep=", "
+    printf '%s\t%s\n' "${spec%%:*}" "${spec##*:}" >> "$F/state/panes.tsv"
+  done
+  cat > "$FAKE/herdr" <<STUB
+#!/bin/sh
+if [ "\$1 \$2" = "agent list" ]; then echo '{"result": {"agents": [$json]}}'; exit 0; fi
+exit 1
+STUB
+  chmod +x "$FAKE/herdr"
+}
+
+# ================================================================ R1
+
+c_R1_AC1() {
+  begin R1.AC1; start_mock
+  full_boards
+  tel -- --sample
+  eq "disabled --sample exits 0" "$RC" 0
+  expect_gone "$(nm "no state/telemetry was made")" "$F/state/telemetry"
+  eq "the mock received no request" "$(nreq "$M_DIR")" 0
+  # an enabled sample and an export leave a spool, cursors and a sampler state
+  sm; eq "contrast: enabled --sample exits 0" "$RC" 0
+  xp; eq "contrast: enabled --once exits 0" "$RC" 0
+  eq "contrast: the enabled sample appended lines" "$([ "$(nlines)" -gt 0 ] && echo yes)" yes
+  local before after n
+  before=$(state_listing); n=$(nreq "$M_DIR")
+  tel -- --sample; eq "disabled (no endpoint): exit 0" "$RC" 0
+  tel "$(ep "$M_PORT")" OTEL_SDK_DISABLED=true -- --sample; eq "disabled (OTEL_SDK_DISABLED): exit 0" "$RC" 0
+  after=$(state_listing)
+  eq "the listing of state/telemetry is the same" "$after" "$before"
+  eq "the mock received nothing more" "$(nreq "$M_DIR")" "$n"
+  end_crit
+}
+
+c_R1_AC2() {
+  begin R1.AC2
+  end_crit
+}
+c_R1_AC3() {
+  begin R1.AC3
+  end_crit
+}
+
+c_R1_AC4() {
+  begin R1.AC4; start_mock
+  full_boards
+  tel -- --sample; eq "endpoint unset: exit 0" "$RC" 0
+  tel "$(ep "$M_PORT")" OTEL_SDK_DISABLED=true -- --sample; eq "OTEL_SDK_DISABLED=true: exit 0" "$RC" 0
+  expect_gone "$(nm "and nothing was written")" "$F/state/telemetry"
+  end_crit
+}
+
+# ================================================================ R2
+
+c_R2_AC1() {
+  begin R2.AC1; start_mock
+  item_row A spec; item_row B "round 0"
+  blocking "- **1** (2026-12-04 09:30, A) — Which option?"
+  mkdir -p "$LOCKS" && : > "$LOCKS/x.dirty"
+  local t0 t1
+  t0=$(now); sm; t1=$(now)
+  eq "--sample exits 0" "$RC" 0
+  has "it says how many records it wrote" "$(OUT)" "telemetry: sample taken ("
+  eq "the spool holds the six metrics of R3 that need no held lock" \
+    "$(spl "print(sorted(set(r['name'] for r in kind('metric'))))")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  eq "all the metrics have one time, that of the sample" \
+    "$(spl "t = set(r['time'] for r in kind('metric')); print(len(t), $t0 <= min(t) and max(t) <= $t1)")" "1 True"
+  xp; eq "--once exits 0" "$RC" 0
+  eq "the mock received the same six metrics" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  end_crit
+}
+
+c_R2_AC2() {
+  begin R2.AC2; start_mock
+  full_boards
+  sm; eq "--sample exits 0" "$RC" 0
+  eq "it appended records" "$([ "$(nlines)" -gt 0 ] && echo yes)" yes
+  eq "the mock received no request" "$(nreq "$M_DIR")" 0
+  end_crit
+}
+
+c_R2_AC3() {
+  begin R2.AC3; start_mock
+  item_row A spec; blocking "- **1** (2026-12-04 09:30, A) — Which option?"
+  xp
+  eq "--once exits 0" "$RC" 0
+  eq "--once sent no request" "$(nreq "$M_DIR")" 0
+  expect_gone "$(nm "--once left no events.jsonl")" "$(spool_file)"
+  expect_gone "$(nm "--once left no lifecycle.json")" "$F/state/telemetry/lifecycle.json"
+  sm
+  expect_exists "$(nm "contrast: --sample writes the spool")" "$(spool_file)"
+  expect_exists "$(nm "contrast: --sample writes lifecycle.json")" "$F/state/telemetry/lifecycle.json"
+  end_crit
+}
+
+c_R2_AC5() {
+  begin R2.AC5; start_mock
+  local args
+  for args in "--once --sample-interval 1" "--daemon --sample-interval 0" "--daemon --sample-interval nan"; do
+    # shellcheck disable=SC2086
+    tel "$(ep "$M_PORT")" -- $args
+    eq "$args: exit 2" "$RC" 2
+    has "$args: the usage is on standard error" "$(ERR)" "--sample-interval"
+  done
+  eq "no daemon was started" "$(procs --daemon-loop | wc -l | tr -d ' ')" 0
+  end_crit
+}
+
+# ================================================================ R3
+
+# points <python expression of pv/pmap>: after one sample and one export of the current factory.
+c_R3_AC1() {
+  begin R3.AC1; start_mock
+  item_row A "spec (requirements)"; item_row B "Spec"; item_row C "round 0 (design)"; item_row D "waiting"
+  sm; xp
+  eq "the factory.items points are spec 2, round_0 1 and other 1" "$(q "$M_DIR" "print(pmap('factory.items', 'factory.item.phase'))")" \
+    "[('other', 1.0), ('round_0', 1.0), ('spec', 2.0)]"
+  end_crit
+}
+
+c_R3_AC2() {
+  begin R3.AC2; start_mock
+  printf 't-a\torchestrator\tpi\tall\t\nt-b\tspec\tpi\tall\t\nt-c\timplementer\tpi\tall\t\n' > "$F/team.tsv"
+  fake_agents t-a:working:p1 t-b:idle:p2
+  sm HERDR_ENV=1 "PATH=$FAKE:$PATH"; eq "--sample exits 0" "$RC" 0
+  xp
+  eq "the factory.agents points are working 1, idle 1 and not running 1" "$(q "$M_DIR" "print(pmap('factory.agents', 'agent.status'))")" \
+    "[('idle', 1.0), ('not running', 1.0), ('working', 1.0)]"
+  end_crit
+}
+
+c_R3_AC3() {
+  begin R3.AC3; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one"; blocking "- **2** (2026-12-04 09:31, A) — two"
+  nonblocking "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  sm; xp
+  eq "two lines under Blocking: the point is 2" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.blocking')])")" "[2.0]"
+  brm "$(STATUS_MD)" "- **1** (2026-12-04 09:30, A) — one"; brm "$(STATUS_MD)" "- **2** (2026-12-04 09:31, A) — two"
+  sm; xp
+  eq "none: the next point is 0" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.blocking')])")" "[2.0, 0.0]"
+  end_crit
+}
+
+c_R3_AC4() {
+  begin R3.AC4; start_mock
+  blocking "- **1** (2026-12-04 09:30, A) — one"; blocking "- **2** (2026-12-04 09:31, A) — two"
+  nonblocking "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  sm; xp
+  eq "one line under Non-blocking: the point is 1" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.non_blocking')])")" "[1.0]"
+  brm "$(STATUS_MD)" "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  sm; xp
+  eq "none: the next point is 0" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.non_blocking')])")" "[1.0, 0.0]"
+  end_crit
+}
+
+c_R3_AC7() {
+  begin R3.AC7; start_mock
+  local b a
+  b=$(df -Pk "$F" | awk 'NR == 2 { print $4 }')
+  sm; xp
+  a=$(df -Pk "$F" | awk 'NR == 2 { print $4 }')
+  eq "the point is within 1 GB of the free space read before and after" \
+    "$(q "$M_DIR" "v = pv('factory.disk.free_gb')[0]['v']; print(len(pv('factory.disk.free_gb')), abs(v - $b * 1024 / 1e9) <= 1 and abs(v - $a * 1024 / 1e9) <= 1)")" "1 True"
+  end_crit
+}
+
+c_R3_AC8() {
+  begin R3.AC8; start_mock
+  : > "$LOCKS/x.dirty"
+  sm FACTORY_LOW_DISK_GB=100000; xp FACTORY_LOW_DISK_GB=100000
+  eq "a dirty resource and a disk below its limit: 2" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.attention.count')])")" "[2.0]"
+  rm -f "$LOCKS/x.dirty"
+  sm; xp
+  eq "neither: the next point is 0" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.attention.count')])")" "[2.0, 0.0]"
+  end_crit
+}
+
+c_R3_AC10() {
+  begin R3.AC10; start_mock
+  item_row A spec; blocking "- **1** (2026-12-04 09:30, A) — one"; : > "$LOCKS/x.dirty"
+  local t0 t1
+  t0=$(now); sm; t1=$(now)
+  eq "every point of the sample has one time, between the two readings of the clock" \
+    "$(spl "t = set(r['time'] for r in kind('metric')); print(len(kind('metric')) > 3, len(t), $t0 <= min(t) and max(t) <= $t1)")" "True 1 True"
+  end_crit
+}
+
+# ================================================================ the whole file
+
+run_criterion() {
+  local fn
+  fn="c_$(printf '%s' "$1" | tr '.' '_')"
+  if type "$fn" > /dev/null 2>&1; then "$fn"; else begin "$1"; fail "$(nm "the checks of this criterion are not written")"; end_crit; fi
+}
+
+if [ $# -gt 0 ]; then
+  for id in "$@"; do
+    case "$CRITERIA" in
+      *" $id "*) run_criterion "$id" ;;
+      *) fail "unknown criterion: $id" ;;
+    esac
+  done
+else
+  for id in $CRITERIA; do run_criterion "$id"; done
+  missing=""
+  for id in $CRITERIA; do
+    case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
+  done
+  if [ "$HELD_N" -eq 68 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (68)"
+  else
+    fail "every criterion of factory-metrics-and-lifecycle holds (68)" "held: $HELD_N" "missing:$missing"
+  fi
+fi
+finish
