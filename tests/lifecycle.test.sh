@@ -1038,6 +1038,61 @@ c_R9_AC5() {
   end_crit
 }
 
+# ================================================================ R2 (the daemon)
+
+# until_true <mock folder> <python expression of the helpers of q> [seconds]: polls, up to the limit (10 s).
+until_true() {
+  local n=0 limit=$(( ${3:-10} * 20 ))
+  while [ "$(q "$1" "print($2)")" != True ]; do
+    n=$((n + 1))
+    if [ "$n" -gt "$limit" ]; then return 1; fi
+    sleep 0.05
+  done
+}
+
+c_R2_AC4() {
+  begin R2.AC4; start_mock
+  item_row A spec
+  local t0 t1
+  t0=$(now)
+  tel "$(ep "$M_PORT")" -- --daemon --interval 0.2 --sample-interval 1
+  eq "--daemon exits 0" "$RC" 0
+  track_daemon
+  if until_true "$M_DIR" "len(set(p['t'] for p in pv('factory.items'))) >= 3"; then pass "$(nm "three distinct sample times arrived within 10 seconds")"
+  else fail "$(nm "three distinct sample times arrived within 10 seconds")"; fi
+  t1=$(now)
+  tel -- --stop
+  eq "consecutive sample times are at least 0.9 seconds apart, and no more times than whole seconds elapsed plus one" \
+    "$(q "$M_DIR" "t = sorted(set(p['t'] for p in pv('factory.items'))); print(all(b - a >= 0.9e9 for a, b in zip(t, t[1:])), len(t) <= int($t1 - $t0) + 1)")" "True True"
+  start_mock
+  tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
+  eq "--daemon with the default sample interval exits 0" "$RC" 0
+  track_daemon
+  if until_true "$M_DIR" "len(pv('factory.items')) >= 1"; then pass "$(nm "the first factory.items point arrived")"
+  else fail "$(nm "the first factory.items point arrived")"; fi
+  sleep 3
+  eq "three seconds later the points have exactly one time" "$(q "$M_DIR" "print(len(set(p['t'] for p in pv('factory.items'))))")" 1
+  tel -- --stop
+  end_crit
+}
+
+c_R2_AC9() {
+  begin R2.AC9; start_mock
+  item_row A spec
+  stub_status exit1
+  tel "$(ep "$M_PORT")" -- --daemon --interval 0.2 --sample-interval 1
+  eq "--daemon exits 0" "$RC" 0
+  track_daemon
+  sleep 2.5
+  eq "the daemon is still running after 2.5 seconds" "$(kill -0 "$DPID" 2> /dev/null && echo running || echo gone)" running
+  has "daemon.log says that a sample failed" "$(cat "$F/state/telemetry/daemon.log")" "sample failed"
+  unstub_status
+  if until_true "$M_DIR" "len(pv('factory.items')) >= 1"; then pass "$(nm "factory.items points reach the mock with no other command")"
+  else fail "$(nm "factory.items points reach the mock with no other command")"; fi
+  tel -- --stop
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
