@@ -113,6 +113,90 @@ def slug_of(name):
     return slug if re.match(r"[a-z0-9]", slug) else ""
 
 
+# --- The telemetry of the round --------------------------------------------------------------
+
+
+def telemetry_setting(name, conf):
+    """A setting of bin/telemetry.py: the environment wins, even when empty; then factory.env."""
+    return os.environ[name] if name in os.environ else conf.get(name, "")
+
+
+def telemetry_enabled(conf):
+    """By the rule of bin/telemetry.py: the endpoint is not empty and OTEL_SDK_DISABLED is not true."""
+    if telemetry_setting("OTEL_SDK_DISABLED", conf).strip().lower() == "true":
+        return False
+    return telemetry_setting("OTEL_EXPORTER_OTLP_ENDPOINT", conf).strip() != ""
+
+
+def daemon_holds_lock():
+    """Whether a process holds state/telemetry/daemon.lock: the lock is opened for reading, never
+    created, and taken and let go at once when nobody holds it."""
+    import fcntl
+    try:
+        fd = os.open(os.path.join(ROOT, "state", "telemetry", "daemon.lock"), os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
+def last_line(text):
+    lines = (text or "").strip().splitlines()
+    return lines[-1] if lines else ""
+
+
+def close_telemetry(conf, needed, unneeded, removed):
+    """What closing the round does for its telemetry: a log of the close, the daemon stopped, and one
+    last export, bounded. It never changes the exit status and lets no exception out."""
+    program = os.path.join(ROOT, "bin", "telemetry.py")
+    enabled = telemetry_enabled(conf)
+    raw = telemetry_setting("OTEL_EXPORTER_OTLP_TIMEOUT", conf).strip()
+    timeout = (int(raw) if raw.isdigit() and int(raw) > 0 else 10000) / 1000.0
+    if enabled:
+        try:
+            subprocess.run([program, "--emit", "log", "round.closed", "body=round closed",
+                            "i:close.worktrees.needed=%d" % needed, "i:close.worktrees.unneeded=%d" % unneeded,
+                            "i:close.worktrees.removed=%d" % removed],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        except OSError:
+            pass    # the export below meets the same cause and says it
+    if daemon_holds_lock():
+        why = ""
+        try:
+            done = subprocess.run([program, "--stop"], capture_output=True, text=True, errors="replace",
+                                  stdin=subprocess.DEVNULL, timeout=timeout + 15)
+            if done.returncode != 0:
+                why = last_line(done.stderr) or "status %d" % done.returncode
+        except subprocess.TimeoutExpired:
+            why = "no answer in %d s" % (timeout + 15)
+        except OSError:
+            why = "no bin/telemetry.py"
+        if why:
+            print("close: the telemetry daemon did not stop (%s)" % why, file=sys.stderr)
+    if not enabled:
+        return
+    why = ""
+    try:
+        done = subprocess.run([program, "--once"], capture_output=True, text=True, errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=timeout + 5)
+        if done.returncode != 0:
+            why = last_line(done.stderr) or "status %d" % done.returncode
+    except subprocess.TimeoutExpired:
+        why = "no answer in %g s" % (timeout + 5)
+    except OSError:
+        why = "no bin/telemetry.py"
+    if why:
+        print("close: the telemetry of the round was not all exported (%s); bin/telemetry.py --once sends the rest"
+              % why, file=sys.stderr)
+
+
 # --- The board, the agents and the locks --------------------------------------------------
 
 
@@ -593,6 +677,10 @@ def main():
         except OSError as error:
             die("%s could not be written (%s): the product still has this round as open" % (rounds, error))
     print("The factory of the product has changes that are not committed: read them in %s, and commit with the operator's OK." % product)
+    try:
+        close_telemetry(env, left, unneeded - removed, removed)
+    except Exception as error:  # noqa: BLE001 - the round is closed; telemetry never changes that
+        print("close: the telemetry of the round was not all exported (%s)" % error, file=sys.stderr)
     return 0
 
 
