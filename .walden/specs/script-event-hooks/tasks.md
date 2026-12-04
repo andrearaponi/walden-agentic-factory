@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:45:34Z
+last_modified: 2026-12-04T12:52:30Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -65,7 +65,7 @@ Conventions of every task below:
     - `R3.AC11`: `-- echo cmd-marker-5c1e`: with `FACTORY_OTEL_CAPTURE=full` the span has an attribute `command` that holds `cmd-marker-5c1e`; with it unset the span is received and no received request text holds `cmd-marker-5c1e`.
     - `R3.AC14`: `--recover` on a resource that is not dirty (exit 1), `--clear` on a free resource (exit 0), `--bogus -- true` and a call with no command (exit 2): the spool has no `lock.run` line (or does not exist); contrast: `plain -- true` then adds one.
 
-- [ ] 2. Time the wait and the hold, and name the worktree, the commit and the item of a `lock.run` span
+- [x] 2. Time the wait and the hold, and name the worktree, the commit and the item of a `lock.run` span
   - Requirements: `R2.AC3`, `R2.AC10`, `R3.AC5`, `R3.AC6`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC12`, `R3.AC13`, `NFR4`
   - Design: Architecture ("The item of a worktree", `bin/with-lock.sh` steps 2 and 3, `with_lock_span`), Failure Modes And Tradeoffs ("Clock steps"), Testability Matrix (`R2.AC3` gap line)
   - Verification:

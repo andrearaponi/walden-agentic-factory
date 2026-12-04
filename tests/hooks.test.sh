@@ -174,6 +174,23 @@ round_of() { sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env"; }
 round_trace() { tid "$(rid "$F" "$(round_of)")"; }
 item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
 
+
+# item_row <item> <feature cell>: the Items table of board/STATUS.md with that one row.
+item_row() {
+  if [ ! -f "$SCRATCH/STATUS.template" ]; then cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"; fi
+  awk -v row="| 1 | $1 | $2 | spec | t-spec | |" '
+    { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+}
+# hold <resource> <release file> [<command>]: a holder of the resource in the background that keeps it
+# until the test creates the file, and then runs the command; HOLDER is its pid, and the lock is
+# held when this returns.
+hold() {
+  rm -f "$LOCKS/$1.lock/owner"
+  "$F/bin/with-lock.sh" "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
+  HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
+  if ! wait_for "$LOCKS/$1.lock/owner"; then fail "$(nm "a holder of $1 starts")"; fi
+}
+
 # ================================================================ R2
 
 c_R2_AC2() {
@@ -276,6 +293,150 @@ c_R3_AC14() {
   eq "none of them wrote a lock.run line" "$(spool_count lock.run)" 0
   lock plain -- true
   eq "contrast: a call that runs a command writes one" "$(spool_count lock.run)" 1
+  end_crit
+}
+
+c_R2_AC3() {
+  begin R2.AC3; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local arg n pid loops=""
+  arg=$(head -c 3000 /dev/zero | tr '\0' 'x')
+  for n in 1 2 3 4 5 6 7 8; do
+    ( for _ in $(seq 25); do "$F/bin/with-lock.sh" "r$n" -- true "$arg" > /dev/null 2>&1; done ) &
+    loops="$loops $!"; BG_PIDS="$BG_PIDS $!"
+  done
+  for pid in $loops; do wait "$pid" 2> /dev/null; done
+  eq "the spool has 200 lines" "$(spool_lines)" 200
+  eq "each is a JSON object of a lock.run span" "$(python3 -B -c '
+import json, sys
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    assert isinstance(r, dict) and r["kind"] == "span" and r["name"] == "lock.run"
+    n += 1
+print(n)' "$(spool_file)" 2>&1)" 200
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "200 lock.run spans are exported" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 200
+  end_crit
+}
+
+c_R2_AC10() {
+  begin R2.AC10; start_mock; enable
+  mkdir "$SCRATCH/outside"
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  if ! new_repo other nobody; then fail "$(nm "a worktree no row names")"; end_crit; return; fi
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
+  eq "both have the trace of the round" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp("lock.run")))')" "$(round_trace),$(round_trace)"
+  end_crit
+}
+
+c_R3_AC5() {
+  begin R3.AC5; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local t0 t1
+  hold plain "$SCRATCH/go" "sleep 2"
+  t0=$(now); touch "$SCRATCH/go"
+  lock plain --poll 1 -- echo waited
+  t1=$(now)
+  wait "$HOLDER" 2> /dev/null
+  eq "the call that waited exits 0" "$RC" 0
+  local waited_dur
+  waited_dur=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1")
+  t0=$(now)
+  lock plain -- echo free
+  t1=$(now)
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "wait_ms of the call behind the holder is at least 1500 and at most its duration" \
+    "$(DUR=$waited_dur q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo waited"][0]; w = V(s, "wait_ms"); print(1500 <= w <= int(os.environ["DUR"]))')" "True"
+  eq "wait_ms of the call on a free resource is lower than its duration" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo free"][0]; print(V(s, "wait_ms") < int(os.environ["DUR"]))')" "True"
+  end_crit
+}
+
+c_R3_AC6() {
+  begin R3.AC6; start_mock; enable
+  local t0 t1
+  t0=$(now)
+  lock plain -- sleep 0.5
+  t1=$(now)
+  once
+  eq "hold_ms is at least 500 and at most the duration of the call" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 'h = V(sp("lock.run")[0], "hold_ms"); print(500 <= h <= int(os.environ["DUR"]))')" "True"
+  end_crit
+}
+
+c_R3_AC8() {
+  begin R3.AC8; start_mock; enable
+  echo "false" > "$F/hooks/pf.post.sh"
+  echo "true" > "$F/hooks/okp.post.sh"
+  lock pf -- true
+  eq "the call on the resource whose post hook fails exits 0" "$RC" 0
+  expect_exists "$(nm "its .dirty file exists")" "$LOCKS/pf.dirty"
+  lock okp -- true
+  expect_gone "$(nm "the resource whose post hook succeeds has no .dirty file")" "$LOCKS/okp.dirty"
+  once
+  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
+  eq "dirty is true for the first and false for the second" "$(q "$M_DIR" 'print(",".join(str(V(s, "dirty")) for s in sp("lock.run")))')" "True,False"
+  eq "dirty is a boolean" "$(q "$M_DIR" 'print(A(sp("lock.run")[0])["dirty"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC9() {
+  begin R3.AC9; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  mkdir "$WT/sub" "$SCRATCH/outside"
+  ( cd "$WT/sub" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
+  eq "the call in a subfolder of the worktree has the top folder of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "the call outside git has no worktree attribute" "$(q "$M_DIR" 'print("worktree" in A(sp("lock.run")[1]))')" "False"
+  end_crit
+}
+
+c_R3_AC10() {
+  begin R3.AC10; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  local head
+  head=$(git -C "$WT" rev-parse HEAD)
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "commit_sha is the head of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "commit_sha"))')" "$head"
+  eq "and is 40 characters" "${#head}" 40
+  end_crit
+}
+
+c_R3_AC12() {
+  begin R3.AC12; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "a call that gives up behind the holder exits 75" "$RC" 75
+  touch "$SCRATCH/release"; wait "$HOLDER" 2> /dev/null
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- true
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  once
+  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sorted(sp("lock.run"), key=lambda s: V(s, "exit_code")) if V(s, "exit_code") > 0))')" "75,76"
+  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "2,2"
+  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "False,False"
+  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A([s for s in sp("lock.run") if V(s, "command") == "true"][0]))')" "True"
+  end_crit
+}
+
+c_R3_AC13() {
+  begin R3.AC13; start_mock; enable
+  local wrapper
+  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" > /dev/null 2>&1 &
+  wrapper=$!; BG_PIDS="$BG_PIDS $wrapper"
+  if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
+  kill -TERM "$(cat "$SCRATCH/cmd.pid")" "$wrapper"
+  RC=0; wait "$wrapper" 2> /dev/null || RC=$?
+  eq "the wrapper exits 143" "$RC" 143
+  once
+  eq "its span has exit_code 143" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "143"
   end_crit
 }
 
