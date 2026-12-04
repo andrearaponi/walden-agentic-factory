@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T15:24:50Z
-last_modified: 2026-12-04T15:57:09Z
+last_modified: 2026-12-04T15:59:54Z
 approved_fingerprint: sha256:9fe837b93e038f2c5e62172e960b9d5f9affbcee208291335fa70dfd25d3965a
 source_design_approved_at: 2026-12-04T14:54:33Z
 source_design_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
@@ -151,7 +151,7 @@ Conventions of every task below:
       covers: ["R2.AC2"]
   - Notes: no code is expected: `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*`, and task 1 made the template disabled. The checks of the design, after the checks of `bin/` in `tests/init.test.sh`, each criterion with its closing line. `R1.AC1` also has a contrast: with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` on the command line, `--status` prints `telemetry: enabled`. `R1.AC3` saves `$F/factory.env` before it appends the line and puts it back after the check; its mock goes into `BG_PIDS`.
 
-- [ ] 5. The lines that the templates and the roles tell an agent to write are read by the telemetry
+- [x] 5. The lines that the templates and the roles tell an agent to write are read by the telemetry
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `NFR3`
   - Design: Architecture ("`tests/formats.test.sh`"), Verification Plan
   - Verification:
