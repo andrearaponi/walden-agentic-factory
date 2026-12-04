@@ -50,6 +50,65 @@ expect_grep "bin/status.py lists the team" '^  t-orchestrator ' "$SCRATCH/status
 "$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
 expect_eq "bin/metrics.py runs on a new factory" "$?" "0"
 
+# Telemetry in a factory just made (otel-docs-and-integration-tests). The eight settings are unset by
+# tests/lib.sh: the factory is disabled by its own factory.env. Each criterion ends with a closing
+# line, printed only when a check of it ran and none failed.
+OT=otel-docs-and-integration-tests
+t_open() { T_P=$PASSED; T_F=$FAILED; }
+t_close() {
+  if [ "$PASSED" -gt "$T_P" ] && [ "$FAILED" -eq "$T_F" ]; then pass "criterion holds ($OT $1)"
+  else fail "criterion holds ($OT $1)" "checks run: $((PASSED - T_P)), failed: $((FAILED - T_F))"; fi
+}
+export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
+
+t_open
+"$F/bin/telemetry.py" --status > "$SCRATCH/tel.out" 2>&1
+expect_eq "bin/telemetry.py --status runs on a new factory ($OT R1.AC1)" "$?" "0"
+expect_grep "a new factory says that telemetry is disabled and names the endpoint ($OT R1.AC1)" "^telemetry: disabled .*OTEL_EXPORTER_OTLP_ENDPOINT" "$SCRATCH/tel.out"
+expect_gone "--status creates no state/telemetry ($OT R1.AC1)" "$F/state/telemetry"
+# The contrast: with an endpoint on the command line the same script says enabled, so the line above
+# is not what it prints whatever the settings.
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 "$F/bin/telemetry.py" --status > "$SCRATCH/tel.on" 2>&1
+expect_grep "with an endpoint on the command line the same factory says enabled ($OT R1.AC1)" "^telemetry: enabled" "$SCRATCH/tel.on"
+t_close R1.AC1
+
+t_open
+mkdir "$SCRATCH/mock"
+python3 -B "$TESTS/mock-collector.py" "$SCRATCH/mock" > "$SCRATCH/mock.log" 2>&1 &
+BG_PIDS="$BG_PIDS $!"
+if wait_for "$SCRATCH/mock/port"; then
+  port=$(cat "$SCRATCH/mock/port")
+  cp "$F/factory.env" "$SCRATCH/factory.env.saved"
+  # The line of the template, without its "#" and with the address of the mock.
+  name=$(sed -n 's/^#[[:space:]]*\(OTEL_EXPORTER_OTLP_ENDPOINT\)=.*$/\1/p' "$SKILL/assets/factory/factory.env" | head -n 1)
+  printf '%s="http://127.0.0.1:%s"\n' "$name" "$port" > "$SCRATCH/line"
+  cat "$SCRATCH/line" >> "$F/factory.env"
+  "$F/bin/telemetry.py" --status > "$SCRATCH/tel.out" 2>&1
+  expect_grep "the template line, uncommented, turns telemetry on ($OT R1.AC3)" "^telemetry: enabled" "$SCRATCH/tel.out"
+  expect_grep "and gives the address of the collector ($OT R1.AC3)" "^endpoint: http://127.0.0.1:$port\$" "$SCRATCH/tel.out"
+  expect_eq "--status sent nothing to the collector ($OT R1.AC3)" "$(cat "$SCRATCH/mock/requests.jsonl" 2> /dev/null | wc -l | tr -d ' ')" "0"
+  cp "$SCRATCH/factory.env.saved" "$F/factory.env"
+else fail "the mock collector starts ($OT R1.AC3)" "$(cat "$SCRATCH/mock.log")"; fi
+t_close R1.AC3
+
+t_open
+missing=""
+for script in telemetry.py telemetry-hook.sh; do
+  if [ ! -x "$F/bin/$script" ] || ! cmp -s "$F/bin/$script" "$SKILL/scripts/$script"; then missing="$missing $script"; fi
+done
+expect_eq "a new factory has bin/telemetry.py and bin/telemetry-hook.sh, executable and equal to the skill's ($OT R2.AC1)" "$missing" ""
+t_close R2.AC1
+
+t_open
+rm -f "$F/bin/telemetry.py" "$F/bin/telemetry-hook.sh"
+"$SKILL/scripts/factory-init.sh" "$F" --name "test round" --prefix t --update-scripts > /dev/null 2>&1
+missing=""
+for script in telemetry.py telemetry-hook.sh; do
+  if [ ! -x "$F/bin/$script" ] || ! cmp -s "$F/bin/$script" "$SKILL/scripts/$script"; then missing="$missing $script"; fi
+done
+expect_eq "--update-scripts puts both telemetry scripts back, executable and equal ($OT R2.AC2)" "$missing" ""
+t_close R2.AC2
+
 # Nothing that exists is overwritten; --update-scripts refreshes bin/ only.
 echo "a line of the operator" >> "$F/PLAN.md"
 echo "# an old script" > "$F/bin/wait.py"
