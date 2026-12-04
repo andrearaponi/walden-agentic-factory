@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: in-review
-approved_at: 
+status: approved
+approved_at: 2026-12-04T14:24:23Z
 last_modified: 2026-12-04T14:24:23Z
-approved_fingerprint: 
+approved_fingerprint: sha256:9a4abf8b26e9ffae24b4b3a0f53fe43d5bb7f6d8e41748e32ca766677da9f3fc
 ---
 
 # Requirements Document
