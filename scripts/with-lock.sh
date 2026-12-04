@@ -47,8 +47,21 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 LOCK_DIR=""
-# shellcheck disable=SC1091
-if [ -f "$ROOT/factory.env" ]; then . "$ROOT/factory.env"; fi
+# Telemetry, when the factory has it and it is enabled: events go to state/telemetry/events.jsonl,
+# and the script does not change for it (bin/telemetry-hook.sh). Decided before factory.env is
+# read, with builtins: a factory that does not use it starts no process.
+_telemetry_on=0
+if [ -f "$ROOT/bin/telemetry-hook.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$ROOT/bin/telemetry-hook.sh"
+  telemetry_on
+fi
+_telemetry_id=""; _telemetry_t0=""; _telemetry_t1=""; _telemetry_worktree=""
+_telemetry_commit=""; _telemetry_command=""; _telemetry_timed_out=""
+if [ -f "$ROOT/factory.env" ]; then
+  # shellcheck disable=SC1091
+  if declare -F telemetry_source_env > /dev/null; then telemetry_source_env "$ROOT/factory.env"; else . "$ROOT/factory.env"; fi
+fi
 LOCKS=${LOCK_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agentic-factory/locks}
 
 if [ $# -eq 0 ]; then usage >&2; exit 2; fi
@@ -82,7 +95,33 @@ PRE="$ROOT/hooks/$RES.pre.sh"
 POST="$ROOT/hooks/$RES.post.sh"
 
 now() { date -u +%FT%TZ; }
-incident() { printf '%s\t%s\t%s\t%s\n' "$(now)" "$RES" "$1" "$2" >> "$LOCKS/incidents.log"; }
+# with_lock_span <status>: the span of this run, with the status the call ends with.
+with_lock_span() {
+  local st=error
+  if [ "$_telemetry_on" != 1 ] || [ -z "$_telemetry_t0" ]; then return 0; fi
+  if [ "$1" = 0 ]; then st=ok; fi
+  local -a fields=("start=$_telemetry_t0" "id=$_telemetry_id" "status=$st" "s:lock.resource=$RES" "i:exit_code=$1")
+  if [ -n "$_telemetry_worktree" ]; then
+    fields+=("item-of=$_telemetry_worktree" "s:worktree=$_telemetry_worktree")
+    if [ -n "$_telemetry_commit" ]; then fields+=("s:commit_sha=$_telemetry_commit"); fi
+  fi
+  if [ -n "$_telemetry_t1" ]; then fields+=("ms:wait_ms=$_telemetry_t0,$_telemetry_t1" "ms:hold_ms=$_telemetry_t1,end"); fi
+  if [ -n "$_telemetry_timed_out" ]; then fields+=("b:timed_out=true"); else fields+=("b:timed_out=false"); fi
+  if [ -e "$DIRTY" ]; then fields+=("b:dirty=true"); else fields+=("b:dirty=false"); fi
+  fields+=("c:command=$_telemetry_command")
+  telemetry_emit span lock.run "${fields[@]}"
+}
+# incident <kind> <detail>: a line of incidents.log, and a log for it in the trace of this run.
+incident() {
+  local severity=INFO
+  printf '%s\t%s\t%s\t%s\n' "$(now)" "$RES" "$1" "$2" >> "$LOCKS/incidents.log"
+  if [ "$_telemetry_on" != 1 ]; then return 0; fi
+  case "$1" in dirty|timed-out|recover-failed) severity=WARN ;; esac
+  local -a fields=("severity=$severity" "s:lock.resource=$RES" "s:lock.incident=$1" "c:lock.incident.detail=$2")
+  if [ -n "$_telemetry_id" ]; then fields+=("id=$_telemetry_id"); fi
+  if [ -n "$_telemetry_worktree" ]; then fields+=("item-of=$_telemetry_worktree"); fi
+  telemetry_emit log lock.incident "${fields[@]}"
+}
 # free: removes the lock, and the mark when there is one. In this order, a call that
 # stops halfway leaves either a resource that is still dirty or a lock that the next
 # holder takes over; never a lock that looks as if a post hook were still owed.
@@ -124,6 +163,20 @@ refuse() {
   exit 76
 }
 
+# The call is accepted. In run mode its span starts now: the time, the span id, and the
+# worktree and the commit it was started in. The span is written when the call ends.
+if [ "$MODE" = run ] && [ "$_telemetry_on" = 1 ]; then
+  _telemetry_command="$*"
+  telemetry_now _telemetry_t0 _telemetry_id
+  if [ "$_telemetry_on" = 1 ]; then
+    _telemetry_out=$(git rev-parse --show-toplevel HEAD 2> /dev/null) || _telemetry_out=""
+    case "$_telemetry_out" in
+      *$'\n'*) _telemetry_worktree=${_telemetry_out%%$'\n'*}; _telemetry_commit=${_telemetry_out#*$'\n'} ;;
+    esac
+    trap 'with_lock_span $?' EXIT
+  fi
+fi
+
 if [ "$MODE" = clear ]; then
   if [ -d "$LOCK" ] && holder_runs; then
     echo "with-lock: $RES is held by a running process ($(cat "$LOCK/owner")): nothing to clear" >&2
@@ -154,7 +207,14 @@ if [ "$MODE" = recover ]; then
   # A new shell, as the factory of the holder. The hook has what is in LOCK_STATE, and
   # nothing that its pre hook left in the shell that died.
   if ROOT="$root" RES="$RES" LOCK_STATE="$LOCK/state" bash -uo pipefail -c '
-      if [ -f "$ROOT/factory.env" ]; then . "$ROOT/factory.env"; fi
+      if [ -f "$ROOT/factory.env" ]; then
+        if [ -f "$ROOT/bin/telemetry-hook.sh" ]; then
+          . "$ROOT/bin/telemetry-hook.sh"
+          telemetry_source_env "$ROOT/factory.env"
+        else
+          . "$ROOT/factory.env"
+        fi
+      fi
       . "$ROOT/hooks/$RES.post.sh"'; then
     free
     incident recovered "the post hook of $root ran again"
@@ -203,6 +263,7 @@ while ! mkdir "$LOCK" 2> /dev/null; do
 done
 # The journal of this holder: who it is, which factory it belongs to, and a folder for
 # what its hooks save. A later call reads it when this process is gone.
+if [ -n "$_telemetry_id" ]; then telemetry_now _telemetry_t1; fi
 echo "$$ $(now) $PWD $*" > "$LOCK/owner"
 echo "$ROOT" > "$LOCK/root"
 mkdir "$LOCK/state"
@@ -213,18 +274,21 @@ journal_head() {
   top=$(git rev-parse --show-toplevel 2> /dev/null) || return 0
   head=$(git rev-parse HEAD 2> /dev/null) || return 0
   printf '%s\n%s\n' "$top" "$head" > "$LOCK/head"
+  # The commit of the span is the one the call found when it took the lock.
+  if [ -n "$_telemetry_id" ]; then _telemetry_commit=$head; fi
 }
 journal_head
 export LOCK_STATE="$LOCK/state"
 # The hooks are sourced in this shell. One that assigns a name used here must not move
 # what release() removes: the assignment fails, with a message, and the hook goes on.
 readonly ROOT LOCKS RES LOCK DIRTY PRE POST LOCK_STATE
+readonly _telemetry_on _telemetry_id _telemetry_t0 _telemetry_t1 _telemetry_worktree _telemetry_commit _telemetry_command
 
 _with_lock_cmd_pid=""
 _with_lock_timer_pid=""
 
 release() {
-  local _with_lock_post=0
+  local _with_lock_status=$? _with_lock_post=0
   if [ -n "$_with_lock_timer_pid" ]; then
     kill "$_with_lock_timer_pid" 2> /dev/null || true
     wait "$_with_lock_timer_pid" 2> /dev/null || true
@@ -243,10 +307,12 @@ release() {
     echo "with-lock: the post hook of $RES failed" >&2
     mark_dirty "its post hook failed with status $_with_lock_post"
     cat "$DIRTY" >&2 2> /dev/null
+    with_lock_span "$_with_lock_status"
     return
   fi
   rm -f "$LOCK/post-owed"; rm -rf "$LOCK"
   echo "with-lock: $RES released" >&2
+  with_lock_span "$_with_lock_status"
 }
 trap release EXIT
 trap 'exit 129' HUP
@@ -287,6 +353,7 @@ if [ "$RUN_TIMEOUT" -gt 0 ]; then
   wait "$_with_lock_timer_pid" 2> /dev/null || true
   _with_lock_timer_pid=""
   if [ -e "$LOCK/timed-out" ]; then
+    readonly _telemetry_timed_out=1
     incident timed-out "command exceeded --run-timeout ${RUN_TIMEOUT}s ($*)"
     exit 124
   fi
