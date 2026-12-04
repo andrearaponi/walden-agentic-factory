@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:18:24Z
+last_modified: 2026-12-04T15:41:32Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -31,7 +31,7 @@ Conventions of every task below:
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree; what each printed is under "Proofs run when this plan was written" below.
 - **Proofs run when this plan was written.** Every proof was run once on the code of this worktree at its approved design, which holds the code of `otel-core-and-exporter` and the specification of `script-event-hooks`, not yet its code. The 68 steps of `tests/lifecycle.test.sh` and the three of `tests/hooks.test.sh` failed with `No such file or directory` (exit 127). The two runs of `tests/run.sh` of task 11 exited 0 without the line of the 68 criteria (285 seconds under the default `PATH`, 234 under the system's). Five steps held, as guards must: the two of `tests/telemetry.test.sh` (task 8), `tests/run.sh status` (task 10) and the two reads of the tree (task 11); their tasks fail through their other steps. On a copy of the tree of `script-event-hooks` with its implementation up to its task 9, the three steps of `tests/hooks.test.sh` printed `ok    criterion holds (script-event-hooks R8.AC<n>)` and not the new check, so they failed for the reason of task 9, and the two steps of `tests/telemetry.test.sh` held. The form of every proof was checked on that copy, with a frame of `tests/lifecycle.test.sh` whose checks were placeholders (the 68 names, the selector, the closing lines) and the new check of the three functions of `tests/hooks.test.sh` as a placeholder: all 78 steps passed, the two runs of `tests/run.sh` included (466 and 398 seconds). Cost: tasks 1 to 10 about 5 minutes together, of which about 130 seconds are the two runs of the 60-second answer; task 11 about 20 minutes, the two full suites with this feature's file added.
 
-- [ ] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
+- [x] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
   - Requirements: `R1.AC1`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC8`, `R3.AC10`, `NFR2`, `NFR6`
   - Design: Architecture ("The command line", "Taking a sample" steps 1 to 5, 7 to 9, "Running `bin/status.py`" without the failures, "The phase of an item", "The gauges" without `factory.lock.held_seconds` and the zero points, "The records of a sample": gauge, "Tests"), Verification Plan
   - Verification:
@@ -89,7 +89,7 @@ Conventions of every task below:
     - `R3.AC8`: no row in `## Items` (an item in a phase with worktrees adds Attention lines of its own), a dirty resource and `FACTORY_LOW_DISK_GB=100000`: `factory.attention.count` is 2; in a factory with neither, 0.
     - `R3.AC10`: the test's clock read just before and just after one `--sample`: all its points have one `timeUnixNano`, within the two readings.
 
-- [ ] 2. Write the held time of each lock, and a zero point for a point that went away
+- [x] 2. Write the held time of each lock, and a zero point for a point that went away
   - Requirements: `R3.AC5`, `R3.AC6`, `R3.AC9`, `R3.AC11`, `NFR5`
   - Design: Architecture ("The gauges": `factory.lock.held_seconds` and the zero points, "The sampler state": points)
   - Verification:
@@ -111,7 +111,7 @@ Conventions of every task below:
     - `R3.AC9`: a sample with an item, the agents of the scratch `team.tsv`, a question of each kind and a held lock whose owner line has a UTC time: the seven metrics are received, each with the `unit` of the table of R3 (`factory.items` `{item}`, `factory.agents` `{agent}`, both question metrics `{question}`, `factory.lock.held_seconds` `s`, `factory.disk.free_gb` `GBy`, `factory.attention.count` `{line}`).
     - `R3.AC11`: a sample with one item in `spec` and the lock `x` held; the item moved to `review` and the lock removed; a second sample writes `factory.items` `spec` 0 with unit `{item}` and `factory.lock.held_seconds` 0 for `x` with unit `s`; a third writes neither.
 
-- [ ] 3. Write an `item.phase` span for each phase an item leaves
+- [x] 3. Write an `item.phase` span for each phase an item leaves
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`
   - Design: Architecture ("Reading `board/STATUS.md`": items, "The phase of an item", "The records of a sample": phase left, "The sampler state": items)
   - Verification:
@@ -141,7 +141,7 @@ Conventions of every task below:
     - `R4.AC5`: the exported span has the `traceId` that the test computes for item `A`.
     - `R4.AC6`: the `spec` span has `factory.item.phase.entry_seen` `false`, the `round_0` span `true`.
 
-- [ ] 4. Write a log for each question to the operator, and for each decision with the time it waited
+- [x] 4. Write a log for each question to the operator, and for each decision with the time it waited
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `NFR4`
   - Design: Architecture ("Reading `board/STATUS.md`": questions and decisions, "Times of the boards", "The records of a sample": question and decision, "The sampler state": questions and decisions), Testability Matrix (gap line of `R5.AC4`, `R5.AC10`, `R7.AC3`)
   - Verification:
@@ -195,7 +195,7 @@ Conventions of every task below:
     - `R5.AC11`: a sample that records question 3 of item `A`; the question removed and its decision added; a sample: the decision has the `traceId` of item `A`; a decision of question 9, never asked, has the round's.
     - `R5.AC12`: a decision whose text holds a marker: `operator.decision.text` holds it in `full`; in `metadata` no received request text holds it.
 
-- [ ] 5. Write a log for each finding of a review and each change of its state, and for each signal of the retrospective
+- [x] 5. Write a log for each finding of a review and each change of its state, and for each signal of the retrospective
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `NFR4`
   - Design: Architecture ("Reading the board of an item", "Reading `RETRO.md`", "Times of the boards", "The records of a sample": finding and signal, "The sampler state": findings and signals)
   - Verification:
@@ -237,7 +237,7 @@ Conventions of every task below:
     - `R7.AC3`: `TZ=XYZ-2`; that log has `timeUnixNano` of `calendar.timegm(2026-12-04 11:00) − 7200`.
     - `R7.AC4`: a fact that holds a marker: `retro.fact` holds it in `full`; in `metadata` no received request text holds it.
 
-- [ ] 6. Write a log for each new line under Attention
+- [x] 6. Write a log for each new line under Attention
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `NFR4`
   - Design: Architecture ("The records of a sample": Attention, "The sampler state": attention)
   - Verification:
@@ -255,7 +255,7 @@ Conventions of every task below:
     - `R8.AC2`: a second sample with the resource still dirty appends no `factory.attention` line; a third after the `.dirty` file was removed and a fourth after it was written again append none and one.
     - `R8.AC3`: the dirty resource named with a marker: in `full` the log has `factory.attention.text` naming it; in `metadata` no received request text holds the marker.
 
-- [ ] 7. Keep the samples right when `bin/status.py` fails, when the state is broken, when two samples meet, and when a board cannot be read
+- [x] 7. Keep the samples right when `bin/status.py` fails, when the state is broken, when two samples meet, and when a board cannot be read
   - Requirements: `R2.AC6`, `R2.AC7`, `R2.AC8`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `NFR7`
   - Design: Architecture ("Taking a sample" steps 2, 4, 5, 6 and 9, "Running `bin/status.py`": the failures, "The sampler state"), Failure Modes And Tradeoffs (the 60-second bound), Testability Matrix (gap lines of `R2.AC6`, `R2.AC8`, `R9.AC4`, `R9.AC5`)
   - Verification:
@@ -295,7 +295,7 @@ Conventions of every task below:
     - `R9.AC4`: a stand-in `bin/status.py` that sleeps 1 second and then `exec`s the real one; the board of `R9.AC2`; two `--sample` started together in the background, both waited for: each question, decision, finding and signal is recorded exactly once in the spool.
     - `R9.AC5`: a factory with no `RETRO.md`: `--sample` exits 0 and writes the records of `board/STATUS.md` and of the board of `A`; a factory where `board/A-feat.md` is a folder: `--sample` exits 0 and writes the records of `board/STATUS.md` and of `RETRO.md`, and no `review.finding`.
 
-- [ ] 8. Sample from the daemon, at its start and at each sample interval, and keep the tests of `otel-core-and-exporter` exact
+- [x] 8. Sample from the daemon, at its start and at each sample interval, and keep the tests of `otel-core-and-exporter` exact
   - Requirements: `R2.AC4`, `R2.AC9`, `NFR5`, `C1`
   - Design: Architecture ("The daemon", "The command line": `--sample-interval` given to `--daemon-loop`, "What the sampling changes for the tests of `otel-core-and-exporter`"), Testability Matrix (gap line of `tests/telemetry.test.sh#c_R7_AC4`)
   - Verification:
@@ -315,7 +315,7 @@ Conventions of every task below:
     - `R2.AC4`: an item in `## Items`; `--daemon --interval 0.2 --sample-interval 1`, the test's clock read when it returns: the mock receives `factory.items` points with three distinct times within 10 seconds; consecutive times are at least 0.9 seconds apart; the distinct times are no more than the whole seconds elapsed since the start, plus one; `--stop`. Then `--daemon --interval 0.2` alone: once the first `factory.items` point arrived, 3 seconds later the points have exactly one distinct time; `--stop`.
     - `R2.AC9`: the stand-in `bin/status.py` that exits 1; `--daemon --interval 0.2 --sample-interval 1`; after 2.5 seconds `kill -0` of its pid succeeds and `daemon.log` has a line `sample failed`; the real `bin/status.py` put back: `factory.items` points reach the mock within 10 seconds with no other command; `--stop`.
 
-- [ ] 9. Start the daemon from `bin/agents.py up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
+- [x] 9. Start the daemon from `bin/agents.py up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
   - Requirements: `R1.AC2`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `NFR2`, `NFR3`
   - Design: Architecture ("`bin/agents.py up`", "What the sampling changes for the tests of `otel-core-and-exporter`": `tests/hooks.test.sh`)
   - Verification:
@@ -354,7 +354,7 @@ Conventions of every task below:
     - `R10.AC4`: in those two runs the standard error of `up` has exactly one line holding `the telemetry daemon did not start`, and no line `Traceback`.
     - `R10.AC5`: enabled, the recording stand-in: `up --dry-run`, `list`, `add <name>`, an `up` refused because that agent already runs (it exits other than 0 and starts nobody), and `remove <name>`: the stand-in's file has no line with `--daemon`. Contrast: after the stand-in's `test restart`, an `up` that starts the team adds one.
 
-- [ ] 10. Say the lag of the export in `bin/status.py`
+- [x] 10. Say the lag of the export in `bin/status.py`
   - Requirements: `R1.AC3`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `NFR3`
   - Design: Architecture ("`bin/status.py`"), Testability Matrix (gap line of `R11.AC1`, `R11.AC3`)
   - Verification:
@@ -383,7 +383,7 @@ Conventions of every task below:
     - `R11.AC3`: a listing of `state/telemetry/` (path, size, `cksum` of each file) taken before and after `bin/status.py` and `bin/status.py --json`, enabled: with no `state/telemetry/` it stays missing; with a daemon at rest (`--interval 3600 --sample-interval 3600`, after its first cycle) the listing is the same; `--stop`.
     - `R11.AC4`: enabled, with no `state/telemetry/`, and with `cursors.json` and `last.json` holding `not json`: `bin/status.py` exits 0, prints a line that starts with `telemetry:`, and has no line `Traceback`.
 
-- [ ] 11. The whole suite passes under both `PATH`s
+- [x] 11. The whole suite passes under both `PATH`s
   - Requirements: `NFR1`, `C6`, `C7`
   - Design: Verification Plan
   - Verification:

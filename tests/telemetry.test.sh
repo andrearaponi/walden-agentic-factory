@@ -14,7 +14,7 @@
 
 # What the person who runs the tests has in the environment must not reach the script.
 for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE \
-  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  HERDR_ENV http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
   unset "$v"
 done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
@@ -93,6 +93,16 @@ closed_port() {
 }
 ep() { printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s' "$1"; }
 nreq() { if [ -f "$1/requests.jsonl" ]; then wc -l < "$1/requests.jsonl" | tr -d ' '; else echo 0; fi; }
+# wait_spans <mock folder> <names>: until the spans received are named so, as names() joins them. A daemon
+# samples when it starts, so its first request can be a metrics one: a count of requests says nothing.
+wait_spans() {
+  local n=0
+  while [ "$(q "$1" 'print(names())')" != "$2" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then return 1; fi
+    sleep 0.05
+  done
+}
 wait_reqs() {       # <mock folder> <count>: until that many requests arrived
   local n=0
   while [ "$(nreq "$1")" -lt "$2" ]; do
@@ -688,7 +698,7 @@ put({"kind": "span", "name": "edge", "start": 1, "end": 2, "attrs": {"v": "a" * 
 
 c_R4_AC7() {
   begin R4.AC7; start_mock
-  local mark=hdrmark-7f3a9c hdr=OTEL_EXPORTER_OTLP_HEADERS=x-marker=hdrmark-7f3a9c
+  local mark=hdrmark-7f3a9c hdr=OTEL_EXPORTER_OTLP_HEADERS=x-marker=hdrmark-7f3a9c n until_k3
   spans k1 k2
   answer "$M_DIR" "503 0"
   tel "$(ep "$M_PORT")" "$hdr" -- --once
@@ -697,8 +707,13 @@ c_R4_AC7() {
   tel "$(ep "$M_PORT")" "$hdr" -- --status
   tel "$(ep "$M_PORT")" "$hdr" -- --daemon --interval 0.2
   track_daemon
-  local n; n=$(nreq "$M_DIR"); spans k3
-  wait_reqs "$M_DIR" $((n + 1)) || fail "$(nm "the daemon sent the span")"
+  spans k3
+  until_k3=0
+  while [ "$(q "$M_DIR" 'print("k3" in names().split(","))')" != "True" ]; do
+    until_k3=$((until_k3 + 1))
+    if [ "$until_k3" -gt 200 ]; then fail "$(nm "the daemon sent the span")"; break; fi
+    sleep 0.05
+  done
   tel -- --stop
   eq "every request carries the header" "$(q "$M_DIR" 'print(len(R) >= 3 and all(r["headers"].get("x-marker") == "hdrmark-7f3a9c" for r in R))')" "True"
   eq "no body holds the marker" "$(q "$M_DIR" 'print("hdrmark-7f3a9c" in T)')" "False"
@@ -1011,7 +1026,7 @@ c_R7_AC4() {
   track_daemon
   has "it prints the pid of the daemon" "$(OUT)" "daemon started (pid $DPID)"
   span late
-  wait_reqs "$M_DIR" 1 || fail "$(nm "the record arrived")"
+  wait_spans "$M_DIR" late || fail "$(nm "the record arrived")"
   eq "the record appended later reached the collector" "$(q "$M_DIR" 'print(names())')" "late"
   tel -- --stop
   end_crit
