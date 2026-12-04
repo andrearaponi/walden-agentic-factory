@@ -257,6 +257,142 @@ data
 expect_eq "status.py --json reads the time and the text of an event written as the template says" \
   "$(json 'd["events"][-1]')" '{"at": "2026-11-21 10:00", "text": "A1 ready"}'
 
+# --- The lines that the telemetry reads: board/STATUS.md, board/_ITEM.md, RETRO.md, roles/orchestrator.md ---
+# Each line is taken from the template or the role, filled in, and written where an agent writes it. A
+# sample and one export give them to a mock collector (tests/mock-collector.py, on 127.0.0.1), and the
+# checks read what it received. Telemetry is on only on the command lines below, and the identifiers
+# of the traces are computed here from the formulas of otel-core-and-exporter.
+OT=otel-docs-and-integration-tests
+r5_open() { R5_P=$PASSED; R5_F=$FAILED; }
+r5_close() {
+  if [ "$PASSED" -gt "$R5_P" ] && [ "$FAILED" -eq "$R5_F" ]; then pass "criterion holds ($OT $1)"
+  else fail "criterion holds ($OT $1)" "checks run: $((PASSED - R5_P)), failed: $((FAILED - R5_F))"; fi
+}
+mkdir -p "$SCRATCH/r5mock" "$SCRATCH/r5home"
+python3 -B "$TESTS/mock-collector.py" "$SCRATCH/r5mock" > "$SCRATCH/r5mock.log" 2>&1 &
+BG_PIDS="$BG_PIDS $!"
+if ! wait_for "$SCRATCH/r5mock/port"; then fail "the mock collector of the telemetry section starts" "$(cat "$SCRATCH/r5mock.log")"; finish; fi
+R5_PORT=$(cat "$SCRATCH/r5mock/port")
+# tele <command...>: a command of the factory with telemetry on, for this section only.
+tele() {
+  env -u HERDR_ENV -u CLAUDE_CONFIG_DIR -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy \
+    no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 HOME="$SCRATCH/r5home" TZ=UTC PYTHONDONTWRITEBYTECODE=1 \
+    OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$R5_PORT" "$@"
+}
+
+# STATUS.md: one item per phase of the template's list. A1 is in spec, with the Feature cell of the template.
+PHASE_LIST=$(sed -n 's/^Phases: \(.*\)\.$/\1/p' "$SCRATCH/STATUS.template" | tr ',' '\n' | sed 's/^ *//')
+CELL5=$(printf '%s\n' "$CELL" | sed -e 's/<name>/feat-a/' -e 's/<feature>/feat-a/')
+n=0; : > "$SCRATCH/r5rows"
+while IFS= read -r word; do
+  if [ "$word" = spec ]; then printf '| 1 | A1 | %s | spec | t-spec | |\n' "$CELL5" >> "$SCRATCH/r5rows"
+  else n=$((n + 1)); printf '| %s | P%s | `feat-p%s` | %s | t-implementer | |\n' "$((n + 1))" "$n" "$n" "$word" >> "$SCRATCH/r5rows"; fi
+done <<< "$PHASE_LIST"
+decision5=$(printf '%s\n' "$DECISION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/7/' -e 's/<the decision>/A/')
+question5=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<the question>/Which contract?/')
+default5=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<the question>/Which name?/')
+awk -v rowsfile="$SCRATCH/r5rows" -v decision="$decision5" -v question="$question5" -v chosen="$default5" '
+  /^## Waiting on the operator/ { print decision; print "" }
+  { print }
+  /^\| --- / && !done { while ((getline line < rowsfile) > 0) print line; done = 1 }
+  /^### Blocking/ { print ""; print question }
+  /^### Non-blocking/ { print ""; print chosen }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+# The board of A1, with the finding row of the template filled in.
+board; put "$(row t-implementer open)"
+# RETRO.md: the signal line that the template gives under Signals.
+SIGNAL=$(grep -o '`- YYYY-MM-DD HH:MM · who[^`]*`' "$F/RETRO.md" | tr -d '`' | head -n 1)
+signal=$(printf '%s\n' "$SIGNAL" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 18:00/' -e 's/who/t-spec/' -e 's/fact/the spec agent was told/' -e 's|source|board/A1|')
+awk -v line="$signal" '{ print } /^## Signals/ { print ""; print line }' "$F/RETRO.md" > "$SCRATCH/RETRO.new" && mv "$SCRATCH/RETRO.new" "$F/RETRO.md"
+# The pi session: the spec prompt of the orchestrator's role, filled in, and a response to it.
+SPEC_PROMPT=$(sed -n 's/^.*herdr agent prompt t-spec "\([^"]*\)".*$/\1/p' "$F/roles/orchestrator.md" | head -n 1)
+PI_DIR5="$SCRATCH/r5home/.pi/agent/sessions/--$(printf '%s' "${F#/}" | tr / -)--"
+mkdir -p "$PI_DIR5"
+SPEC_PROMPT=$(printf '%s\n' "$SPEC_PROMPT" | sed -e 's/<id>/A1/g' -e 's/<feature>/feat-a/g') python3 -B - "$PI_DIR5/fmt.jsonl" <<'PY'
+import json, os, sys, time
+ms = int(time.time() * 1000) - 120000
+iso = lambda offset: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(ms / 1000 + offset))
+lines = [
+    {"type": "session", "id": "fmt-1", "timestamp": iso(0), "cwd": "/x"},
+    {"type": "message", "id": "pu-1", "timestamp": iso(1), "message": {"role": "user", "content": [{"type": "text", "text": os.environ["SPEC_PROMPT"]}], "timestamp": ms + 1000}},
+    {"type": "message", "id": "pa-1", "timestamp": iso(3), "message": {"role": "assistant", "content": [{"type": "text", "text": "reading the board"}], "timestamp": ms + 3000,
+        "model": "m-one", "provider": "p-one", "durationMs": 2000, "usage": {"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0}}},
+    {"type": "message", "id": "pu-2", "timestamp": iso(5), "message": {"role": "user", "content": [{"type": "text", "text": "thanks"}], "timestamp": ms + 5000}},
+]
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    for line in lines:
+        handle.write(json.dumps(line) + "\n")
+PY
+# A call of the lock in the worktree of A1, then one sample and one export.
+( cd "$WT" && tele "$F/bin/with-lock.sh" fmt -- true ) > "$SCRATCH/r5-lock.out" 2>&1
+expect_eq "bin/with-lock.sh runs in the worktree ($OT R5.AC8)" "$?" "0"
+tele "$F/bin/telemetry.py" --sample > "$SCRATCH/r5-sample.out" 2>&1
+expect_eq "bin/telemetry.py --sample runs on the boards of the templates ($OT R5.AC2)" "$?" "0"
+tele "$F/bin/telemetry.py" --once > "$SCRATCH/r5-once.out" 2>&1
+expect_eq "bin/telemetry.py --once sends them ($OT R5.AC2)" "$?" "0"
+
+# q5 <python code>: runs the code over the requests of the mock, with the expected trace of an item.
+R5PRE='
+import hashlib, json, os, sys
+D = sys.argv[1]
+R = [json.loads(l) for l in open(os.path.join(D, "requests.jsonl"), encoding="utf-8")]
+def reqs(path): return [r for r in R if r["method"] == "POST" and r["path"].endswith(path)]
+def walk(path, top, scope, inner):
+    return [i for r in reqs(path) for x in (r["body"] or {}).get(top, []) for s in x.get(scope, []) for i in s.get(inner, [])]
+spans = walk("/v1/traces", "resourceSpans", "scopeSpans", "spans")
+logs = walk("/v1/logs", "resourceLogs", "scopeLogs", "logRecords")
+metrics = walk("/v1/metrics", "resourceMetrics", "scopeMetrics", "metrics")
+def A(x): return {a["key"]: next(iter(a["value"].values())) for a in x.get("attributes", [])}
+def sha(text, n): return hashlib.sha256(text.encode()).hexdigest()[:n]
+RID = sha("walden-agentic-factory/round\0" + os.environ["FREAL"] + "\0" + os.environ["RNAME"], 16)
+def tid(item=None): return sha("trace\0" + RID + ("\0" + item if item else ""), 32)
+def event(name): return [l for l in logs if A(l).get("event.name") == name]
+def points(name): return [p for m in metrics if m["name"] == name for v in m.values() if isinstance(v, dict) for p in v.get("dataPoints", [])]
+'
+RNAME5=$(sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env")
+q5() { FREAL="$F" RNAME="$RNAME5" python3 -B -c "$R5PRE
+$1" "$SCRATCH/r5mock" 2>&1; }
+
+r5_open
+expect_eq "the response to the spec prompt of the role is in the trace of A1, found by its prompt ($OT R5.AC1)" \
+  "$(q5 'print(sorted((s["traceId"] == tid("A1"), A(s).get("factory.item.source")) for s in spans if s["name"] == "agent.turn"))')" "[(True, 'prompt')]"
+r5_close R5.AC1
+
+r5_open
+expect_eq "the question line of the template gives one operator.question log, number 8, in the trace of A1 ($OT R5.AC2)" \
+  "$(q5 'print([(A(l).get("operator.question.number"), l["traceId"] == tid("A1")) for l in event("operator.question") if str(A(l).get("operator.question.number")) == "8"])')" "[('8', True)]"
+r5_close R5.AC2
+
+r5_open
+expect_eq "the line of a choice taken by default gives by_default true ($OT R5.AC3)" \
+  "$(q5 'print([A(l).get("operator.question.by_default") for l in event("operator.question") if str(A(l).get("operator.question.number")) == "9"])')" "[True]"
+r5_close R5.AC3
+
+r5_open
+expect_eq "the decision line of the template gives 21600 seconds and as recommended ($OT R5.AC4)" \
+  "$(q5 'print([(int(A(l).get("wait_seconds", -1)), A(l).get("operator.decision.outcome")) for l in event("operator.decision")])')" "[(21600, 'as recommended')]"
+r5_close R5.AC4
+
+r5_open
+expect_eq "the finding row of the board gives one review.finding log with its four values ($OT R5.AC5)" \
+  "$(q5 'print([tuple(A(l).get("review.finding." + k) for k in ("id", "severity", "owner", "state")) for l in event("review.finding")])')" "[('1.2', 'minor', 't-implementer', 'open')]"
+r5_close R5.AC5
+
+r5_open
+expect_eq "the signal line of the template gives one retro.signal log with its who and its source ($OT R5.AC6)" \
+  "$(q5 'print([(A(l).get("retro.who"), A(l).get("retro.source")) for l in event("retro.signal")])')" "[('t-spec', 'board/A1')]"
+r5_close R5.AC6
+
+r5_open
+expect_eq "each phase of the template's list is the phase of a factory.items point ($OT R5.AC7)" \
+  "$(q5 'print(sorted(set(A(p).get("factory.item.phase") for p in points("factory.items"))))')" \
+  "$(printf '%s\n' "$PHASE_LIST" | tr ' ' '_' | sort | python3 -B -c 'import sys; print(sorted(l.strip() for l in sys.stdin))')"
+r5_close R5.AC7
+
+r5_open
+expect_eq "the lock.run span of a call in wt/app/feat-a is in the trace of A1 ($OT R5.AC8)" \
+  "$(q5 'print([s["traceId"] == tid("A1") for s in spans if s["name"] == "lock.run"])')" "[True]"
+r5_close R5.AC8
+
 # --- The row of the Repositories table: PLAN.md, bin/close.py -------------------------------
 # bin/close.py takes the paths of the operator's checkouts out of what the product keeps of
 # a round. When the worktrees of a repository are gone, the plan is what still names its
