@@ -11,7 +11,8 @@ For each request, in this order, it:
      is JSON as it is, the body decoded (gunzipped when Content-Encoding is gzip) as text
      and as parsed JSON, and the status it will answer;
   3. sleeps the delay;
-  4. answers with the status and a body of "{}".
+  4. answers with the status and a body of "{}" (a 3xx points to /elsewhere; a GET, which only
+     a client that followed a redirect sends, is always answered 200).
 So a request is in the log while its answer is held back, and a request answered 503 is in
 the log too. A client that gave up during the delay is ignored.
 """
@@ -46,9 +47,18 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        self.handle_request()
+
+    def do_GET(self):
+        self.handle_request()
+
+    def handle_request(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         status, delay = read_answer()
+        if self.command == "GET":
+            # Only a client that followed a redirect asks with GET: it gets a plain 200.
+            status, delay = 200, 0
         text, parsed, raw_json = "", None, False
         try:
             json.loads(raw.decode("utf-8"))
@@ -83,6 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             body = b"{}"
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            if 300 <= status < 400:
+                self.send_header("Location", "/elsewhere")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

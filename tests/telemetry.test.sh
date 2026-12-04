@@ -644,6 +644,13 @@ c_R4_AC4() {
   pyput 'put({"kind": "span", "name": "big", "start": 1, "end": 2, "attrs": {"ascii": "a" * 70000, "euro": "\u20ac" * 30000}})'
   tel "$(ep "$M_PORT")" -- --once
   eq "the ASCII value has exactly 65536 bytes" "$(q "$M_DIR" 'v = A(spans()[0])["ascii"]["stringValue"]; print(len(v.encode("utf-8")), set(v))')" "65536 {'a'}"
+  # a lone surrogate escape is valid JSON: it must not stop the exporter
+  put '{"kind":"span","name":"sur\ud800rogate","item":"it\udc00em","start":1,"end":2,"attrs":{"x":"a\ud800b"},"content":{"y":"c\udfffd"}}'
+  span after-surrogate
+  local n; n=$(nreq "$M_DIR")
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a lone surrogate: exit 0" "$RC" 0
+  eq "a lone surrogate becomes U+FFFD, and the next record is sent" "$(FROM=$n q "$M_DIR" 's = spans(); print(s[0]["name"] == "sur\ufffdrogate", A(s[0])["x"]["stringValue"] == "a\ufffdb", A(s[0])["y"]["stringValue"] == "c\ufffdd", names().endswith("after-surrogate"))')" "True True True True"
   eq "the multi-byte value is cut at a character" "$(q "$M_DIR" 'v = A(spans()[0])["euro"]["stringValue"]; print(len(v.encode("utf-8")), len(v), set(v) == {"\u20ac"})')" "65535 21845 True"
   end_crit
 }
@@ -659,6 +666,10 @@ put({"kind": "log", "time": 3, "body": "short"})'
   eq "the span with the cut text has truncated = true" "$(q "$M_DIR" 'print(A(spans()[0]).get("truncated"))')" "{'boolValue': True}"
   eq "a span with no cut text has no truncated" "$(q "$M_DIR" 'print("truncated" in A(spans()[1]))')" "False"
   eq "the log with the cut body has truncated = true" "$(q "$M_DIR" 'print(A(logs()[0]).get("truncated"), len(logs()[0]["body"]["stringValue"]))')" "{'boolValue': True} 65536"
+  # a record that already has an attribute named truncated: one, and true
+  put '{"kind":"span","name":"dup","start":1,"end":2,"attrs":{"truncated":false,"big":"'"$(python3 -B -c 'print("a" * 70000)')"'"}}'
+  tel "$(ep "$M_PORT")" -- --once
+  eq "an attribute named truncated is replaced, not repeated" "$(FROM=1 q "$M_DIR" 'print([a["value"] for a in spans()[-1]["attributes"] if a["key"] == "truncated"])')" "[{'boolValue': True}]"
   eq "a short log has no truncated" "$(q "$M_DIR" 'print("truncated" in A(logs()[1]))')" "False"
   end_crit
 }
@@ -695,6 +706,14 @@ c_R4_AC7() {
   local found
   found=$(grep -rlF "$mark" "$F/state/telemetry" 2> /dev/null | grep -v '/events.jsonl$' || true)
   eq "no file of state/telemetry but the spool holds the marker" "$found" ""
+  tel OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT/$mark" "$hdr" -- --status
+  lacks "--status does not print a header value that sits in the endpoint" "$(OUT)" "$mark"
+  has "--status shows the endpoint with the value redacted" "$(OUT)" "endpoint: http://127.0.0.1:$M_PORT/[REDACTED]"
+  span viaurl
+  tel OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT/$mark" "$hdr" -- --once
+  found=$(grep -rlF "$mark" "$F/state/telemetry" 2> /dev/null | grep -v '/events.jsonl$' || true)
+  eq "no file of state/telemetry holds the marker after the endpoint carried it" "$found" ""
+  lacks "no output holds the marker after the endpoint carried it" "$(cat "$SCRATCH/allout")" "$mark"
   n=$(nreq "$M_DIR")
   span noted ',"attrs":{"note":"x hdrmark-7f3a9c y"}'
   tel "$(ep "$M_PORT")" "$hdr" -- --once
@@ -881,6 +900,17 @@ c_R6_AC2() {
   tel "$(ep "$ok_port")" -- --once
   eq "a collector that answers 200 gets the same records" "$(FROM=$n q "$ok_dir" 'print(names())')" "b1,b2"
   eq "the offset is the size of the spool" "$(cursor_offset)" "$(spool_size)"
+  # a spool replaced by a shorter one, and a failed request: cursors.json stays as it was
+  rm -f "$(spool_file)"
+  span c1
+  local before; before=$(cksum < "$F/state/telemetry/cursors.json")
+  tel "$(ep "$bad_port")" -- --once
+  eq "shorter spool, 503: exit 1" "$RC" 1
+  eq "shorter spool, 503: cursors.json is unchanged" "$(cksum < "$F/state/telemetry/cursors.json")" "$before"
+  n=$(nreq "$ok_dir")
+  tel "$(ep "$ok_port")" -- --once
+  eq "shorter spool, then 200: the new record is sent" "$(FROM=$n q "$ok_dir" 'print(names())')" "c1"
+  eq "and the offset is the size of the new spool" "$(cursor_offset)" "$(spool_size)"
   end_crit
 }
 
@@ -949,6 +979,16 @@ c_R7_AC2() {
   closed_port
   tel "$(ep "$CLOSED")" -- --once
   eq "closed port: exit 1" "$RC" 1
+  tel OTEL_EXPORTER_OTLP_ENDPOINT="file://$SCRATCH/dump" -- --once
+  eq "a file:// endpoint: exit 1" "$RC" 1
+  has "a file:// endpoint: the scheme is named" "$(ERR)" "scheme must be http or https"
+  eq "a file:// endpoint: nothing was written there" "$(ls "$SCRATCH/dump" 2> /dev/null)" ""
+  start_mock
+  answer "$M_DIR" "302 0"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "a redirect is a failure: exit 1" "$RC" 1
+  has "a redirect: the status is named" "$(ERR)" "302"
+  eq "a redirect is not followed" "$(q "$M_DIR" 'print(len([r for r in R if r["method"] == "GET"]))')" "0"
   end_crit
 }
 
@@ -1033,6 +1073,9 @@ c_R7_AC8() {
   begin R7.AC8; start_mock
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
   track_daemon
+  chmod 444 "$F/state/telemetry/daemon.lock"
+  tel "$(ep "$M_PORT")" -- --status
+  has "--status sees the daemon through a read-only daemon.lock" "$(OUT)" "daemon: running (pid $DPID)"
   tel "$(ep "$M_PORT")" -- --stop
   eq "--stop exits 0" "$RC" 0
   has "--stop names the pid" "$(OUT)" "daemon stopped (pid $DPID)"
