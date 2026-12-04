@@ -852,6 +852,39 @@ c_R7_AC4() {
   end_crit
 }
 
+# ================================================================ R8
+
+c_R8_AC1() {
+  begin R8.AC1; start_mock
+  : > "$LOCKS/x.dirty"
+  local n
+  n=$(nlines); sm; eq "one factory.attention line after a sample with a dirty resource" "$(added "$n" factory.attention)" 1
+  xp
+  eq "it has severityText WARN and the traceId of the round" "$(q "$M_DIR" "print([(l['severityText'], l['traceId']) for l in ev('factory.attention')])")" "[('WARN', '$(round_trace)')]"
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2; start_mock
+  : > "$LOCKS/x.dirty"
+  local n
+  sm
+  n=$(nlines); sm; eq "the resource still dirty: no new log" "$(added "$n" factory.attention)" 0
+  rm -f "$LOCKS/x.dirty"
+  n=$(nlines); sm; eq "the resource cleared: no log" "$(added "$n" factory.attention)" 0
+  : > "$LOCKS/x.dirty"
+  n=$(nlines); sm; eq "the resource dirty again: one log" "$(added "$n" factory.attention)" 1
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3; start_mock
+  : > "$LOCKS/rmark$$.dirty"
+  sm
+  capture_check factory.attention factory.attention.text "rmark$$"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
