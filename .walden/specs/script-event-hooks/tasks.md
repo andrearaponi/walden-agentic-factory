@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:39:12Z
+last_modified: 2026-12-04T13:29:51Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -27,7 +27,7 @@ Conventions of every task below:
 - **Timing.** Four criteria state a time bound, each decided by one run: `R2.AC11` (the span inside the test's two clock readings, 10 ms allowed), `R3.AC5` (`wait_ms` of at least 1500 behind a holder that keeps the resource 2 seconds), `R3.AC6` (`hold_ms` of at least 500 for a command that sleeps 0.5 seconds), and `R9.AC8` (under 6 seconds for a bound of 5.5, where the run takes 0.06 to 0.16 seconds disabled, three runs measured when this plan was written). The first three compare with the test's own clock around the call, so a loaded machine makes both sides longer. They and `R2.AC3` (200 calls from 8 writers) are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: the proofs of tasks 1 to 9 failed because `tests/hooks.test.sh` does not exist yet (`bash: tests/hooks.test.sh: No such file or directory`, exit 127); the proof of `tests/lib.sh` in task 10 failed because the file unsets nothing yet; the two runs of `tests/run.sh` failed because they printed no line of the hooks test. Three steps of task 10 hold today: the run of the existing test files (`R1.AC3`, a guard that must keep holding) and the two guards on the tree after the runs; their task fails through the other steps. The form of every proof was checked too, on a copy of the tree with a frame of `tests/hooks.test.sh` whose checks were placeholders and a `tests/lib.sh` that unsets the variables: each proof passed there, the two runs of `tests/run.sh` included.
 
-- [ ] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
+- [x] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
   - Requirements: `R2.AC2`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC11`, `R3.AC14`, `NFR4`, `NFR6`
   - Design: Architecture ("Enabled or not, without a process", "The writer", `bin/with-lock.sh` steps 1, 2, 4 and 5, `with_lock_span`, "Tests"), Verification Plan
   - Verification:
@@ -65,7 +65,7 @@ Conventions of every task below:
     - `R3.AC11`: `-- echo cmd-marker-5c1e`: with `FACTORY_OTEL_CAPTURE=full` the span has an attribute `command` that holds `cmd-marker-5c1e`; with it unset the span is received and no received request text holds `cmd-marker-5c1e`.
     - `R3.AC14`: `--recover` on a resource that is not dirty (exit 1), `--clear` on a free resource (exit 0), `--bogus -- true` and a call with no command (exit 2): the spool has no `lock.run` line (or does not exist); contrast: `plain -- true` then adds one.
 
-- [ ] 2. Time the wait and the hold, and name the worktree, the commit and the item of a `lock.run` span
+- [x] 2. Time the wait and the hold, and name the worktree, the commit and the item of a `lock.run` span
   - Requirements: `R2.AC3`, `R2.AC10`, `R3.AC5`, `R3.AC6`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC12`, `R3.AC13`, `NFR4`
   - Design: Architecture ("The item of a worktree", `bin/with-lock.sh` steps 2 and 3, `with_lock_span`), Failure Modes And Tradeoffs ("Clock steps"), Testability Matrix (`R2.AC3` gap line)
   - Verification:
@@ -107,7 +107,7 @@ Conventions of every task below:
     - `R2.AC10`: a call started in `$SCRATCH/outside`, and one in the worktree of `new_repo other nobody`, which no row of `board/STATUS.md` names: both spans are received with the `traceId` of the round computed by the test.
     - `R2.AC3`: 8 background loops, one per resource `r1` to `r8`, each of 25 calls `with-lock.sh r<n> -- true <a 3000-byte argument>`, with `FACTORY_OTEL_CAPTURE=full`; after all 8 end: the spool has 200 lines, each parses as a JSON object of `kind` `span` and `name` `lock.run`; `--once` exits 0 and the requests hold 200 spans named `lock.run`.
 
-- [ ] 3. Write a log for each incident of a lock, in the trace of its run
+- [x] 3. Write a log for each incident of a lock, in the trace of its run
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `NFR6`
   - Design: Architecture (`bin/with-lock.sh` steps 6 and 7, the log of an incident)
   - Verification:
@@ -133,7 +133,7 @@ Conventions of every task below:
     - `R4.AC4`: `with-lock.sh plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d`, its output sent to `/dev/null` for the same reason as in `R3.AC3`: with `FACTORY_OTEL_CAPTURE=full` its incident log has `lock.incident.detail` holding `inc-marker-3b7d`; with it unset the log is received and no received request text holds `inc-marker-3b7d`.
     - `R4.AC5`: that run, started in `$WT` of `new_repo repo feat` whose row in `board/STATUS.md` gives the item `B`: its incident log has the `spanId` and the `traceId` of the run's `lock.run` span, and that `traceId` is the test's `trace_id` of item `B`.
 
-- [ ] 4. Write a `walden.approve` span for each call of `bin/approve.sh` that accepted its arguments
+- [x] 4. Write a `walden.approve` span for each call of `bin/approve.sh` that accepted its arguments
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`
   - Design: Architecture (`bin/approve.sh`)
   - Verification:
@@ -167,7 +167,7 @@ Conventions of every task below:
     - `R5.AC6`: the approved span has `worktree` = `<factory>/wt/repo/feat` (the exporter of `otel-core-and-exporter` writes `<factory>` for `$F` in every exported text, `R4.AC8` of that feature; only the spool holds `$F`) and `commit_sha` equal to `git -C "$WT" rev-parse HEAD` read by the test before the call; the unchecked span has neither.
     - `R5.AC7`: `approve.sh` with no argument, `approve.sh feat bogus "$WT"` and `approve.sh feat design "$WT" extra` each exit 2, and the spool has no `walden.approve` line; contrast: the approved call then adds one.
 
-- [ ] 5. Write a `delivery.preflight` span for each call of `bin/preflight-delivery.sh` that accepted its arguments, and name the item of a worktree
+- [x] 5. Write a `delivery.preflight` span for each call of `bin/preflight-delivery.sh` that accepted its arguments, and name the item of a worktree
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R2.AC9`
   - Design: Architecture (`bin/preflight-delivery.sh`, "The item of a worktree")
   - Verification:
@@ -205,7 +205,7 @@ Conventions of every task below:
     - `R6.AC7`: `preflight-delivery.sh` with no argument and `preflight-delivery.sh "$WT" --bogus` each exit 2, and the spool has no `delivery.preflight` line; contrast: the clean call then adds one.
     - `R2.AC9`: a row of `board/STATUS.md` gives `feat` the item `B`; a call `with-lock.sh plain -- true` started in `$WT`, `approve.sh feat requirements "$WT"` (stand-in `walden` answering 0) and `preflight-delivery.sh "$WT"`: the three spans are received with the `traceId` that the test computes for item `B`, which differs from the round's.
 
-- [ ] 6. Write an `operator.notify` log for each notification, and read the endpoint from `factory.env`
+- [x] 6. Write an `operator.notify` log for each notification, and read the endpoint from `factory.env`
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R2.AC8`, `NFR6`
   - Design: Architecture (`bin/notify.sh`, "Enabled or not, without a process": the reading of `factory.env`)
   - Verification:
@@ -235,7 +235,7 @@ Conventions of every task below:
     - `R7.AC5`: `notify.sh` with no argument and `notify.sh --help` each exit 2 and leave the spool absent; contrast: `notify.sh t` then writes one line.
     - `R2.AC8`: no endpoint in the environment; `factory.env` ends with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>  # mock`, written with no newline after it: `with-lock.sh plain -- true` appends one `lock.run` line, and `notify.sh t` one `operator.notify` line.
 
-- [ ] 7. Write an `agent.lifecycle` log for each agent started, not started or removed
+- [x] 7. Write an `agent.lifecycle` log for each agent started, not started or removed
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`
   - Design: Architecture (`bin/agents.py`), Failure Modes And Tradeoffs (`R8.AC4` costs 12 seconds)
   - Verification:
@@ -261,7 +261,7 @@ Conventions of every task below:
     - `R8.AC4`: the stand-in's `agent start` always fails: `agents.py add <name>` exits 1 and is received as one log with `agent.action` `start-failed`, `severityText` `ERROR` and that `agent.name`. The four tries of `start_agent` make this check take about 12 seconds.
     - `R8.AC5`: `agents.py list`, `agents.py up --dry-run` and `agents.py add <name> --dry-run` leave the spool absent; contrast: `agents.py add <name>` then writes one line.
 
-- [ ] 8. Close the round's telemetry from `bin/close.py`: a `round.closed` log, the daemon stopped, a final export with a bound
+- [x] 8. Close the round's telemetry from `bin/close.py`: a `round.closed` log, the daemon stopped, a final export with a bound
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `NFR3`, `NFR4`
   - Design: Architecture (`bin/close.py` steps 1 to 4), Testability Matrix (`R9.AC8` gap line), Failure Modes And Tradeoffs
   - Verification:
@@ -299,7 +299,7 @@ Conventions of every task below:
     - `R9.AC7`: in those three runs the standard error of `close.py` has exactly one line holding `not all exported`, and no line `Traceback`; its standard output equals the one of the same run with telemetry disabled, from the same state (Conventions, "Comparing with a disabled run").
     - `R9.AC8`: first the disabled run, timed by the test: under 1 second. Then `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a mock answering `200 20000`: `close.py` exits 0 in under 6 seconds by the test's clock. Then a stand-in `bin/telemetry.py` (a shell script) that exits 0 at once for `--emit` and `--stop`, and for `--once` writes its pid to a file and runs `exec sleep 30`: `close.py` returns in under 10 seconds, and `kill -0` of the stand-in's pid fails.
 
-- [ ] 9. Across the six scripts: nothing while disabled, one valid line each while enabled, no request, and no harm when the spool cannot be written
+- [x] 9. Across the six scripts: nothing while disabled, one valid line each while enabled, no request, and no harm when the spool cannot be written
   - Requirements: `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`, `NFR2`, `NFR3`, `NFR4`, `NFR5`
   - Design: Architecture ("Enabled or not, without a process": `telemetry_source_env`; "The writer"), Testability Matrix (`R1.AC1`, `R1.AC2` gap lines)
   - Verification:
@@ -337,7 +337,7 @@ Conventions of every task below:
     - `R2.AC7`: in those runs, the standard error of each of the six scripts has a line that holds `state/telemetry`, and none has a line `Traceback`.
     - `R2.AC11`: for `with-lock.sh plain -- sleep 0.2`, the approved `approve.sh` call and the clean `preflight-delivery.sh` call, the test reads its clock to the microsecond just before and just after each call: each received span has `startTimeUnixNano` not before the first reading less 10 ms, `endTimeUnixNano` not after the second plus 10 ms, and a start not after its end.
 
-- [ ] 10. The existing tests keep passing, and the whole suite passes under both `PATH`s
+- [x] 10. The existing tests keep passing, and the whole suite passes under both `PATH`s
   - Requirements: `R1.AC3`, `NFR1`, `NFR2`, `NFR3`, `C5`, `C6`
   - Design: Architecture ("Tests": `tests/lib.sh`), Verification Plan, Testability Matrix (`R1.AC3` gap line)
   - Verification:
