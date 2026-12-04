@@ -21,6 +21,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 ### Fixed
 
 - `install.sh` writes `git archive` to a temporary tar file inside its work directory instead of piping directly to `tar -x`, preventing intermittent `SIGPIPE` (`141`) failures under `set -o pipefail` with BSD `tar` on macOS.
+- `bin/with-lock.sh` ignores `HUP`, `INT`, and `TERM` inside `release()`, preventing Bash 3.2 from aborting cleanup mid-`EXIT` when a second signal arrives during the post hook (which left the lock behind or left shared state un-restored).
 - `tests/with-lock.test.sh` matches the running `bash`'s own localized readonly-variable error message instead of hardcoding English `"LOCK: readonly variable"`, so `tests/run.sh` passes under non-English locales (such as Italian `it_IT.UTF-8`), and uses `exec sleep 10` in the `--run-timeout` test so no orphan `sleep` process is left behind.
 
 ## [0.2.1] - 2026-12-03

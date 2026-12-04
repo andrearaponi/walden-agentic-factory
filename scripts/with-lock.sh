@@ -289,6 +289,10 @@ _with_lock_timer_pid=""
 
 release() {
   local _with_lock_status=$? _with_lock_post=0
+  # Ignore HUP/INT/TERM while releasing: on Bash 3.2, a signal arriving mid-EXIT
+  # re-invokes the signal trap and aborts release() before the post hook and lock
+  # removal finish.
+  trap '' HUP INT TERM
   if [ -n "$_with_lock_timer_pid" ]; then
     kill "$_with_lock_timer_pid" 2> /dev/null || true
     wait "$_with_lock_timer_pid" 2> /dev/null || true
