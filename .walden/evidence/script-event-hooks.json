@@ -829,6 +829,139 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-04T13:00:03Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:06216cf97b78b889f53797c5719bbae48407256df0d46036caebef5cfb4ef0a8",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:a6e261e96d77bae48c40c88ade02139d06ba3141655933195d9ea465e7d4f0b9"
+      },
+      "requirements_fingerprint": "sha256:e6422a4bbffacc44f3a8f5e904903852d72f0622d7c388d3338fc0c4ffe6e5fa",
+      "design_fingerprint": "sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241",
+      "tasks_fingerprint": "sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29",
+      "code_identity": "sha256:a6e261e96d77bae48c40c88ade02139d06ba3141655933195d9ea465e7d4f0b9",
+      "tree": {
+        "commit": "5d8ef96c919d2c223e199afccb5daa28e7f276ce",
+        "paths": {
+          "scripts/close.py": "100755:071d502ec1bb6c04c2982f27e09ec7fb5dabd9c1",
+          "tests/hooks.test.sh": "100755:aa688063f977855e08da8e760004bbeda89fb17b"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:c1cc33df5514e243363989c6e8c600e4a8a679fec6a3428d3ade1e98e1c80daa",
+          "NFR4": "sha256:1eee524657b1fac51bd952d862bfd7a185a654a0504190bf948f60c874417626",
+          "R9.AC1": "sha256:9f5efc0d12b6b6717629c2f3f2c28a9e50ea5b06050da3ea71a2bb3f21d476bd",
+          "R9.AC2": "sha256:78a78a161ac32178ba330ad5698e01af41f67516ab2dfe01c6e47d4f022c5067",
+          "R9.AC3": "sha256:1a566d17fd0afe49e7ffd81bd521ceab627a96287d15b20cf8c992db648a4edc",
+          "R9.AC4": "sha256:289afee699a818bcc63982b0126d6fc3eeea358845209eb9469f18c74dd9c667",
+          "R9.AC5": "sha256:02b85c6d454f0b47ea823424cc42eb8747ae4c5bcc1193cb3a6ba5ad3631a790",
+          "R9.AC6": "sha256:d86f8c5db83835362611aff2ab7824669e76756971f564b9c3b0d6ae802b23ff",
+          "R9.AC7": "sha256:f671e9ee34b0138d8420473a51e053d44ff5c92ba10ac72d2b95dd85e4090e6b",
+          "R9.AC8": "sha256:6113b1a70c5c7c95dc8f3799cdd6d91c054c586560c45c0163359d8f9c1557a1"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1f77de33509bf2cd32b5d2351f89584b55e81fb60db57e1771a07a5830e7a2cb",
+          "duration_ms": 1347
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a5e3659628610e8a57113892b986fe7178c2827b55f8703df58cddceb850b216",
+          "duration_ms": 2103
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1cc328d94098e59582a8faf5df6870bb3cf561865a3bb575fa7b3702d6083ed7",
+          "duration_ms": 942
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:96125cd982e658e02ac4c9fa2123ce1be448e35228e68bd5c74531fdecfe808f",
+          "duration_ms": 1258
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4f37c8993b8f5238a02179c79ee94f07d400c882bf2360d21169b1ece7453947",
+          "duration_ms": 1669
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3d243e1be54721bffe10181a5e2450c3454fa0c9a1c956e6f051dd4f06ccd6b",
+          "duration_ms": 1834
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f5cd75013e20eb3cce6c87f2a8a4e711d3d1d2b5cee2954f163c567f994dc908",
+          "duration_ms": 1859
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ef6f522f4f983430de45bb7fc2962be90b6dd757e627ca1ff1b575b5660cac1c",
+          "duration_ms": 7416
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-04T13:08:00Z"
     }
   }
 }

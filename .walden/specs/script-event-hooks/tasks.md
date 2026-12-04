@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T13:00:03Z
+last_modified: 2026-12-04T13:08:00Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -261,7 +261,7 @@ Conventions of every task below:
     - `R8.AC4`: the stand-in's `agent start` always fails: `agents.py add <name>` exits 1 and is received as one log with `agent.action` `start-failed`, `severityText` `ERROR` and that `agent.name`. The four tries of `start_agent` make this check take about 12 seconds.
     - `R8.AC5`: `agents.py list`, `agents.py up --dry-run` and `agents.py add <name> --dry-run` leave the spool absent; contrast: `agents.py add <name>` then writes one line.
 
-- [ ] 8. Close the round's telemetry from `bin/close.py`: a `round.closed` log, the daemon stopped, a final export with a bound
+- [x] 8. Close the round's telemetry from `bin/close.py`: a `round.closed` log, the daemon stopped, a final export with a bound
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `NFR3`, `NFR4`
   - Design: Architecture (`bin/close.py` steps 1 to 4), Testability Matrix (`R9.AC8` gap line), Failure Modes And Tradeoffs
   - Verification:

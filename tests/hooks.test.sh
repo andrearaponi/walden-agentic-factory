@@ -93,6 +93,13 @@ start_mock() {
   M_PORT=$(cat "$M_DIR/port" 2> /dev/null)
 }
 answer() { printf '%s\n' "$2" > "$1/answer"; }        # <mock folder> "<status> [<delay ms>]"
+# closed_port: sets CLOSED to a port nobody listens on (the port of a mock that was stopped).
+closed_port() {
+  start_mock
+  CLOSED=$M_PORT
+  kill -KILL "$M_PID" 2> /dev/null
+  wait "$M_PID" 2> /dev/null
+}
 nreq() { if [ -f "$1/requests.jsonl" ]; then wc -l < "$1/requests.jsonl" | tr -d ' '; else echo 0; fi; }
 
 PRE='
@@ -991,6 +998,177 @@ c_R8_AC5() {
   expect_gone "$(nm "none of them made a spool")" "$F/state/telemetry/events.jsonl"
   agents add t-implementer
   eq "contrast: add writes one line" "$(spool_lines)" 1
+  end_crit
+}
+
+# ================================================================ R9
+
+# close_setup: a product, for bin/close.py of the scratch factory ($P); the round is the factory.
+close_setup() {
+  P="$SCRATCH/product"
+  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+}
+# close_py <arguments>: bin/close.py outside Herdr, as the tests of the script run it; $RC is its
+# status, $SCRATCH/out and $SCRATCH/err what it printed.
+close_py() {
+  RC=0
+  env -u HERDR_ENV "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# track_daemon: the pid of the daemon of the scratch factory goes into BG_PIDS; DPID is it.
+track_daemon() { DPID=$(cat "$F/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $DPID"; }
+alive() { kill -0 "$1" 2> /dev/null && echo running || echo gone; }
+
+c_R9_AC1() {
+  begin R9.AC1; start_mock; enable; close_setup
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "one log has event.name round.closed" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
+  eq "it has the trace of the round" "$(q "$M_DIR" 'print([l for l in logs() if V(l, "event.name") == "round.closed"][0]["traceId"])')" "$(round_trace)"
+  eq "and names no item: the spool line has no item" "$(grep -c '"item"' "$(spool_file)" || true)" 0
+  end_crit
+}
+
+c_R9_AC2() {
+  begin R9.AC2; start_mock; enable; close_setup
+  if ! new_repo app feat-a || ! new_repo api feat-b || ! new_repo web feat-c; then fail "$(nm "worktrees")"; end_crit; return; fi
+  echo "left by a run" > "$WT/left.log"
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  has "it prints the line of the worktrees" "$(cat "$SCRATCH/out")" "  worktrees of wt/: 1 still needed, 2 not needed and still there, 0 removed"
+  eq "the log has close.worktrees.needed, unneeded and removed as 1, 2 and 0" \
+    "$(q "$M_DIR" 'l = [l for l in logs() if V(l, "event.name") == "round.closed"][0]; print(V(l, "close.worktrees.needed"), V(l, "close.worktrees.unneeded"), V(l, "close.worktrees.removed"), A(l)["close.worktrees.needed"])')" "1 2 0 {'intValue': '1'}"
+  end_crit
+}
+
+c_R9_AC3() {
+  begin R9.AC3; start_mock; enable
+  RC=0
+  env -u HERDR_ENV "$F/bin/close.py" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "a folder without a product exits 1" "$RC" 1
+  close_setup
+  close_py --bogus
+  eq "an unknown argument exits 2" "$RC" 2
+  eq "neither wrote a round.closed line" "$(spool_count round.closed)" 0
+  close_py
+  eq "contrast: the closing run exits 0" "$RC" 0
+  eq "and writes one" "$(spool_count round.closed)" 1
+  end_crit
+}
+
+c_R9_AC4() {
+  begin R9.AC4; start_mock; enable; close_setup
+  "$F/bin/telemetry.py" --daemon --interval 0.2 > "$SCRATCH/daemon.out" 2>&1
+  track_daemon
+  eq "the daemon runs" "$(alive "$DPID")" running
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "the daemon is no longer a process when it returns" "$(alive "$DPID")" gone
+  # The endpoint only on the command line of the daemon: bin/close.py runs with telemetry disabled.
+  grep -v '^OTEL_EXPORTER_OTLP_ENDPOINT=' "$F/factory.env" > "$F/factory.env.new" && mv "$F/factory.env.new" "$F/factory.env"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" "$F/bin/telemetry.py" --daemon --interval 0.2 > "$SCRATCH/daemon.out" 2>&1
+  track_daemon
+  eq "the second daemon runs" "$(alive "$DPID")" running
+  close_py
+  eq "bin/close.py exits 0 with telemetry disabled" "$RC" 0
+  eq "the second daemon is gone too" "$(alive "$DPID")" gone
+  end_crit
+}
+
+c_R9_AC5() {
+  begin R9.AC5; start_mock; enable; close_setup; notify_setup
+  lock plain -- true
+  HERDR_ENV=1 notify t
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "the mock received the lock.run span" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  eq "the operator.notify log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "operator.notify"]))')" 1
+  eq "and the round.closed log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
+  "$F/bin/telemetry.py" --status > "$SCRATCH/status.out" 2>&1
+  has "--status shows nothing pending" "$(cat "$SCRATCH/status.out")" "pending: events.jsonl 0 bytes"
+  end_crit
+}
+
+# failure_run <label> <endpoint>: one spool record, then bin/close.py disabled and enabled from the
+# same files. The files of the label: $SCRATCH/<label>.{disabled,out,err}, $RC_<label> its status.
+failure_run() {
+  local label=$1 snap="$SCRATCH/snap-$1"
+  OTEL_EXPORTER_OTLP_ENDPOINT=$2 lock plain -- true
+  mkdir -p "$snap"
+  cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
+  OTEL_EXPORTER_OTLP_ENDPOINT= close_py
+  cp "$SCRATCH/out" "$SCRATCH/$label.disabled"
+  rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
+  OTEL_EXPORTER_OTLP_ENDPOINT=$2 close_py
+  cp "$SCRATCH/out" "$SCRATCH/$label.out"; cp "$SCRATCH/err" "$SCRATCH/$label.err"
+  eval "RC_$label=$RC"
+}
+failure_runs() {
+  close_setup
+  closed_port
+  failure_run closed "http://127.0.0.1:$CLOSED"
+  start_mock; answer "$M_DIR" 503
+  failure_run refused "http://127.0.0.1:$M_PORT"
+  start_mock
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" lock plain -- true
+  mv "$F/bin/telemetry.py" "$SCRATCH/telemetry.py.aside"
+  local snap="$SCRATCH/snap-missing"
+  mkdir -p "$snap"; cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
+  OTEL_EXPORTER_OTLP_ENDPOINT= close_py
+  cp "$SCRATCH/out" "$SCRATCH/missing.disabled"
+  rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" close_py
+  cp "$SCRATCH/out" "$SCRATCH/missing.out"; cp "$SCRATCH/err" "$SCRATCH/missing.err"
+  RC_missing=$RC
+}
+
+c_R9_AC6() {
+  begin R9.AC6
+  failure_runs
+  eq "with the endpoint at a closed port, bin/close.py exits 0" "$RC_closed" 0
+  eq "with a collector that answers 503, it exits 0" "$RC_refused" 0
+  eq "with bin/telemetry.py removed, it exits 0" "$RC_missing" 0
+  end_crit
+}
+
+c_R9_AC7() {
+  begin R9.AC7
+  failure_runs
+  local label
+  for label in closed refused missing; do
+    eq "$label: one line says the telemetry was not all exported" "$(grep -c 'not all exported' "$SCRATCH/$label.err" || true)" 1
+    eq "$label: no line Traceback" "$(grep -c 'Traceback' "$SCRATCH/$label.err" || true)" 0
+    eq "$label: the standard output is that of the run with telemetry disabled" "$(cat "$SCRATCH/$label.out")" "$(cat "$SCRATCH/$label.disabled")"
+  done
+  end_crit
+}
+
+c_R9_AC8() {
+  begin R9.AC8; start_mock; close_setup
+  local t0 t1 took
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT= close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "the run with telemetry disabled takes under 1 second" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 1)' "$took")" True
+  # a collector that holds every answer for 20 seconds, and a timeout of 500 ms
+  answer "$M_DIR" "200 20000"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" lock plain -- true
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "it returns before 6 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 6)' "$took")" True
+  # a bin/telemetry.py that takes no end from its own timeout: only bin/close.py's bound stops it
+  cat > "$F/bin/telemetry.py" <<STUB
+#!/bin/sh
+case "\$1" in
+  --once) echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$F/bin/telemetry.py"
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "with the stand-in, bin/close.py exits 0" "$RC" 0
+  eq "and returns before 10 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" True
+  eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
   end_crit
 }
 
