@@ -1089,18 +1089,18 @@ c_R9_AC5() {
 }
 
 # failure_run <label> <endpoint>: one spool record, then bin/close.py disabled and enabled from the
-# same files. The files of the label: $SCRATCH/<label>.{disabled,out,err}, $RC_<label> its status.
+# same files. The files of the label: $SCRATCH/<label>.{disabled,out,err,rc}.
 failure_run() {
   local label=$1 snap="$SCRATCH/snap-$1"
   OTEL_EXPORTER_OTLP_ENDPOINT=$2 lock plain -- true
   mkdir -p "$snap"
   cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
-  OTEL_EXPORTER_OTLP_ENDPOINT= close_py
+  OTEL_EXPORTER_OTLP_ENDPOINT='' close_py
   cp "$SCRATCH/out" "$SCRATCH/$label.disabled"
   rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
   OTEL_EXPORTER_OTLP_ENDPOINT=$2 close_py
   cp "$SCRATCH/out" "$SCRATCH/$label.out"; cp "$SCRATCH/err" "$SCRATCH/$label.err"
-  eval "RC_$label=$RC"
+  printf '%s' "$RC" > "$SCRATCH/$label.rc"
 }
 failure_runs() {
   close_setup
@@ -1113,20 +1113,20 @@ failure_runs() {
   mv "$F/bin/telemetry.py" "$SCRATCH/telemetry.py.aside"
   local snap="$SCRATCH/snap-missing"
   mkdir -p "$snap"; cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
-  OTEL_EXPORTER_OTLP_ENDPOINT= close_py
+  OTEL_EXPORTER_OTLP_ENDPOINT='' close_py
   cp "$SCRATCH/out" "$SCRATCH/missing.disabled"
   rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
   OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" close_py
   cp "$SCRATCH/out" "$SCRATCH/missing.out"; cp "$SCRATCH/err" "$SCRATCH/missing.err"
-  RC_missing=$RC
+  printf '%s' "$RC" > "$SCRATCH/missing.rc"
 }
 
 c_R9_AC6() {
   begin R9.AC6
   failure_runs
-  eq "with the endpoint at a closed port, bin/close.py exits 0" "$RC_closed" 0
-  eq "with a collector that answers 503, it exits 0" "$RC_refused" 0
-  eq "with bin/telemetry.py removed, it exits 0" "$RC_missing" 0
+  eq "with the endpoint at a closed port, bin/close.py exits 0" "$(cat "$SCRATCH/closed.rc")" 0
+  eq "with a collector that answers 503, it exits 0" "$(cat "$SCRATCH/refused.rc")" 0
+  eq "with bin/telemetry.py removed, it exits 0" "$(cat "$SCRATCH/missing.rc")" 0
   end_crit
 }
 
@@ -1145,7 +1145,7 @@ c_R9_AC7() {
 c_R9_AC8() {
   begin R9.AC8; start_mock; close_setup
   local t0 t1 took
-  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT= close_py; t1=$(now)
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT='' close_py; t1=$(now)
   took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
   eq "the run with telemetry disabled takes under 1 second" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 1)' "$took")" True
   # a collector that holds every answer for 20 seconds, and a timeout of 500 ms
