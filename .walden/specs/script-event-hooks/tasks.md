@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T12:52:30Z
+last_modified: 2026-12-04T12:53:54Z
 approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
 source_design_approved_at: 2026-12-04T11:58:12Z
 source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
@@ -107,7 +107,7 @@ Conventions of every task below:
     - `R2.AC10`: a call started in `$SCRATCH/outside`, and one in the worktree of `new_repo other nobody`, which no row of `board/STATUS.md` names: both spans are received with the `traceId` of the round computed by the test.
     - `R2.AC3`: 8 background loops, one per resource `r1` to `r8`, each of 25 calls `with-lock.sh r<n> -- true <a 3000-byte argument>`, with `FACTORY_OTEL_CAPTURE=full`; after all 8 end: the spool has 200 lines, each parses as a JSON object of `kind` `span` and `name` `lock.run`; `--once` exits 0 and the requests hold 200 spans named `lock.run`.
 
-- [ ] 3. Write a log for each incident of a lock, in the trace of its run
+- [x] 3. Write a log for each incident of a lock, in the trace of its run
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `NFR6`
   - Design: Architecture (`bin/with-lock.sh` steps 6 and 7, the log of an incident)
   - Verification:

@@ -1045,13 +1045,13 @@ def item_of(path):
             continue
         if not (inside and line.startswith("|")):
             continue
-        cells = line.split("|")
+        cells = line.split("|")      # the text before the first | is cells[0], the number is cells[1]
         if len(cells) < 4:
             continue
-        feature = re.sub(r"[`*]", "", cells[2]).lstrip()
+        feature = re.sub(r"[`*]", "", cells[3]).lstrip()
         match = re.match(r"[A-Za-z0-9._-]+", feature)
         if match and match.group(0) == parts[1]:
-            item = re.sub(r"[`*]", "", cells[1]).strip()
+            item = re.sub(r"[`*]", "", cells[2]).strip()
             return item if re.fullmatch(r"[A-Za-z0-9._-]+", item) else None
     return None
 
