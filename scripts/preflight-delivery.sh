@@ -53,6 +53,35 @@ if [ "$ALL" = 1 ] && [ ${#FEATURES[@]} -gt 0 ]; then
   exit 2
 fi
 
+# Telemetry, when the factory has it and it is enabled: one span for this call, written when it
+# ends, with the status it ends with (bin/telemetry-hook.sh). The trap also removes the output
+# of the factory's own checks, as it did before.
+_telemetry_on=0
+TOP=""; findings=0; own_out=""; _telemetry_t0=""; _telemetry_id=""
+if [ "$ALL" = 1 ]; then _telemetry_features=--all; else _telemetry_features=${FEATURES[*]+"${FEATURES[*]}"}; fi
+preflight_exit() {
+  local status=$? st=error outcome=unchecked sha=""
+  if [ -n "$own_out" ]; then rm -f "$own_out"; fi
+  if [ "$_telemetry_on" != 1 ]; then return 0; fi
+  case "$status" in 0) st=ok; outcome=passed ;; 1) outcome=refused ;; esac
+  local -a fields=("start=$_telemetry_t0" "id=$_telemetry_id" "status=$st" "i:exit_code=$status"
+    "s:delivery.outcome=$outcome" "i:delivery.findings=$findings")
+  if [ -n "$_telemetry_features" ]; then fields+=("s:delivery.features=$_telemetry_features"); fi
+  if [ -n "$TOP" ]; then
+    sha=$(git -C "$TOP" rev-parse HEAD 2> /dev/null || true)
+    fields+=("item-of=$TOP" "s:worktree=$TOP")
+    if [ -n "$sha" ]; then fields+=("s:commit_sha=$sha"); fi
+  fi
+  telemetry_emit span delivery.preflight "${fields[@]}"
+}
+if [ -f "$ROOT/bin/telemetry-hook.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$ROOT/bin/telemetry-hook.sh"
+  telemetry_on
+  telemetry_now _telemetry_t0 _telemetry_id
+fi
+trap preflight_exit EXIT
+
 cd "$WT" 2>/dev/null || { echo "preflight-delivery: no directory $WT" >&2; exit 2; }
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "preflight-delivery: $WT is not in a git worktree" >&2; exit 2; }
 cd "$TOP" || exit 2
@@ -148,7 +177,6 @@ fi
 # What only this product needs is not in this script: it is a check of the factory's own.
 
 own=""; unchecked=""; own_out=""
-trap 'if [ -n "$own_out" ]; then rm -f "$own_out"; fi' EXIT
 # The checks run in the order of the C locale: the same on every machine.
 while IFS= read -r check; do
   # No check at all: the shell gives the pattern back.
