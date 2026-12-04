@@ -2,10 +2,12 @@
 
 The interview turns "I want these things done" into `PLAN.md`. Every question you do not settle now comes back during the round as a blocking question, while agents wait for the answer.
 
+Treat the interview as a focused grilling, not a checkbox rush. Explore the repositories and the machine before you ask, never ask what code or commands already answer, and walk each high-leverage decision branch (scope, team harness/models/effort/skills, safety boundaries) with a concrete recommendation until every branch is resolved. Save "yes to all" bundling for low-risk defaults (prefix, tab label, reversible worktree choices, delivery mechanics), and never silently assume the current CLI, default models, effort levels, or skills.
+
 Contents:
 1. Start with two questions
 2. Discover before you ask more
-3. The three rounds of questions
+3. The four rounds of questions
 4. Sizing the team
 5. Writing the plan
 6. The OK
@@ -50,7 +52,7 @@ For the machine:
 - What of the operator's is running that builds and tests could disturb: a development environment, containers, databases, ports.
 - Which commands use something that exists once on the machine. An end-to-end command that rebuilds images with the tags the operator's environment uses is the typical case.
 - Free disk, cores and memory: they limit how many implementers can run suites at once.
-- **The agent CLIs the team can run on.** `herdr integration status` shows whether Herdr's integration is installed for each. For a CLI on a subscription with a usage limit, read the usage with the operator now, on Claude Code with `/usage`: what is left of the session and of the week, and when each resets. [agent-clis.md](agent-clis.md) has what differs between the CLIs.
+- **The agent CLIs the team can run on.** Run `herdr integration status` and note every CLI that is installed and integrated (`pi`, `claude`, others), along with which providers or models the operator has available in those CLIs. Do not assume the team will run on whichever CLI you happen to be in. For a CLI on a subscription with a usage limit, read the usage with the operator now, on Claude Code with `/usage`: what is left of the session and of the week, and when each resets. [agent-clis.md](agent-clis.md) has what differs between the CLIs.
 
 For an interface, when an item changes what a person sees:
 - **The longest values.** Read in the code the limit of each thing the page shows: the length of a name, the longest message that a failure can bring. A fixture has short names, and a layout that holds them says nothing about the longest one.
@@ -67,9 +69,9 @@ For the skills of the team:
   - What it ships besides its text, in its repository. An agent runs a script of a skill on the operator's machine.
   - What it asks of an agent that the plan forbids or reserves, such as a push, a new dependency, or a sub-agent.
 
-## 3. The three rounds of questions
+## 3. The four rounds of questions
 
-Ask each round in one message. Give every question the answer you recommend and why, so that the operator can reply "yes to all" or change one line.
+Walk the rounds in order, one focused topic per turn. Give every question the answer you recommend and why. Do not collapse Round C (team, harness, models, effort, and skills) into Round D (rules of engagement): Round C is where quality and cost are decided, and it needs explicit confirmation before you write `PLAN.md`. If an answer leaves a branch ambiguous, follow up on that branch before moving on.
 
 ### Round A: the goal
 
@@ -87,17 +89,42 @@ Ask each round in one message. Give every question the answer you recommend and 
 9. **What must be verified by a person.** Anything an agent cannot do: a desktop application, a device, a credential that cannot be shared. It goes in the checklist as the operator's step.
 10. **The worst-case data of an interface,** when the round changes one. Propose the longest values you read in the code, and the widths. Ask what the code does not bound. Every screenshot of an item and every step of the checklist then uses that data. In one round the tester found three defects of the page that no screenshot of an item could show: names of 32 characters were cut, a long refusal was cut, and a placeholder wrapped to five lines. The corrections went back through the specifications, and took about four hours and an hour and a half.
 
-### Round C: the rules of engagement
+### Round C: team, harness, models, effort, and skills
 
-11. **Reserved decisions.** Show the default list of the plan template. Ask what to add or remove. Then ask the other half, in these words: every other choice that can be undone inside the worktrees, with a commit or a revision of the specification, is taken by default and listed at the end. Recommend yes: in the first round nearly every answer was "as you recommend", and 25 of 59 questions were never needed. This is where the operator agrees to be asked less.
-12. **Delegated approval.** Who approves the Walden phases: the spec agent, you, or the operator. Recommend the spec agent: the testability matrix and the reviewer's critical reading replace the gate, and the reserved decisions stay with the operator. With the operator, every item stops three times for an approval. For a spec agent on Claude Code in `auto`, read [agent-clis.md](agent-clis.md) first: in one round its classifier refused that approval, and you approved in its place. Whoever approves, a design and a task plan are approved after the reviewer's round 0, with `bin/approve.sh`.
-13. **The operator's environment.** What must never be touched. Whether anything may read it, for a measurement or a reproduction, and with which limits.
-14. **Availability.** The operator's hours, and how to reach them. What the factory does while they are away. Recommend: go on with everything that is not blocked, and raise the foreseeable decisions before they leave.
-15. **The team.** The size you propose, the CLI and the model of each role, and what they are likely to cost. With other factories on the machine, propose a smaller one. For agents on Claude Code, the permission mode: recommend `auto`. For agents on pi, say that pi asks for no approval before a command. The skills each agent may use: propose the ones of `team.tsv` (the orchestrator `herdr`; the spec writer and the reviewer `walden` and `walden-testability`; an implementer `walden`; the tester none). Then propose the skills you found for the frameworks, one line each: the skill, who wrote it, the agents that get it, the items that need it, and what in it the plan overrides. Recommend a skill for the implementers when an item of the queue does the work that its description names. Give it to the reviewer too when it states rules that a review can check. Say which framework has no skill, because the operator may know one. An agent lists no other skill: fewer descriptions in its context, and no skill written for another job, such as this one. A skill that is not installed is the operator's to install, with `npx skills add <owner/repo> --skill <name> --global`. It goes into their home, where their own sessions list it too.
-16. **The names.** A short prefix for the agents, and the label of their tab. Propose them from the round's name, after checking that no live agent uses the prefix. Say the names in full: `<prefix>-orchestrator`, `<prefix>-spec`, `<prefix>-implementer`, `<prefix>-implementer2`, `<prefix>-reviewer`, later `<prefix>-tester`. The operator will look for these names among the panes of every factory they run, so let them choose. Without other factories in the session the prefix can be empty.
-17. **Integration and the manual test.** Recommend: integrate as soon as two items are ready, then daily; test the integrated build with a tester agent. Where the manual test runs: a disposable environment, or the operator's own after a backup. For a repository without a verify skill, where the new one lives. Recommend the repository itself, in `.agents/skills/verify-<app>/`, delivered with a pull request like any other change: every agent that works there then finds it. In a repository that belongs to someone else its owner decides; until then it stays in the factory folder, and lasts for the round.
-18. **Delivery.** One pull request per repository from the integration branch, or one per item. How to merge: recommend a merge commit, so that each item can be reverted alone. Who merges: the operator, always. What the repository still gets before the pull request, such as documentation and screenshots, and who commits it: all of it comes before the final verify. What proves the base branch after the merge. Which release procedure the round hands over to.
-19. **Languages.** The operator's, and each repository's.
+Stop here and grill these four choices explicitly. Never skip this round by assuming the CLI you are running in, default models, omitted effort flags, or base skills alone.
+
+First, show what discovery found in two short blocks:
+- **Available harnesses (CLIs):** the output of `herdr integration status` (`pi`, `claude`, or others) and any permission/usage caveat.
+- **Detected frameworks and skills:** the frameworks found in repository manifests, the skills already installed on the machine (`~/.agents/skills/`, `~/.pi/agent/skills/`, `~/.claude/skills/`), the repository skills, any candidate skills found on `skills.sh` (who wrote each, what it ships, what the plan overrides), and which frameworks have no skill yet.
+
+Then propose an explicit table and grill each column:
+
+| Role | Count | Harness (CLI) | Model | Effort / Thinking | Skills |
+| --- | --- | --- | --- | --- | --- |
+| Orchestrator | 1 | `<cli>` | `<model>` | `<medium>` | `herdr` |
+| Spec | 1 | `<cli>` | `<strongest model>` | `<high>` | `walden`, `walden-testability`, `<extra>` |
+| Implementer | 2 | `<cli>` | `<model>` | `<high>` | `walden`, `<extra>` |
+| Reviewer | 1 | `<cli>` | `<different model family>` | `<high>` | `walden`, `walden-testability`, `<extra>` |
+| Tester | 1 (at integration) | `<cli>` | `<model>` | `<high>` | `none` |
+
+11. **Harness (CLI) per role.** Confirm whether every role runs on one CLI or on a mixed team (for example mixing `pi` and Claude Code to get a different model family on the reviewer). For Claude Code confirm the permission mode (recommend `auto`); for `pi` state plainly that `pi` asks for no approval before a command.
+12. **Model and reasoning effort per role.** Confirm which providers and models the operator has available, and settle both the **model** and the **effort/thinking level** (`low`, `medium`, `high`) for every role. Recommend a different model family for the reviewer than for the implementers, strongest model on `spec`, and note the cost/quality trade-off on routine implementers (mid-tier models can cut implementer cost by more than half at comparable review quality).
+13. **Additional skills per role.** Starting from the base skills of `team.tsv`, explicitly confirm which extra skills each role gets: repository skills, skills the operator already installed, or skills from `skills.sh` (give the exact `npx skills add <owner/repo> --skill <name> --global` command for any not yet installed). Ask explicitly whether the operator has any custom, domain, or internal skills they want attached to specific roles. Recommend framework skills for implementers (and for the spec writer and reviewer when a skill states API or design rules a review can check). An agent lists no other skill: fewer descriptions in its context, and no skill written for another job, such as this one.
+
+Wait for the operator's answers on Round C before moving to Round D.
+
+### Round D: the rules of engagement and delivery
+
+The defaults below are safe to approve in one line ("yes to all") or adjust item by item.
+
+14. **Reserved decisions.** Show the default list of the plan template. Ask what to add or remove. Then ask the other half, in these words: every other choice that can be undone inside the worktrees, with a commit or a revision of the specification, is taken by default and listed at the end. Recommend yes: in the first round nearly every answer was "as you recommend", and 25 of 59 questions were never needed. This is where the operator agrees to be asked less.
+15. **Delegated approval.** Who approves the Walden phases: the spec agent, you, or the operator. Recommend the spec agent: the testability matrix and the reviewer's critical reading replace the gate, and the reserved decisions stay with the operator. With the operator, every item stops three times for an approval. For a spec agent on Claude Code in `auto`, read [agent-clis.md](agent-clis.md) first: in one round its classifier refused that approval, and you approved in its place. Whoever approves, a design and a task plan are approved after the reviewer's round 0, with `bin/approve.sh`.
+16. **The operator's environment.** What must never be touched. Whether anything may read it, for a measurement or a reproduction, and with which limits.
+17. **Availability.** The operator's hours, and how to reach them. What the factory does while they are away. Recommend: go on with everything that is not blocked, and raise the foreseeable decisions before they leave.
+18. **The names.** A short prefix for the agents, and the label of their tab. Propose them from the round's name, after checking that no live agent uses the prefix. Say the names in full: `<prefix>-orchestrator`, `<prefix>-spec`, `<prefix>-implementer`, `<prefix>-implementer2`, `<prefix>-reviewer`, later `<prefix>-tester`. The operator will look for these names among the panes of every factory they run, so let them choose. Without other factories in the session the prefix can be empty.
+19. **Integration and the manual test.** Recommend: integrate as soon as two items are ready, then daily; test the integrated build with a tester agent. Where the manual test runs: a disposable environment, or the operator's own after a backup. For a repository without a verify skill, where the new one lives. Recommend the repository itself, in `.agents/skills/verify-<app>/`, delivered with a pull request like any other change: every agent that works there then finds it. In a repository that belongs to someone else its owner decides; until then it stays in the factory folder, and lasts for the round.
+20. **Delivery.** One pull request per repository from the integration branch, or one per item. How to merge: recommend a merge commit, so that each item can be reverted alone. Who merges: the operator, always. What the repository still gets before the pull request, such as documentation and screenshots, and who commits it: all of it comes before the final verify. What proves the base branch after the merge. Which release procedure the round hands over to.
+21. **Languages.** The operator's, and each repository's.
 
 ## 4. Sizing the team
 
@@ -143,8 +170,8 @@ Show one screen, in the operator's language:
 
 - the goal and what "done" means;
 - the items, as a table;
-- the team, with the names of its agents and of its tab, and what it is likely to cost;
+- the full team table (`Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills`), the tab name, any skills still to install, and what the round is likely to cost;
 - what the agents will never do, and the decisions that come back to the operator;
 - when you will next report.
 
-Then ask explicitly whether to start the agents. From that moment the round costs money, and the operator should be the one who starts it.
+Do not ask for OK if any cell of the team table (harness, model, effort, or skills) was assumed without being confirmed in Round C. Then ask explicitly whether to start the agents. From that moment the round costs money, and the operator should be the one who starts it.
