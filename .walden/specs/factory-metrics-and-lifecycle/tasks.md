@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-04T14:18:24Z
-last_modified: 2026-12-04T14:53:06Z
+last_modified: 2026-12-04T14:53:35Z
 approved_fingerprint: sha256:220539b2b1a65f5dac150871cca531ed333014aca0444c10612e0cad72454c13
 source_design_approved_at: 2026-12-04T13:10:05Z
 source_design_fingerprint: sha256:41bb541bd87a5ab4b9f744c724d5182b90b17c3e59b24ef64e2ca9ca0e6358ba
@@ -89,7 +89,7 @@ Conventions of every task below:
     - `R3.AC8`: no row in `## Items` (an item in a phase with worktrees adds Attention lines of its own), a dirty resource and `FACTORY_LOW_DISK_GB=100000`: `factory.attention.count` is 2; in a factory with neither, 0.
     - `R3.AC10`: the test's clock read just before and just after one `--sample`: all its points have one `timeUnixNano`, within the two readings.
 
-- [ ] 2. Write the held time of each lock, and a zero point for a point that went away
+- [x] 2. Write the held time of each lock, and a zero point for a point that went away
   - Requirements: `R3.AC5`, `R3.AC6`, `R3.AC9`, `R3.AC11`, `NFR5`
   - Design: Architecture ("The gauges": `factory.lock.held_seconds` and the zero points, "The sampler state": points)
   - Verification:
