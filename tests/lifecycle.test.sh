@@ -312,10 +312,6 @@ c_R1_AC1() {
   end_crit
 }
 
-c_R1_AC3() {
-  begin R1.AC3
-  end_crit
-}
 
 c_R1_AC4() {
   begin R1.AC4; start_mock
@@ -1280,6 +1276,154 @@ c_R10_AC5() {
   restart_herdr
   ag "$endpoint" -- up; eq "contrast: an up that starts the team exits 0" "$RC" 0
   eq "contrast: it called the stand-in with --daemon" "$(calls_with_daemon)" 1
+  end_crit
+}
+
+# ================================================================ R1.AC3, R11
+
+# st [VAR=value ...] -- [arguments]: the factory's bin/status.py. $RC is its status, $SCRATCH/sout and
+# $SCRATCH/serr what it printed.
+st() {
+  local -a e=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
+  shift
+  RC=0
+  env ${e[@]+"${e[@]}"} "$F/bin/status.py" "$@" > "$SCRATCH/sout" 2> "$SCRATCH/serr" || RC=$?
+}
+SOUT() { cat "$SCRATCH/sout"; }
+tline() { SOUT | grep '^telemetry' || true; }
+
+c_R1_AC3() {
+  begin R1.AC3; start_mock
+  full_boards
+  st -- ; eq "bin/status.py exits 0" "$RC" 0
+  eq "the endpoint unset: no line starts with telemetry" "$(tline)" ""
+  st "$(ep "$M_PORT")" OTEL_SDK_DISABLED=true --; eq "OTEL_SDK_DISABLED=true: bin/status.py exits 0" "$RC" 0
+  eq "OTEL_SDK_DISABLED=true: no line starts with telemetry" "$(tline)" ""
+  st "$(ep "$M_PORT")" --; eq "contrast: with an endpoint it exits 0" "$RC" 0
+  eq "contrast: with an endpoint it has one telemetry line" "$(SOUT | grep -c '^telemetry:')" 1
+  end_crit
+}
+
+# a_spool_of <bytes>: a spool of one span line of exactly that many bytes (the newline included).
+a_spool_of() {
+  mkdir -p "$F/state/telemetry"
+  python3 -B - "$1" > "$F/state/telemetry/events.jsonl" <<'PY'
+import sys
+head = '{"kind":"span","name":"s","start":1764843000,"end":1764843001,"attrs":{"p":"'
+tail = '"}}\n'
+pad = int(sys.argv[1]) - len(head) - len(tail)
+sys.stdout.write(head + "x" * pad + tail)
+PY
+}
+
+c_R11_AC1() {
+  begin R11.AC1; start_mock
+  st "$(ep "$M_PORT")" --
+  has "no export has run: the line says so" "$(tline)" "no export has run yet"
+  has "and that no daemon runs" "$(tline)" "daemon not running"
+  a_spool_of 300
+  answer "$M_DIR" "503 0"
+  local t0 t1 line
+  t0=$(now); xp; t1=$(now)
+  eq "--once against a 503 exits 1" "$RC" 1
+  st "$(ep "$M_PORT")" --
+  line=$(tline)
+  has "the line names 300 bytes" "$line" "300 bytes"
+  has "the line says that no daemon runs" "$line" "daemon not running"
+  has "the line says that the export failed" "$line" "failed"
+  eq "the time of the failure is between the readings of the clock" \
+    "$(python3 -B -c 'import re, sys, time
+m = re.search(r"last export (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) failed", sys.argv[1])
+t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) if m else 0
+print(int(float(sys.argv[2])) <= t <= float(sys.argv[3]) + 1)' "$line" "$t0" "$t1")" True
+  answer "$M_DIR" "200 0"
+  xp; eq "--once against a 200 exits 0" "$RC" 0
+  local before
+  before=$(json_of "$F/state/telemetry/last.json" "d['time']")
+  tel "$(ep "$M_PORT")" -- --daemon --interval 3600 --sample-interval 3600
+  eq "--daemon exits 0" "$RC" 0
+  track_daemon
+  local n=0
+  while [ "$(json_of "$F/state/telemetry/last.json" "d['time'] > $before")" != True ] && [ "$n" -lt 200 ]; do n=$((n + 1)); sleep 0.05; done
+  st "$(ep "$M_PORT")" --
+  line=$(tline)
+  has "after the first cycle of the daemon: 0 bytes" "$line" "0 bytes"
+  has "the line says that a daemon runs, with the pid of daemon.pid" "$line" "daemon running (pid $DPID)"
+  has "and that the export was ok" "$line" " ok"
+  tel -- --stop
+  end_crit
+}
+
+# key_shape <file>: the keys of the JSON object, and of each entry of its lists and objects.
+key_shape() {
+  python3 -B -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+def shape(v):
+    if isinstance(v, dict):
+        return {k: shape(x) for k, x in sorted(v.items())}
+    if isinstance(v, list):
+        out = {}
+        for x in v:
+            s = shape(x)
+            if isinstance(s, dict):
+                out.update(s)
+        return [out]
+    return 0
+print(json.dumps(shape(d), sort_keys=True), d["format"])' "$1"
+}
+
+c_R11_AC2() {
+  begin R11.AC2; start_mock
+  full_boards
+  : > "$LOCKS/x.dirty"
+  st --  --json; local off; off=$(key_shape "$SCRATCH/sout")
+  st "$(ep "$M_PORT")" -- --json
+  eq "--json exits 0" "$RC" 0
+  eq "the keys of the object and of its entries are the same with the endpoint set as unset, and format is 1" "$(key_shape "$SCRATCH/sout" | sed 's/.* //')" 1
+  eq "the key sets are the same" "$(key_shape "$SCRATCH/sout")" "$off"
+  eq "the telemetry line is not in the JSON" "$(SOUT | grep -c 'telemetry:')" 0
+  end_crit
+}
+
+c_R11_AC3() {
+  begin R11.AC3; start_mock
+  item_row A spec
+  local before after
+  before=$(state_listing)
+  st "$(ep "$M_PORT")" --; st "$(ep "$M_PORT")" -- --json
+  eq "state/telemetry is still absent after bin/status.py and --json" "$(state_listing)" absent
+  tel "$(ep "$M_PORT")" -- --daemon --interval 3600 --sample-interval 3600
+  track_daemon
+  local n=0
+  while [ ! -e "$F/state/telemetry/last.json" ] && [ "$n" -lt 200 ]; do n=$((n + 1)); sleep 0.05; done
+  before=$(state_listing)
+  st "$(ep "$M_PORT")" --; st "$(ep "$M_PORT")" -- --json
+  after=$(state_listing)
+  eq "with a daemon at rest the listing is the same" "$after" "$before"
+  eq "and the listing is not empty" "$([ -n "$before" ] && echo yes)" yes
+  tel -- --stop
+  before=$(state_listing)
+  st "$(ep "$M_PORT")" --; st "$(ep "$M_PORT")" -- --json
+  eq "without a daemon the listing is the same" "$(state_listing)" "$before"
+  end_crit
+}
+
+c_R11_AC4() {
+  begin R11.AC4; start_mock
+  st "$(ep "$M_PORT")" --
+  eq "no state/telemetry: bin/status.py exits 0" "$RC" 0
+  has "no state/telemetry: it prints a telemetry line" "$(tline)" "telemetry:"
+  lacks "no state/telemetry: no traceback" "$(cat "$SCRATCH/sout" "$SCRATCH/serr")" Traceback
+  mkdir -p "$F/state/telemetry"
+  printf 'not json' > "$F/state/telemetry/cursors.json"; printf 'not json' > "$F/state/telemetry/last.json"
+  a_spool_of 300
+  st "$(ep "$M_PORT")" --
+  eq "unreadable files: bin/status.py exits 0" "$RC" 0
+  has "unreadable files: it prints a telemetry line with what it could read" "$(tline)" "telemetry: 300 bytes not exported"
+  has "and says that the last export cannot be read" "$(tline)" "cannot be read"
+  lacks "unreadable files: no traceback" "$(cat "$SCRATCH/sout" "$SCRATCH/serr")" Traceback
   end_crit
 }
 
