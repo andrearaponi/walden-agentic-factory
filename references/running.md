@@ -254,6 +254,7 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 | `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.lock.wait.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each call waited | none: a metric has no trace |
 | `factory.lock.held.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each lock was held | none: a metric has no trace |

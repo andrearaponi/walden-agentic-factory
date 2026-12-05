@@ -14,7 +14,7 @@
 . "$(dirname "$0")/lib.sh"
 
 # What the person who runs the tests has in the environment must not reach the scripts.
-for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE HERDR_ENV \
+for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE HERDR_ENV FACTORY_LOW_DISK_GB \
   http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
   unset "$v"
 done
@@ -22,7 +22,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
-R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R5.AC13 R5.AC14 R5.AC15 \
@@ -362,14 +362,14 @@ c_R2_AC1() {
   t0=$(now); sm; t1=$(now)
   eq "--sample exits 0" "$RC" 0
   has "it says how many records it wrote" "$(OUT)" "telemetry: sample taken ("
-  eq "the spool holds the six metrics of R3 that need no held lock" \
+  eq "the spool holds the seven metrics of R3 that need no held lock" \
     "$(spl "print(sorted(set(r['name'] for r in kind('metric'))))")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   eq "all the metrics have one time, that of the sample" \
     "$(spl "t = set(r['time'] for r in kind('metric')); print(len(t), $t0 <= min(t) and max(t) <= $t1)")" "1 True"
   xp; eq "--once exits 0" "$RC" 0
-  eq "the mock received the same six metrics" "$(q "$M_DIR" "print(mnames())")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  eq "the mock received the same seven metrics" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   end_crit
 }
 
@@ -425,12 +425,20 @@ c_R3_AC1() {
 
 c_R3_AC2() {
   begin R3.AC2; start_mock
-  printf 't-a\torchestrator\tpi\tall\t\nt-b\tspec\tpi\tall\t\nt-c\timplementer\tpi\tall\t\n' > "$F/team.tsv"
-  fake_agents t-a:working:p1 t-b:idle:p2
+  printf 't-spec\tspec\tpi\tall\t\nt-impl\timplementer\tpi\tall\t\nt-rev\treviewer\tpi\tall\t\n' > "$F/team.tsv"
+  fake_agents t-spec:working:p1 t-impl:idle:p2
   sm HERDR_ENV=1 "PATH=$FAKE:$PATH"; eq "--sample exits 0" "$RC" 0
   xp
-  eq "the factory.agents points are working 1, idle 1 and not running 1" "$(q "$M_DIR" "print(pmap('factory.agents', 'agent.status'))")" \
-    "[('idle', 1.0), ('not running', 1.0), ('working', 1.0)]"
+  local points n
+  points="print(sorted((p['a'].get('agent.name'), p['a'].get('agent.role'), p['a'].get('agent.status'), p['v']) for p in pv('factory.agents')))"
+  eq "one factory.agents point per agent with its name, role and status" "$(q "$M_DIR" "$points")" \
+    "[('t-impl', 'implementer', 'idle', 1.0), ('t-rev', 'reviewer', 'not running', 1.0), ('t-spec', 'spec', 'working', 1.0)]"
+  fake_agents t-spec:idle:p1 t-impl:idle:p2
+  n=$(nreq "$M_DIR")
+  sm HERDR_ENV=1 "PATH=$FAKE:$PATH"; eq "the second --sample exits 0" "$RC" 0
+  xp
+  eq "an agent that changed its status gets 0 for the one it left and 1 for the new one" "$(FROM=$n q "$M_DIR" "$points")" \
+    "[('t-impl', 'implementer', 'idle', 1.0), ('t-rev', 'reviewer', 'not running', 1.0), ('t-spec', 'spec', 'idle', 1.0), ('t-spec', 'spec', 'working', 0.0)]"
   end_crit
 }
 
@@ -521,8 +529,8 @@ c_R3_AC6() {
   sm; eq "--sample exits 0" "$RC" 0
   xp
   eq "no factory.lock.held_seconds point" "$(q "$M_DIR" "print(len(pv('factory.lock.held_seconds')))")" 0
-  eq "the six other metrics are written" "$(q "$M_DIR" "print(mnames())")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  eq "the seven other metrics are written" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   end_crit
 }
 
@@ -532,9 +540,9 @@ c_R3_AC9() {
   blocking "- **1** (2026-12-04 09:30, A) — one"; nonblocking "- **2** (2026-12-04 09:32, A) — two. Decided by default: A"
   hold x 30
   sm; xp
-  eq "seven metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 7
+  eq "eight metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 8
   eq "each has the unit of the table of R3" "$(q "$M_DIR" "print(sorted(set((m['name'], m['unit']) for m in metrics())))")" \
-    "[('factory.agents', '{agent}'), ('factory.attention.count', '{line}'), ('factory.disk.free_gb', 'GBy'), ('factory.items', '{item}'), ('factory.lock.held_seconds', 's'), ('factory.questions.blocking', '{question}'), ('factory.questions.non_blocking', '{question}')]"
+    "[('factory.agents', '{agent}'), ('factory.attention.count', '{line}'), ('factory.disk.free_gb', 'GBy'), ('factory.disk.min_free_gb', 'GBy'), ('factory.items', '{item}'), ('factory.lock.held_seconds', 's'), ('factory.questions.blocking', '{question}'), ('factory.questions.non_blocking', '{question}')]"
   end_crit
 }
 
@@ -555,6 +563,20 @@ c_R3_AC11() {
   eq "the third sample writes neither" \
     "$(SKIP=$n spl "print([r['attrs'] for r in S if r['kind'] == 'metric' and r['name'] in ('factory.lock.held_seconds', 'factory.items') and r['value'] == 0])")" "[]"
   eq "contrast: it writes the point of the phase the item is in" "$(SKIP=$n spl "print(len(met('factory.items')))")" 1
+  end_crit
+}
+
+c_R3_AC12() {
+  begin R3.AC12; start_mock
+  local n limits
+  limits="print([(p['v'], p['u']) for p in pv('factory.disk.min_free_gb')])"
+  sm FACTORY_LOW_DISK_GB=35; eq "--sample exits 0" "$RC" 0
+  xp
+  eq "FACTORY_LOW_DISK_GB=35: one point 35, in GBy" "$(q "$M_DIR" "$limits")" "[(35.0, 'GBy')]"
+  n=$(nreq "$M_DIR"); sm; xp
+  eq "unset: 20" "$(FROM=$n q "$M_DIR" "$limits")" "[(20.0, 'GBy')]"
+  n=$(nreq "$M_DIR"); sm FACTORY_LOW_DISK_GB=; xp
+  eq "empty: 20" "$(FROM=$n q "$M_DIR" "$limits")" "[(20.0, 'GBy')]"
   end_crit
 }
 

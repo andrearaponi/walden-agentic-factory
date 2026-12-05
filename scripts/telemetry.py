@@ -2802,7 +2802,7 @@ PHASES = ("queued", "preparation", "reproduction", "spec", "round 0", "implement
           "ready", "integrated", "delivered", "merged", "done", "dropped")
 UNITS = {"factory.items": "{item}", "factory.agents": "{agent}", "factory.questions.blocking": "{question}",
          "factory.questions.non_blocking": "{question}", "factory.lock.held_seconds": "s",
-         "factory.disk.free_gb": "GBy", "factory.attention.count": "{line}"}
+         "factory.disk.free_gb": "GBy", "factory.disk.min_free_gb": "GBy", "factory.attention.count": "{line}"}
 QUESTION = re.compile(r"^- \*\*(.+?)\*\*\s*(?:\((\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?:,\s*([^)]*))?\))?\s*[—–-]?\s*(.*)$")
 DECISION = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*[—–-]?\s*(.*)$")
 DECISION_QUESTION = re.compile(r"^question\s+\**([A-Za-z0-9._-]+)", re.I)
@@ -3207,6 +3207,15 @@ def held_since(owner):
     return None
 
 
+def disk_limit():
+    """The free gigabytes under which bin/status.py lists the disk under Attention, read from the
+    environment as it reads it; None for a value that int refuses."""
+    try:
+        return int(os.environ.get("FACTORY_LOW_DISK_GB") or 20)
+    except ValueError:
+        return None
+
+
 def gauges(data, moment):
     """[(metric, attributes, value)] from the answer of bin/status.py --json."""
     out = []
@@ -3219,11 +3228,12 @@ def gauges(data, moment):
                 counts[phase] = counts.get(phase, 0) + 1
         out.extend(("factory.items", {"factory.item.phase": p}, n) for p, n in counts.items())
     if isinstance(agents, list):
-        counts = {}
         for entry in agents:
-            if isinstance(entry, dict) and isinstance(entry.get("status"), str):
-                counts[entry["status"]] = counts.get(entry["status"], 0) + 1
-        out.extend(("factory.agents", {"agent.status": s}, n) for s, n in counts.items())
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str) and isinstance(entry.get("status"), str):
+                attrs = {"agent.name": entry["name"], "agent.status": entry["status"]}
+                if isinstance(entry.get("role"), str) and entry["role"]:
+                    attrs["agent.role"] = entry["role"]
+                out.append(("factory.agents", attrs, 1))
     if isinstance(waiting, dict):
         for key, metric in (("blocking", "factory.questions.blocking"), ("non_blocking", "factory.questions.non_blocking")):
             if isinstance(waiting.get(key), list):
@@ -3242,6 +3252,9 @@ def gauges(data, moment):
     free = data.get("disk_free_gb")
     if isinstance(free, (int, float)) and not isinstance(free, bool):
         out.append(("factory.disk.free_gb", {}, free))
+    limit = disk_limit()
+    if limit is not None:
+        out.append(("factory.disk.min_free_gb", {}, limit))
     if isinstance(data.get("attention"), list):
         out.append(("factory.attention.count", {}, len(data["attention"])))
     return out
