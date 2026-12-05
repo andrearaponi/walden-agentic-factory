@@ -2106,6 +2106,18 @@ c_R11_AC12() {
   add_commit "$WT" late.txt; late=$HEAD_NOW
   sample
   eq "nor with a new commit, which is the one record" "$(spool_revisions 3)" "$late"
+  # a sample that cannot write the spool: a folder is where the file was
+  local unsent before
+  add_commit "$WT" unsent.txt; unsent=$HEAD_NOW
+  before=$(recorded)
+  mv "$(spool_file)" "$SCRATCH/spool.saved"; mkdir "$(spool_file)"
+  sample
+  eq "a sample that cannot write the spool fails" "$((RC != 0))" 1
+  eq "and adds no line to commits.txt" "$(recorded)" "$before"
+  rmdir "$(spool_file)"; mv "$SCRATCH/spool.saved" "$(spool_file)"
+  sample
+  eq "the next sample writes the one record of that commit" "$RC $(spool_revisions 4)" "0 $unsent"
+  eq "and then commits.txt holds it" "$(recorded | grep -c "$unsent")" 1
   end_crit
 }
 
@@ -2117,6 +2129,9 @@ c_R11_AC11() {
   once FACTORY_OTEL_CAPTURE=full
   has "in full capture factory.git.subject holds the first line of the message" \
     "$(q "$M_DIR" 'print([V(l, "factory.git.subject") for l in commits()])')" "['subject-marker-8d2e']"
+  has "and the running guide names that line among what only full sends" \
+    "$(grep -F '**What it sends.**' "$SKILL/references/running.md" | sed 's/.*Only `full` sends the content: //; s/\..*//')" \
+    "the first line of each commit message"
   # again, in a new factory with the capture unset
   stop_bg; rm -rf "$SCRATCH"; SCRATCH=""; new_factory; MOCKN=0; start_mock; enable
   commits_setup || { end_crit; return; }

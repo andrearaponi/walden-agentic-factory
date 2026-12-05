@@ -1,14 +1,15 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-04T10:23:11Z
-last_modified: 2026-12-04T10:23:11Z
-approved_fingerprint: sha256:2d433c393e9da5b5e866dc082a57fb0c461bf282a155254b74ec5bb6ae1afe0e
+approved_at: 2026-12-05T09:34:34Z
+last_modified: 2026-12-05T09:34:34Z
+approved_fingerprint: sha256:c126cb307720675bb4d0d52507f27376129ee1f270cead23bebad3b58de76d43
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05 -->
 
 ## Introduction
 
@@ -18,6 +19,8 @@ The script is configured only by the standard OpenTelemetry variables (`OTEL_EXP
 
 This feature defines the format of a spool record. The features that write records (script hooks, agent session tracing, factory metrics) use that format; they are not part of this feature.
 
+The revision of round `wf-otel-r2` fixes what the data of the round before showed in a backend. The OS user name still left the machine in 119 spans: in the output of `ls -la`, in the folders of sessions that pi and Claude Code name after a path with its `/` written as `-`, and in `/Users/<name>` paths that were not the home of the process. Each text was cut at 64 KB only, so the arguments, the results and the thinking of tool calls made 12 MB of attributes in one round, and a cut text did not say which attribute was cut or how long it was. The resource of a request named the service and the round only, and nothing said whether `gen_ai.usage.input_tokens` counts the cached input. Now the user name and every home are replaced, the three largest texts have smaller caps that the span reports, the resource names the version, the SDK, the environment, the system and the base commit, and `references/running.md` says what the token attributes count and that `gen_ai.agent.name` is an alias of `agent.name`.
+
 In this document:
 
 - *the endpoint* is the value of `OTEL_EXPORTER_OTLP_ENDPOINT`;
@@ -26,9 +29,19 @@ In this document:
 - *an export cycle* is one pass that reads the spool from its cursor, sends what it read, and moves the cursor;
 - *a record* is one line of the spool: a span, a log or a metric;
 - *the content* of a record is the part of it that is exported only in `full` capture mode, such as a command line, a prompt or an output;
-- *the mock collector* is an OTLP/HTTP server of the tests, on `127.0.0.1`, that records each request it receives.
+- *the mock collector* is an OTLP/HTTP server of the tests, on `127.0.0.1`, that records each request it receives;
+- *the user name* is the name of the user that runs `bin/telemetry.py`: the value of `USER`, of `LOGNAME`, and the name that the password database gives to the user of the process, each one that is not empty;
+- *a whole word* is an occurrence that no letter, digit or `_` comes just before or just after;
+- *a dash-encoded path* is a path written as the two CLIs name the folder of a session: pi writes it between `--` and `--`, without its first `/`, with each `/` written `-`; Claude Code writes it with each character that is not a letter, a digit or `-` written `-`;
+- *the version* is the version of `walden-agentic-factory` that `bin/telemetry.py` belongs to, the one that `SKILL.md` of the same repository declares.
 
 <!-- assumed: a setting absent from the environment is read from factory.env, and the environment wins when both set it. Agents run in Herdr panes whose environment the operator does not control; factory.env is how the scripts of a factory already share their settings (source: scripts/status.py setting(), scripts/with-lock.sh). -->
+<!-- assumed (revision wf-otel-r2): the user name is replaced in any letter case, so that `Alice` goes with `alice`; a user name shorter than 3 characters is replaced inside paths only, since as a word alone it would erase common words. A user name that is a common word (`root`, `runner`) is still replaced: what leaves the machine wins over what reads well. -->
+<!-- assumed (revision wf-otel-r2): the caps are those of the audit TEL-08: 4096 bytes for the arguments and the result of a tool call, 2048 for the thinking, 65536 for every other text. They are fixed: a setting to choose them (the audit proposes `FACTORY_OTEL_CAPTURE_CONTENT`) would be a new variable of the public OpenTelemetry contract, which PLAN.md reserves to the operator, and C2 forbids it. The 64 KB of the constitution, hard invariant 5, stays the bound of every text, with `truncated` = `true`; the smaller caps are inside it. -->
+<!-- assumed (revision wf-otel-r2): the size before the cut is `factory.attr.<name>.original_bytes`, in the namespace of this project, rather than `gen_ai.tool.call.result_bytes` as the audit writes it: the exporter caps any attribute by its name, the `gen_ai.` namespace belongs to the semantic conventions, and an attribute name must not also be the prefix of another one. -->
+<!-- assumed (revision wf-otel-r2): the environment is `deployment.environment.name`, the name that the semantic conventions give it since `deployment.environment` was deprecated, with `local` by default; the factory is never run with an endpoint in CI, and a pair of `OTEL_RESOURCE_ATTRIBUTES` names another environment. No `host.name` is added: it would name the machine. -->
+<!-- assumed (revision wf-otel-r2): the base commit is the commit that `scripts/factory-init.sh` wrote on the line `product-commit:` of `state/origin` when the factory was made, the only record of the product's commit that a factory keeps. Only the hexadecimal word at its start is taken: the rest of that line can name a path. -->
+<!-- assumed (revision wf-otel-r2): the duplicate `agent.name` / `gen_ai.agent.name` is kept and documented as an alias, the second way that the audit TEL-12 allows. The two are required on each `agent.turn` span by `agent-session-tracing` `R2.AC8`, which items A and D revise in the same round; removing one belongs to that specification, and `agent.name` joins the spans to the logs of `script-event-hooks`. -->
 
 ## Requirements
 
@@ -81,6 +94,18 @@ In this document:
     - Acceptance check: with `OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test,team=a%2Cb`, each received resource has `deployment.environment=test` and `team=a,b`.
 11. `R2.AC11` The system SHALL give the resource of every export request the attribute `factory.round.id`, whose value is the round identifier of R3.
     - Acceptance check: each received resource has `factory.round.id`, equal to the value R3 defines for that factory folder.
+12. `R2.AC12` The system SHALL give the resource of every export request the attribute `service.version`, the version.
+    - Acceptance check: each received resource has `service.version` equal to the version that the test reads from the front matter of `SKILL.md`.
+13. `R2.AC13` The system SHALL give the resource of every export request the attributes `telemetry.sdk.name` = `walden-agentic-factory`, `telemetry.sdk.language` = `python` and `telemetry.sdk.version` = the version.
+    - Acceptance check: each received resource has the three attributes with those values, the version read by the test from `SKILL.md`.
+14. `R2.AC14` WHEN `OTEL_RESOURCE_ATTRIBUTES` gives neither `deployment.environment.name` nor `deployment.environment`, the system SHALL give the resource of every export request the attribute `deployment.environment.name` = `local`.
+    - Acceptance check: without `OTEL_RESOURCE_ATTRIBUTES` the resource has `deployment.environment.name` = `local`; with `deployment.environment.name=staging` it has `staging`; with `deployment.environment=test` it has `deployment.environment` = `test` and no `deployment.environment.name`.
+15. `R2.AC15` The system SHALL give the resource of every export request the attributes `os.type`, the operating system in lowercase as the semantic conventions name it, and `host.arch`, the architecture of the machine as they name it.
+    - Acceptance check: on Linux `os.type` is `linux` and on macOS `darwin`; `host.arch` is `amd64` where `uname -m` prints `x86_64` and `arm64` where it prints `arm64` or `aarch64`.
+16. `R2.AC16` WHEN the line `product-commit:` of `state/origin` starts with a word of 7 to 40 hexadecimal characters, the system SHALL give the resource of every export request the attribute `factory.base_commit`, that word.
+    - Acceptance check: with `product-commit: e2e6cd9, with changes that are not committed`, the resource has `factory.base_commit` = `e2e6cd9`; with `product-commit: not a repository`, and with no `state/origin`, it has no `factory.base_commit`, and the export succeeds.
+17. `R2.AC17` WHEN `OTEL_RESOURCE_ATTRIBUTES` gives a key of `R2.AC12`, `R2.AC13`, `R2.AC15` or `R2.AC16`, the system SHALL give the resource the value of that pair for it.
+    - Acceptance check: with `OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9`, the resource has `service.version` = `9.9.9` and `os.type` = `plan9`, and the other attributes of `R2.AC13` to `R2.AC16` as without it.
 
 ### R3 Identifiers that every process computes alike
 
@@ -127,6 +152,26 @@ In this document:
    - Acceptance check: with a header value that is a marker text, the marker is in the request headers only: not in any received body, not in the output of `--once` and `--status`, and not in any file under `state/telemetry/`.
 8. `R4.AC8` The system SHALL replace, in every exported text, the real path of the factory folder with `<factory>`, and then the home folder of the user with `~`.
    - Acceptance check: a record whose attributes hold `<scratch factory>/wt/repo/x` and `$HOME/.config/x` arrives with `<factory>/wt/repo/x` and `~/.config/x`, and no received body contains the scratch factory's path or the value of `$HOME`.
+9. `R4.AC9` The system SHALL replace with `<user>`, in every exported text, each whole word that is the user name in any letter case, when the user name has 3 characters or more.
+   - Acceptance check: with `USER=zqxuser`, a record whose attributes hold `drwx 2 zqxuser staff`, `ZqxUser wrote` and `zqxusers` arrives with `drwx 2 <user> staff`, `<user> wrote` and `zqxusers`; no received body holds, as a whole word, the name that `id -un` prints.
+10. `R4.AC10` IF the user name has fewer than 3 characters, THEN the system SHALL leave its whole words as they are outside the paths of `R4.AC11` and `R4.AC13`.
+    - Acceptance check: with `USER=qz` and `LOGNAME=qz`, `qz said` arrives unchanged and `/home/qz/x` arrives as `/home/<user>/x`.
+11. `R4.AC11` The system SHALL replace with `<user>`, in every exported text, the folder name that follows `/home/` or `/Users/` at the start of a path, whatever user it names.
+    - Acceptance check: `/home/someone/x`, `/Users/Some.One/y` and `"/Users/bob"` arrive as `/home/<user>/x`, `/Users/<user>/y` and `"/Users/<user>"`; `/srv/home/x` and `/home/` arrive unchanged; `$HOME/z` still arrives as `~/z`.
+12. `R4.AC12` The system SHALL replace with `<factory>` the real path of the factory folder written as a dash-encoded path, in every exported text.
+    - Acceptance check: the scratch factory's path in the form of pi, between `--` and `--`, arrives as `--<factory>--`; in the form of Claude Code, followed by `-wt-repo-x`, it arrives as `<factory>-wt-repo-x`; no received body holds either form.
+13. `R4.AC13` The system SHALL replace with `<user>`, in every exported text, the folder name that follows `home-` or `Users-` at the start of a dash-encoded path.
+    - Acceptance check: `/s/--Users-alice-dev-x--/f.jsonl` and `projects/-home-bob-dev-x` arrive as `/s/--Users-<user>-dev-x--/f.jsonl` and `projects/-home-<user>-dev-x`; `make-home-page` arrives unchanged.
+14. `R4.AC14` The system SHALL make the replacements of `R4.AC8`, `R4.AC11`, `R4.AC12` and `R4.AC13` before that of `R4.AC9`.
+    - Acceptance check: with `USER` set to the name of the scratch home's folder, `$HOME/x` arrives as `~/x` and the scratch factory's path as `<factory>`, with no `<user>` in either.
+15. `R4.AC15` IF the text of an attribute named `gen_ai.tool.call.arguments` or `gen_ai.tool.call.result` is longer than 4096 bytes in UTF-8, THEN the system SHALL cut it to at most 4096 bytes, at the boundary of a character.
+    - Acceptance check: in `full` capture, a tool result of 5000 bytes and tool arguments of multi-byte characters across the limit each arrive with at most 4096 bytes, decode as valid UTF-8, and start with the first bytes of the text that was written; a result of 4000 bytes arrives whole.
+16. `R4.AC16` IF the text of an attribute named `factory.thinking` is longer than 2048 bytes in UTF-8, THEN the system SHALL cut it to at most 2048 bytes, at the boundary of a character.
+    - Acceptance check: in `full` capture, a thinking of 3000 bytes arrives with at most 2048 bytes; one of 2000 bytes arrives whole; a prompt of 5000 bytes arrives whole.
+17. `R4.AC17` WHEN the system cuts the text of one or more attributes of a span or a log, it SHALL give that span or log the attribute `factory.attr.truncated_fields`, an array of the names of those attributes.
+    - Acceptance check: a tool call span with a result of 5000 bytes and arguments of 100 bytes has `factory.attr.truncated_fields` holding `gen_ai.tool.call.result` only, and `truncated` = `true`; a span with no cut text has neither attribute.
+18. `R4.AC18` WHEN the system cuts the text of an attribute, it SHALL give its span or log the integer attribute `factory.attr.<name>.original_bytes`, where `<name>` is the name of that attribute, with the size in bytes of the text before the cut.
+    - Acceptance check: the span of `R4.AC17` has `factory.attr.gen_ai.tool.call.result.original_bytes` = 5000 and no such attribute for the arguments; an attribute of 70000 bytes under another name has its own with 70000.
 
 ### R5 Reading the spool
 
@@ -203,14 +248,33 @@ In this document:
 12. `R7.AC12` IF `bin/telemetry.py` runs with no mode, more than one mode, or an option it does not know, THEN the system SHALL exit with status 2 and print its usage on standard error.
     - Acceptance check: runs with no argument, with `--once --daemon` and with `--bogus` each exit 2, with the usage on standard error and nothing sent to the mock collector.
 
+### R8 What the telemetry section says
+
+**User Story:** As an operator who builds dashboards, I want the documentation to say what the token attributes count, which attribute names mean the same thing, what the resource carries and how texts are cleaned and cut, so that I neither count a token twice nor look for a text that was cut.
+
+#### Acceptance Criteria
+
+1. `R8.AC1` The telemetry section of `references/running.md` SHALL say that `gen_ai.usage.input_tokens` counts every input token, the uncached input, the cache read and the cache written, and that `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` are parts of it, not to be added to it.
+   - Acceptance check: the section names the three attributes and says that the two cache counts are included in `gen_ai.usage.input_tokens`.
+2. `R8.AC2` The telemetry section SHALL say that `gen_ai.agent.name` carries the same value as `agent.name`, as an alias.
+   - Acceptance check: the section names both attributes and calls one the alias of the other.
+3. `R8.AC3` The telemetry section SHALL name each attribute that `R2.AC12` to `R2.AC16` put in the resource.
+   - Acceptance check: the section names `service.version`, `telemetry.sdk.name`, `telemetry.sdk.language`, `telemetry.sdk.version`, `deployment.environment.name`, `os.type`, `host.arch` and `factory.base_commit`.
+4. `R8.AC4` The telemetry section SHALL say that the user name and the folder of a user under `/home/` or `/Users/` become `<user>`, also in the folder names of sessions.
+   - Acceptance check: the section names `<user>`, `/home/` and `/Users/`.
+5. `R8.AC5` The telemetry section SHALL say the caps of `R4.AC15` and `R4.AC16`, the cap of every other text, and the attributes `factory.attr.truncated_fields` and `factory.attr.<name>.original_bytes`.
+   - Acceptance check: the section names 4 KB with `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, 2 KB with `factory.thinking`, 64 KB, `truncated`, `factory.attr.truncated_fields` and `original_bytes`.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies: `scripts/telemetry.py` runs on the standard library of Python 3.9 or later and nothing else, and leaves no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the proofs run it with stock macOS `PATH=/usr/bin:/bin:/usr/sbin:/sbin` as well as the default one.
 - `NFR2` No cost when off: a disabled factory sends nothing and writes nothing for telemetry. Bridged by `R1.AC1` to `R1.AC5`.
 - `NFR3` At-least-once delivery: a record that the collector did not accept is sent again; a record is sent twice only after a failed export cycle, and then with the same identifiers. Bridged by `R3.AC7`, `R6.AC1` to `R6.AC5` and `R7.AC7`.
-- `NFR4` Privacy: no secret, no value of a request header, no path of the factory folder and no home folder leaves the machine in a request body or is printed. Bridged by `R3.AC3`, `R4.AC1`, `R4.AC3`, `R4.AC6`, `R4.AC7`, `R4.AC8` and `R7.AC10`.
+- `NFR4` Privacy: no secret, no value of a request header, no path of the factory folder in any of its forms, no home folder, no folder name of a user and no user name of 3 characters or more leaves the machine in a request body or is printed. Bridged by `R3.AC3`, `R4.AC1`, `R4.AC3`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14` and `R7.AC10`.
 - `NFR5` Durability: `cursors.json` is replaced as a whole, never written in place, so a run that is killed leaves either the old cursors or the new ones. Bridged by `R6.AC1` and `R6.AC4`.
 - `NFR6` Bounded waiting: no run waits on the network longer than the timeout of `R2.AC8` per request. Bridged by `R2.AC8` and `R7.AC8`.
+- `NFR7` Bounded payload: no text of a span or a log is longer than 65536 bytes, the arguments and the result of a tool call no longer than 4096 and the thinking no longer than 2048, and a cut text says what it was. Bridged by `R4.AC4`, `R4.AC5`, `R4.AC15` to `R4.AC18`.
+- `NFR8` A resource that tells rounds and builds apart: what made the data, in which version, on which system and from which commit. Bridged by `R2.AC11` to `R2.AC17`.
 
 ## Constraints And Dependencies
 
@@ -220,13 +284,21 @@ In this document:
 - `C4` This feature defines the format of a spool record, in its design: the kinds, the fields, the item, the content, the times. The features that write records or add sources (script hooks, agent session tracing, factory metrics) use that format and the cursor file. They extend `scripts/telemetry.py` and `tests/telemetry.test.sh`, and are merged after this feature.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass with the script added.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
+- `C7` Revision of round `wf-otel-r2`: the scripts changed are `scripts/telemetry.py`; the documents changed are the telemetry section of `references/running.md` and, in `CONTRIBUTING.md`, the sentence that says where a version is, which gains the constant that `scripts/telemetry.py` carries (`R2.AC12`); the checks are in `tests/telemetry.test.sh`. It changes no other specification: the texts that `agent-session-tracing` cuts at 65536 bytes (its `R6.AC5`) are cut at 4096 or 2048 bytes by this one, which its criterion allows.
 
 ## Out Of Scope
 
 - Writing records to the spool from the scripts of the factory, tailing agent sessions, sampling `bin/status.py` for metrics, spans of item phases, and starting the daemon from `bin/agents.py up`: later features.
-- Documentation of the feature in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: a later feature.
+- Documentation of the feature in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: a later feature, except the telemetry section of `references/running.md`, which R8 of the revision changes. `CHANGELOG.md` is written at the integration of the round.
 - OTLP over gRPC and OTLP/HTTP with protobuf bodies; the variables of one signal (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and the like); client certificates (`OTEL_EXPORTER_OTLP_CERTIFICATE` and the like); `OTEL_EXPORTER_OTLP_PROTOCOL`, which is not read.
 - Dropping a batch that the collector refuses for good, such as a 400: its cursor stays, and the export cycle fails again until the operator acts.
 - Rotating, compacting or deleting the spool.
 - Metric kinds other than a gauge.
 - Waiting longer between attempts after failures: the daemon tries again at its interval.
+- A setting that chooses the caps or the capture of content (`FACTORY_OTEL_CAPTURE_CONTENT` in the audit), and the full text of a cut attribute sent as a log of its own: a new variable of the public contract is a decision of the operator.
+- A required mean size of the attributes of a round (the audit's 70 % less): the caps are fixed here, and their effect is read on the data of a round, not proven by a check.
+- `host.name`, `process.*` and any other resource attribute that names the machine, a user or a path.
+- Removing `agent.name` or `gen_ai.agent.name` from the spans of sessions (`agent-session-tracing` `R2.AC8`), and changing how tokens are counted: see the notes in the Introduction.
+- `factory.cmd.kind` and the other attributes of tool calls of the audit TEL-08: `agent-session-tracing`, item D of the round.
+- Replacing a host name, a user name written in another form than a whole word or a path, or the home of a user that is neither under `/home/` nor under `/Users/`.
+- Caps on what the scripts write to the spool, and on `--status`, the output of the script and the files of `state/telemetry/`.
