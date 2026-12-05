@@ -25,7 +25,8 @@ R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 R4.AC11 R4.AC12 R4.AC13 R4.AC14 R4.AC15 R4.AC16 R4.AC17 R4.AC18 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
-R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 "
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 \
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""
 
@@ -1486,6 +1487,55 @@ c_R7_AC12() {
   end_crit
 }
 
+# ================================================================ R8
+
+# doc <python code>: the code runs with S, section 11 of references/running.md, and its sentences.
+# shellcheck disable=SC2016  # the backticks are of the document, in python
+doc() {
+  python3 -B -c 'import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+S = re.search(r"^## 11\. .*?(?=^## |\Z)", text, re.M | re.S).group(0)
+sentences = re.split(r"(?<=[.!?])\s+|\n[ \t]*\n", S)
+def named(*words): return [s for s in sentences if all("`%s`" % w in s for w in words)]
+def missing(*words): return [w for w in words if "`%s`" % w not in S]
+'"$1" "$SKILL/references/running.md" 2>&1
+}
+TOKEN_NAMES='"gen_ai.usage.input_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens"'
+
+c_R8_AC1() {
+  begin R8.AC1
+  eq "the three token attributes are named" "$(doc "print(missing($TOKEN_NAMES))")" "[]"
+  eq "a sentence says the cache counts are included" "$(doc "print(any(re.search(r'included|parts? of', s) for s in named($TOKEN_NAMES)))")" "True"
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2
+  eq "a sentence calls one name the alias of the other" "$(doc 'print(any("alias" in s for s in named("agent.name", "gen_ai.agent.name")))')" "True"
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3
+  eq "the eight resource attributes are named" "$(doc 'print(missing("service.version", "telemetry.sdk.name", "telemetry.sdk.language",
+    "telemetry.sdk.version", "deployment.environment.name", "os.type", "host.arch", "factory.base_commit"))')" "[]"
+  end_crit
+}
+
+c_R8_AC4() {
+  begin R8.AC4
+  eq "<user>, /home/ and /Users/ are named" "$(doc 'print(missing("<user>", "/home/", "/Users/"))')" "[]"
+  end_crit
+}
+
+c_R8_AC5() {
+  begin R8.AC5
+  eq "4 KB with the arguments and the result of a tool call" "$(doc 'print(any(re.search(r"(?<![0-9])4 KB", s) for s in named("gen_ai.tool.call.arguments", "gen_ai.tool.call.result")))')" "True"
+  eq "2 KB with the thinking" "$(doc 'print(any(re.search(r"(?<![0-9])2 KB", s) for s in named("factory.thinking")))')" "True"
+  eq "64 KB, truncated and the report of a cut" "$(doc 'print("64 KB" in S, missing("truncated", "factory.attr.truncated_fields", "factory.attr.<name>.original_bytes"))')" "True []"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1512,6 +1562,7 @@ run_criterion() {
     R7.AC1) c_R7_AC1 ;; R7.AC2) c_R7_AC2 ;; R7.AC3) c_R7_AC3 ;; R7.AC4) c_R7_AC4 ;;
     R7.AC5) c_R7_AC5 ;; R7.AC6) c_R7_AC6 ;; R7.AC7) c_R7_AC7 ;; R7.AC8) c_R7_AC8 ;;
     R7.AC9) c_R7_AC9 ;; R7.AC10) c_R7_AC10 ;; R7.AC11) c_R7_AC11 ;; R7.AC12) c_R7_AC12 ;;
+    R8.AC1) c_R8_AC1 ;; R8.AC2) c_R8_AC2 ;; R8.AC3) c_R8_AC3 ;; R8.AC4) c_R8_AC4 ;; R8.AC5) c_R8_AC5 ;;
   esac
 }
 
@@ -1528,10 +1579,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 77 ] && [ -z "$missing" ]; then
-    pass "every criterion of otel-core-and-exporter holds (77)"
+  if [ "$HELD_N" -eq 82 ] && [ -z "$missing" ]; then
+    pass "every criterion of otel-core-and-exporter holds (82)"
   else
-    fail "every criterion of otel-core-and-exporter holds (77)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of otel-core-and-exporter holds (82)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
