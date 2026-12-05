@@ -96,7 +96,7 @@ No new environment variable (`C3`): `HOME` and `CLAUDE_CONFIG_DIR` only, read li
                       "scope": "item", "start": 1767225601250000000, "end": 1767225609000000000},
              "traces": {"C": {"start": 1767225501000000000, "end": 1767225609000000000,
                               "asks": [["<16 hex>", 1767225600250000000]]}},
-             "stretch": {"C": 0}}}
+             "stretch": {"C": 0}, "cwd": "/factory/wt/repo/core"}}
 ```
 
 | Field | Meaning |
@@ -117,12 +117,17 @@ No new environment variable (`C3`): `HOME` and `CLAUDE_CONFIG_DIR` only, read li
 | `turn` | the open turn: its response identifier, `agent.turn` span identifier, item, source, scope, and start and end in integer nanoseconds so far; or `null` (`R8`) |
 | `traces` | the open sessions: for each trace key (the item, or `""` for the round), the start and end in integer nanoseconds of the children sent so far, and the prompt hashes and times of `R13` (at most 64, the oldest dropped first) (`R9`) |
 | `stretch` | for each trace key, the number of `agent.session` spans of this file already delivered in that trace (`R9.AC7`) |
+| `cwd` | the folder the agent ran in: pi, the `cwd` of the `session` line; Claude Code, the `cwd` of the last line that has one; or `null` (`R13`, "Dispatch links") |
 
 The state in `session` is the state of the reader at `offset`: reading from `offset` with it gives the same records as reading the file from its start. So a cycle reads only the bytes after `offset` (`R7.AC1`, `NFR6`), plus, while a Claude Code response is held, the lines of that response and those after it, again. The two exceptions are a few single lines read again with `seek` in `full` capture: the prompt at `prompt` and the line of a pending call at its `line`, for their texts.
 
 The entry is saved with the `write_whole` of `otel-core-and-exporter` (through `save_cursors`), only after every request of the batch got a 2xx (`R7.AC4`). A file whose size is smaller than `offset` starts again at 0 with `generation` + 1 and an empty `session` (`R7.AC7`); as for the spool, that reset reaches the disk only with the first batch the collector accepts. A file whose size equals `offset` and that holds no Claude Code response is not opened in phase 2; the closing pass reads its entry.
 
-A `session` object that is not in the shape above (not an object, a missing or extra field, `kind` not `pi` or `claude`, a field of the wrong type, an offset in `prompt` or a call's `line` not a non-negative integer below `offset`, a time that is not a decimal text, a nanosecond time that is not a non-negative integer, a span identifier or hash not 16 lowercase hex, a `stretch` value that is not a non-negative integer) is not trusted: the file is read again from offset 0 with its `generation` and an empty `session`. Its spans keep their derived identifiers, so a backend sees the same spans again, as after a lost `cursors.json` (`R7.AC5`). `valid_cursors` of `otel-core-and-exporter` checks only `offset` and `generation`, so a bad `session` never sets aside the cursors of the other sources.
+**An entry of the first version.** A `session` object with exactly the ten fields that the first version writes (`kind`, `conversation`, `agent`, `model`, `provider`, `item`, `prompt`, `time`, `calls`, `last`), each valid as above, is completed, not set aside: `first` is set from the first complete line of the file, read once with `seek(0)` (`null` when that line has no valid `timestamp`); `asked`, `turn` and `cwd` are `null`; `traces` and `stretch` are `{}`; each pending call without `scope` gets the scope of its item (`item` when it has one, else rule 2 or 4 of "Scope"). The file goes on from its `offset`, so a factory whose `bin/` is updated with `scripts/factory-init.sh --update-scripts` while a round runs sends no span a second time (`R7.AC1`, `NFR5`). The spans that the first version sent before the update keep their first-version shape, and a tool call pending at the update keeps as parent the `agent.turn` the first version sent, which ends before it.
+
+<!-- assumed: a tool call pending when the scripts are updated keeps its first-version parent, whose times are those of the response alone; dropping it would send it zero times, and its parent cannot be sent again (NFR5). This is the one case where a child of this feature may end after its parent: at most the calls of one turn per session file, once. -->
+
+Any other `session` object that is not in the shape above (not an object, a missing or extra field, `kind` not `pi` or `claude`, a field of the wrong type, an offset in `prompt` or a call's `line` not a non-negative integer below `offset`, a time that is not a decimal text, a nanosecond time that is not a non-negative integer, a span identifier or hash not 16 lowercase hex, a `stretch` value that is not a non-negative integer) is not trusted: the file is read again from offset 0 with its `generation` and an empty `session`. Its spans keep their derived identifiers, so a backend sees the same spans again, as after a lost `cursors.json` (`R7.AC5`). `valid_cursors` of `otel-core-and-exporter` checks only `offset` and `generation`, so a bad `session` never sets aside the cursors of the other sources.
 
 **The `tree` object.** `cursors.json` gets one more top-level key, beside `version` and `sources`, written in the same `write_whole` as the entries, so a batch and what it adds to the tree are saved together:
 
@@ -160,7 +165,7 @@ A time that does not match, that `fromisoformat` refuses, or that is before 1970
 
 **pi lines** (`type`):
 
-- `session` → `conversation` = its `id`.
+- `session` → `conversation` = its `id`, `cwd` = its `cwd` when it is a string.
 - `session_info` with a `name` → `agent`.
 - `model_change` → `model`, `provider`.
 - `message`, `message.role` = `user` → the open turn is completed ("Turns"), then a prompt (see "Prompts").
@@ -170,7 +175,7 @@ A time that does not match, that `fromisoformat` refuses, or that is before 1970
 
 **Claude Code lines** (`type`), skipping every line whose `isSidechain` is `true` (a sub-agent's line in an older file, out of scope):
 
-- any line with `sessionId` → `conversation`; with `agentName` → `agent`.
+- any line with `sessionId` → `conversation`; with `agentName` → `agent`; with a string `cwd` → `cwd`.
 - `assistant` whose `message.model` does not start with `<` → a part of a response (see "Claude Code responses"). Two parts belong to the same response only when both have a `message.id` that is a non-empty string and the two are equal. A part without one is a response of its own: the next `assistant` line, whatever its `message.id`, is a line of another response.
 - `user` whose content has a `tool_result` part → for each such part, the result of the pending call whose `id` equals its `tool_use_id`. A line that is both text and `tool_result` counts as results only.
 - `user` whose content is text: a string, or a list of parts of which none is a `tool_result` and at least one is `text` → the held response is completed, the open turn is completed, then a prompt.
@@ -281,13 +286,21 @@ An `agent.session` and an `agent.compaction` take rules 1, 2 and 4. `factory.ite
 
 ### Dispatch links (`R13`)
 
-**A dispatch.** When a response is complete and its item is chosen, each of its tool calls whose arguments are an object with a string `command` is read for dispatches: `shlex.shlex(command, posix=True, punctuation_chars=True)` with `whitespace_split = True` splits it into tokens (a `ValueError`, such as an unclosed quote, gives none). Each run of tokens `herdr agent prompt`, where the first token is `herdr` or ends with `/herdr`, is followed by its words up to the next token made of the punctuation characters (`;`, `&&`, `|` and so on): tokens that start with `-` are skipped, the first other token is the agent, the second is the text. A dispatch is the tuple: the agent, `sha256(text.strip())[:16]`, the time of the line of the call in nanoseconds, the trace identifier of the call's turn and the call's `agent.tool_call` span identifier. It is added to `ctx` and, once the batch that holds the call is delivered, to `tree.dispatches` (`R13.AC2`).
+**A dispatch.** When a response is complete and its item is chosen, each of its tool calls whose arguments are an object with a string `command` is read for dispatches: `shlex.shlex(command, posix=True, punctuation_chars=True)` with `whitespace_split = True` splits it into tokens (a `ValueError`, such as an unclosed quote, gives none). The tokens are read in order up to the first token `<<` or `<<-`: a here-document's body is text, not commands, so nothing after its operator is read. Each run of tokens `herdr agent prompt`, where the first token is `herdr` or ends with `/herdr`, is followed by its words up to the next token made of the punctuation characters (`;`, `&&`, `|` and so on): tokens that start with `-` are skipped, the first other token is the agent, the second is the text. The text is then expanded as the shell would expand it (below); a text that cannot be expanded gives no dispatch. A dispatch is the tuple: the agent, `sha256(expanded.strip())[:16]`, the time of the line of the call in nanoseconds, the trace identifier of the call's turn and the call's `agent.tool_call` span identifier. It is added to `ctx` and, once the batch that holds the call is delivered, to `tree.dispatches` (`R13.AC2`).
+
+**Expanding the text** (`R13.AC2`: the text as the shell reads it). The orchestrator writes a dispatch with variables inside the double quotes (`B=$PWD`, then `herdr agent prompt wf-spec "Item A: read $B/PLAN.md"`), and the receiving CLI stores the text the shell expanded. Before the herdr run, the reader walks the simple commands of the same command line, in order, and keeps a table of variables:
+
+- `PWD` starts as `cwd` of the state at the line of the call;
+- a simple command `cd <dir>` with one word sets `PWD` to `os.path.normpath(os.path.join(PWD, <dir>))`, after expanding `<dir>`; `cd` with no word, `-` or more than one word makes `PWD` unknown;
+- a simple command made of assignments `NAME=value`, or `export NAME=value …`, sets each `NAME` to its value, expanded with the table as it stands.
+
+A word is expanded by replacing each `$NAME` and `${NAME}` (`NAME` matching `[A-Za-z_][A-Za-z0-9_]*`) with its value in the table. The tokens of `shlex` in POSIX mode have their quotes removed, so a word that was single-quoted cannot be told from a double-quoted one: a `$` that the shell left alone in single quotes is expanded too, and such a text gives no link unless the receiving prompt holds the same expansion. A word that names a variable not in the table, or that still holds `$` or a backquote after the replacement, cannot be expanded. No environment variable of the export cycle is read: only the command line and the `cwd` of the session.
 
 **A prompt that was sent.** Each prompt sets `asked` to `sha256(text.strip())[:16]` and the prompt's time in nanoseconds. The first response after it, when complete, moves `asked` into the `asks` of the open session of its trace, and clears it. A response that has no `asked` adds nothing.
 
 **The links.** When the closing pass makes an `agent.session` record, each entry `[hash, time]` of its `asks` is matched against the dispatches of `ctx` and `tree.dispatches`: those whose agent equals the session's `agent`, whose hash equals `hash` and whose time is not later than `time`. The one with the latest time gives one link, its trace identifier and span identifier (`R13.AC1`, `R13.AC2`). The links of a session are its matches, each span identifier once, in the order of the asks (`R13.AC3`). An ask without a match gives no link (`R13.AC4`). A session whose `agent` is `null` gets no link.
 
-<!-- assumed: the text that `herdr agent prompt` types is stored by the receiving CLI as the prompt's text, so the two hashes meet after `strip()`. Not checked byte for byte on this machine: listed under "Premises not confirmed" on the board of item A. A text that changes on the way gives no link, never a wrong one. -->
+<!-- assumed: the text that `herdr agent prompt` types is stored by the receiving CLI as the prompt's text after shell expansion, so the two hashes meet after `strip()` (round 0 of this design, on this round's Claude Code sessions: 0 of 22 dispatches with `$B` or `$PWD` matched as written, 21 matched after expanding them from the command line and the `cwd` of the call). A text that changes on the way gives no link. -->
 
 ### Prompts and the item of a response (`R4`)
 
@@ -436,7 +449,11 @@ The records of one session file are sent in batches of at most 500 records, or f
 - **A tool call that never gets a result** (an agent killed mid-call): its turn completes without it at the next prompt or response, or in the closing pass, and it gets no span (`R8.AC5`).
 - **A Claude Code response that pauses 60 seconds**: delivered early, its turn opens; its later parts add their tool calls to the open turn, and their tokens and texts are not exported again.
 - **A file deleted while it has an open turn or session**: `session_files` no longer finds it, so the closing pass never closes it; its children stay without their parent.
-- **A `herdr agent prompt` option with a separate value** (`--timeout 5`) would be read as the agent: the dispatch matches no session and gives no link, never a wrong one. The factory's roles use no such option.
+- **A `herdr agent prompt` option with a separate value** (`--timeout 5`) would be read as the agent: the dispatch matches no session and gives no link. The factory's roles use no such option.
+- **A dispatch that uses a variable the command line does not set** (`$HOME`, a variable of an earlier command), a command substitution or a backquote: no link.
+- **A wrong link** needs a tool call that runs, outside a here-document, `herdr agent prompt <agent> "<text>"` without sending it, followed by that agent receiving the same text: a link is never made from a text alone.
+- **A Claude Code prompt absorbed while the agent is busy**: Claude Code writes a `queue-operation` line and an `attachment` of type `queued_command`, and no `user` line. It is not a prompt by the definition of the requirements, so it names no item (`R4.AC1`), completes no turn and gives no link (`R13`): the work it starts stays in the trace of the last prompt that named an item until the next prompt (round 0, finding 0.3). Counting it as a prompt changes that definition; the board of item A proposes it for the revision `tool-call-diagnostics` of this feature.
+- **A factory updated while a round runs** (`scripts/factory-init.sh --update-scripts`): its session files go on from their cursors ("An entry of the first version"); a tool call pending at the update keeps its first-version parent.
 - **A dispatched text that the CLI changes** (a trailing newline, an expanded paste): no link.
 - **More than 1024 dispatches** in a round: the oldest are dropped, and a session closed after that cannot link to them.
 - **`cursors.json` lost or set aside**: every file is read again from its start; spans keep their identifiers, `stretch` starts again at 0, and the extents and dispatches start empty, so the roots of a final export after that cover only what was sent again.
@@ -510,7 +527,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R6.AC4` | `full`; `Bearer` and `ghp_` tokens built from pieces | bodies | tokens absent, `[REDACTED]` present | example | inner loop | none |
 | `R6.AC5` | `full`; a 70000-byte result | bytes; `truncated` | ≤ 65536; `true` on the tool span only | example | inner loop | none |
 | `R6.AC6` | `metadata`; call reading `wt/repo/core/marker-file.py`; `--final` | bodies; `traceId` | no `marker-file`; the item's trace | example | inner loop | none |
-| `R7.AC1` | 2 responses, `--once`, append 1, `--once`; a Claude file of 300 responses with a call each | second run's `gen_ai.chat`; ids over runs | 1; each `spanId` once, in 2 or more requests | example | inner loop | none |
+| `R7.AC1` | 2 responses, `--once`, append 1, `--once`; a Claude file of 300 responses with a call each; a cursor entry in the first version's ten-field shape at the offset after 2 responses, then 1 response appended | second run's `gen_ai.chat`; ids over runs; spans of the last run | 1; each `spanId` once, in 2 or more requests; only the appended response's | example | inner loop | none |
 | `R7.AC2` | `--daemon`, 2 responses; wait for both; `--stop`; append 1; `--daemon`; wait; `--stop`; `--final` | `spanId`s over all requests | each once; 3 `gen_ai.chat`, 3 `agent.turn` | example | checkpoint | none |
 | `R7.AC3` | the check of `R3.AC7` | second run's spans | 1 tool call, 0 `gen_ai.chat` | example | inner loop | none |
 | `R7.AC4` | answer 503, `--once`; answer 200, `--once` | ids of both | every chat and tool call again, same ids | example | inner loop | none |
@@ -555,7 +572,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R12.AC4` | orchestrator response whose call runs in `wt/repo/_integration`, then one without a path | `factory.scope` of turn, chat, call | `integration`; `round` | example | inner loop | none |
 | `R12.AC5` | `factory.round`; spool span without item; orchestrator session | `factory.scope` | `round` | example | inner loop | none |
 | `R13.AC1` | orchestrator `bash` call `herdr agent prompt wf-spec "Item C: read the board"`, `wf-spec` prompt after it; a later file of each agent | `links` of the `wf-spec` session | one: the call's `traceId` and `spanId`, test's formula | example | inner loop | none |
-| `R13.AC2` | calls to `wf-impl`, another text, one after the prompt; then two matching | `links` | none; the later one | example | inner loop | none |
+| `R13.AC2` | calls to `wf-impl`, another text, one after the prompt; then two matching; a call `B=$PWD && herdr agent prompt wf-spec "Item C: read $B/board"` on a line whose `cwd` is `/f`, and a `wf-spec` prompt `Item C: read /f/board`; a call that writes the same `herdr` line inside a here-document | `links` | none; the later one; one, to that call; none from the here-document | example | inner loop | none |
 | `R13.AC3` | two dispatched prompts in one file in trace C | `links` | two, to the two calls | example | inner loop | none |
 | `R13.AC4` | a typed prompt, no call | `links` | absent or empty | example | inner loop | none |
 
@@ -572,6 +589,9 @@ Gap lines:
 - `R2.AC13`: platform control, `os.utime` (first version).
 - `R11.AC5`: `bin/close.py` needs a product folder and a scratch factory; `tests/lib.sh#new_factory` and the `--product` of `tests/close.test.sh` give both, with the mock collector on `127.0.0.1`.
 - `R2.AC11`, `R2.AC12`, `R3.AC4`, `R3.AC5`, `R8.AC4`, `R9.AC4`, `R10.AC5`: expected times are literals of the test, never converted by the script under test.
+
+- `R13.AC2` (round 0, finding 0.1): a literal text passes the check while every real dispatch, written with `$B` or `$PWD`, would give no link. Accepted change: the text is expanded from the command line and the `cwd` of the call ("Dispatch links"), and the row checks a dispatch with `B=$PWD`.
+- `R7.AC1` (round 0, finding 0.2): a factory updated while a round runs would read its session files again from 0. Accepted change: an entry of the first version is completed ("The cursor of a session file"), and the row checks it.
 
 No proposed change was rejected. No criterion is unverifiable.
 
