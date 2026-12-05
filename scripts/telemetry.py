@@ -1407,12 +1407,24 @@ def _shell_step(words, table):
             table[match.group(1)] = text
 
 
+# What a scan for comments steps over: an escaped character, a continued line, a quoted text;
+# the group is a comment: a # that starts a word, to the end of its line.
+SHELL_COMMENT = re.compile(r"""\\[^\n]\#*|\\\n|'[^']*'|"[^"\\]*(?:\\.[^"\\]*)*"|(?<![^\s;&|()<>])(\#[^\n]*)""", re.S)
+
+
+def _without_comments(command):
+    """The command without its comments, their line ends kept. shlex would take a # inside a
+    word for a comment too, and would drop the line end with it."""
+    return SHELL_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), command)
+
+
 def command_tokens(command):
     """The words and punctuation of a shell command, without its here-documents; None when it is
     not a text or cannot be read as words."""
     if not isinstance(command, str):
         return None
-    lexer = shlex.shlex(_without_heredocs(command), posix=True, punctuation_chars=PUNCTUATION)
+    lexer = shlex.shlex(_without_comments(_without_heredocs(command)), posix=True, punctuation_chars=PUNCTUATION)
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
