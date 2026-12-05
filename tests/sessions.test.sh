@@ -34,6 +34,7 @@ R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
 R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
+R14.AC1 R14.AC2 R14.AC3 R14.AC4 R14.AC5 R14.AC6 R14.AC7 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
@@ -1698,6 +1699,122 @@ put(ccp("w2"), cc("w2", "agent-name", agentName="wf-spec"), cc_user("w2", "later
   end_crit
 }
 
+# ================================================================ R14
+
+# FPRE: failed tool calls. failed(c, (tool, result text), ...) writes a pi session with a call of
+# each tool, its result an error; ccfailed does it for Claude Code. nine() writes the nine failed
+# calls of the acceptance check of R14.AC1, each with a marker text in its result.
+FPRE='
+def failed(c, *cases, **kw):
+    calls = [pi_call("f-%d" % i, name, {"command": "x"} if name == "bash" else {"path": "f.txt"}) for i, (name, _) in enumerate(cases)]
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=calls)] + [pi_res("f-%d" % i, text=text, err=kw.get("err", True)) for i, (_, text) in enumerate(cases)] + [pi_user("next")]))
+def ccfailed(c, *cases):
+    uses = [cc_use("f-%d" % i, name, {"command": "x"}) for i, (name, _) in enumerate(cases)]
+    results = [cc_res(c, "f-%d" % i, text, err=True, ts=T(2)) for i, (_, text) in enumerate(cases)]
+    put(ccp(c), cc_asst(c, "m-1", uses, T(1)), *(results + [cc_user(c, "next", T(3))]))
+def nine():
+    failed("nine", ("bash", "marker-1\n\nCommand exited with code 2"), ("bash", "marker-2\n\nCommand timed out after 30 seconds"),
+           ("bash", "with-lock: res is still held after 60s (marker-3)\n\nCommand exited with code 75"), ("bash", "marker-4\n\nCommand aborted"),
+           ("edit", "Could not find the exact text in f.txt. The old text must match exactly marker-5"), ("nope", "Tool nope not found\nmarker-6"),
+           ("read", "ENOENT: no such file or directory, open marker-9"))
+    ccfailed("c-nine", ("Bash", "Exit code 1\nmarker-7"), ("Write", "Permission for this action was denied by marker-8"))
+'
+# FQ: the failed calls of nine(), in the order of the acceptance check.
+FQ='
+def nine():
+    pi = [call(PS("nine"), "f-%d" % i) for i in range(7)]
+    return pi[:6] + [call(CS("c-nine"), "f-0"), call(CS("c-nine"), "f-1"), pi[6]]
+def calls(c, n, kind=PS): return [call(kind(c), "f-%d" % i) for i in range(n)]
+def types(c, n, kind=PS): return [V(s, "error.type") for s in calls(c, n, kind)]
+def message(s): return s["status"].get("message")
+'
+
+c_R14_AC1() {
+  begin R14.AC1; start_mock
+  sess "$FPRE"'
+nine()
+ccfailed("c-more", ("Bash", "Permission for this command was denied by a built-in Claude Code safety check, not by the user"),
+         ("Bash", "<tool_use_error>Blocked: sleep 30 followed by: echo</tool_use_error>"),
+         ("Read", "File content (31550 tokens) exceeds maximum allowed tokens (25000). Use offset and limit."),
+         ("Bash", "Exit code 1\nrunning\nCommand timed out after 2m"), ("Bash", "Exit code 1\nrunning\ndone"),
+         ("Edit", "<tool_use_error>String to replace not found in file.</tool_use_error>"),
+         ("MultiEdit", "Found 2 matches of the string to replace, but replace_all is false."),
+         ("x", "<tool_use_error>No such tool available: x</tool_use_error>"), ("Bash", "[Request interrupted by user for tool use]"),
+         ("Bash", "Permission to use Bash has been denied."), ("Grep", "Permission denied for Grep: no"))
+failed("more", ("edit", "Could not find edits[1] in f.txt. The oldText must match exactly"),
+       ("edit", "Found 3 occurrences of the text in f.txt."), ("bash", "Command timed out after 9s of work\n\nCommand exited with code 1"),
+       ("read", "Command exited with code 2"), ("bash", "Operation aborted"), ("read", "Validation failed for tool \"read\""),
+       ("write", "with-lock: res is still held after 60s\n\nCommand exited with code 75"))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "the nine failed results give their nine types" "$FQ"'chk([V(s, "error.type") for s in nine()], ["command_exit_nonzero", "command_timeout", "lock_busy", "aborted", "edit_mismatch", "invalid_input", "command_exit_nonzero", "permission_denied", "unknown"])'
+  ok "and each of the nine is an error" "$FQ"'chk([code(s) for s in nine()], [2] * 9)'
+  ok "the denials, blocks, edit texts and timeouts of the CLIs" "$FQ"'chk(types("c-more", 11, CS), ["permission_denied", "permission_denied", "invalid_input", "command_timeout", "command_exit_nonzero", "edit_mismatch", "edit_mismatch", "invalid_input", "aborted", "permission_denied", "permission_denied"])'
+  ok "pi: several edits, a line a command printed, and texts that are those of another tool" "$FQ"'chk(types("more", 7), ["edit_mismatch", "edit_mismatch", "command_exit_nonzero", "unknown", "aborted", "invalid_input", "unknown"])'
+  end_crit
+}
+
+c_R14_AC2() {
+  begin R14.AC2; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "process.exit_code of an exit 2 and of a Claude Code Exit code 1; none for a pi timeout" "$FQ"'n = nine(); chk([A(n[0]).get("process.exit_code"), A(n[6]).get("process.exit_code"), "process.exit_code" in A(n[1]), A(n[2]).get("process.exit_code")], [{"intValue": "2"}, {"intValue": "1"}, False, {"intValue": "75"}])'
+  end_crit
+}
+
+c_R14_AC3() {
+  begin R14.AC3; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "factory.tool.timed_out: true on the timed-out call, false on every other failed call" "$FQ"'chk([A(s).get("factory.tool.timed_out") for s in nine()], [{"boolValue": i == 1} for i in range(9)])'
+  end_crit
+}
+
+c_R14_AC4() {
+  begin R14.AC4; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "metadata: the fixed message of each type" "$FQ"'chk([message(s) for s in nine()], ["command exited with code 2", "command timed out", "command exited with code 75", "aborted", "edit text not found", "invalid input", "command exited with code 1", "permission denied", "tool error"])'
+  ok "no body holds a marker of a result" 'chk([i for i in range(1, 10) if "marker-%d" % i in T], [])'
+  end_crit
+}
+
+c_R14_AC5() {
+  begin R14.AC5; start_mock
+  sess "$FPRE"'
+failed("s", ("bash", "building\nFAIL: marker-x\n\nCommand exited with code 1"), ("bash", "Command timed out after 30 seconds"),
+       ("bash", "first\n" + "m" * 300), ("read", ""))
+ccfailed("c", ("Bash", "Exit code 1\nfoo\nbar\n"), ("Bash", "Exit code 3"))'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "full: the last line that is not the status line, the status line when there is no other, the fixed message without a line" "$FQ"'chk([message(s) for s in calls("s", 4)], ["FAIL: marker-x", "Command timed out after 30 seconds", ("m" * 300)[:256], "tool error"])'
+  ok "Claude Code: the status line is the first line" "$FQ"'chk([message(s) for s in calls("c", 2, CS)], ["bar", "Exit code 3"])'
+  end_crit
+}
+
+c_R14_AC6() {
+  begin R14.AC6; start_mock
+  sess "$FPRE"'
+token = "gh" + "p_" + "Ab3" * 10 + "Cd"
+failed("s", ("bash", "x\n" + token + " refused\n\nCommand exited with code 1"),
+       ("bash", "x\n" + "a" * 240 + token + "\n\nCommand exited with code 1"),
+       ("bash", "x\n-----BEGIN PRIVATE" + " KEY-----\nkeybody-marker-7\n-----END PRIVATE" + " KEY-----\n\nCommand exited with code 1"))'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "a token at the start of the line is redacted, and a token across the cut" "$FQ"'chk([message(s) for s in calls("s", 2)], ["[REDACTED] refused", "a" * 240 + "[REDACTED]"])'
+  ok "no body holds the token, or its first part" 'token = "gh" + "p_" + "Ab3" * 10 + "Cd"; chk([token in T, token[:16] in T], [False, False])'
+  ok "a line inside a private key is not the message" "$FQ"'chk([message(calls("s", 3)[2]), "keybody-marker-7" in T], ["[REDACTED]", False])'
+  end_crit
+}
+
+c_R14_AC7() {
+  begin R14.AC7; start_mock
+  sess "$FPRE"'failed("s", ("bash", "done\n\nCommand exited with code 0"), err=False)
+failed("bad", ("bash", "done\n\nCommand exited with code 2"))'
+  once
+  ok "in the same run, a result that is an error carries them" "$FQ"'s = calls("bad", 1)[0]; chk([V(s, "error.type"), V(s, "process.exit_code"), code(s)], ["command_exit_nonzero", "2", 2])'
+  ok "a result that is not an error: no error.type, exit code, timeout or status message" 's = call(PS("s"), "f-0"); chk([s is not None, [k for k in ("error.type", "process.exit_code", "factory.tool.timed_out") if k in A(s)], s["status"].get("message"), code(s) == 2], [True, [], None, False])'
+  end_crit
+}
+
 # ================================================================ R17
 
 # KPRE: pi bash calls with these commands, and factory.cmd.kind of each of their spans.
@@ -1800,6 +1917,8 @@ run_criterion() {
     R12.AC5) c_R12_AC5 ;;
     R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
     R13.AC5) c_R13_AC5 ;;
+    R14.AC1) c_R14_AC1 ;; R14.AC2) c_R14_AC2 ;; R14.AC3) c_R14_AC3 ;; R14.AC4) c_R14_AC4 ;;
+    R14.AC5) c_R14_AC5 ;; R14.AC6) c_R14_AC6 ;; R14.AC7) c_R14_AC7 ;;
     R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
   esac
 }
