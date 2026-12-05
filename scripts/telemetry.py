@@ -805,14 +805,22 @@ DECIMAL_TEXT = re.compile(r"-?\d+(\.\d+)?")
 WORKTREE_PATH = re.compile(r"(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)")
 ID_CHARS = r"[A-Za-z0-9._-]"
 FIRST_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last")
-SESSION_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+HIERARCHY_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+SESSION_FIELDS = HIERARCHY_FIELDS + ("cmodel", "skill", "queued")
 FIRST_CALL_FIELDS = ("id", "parent", "item", "source", "name", "start", "line")
-CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
-TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+HIERARCHY_CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
+CALL_FIELDS = HIERARCHY_CALL_FIELDS + ("kind", "skills")
+HIERARCHY_TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+TURN_FIELDS = HIERARCHY_TURN_FIELDS + ("skills",)
+HIERARCHY_TRACE_FIELDS = ("start", "end", "asks")
+TRACE_FIELDS = HIERARCHY_TRACE_FIELDS + ("skills",)
 SCOPES = ("item", "round", "integration")
 MAX_ASKS = 64
 MAX_RUNS = 16
 MAX_DISPATCHES = 1024
+MAX_QUEUED = 16
+MAX_CALL_SKILLS = 4
+MAX_SKILLS = 32
 
 def session_folders(environ):
     """[(kind, folder)] of the factory: pi and Claude Code, for ROOT and for REAL when they differ."""
@@ -936,18 +944,21 @@ def _text_parts(content):
 def _new_session(kind):
     return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
             "item": None, "prompt": None, "time": None, "calls": [], "last": None, "first": None,
-            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None}
+            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None, "cmodel": None,
+            "skill": None, "queued": []}
 
 
 def _copy_session(state):
     copy = dict(state)
-    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]]) for call in state["calls"]]
+    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]], skills=list(call["skills"]))
+                     for call in state["calls"]]
     copy["last"] = dict(state["last"]) if state["last"] else None
     copy["asked"] = list(state["asked"]) if state["asked"] else None
-    copy["turn"] = dict(state["turn"]) if state["turn"] else None
-    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]]))
+    copy["turn"] = dict(state["turn"], skills=list(state["turn"]["skills"])) if state["turn"] else None
+    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]], skills=list(entry["skills"])))
                           for key, entry in state["traces"].items())
     copy["stretch"] = dict(state["stretch"])
+    copy["queued"] = [list(queued) for queued in state["queued"]]
     return copy
 
 
@@ -991,26 +1002,44 @@ def _valid_call(call, offset, fields):
             return False
         if not all(_valid_run(run) for run in runs):
             return False
+    if "kind" in fields:
+        if not _texts_or_none(call, ("kind",)) or not _valid_skills(call["skills"], MAX_CALL_SKILLS):
+            return False
     return _is_offset(call["line"], offset)
 
 
-def _valid_turn(turn):
+def _valid_skills(skills, most):
+    return isinstance(skills, list) and len(skills) <= most and all(isinstance(name, str) for name in skills)
+
+
+def _valid_queued(queued, offset):
+    """[offset of its line, time or None, hash of the text, item or None] of a queued prompt."""
+    return (isinstance(queued, list) and len(queued) == 4 and _is_offset(queued[0], offset)
+            and (queued[1] is None or _is_nanos(queued[1])) and _hex16(queued[2]) is not None
+            and (queued[3] is None or isinstance(queued[3], str)))
+
+
+def _valid_turn(turn, fields):
     if turn is None:
         return True
-    if not isinstance(turn, dict) or set(turn) != set(TURN_FIELDS):
+    if not isinstance(turn, dict) or set(turn) != set(fields):
         return False
     if not isinstance(turn["id"], str) or _hex16(turn["span"]) is None or turn["scope"] not in SCOPES:
         return False
     if not _texts_or_none(turn, ("item", "source")):
         return False
+    if "skills" in fields and not _valid_skills(turn["skills"], MAX_SKILLS):
+        return False
     return all(turn[key] is None or _is_nanos(turn[key]) for key in ("start", "end"))
 
 
-def _valid_open_sessions(traces, stretch):
+def _valid_open_sessions(traces, stretch, fields):
     if not isinstance(traces, dict) or not isinstance(stretch, dict):
         return False
     for entry in traces.values():
-        if not isinstance(entry, dict) or set(entry) != {"start", "end", "asks"}:
+        if not isinstance(entry, dict) or set(entry) != set(fields):
+            return False
+        if "skills" in fields and not _valid_skills(entry["skills"], MAX_SKILLS):
             return False
         if not all(entry[key] is None or _is_nanos(entry[key]) for key in ("start", "end")):
             return False
@@ -1020,10 +1049,16 @@ def _valid_open_sessions(traces, stretch):
     return all(_is_nanos(count) for count in stretch.values())
 
 
-def _valid_session(state, kind, offset, first_version=False):
-    """True when a session object read from cursors.json is in the shape the reader writes, or,
-    with first_version, in the ten fields that the first version wrote."""
-    fields = FIRST_FIELDS if first_version else SESSION_FIELDS
+# The shapes of a session object: its fields, those of a pending call, of the turn and of a trace.
+SHAPES = {"current": (SESSION_FIELDS, CALL_FIELDS, TURN_FIELDS, TRACE_FIELDS),
+          "hierarchy": (HIERARCHY_FIELDS, HIERARCHY_CALL_FIELDS, HIERARCHY_TURN_FIELDS, HIERARCHY_TRACE_FIELDS),
+          "first": (FIRST_FIELDS, FIRST_CALL_FIELDS, (), ())}
+
+
+def _valid_session(state, kind, offset, shape):
+    """True when a session object read from cursors.json is in this shape: the one the reader
+    writes, that of the revision session-trace-hierarchy, or the ten fields of the first version."""
+    fields, call_fields, turn_fields, trace_fields = SHAPES[shape]
     if not isinstance(state, dict) or set(state) != set(fields) or state["kind"] != kind:
         return False
     if not _texts_or_none(state, ("conversation", "agent", "model", "provider", "item")):
@@ -1033,7 +1068,6 @@ def _valid_session(state, kind, offset, first_version=False):
     if state["time"] is not None and not _is_decimal_text(state["time"]):
         return False
     calls = state["calls"]
-    call_fields = FIRST_CALL_FIELDS if first_version else CALL_FIELDS
     if not isinstance(calls, list) or len(calls) > MAX_CALLS:
         return False
     if not all(_valid_call(call, offset, call_fields) for call in calls):
@@ -1046,15 +1080,24 @@ def _valid_session(state, kind, offset, first_version=False):
             return False
         if not _texts_or_none(last, ("item", "source")):
             return False
-    if first_version:
+    if shape == "first":
         return True
+    if shape == "current":
+        if not _texts_or_none(state, ("cmodel", "skill")):
+            return False
+        queued = state["queued"]
+        if not isinstance(queued, list) or len(queued) > MAX_QUEUED:
+            return False
+        if not all(_valid_queued(entry, offset) for entry in queued):
+            return False
     if state["first"] is not None and not _is_decimal_text(state["first"]):
         return False
     if state["asked"] is not None and not _is_ask(state["asked"]):
         return False
     if state["cwd"] is not None and not isinstance(state["cwd"], str):
         return False
-    return _valid_turn(state["turn"]) and _valid_open_sessions(state["traces"], state["stretch"])
+    return (_valid_turn(state["turn"], turn_fields)
+            and _valid_open_sessions(state["traces"], state["stretch"], trace_fields))
 
 
 def _first_time(path, kind, offset):
@@ -1076,20 +1119,25 @@ def _first_time(path, kind, offset):
 
 
 def load_state(ctx, state, path, kind, offset):
-    """(state, upgraded) of the session object of a cursor entry. An entry of the first version
-    is completed, so that its file goes on from its offset; (None, False) when the object is in
-    neither shape. OSError when the session file cannot be read."""
-    if _valid_session(state, kind, offset):
+    """(state, upgraded) of the session object of a cursor entry. An entry of an earlier shape is
+    completed, so that its file goes on from its offset; (None, False) when the object is in no
+    shape the reader knows. OSError when the session file cannot be read."""
+    if _valid_session(state, kind, offset, "current"):
         return _copy_session(state), False
-    if not _valid_session(state, kind, offset, first_version=True):
+    if _valid_session(state, kind, offset, "first"):
+        role = ctx.roles.get(state["agent"])
+        calls = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
+                      dispatch=[]) for call in state["calls"]]
+        state = dict(state, calls=calls, first=_first_time(path, kind, offset), asked=None, turn=None,
+                     traces={}, stretch={}, cwd=None)
+    elif not _valid_session(state, kind, offset, "hierarchy"):
         return None, False
-    full = _new_session(kind)
-    full.update(state)
-    role = ctx.roles.get(state["agent"])
-    full["calls"] = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
-                          dispatch=[]) for call in state["calls"]]
-    full["first"] = _first_time(path, kind, offset)
-    return full, True
+    turn = state["turn"]
+    return _copy_session(dict(
+        state, cmodel=state["model"] if kind == "pi" else None, skill=None, queued=[],
+        calls=[dict(call, kind=None, skills=[]) for call in state["calls"]],
+        turn=dict(turn, skills=[]) if turn else None,
+        traces=dict((key, dict(entry, skills=[])) for key, entry in state["traces"].items()))), True
 
 
 # ---------------------------------------------------------------- what an export keeps of the whole tree
@@ -1296,6 +1344,17 @@ def dispatch_runs(command, pwd):
     return runs[:MAX_RUNS]
 
 
+def _queued_text(line):
+    """The text of a Claude Code line that queues a prompt taken while the agent was working,
+    or None when the line is not one."""
+    attachment = line.get("attachment")
+    if line.get("type") != "attachment" or not isinstance(attachment, dict):
+        return None
+    if attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt":
+        return None
+    return attachment["prompt"] if isinstance(attachment.get("prompt"), str) else None
+
+
 class Reader:
     """The state of one session file at a cursor, and the records of what it reads from there."""
 
@@ -1320,6 +1379,10 @@ class Reader:
             return
         moment = _iso_seconds(obj.get("timestamp"))
         try:
+            if self.kind == "claude" and _queued_text(obj) is not None:
+                # its timestamp is when it was sent, not when the line was written
+                self.queue(start, _queued_text(obj), moment)
+                return
             if self.kind == "pi":
                 self.pi_line(start, obj, moment)
             else:
@@ -1371,11 +1434,13 @@ class Reader:
                 if isinstance(content, list) else []
             if results:
                 s["prompt"] = None
+                s["skill"] = None
                 for part in results:
                     self.claude_result(part, moment)
                 return
             if isinstance(content, str) or (isinstance(content, list) and any(
                     isinstance(p, dict) and p.get("type") == "text" for p in content)):
+                self.take_queued()
                 self.finalize_held()
                 self.complete_turn()
                 self.prompt(start, _text_parts(content) or "", moment,
@@ -1396,8 +1461,29 @@ class Reader:
         if item:
             s["item"] = item
         s["prompt"] = start
+        s["skill"] = None
         if self.ctx.full:
             self.prompts = {start: text[:MAX_KEPT]}
+
+    def queue(self, start, text, when):
+        """A prompt taken while the agent was working: noted, and handled by take_queued."""
+        moment = when if when is not None else _dec(self.s["time"])
+        nanos = None if moment is None else _time_ns(moment)
+        self.s["queued"].append([start, nanos, sha(text.strip(), 16), self.prompt_item(text)])
+        del self.s["queued"][:-MAX_QUEUED]
+
+    def take_queued(self):
+        """The queued prompts take effect, in their order: before the response they reach."""
+        s = self.s
+        queued, s["queued"] = s["queued"], []
+        for offset, when, digest, item in queued:
+            self.finalize_held()
+            self.complete_turn()
+            if item:
+                s["item"] = item
+            s["prompt"] = offset
+            s["skill"] = None
+            s["asked"] = None if when is None else [digest, when]
 
     def prompt_item(self, text):
         items = self.ctx.items
@@ -1455,7 +1541,7 @@ class Reader:
 
     def open_session(self, item):
         """The open session of the trace of item."""
-        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": []})
+        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": [], "skills": []})
 
     def in_session(self, item, times):
         """Takes a child into the open session of its trace; the span identifier of that session."""
@@ -1569,7 +1655,8 @@ class Reader:
         times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
                          attrs, content, [])
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
-                          "start": times[0] if times else None, "end": times[1] if times else None}
+                          "start": times[0] if times else None, "end": times[1] if times else None,
+                          "skills": []}
         return turn
 
     def widen_turn(self, span_id, times):
@@ -1624,11 +1711,15 @@ class Reader:
         command = arguments.get("command") if isinstance(arguments, dict) else None
         return dispatch_runs(command, self.s["cwd"]) if isinstance(command, str) else []
 
-    def pend(self, call_id, name, parent, item, source, scope, when, line, runs):
+    def pending(self, call_id, name, parent, item, source, scope, when, line, runs):
+        """A tool call whose result is not read yet, as the cursor keeps it."""
+        return {"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
+                "name": name, "start": _fmt(when), "line": line, "dispatch": runs, "kind": None, "skills": []}
+
+    def pend(self, call):
         calls = self.s["calls"]
-        calls[:] = [c for c in calls if c["id"] != call_id]
-        calls.append({"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
-                      "name": name, "start": _fmt(when), "line": line, "dispatch": runs})
+        calls[:] = [c for c in calls if c["id"] != call["id"]]
+        calls.append(call)
         del calls[:-MAX_CALLS]
 
     def pop_call(self, call_id):
@@ -1677,6 +1768,8 @@ class Reader:
         obj = self.reread(offset)
         if obj is None:
             return None
+        if self.kind == "claude" and _queued_text(obj) is not None:
+            return None if obj.get("isSidechain") is True else _queued_text(obj)
         message = obj.get("message") if isinstance(obj.get("message"), dict) else {}
         if self.kind == "pi":
             if obj.get("type") != "message" or message.get("role") != "user":
@@ -1765,11 +1858,12 @@ class Reader:
         end = begin + Decimal(duration) / 1000 if begin is not None else None
         content_texts = self.turn_content(s["prompt"], thinking, texts)
         s["prompt"] = None
+        s["skill"] = None
         scope = self.scope(item, names)
         span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
         for call_id, name, when, runs in calls:
-            self.pend(call_id, name, span_id, item, source, scope,
-                      when if when is not None else _dec(s["time"]), start, runs)
+            self.pend(self.pending(call_id, name, span_id, item, source, scope,
+                                   when if when is not None else _dec(s["time"]), start, runs))
 
     def turn_content(self, prompt, thinking, texts):
         if not self.ctx.full:
@@ -1779,6 +1873,7 @@ class Reader:
 
     def pi_result(self, message, moment):
         self.s["prompt"] = None
+        self.s["skill"] = None
         call = self.pop_call(message.get("toolCallId"))
         if call is None:
             return
@@ -1802,6 +1897,7 @@ class Reader:
             self.late_part(start, message, moment)
             return
         if not (held and mid and held["id"] == mid):
+            self.take_queued()
             self.finalize_held()
             self.complete_turn()
             self.checkpoint = (start, _copy_session(s), len(self.records))
@@ -1847,9 +1943,10 @@ class Reader:
                 text = _dumps(part["input"]) if "input" in part else None
                 if text and self.ctx.full:
                     self.args[part["id"]] = text[:MAX_KEPT]
-                self.pend(part["id"], _name(part.get("name")), last["span"], last["item"], last["source"],
-                          s["turn"]["scope"], moment if moment is not None else _dec(s["time"]), start,
-                          self.command_runs(part.get("input")))
+                self.pend(self.pending(part["id"], _name(part.get("name")), last["span"], last["item"],
+                                       last["source"], s["turn"]["scope"],
+                                       moment if moment is not None else _dec(s["time"]), start,
+                                       self.command_runs(part.get("input"))))
 
     def claude_result(self, part, moment):
         call_id = part.get("tool_use_id")
@@ -1890,13 +1987,12 @@ class Reader:
         scope = self.scope(item, held["names"])
         span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
         for call_id, name, when, line, runs in held["calls"]:
+            call = self.pending(call_id, name, span_id, item, source, scope, when, line, runs)
             if call_id in held["results"]:
                 result = held["results"][call_id]
-                call = {"id": call_id, "parent": span_id, "item": item, "source": source, "scope": scope,
-                        "name": name, "start": _fmt(when), "line": line, "dispatch": runs}
                 self.emit_call(call, result[0], result[1], result[2], 0)
             else:
-                self.pend(call_id, name, span_id, item, source, scope, when, line, runs)
+                self.pend(call)
         s["last"] = {"id": held["id"], "span": span_id, "item": item, "source": source} if held["id"] else None
 
 
@@ -2033,6 +2129,7 @@ def read_to_close(ctx, path, kind, generation, offset, state):
             start = position
             position += len(line)
             reader.feed(start, line)
+    reader.take_queued()
     reader.finalize_held()
     reader.complete_turn()
     return reader, position
