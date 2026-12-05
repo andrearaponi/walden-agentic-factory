@@ -1,24 +1,38 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-04T10:50:59Z
-last_modified: 2026-12-04T10:50:59Z
-approved_fingerprint: sha256:844bdbe069db110909f56ba47f9e7e27b54e293b11dd7cc0bc5058a1537890da
+approved_at: 2026-12-05T12:02:17Z
+last_modified: 2026-12-05T12:02:17Z
+approved_fingerprint: sha256:61856968bc08ae8ba10002eb7e71da998ec0d369e65eb86f8e669580f60f5f56
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision session-trace-hierarchy -->
 
 ## Introduction
 
 The agents of a factory run in agent CLIs, and each CLI keeps a file per session with every prompt, every response of the model and every tool call. `bin/session-costs.py` already reads those files to sum what each agent used. Nothing sends them to an observability backend, so a backend cannot show what an agent did for an item, how long a tool call took, or which model spent the tokens.
 
-This feature makes `bin/telemetry.py` of `otel-core-and-exporter` read the session files of the factory's agents, a little more at each export cycle, and export one span per response of a model and one span per tool call, with the attributes of the OpenTelemetry semantic conventions for generative AI (`gen_ai.*`). It reads the sessions of two CLIs, pi and Claude Code, in the folders where `bin/session-costs.py` finds them. It decides the item each response worked on, so that its span is in the trace of that item, and links every such span to the trace of the round.
+This feature makes `bin/telemetry.py` of `otel-core-and-exporter` read the session files of the factory's agents, a little more at each export cycle, and export them as spans with the attributes of the OpenTelemetry semantic conventions for generative AI (`gen_ai.*`). It reads the sessions of two CLIs, pi and Claude Code, in the folders where `bin/session-costs.py` finds them. It decides the item each response worked on, so that its spans are in the trace of that item, and links them to the trace of the round.
+
+**Revision `session-trace-hierarchy` (2026-12-05).** The first version exported one root `agent.turn` span per response, timed on the model's answer alone, with its tool calls as children that start after it ended: in round `wf-otel-r1`, 1,649 of 1,666 `agent.tool_call` spans started after their parent ended, and each item trace held up to 339 root spans (audit TEL-01, TEL-07). This revision gives each trace one tree whose children sit inside their parents:
+
+```
+factory.item (or factory.round, in the trace of the round)
+└─ agent.session   one per session file and trace
+   ├─ agent.turn   one per response: the call of the model and the tool calls it asked for
+   │  ├─ gen_ai.chat       the call of the model
+   │  └─ agent.tool_call   each tool call, after it
+   └─ agent.compaction
+```
+
+It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and `bin/telemetry.py --final`, the last export of a round, which `bin/close.py` runs.
 
 In this document:
 
-- *telemetry is enabled* and *telemetry is disabled*, *a setting*, *an export cycle*, *a record*, *the content* of a record, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that the requirements and the design of `otel-core-and-exporter` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`, after secrets are redacted and each text is cut at 65536 bytes;
+- *telemetry is enabled* and *telemetry is disabled*, *a setting*, *an export cycle*, *a record*, *the spool*, *the content* of a record, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that the requirements and the design of `otel-core-and-exporter` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`, after secrets are redacted and each text is cut at 65536 bytes;
 - *a session file* is a `*.jsonl` file directly in one of *the session folders* of the factory folder:
   - for pi, `~/.pi/agent/sessions/--<the folder, with "-" for each "/">--/`;
   - for Claude Code, `<config>/projects/<the folder, with "-" for every character that is not a letter, a digit or "-">/`, where `<config>` is `$CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise, and a name longer than 200 characters is found as `bin/session-costs.py` finds it;
@@ -27,14 +41,26 @@ In this document:
 - *a tool call* is one `toolCall` part of a pi response, or one `tool_use` part of a Claude Code response; *its result* is the pi `toolResult` message, or the Claude Code `tool_result` part, that carries its identifier;
 - *a prompt* is a pi `message` line whose `message.role` is `user`, or a Claude Code `user` line whose content is text and not a `tool_result`;
 - *a compaction* is a pi `compaction` line, or a Claude Code `system` line whose `subtype` is `compact_boundary`;
+- *the turn* of a response is that response and the tool calls it holds. A turn is *complete* when a later prompt or a later response follows the response in its session file, when its session file has ended, or when the final export runs;
 - *the items* are the rows of `board/STATUS.md`, "## Items"; *the worktree name* of an item is the first word of its Feature cell, as `bin/approve.sh` reads it; *the holders* of an item are the agent names in its Holder cell; *the phase* of an item is the first word of its Phase cell;
 - *the agent* of a session is the name the session was given (pi `session_info.name`, Claude Code `agentName`), as `bin/session-costs.py` reads it; *its role* is the role of its row in `team.tsv`, and *its pane* the pane of its row in `state/panes.tsv`;
-- *the exported span* of a response or a tool call is what the mock collector receives for it after `bin/telemetry.py --once`.
+- a session file *has ended* when another session file of the same agent has a first line whose time is later than the time of its last line, or when the final export runs;
+- *the spans of a session* are the `agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call` and `agent.compaction` spans of its session file;
+- *the final export* is the export cycle of `bin/telemetry.py --final`; when it does not deliver everything, each later export cycle is a final export too, until one delivers everything;
+- *the exported span* of a response or a tool call is what the mock collector receives for it after `bin/telemetry.py --once`, or after `bin/telemetry.py --final` for a span that waits for it.
 
-<!-- assumed: span names are those of PLAN.md, Queue row C: `agent.turn` for a response and `agent.tool_call` for a tool call; a compaction gets a span of its own, `agent.compaction`, because pi records the tokens that a compaction spent and they belong with the tokens of the session. -->
+<!-- assumed: span names are those of PLAN.md, Queue row C of round wf-otel-r1, for `agent.turn` and `agent.tool_call`; a compaction gets a span of its own, `agent.compaction`, because pi records the tokens that a compaction spent and they belong with the tokens of the session. -->
 <!-- assumed: the attribute names `agent.name`, `agent.role`, `agent.kind` and `agent.pane` are the ones that `script-event-hooks` gives to `agent.lifecycle`, so that a backend joins both features on them; the `gen_ai.*` names are those of the OpenTelemetry semantic conventions for generative AI; names that this feature adds take the prefix `factory.`. -->
 <!-- assumed: `gen_ai.usage.input_tokens` counts every input token of a response, cached or not, as the semantic conventions ask; both CLIs record the uncached input apart from the cache read and the cache written, so the system adds the three. -->
-<!-- assumed: a response is in the trace of one item at most. The item named by the last prompt that names one comes first, then the worktrees that the response's own tool calls name, then the one item that the agent holds; a response without any is in the trace of the round (source: PLAN.md, Queue row C, "3-level item/phase attribution"). -->
+<!-- assumed: a response is in the trace of one item at most. The item named by the last prompt that names one comes first, then the worktrees that the response's own tool calls name, then the one item that the agent holds; a response without any is in the trace of the round (source: PLAN.md of round wf-otel-r1, Queue row C, "3-level item/phase attribution"). -->
+<!-- assumed: an `agent.turn` is one response and its tool calls, as the audit's TEL-01 defines it ("[turn_start, max(llm_end, max(tool_end))]", one `gen_ai.chat` child for the call of the model), not every response after one prompt. The model, the tokens, the cost and the texts of a response move to `gen_ai.chat`, so that a sum over every span counts the tokens of a response once. -->
+<!-- assumed: a session file whose responses are in two traces gets one `agent.session` span in each, because a parent and its child share a trace; the audit's "one agent.session per gen_ai.conversation.id" holds for a conversation that stays in one trace. -->
+<!-- assumed: a span is sent once and never updated, so a span whose end is not known yet waits: an `agent.turn` until its turn is complete, an `agent.session` until its session file has ended, `factory.item` and `factory.round` until the final export. Their children are exported before them, with the parent's identifier, which every run derives the same way. -->
+<!-- assumed: `factory.round` gets the span identifier that the links of R5 already name (design of the first version: "a later feature that sends a span for the whole round gives it this one"), so those links reach a span. -->
+<!-- assumed: the scope `integration` belongs to the round's work on the integrated build: the sessions of an agent whose role is `tester`, and the turns whose tool calls name the `_integration` worktree, the name PLAN.md gives it. Everything else outside an item's trace is `round`. -->
+<!-- assumed: `factory.item.phase` leaves this feature: the first version gave the phase at export time, the defect TEL-02 of the audit, and `factory-metrics-and-lifecycle` (revision `phase-history-and-board-events`, `R13.AC1`) gives the phase at the start of each span (source: board of item B, "For A", 2026-12-05). -->
+<!-- assumed (round 0 of the design, third round, STATUS q.54): a dispatch is matched to a prompt by the receiving agent and by time, the prompt arriving while the `herdr agent prompt` call runs, with the text only to choose between two calls that qualify. Rebuilding the text that a worker receives from the orchestrator's command line needs a rule for every shell construct (variables, line breaks, here-documents); on this round's sessions the time rule linked 26 of 29 delivered dispatches, and the best text rule 24. A compaction summary is written by the CLI, not sent, so it is never counted. -->
+<!-- assumed: an item is named explicitly when a prompt starts with `Item <id>:`, as the orchestrator's role writes every dispatch (R4.AC1); no environment variable carries it (C3). -->
 
 ## Requirements
 
@@ -45,9 +71,9 @@ In this document:
 #### Acceptance Criteria
 
 1. `R1.AC1` WHILE telemetry is enabled, WHEN an export cycle runs, the system SHALL export the responses of every session file in the pi session folder of the factory folder.
-   - Acceptance check: with `HOME` set to a scratch folder that holds a pi session file of the scratch factory with two responses, `--once` sends two `agent.turn` spans.
+   - Acceptance check: with `HOME` set to a scratch folder that holds a pi session file of the scratch factory with two responses, `--once` sends two `gen_ai.chat` spans.
 2. `R1.AC2` WHILE telemetry is enabled, WHEN an export cycle runs, the system SHALL export the responses of every session file in the Claude Code session folder of the factory folder, under `$CLAUDE_CONFIG_DIR` when it is set and under `~/.claude` otherwise.
-   - Acceptance check: a Claude Code session file with two responses under `~/.claude/projects/`, and in a second run one under a scratch `$CLAUDE_CONFIG_DIR/projects/`, each make `--once` send two `agent.turn` spans.
+   - Acceptance check: a Claude Code session file with two responses under `~/.claude/projects/`, and in a second run one under a scratch `$CLAUDE_CONFIG_DIR/projects/`, each make `--once` send two `gen_ai.chat` spans.
 3. `R1.AC3` WHEN the factory folder is reached through a symbolic link, the system SHALL export the session files of the folders named after its path and after its real path.
    - Acceptance check: with the scratch factory reached through a link, one pi session file in the folder named after the link and one in the folder named after the real path are both exported.
 4. `R1.AC4` The system SHALL export no session file outside the session folders of the factory folder.
@@ -55,61 +81,61 @@ In this document:
 5. `R1.AC5` IF no session folder of the factory folder exists, THEN the system SHALL end the export cycle with what the spool holds and count it as successful.
    - Acceptance check: with `HOME` pointing at an empty scratch folder and no `$CLAUDE_CONFIG_DIR`, `--once` exits 0 and sends the records of the spool.
 6. `R1.AC6` IF a session file or a session folder cannot be read, THEN the system SHALL export the other session files and the spool, and count the export cycle as successful.
-   - Acceptance check: with one session file made unreadable beside a readable one, `--once` exits 0 and sends the turns of the readable one.
+   - Acceptance check: with one session file made unreadable beside a readable one, `--once` exits 0 and sends the `gen_ai.chat` spans of the readable one.
 7. `R1.AC7` WHILE telemetry is disabled, WHEN `bin/telemetry.py --once` runs, the system SHALL send no span of any session file.
    - Acceptance check: with session files in place and the endpoint unset, the mock collector receives no request.
 8. `R1.AC8` The system SHALL leave every session file unchanged.
-   - Acceptance check: the bytes and the modification time of every session file are the same before and after `--once` and after `--daemon` ran a cycle.
+   - Acceptance check: the bytes and the modification time of every session file are the same before and after `--once`, after `--final`, and after `--daemon` ran a cycle.
 
-### R2 One span per response
+### R2 One span per call of the model
 
 **User Story:** As an operator, I want each answer of a model as a span with its model and its tokens, so that I can see what each agent spent and when.
 
 #### Acceptance Criteria
 
-1. `R2.AC1` WHEN an export cycle reads a complete response, the system SHALL export one span named `agent.turn` for it.
-   - Acceptance check: a pi session with three responses gives three `agent.turn` spans; a Claude Code session with one response written over three lines, one per part, gives one.
-2. `R2.AC2` The system SHALL give each `agent.turn` span the attributes `gen_ai.operation.name` = `chat`, `gen_ai.provider.name`, `gen_ai.request.model` and `gen_ai.conversation.id`.
+1. `R2.AC1` WHEN an export cycle reads a complete response, the system SHALL export one span named `gen_ai.chat` for it.
+   - Acceptance check: a pi session with three responses gives three `gen_ai.chat` spans; a Claude Code session with one response written over three lines, one per part, gives one.
+2. `R2.AC2` The system SHALL give each `gen_ai.chat` span the attributes `gen_ai.operation.name` = `chat`, `gen_ai.provider.name`, `gen_ai.request.model` and `gen_ai.conversation.id`.
    - Acceptance check: the span of a pi response of model `m-one` from provider `p-one` in session `s-one` has `chat`, `p-one`, `m-one` and `s-one`; the span of a Claude Code response has `gen_ai.provider.name` = `anthropic` and its `message.model`.
-3. `R2.AC3` WHERE the session records the model that answered a response, the system SHALL give its `agent.turn` span the attribute `gen_ai.response.model` with that model.
+3. `R2.AC3` WHERE the session records the model that answered a response, the system SHALL give its `gen_ai.chat` span the attribute `gen_ai.response.model` with that model.
    - Acceptance check: a pi response with `responseModel` `m-two` carries `gen_ai.response.model` = `m-two`; a pi response without `responseModel` carries no such attribute.
-4. `R2.AC4` The system SHALL give each `agent.turn` span the integer attributes `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, and `gen_ai.usage.input_tokens` equal to the uncached input plus the cache read plus the cache written.
+4. `R2.AC4` The system SHALL give each `gen_ai.chat` span the integer attributes `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, and `gen_ai.usage.input_tokens` equal to the uncached input plus the cache read plus the cache written.
    - Acceptance check: a pi response with `input` 4, `output` 196, `cacheRead` 1305 and `cacheWrite` 5824 gives 196, 1305, 5824 and 7133; a Claude Code response with the same numbers under its own names gives the same four values.
 5. `R2.AC5` WHEN a Claude Code response is written over several lines, the system SHALL count its tokens once.
    - Acceptance check: the response of three lines of `R2.AC1`, each with `output_tokens` 50, gives `gen_ai.usage.output_tokens` = 50.
-6. `R2.AC6` WHERE the session records the cost that the CLI estimated for a response, the system SHALL give its `agent.turn` span the attribute `factory.cost.estimated_usd` with that number.
+6. `R2.AC6` WHERE the session records the cost that the CLI estimated for a response, the system SHALL give its `gen_ai.chat` span the attribute `factory.cost.estimated_usd` with that number.
    - Acceptance check: a pi response with `usage.cost.total` 0.033317 gives 0.033317; a Claude Code response, whose CLI records no cost per response, has no such attribute.
-7. `R2.AC7` The system SHALL give each `agent.turn` span the attribute `agent.kind` with the CLI of its session, `pi` or `claude`.
-   - Acceptance check: the spans of a pi session carry `pi`, and those of a Claude Code session carry `claude`.
-8. `R2.AC8` WHEN the session names the agent, the system SHALL give each `agent.turn` span of that session the attributes `agent.name` and `gen_ai.agent.name` with its name.
-   - Acceptance check: a pi session named `wf-spec` and a Claude Code session whose `agentName` is `wf-impl` give spans with those names in both attributes; the spans of a pi session with no name carry neither attribute.
-9. `R2.AC9` WHEN the agent of a session has a row in `team.tsv`, the system SHALL give its `agent.turn` spans the attribute `agent.role` with the role of that row.
-   - Acceptance check: with `team.tsv` giving `wf-spec` the role `spec`, its spans carry `agent.role` = `spec`; the spans of an agent without a row carry no `agent.role`.
-10. `R2.AC10` WHEN the agent of a session has a row in `state/panes.tsv`, the system SHALL give its `agent.turn` spans the attribute `agent.pane` with the pane of that row.
-    - Acceptance check: with `state/panes.tsv` giving `wf-spec` the pane `p-7`, its spans carry `agent.pane` = `p-7`; the spans of an agent without a row carry no `agent.pane`.
-11. `R2.AC11` The system SHALL give a pi `agent.turn` span the start time of the response and an end time later by the `durationMs` of the response.
+7. `R2.AC7` The system SHALL give each span of a session the attribute `agent.kind` with the CLI of its session, `pi` or `claude`.
+   - Acceptance check: the `agent.session`, `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans of a pi session carry `pi`, and those of a Claude Code session carry `claude`.
+8. `R2.AC8` WHEN the session names the agent, the system SHALL give each span of that session the attributes `agent.name` and `gen_ai.agent.name` with its name.
+   - Acceptance check: a pi session named `wf-spec` and a Claude Code session whose `agentName` is `wf-impl` give spans of every name of `R2.AC7` with those names in both attributes; the spans of a pi session with no name carry neither attribute.
+9. `R2.AC9` WHEN the agent of a session has a row in `team.tsv`, the system SHALL give each span of that session the attribute `agent.role` with the role of that row.
+   - Acceptance check: with `team.tsv` giving `wf-spec` the role `spec`, its `agent.session`, `agent.turn` and `gen_ai.chat` spans carry `agent.role` = `spec`; the spans of an agent without a row carry no `agent.role`.
+10. `R2.AC10` WHEN the agent of a session has a row in `state/panes.tsv`, the system SHALL give each span of that session the attribute `agent.pane` with the pane of that row.
+    - Acceptance check: with `state/panes.tsv` giving `wf-spec` the pane `p-7`, its `agent.session`, `agent.turn` and `gen_ai.chat` spans carry `agent.pane` = `p-7`; the spans of an agent without a row carry no `agent.pane`.
+11. `R2.AC11` The system SHALL give a pi `gen_ai.chat` span the start time of the response and an end time later by the `durationMs` of the response.
     - Acceptance check: a pi response whose `message.timestamp` is `T` milliseconds and whose `durationMs` is 6758 arrives with `startTimeUnixNano` `T`·10⁶ and `endTimeUnixNano` (`T` + 6758)·10⁶.
-12. `R2.AC12` The system SHALL give a Claude Code `agent.turn` span the time of the session line before its first line as start time, or, for a response that starts its file, the time of its first line, and the time of its last line as end time.
+12. `R2.AC12` The system SHALL give a Claude Code `gen_ai.chat` span the time of the session line before its first line as start time, or, for a response that starts its file, the time of its first line, and the time of its last line as end time.
     - Acceptance check: a Claude Code response whose prompt line is at `T0` and whose last part is at `T1` arrives with start `T0` and end `T1`; a response on the first line of its file at `T2` starts at `T2`.
 13. `R2.AC13` WHILE no prompt, no tool result and no line of another response follows a Claude Code response in its session file, the system SHALL hold that response back until its file has not changed for 60 seconds.
-    - Acceptance check: a session ending with the first part of a response sends no span; after a second part of it and a `system` line are appended, still none; after a prompt line is appended, one span with both parts; in a second session that ends the same way, after the file's modification time is set 61 seconds back, one span.
+    - Acceptance check: a session ending with the first part of a response sends no `gen_ai.chat` span; after a second part of it and a `system` line are appended, still none; after a prompt line is appended, one `gen_ai.chat` span with both parts; in a second session that ends the same way, after the file's modification time is set 61 seconds back, one `gen_ai.chat` span.
 14. `R2.AC14` WHEN an export cycle reads a compaction, the system SHALL export one span named `agent.compaction`, with the token attributes of `R2.AC4` when the session records the tokens the compaction spent.
     - Acceptance check: a pi compaction with `usage` gives an `agent.compaction` span with its tokens; a Claude Code `compact_boundary` gives one without token attributes.
-15. `R2.AC15` WHERE the session records the identifier that the provider gave a response, the system SHALL give its `agent.turn` span the attribute `gen_ai.response.id` with that identifier.
+15. `R2.AC15` WHERE the session records the identifier that the provider gave a response, the system SHALL give its `gen_ai.chat` span the attribute `gen_ai.response.id` with that identifier.
     - Acceptance check: a pi response with `responseId` `r-one` and a Claude Code response with `message.id` `msg-one` carry those values; a pi response without `responseId` carries no such attribute.
 
 ### R3 One span per tool call
 
-**User Story:** As an operator, I want each tool call of an agent as a span under the response that asked for it, so that I can see where the time of a round went.
+**User Story:** As an operator, I want each tool call of an agent as a span inside the turn that asked for it, so that I can see where the time of a round went.
 
 #### Acceptance Criteria
 
 1. `R3.AC1` WHEN an export cycle reads the result of a tool call, the system SHALL export one span named `agent.tool_call` for the tool call.
    - Acceptance check: a pi response with two tool calls followed by their two results gives two `agent.tool_call` spans; so does the same in Claude Code.
-2. `R3.AC2` The system SHALL make each `agent.tool_call` span a child of the `agent.turn` span of the response that holds the tool call, in the same trace.
-   - Acceptance check: the `parentSpanId` of each tool call span equals the `spanId` of its response's span, and their `traceId` values are equal.
-3. `R3.AC3` The system SHALL give each `agent.tool_call` span the attributes `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name` and `gen_ai.tool.call.id`, and the agent attributes of `R2.AC7` to `R2.AC10`.
-   - Acceptance check: a call of the tool `bash` with the identifier `toolu_x` gives `execute_tool`, `bash` and `toolu_x`, and the name, kind, role and pane of its session's agent.
+2. `R3.AC2` The system SHALL make each `agent.tool_call` span a child of the `agent.turn` span of the turn that holds the tool call, in the same trace.
+   - Acceptance check: the `parentSpanId` of each tool call span equals the `spanId` of the `agent.turn` span of its response, and their `traceId` values are equal.
+3. `R3.AC3` The system SHALL give each `agent.tool_call` span the attributes `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name` and `gen_ai.tool.call.id`.
+   - Acceptance check: a call of the tool `bash` with the identifier `toolu_x` gives `execute_tool`, `bash` and `toolu_x`.
 4. `R3.AC4` The system SHALL give a pi `agent.tool_call` span the end time of its result's `timestamp` and a start time earlier by the result's `durationMs`.
    - Acceptance check: a pi result at `T` milliseconds with `durationMs` 615 gives start (`T` − 615)·10⁶ and end `T`·10⁶.
 5. `R3.AC5` The system SHALL give a Claude Code `agent.tool_call` span the time of the line of its tool call as start time and the time of the line of its result as end time.
@@ -117,7 +143,7 @@ In this document:
 6. `R3.AC6` WHEN the result of a tool call says it is an error, the system SHALL export the `agent.tool_call` span with status error.
    - Acceptance check: a pi result with `isError` true and a Claude Code `tool_result` with `is_error` true give `status.code` 2; results without an error give spans with no `status.code` 2.
 7. `R3.AC7` WHILE the result of a tool call is not in its session file, the system SHALL export no span for that tool call.
-   - Acceptance check: a response with one tool call and no result gives its `agent.turn` span and no `agent.tool_call` span; after the result is appended, the next `--once` sends the tool call span, once.
+   - Acceptance check: a response with one tool call and no result gives its `gen_ai.chat` span and no `agent.tool_call` span; after the result is appended, the next `--once` sends the tool call span, once.
 
 ### R4 The item of a response
 
@@ -125,22 +151,22 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R4.AC1` WHEN a prompt starts with `Item <id>:` and `<id>` is one of the items, the system SHALL put the responses that follow that prompt in the session in the trace of item `<id>`.
-   - Acceptance check: with items `A` and `C`, a prompt `Item C: read the board` followed by two responses gives two `agent.turn` spans with the `traceId` of item `C`.
-2. `R4.AC2` WHEN a prompt does not start with `Item <id>:` and names `board/<id>-` of exactly one item, the system SHALL put the responses that follow it in the trace of that item.
+1. `R4.AC1` WHEN a prompt starts with `Item <id>:` and `<id>` is one of the items, the system SHALL put the turns of the responses that follow that prompt in the session in the trace of item `<id>`.
+   - Acceptance check: with items `A` and `C`, a prompt `Item C: read the board` followed by two responses gives two `gen_ai.chat` spans and two `agent.turn` spans with the `traceId` of item `C`.
+2. `R4.AC2` WHEN a prompt does not start with `Item <id>:` and names `board/<id>-` of exactly one item, the system SHALL put the turns of the responses that follow it in the trace of that item.
    - Acceptance check: a prompt `go on with board/A-core.md` gives the responses after it the `traceId` of item `A`; a prompt naming `board/A-x.md` and `board/C-y.md` does not.
-3. `R4.AC3` WHEN a prompt names no item, the system SHALL keep for the responses that follow it the item of the last prompt of the session that named one.
-   - Acceptance check: `Item C: start`, a response, `continue`, a response: both spans have the `traceId` of item `C`; a later `Item A: start` moves the next response to item `A`.
-4. `R4.AC4` WHEN no prompt before a response names an item, and its tool calls name a path under `wt/<repo>/<name>` for the worktree name of exactly one item, the system SHALL put that response in the trace of that item.
+3. `R4.AC3` WHEN a prompt names no item, the system SHALL keep for the turns of the responses that follow it the item of the last prompt of the session that named one.
+   - Acceptance check: `Item C: start`, a response, `continue`, a response: both `gen_ai.chat` spans have the `traceId` of item `C`; a later `Item A: start` moves the next response to item `A`.
+4. `R4.AC4` WHEN no prompt before a response names an item, and its tool calls name a path under `wt/<repo>/<name>` for the worktree name of exactly one item, the system SHALL put the turn of that response in the trace of that item.
    - Acceptance check: with item `A` of worktree name `core`, a response with no naming prompt whose tool call reads `wt/repo/core/x.py` gets the `traceId` of item `A`; one whose tool calls name the worktrees of two items does not.
-5. `R4.AC5` WHEN neither a prompt nor the tool calls of a response give it an item, and the agent of its session is a holder of exactly one item, the system SHALL put that response in the trace of that item.
+5. `R4.AC5` WHEN neither a prompt nor the tool calls of a response give it an item, and the agent of its session is a holder of exactly one item, the system SHALL put the turn of that response in the trace of that item.
    - Acceptance check: with `wf-impl` the holder of item `B` only, a response of `wf-impl` without a naming prompt or path gets the `traceId` of item `B`; with `wf-impl` holder of `B` and `D`, it gets the `traceId` of the round.
-6. `R4.AC6` WHEN none of `R4.AC1` to `R4.AC5` gives a response an item, the system SHALL put it in the trace of the round.
+6. `R4.AC6` WHEN none of `R4.AC1` to `R4.AC5` gives a response an item, the system SHALL put its turn in the trace of the round.
    - Acceptance check: a response of an unnamed session with no prompt naming an item and no path of a worktree has the `traceId` of the round.
-7. `R4.AC7` WHEN a response is put in the trace of an item, the system SHALL give its span the attributes `factory.item.id`, the item, `factory.item.phase`, its phase when the span is exported, and `factory.item.source`, one of `prompt`, `path` or `holder` after the rule that chose it.
-   - Acceptance check: the spans of `R4.AC1`, `R4.AC4` and `R4.AC5` carry `prompt`, `path` and `holder` with their item and that item's phase in `board/STATUS.md`; the span of `R4.AC6` carries none of the three.
-8. `R4.AC8` IF `board/STATUS.md` does not exist or has no "## Items" table, THEN the system SHALL put every response in the trace of the round and still export it.
-   - Acceptance check: with `board/STATUS.md` removed, a prompt `Item C: go` and its response give a span with the `traceId` of the round, and `--once` exits 0.
+7. `R4.AC7` WHEN a response is put in the trace of an item, the system SHALL give its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans the attributes `factory.item.id`, the item, and `factory.item.source`, one of `prompt`, `path` or `holder` after the rule that chose it.
+   - Acceptance check: the spans of `R4.AC1`, `R4.AC4` and `R4.AC5` carry `prompt`, `path` and `holder` with their item; the spans of `R4.AC6` carry neither attribute.
+8. `R4.AC8` IF `board/STATUS.md` does not exist or has no "## Items" table, THEN the system SHALL put every turn in the trace of the round and still export it.
+   - Acceptance check: with `board/STATUS.md` removed, a prompt `Item C: go` and its response give a `gen_ai.chat` span with the `traceId` of the round, and `--once` exits 0.
 9. `R4.AC9` WHEN an export cycle reads a compaction, the system SHALL put its `agent.compaction` span in the trace that `R4.AC1`, `R4.AC2`, `R4.AC3` and `R4.AC5` give at its place in the session, or in the trace of the round.
    - Acceptance check: a compaction after `Item C: start` has the `traceId` of item `C`; a compaction in a session without a naming prompt, whose agent holds no item, has the `traceId` of the round.
 
@@ -151,11 +177,11 @@ In this document:
 #### Acceptance Criteria
 
 1. `R5.AC1` WHEN an `agent.turn` span is in the trace of an item, the system SHALL give it one span link whose trace identifier is that of the round.
-   - Acceptance check: the span of `R4.AC1` has one entry in `links`, whose `traceId` is the `traceId` that `otel-core-and-exporter` defines for the round of the scratch factory, with a `spanId` of 16 hexadecimal characters not all zero.
+   - Acceptance check: the `agent.turn` span of `R4.AC1` has one entry in `links`, whose `traceId` is the `traceId` that `otel-core-and-exporter` defines for the round of the scratch factory, with a `spanId` of 16 hexadecimal characters not all zero.
 2. `R5.AC2` The system SHALL give every link to the round the same span identifier, in every run and from every session.
    - Acceptance check: the links of turns of two sessions, exported by two separate runs, carry the same `spanId`.
 3. `R5.AC3` WHEN an `agent.turn` span is in the trace of the round, the system SHALL give it no span link.
-   - Acceptance check: the span of `R4.AC6` has no `links`, or an empty list.
+   - Acceptance check: the `agent.turn` span of `R4.AC6` has no `links`, or an empty list.
 
 ### R6 Content only in full capture
 
@@ -164,56 +190,183 @@ In this document:
 #### Acceptance Criteria
 
 1. `R6.AC1` WHILE `FACTORY_OTEL_CAPTURE` is not `full`, the system SHALL export no text of a prompt, of the thinking or the text of a response, of the arguments of a tool call or of its result.
-   - Acceptance check: a session whose prompt, thinking, response text, tool arguments and tool result each hold a distinct marker text is exported with capture unset and with `metadata`; no received body holds any marker.
-2. `R6.AC2` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export the text of the prompt that comes just before a response in its session, and the thinking and text of the response, as attributes of its `agent.turn` span.
-   - Acceptance check: in `full` capture, the span of the first response after the prompt holds the markers of the prompt, of its thinking and of its text, each in an attribute of its own; the span of a later response that follows a tool result holds no prompt marker.
+   - Acceptance check: a session whose prompt, thinking, response text, tool arguments and tool result each hold a distinct marker text is exported with capture unset and with `metadata`, through `--final`; no received body holds any marker.
+2. `R6.AC2` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export the text of the prompt that comes just before a response in its session, and the thinking and text of the response, as attributes of its `gen_ai.chat` span.
+   - Acceptance check: in `full` capture, the `gen_ai.chat` span of the first response after the prompt holds the markers of the prompt, of its thinking and of its text, each in an attribute of its own; the `gen_ai.chat` span of a later response that follows a tool result holds no prompt marker, and no `agent.turn` or `agent.session` span holds any marker.
 3. `R6.AC3` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export the arguments and the result of a tool call as attributes of its `agent.tool_call` span.
    - Acceptance check: in `full` capture, the tool call span holds the markers of its arguments and of its result, each in an attribute of its own.
 4. `R6.AC4` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export each text of `R6.AC2` and `R6.AC3` with every secret that `otel-core-and-exporter` redacts replaced by `[REDACTED]`.
    - Acceptance check: a tool argument holding a `Bearer` token and a tool result holding a `ghp_` token arrive with `[REDACTED]` in their place, and no received body holds either token.
 5. `R6.AC5` IF a text of `R6.AC2` or `R6.AC3` is longer than 65536 bytes, THEN the system SHALL export it cut to at most 65536 bytes, with `truncated` = `true` on its span.
-   - Acceptance check: in `full` capture, a tool result of 70000 bytes arrives with at most 65536 bytes, and its `agent.tool_call` span has `truncated` = `true`; the span of its response has no `truncated` attribute.
+   - Acceptance check: in `full` capture, a tool result of 70000 bytes arrives with at most 65536 bytes, and its `agent.tool_call` span has `truncated` = `true`; the `gen_ai.chat` and `agent.turn` spans of its response have no `truncated` attribute.
 6. `R6.AC6` The system SHALL export no path that a tool call names outside the texts of `R6.AC2` and `R6.AC3`.
-   - Acceptance check: in `metadata` capture, a tool call that reads `wt/repo/core/marker-file.py` gives spans in whose bodies `marker-file` does not appear, while the span of its response is in the trace of the item of worktree `core`.
+   - Acceptance check: in `metadata` capture, a tool call that reads `wt/repo/core/marker-file.py` gives spans in whose bodies `marker-file` does not appear, after `--final`, while the spans of its turn are in the trace of the item of worktree `core`.
 
-### R7 Each response and tool call is sent once
+### R7 Each span is sent once
 
 **User Story:** As an operator, I want the backend to count each response and each tool call once, also when the exporter stops and starts again, so that the tokens and the times it sums are true.
 
 #### Acceptance Criteria
 
-1. `R7.AC1` WHEN an export cycle starts after an earlier cycle exported the spans of a session file, the system SHALL send only the spans of what was appended to that file since.
-   - Acceptance check: after `--once` exported two responses and one more was appended, a second `--once` sends one `agent.turn` span.
+1. `R7.AC1` WHEN an export cycle starts after an earlier cycle exported the spans of a session file, the system SHALL send only the spans of what was appended to that file since, and the spans it held back.
+   - Acceptance check: after `--once` exported two responses and one more was appended, a second `--once` sends one `gen_ai.chat` span; over both runs each `spanId` arrives once.
 2. `R7.AC2` WHEN the daemon is stopped and started again, the system SHALL send no span that a cycle before the stop exported.
-   - Acceptance check: a daemon exports two responses, `--stop`, one response is appended, `--daemon` again: over all requests, each response's span arrives once, three in all.
-3. `R7.AC3` WHEN the result of a tool call is read in a later export cycle than its response, the system SHALL send in that cycle the tool call span and not the response span again.
-   - Acceptance check: in the check of `R3.AC7`, the second `--once` sends one `agent.tool_call` span and no `agent.turn` span.
+   - Acceptance check: a daemon exports two responses, `--stop`, one response is appended, `--daemon` again, then `--final`: over all requests, each `spanId` arrives once, with three `gen_ai.chat` and three `agent.turn` spans in all.
+3. `R7.AC3` WHEN the result of a tool call is read in a later export cycle than its response, the system SHALL send in that cycle the tool call span and not the `gen_ai.chat` span again.
+   - Acceptance check: in the check of `R3.AC7`, the second `--once` sends one `agent.tool_call` span and no `gen_ai.chat` span.
 4. `R7.AC4` IF an export cycle fails, THEN the system SHALL send in a later cycle the spans it did not deliver, with the same span identifiers.
-   - Acceptance check: `--once` against a collector that answers 503, then `--once` against one that answers 200: the second sends every `agent.turn` and `agent.tool_call` span, with the `spanId` values of the first attempt.
-5. `R7.AC5` The system SHALL derive the span identifier of a response from its session and its own identifier in the session, so that the same response gives the same span identifier in every run.
-   - Acceptance check: a session file exported once, then exported again after `state/telemetry/cursors.json` is removed, gives the same `spanId` for each response both times, equal to the value the test computes from the formula of the design.
+   - Acceptance check: `--once` against a collector that answers 503, then `--once` against one that answers 200: the second sends every `gen_ai.chat` and `agent.tool_call` span, with the `spanId` values of the first attempt.
+5. `R7.AC5` The system SHALL derive the span identifiers of the `agent.turn` and `gen_ai.chat` spans of a response from its session and its own identifier in the session, so that the same response gives the same span identifiers in every run.
+   - Acceptance check: a session file exported through `--final`, then exported again through `--final` after `state/telemetry/cursors.json` is removed, gives the same `spanId` for the `agent.turn` and for the `gen_ai.chat` span of each response both times, each equal to the value the test computes from the formula of the design.
 6. `R7.AC6` IF a line of a session file is not complete or not valid JSON, THEN the system SHALL skip an invalid line, wait for an incomplete last line, and export the responses around them.
-   - Acceptance check: a session with a response, a line that is not JSON, and a response whose line has no newline yet sends one span; after the newline is appended, the next `--once` sends the second, once.
+   - Acceptance check: a session with a response, a line that is not JSON, and a response whose line has no newline yet sends one `gen_ai.chat` span; after the newline is appended, the next `--once` sends the second, once.
 7. `R7.AC7` IF a session file is shorter than what was read of it, THEN the system SHALL read it again from its start.
-   - Acceptance check: after a session file was exported, then replaced by a shorter one with a new response, `--once` sends the new response.
+   - Acceptance check: after a session file was exported, then replaced by a shorter one with a new response, `--once` sends the `gen_ai.chat` span of the new response.
+
+### R8 A turn holds the call of the model and its tool calls
+
+**User Story:** As an operator reading a waterfall, I want a turn to last from the call of the model to the end of the last tool call it asked for, so that its children sit inside it and its duration is the real time the turn took.
+
+#### Acceptance Criteria
+
+1. `R8.AC1` WHEN the turn of a response is complete, the system SHALL export one span named `agent.turn` for it.
+   - Acceptance check: a pi session with a prompt, a response with one tool call, its result, and a second response gives, after `--final`, two `agent.turn` spans; a Claude Code session of the same shape gives two.
+2. `R8.AC2` WHILE the turn of a response is not complete, the system SHALL export no `agent.turn` span for it.
+   - Acceptance check: a pi session that ends with a response, its tool call and the result sends with `--once` the `gen_ai.chat` and `agent.tool_call` spans and no `agent.turn` span; after a prompt is appended, the next `--once` sends that `agent.turn` span, once.
+3. `R8.AC3` The system SHALL make the `gen_ai.chat` span of a response a child of the `agent.turn` span of its turn, in the same trace.
+   - Acceptance check: the `parentSpanId` of each `gen_ai.chat` span equals the `spanId` of the `agent.turn` span of its response, and their `traceId` values are equal.
+4. `R8.AC4` The system SHALL give each `agent.turn` span the earliest start time and the latest end time of its `gen_ai.chat` span and its `agent.tool_call` spans.
+   - Acceptance check: a pi response at `T` with `durationMs` 1000 and a tool call whose result is at `T` + 5000 with `durationMs` 3000 give an `agent.turn` span from `T` to `T` + 5000 ms; a Claude Code response whose last `tool_result` comes 40 seconds after its first line gives an `agent.turn` span that ends at that `tool_result`.
+5. `R8.AC5` IF a tool call of a turn has no result when the turn is complete, THEN the system SHALL export the `agent.turn` span with the times of its other children.
+   - Acceptance check: a pi response with one tool call and no result, followed by a prompt, gives an `agent.turn` span with the start and end of its `gen_ai.chat` span, and no `agent.tool_call` span.
+6. `R8.AC6` WHERE the session records its conversation identifier, the system SHALL give each `agent.turn` span the attribute `gen_ai.conversation.id` with that identifier.
+   - Acceptance check: the `agent.turn` span of a pi response in session `s-one` carries `gen_ai.conversation.id` = `s-one`.
+7. `R8.AC7` The system SHALL give an `agent.turn` span none of the token attributes of `R2.AC4` and no cost attribute of `R2.AC6`.
+   - Acceptance check: the `agent.turn` span of a pi response with tokens and a cost carries no `gen_ai.usage.*` and no `factory.cost.estimated_usd` attribute, while its `gen_ai.chat` span carries them.
+
+### R9 A session holds the turns of a session file in a trace
+
+**User Story:** As an operator, I want the turns of one conversation of an agent grouped under one span, so that I can read what one conversation did and how long it lasted.
+
+#### Acceptance Criteria
+
+1. `R9.AC1` WHEN a session file has ended, the system SHALL export one span named `agent.session` for each trace that its turns or its compactions are in.
+   - Acceptance check: after `--final`, a pi session file whose responses are all after `Item C: start` gives one `agent.session` span in the trace of item `C`; a Claude Code session file with responses after `Item C: start` and after `Item A: start` gives two, one in each trace.
+2. `R9.AC2` WHILE a session file has not ended, the system SHALL export no `agent.session` span for it.
+   - Acceptance check: `--once` on a session file whose agent has no other session file sends no `agent.session` span; after a second session file of the same agent, whose first line is later than the last line of the first file, is added, the next `--once` sends the `agent.session` span of the first file, and none of the second.
+3. `R9.AC3` The system SHALL make each `agent.turn` and each `agent.compaction` span a child of the `agent.session` span of its session file in its trace.
+   - Acceptance check: the `parentSpanId` of every `agent.turn` and `agent.compaction` span equals the `spanId` of the `agent.session` span with the same `traceId` and the same session file.
+4. `R9.AC4` The system SHALL give each `agent.session` span the earliest start time and the latest end time of its children.
+   - Acceptance check: a session file whose first turn starts at `T0` and whose last turn ends at `T1` gives an `agent.session` span from `T0` to `T1`.
+5. `R9.AC5` WHERE the session records its conversation identifier, the system SHALL give each of its `agent.session` spans the attribute `gen_ai.conversation.id` with that identifier.
+   - Acceptance check: the `agent.session` span of a pi session `s-one` carries `s-one`, and that of a Claude Code session carries its `sessionId`.
+6. `R9.AC6` WHEN an `agent.session` span is in the trace of an item, the system SHALL give it the attribute `factory.item.id` with that item.
+   - Acceptance check: the `agent.session` span of item `C` in `R9.AC1` carries `factory.item.id` = `C`; the `agent.session` span in the trace of the round carries no `factory.item.id`.
+7. `R9.AC7` IF a turn or a compaction of a session file is read after the `agent.session` span of that file in its trace was exported, THEN the system SHALL make it a child of a new `agent.session` span, with another span identifier, exported when the session file has ended again.
+   - Acceptance check: after `--final` exported the `agent.session` span of a session file, a prompt and a response are appended and `--final` runs again: it sends one new `agent.session` span with another `spanId`, parent of the new `agent.turn` span, and does not send the first `agent.session` span again.
+8. `R9.AC8` The system SHALL derive the span identifier of an `agent.session` span from its session file and its trace, so that the same session gives the same span identifier in every run.
+   - Acceptance check: the session of `R7.AC5`, exported twice through `--final` with `state/telemetry/cursors.json` removed between the runs, gives the same `agent.session` `spanId` both times, equal to the value the test computes from the formula of the design.
+
+### R10 One root per trace
+
+**User Story:** As an operator, I want each trace to have one root that holds everything in it, so that I can read the critical path of an item from the top.
+
+#### Acceptance Criteria
+
+1. `R10.AC1` WHEN the final export runs, the system SHALL export one span named `factory.item` for each item whose trace holds a span that the system exported in the round.
+   - Acceptance check: with spans exported for items `A` and `C` and none for item `B`, `--final` sends one `factory.item` span with the `traceId` of item `A`, one with that of item `C`, and none with that of item `B`; an earlier `--once` sent no `factory.item` span.
+2. `R10.AC2` WHEN the final export runs, the system SHALL export one span named `factory.round` in the trace of the round, with the span identifier of the links of `R5`.
+   - Acceptance check: `--final` sends one `factory.round` span whose `traceId` and `spanId` equal the `traceId` and `spanId` of the link of the `agent.turn` span of `R5.AC1`; an earlier `--once` sent none.
+3. `R10.AC3` The system SHALL make each `agent.session` span a child of the `factory.item` span of its trace, or of the `factory.round` span in the trace of the round.
+   - Acceptance check: the `parentSpanId` of the `agent.session` span of item `C` equals the `spanId` of the `factory.item` span of item `C`, and that of an `agent.session` span in the trace of the round equals the `spanId` of `factory.round`.
+4. `R10.AC4` WHEN a span record of the spool has no parent span identifier, the system SHALL export it as a child of the `factory.item` span of its item, or of the `factory.round` span when it names no item.
+   - Acceptance check: a spool span record of item `A` without `parent_span_id` arrives with the `parentSpanId` of the `factory.item` span of item `A`; one without an item arrives with the `spanId` of `factory.round` as `parentSpanId`; one with a `parent_span_id` keeps it.
+5. `R10.AC5` The system SHALL give each `factory.item` span the earliest start time and the latest end time of the spans of its trace that the system exported.
+   - Acceptance check: with a spool span of item `A` that starts at `T0` and a session turn of item `A` that ends at `T1` later than every other span of item `A`, the `factory.item` span of item `A` runs from `T0` to `T1`.
+6. `R10.AC6` The system SHALL give the `factory.round` span the earliest start time and the latest end time of every span that the system exported in the round.
+   - Acceptance check: with spans of item `A` and of the round, the `factory.round` span starts at the earliest of their starts and ends at the latest of their ends.
+7. `R10.AC7` The system SHALL give each `factory.item` span the attribute `factory.item.id` with its item.
+   - Acceptance check: the `factory.item` span of item `A` carries `factory.item.id` = `A`.
+8. `R10.AC8` WHEN a final export runs after one that delivered the `factory.item` and `factory.round` spans, the system SHALL send neither again.
+   - Acceptance check: a second `--final` after a successful one sends no `factory.item` and no `factory.round` span.
+9. `R10.AC9` The system SHALL give every span of a session, and every span whose parent is a `factory.item` or a `factory.round` span, a start time not before, and an end time not after, those of its parent.
+   - Acceptance check: after a scratch round of a pi and a Claude Code session with prompts for two items, tool calls, a compaction and spool spans, ending with `--final`, every received span whose parent was received has `startTimeUnixNano` ≥ the parent's and `endTimeUnixNano` ≤ the parent's: the count of spans outside their parent is 0.
+10. `R10.AC10` The system SHALL export no span without a parent in the trace of an item, other than the `factory.item` span of that item.
+    - Acceptance check: after the round of `R10.AC9`, each item trace holds exactly one received span without `parentSpanId`, named `factory.item`, and every span of that trace reaches it through received parents.
+11. `R10.AC11` The system SHALL give each `factory.item` span one span link to the `factory.round` span.
+    - Acceptance check: the `factory.item` span of item `A` has one entry in `links`, whose `traceId` and `spanId` are those of the received `factory.round` span.
+
+### R11 The final export
+
+**User Story:** As an operator closing a round, I want one command that exports what is left and the spans that wait for the end, so that the backend holds the whole tree of the round.
+
+#### Acceptance Criteria
+
+1. `R11.AC1` WHILE telemetry is enabled, WHEN `bin/telemetry.py --final` runs, the system SHALL run one export cycle that also exports every `agent.turn` and `agent.session` span it holds back.
+   - Acceptance check: with a session whose last turn and whose session span wait, `--final` exits 0 and sends that `agent.turn` and that `agent.session` span.
+2. `R11.AC2` WHILE telemetry is disabled, WHEN `bin/telemetry.py --final` runs, the system SHALL exit with status 0, send no request, and leave `state/telemetry/` as it was.
+   - Acceptance check: with session files in place and the endpoint unset, `--final` exits 0, the mock collector receives no request, and no file of `state/telemetry/` is created, changed or removed.
+3. `R11.AC3` IF the final export does not deliver every span, THEN the system SHALL send the spans it did not deliver in the next export cycle, by `--once`, `--final` or the daemon, with the same span identifiers.
+   - Acceptance check: after `--final` against a collector that answers 503, a following `--once` against one that answers 200 sends the `agent.turn`, `agent.session`, `factory.item` and `factory.round` spans, with the `spanId` values of the first attempt, each once.
+4. `R11.AC4` IF `--final` is given with `--daemon`, `--stop`, `--status`, `--sample` or `--once`, THEN the system SHALL exit with status 2 and the usage on standard error.
+   - Acceptance check: `--final --daemon` and `--final --once` each exit 2, print the usage on standard error and send no request.
+5. `R11.AC5` WHEN `bin/close.py` closes a round while telemetry is enabled, the system SHALL run the final export as the last export of the round.
+   - Acceptance check: in a scratch factory with a session file and the mock collector, `bin/close.py` returns and the collector has received the `factory.round` span and the `agent.session` span of that session.
+6. `R11.AC6` IF the final export does not deliver every span, THEN `bin/telemetry.py --final` SHALL exit with a non-zero status.
+   - Acceptance check: `--final` against a collector that answers 503 exits with a status other than 0.
+
+### R12 The scope of a span
+
+**User Story:** As an operator, I want each span to say whether it belongs to an item, to the round or to integration, so that a span without an item is not mistaken for a span whose item was lost.
+
+#### Acceptance Criteria
+
+1. `R12.AC1` The system SHALL give every span it exports the attribute `factory.scope`, with the value `item`, `round` or `integration`.
+   - Acceptance check: after the round of `R10.AC9`, every received span, of a session or of the spool, carries `factory.scope` with one of the three values.
+2. `R12.AC2` WHEN a span is in the trace of an item, the system SHALL give it `factory.scope` = `item`.
+   - Acceptance check: the `factory.item`, `agent.session`, `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans of item `C`, and a spool span of item `A`, carry `item`.
+3. `R12.AC3` WHEN a span of a session is in the trace of the round and the role of its agent is `tester`, the system SHALL give it `factory.scope` = `integration`.
+   - Acceptance check: with `team.tsv` giving `wf-tester` the role `tester`, the spans of a session of `wf-tester` in the trace of the round carry `integration`.
+4. `R12.AC4` WHEN a turn is in the trace of the round and one of its tool calls names a path under `wt/<repo>/_integration`, the system SHALL give its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans `factory.scope` = `integration`.
+   - Acceptance check: a response of an orchestrator session without an item whose tool call runs a command in `wt/repo/_integration` gives spans with `integration`; the next response, whose tool call names no worktree, gives spans with `round`.
+5. `R12.AC5` WHEN a span is in the trace of the round and neither `R12.AC3` nor `R12.AC4` applies to it, the system SHALL give it `factory.scope` = `round`.
+   - Acceptance check: the `factory.round` span, a spool span without an item, and the `agent.session` span of an orchestrator session in the trace of the round carry `round`.
+
+### R13 The link from a dispatch
+
+**User Story:** As an operator, I want to go from the session of a worker to the command of the orchestrator that started its work, so that I can follow the cause of a session across agents.
+
+#### Acceptance Criteria
+
+1. `R13.AC1` WHEN a prompt of a session was sent by a tool call of another session file of the factory, the system SHALL give the `agent.session` span that holds the turn after that prompt one span link to the `agent.tool_call` span of that tool call.
+   - Acceptance check: an orchestrator session whose `bash` tool call runs `herdr agent prompt wf-spec "Item C: read the board"`, and a `wf-spec` session that receives the prompt `Item C: read the board` after the start of that tool call, give the `agent.session` span of `wf-spec` in the trace of item `C` one link whose `traceId` and `spanId` are those of the orchestrator's `agent.tool_call` span.
+2. `R13.AC2` The system SHALL count a prompt as sent by a tool call only when the command of the tool call runs `herdr agent prompt` with the agent of the receiving session, the time of the prompt is neither before the start nor after the end of the tool call's `agent.tool_call` span, and the prompt is not a compaction summary that the agent CLI wrote; of several such tool calls, the one whose text equals the prompt with white space at both ends removed when exactly one does, and otherwise the one that started last.
+   - Acceptance check: a tool call that sends the text to `wf-impl`, a tool call to `wf-spec` whose result came before the prompt, a tool call to `wf-spec` that starts after the prompt, and a Claude Code compaction summary (`isCompactSummary` true) of `wf-spec` written while a tool call to `wf-spec` runs give the `agent.session` span of `R13.AC1` no link; of two tool calls to `wf-spec` that both run at the time of the prompt, the link names the one whose text equals the prompt, also when it started first; of two whose texts both differ from the prompt, the link names the later one.
+3. `R13.AC3` WHEN several prompts of a session file in one trace were sent by tool calls, the system SHALL give its `agent.session` span in that trace one link for each of those tool calls.
+   - Acceptance check: two dispatched prompts `Item C: write the design` and `Item C: correct it` in one session file give its `agent.session` span of item `C` two links, to the two tool calls.
+4. `R13.AC4` IF no tool call sent a prompt of a session, THEN the system SHALL give its `agent.session` span no link for that prompt.
+   - Acceptance check: a session whose only prompt was typed, with no matching tool call in any session file, gives an `agent.session` span with no `links`, or an empty list.
 
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: Python 3.9 standard library only, no `__pycache__` or `.pyc` in `scripts/` or `bin/`, no GNU-only option in a test. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
-- `NFR2` No cost when off: while telemetry is disabled nothing of a session is sent and no file of `state/telemetry/` is written for it. Bridged by `R1.AC7` and by `R1.AC1` and `R1.AC2` of `otel-core-and-exporter`.
+- `NFR2` No cost when off: while telemetry is disabled nothing of a session is sent and no file of `state/telemetry/` is written for it. Bridged by `R1.AC7`, `R11.AC2`, and by `R1.AC1` and `R1.AC2` of `otel-core-and-exporter`.
 - `NFR3` Read-only on the agents: the system never writes, moves or locks a session file. Bridged by `R1.AC8`.
 - `NFR4` Privacy: what an agent wrote or read is content, exported only in `full` capture and cleaned by the exporter of `otel-core-and-exporter`; metadata spans carry names, identifiers, numbers and times only. Bridged by `R6.AC1` to `R6.AC6`.
-- `NFR5` Exactly once when the collector accepts: each response and each tool call is sent once across cycles and restarts, and sent again, with the same identifiers, only after a failed cycle. Bridged by `R7.AC1` to `R7.AC7`.
+- `NFR5` Exactly once when the collector accepts: each span is sent once across cycles, restarts and final exports, and sent again, with the same identifiers, only after a failed cycle. Bridged by `R7.AC1` to `R7.AC7`, `R9.AC7`, `R10.AC8`, `R11.AC3` and `R11.AC6`.
 - `NFR6` Incremental: a cycle reads only the bytes appended to each session file since the last cycle, and the lines it held back for a response or a tool call still incomplete. Bridged by `R7.AC1`, `R7.AC3` and `R2.AC13`.
+- `NFR7` A sound tree: in every trace each child sits inside its parent's times, and each item trace has one root. Bridged by `R8.AC4`, `R9.AC4`, `R10.AC5`, `R10.AC6`, `R10.AC9` and `R10.AC10`.
 
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`: its settings rule, its export cycle, its cursors in `state/telemetry/cursors.json`, its identifiers of items and of the round, its cleaning of texts, its capture modes, and its mock collector `tests/mock-collector.py`. That feature is merged into this worktree before the design of this one is written.
-- `C2` The code lives in `scripts/telemetry.py`, and the checks in `tests/telemetry.test.sh` or a test file of their own. `factory-metrics-and-lifecycle` extends the same script; this feature is merged before it.
+- `C2` The code lives in `scripts/telemetry.py`, and the checks in `tests/sessions.test.sh` or a test file of their own. `factory-metrics-and-lifecycle` extends the same script.
 - `C3` No environment variable is added. The session folders are found from `HOME` and `CLAUDE_CONFIG_DIR`, as `bin/session-costs.py` finds them.
 - `C4` The session files of the checks are written by the tests, under a scratch `HOME` and a scratch `CLAUDE_CONFIG_DIR`. They hold made-up text only: no session of a real agent, and no real token, path or name, is copied into the repository.
-- `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
+- `C5` `tests/lint.sh` and the test files that this revision changes or whose checks read its spans pass, `tests/sessions.test.sh` also under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`; `tests/run.sh`, under the default `PATH` and under that one, is run at the integration of the round, not by a task of this revision.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
+- `C7` The revision adds one option, `bin/telemetry.py --final`, and `bin/close.py` runs it in place of its last `--once`. The settings, `FACTORY_OTEL_CAPTURE`, the record of the spool and the format of `bin/status.py --json` do not change.
+- `C8` The table "What is exported" of `references/running.md`, section 11, names the new spans `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round`, and `--final` is described with the daemon, because the end-to-end check of `otel-docs-and-integration-tests` requires every span name received in its round to be in that table. The checks of `tests/telemetry-round.test.sh` that this revision changes are updated with it.
 
 ## Out Of Scope
 
@@ -221,8 +374,14 @@ In this document:
 - The sessions of Claude Code sub-agents (`subagents/` folders) and of pi sub-agents.
 - A span for a tool call whose result never reaches its session file, such as one cut short by a killed agent.
 - The system prompt of a session, and the definitions of its tools, even in `full` capture.
-- A span that covers a whole session or a whole prompt, above its responses.
+- A span that covers every turn after one prompt.
 - The cost of a Claude Code response: Claude Code records a cost per session, not per response.
 - Linking a `lock.run` span of `script-event-hooks` to the tool call that ran `bin/with-lock.sh`.
 - Changing the item of a span once it is exported, when `board/STATUS.md` changes later.
-- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`.
+- The attribute `factory.item.phase` on the spans of a session, and the `item.phase` spans under `factory.item`: the revision `phase-history-and-board-events` of `factory-metrics-and-lifecycle` defines both (its `R13` and `R4.AC7`). Until it is merged, the spans of a session carry no `factory.item.phase`.
+- The duration, model, conversation and tokens before and after of `agent.compaction`, and the message, type and exit code of a failed tool call: the revision `tool-call-diagnostics` of this feature.
+- Spans read after the final export of the round, other than the new `agent.session` span of `R9.AC7`: they keep the parent of `R10.AC3` and `R10.AC4`, and may end after it.
+- Exporting `agent.session`, `factory.item` or `factory.round` while the round runs, before the end that the definitions above give them.
+- A parent for log records.
+- A link from a prompt sent in another way than a tool call of a session file of the factory, such as the role prompt of `bin/agents.py` or a prompt the operator typed.
+- Documentation beyond `C8`: `SKILL.md`, `README.md`, the templates of a factory and `CHANGELOG.md`, which change at integration.

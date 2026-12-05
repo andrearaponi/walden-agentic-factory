@@ -1468,7 +1468,7 @@ c_R9_AC8() {
   cat > "$F/bin/telemetry.py" <<STUB
 #!/bin/sh
 case "\$1" in
-  --once) echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
+  --once|--final) echo "\$1" > "$SCRATCH/option"; echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
   *) exit 0 ;;
 esac
 STUB
@@ -1476,7 +1476,7 @@ STUB
   t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
   took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
   eq "with the stand-in, bin/close.py exits 0" "$RC" 0
-  eq "and returns before 10 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" True
+  eq "bin/close.py runs bin/telemetry.py --final within its bound" "$(cat "$SCRATCH/option" 2> /dev/null) $(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" "--final True"
   eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
   end_crit
 }
@@ -1602,8 +1602,9 @@ for line in open(sys.argv[1], encoding="utf-8"):
     assert isinstance(r, dict) and r["v"] == 1
     n += 1
 print(n)' "$(spool_file)" 2>&1)" "$(spool_lines)"
-  eq "as many spans and logs are received as the spool has lines" "$(q "$M_DIR" 'print(len(spans()) + len(logs()))')" "$(spool_lines)"
-  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans())))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
+  # the final export of bin/close.py also sends the roots of the traces: they are no spool record
+  eq "the spans of spool records and the logs are as many as the spool has lines, the roots of --final left out" "$(q "$M_DIR" 'print(len([s for s in spans() if s["name"] not in ("factory.item", "factory.round")]) + len(logs()))')" "$(spool_lines)"
+  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans() if s["name"] not in ("factory.item", "factory.round"))))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
   eq "and the logs of the three others" "$(q "$M_DIR" 'print(sorted(set(V(l, "event.name") for l in logs())))')" "['agent.lifecycle', 'operator.notify', 'round.closed']"
   end_crit
 }
