@@ -482,6 +482,11 @@ os.utime(ccp("c-late"), (old, old))'
   eq "the second --once exits 0" "$RC" 0
   ok "a late part: no new response, one tool call whose parent is the turn of the delivered one" "x = [s for s in spans() if s[\"name\"] == \"agent.tool_call\"]; chk([s[\"parentSpanId\"] for s in x], [sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")]); chk(ids(\"gen_ai.chat\").count(sid(\"gen_ai.chat\", CS(\"c-late\"), \"msg-late\")), 1); chk(ids(\"agent.turn\").count(sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")), 1)"
   eq "no request was lost: the second run sent a request" "$([ "$(nreq "$M_DIR")" -gt "$n" ] && echo yes)" yes
+  n=$(nreq "$M_DIR")
+  sess 'put(ccp("c-late"), cc_asst("c-late", "msg-late", [cc_use("tu-gone")], T(14)), cc_res("c-late", "tu-gone", "r", ts=T(15)), cc_asst("c-late", "msg-after", [cc_text("z")], T(16)), cc_user("c-late", "last", T(17)))'
+  once
+  eq "the third --once exits 0" "$RC" 0
+  FROM=$n ok "a tool call written after its turn was completed gets no span, and the response after it arrives" 'chk([ids("gen_ai.chat"), named("agent.tool_call")], [exp("gen_ai.chat", CS("c-late"), "msg-after"), []])'
   end_crit
 }
 
@@ -912,6 +917,22 @@ c_R6_AC6() {
 
 # ================================================================ R7
 
+# first_version_entry <factory> <agent> <calls as JSON>: cursors.json of the factory as the first
+# version wrote it for the pi session "old", with its ten fields and the offset at the end of the file.
+first_version_entry() {
+  local file
+  file=$(PI_DIR="$PI_DIR" sess 'print(os.path.realpath(pip("old")))')
+  mkdir -p "$1/state/telemetry"
+  python3 -B -c '
+import json, os, sys
+path, source, agent, calls = sys.argv[1:]
+entry = {"offset": os.path.getsize(source), "generation": 0, "session": {"kind": "pi", "conversation": "old",
+         "agent": agent, "model": None, "provider": None, "item": None, "prompt": None, "time": "1767225600",
+         "calls": json.loads(calls), "last": None}}
+open(path, "w").write(json.dumps({"version": 1, "sources": {source: entry}}))' \
+    "$1/state/telemetry/cursors.json" "$file" "$2" "$3"
+}
+
 c_R7_AC1() {
   begin R7.AC1; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"))'
@@ -957,6 +978,15 @@ open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: 
   once
   eq "--once on a first-version cursor entry exits 0" "$RC" 0
   ok "a cursor entry of the first version goes on from its offset and sends only the appended response" 'old = exp("agent.turn", PS("old"), "p-1", "p-2"); chk([ids("gen_ai.chat"), [s for s in ids("agent.turn") if s in old], [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("old"), "p-3"), [], ["0123456789abcdef"]])'
+  # the first time of an upgraded entry is that of its file's first line, not of the first one read
+  second_factory four "fourth round"
+  start_mock
+  sess 'put(pip("old"), *pi_head("old", name="wf-spec"), pi_asst("p-1", ms=MS(0)))'
+  first_version_entry "$F2" wf-spec '[]'
+  sess 'put(pip("other"), *pi_head("other", name="wf-spec"), pi_asst("o-1", ms=MS(100), ts=T(100)))
+put(pip("old"), pi_asst("p-2", ms=MS(200), ts=T(200)))'
+  once
+  ok "an upgraded entry started when its file did: the other session of its agent has not ended" 'chk([ids("gen_ai.chat"), named("agent.session")], [sorted(exp("gen_ai.chat", PS("old"), "p-2") + exp("gen_ai.chat", PS("other"), "o-1")), []])'
   end_crit
 }
 
@@ -1232,6 +1262,10 @@ c_R11_AC1() {
   final
   eq "--final exits 0" "$RC" 0
   ok "it sends that agent.turn and that agent.session" 'chk([ids("agent.turn"), [s["spanId"] for s in named("agent.session")]], [exp("agent.turn", CS("c-held"), "msg-h"), [session(CS("c-held"), "")]])'
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-after"), *pi_head("s-after"), pi_asst("p-9"))'
+  once
+  FROM=$n ok "after a --final that succeeded, --once is not final: the response arrives, with no agent.turn and no agent.session" 'chk([ids("gen_ai.chat"), ids("agent.turn"), named("agent.session")], [exp("gen_ai.chat", PS("s-after"), "p-9"), [], []])'
   end_crit
 }
 
@@ -1491,6 +1525,14 @@ c_R12_AC3() {
   sess 'put(pip("s-t"), *pi_head("s-t", name="wf-tester"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_compaction("cp-1"))'
   final
   ok "the spans of a tester session in the trace of the round carry integration" 'x = [by()[session(PS("s-t"), "")], turn(PS("s-t"), "p-1"), chat(PS("s-t"), "p-1"), call(PS("s-t"), "tc-1"), by()[sid("agent.compaction", PS("s-t"), "cp-1")]]; chk([V(s, "factory.scope") for s in x], ["integration"] * 5)'
+  second_factory two "second round"
+  start_mock
+  printf 'wf-tester\ttester\tpi\tall\t--x\n' > "$F2/team.tsv"
+  sess 'put(pip("old"), *pi_head("old", name="wf-tester"), pi_asst("p-1", parts=[pi_call("tc-old")]))'
+  first_version_entry "$F2" wf-tester '[{"id": "tc-old", "parent": "0123456789abcdef", "item": null, "source": null, "name": "bash", "start": null, "line": 0}]'
+  sess 'put(pip("old"), pi_res("tc-old"))'
+  once
+  ok "a tester call that was pending in an entry of the first version carries integration" 'chk([V(s, "factory.scope") for s in named("agent.tool_call")], ["integration"])'
   end_crit
 }
 
@@ -1546,6 +1588,23 @@ worker("w", "wf-spec", "Item C: read /f/board", 1)'
 put(pip("w"), *(pi_head("w", name="wf-spec") + [pi_user("Item C: go", ms=MS(2)), pi_asst("p-1", ms=MS(3), dur=100)]))'
   final
   ok "a pi orchestrator, an option before the agent and the path of herdr: the same" 'chk(by()[session(PS("w"), "C")].get("links", []), [{"traceId": tid(), "spanId": sid("agent.tool_call", PS("o"), "tc-d")}])'
+  link_case cycles
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 2)
+put(ccp("c-orch"), cc_user("c-orch", "next", T(3)))
+worker("w", "wf-spec", "Item C: go", 1)'
+  once
+  ok "a first cycle delivers the call, and no agent.session" 'chk([bool(call(CS("c-orch"), "tu-1")), named("agent.session")], [True, []])'
+  local n; n=$(nreq "$M_DIR")
+  final
+  FROM=$n ok "a later cycle that reads no call links the session to the call of the first" "$LQ"'chk([named("agent.tool_call"), links("w")], [[], [to("c-orch")]])'
+  # the call is still held when the final export comes, and its file is saved after the worker session
+  link_case held
+  sess "$LPRE"'
+orch("c-z-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 2)
+put(ccp("c-a-work"), cc("c-a-work", "agent-name", agentName="wf-spec"), cc_user("c-a-work", "Item C: go", T(1)), cc_asst("c-a-work", "m-w", [cc_text("a")], T(3)))'
+  final
+  ok "a call read only by the closing pass links a session that is sent before its file is saved" "$LQ"'chk(by()[session(CS("c-a-work"), "C")].get("links", []), [to("c-z-orch")])'
   end_crit
 }
 
@@ -1590,6 +1649,14 @@ orch("c-two", "herdr agent prompt wf-spec \"Item C: two\"", 1, 5)
 worker("w", "wf-spec", "Item C: three", 2)'
   final
   ok "two calls around it whose texts both differ: the later" "$LQ"'chk(links("w"), [to("c-two")])'
+  link_case cd
+  # shellcheck disable=SC2016  # the $ are those of the command the session ran, never of this shell
+  sess "$LPRE"'
+orch("c-one", "cd sub && B=$PWD\nherdr agent prompt wf-spec \"Item C: read $B/board\"", 0, 6)
+orch("c-two", "herdr agent prompt wf-spec \"Item C: something else\"", 1, 5)
+worker("w", "wf-spec", "Item C: read /f/sub/board", 2)'
+  final
+  ok "a cd before the dispatch sets PWD: the link names the earlier call, by its text" "$LQ"'chk(links("w"), [to("c-one")])'
   link_case heredoc
   sess "$LPRE"'
 orch("c-orch", "cat > note <<\x27EOF\x27\nit\x27s a note: herdr agent prompt wf-spec \"no\nEOF\nherdr agent prompt wf-spec \"Item C: go\"", 0, 2)
