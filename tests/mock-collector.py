@@ -19,6 +19,7 @@ the log too. A client that gave up during the delay is ignored.
 import gzip
 import json
 import os
+import socketserver
 import sys
 import threading
 import time
@@ -105,6 +106,12 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def server_bind(self):
+        # Not HTTPServer.server_bind: it asks a resolver for the name of the address, which takes
+        # half a minute on some machines, and the port is not written until it has the answer.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         pass
