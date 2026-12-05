@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-04T11:58:12Z
-last_modified: 2026-12-04T11:58:12Z
-approved_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
-source_requirements_approved_at: 2026-12-04T10:37:49Z
-source_requirements_fingerprint: sha256:e6422a4bbffacc44f3a8f5e904903852d72f0622d7c388d3338fc0c4ffe6e5fa
+approved_at: 2026-12-05T10:17:03Z
+last_modified: 2026-12-05T10:17:03Z
+approved_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
+source_requirements_approved_at: 2026-12-05T10:17:03Z
+source_requirements_fingerprint: sha256:6afab29f0dc0b7f5496a78d6207a7115884456ba7f7746ccbf2e06552d458bd2
 ---
 
 # Feature Design
@@ -25,16 +25,36 @@ close.py   ── enabled? ── --emit round.closed; --stop (daemon holds lock
                                                           state/telemetry/events.jsonl
 ```
 
+**Revision `lock-and-git-telemetry`.** Three additions, each in the place that already holds the facts it needs:
+
+```
+with-lock.sh ── reads HERDR_PANE_ID; writes "pane" in the journal of its lock (enabled only)
+             ── at its first wait behind a live holder: reads the holder's root, head, pane
+             ── --emit span lock.run … pane= holder-root= holder-pane= holder-worktree=
+                         b:lock.contended  s:lock.outcome            ─► telemetry.py resolves
+                                                                         agent.name, lock.holder.*
+sample ── for each wt/<repo>/<name> but _main: git rev-parse; git log HEAD --not --remotes
+       ── factory.git.commit logs, one per commit never recorded (state/telemetry/commits.txt)
+export cycle ── for each batch of the spool: lock.run spans ─► histograms factory.lock.*.duration
+                                             factory.git.commit logs ─► sums factory.code.*
+                                             posted with the batch, delta temporality
+```
+
+- `bin/with-lock.sh` knows whether its first try found the lock held, how the call ended, and the journal of the holder it waited behind; it passes them to `--emit`, which turns a pane into an agent and a worktree into an item, as it already turns a worktree into the item of the record ("The agent, the holder and the outcome of a lock call").
+- The sampler of `factory-metrics-and-lifecycle` already reads the factory at each sample interval and keeps a state between samples; it reads the worktrees with `git` ("Commits in the sampler").
+- The export cycle of `otel-core-and-exporter` reads every record of a batch before it posts the batch; it adds, to the metrics of that batch, the histograms and sums of its `lock.run` spans and `factory.git.commit` logs ("Histograms and counters in the export"). The spool keeps spool record version 1, with gauges only (`NFR5`).
+
 Files:
 
 | File | Change |
 | --- | --- |
-| `scripts/telemetry.py` | two internal modes, `--now` and `--emit`, kept out of the usage like `--daemon-loop` |
+| `scripts/telemetry.py` | two internal modes, `--now` and `--emit`, kept out of the usage like `--daemon-loop`; for the revision: the fields `pane=`, `holder-root=`, `holder-pane=` and `holder-worktree=` of `--emit`, the commits of the sampler, and the histograms and sums of the export |
 | `scripts/telemetry-hook.sh` | new: functions sourced by the four bash hooks; executable, as lint wants every file of `scripts/` |
 | `scripts/with-lock.sh`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/notify.sh` | source the file, take times, write records |
 | `scripts/agents.py`, `scripts/close.py` | an enabled check and a call of `bin/telemetry.py` |
 | `tests/lib.sh` | unsets every `OTEL_*` variable and `FACTORY_OTEL_CAPTURE` when it loads |
 | `tests/hooks.test.sh` | new: the checks of this feature |
+| `references/running.md` | section 11, "What is exported": rows for `factory.git.commit`, the two histograms and the three counters (`C9`), and a sentence that their points are deltas, to be summed per series; "Files on the machine": a row for `commits.txt` |
 
 `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*` into `bin/`, so the new file reaches a factory with no change to the installer. `tests/mock-collector.py` of `otel-core-and-exporter` is reused as it is.
 
@@ -83,6 +103,10 @@ bin/telemetry.py --emit log  <event name> [field ...]
 | `b:<attr>=true` or `false` | span, log | `attrs[attr]` as boolean |
 | `ms:<attr>=<t1>,<t2>` | span, log | `attrs[attr]` = round((t2 − t1) × 1000) as integer; `t2` may be `end`, the record's end after the clamp of `end=` |
 | `c:<attr>=<text>` | span, log | `content[attr]` as text |
+| `pane=<pane>` | span | `attrs["agent.name"]`: the agent of that pane in `state/panes.tsv`, when a row names it |
+| `holder-root=<path>` | span | the factory folder of the holder found; with it, `holder-pane=` and `holder-worktree=` count ("The agent, the holder and the outcome of a lock call") |
+| `holder-pane=<pane>` | span | `attrs["lock.holder.agent"]`, when the holder is of this factory and a row names the pane |
+| `holder-worktree=<path>` | span | `attrs["lock.holder.item"]`, when the holder is of this factory and the path is a worktree with an item |
 
 A log's time is the time of the run, and its second word is its attribute `event.name`. A time `<t>` is what `--now` printed. A span's `end` is never before its `start`: spool record version 1 makes such a line invalid, and the exporter would drop it (`NFR5`). Each field is one argument, split at its first `=`; an empty value of `s:` or `c:` drops the attribute. Arguments are decoded from the bytes of the command line as UTF-8, with a byte that is not UTF-8 replaced by U+FFFD.
 
@@ -113,7 +137,7 @@ The record is one JSON object, `json.dumps(record, ensure_ascii=False, separator
        c:command=<_telemetry_command>
 ```
 
-`status` is `ok` for status 0 and `error` otherwise (`R3.AC4`). A call that ends with 75 or 76 never took the lock: `_telemetry_t1` is empty, so it has no `wait_ms` and no `hold_ms` (`R3.AC12`). `--recover`, `--clear`, `-h` and every refused argument end before step 2, so they write no span (`R3.AC14`).
+`status` is `ok` for status 0 and `error` otherwise (`R3.AC4`). A call that did not take the lock (exit status 75 or 76 from `bin/with-lock.sh` itself, or a signal while it waits) has `_telemetry_t1` empty, so it has no `hold_ms` (`R3.AC12`), and its `wait_ms` runs to the end of the call ("The agent, the holder and the outcome of a lock call"). `--recover`, `--clear`, `-h` and every refused argument end before step 2, so they write no span (`R3.AC14`).
 
 The log of an incident:
 
@@ -127,6 +151,53 @@ The log of an incident:
 
 <!-- assumed: "the text of the incident line" of R4.AC4 is its detail, the fourth field of the line in incidents.log; its time, resource and kind are the log's time and attributes (source: R4.AC2, R4.AC4). -->
 <!-- assumed: a call that ends with 75 or 76 took no lock; its commit_sha is the commit of the worktree at the start of the call (source: R3.AC10 names the moment the lock was taken, which such a call does not have). -->
+
+### The agent, the holder and the outcome of a lock call (`R3.AC15` to `R3.AC21`)
+
+Changes to `scripts/with-lock.sh`, all inside the branches that run only while `_telemetry_on` is `1`, but the signal traps:
+
+1. Step 1 also sets, empty, `_telemetry_contended`, `_telemetry_signal`, `_telemetry_holder_root`, `_telemetry_holder_head` and `_telemetry_holder_pane`.
+2. **Signals.** After the lock is taken, the traps `trap 'exit 129' HUP` and `trap 'exit 143' INT TERM` become `trap '_telemetry_signal=1; exit 129' HUP` and `trap '_telemetry_signal=1; exit 143' INT TERM`. An assignment in a trap changes no status and no output, so it is kept whether telemetry is enabled or not. `_telemetry_signal` is not made `readonly`. **Before** the lock is taken, in run mode and only while `_telemetry_on` is `1`, step 2 of the first version also installs, after `trap 'with_lock_span $?' EXIT`, `trap '_telemetry_die 1 HUP' HUP`, `trap '_telemetry_die 2 INT' INT` and `trap '_telemetry_die 15 TERM' TERM`. `_telemetry_die <number> <name>` sets `_telemetry_signal=1`, removes the traps on `EXIT`, `HUP`, `INT` and `TERM` (`trap - EXIT HUP INT TERM`), kills the sleep of the wait loop when one runs, calls `with_lock_span $((128 + <number>))`, and sends the same signal to its own shell (`kill -s <name> $$`), whose action is the default again: the call dies of the signal, as it does without telemetry, so a caller sees the same end (a shell sees 129, 130 or 143; Python sees a negative return code) (`NFR3`). While `_telemetry_on` is `1`, the `EXIT` trap of step 2 is `trap '_telemetry_status=$?; trap "" HUP INT TERM; with_lock_span "$_telemetry_status"' EXIT`: it keeps the status first and then ignores the three signals while it writes the span, as `release()` does, so a signal that arrives while `--emit` runs for a call that ends with 75 or 76 cannot start `_telemetry_die` and write a second `lock.run` span with the same span id (`R3.AC12`: one span; round 0, finding 0.7). The call then ends with its own status. While telemetry is disabled the trap is the one of the first version. Bash runs a trap only after its foreground command ends, so while `_telemetry_on` is `1` the wait loop runs `sleep "$POLL" & _telemetry_sleep=$!; wait "$_telemetry_sleep"` in place of `sleep "$POLL"`: `wait` returns at once when a trapped signal arrives, so the call ends as fast as it does today. While telemetry is disabled the loop and the signals are as in the first version. On bash 5.3 the `EXIT` trap of the first version also runs when an untrapped signal ends the shell, with `$?` = 0 (round 0, reproduced): the traps above end that case, so a waiter killed by a signal writes one span with `exit_code` 128 + its signal (`R3.AC3`, `R3.AC12`) and `lock.outcome` = `interrupted` (`R3.AC16`).
+3. **The holder found.** In the wait loop, after the checks that remove a stale lock and before the check of `--timeout`, that is at the first try that finds the lock held by a live or not yet signed holder: when `_telemetry_on` is `1` and `_telemetry_contended` is empty, `_telemetry_contended=1`, and the journal of the holder is read with `read -r … < file` (builtins, `2> /dev/null || true`): the first line of `$LOCK/root` into `_telemetry_holder_root`, the first line of `$LOCK/head` (the holder's worktree) into `_telemetry_holder_head`, the first line of `$LOCK/pane` into `_telemetry_holder_pane`. They are read once: the holder is the first one found, also when the call waits behind others after it. A lock removed as left by a dead holder does not make a call contended: the call never waited behind a running holder (`R3.AC15`).
+4. **The journal of this call.** After `mkdir "$LOCK"` succeeds, when `_telemetry_on` is `1` and `HERDR_PANE_ID` is set and not empty: `printf '%s\n' "$HERDR_PANE_ID" > "$LOCK/pane"`, before `owner` is written. The journal gains one file, which holds a pane identifier and no path; `owner`, `root` and `head`, which `bin/status.py` reads, are unchanged (`C7`). While telemetry is disabled the file is not written, so a disabled call leaves the lock folder as today.
+5. `_telemetry_contended` and the three holder variables join the `readonly` line of step 3 of the first version.
+
+`with_lock_span <status>` adds to its fields:
+
+```
+b:lock.contended=<true when _telemetry_contended is set, else false>
+s:lock.outcome=<outcome>
+pane=<HERDR_PANE_ID>                                  (only when set and not empty)
+holder-root=<root> holder-pane=<pane> holder-worktree=<head>
+                                                      (only when contended and the holder's root was read;
+                                                       each of the other two only when read)
+ms:wait_ms=T0,T1  ms:hold_ms=T1,end                   (when the lock was taken: unchanged)
+ms:wait_ms=T0,end                                     (when it was not)
+```
+
+`<outcome>`, in this order (`R3.AC16`):
+
+| Condition | `lock.outcome` |
+| --- | --- |
+| `_telemetry_timed_out` is set | `run_timeout` |
+| `_telemetry_signal` is set (a signal in the wait or in the hold) | `interrupted` |
+| the lock was not taken (`_telemetry_t1` empty) and the status is 75 | `wait_timeout` |
+| the lock was not taken and the status is 76 | `dirty` |
+| the status is 0 | `completed` |
+| any other status (a command that failed, a pre hook that failed: 70) | `failed` |
+
+`wait_timeout` and `dirty` apply only to a call that did not take the lock, and a command that itself exits 75 or 76 under the lock is `failed` (`R3.AC16`, as amended after round 0).
+The wait of a call that did not take the lock runs from its start to its end (`R3.AC5`, as amended after round 0), so every `lock.run` span is one observation of the wait histogram (`R10.AC1`).
+
+**`--emit` resolves them** (`scripts/telemetry.py#build_record`), only for a span:
+
+- `pane=<pane>` → `agent.name` = the first column of the first row of `state/panes.tsv` of `ROOT` that has at least three tab-separated columns and whose second column, stripped, equals `<pane>` (`R3.AC17`). No such row, or no file: no attribute.
+- `holder-root=<path>`: when `os.path.realpath(path)` is not `os.path.realpath(ROOT)`, `lock.holder.other_factory` = `true`, and `holder-pane=` and `holder-worktree=` are ignored (`R3.AC20`). Otherwise `holder-pane=` gives `lock.holder.agent` by the same lookup (`R3.AC18`), and `holder-worktree=` gives `lock.holder.item` = `item_of(<path>)`, when it has one (`R3.AC19`). Without `holder-root=` the other two are ignored.
+- An empty value of any of the four drops it, as for `s:`.
+
+So the agent of a holder is the agent of the pane the holder recorded when it took the lock, looked up in the table of the factory when the waiting call ends; panes change only when `bin/agents.py` starts or removes an agent (`NFR7`).
+
+**The duration.** `wait_ms` = round((T1 − T0) × 1000) and `hold_ms` = round((end − T1) × 1000), where `end` is the record's end after its clamp, and the span runs from T0 to that end, both with 6 decimals: the sum differs from the duration by at most 1 ms of rounding (`R3.AC21`). The first version already writes them this way; the revision adds the proof.
 
 ### `bin/approve.sh` (`R5`)
 
@@ -188,12 +259,79 @@ After the last line it prints and before `return 0`, so every run that does not 
 
 The daemon is stopped before the export, so the export does not wait for a cycle of the daemon on `export.lock`. The spans of every other hook carry their own span id; a record sent twice, once by a cycle cut short and once by the final export, keeps its identity.
 
+### Histograms and counters in the export (`R10`, `R12`)
+
+`_export_spool` of `otel-core-and-exporter` keeps the records it parses for a batch, and after the loop that maps them appends to the batch's metrics the points that `derived_metrics(records, cfg)` builds from them. The batch is posted as today, traces, logs, then metrics, and its cursor saved after every request got a 2xx. So the points of a batch are sent in the cycle that sends its records (`R10.AC1`, `R12.AC1`), once, and again only with the batch when the cycle failed (`R10.AC5`, `R12.AC4`): the same lines give the same points. A batch with no `lock.run` span and no `factory.git.commit` log adds no point (`R10.AC6`).
+
+The observations:
+
+| Metric | From | Observation | Unit |
+| --- | --- | --- | --- |
+| `factory.lock.wait.duration` | each span record named `lock.run` with an integer `wait_ms` | `max(wait_ms, 0) / 1000` | `s` |
+| `factory.lock.held.duration` | each span record named `lock.run` with an integer `hold_ms` | `max(hold_ms, 0) / 1000` | `s` |
+| `factory.code.lines_added` | each log record whose `event.name` is `factory.git.commit`, with integer `factory.git.lines_added` | that integer | `{line}` |
+| `factory.code.lines_deleted` | the same, `factory.git.lines_deleted` | that integer | `{line}` |
+| `factory.code.files_changed` | the same, `factory.git.files_changed` | that integer | `{file}` |
+
+A `lock.run` record written by a hook older than this revision has a `wait_ms` only when it took the lock; it counts as it is. A merge commit's log has no count, so it adds nothing (`R11.AC8`).
+
+The attributes of an observation (`R10.AC3`, `R12.AC2`, `NFR8`): for the histograms, `lock.resource` and `lock.outcome` of the span when present, `factory.item.id` = the record's `item` when it has one, `agent.name` of the span when present; for the sums, `factory.item.id` and `agent.name` of the log in the same way. Observations with the same attributes, in one batch, make one point. Values pass through `attribute_list` and the cleaner of `otel-core-and-exporter`, as every attribute does.
+
+Two functions build the OTLP JSON, so that a later feature can reuse them (`continuous-agent-metrics` exports histograms and sums of its own):
+
+- `histogram_metric(name, unit, bounds, observations)`: `{"name", "unit", "histogram": {"aggregationTemporality": 1, "dataPoints": [...]}}`; a point has the times of "Times of a point" below, `count` and `bucketCounts` as decimal strings, `sum`, `min` and `max` as numbers, `explicitBounds` the bounds, and its attributes. A value `v` falls in the first bucket `i` with `v <= bounds[i]`, and in the last bucket when it is above every bound, as OTLP defines the buckets (`R10.AC4`). The bounds of both histograms: `[0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]`.
+- `sum_metric(name, unit, observations)`: `{"name", "unit", "sum": {"aggregationTemporality": 1, "isMonotonic": true, "dataPoints": [...]}}`, each point with `asInt` as a decimal string and the same times rule (`R12.AC3`).
+
+**Times of a point.** An observation has a start and an end: the start and the end of its span, or the time of its log (the commit's time) as both. The points of one series (one metric and one set of attributes) follow each other without overlap: `cursors.json` of `otel-core-and-exporter` gets a top-level key `series`, `{"<metric> <attributes as sorted JSON>": <time of its last point in nanoseconds>}`, written in the same `write_whole` as the cursor of the batch, after every request of the batch got a 2xx. A point starts at the time of the last point of its series, or, for the first point of a series, at the earliest start of its observations; its `timeUnixNano` is the latest end of its observations, or one millisecond after its start when that is later. So a point never has its start equal to its time, and two points of a series never overlap. The times come from the records and from the saved `series`, not from the clock of the cycle, so a batch sent again after a failure carries the same points. A `series` that is not an object of non-negative integers is replaced by an empty one; the cursors of the sources are kept.
+
+<!-- assumed: delta points of one series are made contiguous by keeping, per series, the time of its last point, so a collector that turns deltas into cumulative sums receives them in order (round 0, finding 0.5). The series are few (NFR8): resources, outcomes, items and agents. -->
+
+### Commits in the sampler (`R11`)
+
+`sample()` of `factory-metrics-and-lifecycle` appends, after the records of the board, the records of `_commit_records()`, before it writes the spool. The sampler runs only while telemetry is enabled (`run` returns before `--sample` and `--daemon` while it is disabled), so the scan does too (`R11.AC1`).
+
+**The worktrees.** `os.listdir(ROOT/wt)` gives the repositories, and `os.listdir` of each the names, both sorted; `_main` and every name that starts with `.` are skipped, and an entry that is not a folder is skipped. A missing `wt/` gives none.
+
+**For each worktree,** three runs of `git`, each with `stdin` and `stderr` to `/dev/null`, a timeout of 30 seconds, and an environment without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY`, with `GIT_OPTIONAL_LOCKS=0` so that no run takes the index lock:
+
+1. `git -C <folder> rev-parse --show-toplevel --symbolic-full-name HEAD`: the top folder and the ref of `HEAD`. The folder is a worktree of the factory only when `os.path.realpath(top)` equals `os.path.realpath(<folder>)`; the branch is the ref without `refs/heads/` when it starts with it, and none when `HEAD` is detached (git prints `HEAD`) (`R11.AC4`).
+2. `git -C <folder> rev-list --first-parent --max-count=1000 HEAD --not --remotes`: the new commits that `HEAD` reaches by first parents only, the worktree's own line of work.
+3. `git -c log.showSignature=false -C <folder> log --no-color --no-renames --max-count=1000 --format=%x1e%H%x1f%P%x1f%ct%x1f%s --numstat HEAD --not --remotes`: the commits that `HEAD` reaches and no remote-tracking branch reaches, newest first, each a header line after the byte 0x1e, then its numstat lines. `git log` shows no difference for a merge commit unless asked, so a merge has no numstat line.
+
+A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.TimeoutExpired`, or prints a header that does not parse, skips that worktree for this sample; the others and the other records of the sample are written, and the sample's exit status is the one it gives without the worktree (`R11.AC13`). Nothing is printed for it.
+
+**The worktree of a commit** (`R11.AC4`, `R11.AC5`, `R11.AC9`), once every worktree is read: the first worktree, in the order above, whose run 2 lists the commit; when none does, the first whose run 3 lists it. So the commits of an item merged into `_integration`, or into the branch of another item, before any sample stay with the item's worktree. The branch, the top folder, the item and the agent of the record are those of that worktree.
+
+**A record per commit** not in `commits.txt`, oldest first within each worktree, through `_log` of the sampler:
+
+| Field | Value |
+| --- | --- |
+| `time` | `%ct`, the committer's time in seconds (`R11.AC2`) |
+| `body` | `commit <the first 12 characters of the identifier>` |
+| `event.name` | `factory.git.commit` |
+| `vcs.ref.head.revision` | `%H` (`R11.AC3`) |
+| `vcs.ref.head.name` | the branch, when `HEAD` is on one (`R11.AC4`) |
+| `worktree` | the top folder that `git` printed, as `lock.run` writes it (`R11.AC5`) |
+| `factory.git.merge` | `true` when `%P` names more than one parent (`R11.AC6`) |
+| `factory.git.files_changed`, `factory.git.lines_added`, `factory.git.lines_deleted` | for a commit that is not a merge: the number of numstat lines, and the sums of their first and second columns, where `-` (a binary file) counts 0 (`R11.AC7`, `R11.AC8`) |
+| `item` | `item_of(<folder>)`, when it has one (`R11.AC9`) |
+| `agent.name` | the one holder of that item in `read_items()`, when it has exactly one (`R11.AC10`) |
+| content `factory.git.subject` | `%s`, decoded as UTF-8 with `errors="replace"` (`R11.AC11`) |
+
+`--no-renames` makes the counts independent of the `diff.renames` setting of the person's git: a renamed file counts as one removed and one added. **The commits recorded** live in a file of their own, `state/telemetry/commits.txt`: one identifier and `\n` per recorded commit, appended with one `os.write` on a descriptor opened with `O_APPEND`, under the `sample.lock` the sampler already holds. A sample reads it whole into a set, keeping the lines of 40 or 64 lowercase hex characters and ignoring any other line, and a missing file is an empty set. A commit in it is never recorded again, from this worktree or another, after a merge (`R11.AC12`). It is not `lifecycle.json`: the sampler renames a damaged `lifecycle.json` to `lifecycle.json.bad` and starts again, and the commits recorded must survive that, or `factory.code.*` would count them twice (`R12.AC4`). `lifecycle.json` is unchanged by this revision.
+
+`commits.txt` is appended after the spool is written: a sample that cannot write the spool does not record its commits, and the next sample finds them again. The file grows by some 41 bytes per commit for the life of the factory, as the spool does.
+
+<!-- assumed: `--max-count=1000` bounds one worktree's scan; a worktree of a repository with no remote-tracking branch would otherwise list its whole history at the first sample. The newest 1000 are taken, and the older ones are never recorded. -->
+
 ### Tests
 
 - `tests/lib.sh` unsets `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` and `FACTORY_OTEL_CAPTURE` when it loads. Once the scripts are hooked, an existing test run in a shell with an endpoint would write a spool, and `tests/close.test.sh` would send it to that collector.
-- `tests/hooks.test.sh` follows the frame of `tests/telemetry.test.sh`: `bash tests/hooks.test.sh <criterion> …` runs only the named criteria and fails on an unknown name; each criterion is one function with its own scratch factory; each check ends its name with `(script-event-hooks <criterion>)`; the function ends with `ok    criterion holds (script-event-hooks <criterion>)` only when at least one check ran and none failed; run whole, the file ends with `every criterion of script-event-hooks holds (64)`, over the 64 criteria other than `R1.AC3`, listed literally.
+- `tests/hooks.test.sh` follows the frame of `tests/telemetry.test.sh`: `bash tests/hooks.test.sh <criterion> …` runs only the named criteria and fails on an unknown name; each criterion is one function with its own scratch factory; each check ends its name with `(script-event-hooks <criterion>)`; the function ends with `ok    criterion holds (script-event-hooks <criterion>)` only when at least one check ran and none failed; run whole, the file ends with `every criterion of script-event-hooks holds (94)`, over the 94 criteria other than `R1.AC3`, listed literally.
 - A check enables telemetry by a line in the scratch `factory.env` or a variable on the command line, with the endpoint of a mock collector of `tests/mock-collector.py`. It reads the spool as JSON lines, and what a backend receives by running `$F/bin/telemetry.py --once` and reading the mock's `requests.jsonl`.
 - Stand-ins, first in `PATH`, as the existing tests use them: `walden` (from `tests/approve.test.sh` and `tests/preflight.test.sh`), a Herdr that keeps tabs, panes and agents in a file (the one of `tests/agents.test.sh`, copied, with a switch that makes `agent start` fail), and `herdr`, `osascript` and `notify-send` for `bin/notify.sh`, which the test copies from `scripts/notify.sh` over the scratch factory's replacement. No check reaches a real Herdr, notifies the person who runs it, or leaves `127.0.0.1`.
+- The checks of `R11` and `R12` make their repositories with `tests/lib.sh#new_repo` (a seed, a bare `origin`, a checkout, and a worktree added by `bin/worktree.sh`), commit in the worktree with `tgit`, and run `$F/bin/telemetry.py --sample` with the Herdr stand-in of `tests/lib.sh#fake_herdr`, as `tests/lifecycle.test.sh` does (`C8`). A second factory for `R3.AC20` is a second run of `scripts/factory-init.sh` with the same `LOCK_DIR`.
+- The checks of `R10` and `R12` read the `histogram` and `sum` points in the metrics requests of the mock, and decide them from values the test reads elsewhere: the `wait_ms` and `hold_ms` of the received spans, the counts of the commits it made, and the bucket bounds of the requirements.
 - Expected values: literals of the requirements and of the test (markers, exit statuses, names), the test's own clock readings, `git rev-parse HEAD` read by the test before a call, and the round and item trace identifiers computed by the test with `hashlib` from the formulas of `otel-core-and-exporter` ("Identifiers").
 
 ## Options Considered
@@ -203,6 +341,10 @@ The daemon is stopped before the export, so the export does not wait for a cycle
 3. **A separate writer script, such as `bin/telemetry-emit.py`.** It keeps `scripts/telemetry.py` as `otel-core-and-exporter` leaves it, and avoids the merge with the features that also extend it. It either copies the format code or imports the internals of `bin/telemetry.py`, and a second file runs for telemetry. Rejected: the merge is one dispatch line and two functions.
 4. **The Python hooks append the line in-process.** No process, but a second writer of the format. Rejected: an agent start or a close already costs seconds.
 5. **Times from the mtimes of the lock's journal files**, written by builtins, to save the two `--now` runs of `bin/with-lock.sh`. Rejected: the result depends on the timestamp resolution of the file system of the lock folder.
+6. **Revision: commits from a git hook** (`post-commit`) that appends a record. Rejected: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes; a hook would also miss commits made with `--no-verify` or by a merge.
+7. **Revision: histograms written to the spool by the hooks.** Rejected: spool record version 1 has gauges only (`C7`, `NFR5`), and a histogram point per call is a histogram of one; the export cycle already reads every record of a batch.
+8. **Revision: the holder found read by the waiting call from `bin/status.py --json`.** Rejected: a process per try, and status reads the lock of the factory, not the journal of a holder of another factory; the journal is already read by the wait loop.
+9. **Revision: the agent of a call resolved in bash.** Rejected: `bin/telemetry.py` already reads `state/panes.tsv` for the sessions; bash would carry a second reader of the table. The journal keeps the pane, which needs no lookup at the time the lock is taken.
 
 ## Simplicity And Elegance Review
 
@@ -211,17 +353,29 @@ The daemon is stopped before the export, so the export does not wait for a cycle
 - No randomness or clock in bash: `--now` gives both, so the bash hooks stay builtins plus one call per time they read.
 - Not added: a span for `--recover` and `--clear`, a time per hook step, a retry of a failed append, a link from `lock.run` to the agent's tool call (`agent-session-tracing`).
 
+- Revision: one file more in the journal of a lock (`pane`), four fields more in `--emit`, one scan in the sampler and two builders in the export. The spool, its format and the hooks' one line per event do not change.
+
 ## Failure Modes And Tradeoffs
 
 - **Cost while enabled.** `bin/with-lock.sh` starts `--now` twice, `git rev-parse` once and `--emit` once, plus one `--emit` per incident; `bin/approve.sh` and `bin/preflight-delivery.sh` start `--now` and `--emit` and, in a worktree, one `git rev-parse`; `bin/notify.sh` one `--emit`; `bin/agents.py` one per agent event; `bin/close.py` up to three. Each run of `bin/telemetry.py` costs a Python start and the compilation of the script, some tens of milliseconds. Accepted: the commands these wrap last seconds to minutes. While disabled the cost is a read of `factory.env` by builtins.
 - **The spool cannot be written** (a full disk, `state/telemetry` not a folder): the record is lost, one line on standard error says so, the hook goes on with its status and output.
-- **A hook killed with `SIGKILL`**, or a `bin/with-lock.sh` killed while its trap runs: no span, or a span without its end. Out of scope.
+- **A hook killed with `SIGKILL`**: no span. The traps of `bin/with-lock.sh` that write its span (`release()` and the `EXIT` trap before the lock) ignore `SIGHUP`, `SIGINT` and `SIGTERM` while they run, so only a `SIGKILL` can cut a span short. Out of scope.
 - **Clock steps.** A wall-clock step between `T0` and `T1` gives a wrong `wait_ms` or `hold_ms`, even a negative one. Accepted: spans of OpenTelemetry are wall-clock times too. A step back between `T0` and the end of a span would give an `end` before its `start`, a line that spool record version 1 rejects: `--emit` sets such an `end` to `start`, so the span is kept with a duration of 0.
 - **The bash reading of `factory.env`** follows shlex for the forms a factory uses; a value with backslashes or quotes joined to other text can read differently (see the note in Architecture). The worst case is one record written or missed.
 - **The final export of `bin/close.py`** sends what is in the spool at that moment. A hook of another factory command running at the same time appends after it; the next `--once` or daemon sends it.
 - **`bin/close.py` waits** for `--stop` up to the timeout plus 15 seconds when a daemon does not stop, and for `--once` up to the timeout plus 5 seconds. A collector that never answers costs a closing round that long.
 - **The same span sent twice.** A daemon cycle cut short by `--stop` and the final export can send the same records twice, with the same span ids: the at-least-once of `otel-core-and-exporter`.
 - **`R8.AC4` costs 12 seconds**: `start_agent` tries four times with 3 seconds between tries, and a hook adds no seam to it. Rejected change: a setting for that delay, because `C3` forbids a new variable and the delay is the agent's, not the hook's.
+- **A holder not yet signed** (between its `mkdir` and its journal) gives a contended call with no holder attributes, or with a root and no worktree or pane: the journal is read once, at the first wait.
+- **A holder whose telemetry is disabled** writes no `pane`: the waiting call names no `lock.holder.agent`.
+- **A factory reached through two paths** (a link): `holder-root=` is compared after `realpath`, so it is the same factory.
+- **A signal while a call waits** for the lock: with telemetry enabled, the call writes its span as `interrupted` and then dies of the same signal; with telemetry disabled, nothing changes. A `SIGKILL` writes nothing.
+- **The cost of the sample** grows by three runs of `git` per worktree of `wt/`, every sample interval (60 seconds by default): `git log --numstat` over the 152 commits of this repository took 0.04 s in round 0.
+- **Commits made after the last sample** of the round are not recorded (requirements, Out Of Scope). `bin/close.py` runs no sample.
+- **`commits.txt` removed** by hand: the next sample records again every commit that no remote-tracking branch has, and `factory.code.*` counts them again. A `lifecycle.json` set aside does not touch it.
+- **A commit pushed before any sample** is never recorded: a remote-tracking branch reaches it.
+- **More than 1000 new commits in one worktree**: only the newest 1000 are recorded.
+- **`cursors.json` lost or set aside**: the `series` start again, so the next point of a series starts at its own observations; a collector sees a new start of the series, which delta temporality allows.
 
 ## Verification Plan
 
@@ -231,11 +385,11 @@ The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/
 
 Times. `R2.AC11`, `R3.AC5`, `R3.AC6` and `R9.AC8` state bounds, and each is decided by one run. The first three compare a span with readings of the test's own clock taken around the call, so a loaded machine makes both sides longer and cannot make a correct run fail. `R9.AC8` has a margin of ten: a 500 ms export timeout, so a 5.5-second bound, against a collector that holds its answer 20 seconds; the run must end in under 6 seconds where the same run disabled takes under 1. The factory serialises full suites; the proofs carry no lock.
 
-Cost: about 64 scratch factories at 0.7 seconds, `R8.AC4`'s 12 seconds, `R2.AC3`'s 200 calls in 8 parallel loops, and the waits of `R3.AC5`, `R9.AC4` and `R9.AC8`. The file is expected to take about two minutes.
+Cost: about 94 scratch factories at 0.7 seconds, about 20 scratch repositories for `R11` and `R12`, `R8.AC4`'s 12 seconds, `R2.AC3`'s 200 calls in 8 parallel loops, and the waits of `R3.AC5`, `R9.AC4` and `R9.AC8`. The file is expected to take about three minutes.
 
 ### Testability Matrix
 
-Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard library. Footprint: `scripts/with-lock.sh` (`journal_head`, `incident`, `mark_dirty`, `release`, the wait loop, the `--run-timeout` branch), `scripts/approve.sh` (`refuse`, the inline refusal), `scripts/preflight-delivery.sh` (`refuse`, its `EXIT` trap), `scripts/notify.sh`, `scripts/agents.py` (`settings`, `start_agent`, `cmd_remove`), `scripts/close.py` (`settings`, `main`), `scripts/telemetry.py` (new modes), `scripts/telemetry-hook.sh` (new), `tests/lib.sh` (`new_factory`, `new_repo`, `wait_for`), `tests/mock-collector.py`, the stand-ins of `tests/agents.test.sh`, `tests/approve.test.sh` and `tests/preflight.test.sh`.
+Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard library. Footprint: `scripts/with-lock.sh` (`journal_head`, `incident`, `mark_dirty`, `release`, the wait loop, the `--run-timeout` branch), `scripts/approve.sh` (`refuse`, the inline refusal), `scripts/preflight-delivery.sh` (`refuse`, its `EXIT` trap), `scripts/notify.sh`, `scripts/agents.py` (`settings`, `start_agent`, `cmd_remove`), `scripts/close.py` (`settings`, `main`), `scripts/telemetry.py` (new modes), `scripts/telemetry-hook.sh` (new), `tests/lib.sh` (`new_factory`, `new_repo`, `wait_for`), `tests/mock-collector.py`, the stand-ins of `tests/agents.test.sh`, `tests/approve.test.sh` and `tests/preflight.test.sh`; for the revision, `scripts/telemetry.py` (`build_record`, `item_of`, `_export_spool`, `parse_line`, `attribute_list`, `sample`, `_log`, `read_items`, `load_cursors`, `save_cursors`), `tests/lib.sh#new_repo`, `#tgit`, `#fake_herdr`, `references/running.md` section 11.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -257,16 +411,23 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R3.AC2` | same | `lock.resource` | `plain` | example | inner loop | none |
 | `R3.AC3` | commands exiting 0 and 7; one stopped by `--run-timeout 1` | `exit_code` | 0, 7, 124 | example | inner loop | none |
 | `R3.AC4` | same | `status.code` | 1, 2, 2 | example | inner loop | none |
-| `R3.AC5` | a holder keeps `plain` 2 s after the call starts (`--poll 1`); a call on a free resource | `wait_ms`; duration by the test's clock | ≥ 1500 and ≤ duration; lower than duration | example | inner loop | none |
+| `R3.AC5` | a holder keeps `plain` 2 s after the call starts (`--poll 1`); a call on a free resource; a call that gives up after `--timeout 1` | `wait_ms`; duration by the test's clock | ≥ 1500 and ≤ duration; lower than duration; ≥ 1000 and ≤ duration | example | inner loop | none |
 | `R3.AC6` | command `sleep 0.5` | `hold_ms`; duration | ≥ 500 and ≤ duration | example | inner loop | none |
 | `R3.AC7` | the calls of `R3.AC3` | `timed_out` | `true` for the stopped one, `false` for the others | example | inner loop | none |
 | `R3.AC8` | a post hook that fails; one that succeeds | `dirty`; `.dirty` file | `true` and present; `false` | example | inner loop | none |
 | `R3.AC9` | call in a subfolder of `wt/repo/feat`; call outside git | `worktree` | `<factory>/wt/repo/feat`; absent | example | inner loop | none |
 | `R3.AC10` | call in that worktree | `commit_sha` | `git rev-parse HEAD` read by the test before | example | inner loop | none |
 | `R3.AC11` | command holding a marker; `full`, then `metadata` | `command`; every received body | holds the marker; no body holds it | example | inner loop | none |
-| `R3.AC12` | `--timeout 1 --poll 1` behind a holder; a call on a dirty resource | `exit_code`; `hold_ms` | 75 and 76; absent | example | inner loop | none |
+| `R3.AC12` | `--timeout 1 --poll 1` behind a holder; a call on a dirty resource; a waiter sent `SIGTERM` | `exit_code`; `hold_ms` | 75, 76 and 143; absent | example | inner loop | none |
 | `R3.AC13` | wrapper and command sent `SIGTERM` while the command sleeps | `exit_code` | 143 | example | inner loop | none |
 | `R3.AC14` | `--recover`, `--clear`, a refused argument | spool | no `lock.run` line | example | inner loop | none |
+| `R3.AC15` | a call behind a holder; one that gives up after `--timeout 1`; one on a free resource; one on a dirty resource; one that finds a lock whose `owner` names a dead process | `lock.contended` | `true`, `true`, `false`, `false`, `false` | example | inner loop | none |
+| `R3.AC16` | calls exiting 0, 7, 75, 76, 124 by `--run-timeout`; a failing pre hook; `SIGTERM` while holding; `SIGTERM` while waiting; `sh -c 'exit 75'` under the lock | `lock.outcome` | `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed`, `interrupted`, `interrupted`, `failed` | example | inner loop | none: the traps before the lock ("The agent, the holder and the outcome", item 2) |
+| `R3.AC17` | `state/panes.tsv` row `wf-impl`/`p-7`; calls with `HERDR_PANE_ID=p-7`, `p-9`, unset | `agent.name` | `wf-impl`; absent; absent | example | inner loop | none |
+| `R3.AC18` | holder with `p-7` keeps the resource 2 s; waiter with `p-8` (`wf-rev`) starts during it | `lock.holder.agent` on each span | `wf-impl` on the waiter's; absent on the holder's | example | inner loop | none: the `pane` file of the journal |
+| `R3.AC19` | the same, holder started in `wt/repo/feat` of item `B`; again with the holder outside git | `lock.holder.item` | `B`; absent | example | inner loop | none |
+| `R3.AC20` | holder from a second scratch factory with the same `LOCK_DIR`, with an agent and an item there | holder attributes of the waiter; of `R3.AC18`'s waiter | `other_factory` `true`, no agent or item; no `other_factory` | example | inner loop | none |
+| `R3.AC21` | a call behind a holder; a call on a free resource | `wait_ms` + `hold_ms` against (end − start) / 10⁶ | difference ≤ 2, computed by the test | example | inner loop | none |
 | `R4.AC1` | run stopped by `--run-timeout`, post hook that fails, `--recover` that fails, one that succeeds, `--clear` | lines added to `incidents.log`; incident logs received | equal counts | example | inner loop | none |
 | `R4.AC2` | same | `lock.incident`, `lock.resource` | `timed-out`, `dirty`, `recover-failed`, `recovered`, `cleared`, each with its resource | example | inner loop | none |
 | `R4.AC3` | same | `severityText` | `WARN` ×3, `INFO` ×2 | example | inner loop | none |
@@ -304,6 +465,29 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R9.AC6` | endpoint at a closed port; mock answering 503; no `bin/telemetry.py` | exit status | 0 each | example | inner loop | none |
 | `R9.AC7` | same | standard error; standard output | one `not all exported` line, no `Traceback`; output as disabled | example | inner loop | none |
 | `R9.AC8` | `OTEL_EXPORTER_OTLP_TIMEOUT=500`, mock holding answers 20 s; and a stand-in `bin/telemetry.py` that exits 0 at once for `--emit` and `--stop` and runs `exec sleep 30` for `--once` | elapsed time by the test; the stand-in's pid | under 6 s; under 10 s and the stand-in no longer runs | example | checkpoint | oracle: see the gap line |
+| `R10.AC1` | a call behind a holder, a free call, a call that gives up after `--timeout 1`; `--once` | `factory.lock.wait.duration` points | counts add to 3; sums equal the three received `wait_ms` / 1000 ± 0.003 | example | inner loop | none |
+| `R10.AC2` | two calls that take the lock, one that gives up; `--once` | `factory.lock.held.duration` points | counts add to 2; sums equal the two `hold_ms` / 1000 ± 0.002 | example | inner loop | none |
+| `R10.AC3` | `res-a` by `p-7` (`wf-impl`) in `wt/repo/feat` of `B`; `res-b` with no pane outside git | point attributes | `res-a`, `completed`, `B`, `wf-impl`; `res-b`, `completed` alone | example | inner loop | none |
+| `R10.AC4` | a call that waits about 2 s behind a holder; `--once`; a second call, `--once` | `aggregationTemporality`, `explicitBounds`, `bucketCounts`; point times | 1; the list of the requirements; the bucket the test computes from the received `wait_ms` and that list; start < time, and the second point of the series starts at the first one's time | example | inner loop | none |
+| `R10.AC5` | two calls, `--once`, one call, `--once`; then a call with the mock at 503, `--once`, mock at 200, `--once` | wait counts per cycle | 3 over the first two; with 200, the calls of that run | example | inner loop | none |
+| `R10.AC6` | only a `walden.approve` record in the spool; `--once` | metric names received | neither histogram | example | inner loop | none |
+| `R11.AC1` | worktree `wt/repo/feat` with two commits not on `origin`; `--sample`; `--once` | spool; received logs | 2 `factory.git.commit` records; 2 logs | example | inner loop | none |
+| `R11.AC2` | a commit with `GIT_COMMITTER_DATE` one hour back | log `timeUnixNano` | that epoch second, a literal of the test | example | inner loop | none |
+| `R11.AC3` | a commit | `vcs.ref.head.revision` | the test's `git rev-parse HEAD` | example | inner loop | none |
+| `R11.AC4` | a commit on branch `feat`; a commit in a worktree with `HEAD` detached | `vcs.ref.head.name` | `feat`; absent | example | inner loop | none |
+| `R11.AC5` | a commit of `wt/repo/feat` | `worktree` | `pwd -P` of that folder, read by the test | example | inner loop | none |
+| `R11.AC6` | a `git merge --no-ff` commit; an ordinary one | `factory.git.merge` | `true`; `false` | example | inner loop | none |
+| `R11.AC7` | a commit adding a 3-line file and a binary file, removing 2 lines of another | the three counts | 3, 3, 2 | example | inner loop | none |
+| `R11.AC8` | the merge commit of `R11.AC6` | the three counts | absent | example | inner loop | none |
+| `R11.AC9` | a commit of `wt/repo/feat` (item `B`); a commit of `wt/repo/_integration`; a commit of `feat` merged with `--no-ff` into `_integration` before any sample | `traceId` | the test's hashes of item `B`, of the round, and of item `B` | example | inner loop | none |
+| `R11.AC10` | `wf-impl` the only holder of `B`; Holder cell `wf-impl, wf-spec`; the `_integration` commit | `agent.name` | `wf-impl`; absent; absent | example | inner loop | none |
+| `R11.AC11` | a commit whose subject is a marker; `full`, then `metadata` | `factory.git.subject`; every body | holds the marker; no body holds it | example | inner loop | none |
+| `R11.AC12` | a second `--sample`; then `feat` merged into `wt/repo/other`, `--sample` | records appended | none; one, the merge commit | example | inner loop | none |
+| `R11.AC13` | a worktree whose `.git` names a missing folder beside one with a new commit; again with the broken one removed | exit statuses; records; stderr | equal; the commit's record; no `Traceback` | example | inner loop | none |
+| `R12.AC1` | two commits with 3 and 5 added, 2 and 0 deleted, 1 and 2 files; `--sample`, `--once` | sums of the three counters | 8, 2, 3 | example | inner loop | none |
+| `R12.AC2` | commits of item `B` by `wf-impl`; a commit of `_integration` | point attributes | `B` with `wf-impl`; none | example | inner loop | none |
+| `R12.AC3` | the commits of `R12.AC1` | `isMonotonic`, `aggregationTemporality`; point times | `true`, 1; start < time | example | inner loop | none |
+| `R12.AC4` | one commit, `--sample`, `--once`; a second commit, `--sample`, `--once` | `factory.code.lines_added` over both cycles | the lines the test added in both commits | example | inner loop | none |
 
 Gap lines:
 
@@ -316,6 +500,17 @@ Gap lines:
 - `R2.AC3`: the check is a stress, not a proof that lines never mix; a writer that writes a line in two parts can pass a run. Accepted: one `os.write` per line is the design's rule, and the 3000-byte lines from 8 writers make a mix likely if the rule is broken.
 - `R8.AC4`: no gap; the check costs 12 seconds. Rejected change: a setting for the delay between tries (Failure Modes And Tradeoffs).
 
+- `R3.AC18`, `R3.AC19`: the holder's agent must reach a call that only sees the lock folder. Accepted change: the holder writes its pane in the journal, and `--emit` resolves it (Architecture, "The agent, the holder and the outcome of a lock call").
+- `R3.AC16`: `interrupted` cannot be told from a command's own exit 143 by the status alone. Accepted change: the signal traps set `_telemetry_signal` ("The agent, the holder and the outcome of a lock call", item 2).
+- `R10.AC1`: a call that gave up has no `wait_ms` in the first version, so "one observation per span" could not hold. Accepted change: its `wait_ms` runs to the end of the call, now stated by `R3.AC5` as amended after round 0.
+- `R3.AC16`, `R3.AC12` (round 0, finding 0.1): a waiter killed by a signal wrote `exit_code` 0 and would read `completed`. Accepted change: the traps before the lock and the backgrounded sleep ("The agent, the holder and the outcome of a lock call", item 2); the rows check a waiter sent `SIGTERM`.
+- `R11.AC9` (finding 0.3): a commit reached from several worktrees went to the first in sorted order. Accepted change: the worktree whose first parents reach it ("Commits in the sampler"), now in the definition of the requirements; the row checks a commit merged before any sample.
+- `R11.AC12`, `R12.AC4` (finding 0.4): a `lifecycle.json` set aside would count commits twice. Accepted change: `commits.txt` ("Commits in the sampler").
+- `R10.AC4`, `R12.AC3` (finding 0.5): a point with start equal to its time, and points of one series that overlap. Accepted change: "Times of a point"; the rows check start < time and contiguous points.
+- `R10.AC5`, `R12.AC4`: a cycle that fails and is sent again must give the same points. Accepted change: points take their times from their records, not from the clock of the cycle ("Histograms and counters in the export").
+- `R11.AC1` to `R11.AC13`: the stimulus is a commit in a worktree. Platform control: scratch repositories with a bare `origin` (`tests/lib.sh#new_repo`), `GIT_COMMITTER_DATE` for `R11.AC2`, and a `.git` file naming a missing folder for `R11.AC13`; no seam.
+- `R11.AC12`: "none again" could pass if the sample never ran. The same check requires the merge commit's record in that sample.
+- `R10.AC4`: the bucket of the wait is computed by the test from the received `wait_ms` and the bounds of the requirements, never from the script's buckets.
 No criterion is unverifiable.
 
 ## Requirement Coverage
@@ -324,30 +519,44 @@ No criterion is unverifiable.
 | --- | --- |
 | `R1` | `telemetry_on` before `factory.env` is sourced; `telemetry_source_env` keeps the settings of the environment; the enabled check of `agents.py` and `close.py`; `close.py` runs `--stop` only for a held `daemon.lock`; `tests/lib.sh` unsets the variables; checks R1.AC1, R1.AC2, and the existing test files for R1.AC3 |
 | `R2` | `bin/telemetry.py --emit` (one `O_APPEND` write, `makedirs`, error line), `--now`, the item of a worktree, `telemetry_emit` ignoring the status; checks R2.AC1–AC11 |
-| `R3` | `bin/with-lock.sh` steps 1–5 and `with_lock_span`; checks R3.AC1–AC14 |
+| `R3` | `bin/with-lock.sh` steps 1–5 and `with_lock_span`; the holder found, the `pane` of the journal, the outcome, the fields of `--emit` that resolve the agent and the holder; checks R3.AC1–AC21 |
 | `R4` | `incident` writes a log with the span id of its call; checks R4.AC1–AC5 |
 | `R5` | `bin/approve.sh` trap and `_telemetry_reason`; checks R5.AC1–AC7 |
 | `R6` | `bin/preflight-delivery.sh` trap, findings and features; checks R6.AC1–AC7 |
 | `R7` | `bin/notify.sh` channel and log; checks R7.AC1–AC5 |
 | `R8` | `telemetry_log` in `start_agent` and `cmd_remove`; checks R8.AC1–AC5 |
 | `R9` | `bin/close.py` steps 1–4, none of which lets an exception out; checks R9.AC1–AC8 |
+| `R10` | `derived_metrics` and `histogram_metric` in `_export_spool`, per batch; checks R10.AC1–AC6 |
+| `R11` | `_commit_records` in `sample()`, the worktree of a commit by first parents, `commits.txt`; checks R11.AC1–AC13 |
+| `R12` | `derived_metrics` and `sum_metric` in `_export_spool`, per batch; checks R12.AC1–AC4 |
 | `NFR1` | bash builtins, Python standard library, scripts run by path with no import; both `PATH`s; `tests/lint.sh` |
 | `NFR2` | `telemetry_on` with builtins only; no `--now`, `--emit`, `git` or `--once` while disabled; R1 checks |
 | `NFR3` | `telemetry_emit … || true`, `--emit` prints only on standard error, `close.py` keeps 0; R1.AC3, R2.AC5–AC7, R9.AC6–AC7 checks |
 | `NFR4` | one write per record, no lock, no network in a hook; only `close.py` runs `--once`, bounded; R2.AC3, R2.AC4, R9.AC8 checks |
 | `NFR5` | `--emit` writes spool record version 1 only, with `end` never before `start`; R2.AC1 check exports every line |
 | `NFR6` | command line, incident detail and notification body as `content`; R3.AC11, R4.AC4, R7.AC3 checks |
+| `NFR7` | the holder read at the first wait and its pane recorded when it took the lock; the commit's own time; R3.AC18, R3.AC19, R11.AC2 checks |
+| `NFR8` | point attributes limited to resource, outcome, item and agent; R10.AC3, R12.AC2 checks |
 | `C1` | `otel-core-and-exporter` merged into this worktree; its spool format, settings rule, identifiers, `--once`, `--stop`, `--status` and mock collector used as they are |
 | `C2` | the six scripts; the shared helper in `scripts/telemetry-hook.sh` and two modes of `scripts/telemetry.py`, both copied to `bin/` |
 | `C3` | no new variable; hooks read the endpoint and `OTEL_SDK_DISABLED` only, and `close.py` the timeout |
 | `C4` | `tests/hooks.test.sh` on `new_factory`, stand-ins, `tests/mock-collector.py` on `127.0.0.1` |
 | `C5` | `tests/lint.sh`, `tests/run.sh` under both `PATH`s |
 | `C6` | no vendor, host, path or private name in the changed files |
+| `C7` | the sampler and the export cycle reused; `lifecycle.json`, spool record version 1 and the journal files that `bin/status.py` reads unchanged; `cursors.json` gains the key `series` |
+| `C8` | scratch repositories with a bare `origin` made by `tests/lib.sh#new_repo` |
+| `C9` | `references/running.md` section 11, rows for the six new names; `tests/telemetry-round.test.sh` R6.AC9 run by the task that adds them |
 
 ### Shared files
 
-- `scripts/telemetry.py`: created by `otel-core-and-exporter` (A, merged here first); this feature adds `--now` and `--emit` and one dispatch line. `agent-session-tracing` (C) and `factory-metrics-and-lifecycle` (D) extend it too. Order: A, then B, then C, then D. C is specified in parallel with B: its merge at integration meets this feature's dispatch lines in the argument reading.
-- `scripts/agents.py`: this feature adds `telemetry_log` in `start_agent` and `cmd_remove`; D starts the daemon from `up`. B is merged first; D merges B before it designs on that file.
-- `tests/lib.sh`: this feature adds the unset of the `OTEL_*` variables near its top. If C or D change the file, B is merged first.
-- `tests/mock-collector.py`: reused unchanged from A.
-- `state/telemetry/events.jsonl`: written in A's format, no change to it.
+Files that other items of this round change too (Queue of round `wf-otel-r2`):
+
+- `scripts/telemetry.py`:
+  - `_export_spool`: `agent-session-tracing` (revision `session-trace-hierarchy`) gives spool spans without a parent the root of their trace and a `factory.scope`, in the same loop where this revision keeps the records of a batch. That revision comes first in the Queue and is merged first; this branch merges it before the task of this revision that changes `_export_spool` and `cursors.json` (the histograms and the sums), and keeps both changes. The tasks of `bin/with-lock.sh` and of the sampler do not touch those two and can be carried out before.
+  - The mapping of metrics: `exporter-redaction-payload-resource` changes `to_metric`, the payload and the resource; `continuous-agent-metrics` exports histograms and sums of its own, and reuses `histogram_metric` and `sum_metric` of this revision. Whichever of the two is merged after this one builds on these functions.
+  - `sample()`: `phase-history-and-board-events` (`factory-metrics-and-lifecycle`) and `continuous-agent-metrics` change the sampler too. This revision adds one call in `sample()` and the file `commits.txt`; `lifecycle.json` is unchanged.
+  - `cursors.json`: `session-trace-hierarchy` adds the top-level key `tree`, this revision the key `series`; both are kept by `load_cursors` and written whole by `save_cursors`.
+  - `build_record` of `--emit`: no other item of the Queue changes it.
+- `scripts/with-lock.sh`: no other item of the Queue changes it.
+- `references/running.md` section 11 and `tests/telemetry-round.test.sh`: `session-trace-hierarchy`, `phase-history-and-board-events`, `exporter-redaction-payload-resource` and `continuous-agent-metrics` add rows to the same table; each adds its own, and the merge keeps them all. This revision adds no check to `tests/telemetry-round.test.sh`; its R6.AC9 reads the table.
+- `tests/lib.sh`, `tests/mock-collector.py`: reused unchanged by this revision.
