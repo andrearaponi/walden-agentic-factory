@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:57:07Z
+last_modified: 2026-12-05T13:08:48Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -675,7 +675,7 @@ Conventions of every task below:
     - `R12.AC4`: an orchestrator session without an item whose first response's tool call runs a command in `wt/repo/_integration`: its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans carry `integration`; the next response, whose tool call names no worktree, gives spans with `round`.
     - `R12.AC5`: the `factory.round` span, a spool span without an item, and the `agent.session` span of an orchestrator session in the trace of the round carry `round`.
 
-- [ ] 15. Link the session of a worker to the tool call that dispatched its prompt
+- [x] 15. Link the session of a worker to the tool call that dispatched its prompt
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `R13.AC4`, `NFR4`
   - Design: Architecture ("Dispatch links": reading a command, expanding a word, a prompt that was sent, the links; "The cursor of a session file": `asked`, `calls[].dispatch`, `cwd`, `traces[].asks`, `tree.dispatches`), Failure Modes And Tradeoffs (the dispatch lines), Testability Matrix (rows `R13`, gap line `R13.AC2`)
   - Verification:
