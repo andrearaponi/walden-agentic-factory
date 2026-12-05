@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T08:59:34Z
-last_modified: 2026-12-05T08:59:34Z
-approved_fingerprint: sha256:dd6683f08799c300f6601a6856e0ac9527be08de355788498c2e2ed33f1d7c92
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T09:39:56Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -59,6 +59,7 @@ In this document:
 <!-- assumed: `factory.round` gets the span identifier that the links of R5 already name (design of the first version: "a later feature that sends a span for the whole round gives it this one"), so those links reach a span. -->
 <!-- assumed: the scope `integration` belongs to the round's work on the integrated build: the sessions of an agent whose role is `tester`, and the turns whose tool calls name the `_integration` worktree, the name PLAN.md gives it. Everything else outside an item's trace is `round`. -->
 <!-- assumed: `factory.item.phase` leaves this feature: the first version gave the phase at export time, the defect TEL-02 of the audit, and `factory-metrics-and-lifecycle` (revision `phase-history-and-board-events`, `R13.AC1`) gives the phase at the start of each span (source: board of item B, "For A", 2026-12-05). -->
+<!-- assumed (round 0 of the design, third round, STATUS q.54): a dispatch is matched to a prompt by the receiving agent and by time, the prompt arriving while the `herdr agent prompt` call runs, with the text only to choose between two calls that qualify. Rebuilding the text that a worker receives from the orchestrator's command line needs a rule for every shell construct (variables, line breaks, here-documents); on this round's sessions the time rule linked 26 of 29 delivered dispatches, and the best text rule 24. A compaction summary is written by the CLI, not sent, so it is never counted. -->
 <!-- assumed: an item is named explicitly when a prompt starts with `Item <id>:`, as the orchestrator's role writes every dispatch (R4.AC1); no environment variable carries it (C3). -->
 
 ## Requirements
@@ -339,8 +340,8 @@ In this document:
 
 1. `R13.AC1` WHEN a prompt of a session was sent by a tool call of another session file of the factory, the system SHALL give the `agent.session` span that holds the turn after that prompt one span link to the `agent.tool_call` span of that tool call.
    - Acceptance check: an orchestrator session whose `bash` tool call runs `herdr agent prompt wf-spec "Item C: read the board"`, and a `wf-spec` session that receives the prompt `Item C: read the board` after the start of that tool call, give the `agent.session` span of `wf-spec` in the trace of item `C` one link whose `traceId` and `spanId` are those of the orchestrator's `agent.tool_call` span.
-2. `R13.AC2` The system SHALL count a prompt as sent by a tool call only when the command of the tool call runs `herdr agent prompt` with the agent of the receiving session, its text as the shell reads it equals the prompt with white space at both ends removed, and the tool call starts before the prompt; of several such tool calls, the one that started last.
-   - Acceptance check: a tool call that sends the same text to `wf-impl`, one that sends another text to `wf-spec`, and one that starts after the prompt give the `agent.session` span of `R13.AC1` no link; with two matching tool calls, the link names the later one.
+2. `R13.AC2` The system SHALL count a prompt as sent by a tool call only when the command of the tool call runs `herdr agent prompt` with the agent of the receiving session, the time of the prompt is neither before the start nor after the end of the tool call's `agent.tool_call` span, and the prompt is not a compaction summary that the agent CLI wrote; of several such tool calls, the one whose text equals the prompt with white space at both ends removed when exactly one does, and otherwise the one that started last.
+   - Acceptance check: a tool call that sends the text to `wf-impl`, a tool call to `wf-spec` whose result came before the prompt, a tool call to `wf-spec` that starts after the prompt, and a Claude Code compaction summary (`isCompactSummary` true) of `wf-spec` written while a tool call to `wf-spec` runs give the `agent.session` span of `R13.AC1` no link; of two tool calls to `wf-spec` that both run at the time of the prompt, the link names the one whose text equals the prompt, also when it started first; of two whose texts both differ from the prompt, the link names the later one.
 3. `R13.AC3` WHEN several prompts of a session file in one trace were sent by tool calls, the system SHALL give its `agent.session` span in that trace one link for each of those tool calls.
    - Acceptance check: two dispatched prompts `Item C: write the design` and `Item C: correct it` in one session file give its `agent.session` span of item `C` two links, to the two tool calls.
 4. `R13.AC4` IF no tool call sent a prompt of a session, THEN the system SHALL give its `agent.session` span no link for that prompt.
