@@ -23,7 +23,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC8 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R5.AC13 R5.AC14 R5.AC15 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 R6.AC8 R6.AC9 \
@@ -33,6 +33,7 @@ R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
+R13.AC1 R13.AC2 R13.AC3 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
@@ -645,6 +646,21 @@ c_R4_AC6() {
   xp
   eq "the spec span has entry_seen false, the round_0 span true" \
     "$(q "$M_DIR" "print([(A(s)['factory.item.phase'], A(s)['factory.item.phase.entry_seen']) for s in sp('item.phase')])")" "[('spec', False), ('round_0', True)]"
+  end_crit
+}
+
+c_R4_AC7() {
+  begin R4.AC7; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; sm
+  brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; sm
+  tel "$(ep "$M_PORT")" -- --final; eq "--final exits 0" "$RC" 0
+  eq "two item.phase spans and one factory.item span of A, the parent of both" \
+    "$(q "$M_DIR" "
+roots = [s for s in sp('factory.item') if A(s).get('factory.item.id') == 'A']
+print(len(sp('item.phase')), len(roots), [s.get('parentSpanId') for s in sp('item.phase')] == [s['spanId'] for s in roots] * 2)")" \
+    "2 1 True"
   end_crit
 }
 
@@ -1729,6 +1745,19 @@ c_R12_AC4() {
   n=$(nlines); sm
   eq "after a change one line is appended, from the last valid line" \
     "$(phl "print(len(of('A')), of('A')[-1]['from'], of('A')[-1]['to'])")" "3 review implementation"
+  # an export: item C, whose log holds a line that is not json between its two lines
+  item_row C integrated
+  log_line "$SESS_T0" C null spec
+  printf 'not json\n' >> "$(phases)"
+  log_line "$SESS_T1" C spec implementation
+  sess 'two_turns("s-one", "C")'
+  start_mock
+  so; eq "--once exits 0" "$RC" 0
+  eq "an export reads the phases from the valid lines around a line that is not json" \
+    "$(q "$M_DIR" "$SP
+print(seen())")" \
+    "[([$TURN], ['spec']), (['agent.compaction', $TURN], ['implementation'])]"
+  eq "and both lines that are not json are still in the file" "$(grep -c '^not json$' "$(phases)")" 2
   end_crit
 }
 
@@ -1746,6 +1775,157 @@ c_R12_AC5() {
   expect_gone "$(nm "it creates none")" "$(phases)"
   sm
   expect_exists "$(nm "contrast: a --sample creates it")" "$(phases)"
+  end_crit
+}
+
+# ---------------------------------------------------------------- sessions
+
+# pi session files under the scratch HOME $SCRATCH/home, in the session folder and the line shapes
+# of agent-session-tracing. T0 and T1 are the times the checks give the phases spec and
+# implementation of an item.
+SESS_T0=1764920000
+SESS_T1=1764923600
+SESS='
+import json, os, sys, time
+PI, T0, T1 = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+N = [0]
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+def put(c, *lines):
+    os.makedirs(PI, exist_ok=True)
+    with open(os.path.join(PI, "2026-01-01T00-00-00-000Z_%s.jsonl" % c), "a", encoding="utf-8") as h:
+        for line in lines: h.write(json.dumps(line) + "\n")
+def head(c, t): return {"type": "session", "id": c, "timestamp": iso(t), "cwd": "/x"}
+def message(t, i, body):
+    body["timestamp"] = int(t * 1000)
+    return {"type": "message", "id": i, "timestamp": iso(t), "message": body}
+def user(text, t):
+    N[0] += 1
+    return message(t, "user-%d" % N[0], {"role": "user", "content": [{"type": "text", "text": text}]})
+def asst(i, t, call=None):
+    parts = [{"type": "text", "text": "hi"}]
+    if call: parts.append({"type": "toolCall", "id": call, "name": "bash", "arguments": {"command": "ls"}})
+    return message(t, i, {"role": "assistant", "content": parts, "model": "m-one", "provider": "p-one",
+                          "durationMs": 2000, "usage": {"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0}})
+def result(call, t):
+    return message(t, "result-" + call, {"role": "toolResult", "toolCallId": call, "toolName": "bash",
+                                         "content": [{"type": "text", "text": "ok"}], "isError": False, "durationMs": 1000})
+def compaction(i, t): return {"type": "compaction", "id": i, "timestamp": iso(t), "summary": "s"}
+# two_turns: a session of an item, a turn with a tool call 10 s after T0, one 10 s after T1, then a
+# compaction.
+def two_turns(c, item):
+    put(c, head(c, T0), user("Item %s: go" % item, T0 + 9), asst("p-1", T0 + 10, "tc-1"), result("tc-1", T0 + 12),
+        user("next", T1 + 9), asst("p-2", T1 + 10, "tc-2"), result("tc-2", T1 + 12), compaction("cp-1", T1 + 20),
+        user("done", T1 + 30))
+'
+pidir() { printf '%s/home/.pi/agent/sessions/--%s--' "$SCRATCH" "$(printf '%s' "${F#/}" | tr / -)"; }
+# sess <python code>: writes session files.
+sess() { python3 -B -c "$SESS
+$1" "$(pidir)" "$SESS_T0" "$SESS_T1"; }
+# so, sf: --once and --final that read the sessions under the scratch HOME, and no other.
+so() { xp HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR=; }
+sf() { tel "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR= -- --final; }
+# SP: the spans of sessions received. halves(cut): those that start before it, and the others.
+# seen(cut): the names and the phases of each half.
+SP="
+T1 = $SESS_T1
+NAMES = ('agent.session', 'agent.turn', 'gen_ai.chat', 'agent.tool_call', 'agent.compaction')
+def ssp(): return [s for s in spans() if s['name'] in NAMES]
+def ph(s): return A(s).get('factory.item.phase')
+def halves(cut=T1):
+    x = ssp()
+    return [[s for s in x if int(s['startTimeUnixNano']) < cut * 10**9], [s for s in x if int(s['startTimeUnixNano']) >= cut * 10**9]]
+def seen(cut=T1): return [(sorted(s['name'] for s in g), sorted(set(str(ph(s)) for s in g))) for g in halves(cut)]
+"
+TURN="'agent.tool_call', 'agent.turn', 'gen_ai.chat'"
+# two_phases <item>: the log of the item, spec from T0 and implementation from T1.
+two_phases() { log_line "$SESS_T0" "$1" null spec; log_line "$SESS_T1" "$1" spec implementation; }
+
+# ================================================================ R13
+
+c_R13_AC1() {
+  begin R13.AC1; start_mock
+  item_row A integrated
+  two_phases A
+  sess 'two_turns("s-one", "A")'
+  sf; eq "--final exits 0" "$RC" 0
+  eq "every span of the first turn has spec, every span of the second implementation, none the phase of the board" \
+    "$(q "$M_DIR" "$SP
+print(seen())")" \
+    "[(['agent.session', $TURN], ['spec']), (['agent.compaction', $TURN], ['implementation'])]"
+  end_crit
+}
+
+c_R13_AC2() {
+  begin R13.AC2; start_mock
+  item_row A integrated
+  sess 'two_turns("s-one", "A")'
+  sf; eq "--final without phases.jsonl exits 0" "$RC" 0
+  eq "without phases.jsonl the spans of the session arrive, none with a phase" \
+    "$(q "$M_DIR" "$SP
+print(seen())")" \
+    "[(['agent.session', $TURN], ['None']), (['agent.compaction', $TURN], ['None'])]"
+  # a second session: the first one has been read to its end and is not sent again
+  start_mock
+  two_phases A
+  sess 'put("s-two", head("s-two", T0 - 200), user("Item A: go", T0 - 101), asst("p-1", T0 - 100, "tc-1"), result("tc-1", T0 - 98),
+    user("next", T0 + 9), asst("p-2", T0 + 10, "tc-2"), result("tc-2", T0 + 12), user("done", T0 + 30))'
+  so; eq "--once exits 0" "$RC" 0
+  eq "a turn before the first line of the log has no phase; contrast: the turn after it has spec" \
+    "$(q "$M_DIR" "$SP
+print(seen($SESS_T0))")" \
+    "[([$TURN], ['None']), ([$TURN], ['spec'])]"
+  end_crit
+}
+
+c_R13_AC3() {
+  begin R13.AC3; start_mock
+  item_row A implementation
+  two_phases A
+  sess 'two_turns("s-one", "A")'
+  local first by
+  first=$M_DIR
+  so; eq "the first --once exits 0" "$RC" 0
+  rm -f "$F/state/telemetry/cursors.json"
+  brep "$(STATUS_MD)" "| implementation |" "| integrated |"
+  start_mock
+  so; eq "the --once with the cursors removed exits 0" "$RC" 0
+  by="$SP
+print(sorted((s['spanId'], ph(s)) for s in ssp() if ph(s)))"
+  eq "the first export has spans with spec and with implementation" \
+    "$(q "$first" "$SP
+x = [ph(s) for s in ssp() if ph(s)]
+print(len(x) > 0, sorted(set(x)))")" "True ['implementation', 'spec']"
+  eq "each spanId has the same phase in both exports" "$(q "$M_DIR" "$by")" "$(q "$first" "$by")"
+
+  # a sample while an export runs: a turn that starts after it, in a file the export reads later.
+  # Item B, whose sessions are new: the first request of the export is that of s1.
+  item_row B spec
+  log_line "$SESS_T0" B null spec
+  local later pid rc held s2 want
+  later=$(python3 -B -c 'import time; print(int(time.time()) + 10)')
+  sess 'put("s1", head("s1", T0), user("Item B: go", T0 + 9), asst("p-1", T0 + 10), user("done", T0 + 30))'
+  sess "put('s2', head('s2', T0), user('Item B: go', $later - 1), asst('p-2', $later), user('done', $later + 1))"
+  start_mock; first=$M_DIR
+  answer "$M_DIR" "200 3000"
+  env "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR= "$F/bin/telemetry.py" --once > "$SCRATCH/bg.out" 2>&1 &
+  pid=$!
+  BG_PIDS="$BG_PIDS $pid"
+  wait_reqs "$M_DIR" 1 || fail "$(nm "the export sends its first request")" "$(cat "$SCRATCH/bg.out")"
+  brep "$(STATUS_MD)" "| spec |" "| implementation |"
+  sm; held=$(nreq "$M_DIR")
+  eq "--sample while the export waits exits 0" "$RC" 0
+  eq "the export is still at its first request when --sample returns (else this run is not the case)" "$held" 1
+  answer "$M_DIR" "200"
+  rc=0; wait "$pid" || rc=$?
+  eq "the export ends with 0" "$rc" 0
+  s2="$SP
+print(sorted((s['name'], ph(s)) for s in halves($later - 5)[1]))"
+  want="[('agent.turn', 'implementation'), ('gen_ai.chat', 'implementation')]"
+  eq "the turn that started after the sample has the new phase" "$(q "$first" "$s2")" "$want"
+  rm -f "$F/state/telemetry/cursors.json"
+  start_mock
+  so; eq "the replay exits 0" "$RC" 0
+  eq "and the same phase in the replay" "$(q "$M_DIR" "$s2")" "$want"
   end_crit
 }
 
@@ -1845,10 +2025,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 85 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (85)"
+  if [ "$HELD_N" -eq 89 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (89)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (85)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (89)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

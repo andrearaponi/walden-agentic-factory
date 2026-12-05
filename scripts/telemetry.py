@@ -19,6 +19,8 @@ gauges of bin/status.py --json, a span for each phase an item left, and a log fo
 decision, finding, signal and Attention line of the boards. It sends nothing; the export does. The
 daemon takes a sample when it starts and every --sample-interval seconds (default 60). The sampler
 state is state/telemetry/lifecycle.json, and state/telemetry/sample.lock lets one sample run at a time.
+The samples append each change of phase to state/telemetry/phases.jsonl; a span of a session of an
+item gets factory.item.phase from it, the phase of the item when the span started.
 
 Settings are the standard OpenTelemetry variables, read from the environment, or else from
 factory.env: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS,
@@ -1196,6 +1198,30 @@ class Context:
         self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
         self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
         self.dispatches = []        # those of the tool_call records this cycle made
+        self.read_phases()
+
+    def read_phases(self):
+        """The transition log and the time of this read, both taken under the shared phases.lock.
+        A log that cannot be read is an empty one."""
+        import fcntl
+        lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            self.read_ns = ns_of(time.time())
+            try:
+                self.phases = read_transitions()
+            except OSError:
+                self.phases = {}
+        finally:
+            os.close(lock)
+
+    def phase_at(self, item, start):
+        """The phase of the item at the time, in nanoseconds, or None. The log is read again for a
+        time after the last read: a sample may have added a line since."""
+        if start > self.read_ns:
+            self.read_phases()
+        line = phase_line_at(self.phases, item, start)
+        return line[2] if line else None
 
 
 # ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
@@ -1529,6 +1555,11 @@ class Reader:
         return times
 
     def add_nanos(self, name, span_id, parent, item, times, status, attrs, content, links):
+        """Every span of a session goes through here. One of an item gets the phase the item was
+        in when the span started."""
+        phase = self.ctx.phase_at(item, times[0]) if item else None
+        if phase:
+            attrs["factory.item.phase"] = phase
         content = {k: v for k, v in content.items() if v}
         for text in content.values():
             self.content += min(len(text.encode("utf-8", "replace")), MAX_TEXT)
