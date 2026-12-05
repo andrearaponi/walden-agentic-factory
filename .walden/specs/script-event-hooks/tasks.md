@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T10:36:52Z
+last_modified: 2026-12-05T12:06:18Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -491,7 +491,7 @@ Conventions of every task below:
     - `R11.AC11`: a commit whose subject is `subject-marker-8d2e`: with `FACTORY_OTEL_CAPTURE=full` its log has `factory.git.subject` holding the marker; again in a new factory with the capture unset: the log is received and no received request text holds the marker.
     - `R11.AC13`: a second worktree `wt/repo/broken` whose `.git` file names a folder that does not exist, beside `$WT` with one new commit: `--sample` appends the record of that commit and its standard error has no line `Traceback`; the same sample, from the same state saved with `cp -Rp`, run after `wt/repo/broken` is removed, exits with the same status.
 
-- [ ] 14. Give each commit to the worktree whose own line of work holds it, with its item and its agent, and record it once
+- [x] 14. Give each commit to the worktree whose own line of work holds it, with its item and its agent, and record it once
   - Requirements: `R11.AC9`, `R11.AC10`, `R11.AC12`
   - Design: Architecture ("Commits in the sampler": "The worktree of a commit", the fields `item` and `agent.name` of the record, "The commits recorded"), Failure Modes And Tradeoffs ("`commits.txt` removed"), Testability Matrix (rows `R11.AC9`, `R11.AC10`, `R11.AC12`, gap lines `R11.AC9`, `R11.AC12`)
   - Verification:

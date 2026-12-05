@@ -2481,6 +2481,10 @@ def _read_worktree(folder):
     lines = os.fsdecode(out).split("\n") if out is not None else []
     if len(lines) < 2 or os.path.realpath(lines[0]) != os.path.realpath(folder):
         return None
+    own = _git(folder, [], ["rev-list", "--first-parent", "--max-count=%d" % COMMIT_LIMIT,
+                            "HEAD", "--not", "--remotes"])
+    if own is None:
+        return None
     log = _git(folder, ["-c", "log.showSignature=false"],
                ["log", "--no-color", "--no-renames", "--max-count=%d" % COMMIT_LIMIT,
                 "--format=%x1e%H%x1f%P%x1f%ct%x1f%s", "--numstat", "HEAD", "--not", "--remotes"])
@@ -2488,29 +2492,68 @@ def _read_worktree(folder):
     if commits is None:
         return None
     ref = lines[1]
-    return {"folder": folder, "top": lines[0], "commits": commits,
+    return {"folder": folder, "top": lines[0], "commits": commits, "own": set(own.decode("ascii", "replace").split()),
             "branch": ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""}
 
 
-def _commit_record(commit, worktree):
+def _commit_record(commit, worktree, item, agent):
     attrs = {"vcs.ref.head.revision": commit["id"], "vcs.ref.head.name": worktree["branch"],
-             "worktree": worktree["top"], "factory.git.merge": commit["merge"]}
+             "worktree": worktree["top"], "factory.git.merge": commit["merge"], "agent.name": agent}
     if not commit["merge"]:
         attrs.update({"factory.git.files_changed": commit["files"], "factory.git.lines_added": commit["added"],
                       "factory.git.lines_deleted": commit["deleted"]})
-    return _log(commit["time"], "factory.git.commit", "commit " + commit["id"][:12], None, attrs,
+    return _log(commit["time"], "factory.git.commit", "commit " + commit["id"][:12], item, attrs,
                 {"factory.git.subject": commit["subject"]})
 
 
+def _recorded_commits():
+    """The commits of commits.txt, which are never recorded again; None when it cannot be read. It
+    is a file of its own, so that a lifecycle.json set aside does not count a commit twice."""
+    try:
+        with open(state_path("commits.txt"), "rb") as handle:
+            lines = handle.read().split(b"\n")
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        return None
+    return set(line.decode("ascii") for line in lines if re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", line))
+
+
+def _record_commits(ids):
+    fd = os.open(state_path("commits.txt"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        write_line(fd, "".join(i + "\n" for i in ids).encode("ascii"))
+    finally:
+        os.close(fd)
+
+
 def _commit_records():
-    """One factory.git.commit record per new commit of the worktrees, oldest first within each."""
-    records = []
-    for folder in _worktree_folders():
-        worktree = _read_worktree(folder)
-        if worktree is None:
+    """(records, ids): one factory.git.commit record per new commit of the worktrees that
+    commits.txt does not have, oldest first within each worktree. A commit belongs to the first
+    worktree whose first parents reach it, else to the first whose HEAD reaches it, so that the
+    commits of an item merged elsewhere stay with the item."""
+    recorded = _recorded_commits()
+    if recorded is None:
+        return [], []
+    worktrees = [w for w in map(_read_worktree, _worktree_folders()) if w is not None]
+    owner = {}
+    for own_only in (True, False):
+        for worktree in worktrees:
+            for commit in worktree["commits"]:
+                if not own_only or commit["id"] in worktree["own"]:
+                    owner.setdefault(commit["id"], worktree)
+    items = read_items()
+    records, ids = [], []
+    for worktree in worktrees:
+        new = [c for c in reversed(worktree["commits"]) if owner[c["id"]] is worktree and c["id"] not in recorded]
+        if not new:
             continue
-        records.extend(_commit_record(commit, worktree) for commit in reversed(worktree["commits"]))
-    return records
+        item = item_of(worktree["folder"])
+        holders = items.get(item, {}).get("holders", set())
+        agent = next(iter(holders)) if len(holders) == 1 else ""
+        records.extend(_commit_record(c, worktree, item, agent) for c in new)
+        ids.extend(c["id"] for c in new)
+    return records, ids
 
 
 def sample():
@@ -2532,13 +2575,17 @@ def sample():
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
         records.extend(_board_records(state, moment))
-        records.extend(_commit_records())
+        commit_records, commit_ids = _commit_records()
+        records.extend(commit_records)
         fd = os.open(state_path(SOURCE), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             for record in records:
                 write_line(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
         finally:
             os.close(fd)
+        # After the spool: a commit whose record was not written is found again.
+        if commit_ids:
+            _record_commits(commit_ids)
         write_whole("lifecycle.json", json.dumps(state, sort_keys=True) + "\n")
     finally:
         os.close(lock)
