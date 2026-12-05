@@ -240,6 +240,16 @@ def trace_id(rid, item):
     return sha("trace\0" + rid, 32)
 
 
+def round_span_id(rid):
+    """The span identifier of factory.round, the target of every link to the round."""
+    return sha("round.span\0" + rid, 16)
+
+
+def item_span_id(rid, item):
+    """The span identifier of factory.item, the root of the trace of an item."""
+    return sha("factory.item\0" + rid + "\0" + item, 16)
+
+
 def derived_span_id(source, generation, offset):
     return sha("span\0%s\0%d\0%d" % (source, generation, offset), 16)
 
@@ -1173,8 +1183,9 @@ class Context:
 
     def __init__(self, cfg):
         self.full = cfg.capture_full
+        self.round_id = cfg.round_id
         self.round_trace = trace_id(cfg.round_id, None)
-        self.round_span = sha("round.span\0" + cfg.round_id, 16)
+        self.round_span = round_span_id(cfg.round_id)
         self.items = read_items()
         self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
         self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
@@ -1352,7 +1363,8 @@ class Reader:
             if key:
                 attrs["factory.item.id"] = key
             attrs.update(self.agent_attrs())
-            self.add_nanos("agent.session", self.session_span(key), None, key or None,
+            parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
+            self.add_nanos("agent.session", self.session_span(key), parent, key or None,
                            (entry["start"], entry["end"]), None, attrs, {}, [])
             s["stretch"][key] = s["stretch"].get(key, 0) + 1
         s["traces"] = {}
@@ -1761,6 +1773,18 @@ def read_session_batch(ctx, path, kind, generation, offset, state):
     return reader.records, position, reader.s, True
 
 
+def widen_tree(tree, spans):
+    """Takes in the times of delivered spans, [(item, start, end)]: the extent of the trace of
+    each, and that of the round. The roots of a final export have these times."""
+    def widened(extent, start, end):
+        return [min(extent[0], start), max(extent[1], end)] if extent else [start, end]
+
+    for item, start, end in spans:
+        key = item or ""
+        tree["extents"][key] = widened(tree["extents"].get(key), start, end)
+        tree["round"] = widened(tree["round"], start, end)
+
+
 def post_records(cfg, records, generation):
     """None when every record of a session was delivered, else why not. A request holds at most
     BATCH_RECORDS spans, and one more span ends it when its texts would take it past BATCH_BYTES:
@@ -1780,9 +1804,11 @@ def post_records(cfg, records, generation):
     return None
 
 
-def save_entry(cursors, path, offset, generation, state):
+def save_entry(cursors, path, offset, generation, state, records=()):
+    """The entry of a session file, with what its delivered records add to the tree, in one write."""
+    widen_tree(cursors["tree"], [(rec["item"], rec["start"], rec["end"]) for rec in records])
     entry = {"offset": offset, "generation": generation, "session": state}
-    if cursors["sources"].get(path) != entry:
+    if records or cursors["sources"].get(path) != entry:
         cursors["sources"][path] = entry
         save_cursors(cursors)
 
@@ -1818,7 +1844,7 @@ def _export_session(cfg, ctx, cursors, kind, path):
         failure = post_records(cfg, records, generation)
         if failure:
             return False, failure
-        save_entry(cursors, path, end, generation, new_state)
+        save_entry(cursors, path, end, generation, new_state, records)
         if done:
             return True, "ok"
         offset, state = end, _copy_session(new_state)
@@ -1886,7 +1912,36 @@ def _closing_pass(cfg, ctx, cursors, files, final):
         failure = post_records(cfg, reader.records, reader.generation)
         if failure:
             return False, failure
-        save_entry(cursors, reader.path, end, reader.generation, reader.s)
+        save_entry(cursors, reader.path, end, reader.generation, reader.s, reader.records)
+    return True, "ok"
+
+
+# ---------------------------------------------------------------- the roots
+
+def root_record(name, span_id, item, times, attrs, links):
+    return {"kind": "span", "name": name, "item": item, "start": times[0], "end": times[1], "span_id": span_id,
+            "parent_span_id": None, "status": None, "status_message": None, "attrs": attrs, "content": {},
+            "links": links}
+
+
+def export_roots(cfg, cursors):
+    """The root of each trace, once in a round: factory.item for every item that has a span, and
+    factory.round. (True, "ok") or (False, detail)."""
+    tree = cursors["tree"]
+    if tree["roots_sent"]:
+        return True, "ok"
+    rid = cfg.round_id
+    link = {"trace_id": trace_id(rid, None), "span_id": round_span_id(rid)}
+    records = [root_record("factory.item", item_span_id(rid, key), key, tree["extents"][key],
+                           {"factory.item.id": key}, [link])
+               for key in sorted(tree["extents"]) if key]
+    now = time.time_ns()
+    records.append(root_record("factory.round", round_span_id(rid), None, tree["round"] or [now, now], {}, []))
+    failure = post_records(cfg, records, 0)
+    if failure:
+        return False, failure
+    tree["roots_sent"] = True
+    save_cursors(cursors)
     return True, "ok"
 
 
@@ -1935,6 +1990,9 @@ def _export_locked(cfg, final):
         if not ok:
             return ok, detail
     if final:
+        ok, detail = export_roots(cfg, cursors)
+        if not ok:
+            return ok, detail
         tree["final"] = False
         save_cursors(cursors)
     return True, "ok"
@@ -1960,12 +2018,14 @@ def _export_spool(cfg, cursors):
                 save_cursors(cursors)
             return True, "ok"
         grouped = {"traces": [], "logs": [], "metrics": []}
+        times = []
         for offset, line in lines:
             rec = parse_line(line)
             if rec is None:
                 continue
             if rec["kind"] == "span":
                 grouped["traces"].append(to_span(rec, offset, entry["generation"], cfg))
+                times.append((rec["item"], rec["start"], rec["end"]))
             elif rec["kind"] == "log":
                 grouped["logs"].append(to_log(rec, cfg))
             else:
@@ -1975,6 +2035,7 @@ def _export_spool(cfg, cursors):
                 failure = post(signal, payload(signal, grouped[signal], cfg), cfg)
                 if failure:
                     return False, failure
+        widen_tree(cursors["tree"], times)
         entry["offset"] = end
         save_cursors(cursors)
 

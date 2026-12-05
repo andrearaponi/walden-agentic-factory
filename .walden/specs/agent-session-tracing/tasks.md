@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:51:34Z
+last_modified: 2026-12-05T12:53:50Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -579,7 +579,7 @@ Conventions of every task below:
       covers: ["R6.AC5", "NFR4"]
   - Notes: in `scripts/telemetry.py`: the turn, the `gen_ai.chat` record and the pending calls of a response share its item and source; `factory.item.id` and `factory.item.source` on `agent.turn`, `gen_ai.chat` and `agent.tool_call`, and no `factory.item.phase` (that attribute now belongs to `factory-metrics-and-lifecycle`, revision `phase-history-and-board-events`); the link to the round on `agent.turn` only; the agent attributes on every record of a session; the texts of `full` capture on `gen_ai.chat` only. The checks keep the session files and boards of the first version; the agent attributes of `R2.AC7` to `R2.AC10` are checked on every span of a session that the check's file gives, the `agent.session` span included, through `--final` (task 11). Each check adds the line quoted in its step.
 
-- [ ] 13. Send the roots of the traces in the final export, and close the round with `--final`
+- [x] 13. Send the roots of the traces in the final export, and close the round with `--final`
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC5`, `R10.AC6`, `R10.AC7`, `R10.AC8`, `R10.AC11`, `R11.AC5`, `NFR5`, `NFR7`, `C7`
   - Design: Architecture ("The roots and the final export": phase 4, extents, `bin/close.py`; "The `tree` object"; "The records": `factory.item`, `factory.round`, `agent.session` parent), Testability Matrix (rows `R10.AC1` to `R10.AC3`, `R10.AC5` to `R10.AC8`, `R10.AC11`, `R11.AC5`)
   - Verification:
