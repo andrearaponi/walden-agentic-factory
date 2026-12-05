@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T13:09:37Z
-approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
-source_design_approved_at: 2026-12-05T12:35:20Z
-source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
+approved_at: 2026-12-05T12:51:02Z
+last_modified: 2026-12-05T13:34:37Z
+approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
+source_design_approved_at: 2026-12-05T12:48:10Z
+source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
 ---
 
 # Implementation Plan
@@ -307,12 +307,19 @@ Conventions of every task below:
     - `R7.AC2`: a pi file with responses `p-1` and `p-2`; `--daemon --interval 0.2`; poll until both turns arrived; `--stop`; `p-3` appended; `--daemon --interval 0.2`; poll until the turn of `p-3` arrived; `--stop`: over all requests, the turn `spanId` values are exactly the three computed ones, each once.
     - `R7.AC4`: a pi file with two responses, each with one tool call and its result, and a Claude Code file with one response with one tool call, its result and a prompt; answer 503: `--once` exits 1; answer 200: `--once` exits 0: the second run sends every `agent.turn` and `agent.tool_call` span of both files, and its set of `spanId` values equals the set computed by the test, and holds every `spanId` that the first attempt sent (the first attempt stops at its first failed request, so it may have sent the spans of one file only).
 
+- **Revision `tool-call-diagnostics` (tasks 17 to 22, and the count of task 9).** The revision `session-trace-hierarchy` comes first: its tasks 10 to 16 are carried out, and its branch merged, before these. Tasks 17 to 22 add 30 criteria, so the count of task 9 becomes 126.
+  - **Files of the revision.** `scripts/telemetry.py` (queued prompts, the reading of a shell command and its kind, the error type, exit code and status message of a failed tool call, the failed calls of the model and the inferred model, the compaction attributes and times, the skills, the completed cursor entries of `session-trace-hierarchy`) and `tests/sessions.test.sh` (the 30 new criteria, the rewritten check of `R2.AC3`, a check added to `R7.AC1`, the closing count `126`). No other file: the revision adds attributes and statuses to the spans of a session, which no check of another feature reads (round 0 of the design, Reach).
+  - **New criteria.** `R2.AC16`, `R4.AC10`, `R13.AC5`, `R14.AC1` to `R14.AC7`, `R15.AC1` to `R15.AC6`, `R16.AC1` to `R16.AC7`, `R17.AC1` to `R17.AC4` and `R18.AC1` to `R18.AC3` are added to `CRITERIA` in the order of `requirements.md`. Until a criterion is in the list its selector prints `FAIL  unknown criterion: <id>`; their proofs match its closing line.
+  - **Changed criteria.** `R2.AC3`'s check now asks that a response with `responseModel` carry no `factory.model.inferred`; its proof in task 20 matches the line of that new check, quoted in full. `R7.AC1` gains a check of a cursor entry in the shape of `session-trace-hierarchy`, quoted in task 17.
+  - **Failed results.** The checks of `R14` write made-up failed results that hold the texts of pi 1.5.2, Claude Code 2.1.337 and `bin/with-lock.sh` named in the design ("Why a tool call failed"); a marker sits in a line that the fixed message replaces, and a secret is built from pieces (`C4`).
+  - **Proofs run when the revision's tasks were written.** Every proof of tasks 17 to 22, and the changed first step of task 9, was run once on this worktree at `f838c5f` (the code of round `wf-otel-r1`, with the approved documents of both revisions; no code of either revision). The 30 steps of new criteria printed `FAIL  unknown criterion: <id>`. The quoted checks of `R2.AC3` and `R7.AC1` were not printed (their criteria's checks and closing lines were, exit 0, about 1 second each), so they fail for the reason of their task. The 32 steps took 1.5 seconds. After round 0 of the tasks (findings 0.9 to 0.12, checks added to `R4.AC10`, `R14.AC6`, `R15.AC5` and `R18.AC1`, whose commands are unchanged), the steps of tasks 17, 19, 20 and 22 were run once more at the merge of `c9d38ed`, with the same results. Task 9's first step, `tests/sessions.test.sh` under the system's `PATH`, took 28 seconds and ended `(55)`, not `(126)`; its other steps are unchanged by this revision.
+
 - [x] 9. The test files this feature touches pass, under both `PATH`s for its own file, and the tree stays clean
   - Requirements: `NFR1`, `C5`, `C6`, `C8`
   - Design: Verification Plan, Test harness, Shared files
   - Verification:
     - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/sessions.test.sh"]
-      expect_output: "ok    every criterion of agent-session-tracing holds (96)"
+      expect_output: "ok    every criterion of agent-session-tracing holds (126)"
       covers: ["NFR1", "C5"]
       timeout: 15m
     - command: ["bash", "tests/lint.sh"]
@@ -349,7 +356,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "test -f tests/sessions.test.sh || exit 1; if grep -n -E '(^|[^A-Za-z0-9_}.-])/(Users|home)/[A-Za-z]|192\\.168\\.' scripts/telemetry.py scripts/close.py tests/sessions.test.sh; then exit 1; fi; echo no-user-path-or-lan-address"]
       expect_output: "no-user-path-or-lan-address"
       covers: ["C6"]
-  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 96 criteria held in that run, while the steps of tasks 1 to 8 and 10 to 15 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
+  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
 - [x] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
@@ -705,3 +712,163 @@ Conventions of every task below:
       expect_output: "running.md names the spans and --final of agent-session-tracing"
       covers: ["C8"]
   - Notes: in section 11 of `references/running.md`: rows of the table "What is exported" for `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round` (kind `span`), the row of `agent.turn` saying it now holds the call of the model and the tool calls, and `--final` described beside the daemon and `--once`. The rows that other revisions of the round add to the same table are kept at each merge. In `tests/telemetry-round.test.sh` and `tests/formats.test.sh`, only a check that reads on `agent.turn` what is now on `gen_ai.chat`, or that counts spans a final export adds, is updated, and each file passes whole in task 9. The step reads the table "What is exported" of section 11, from its header row `| Name | Kind | Written by | Trace |` to the blank line after it, for the six span names with kind `span`, and the paragraph **The daemon.** for `--final`.
+
+- [x] 17. Read the prompts Claude Code takes while the agent works, and go on from a cursor entry of `session-trace-hierarchy`
+  - Requirements: `R4.AC10`, `R13.AC5`, `R7.AC1`, `NFR5`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "Queued prompts", "The cursor entry"), Testability Matrix (rows `R4.AC10`, `R13.AC5`, `R7.AC1`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R4.AC10"]
+      expect_output: "ok    criterion holds (agent-session-tracing R4.AC10)"
+      covers: ["R4.AC10"]
+    - command: ["bash", "tests/sessions.test.sh", "R13.AC5"]
+      expect_output: "ok    criterion holds (agent-session-tracing R13.AC5)"
+      covers: ["R13.AC5"]
+    - command: ["bash", "tests/sessions.test.sh", "R7.AC1"]
+      expect_output: "ok    a cursor entry of session-trace-hierarchy goes on from its offset and sends only the appended response (agent-session-tracing R7.AC1)"
+      covers: ["R7.AC1", "NFR5"]
+  - Notes: in `scripts/telemetry.py`: the Claude Code `attachment` line of type `queued_command` with `commandMode` `prompt` noted in `queued` (`[offset, time, hash, item]`, at most 16), without setting `time` or `first`, and handled as a prompt just before the next line of another response, the next prompt, or step 2 of the closing pass; the new fields of the `session` object, and an entry in the sixteen-field shape of `session-trace-hierarchy` completed (`cmodel`, `skill`, `queued`, `kind`, `skills`). Checks:
+    - `R4.AC10`: a Claude Code session after `Item A: start`: a response with two `tool_use` parts at `2026-01-01T00:00:10.000Z`, the first `tool_result` at `00:00:20`, a queued prompt `Item C: also this` with `timestamp` `00:00:15`, the second `tool_result` at `00:00:25`, a second response at `00:00:30`, then `--final`: the first `agent.turn` and both `agent.tool_call` spans have the `traceId` of `A`, the second `agent.turn` and its `gen_ai.chat` that of `C`, and that `gen_ai.chat` starts at `"1767225625000000000"` (the second `tool_result`, not the queued prompt's time).
+    - `R13.AC5`: an orchestrator `bash` call `herdr agent prompt wf-spec "Item C: also this"` with its `tool_use` at `T0` and its result at `T2`; a Claude Code `wf-spec` file whose queued prompt `Item C: also this` has `timestamp` `T1` and follows a `tool_result` at `T3` later than `T2`, then a response; later files of both agents; `--once`: the `agent.session` span of `wf-spec` in the trace of `C` has one link, the orchestrator call's `traceId` and computed `spanId`.
+    - `R7.AC1`, added: a cursor entry written by the check in the sixteen-field shape of `session-trace-hierarchy` (a pending call without `kind` and `skills`, `turn` and `traces` without `skills`) at the offset after two responses of a pi file, a third response appended, `--once`: the `gen_ai.chat` of the appended response arrives and none of the first two; the check's name is `a cursor entry of session-trace-hierarchy goes on from its offset and sends only the appended response`.
+
+- [x] 18. Give each shell tool call the kind of its command
+  - Requirements: `R17.AC1`, `R17.AC2`, `R17.AC3`, `R17.AC4`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "Reading a shell command"), Testability Matrix (rows `R17.AC1` to `R17.AC4`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC1"]
+      expect_output: "ok    criterion holds (agent-session-tracing R17.AC1)"
+      covers: ["R17.AC1"]
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC2"]
+      expect_output: "ok    criterion holds (agent-session-tracing R17.AC2)"
+      covers: ["R17.AC2"]
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC3"]
+      expect_output: "ok    criterion holds (agent-session-tracing R17.AC3)"
+      covers: ["R17.AC3"]
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC4"]
+      expect_output: "ok    criterion holds (agent-session-tracing R17.AC4)"
+      covers: ["R17.AC4"]
+  - Notes: in `scripts/telemetry.py`: one reading of a command (here-documents removed, the tokens of `shlex`) shared by the dispatches, the kind and the skills; simple commands, the program (keywords, assignments, wrappers, `bash`/`sh`/`python`/`python3` scripts, `python -m`), the kind table and its order; `kind` kept in the pending call; `factory.cmd.kind` on the `agent.tool_call` of a shell tool call only. Checks:
+    - `R17.AC1`: nine pi `bash` calls with the commands of the acceptance check give `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git` and `other`.
+    - `R17.AC2`: `git status; sleep 5; bin/wait.py` gives `wait`; `while ! git fetch; do sleep 30; done` gives `poll`.
+    - `R17.AC3`: `echo "unclosed` and a `bash` call whose `command` is the number 7 give `other`.
+    - `R17.AC4`: a pi `read` call and a Claude Code `Edit` call give spans without `factory.cmd.kind`.
+
+- [x] 19. Say why a tool call failed: its error type, exit code, timeout and status message
+  - Requirements: `R14.AC1`, `R14.AC2`, `R14.AC3`, `R14.AC4`, `R14.AC5`, `R14.AC6`, `R14.AC7`, `NFR4`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "Why a tool call failed"), Testability Matrix (rows `R14.AC1` to `R14.AC7`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC1"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC1)"
+      covers: ["R14.AC1"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC2"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC2)"
+      covers: ["R14.AC2"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC3"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC3)"
+      covers: ["R14.AC3"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC4"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC4)"
+      covers: ["R14.AC4", "NFR4"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC5"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC5)"
+      covers: ["R14.AC5"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC6"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC6)"
+      covers: ["R14.AC6", "NFR4"]
+    - command: ["bash", "tests/sessions.test.sh", "R14.AC7"]
+      expect_output: "ok    criterion holds (agent-session-tracing R14.AC7)"
+      covers: ["R14.AC7"]
+  - Notes: in `scripts/telemetry.py`: the text of a failed result read in both capture modes, the tags `<tool_use_error>` removed, its lines, its status line and exit code, the error-type table of the design in its order, and three values kept with the call (type, code, message), with the held results of a Claude Code response until it completes; `error.type`, `factory.tool.timed_out`, `process.exit_code` and the status message on the record; the message in `full` capture cleaned with the exporter's cleaner and then cut to 256 characters. Checks (the results made up as the Conventions say):
+    - `R14.AC1`: the nine failed results of the acceptance check give its nine types; and a Claude Code `Permission for this command was denied by a built-in Claude Code safety check …`, a `<tool_use_error>Blocked: sleep 30 followed by: …</tool_use_error>`, a `File content (31550 tokens) exceeds maximum allowed tokens (25000) …`, a pi `edit` result `Could not find edits[1] in f.txt …`, a Claude Code `Bash` result `Exit code 1` … `Command timed out after 2m`, and one `Exit code 1` … `done`, give `permission_denied`, `permission_denied`, `invalid_input`, `edit_mismatch`, `command_timeout` and `command_exit_nonzero`.
+    - `R14.AC2`: `process.exit_code` is `{"intValue": "2"}` for `Command exited with code 2`, `"1"` for the Claude Code `Exit code 1`, and absent for the pi timeout.
+    - `R14.AC3`: `factory.tool.timed_out` is `true` on the timed-out call and `false` on the call that exited with 2.
+    - `R14.AC4`: in `metadata` capture, the nine calls of the acceptance check arrive with its nine fixed messages, and no received body holds the marker text written in their results.
+    - `R14.AC5`: in `full` capture, `building\nFAIL: marker-x\n\nCommand exited with code 1` arrives with `FAIL: marker-x`; a result that is only `Command timed out after 30 seconds` with that line; a result whose last line is 300 characters of `m` with its first 256 (the test slices its own text).
+    - `R14.AC6`: in `full` capture, a failed result whose last line starts with a `ghp_` token built from pieces arrives with `[REDACTED]` in its status message, and no received body holds the token; a failed result whose last line is 240 characters `a` followed by a 36-character `ghp_` token built from pieces arrives with `status.message` = those 240 characters then `[REDACTED]`, and no received body holds `ghp_` followed by the token's first 12 characters (a cut before the cleaning would export part of it).
+    - `R14.AC7`: a pi `bash` result that is not an error and ends with `Command exited with code 0` gives a tool call span without `error.type`, `process.exit_code`, `factory.tool.timed_out` and `status.message`.
+
+- [x] 20. Mark a failed or empty call of the model as an error, and infer the response model
+  - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5`, `R15.AC6`, `R2.AC16`, `R2.AC3`, `NFR4`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "A failed call of the model"), Testability Matrix (rows `R15.AC1` to `R15.AC6`, `R2.AC3`, `R2.AC16`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC1"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC1)"
+      covers: ["R15.AC1"]
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC2"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC2)"
+      covers: ["R15.AC2"]
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC3"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC3)"
+      covers: ["R15.AC3"]
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC4"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC4)"
+      covers: ["R15.AC4", "NFR4"]
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC5"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC5)"
+      covers: ["R15.AC5"]
+    - command: ["bash", "tests/sessions.test.sh", "R15.AC6"]
+      expect_output: "ok    criterion holds (agent-session-tracing R15.AC6)"
+      covers: ["R15.AC6"]
+    - command: ["bash", "tests/sessions.test.sh", "R2.AC16"]
+      expect_output: "ok    criterion holds (agent-session-tracing R2.AC16)"
+      covers: ["R2.AC16"]
+    - command: ["bash", "tests/sessions.test.sh", "R2.AC3"]
+      expect_output: "ok    a pi response with responseModel carries no factory.model.inferred (agent-session-tracing R2.AC3)"
+      covers: ["R2.AC3"]
+  - Notes: in `scripts/telemetry.py`: at the completion of a response, status `error` and `error.type` `model_error`, `aborted` or `empty_model_response` on its `gen_ai.chat` record, the fixed message in `metadata` capture, and in `full` capture the first non-empty line of a pi `errorMessage`, cleaned and then cut to 256 characters; `gen_ai.response.model` from the requested model with `factory.model.inferred` = `true` when a pi response has no `responseModel`. Checks:
+    - `R15.AC1` to `R15.AC3`: the pi responses of the acceptance checks give `status.code` 2 with `model_error`, `aborted`, `empty_model_response`; the response with `output` 0 and a `responseId` gives neither.
+    - `R15.AC4`: in `metadata` capture those three arrive with `model error`, `aborted` and `empty model response`, and no body holds the marker of their `errorMessage`.
+    - `R15.AC5`: in `full` capture a response with `stopReason` `error` and `errorMessage` `marker-e: overloaded\nmore` arrives with `status.message` `marker-e: overloaded`; one whose `errorMessage` is 240 characters `a` followed by a 36-character `ghp_` token built from pieces arrives with those 240 characters then `[REDACTED]`, and no received body holds `ghp_` followed by the token's first 12 characters.
+    - `R15.AC6`: the responses of `R2.AC1` arrive with no `status.code` 2 and no `error.type`.
+    - `R2.AC16`: a pi response of model `m-one` without `responseModel` carries `gen_ai.response.model` `m-one` and `factory.model.inferred` `true`; a pi response with no model, in a file with no `model_change`, carries neither.
+    - `R2.AC3`, changed: the first version's checks, and a pi response with `responseModel` `m-two` carries no `factory.model.inferred`; the check's name is `a pi response with responseModel carries no factory.model.inferred`.
+
+- [x] 21. Complete each compaction: operation, conversation, model, sizes and times
+  - Requirements: `R16.AC1`, `R16.AC2`, `R16.AC3`, `R16.AC4`, `R16.AC5`, `R16.AC6`, `R16.AC7`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "Compactions"), Testability Matrix (rows `R16.AC1` to `R16.AC7`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC1"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC1)"
+      covers: ["R16.AC1"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC2"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC2)"
+      covers: ["R16.AC2"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC3"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC3)"
+      covers: ["R16.AC3"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC4"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC4)"
+      covers: ["R16.AC4"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC5"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC5)"
+      covers: ["R16.AC5"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC6"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC6)"
+      covers: ["R16.AC6"]
+    - command: ["bash", "tests/sessions.test.sh", "R16.AC7"]
+      expect_output: "ok    criterion holds (agent-session-tracing R16.AC7)"
+      covers: ["R16.AC7"]
+  - Notes: in `scripts/telemetry.py`: `cmodel` set by a pi `model_change` and by the first line of each response; on `agent.compaction`, `gen_ai.operation.name` `compaction`, `gen_ai.conversation.id`, `gen_ai.request.model`, `factory.compaction.tokens_before` and `factory.compaction.tokens_after`; its start from `compactMetadata.durationMs`, else from the time of the line before it. Expected times are literals of the test. Checks:
+    - `R16.AC1`, `R16.AC2`: a pi compaction in session `s-one` and a Claude Code `compact_boundary` carry `compaction`, and `s-one` or the `sessionId`.
+    - `R16.AC3`: a pi compaction after a response of `m-one` carries `m-one`; a Claude Code `compact_boundary` written while a response of `c-model` is held (its part lines before and after the boundary) carries `c-model`; a compaction on the first line of its file carries no `gen_ai.request.model`.
+    - `R16.AC4`, `R16.AC5`: `tokensBefore` 180000 and `preTokens` 170000 give `factory.compaction.tokens_before` `"180000"` and `"170000"`; `postTokens` 9000 gives `factory.compaction.tokens_after` `"9000"`, and the pi compaction has none.
+    - `R16.AC6`: a `compact_boundary` at `2026-01-01T00:01:00.000Z` with `durationMs` 41000 arrives with `"1767225619000000000"`/`"1767225660000000000"`.
+    - `R16.AC7`: a pi compaction at `2026-01-01T00:00:30.000Z` after a line at `2026-01-01T00:00:10.000Z` arrives with `"1767225610000000000"`/`"1767225630000000000"`; one on the first line of its file at `T2` starts and ends at `T2`.
+
+- [x] 22. Record the skills each tool call, turn and session loaded
+  - Requirements: `R18.AC1`, `R18.AC2`, `R18.AC3`
+  - Design: Architecture ("Revision `tool-call-diagnostics`": "Skills"), Testability Matrix (rows `R18.AC1` to `R18.AC3`)
+  - Verification:
+    - command: ["bash", "tests/sessions.test.sh", "R18.AC1"]
+      expect_output: "ok    criterion holds (agent-session-tracing R18.AC1)"
+      covers: ["R18.AC1"]
+    - command: ["bash", "tests/sessions.test.sh", "R18.AC2"]
+      expect_output: "ok    criterion holds (agent-session-tracing R18.AC2)"
+      covers: ["R18.AC2"]
+    - command: ["bash", "tests/sessions.test.sh", "R18.AC3"]
+      expect_output: "ok    criterion holds (agent-session-tracing R18.AC3)"
+      covers: ["R18.AC3"]
+  - Notes: in `scripts/telemetry.py`: the skills of a call (Claude Code `Skill`, the read tool or `cat`/`head`/`sed`/`less`/`more`/`nl` of a skill path `…/skills/<name>/SKILL.md`), names kept only when they match `[A-Za-z0-9._:-]{1,128}`; `skill` set by a pi prompt `<skill name="…"`; `turn.skills` and `traces[key].skills`; `factory.skill.name` on the tool call, `factory.skills.loaded` on `agent.turn` and `agent.session`. Checks:
+    - `R18.AC1`: a Claude Code `Skill` call with `skill` `walden`, a pi `read` of `/x/skills/walden-testability/SKILL.md`, a Claude Code `Read` of `/x/.claude/skills/other/SKILL.md` and a pi `bash` call `cat /x/skills/walden/SKILL.md` give `walden`, `walden-testability`, `other` and `walden`; a pi `read` of `/x/README.md`, a Claude Code `Read` of `/x/wt/repo/feat/SKILL.md` a pi `bash` call `cat /x/wt/repo/feat/SKILL.md` and a Claude Code `Skill` call whose `skill` is `x/y z` give no `factory.skill.name`.
+    - `R18.AC2`: a pi turn whose prompt starts with `<skill name="walden" location="/x/skills/walden/SKILL.md">` and whose tool calls read the `SKILL.md` of `walden-testability` and again that of `walden` carries `walden,walden-testability`; a turn that loads none carries no `factory.skills.loaded`; `--final`.
+    - `R18.AC3`: a session whose first turn loads `walden` and whose second loads `walden-testability` and `walden` carries `walden,walden-testability` on its `agent.session`; a session that loads none carries no `factory.skills.loaded`; `--final`.
