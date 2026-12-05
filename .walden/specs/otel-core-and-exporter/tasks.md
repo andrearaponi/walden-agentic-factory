@@ -387,7 +387,7 @@ Conventions of every task below:
     - `R2.AC13`: `telemetry.sdk.name` `walden-agentic-factory`, `telemetry.sdk.language` `python`, `telemetry.sdk.version` that version.
     - `R2.AC14`: no pairs: `deployment.environment.name` `local`; `deployment.environment.name=staging`: `staging`; `deployment.environment=test`: `test` under that key and no `deployment.environment.name`.
     - `R2.AC15`: `os.type` and `host.arch` equal the test's mapping of `uname -s` and `uname -m`.
-    - `R2.AC16`: `state/origin` with `product-commit: e2e6cd9 (main)`: `factory.base_commit` `e2e6cd9`; `product-commit: not a repository`: absent; no file: absent, exit 0.
+    - `R2.AC16`: `state/origin` with `product-commit: e2e6cd9, with changes that are not committed` (the form `scripts/factory-init.sh` writes for a product with uncommitted changes, where the word is followed by a comma): `factory.base_commit` `e2e6cd9`; with `product-commit: e2e6cd9 of <scratch>/outer, the repository that it is in`: `e2e6cd9`, and the scratch path in no body; `product-commit: not a repository`: absent; no file: absent, exit 0.
     - `R2.AC17`: `OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9`: `9.9.9` and `plan9`, the other attributes as without pairs.
   - Proofs run when written: the six steps printed `FAIL  unknown criterion: <id>` and exited 1; the step of `CONTRIBUTING.md` printed nothing and exited 1.
 - [ ] 10. Replace user names and the folders of users, also in dash-encoded paths, after the secrets
@@ -447,8 +447,8 @@ Conventions of every task below:
   - Notes: `CAPS` by attribute name, `MAX_TEXT` for the rest, `clean` returning the size before the cut, `_truncated` adding `truncated`, `factory.attr.truncated_fields` (sorted names, `arrayValue`) and `factory.attr.<name>.original_bytes` last. Checks:
     - `R4.AC15`: `full`; a `gen_ai.tool.call.result` of 5000 bytes: at most 4096 bytes, a prefix of the text written; arguments of `€` across byte 4096: valid UTF-8, at most 4096; a result of 4000 bytes on another span: whole.
     - `R4.AC16`: `factory.thinking` of 3000 bytes: at most 2048; of 2000: whole; a `factory.prompt` of 5000: whole.
-    - `R4.AC17`: a span with a result of 5000 bytes and arguments of 100: `factory.attr.truncated_fields` is an `arrayValue` of `gen_ai.tool.call.result` only, and `truncated` is `true`; a span with no long text has neither.
-    - `R4.AC18`: that span: `factory.attr.gen_ai.tool.call.result.original_bytes` `intValue` `"5000"`, none for the arguments; an attribute `big` of 70000 bytes: `"70000"`.
+    - `R4.AC17`: a span with a result of 5000 bytes and arguments of 100: `factory.attr.truncated_fields` is an `arrayValue` of `gen_ai.tool.call.result` only, and `truncated` is `true`; a span with no long text has neither; a spool log record whose `attrs` hold `big` of 70000 bytes: its log has `factory.attr.truncated_fields` = [`big`] (the log path, `to_log`, makes its own report of a cut).
+    - `R4.AC18`: that span: `factory.attr.gen_ai.tool.call.result.original_bytes` `intValue` `"5000"`, none for the arguments; an attribute `big` of 70000 bytes on a span: `"70000"`; the log of `R4.AC17`: `factory.attr.big.original_bytes` `"70000"`.
   - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>`.
 - [ ] 12. Say the semantics of the tokens, the resource, the user names and the caps in the telemetry section
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`
@@ -470,9 +470,9 @@ Conventions of every task below:
       expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC5)"
       covers: ["R8.AC5"]
   - Notes: the two places of section 11 of `references/running.md` that the design names, in the style of the section and under the factory's writing skills; `tests/lint.sh` keeps checking the words `full`, `[REDACTED]`, `64 KB` and `truncated`. Each check reads section 11 with a short inline Python and looks for the words of the acceptance check:
-    - `R8.AC1`: the three token attributes named, and that the cache read and the cache written are counted in `gen_ai.usage.input_tokens`.
+    - `R8.AC1`: the three token attributes named, and one sentence that names `gen_ai.usage.input_tokens` and both cache attributes and holds `included` or `part of` (`parts of`).
     - `R8.AC2`: `agent.name` and `gen_ai.agent.name` named with the word `alias`.
     - `R8.AC3`: the eight resource attributes of `R2.AC12` to `R2.AC16` named.
     - `R8.AC4`: `<user>`, `/home/` and `/Users/` named.
-    - `R8.AC5`: `4 KB` with the two tool attributes, `2 KB` with `factory.thinking`, `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`.
+    - `R8.AC5`: `4 KB` with no digit before it (`(?<![0-9])4 KB`, since section 11 already says `64 KB`) in a sentence that names `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`; `2 KB` with no digit before it in a sentence that names `factory.thinking`; `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`. A sentence is the text between two of `.`, `!`, `?` followed by a blank, or a blank line.
   - Proofs run when written: the five steps printed `FAIL  unknown criterion: <id>`.
