@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T14:21:28Z
-last_modified: 2026-12-05T14:21:28Z
+last_modified: 2026-12-05T14:25:11Z
 approved_fingerprint: sha256:cfbcd6244c949db091b22390a3d3355e92eb49d0c5e376cc4ca7b28e5a139d20
 source_design_approved_at: 2026-12-05T14:19:45Z
 source_design_fingerprint: sha256:3bd06089138525343184eea776e38f6a68b5e9b924d63c39aaba4cdaf7a11dcd
@@ -659,7 +659,7 @@ Conventions of every task below:
     - `R3.AC12`: `FACTORY_LOW_DISK_GB=35` on the command line of `--sample`: one point 35 with the unit `GBy`; unset: 20; empty: 20.
     - `R2.AC1`, `R3.AC6`, `R3.AC9`: the lists of metric names gain `factory.disk.min_free_gb`; the checks become `the spool holds the seven metrics of R3 that need no held lock` (and `the mock received the same seven metrics`), `the seven other metrics are written`, and `eight metrics are received` with its list of names and units.
   - Proofs run when written: `R3.AC2`, `R2.AC1`, `R3.AC6` and `R3.AC9` printed their closing `ok` line and not the quoted check; `R3.AC12` printed `FAIL  unknown criterion: R3.AC12`; the catalog step printed nothing and exited 1.
-- [ ] 18. Export the tokens and the duration of the responses as histograms, each response once
+- [x] 18. Export the tokens and the duration of the responses as histograms, each response once
   - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R16.AC1`, `R16.AC2`, `R16.AC3`, `R18.AC1`, `R18.AC2`, `NFR9`, `C10`, `C11`
   - Design: Architecture ("Revision of item F: the metrics of the responses": Where, The observations), Testability Matrix (rows `R15`, `R16`, `R18`)
   - Verification:
@@ -704,7 +704,7 @@ Conventions of every task below:
     - `R18.AC1`: two responses, `--once`, `--once`: type `output` count 2 in the first run, no point in the second; in a new scratch factory, the mock's answer `503`, `--once`, then `200`, `--once`: the second run's point of type `output` has count 2 and the sum of the two. The metrics request alone failing, in a third scratch factory: the answer `200 1500`, `--once` in the background; as soon as its `/v1/traces` request is in `requests.jsonl` (polled, 10 s limit), the answer becomes `503`; the run exits 1 and its `/v1/metrics` request was answered 503; then `200` and `--once`: over all `/v1/metrics` requests answered 200, type `output` has count 2 and the sum of the two (code that saves the entry after the spans alone loses these points). A held Claude Code response, in a fourth: a file of two responses whose second is the last line, its modification time recent, so it is held at the first `--once`; a prompt appended; `--once`: over both runs, type `output` has count 2 and the sum of the two responses' output tokens.
     - `R18.AC2`: spool records only (one `--emit` log), no session file: `--once` sends no point of the three metrics.
   - Proofs run when written: the nine steps printed `FAIL  unknown criterion: <id>`; the catalog step printed nothing and exited 1.
-- [ ] 19. Sum the cost that pi records with each response
+- [x] 19. Sum the cost that pi records with each response
   - Requirements: `R17.AC1`, `R17.AC2`, `R17.AC3`, `R17.AC4`, `NFR9`, `C11`
   - Design: Architecture ("Revision of item F: the metrics of the responses": The observations, `sum_metric` and `value_key`), Testability Matrix (rows `R17.AC1` to `R17.AC4`)
   - Verification:
@@ -729,7 +729,7 @@ Conventions of every task below:
     - `R17.AC3`: the metric is a `sum` with `isMonotonic` true, `aggregationTemporality` 1 and unit `{USD}`.
     - `R17.AC4`: a Claude Code file of two responses, no `cost-state` line, not ended: `--once` sends points of `gen_ai.client.token.usage` and none of `factory.cost.usd`.
   - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>`; the catalog step printed nothing and exited 1.
-- [ ] 20. Add the recorded cost of a Claude Code session once its session file has ended
+- [x] 20. Add the recorded cost of a Claude Code session once its session file has ended
   - Requirements: `R17.AC5`, `R17.AC6`, `R17.AC7`, `R17.AC8`, `NFR9`
   - Design: Architecture ("Revision of item F: the metrics of the responses": The recorded cost of a Claude Code session), Failure Modes And Tradeoffs, Testability Matrix (rows `R17.AC5` to `R17.AC8`)
   - Verification:
@@ -752,7 +752,7 @@ Conventions of every task below:
     - `R17.AC7`: after the point of 1.25, a prompt, a response and `cost-state` 2.0 appended and a third file of `t-impl`: `--once` gives one point of 0.75; a further `--once` and a `--final` give no cost point for that file; the same sequence in a new scratch factory with `--daemon --interval 0.2`: wait for the cost point 1.25 at the mock (polled, 10 s limit, the check fails at the limit), `--stop`, append the lines and the third file, `--daemon` again, wait for the cost point 0.75 the same way, `--stop`; then exactly two cost points were received, 1.25 and 0.75. Each daemon's pid joins `BG_PIDS`.
     - `R17.AC8`: two ended files, one with no `cost-state` line and one whose last has `"totalCostUSD": "n/a"`: `--once` exits 0, sends their `gen_ai.chat` spans and points of `gen_ai.client.token.usage`, and no point of `factory.cost.usd`.
   - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>`.
-- [ ] 21. The file of `otel-docs-and-integration-tests` that the revision reaches and task 11 does not run passes
+- [x] 21. The file of `otel-docs-and-integration-tests` that the revision reaches and task 11 does not run passes
   - Requirements: `C11`
   - Design: Architecture ("What the revision changes for the checks of other features", revision of item F), Verification Plan
   - Verification:
