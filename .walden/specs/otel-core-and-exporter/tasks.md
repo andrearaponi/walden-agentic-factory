@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:23:48Z
-last_modified: 2026-12-05T10:27:17Z
+last_modified: 2026-12-05T10:30:06Z
 approved_fingerprint: sha256:6a47ed076466e0b742da824c9c71881388e952b49536b6ef230dde8190ad021f
 source_design_approved_at: 2026-12-05T10:02:55Z
 source_design_fingerprint: sha256:11798d8a88f12f87674ecad7993bcc7e4144da5c11b2e65612545a4081eb677f
@@ -390,7 +390,7 @@ Conventions of every task below:
     - `R2.AC16`: `state/origin` with `product-commit: e2e6cd9, with changes that are not committed` (the form `scripts/factory-init.sh` writes for a product with uncommitted changes, where the word is followed by a comma): `factory.base_commit` `e2e6cd9`; with `product-commit: e2e6cd9 of <scratch>/outer, the repository that it is in`: `e2e6cd9`, and the scratch path in no body; `product-commit: not a repository`: absent; no file: absent, exit 0.
     - `R2.AC17`: `OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9`: `9.9.9` and `plan9`, the other attributes as without pairs.
   - Proofs run when written: the six steps printed `FAIL  unknown criterion: <id>` and exited 1; the step of `CONTRIBUTING.md` printed nothing and exited 1.
-- [ ] 10. Replace user names and the folders of users, also in dash-encoded paths, after the secrets
+- [x] 10. Replace user names and the folders of users, also in dash-encoded paths, after the secrets
   - Requirements: `R4.AC9`, `R4.AC10`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R4.AC3`, `R4.AC7`, `NFR4`
   - Design: Architecture ("Cleaning a text": steps 1.2, 1.4, 1.5, the left boundary, step 2 secrets, step 3 user name), Testability Matrix (rows `R4.AC3`, `R4.AC7`, `R4.AC9` to `R4.AC14`)
   - Verification:

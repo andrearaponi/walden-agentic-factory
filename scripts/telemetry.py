@@ -26,8 +26,10 @@ OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES, OTEL_SDK_DISABLED, and FACTORY_OTEL
 (metadata, the default, or full: the content of a record is exported only then). Without an
 endpoint, or with OTEL_SDK_DISABLED=true, the script does nothing and writes nothing.
 
-Every text that leaves the machine is cleaned: the path of the factory becomes <factory> and the
-home becomes ~, secrets become [REDACTED], and a text over 64 KB is cut (truncated=true).
+Every text that leaves the machine is cleaned: the path of the factory becomes <factory> (also as
+the CLIs name the folder of a session) and the home becomes ~, secrets become [REDACTED], the folder
+of any user under /home/ or /Users/ and the user name become <user>, and a text over 64 KB is cut
+(truncated=true).
 
 The record of the spool, version 1 (one JSON object per line, ended by a newline; times are
 seconds since the Unix epoch, as JSON numbers):
@@ -299,6 +301,10 @@ BEARER = re.compile(r"\b(Bearer[ \t]+)[A-Za-z0-9._~+/=\-]+", re.I)
 TOKENS = (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
           re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
           re.compile(r"sk-[A-Za-z0-9_\-]{16,}"))
+PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+# the folder of any user, as it is written and as the CLIs name the folder of a session
+USER_FOLDER = re.compile(r"/(home|Users)/([^/\s\"'`<>:;,|()\[\]{}]+)")
+DASH_USER_FOLDER = re.compile(r"(?<![A-Za-z0-9._])(--?)(home|Users)-([A-Za-z0-9._]+)")
 
 
 def redact_key_values(text):
@@ -332,8 +338,46 @@ def redact_key_values(text):
     return "".join(out)
 
 
+def at_path_start(replacement):
+    """The replacement of a path, refused when the match continues a longer path: a / and a name
+    just before it, as in /srv/home/x."""
+    def replace(match):
+        text, start = match.string, match.start()
+        i = start
+        while i and text[i - 1] in PATH_CHARS:
+            i -= 1
+        if 0 < i < start and text[i - 1] == "/":
+            return match.group(0)
+        return match.expand(replacement)
+    return replace
+
+
+def user_names():
+    """The names of the user that runs the script, 3 characters or more, the longest first."""
+    names = [os.environ.get("USER", ""), os.environ.get("LOGNAME", "")]
+    try:
+        import pwd
+        names.append(pwd.getpwuid(os.getuid()).pw_name)
+    except (ImportError, KeyError):
+        pass
+    found = {}
+    for name in (n.strip() for n in names):
+        if len(name) >= 3:
+            found.setdefault(name.lower(), name)
+    return sorted(found.values(), key=lambda n: (-len(n), n))
+
+
+def user_word(match):
+    """<user>, except inside <...> or [...]: a user called factory, user or redacted leaves the
+    placeholders of the earlier steps as they are."""
+    text, start, end = match.string, match.start(), match.end()
+    if start and end < len(text) and text[start - 1] + text[end] in ("<>", "[]"):
+        return match.group(0)
+    return "<user>"
+
+
 class Cleaner:
-    """Steps 1 and 2 of the design on a text (paths, secrets), and step 3 (size) with clean()."""
+    """The steps of the design on a text: paths, secrets, user names (basic), then size (clean)."""
 
     def __init__(self, secret_values):
         self.secret_values = secret_values
@@ -346,8 +390,20 @@ class Cleaner:
             path = path.rstrip("/")
             if path:
                 home_paths.add(path)
-        self.paths = [(self._path_re(p), "<factory>") for p in sorted(factory_paths, key=lambda p: (-len(p), p))]
-        self.paths += [(self._path_re(p), "~") for p in sorted(home_paths, key=lambda p: (-len(p), p))]
+        factory_paths = sorted(factory_paths, key=lambda p: (-len(p), p))
+        self.paths = [(self._path_re(p), at_path_start("<factory>")) for p in factory_paths]
+        # The folder of a session: pi writes the path between -- and --, without its first /, with
+        # each / as -; Claude Code writes each character but letters, digits and - as -.
+        self.paths += [(re.compile(r"(?<=--)" + re.escape(p[1:].replace("/", "-")) + r"(?![A-Za-z0-9])"),
+                        "<factory>") for p in factory_paths]
+        self.paths += [(re.compile(r"(?<![A-Za-z0-9\-])" + re.escape(re.sub(r"[^A-Za-z0-9-]", "-", p))
+                                   + r"(?![A-Za-z0-9])"), "<factory>") for p in factory_paths]
+        self.paths += [(self._path_re(p), at_path_start("~"))
+                       for p in sorted(home_paths, key=lambda p: (-len(p), p))]
+        self.paths += [(USER_FOLDER, at_path_start(r"/\1/<user>")), (DASH_USER_FOLDER, r"\1\2-<user>")]
+        names = user_names()
+        self.users = (re.compile(r"(?<!\w)(?:%s)(?!\w)" % "|".join(map(re.escape, names)), re.I)
+                      if names else None)
 
     @staticmethod
     def _path_re(path):
@@ -368,6 +424,9 @@ class Cleaner:
             text = pattern.sub(REDACTED, text)
         for value in self.secret_values:
             text = text.replace(value, REDACTED)
+        # after the secrets: a <user> written inside a token or a header value would hide it from them
+        if self.users:
+            text = self.users.sub(user_word, text)
         return text
 
     def clean(self, text):
