@@ -31,7 +31,8 @@ R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
-R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 "
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC11 R11.AC13 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
 
@@ -126,6 +127,9 @@ def V(x, k):
         if t in v: return v[t]
     if "intValue" in v: return int(v["intValue"])
     return v
+# commits(): the factory.git.commit logs; commit(h): the ones of the commit h
+def commits(): return lg("factory.git.commit")
+def commit(h): return [l for l in commits() if V(l, "vcs.ref.head.revision") == h]
 def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
 # by(command): the lock.run spans of that command, in full capture
 def by(c): return [s for s in sp("lock.run") if V(s, "command") == c]
@@ -1687,6 +1691,195 @@ print(out)')" "[True, True, True]"
   end_crit
 }
 
+# ================================================================ R11
+
+# commits_setup: the stand-in Herdr, and a worktree of the factory for the repository repo.
+commits_setup() {
+  fake_herdr
+  if ! new_repo repo feat; then fail "$(nm "a worktree of the factory")"; return 1; fi
+}
+# sample: one sample of the factory, with the stand-in Herdr; $RC is its status.
+sample() {
+  RC=0
+  HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/telemetry.py" --sample > "$SCRATCH/sample.out" 2> "$SCRATCH/sample.err" || RC=$?
+}
+# add_commit <worktree> <file> [subject]: a line added to the file, committed; HEAD_NOW is the commit.
+add_commit() {
+  echo "line" >> "$1/$2"
+  tgit -C "$1" add -- "$2" && tgit -C "$1" commit -q -m "${3:-add to $2}"
+  HEAD_NOW=$(git -C "$1" rev-parse HEAD)
+}
+# merge_setup: a commit on the branch side of $WT, merged with --no-ff into its branch; SIDE and
+# MERGE are the two commits.
+merge_setup() {
+  local branch
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  tgit -C "$WT" checkout -q -b side
+  add_commit "$WT" side.txt; SIDE=$HEAD_NOW
+  tgit -C "$WT" checkout -q "$branch"
+  tgit -C "$WT" merge -q --no-ff -m "merge side" side
+  MERGE=$(git -C "$WT" rev-parse HEAD)
+}
+
+c_R11_AC1() {
+  begin R11.AC1; start_mock; enable
+  commits_setup || { end_crit; return; }
+  sample
+  eq "the sample before the commits exits 0" "$RC" 0
+  eq "and appends no factory.git.commit record" "$(spool_count factory.git.commit)" 0
+  add_commit "$WT" one.txt
+  add_commit "$WT" two.txt
+  sample
+  eq "the sample after two commits exits 0" "$RC" 0
+  eq "and the spool gains two records" "$(spool_count factory.git.commit)" 2
+  once
+  eq "two logs with event.name factory.git.commit are received" "$(q "$M_DIR" 'print(len(commits()))')" 2
+  end_crit
+}
+
+c_R11_AC2() {
+  begin R11.AC2; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local epoch
+  epoch=$(python3 -B -c 'import time; print(int(time.time()) - 3600)')
+  GIT_COMMITTER_DATE="@$epoch +0000" add_commit "$WT" one.txt
+  sample
+  once
+  eq "the time of the log is the committer's time" "$(q "$M_DIR" 'print([l["timeUnixNano"] for l in commits()])')" "['${epoch}000000000']"
+  end_crit
+}
+
+c_R11_AC3() {
+  begin R11.AC3; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt
+  sample
+  once
+  eq "vcs.ref.head.revision is the identifier of the commit" "$(q "$M_DIR" 'print([V(l, "vcs.ref.head.revision") for l in commits()])')" "['$HEAD_NOW']"
+  eq "of 40 characters" "${#HEAD_NOW}" 40
+  end_crit
+}
+
+c_R11_AC4() {
+  begin R11.AC4; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local on_branch detached renamed
+  tgit -C "$WT" checkout -q -B feat
+  add_commit "$WT" one.txt; on_branch=$HEAD_NOW
+  # a branch whose name is not the one of the folder
+  if ! new_repo third wt3; then fail "$(nm "a third worktree")"; end_crit; return; fi
+  tgit -C "$WT" checkout -q -b topic/renamed
+  add_commit "$WT" three.txt; renamed=$HEAD_NOW
+  if ! new_repo other det; then fail "$(nm "a second worktree")"; end_crit; return; fi
+  git -C "$WT" checkout -q --detach
+  add_commit "$WT" two.txt; detached=$HEAD_NOW
+  sample
+  once
+  eq "vcs.ref.head.name of a commit on the branch feat" "$(q "$M_DIR" "print(V(commit('$on_branch')[0], 'vcs.ref.head.name'))")" "feat"
+  eq "and the name of the branch, not of the folder" "$(q "$M_DIR" "print(V(commit('$renamed')[0], 'vcs.ref.head.name'))")" "topic/renamed"
+  eq "none for a commit of a detached HEAD" "$(q "$M_DIR" "l = commit('$detached'); print(len(l), 'vcs.ref.head.name' in A(l[0]))")" "1 False"
+  end_crit
+}
+
+c_R11_AC5() {
+  begin R11.AC5; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt
+  sample
+  eq "the record of the spool has the top folder of the worktree" "$(python3 -B -c '
+import json, sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    if r.get("attrs", {}).get("event.name") == "factory.git.commit":
+        print(r["attrs"].get("worktree"))' "$(spool_file)")" "$(cd "$WT" && pwd -P)"
+  once
+  eq "the received log has it, with <factory> for the factory folder" "$(q "$M_DIR" 'print([V(l, "worktree") for l in commits()])')" "['<factory>/wt/repo/feat']"
+  end_crit
+}
+
+c_R11_AC6() {
+  begin R11.AC6; start_mock; enable
+  commits_setup || { end_crit; return; }
+  merge_setup
+  sample
+  once
+  eq "factory.git.merge is true for the merge commit, a boolean" "$(q "$M_DIR" "print(A(commit('$MERGE')[0])['factory.git.merge'])")" "{'boolValue': True}"
+  eq "and false for the commit of side" "$(q "$M_DIR" "print(A(commit('$SIDE')[0])['factory.git.merge'])")" "{'boolValue': False}"
+  end_crit
+}
+
+c_R11_AC7() {
+  begin R11.AC7; start_mock; enable
+  commits_setup || { end_crit; return; }
+  printf 'one\ntwo\nthree\nfour\n' > "$WT/README"
+  tgit -C "$WT" commit -q -a -m "a README of four lines"
+  tgit -C "$WT" push -q origin HEAD:main
+  printf 'one\ntwo\n' > "$WT/README"
+  printf 'a\nb\nc\n' > "$WT/three.txt"
+  printf 'bin\0ary\n' > "$WT/blob.bin"
+  tgit -C "$WT" add README three.txt blob.bin
+  tgit -C "$WT" commit -q -m "change three files"
+  sample
+  once
+  eq "only the commit that is not on origin is new" "$(q "$M_DIR" 'print(len(commits()))')" 1
+  eq "3 files, 3 lines added and 2 deleted, as integers" \
+    "$(q "$M_DIR" 'a = A(commits()[0]); print([a.get("factory.git." + k) for k in ("files_changed", "lines_added", "lines_deleted")])')" \
+    "[{'intValue': '3'}, {'intValue': '3'}, {'intValue': '2'}]"
+  end_crit
+}
+
+c_R11_AC8() {
+  begin R11.AC8; start_mock; enable
+  commits_setup || { end_crit; return; }
+  merge_setup
+  sample
+  once
+  eq "the log of the merge commit has none of the three counts" \
+    "$(q "$M_DIR" "a = A(commit('$MERGE')[0]); print(sorted(k for k in a if k.startswith('factory.git.')))")" "['factory.git.merge']"
+  eq "contrast: the log of the commit of side has them" \
+    "$(q "$M_DIR" "print(V(commit('$SIDE')[0], 'factory.git.lines_added'))")" "1"
+  end_crit
+}
+
+c_R11_AC11() {
+  begin R11.AC11; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt subject-marker-8d2e
+  sample
+  once FACTORY_OTEL_CAPTURE=full
+  has "in full capture factory.git.subject holds the first line of the message" \
+    "$(q "$M_DIR" 'print([V(l, "factory.git.subject") for l in commits()])')" "['subject-marker-8d2e']"
+  # again, in a new factory with the capture unset
+  stop_bg; rm -rf "$SCRATCH"; SCRATCH=""; new_factory; MOCKN=0; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt subject-marker-8d2e
+  sample
+  once
+  eq "in metadata capture the log is received" "$(q "$M_DIR" 'print(len(commits()))')" 1
+  eq "and no request holds the marker" "$(q "$M_DIR" 'print("subject-marker-8d2e" in T)')" "False"
+  end_crit
+}
+
+c_R11_AC13() {
+  begin R11.AC13; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local broken_status broken_records
+  add_commit "$WT" one.txt
+  mkdir -p "$F/wt/repo/broken" "$F/state"
+  echo "gitdir: $SCRATCH/no-such-folder" > "$F/wt/repo/broken/.git"
+  cp -Rp "$F/state" "$SCRATCH/state.saved"
+  sample
+  broken_status=$RC; broken_records=$(spool_count factory.git.commit)
+  eq "with a worktree where git fails, the record of the other commit is written" "$broken_records" 1
+  eq "and no line Traceback" "$(grep -c Traceback "$SCRATCH/sample.err" || true)" 0
+  rm -rf "$F/state" "$F/wt/repo/broken"
+  cp -Rp "$SCRATCH/state.saved" "$F/state"
+  sample
+  eq "the exit status is the one of the sample without that worktree" "$broken_status" "$RC"
+  eq "which writes the same record" "$(spool_count factory.git.commit)" 1
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1713,10 +1906,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 71 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (71)"
+  if [ "$HELD_N" -eq 81 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (81)"
   else
-    fail "every criterion of script-event-hooks holds (71)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (81)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

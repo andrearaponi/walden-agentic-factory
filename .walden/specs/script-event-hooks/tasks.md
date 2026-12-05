@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T10:30:36Z
+last_modified: 2026-12-05T10:36:52Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -445,7 +445,7 @@ Conventions of every task below:
     - `R3.AC19`: `new_repo repo feat` and the row of item `B` (`item_row B feat`); the holder of `R3.AC18` started in `$WT`: the waiter's span has `lock.holder.item` = `B`; the same with the holder started in `$SCRATCH/outside`, not in git: no `lock.holder.item`.
     - `R3.AC20`: a second factory made by `scripts/factory-init.sh` in `$SCRATCH/factory2`, with the same `LOCK_DIR`, its own `state/panes.tsv` giving `wf-impl` the pane `p-7`, a worktree of item `B` on its board, and telemetry enabled; a holder of `plain` started from that factory's `bin/with-lock.sh` in that worktree with `HERDR_PANE_ID=p-7`; a waiter of the first factory with `HERDR_PANE_ID=p-8`: the waiter's span has `lock.holder.other_factory` `{"boolValue": true}`, and neither `lock.holder.agent` nor `lock.holder.item`. Contrast: the waiter of `R3.AC18`, run again in this check, has `lock.holder.agent` and no `lock.holder.other_factory`.
 
-- [ ] 13. Write a `factory.git.commit` log for each new commit of a worktree of the factory
+- [x] 13. Write a `factory.git.commit` log for each new commit of a worktree of the factory
   - Requirements: `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `R11.AC8`, `R11.AC11`, `R11.AC13`, `NFR6`, `NFR7`, `C8`
   - Design: Architecture ("Commits in the sampler": the worktrees, the three runs of `git`, the record of a commit), Failure Modes And Tradeoffs ("The cost of the sample", "A commit pushed before any sample", "More than 1000 new commits"), Testability Matrix (rows `R11.AC1` to `R11.AC8`, `R11.AC11`, `R11.AC13`)
   - Verification:
