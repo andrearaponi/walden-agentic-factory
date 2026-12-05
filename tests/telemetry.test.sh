@@ -22,7 +22,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 R2.AC17 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 R4.AC11 R4.AC12 R4.AC13 R4.AC14 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 "
@@ -760,6 +760,14 @@ print("OK" if not bad else bad)')" OK
   eq "the text input_tokens=1500 is kept" "$(q "$M_DIR" 'print(A(spans()[0])["usage"]["stringValue"])')" 'gen_ai.usage.input_tokens=1500'
   eq "the integer token count is kept" "$(q "$M_DIR" 'print(A(spans()[0])["gen_ai.usage.input_tokens"])')" "{'intValue': '1500'}"
   eq "the log body is redacted too" "$(q "$M_DIR" 'print(logs()[0]["body"]["stringValue"])')" "logbody Bearer [REDACTED]"
+  local n; n=$(nreq "$M_DIR")
+  pyput '
+sk, bearer = "sk" + "-zqxuser-0123456789abcdefABCDEF", "Bear" + "er zqxuser.abcdefghijklmnop"
+put({"kind": "span", "name": "named", "start": 1, "end": 2, "attrs": {"a": "key " + sk + " here", "b": "header " + bearer}, "content": {"c": sk, "d": bearer}})'
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a token that holds the user name is redacted whole" "$(FROM=$n q "$M_DIR" '
+found = [w for w in ("sk" + "-zqxuser-0123456789abcdefABCDEF", "zqxuser.abcdefghijklmnop", "sk-<user>", "Bearer <user>", "0123456789abcdefABCDEF", "abcdefghijklmnop") if w in T]
+print(len(spans()), found, "[REDACTED]" in T)')" "1 [] True"
   end_crit
 }
 
@@ -847,6 +855,15 @@ c_R4_AC7() {
   span noted ',"attrs":{"note":"x hdrmark-7f3a9c y"}'
   tel "$(ep "$M_PORT")" "$hdr" -- --once
   eq "a record text that holds the marker is exported without it" "$(FROM=$n q "$M_DIR" 'print("hdrmark-7f3a9c" in T, A(spans()[0])["note"]["stringValue"])')" "False x [REDACTED] y"
+  local named=hdr-zqxuser-secretvalue
+  n=$(nreq "$M_DIR")
+  span noted-user ",\"attrs\":{\"note\":\"x $named y\"}"
+  : > "$SCRATCH/allout"
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser OTEL_EXPORTER_OTLP_HEADERS=x-k=$named -- --once
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser OTEL_EXPORTER_OTLP_HEADERS=x-k=$named -- --status
+  found=$( { grep -rlF secretvalue "$F/state/telemetry"; grep -rlF 'hdr-<user>' "$F/state/telemetry"; } 2> /dev/null | grep -v '/events.jsonl$' || true)
+  eq "a header value that holds the user name stays out of every body" "$(FROM=$n q "$M_DIR" '
+print(len(spans()), all(r["headers"].get("x-k") == "hdr-zqxuser-secretvalue" for r in R), "secretvalue" in T, "hdr-<user>" in T)')|$(grep -c -e secretvalue -e 'hdr-<user>' "$SCRATCH/allout")|$found" "1 True False False|0|"
   end_crit
 }
 
@@ -861,6 +878,115 @@ put({'kind': 'span', 'name': 'paths', 'start': 1, 'end': 2, 'attrs': {'a': '$F/w
   local text; text=$(q "$M_DIR" 'print(T)')
   lacks "no body holds the factory path" "$text" "$F"
   lacks "no body holds the home" "$text" "$home"
+  end_crit
+}
+
+# put_pairs <python that sets P = [(text written, text expected), ...]>: a span whose attributes t0, t1, ... hold the texts written.
+put_pairs() {
+  pyput "import os
+$1"'
+put({"kind": "span", "name": "pairs", "start": 1, "end": 2, "attrs": {"t%d" % i: a for i, (a, b) in enumerate(P)}})'
+}
+# got_pairs <the same python>: OK when each attribute arrived as expected, else what arrived instead.
+got_pairs() {
+  q "$M_DIR" "$1"'
+a = A(spans()[0])
+bad = [(w, a["t%d" % i]["stringValue"]) for i, (w, e) in enumerate(P) if a["t%d" % i]["stringValue"] != e]
+print("OK" if not bad else bad)'
+}
+USERS="USER=zqxuser LOGNAME=zqxuser"
+
+c_R4_AC9() {
+  begin R4.AC9; start_mock
+  local me; me=$(id -un)
+  local pairs='P = [("drwx 2 zqxuser staff", "drwx 2 <user> staff"), ("ZqxUser wrote", "<user> wrote"), ("zqxusers", "zqxusers"),
+     ("a_zqxuser", "a_zqxuser"), ("(zqxuser)", "(<user>)")]'
+  if [ "${#me}" -ge 3 ]; then
+    pairs="$pairs
+P.append((\"owner $me here\", \"owner <user> here\"))"
+  else
+    printf 'skip  the name of id -un has fewer than 3 characters (otel-core-and-exporter R4.AC9)\n'
+  fi
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086  # USERS is two words
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  eq "whole words in any case become <user>" "$(got_pairs "$pairs")" OK
+  if [ "${#me}" -ge 3 ]; then
+    eq "no body holds the name of id -un as a word" "$(q "$M_DIR" 'import re
+print(re.search(r"(?<!\w)" + re.escape(sys.argv[2]) + r"(?!\w)", T, re.I) is None)' "$me")" "True"
+  fi
+  end_crit
+}
+
+c_R4_AC10() {
+  begin R4.AC10; start_mock
+  local pairs='P = [("qz said", "qz said"), ("/home/qz/x", "/home/<user>/x")]'
+  put_pairs "$pairs"
+  tel "$(ep "$M_PORT")" USER=qz LOGNAME=qz -- --once
+  eq "a short name is replaced inside a path only" "$(got_pairs "$pairs")" OK
+  end_crit
+}
+
+c_R4_AC11() {
+  begin R4.AC11; start_mock
+  local home="$SCRATCH/home-of-test"
+  local pairs='H = os.environ["TEST_HOME"]
+P = [("/home/someone/x", "/home/<user>/x"), ("/Users/Some.One/y", "/Users/<user>/y"), ("\"/Users/bob\"", "\"/Users/<user>\""),
+     ("/srv/home/x", "/srv/home/x"), ("/home/", "/home/"), (H + "/z", "~/z"), ("-I/home/someone/include", "-I/home/<user>/include"),
+     ("PATH=/usr/bin:/home/bob/bin", "PATH=/usr/bin:/home/<user>/bin"), ("file:///home/bob/x", "file:///home/<user>/x"),
+     ("/home/<user>/x", "/home/<user>/x"), ("/srv" + H + "/z", "/srv" + H + "/z")]'
+  export TEST_HOME="$home"
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS HOME="$home" -- --once
+  eq "the folder of a user under /home/ or /Users/ becomes <user>" "$(got_pairs "import os
+$pairs")" OK
+  unset TEST_HOME
+  end_crit
+}
+
+c_R4_AC12() {
+  begin R4.AC12; start_mock
+  # the two forms of the factory's real path, from the definition of the requirements
+  local forms='import re
+F = os.environ["TEST_F"]
+pi = "--" + F[1:].replace("/", "-") + "--"
+cc = re.sub(r"[^A-Za-z0-9-]", "-", F)
+P = [(pi, "--<factory>--"), (cc + "-wt-repo-x", "<factory>-wt-repo-x"), ("/s/" + pi + "/f.jsonl", "/s/--<factory>--/f.jsonl"),
+     ("projects/" + cc + "-wt-repo-x/a", "projects/<factory>-wt-repo-x/a")]'
+  export TEST_F="$F"
+  put_pairs "$forms"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "both dash-encoded forms become <factory>" "$(got_pairs "import os
+$forms")" OK
+  eq "neither form is in any body" "$(q "$M_DIR" "import os
+$forms"'
+print(pi[2:-2] in T, cc in T)')" "False False"
+  unset TEST_F
+  end_crit
+}
+
+c_R4_AC13() {
+  begin R4.AC13; start_mock
+  local pairs='P = [("/s/--Users-alice-dev-x--/f.jsonl", "/s/--Users-<user>-dev-x--/f.jsonl"),
+     ("projects/-home-bob-dev-x", "projects/-home-<user>-dev-x"), ("make-home-page", "make-home-page")]'
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  eq "the folder after home- or Users- becomes <user>" "$(got_pairs "$pairs")" OK
+  end_crit
+}
+
+c_R4_AC14() {
+  begin R4.AC14; start_mock
+  local home="$SCRATCH/zqhome"
+  local pairs='P = [(os.environ["TEST_HOME"] + "/x", "~/x"), (os.environ["TEST_F"], "<factory>")]'
+  export TEST_HOME="$home" TEST_F="$F"
+  put_pairs "$pairs"
+  tel "$(ep "$M_PORT")" HOME="$home" USER=zqhome LOGNAME=factory -- --once
+  eq "the paths are replaced before the user name" "$(got_pairs "import os
+$pairs")" OK
+  unset TEST_HOME TEST_F
   end_crit
 }
 
@@ -1297,6 +1423,8 @@ run_criterion() {
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;; R3.AC8) c_R3_AC8 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
     R4.AC5) c_R4_AC5 ;; R4.AC6) c_R4_AC6 ;; R4.AC7) c_R4_AC7 ;; R4.AC8) c_R4_AC8 ;;
+    R4.AC9) c_R4_AC9 ;; R4.AC10) c_R4_AC10 ;; R4.AC11) c_R4_AC11 ;;
+    R4.AC12) c_R4_AC12 ;; R4.AC13) c_R4_AC13 ;; R4.AC14) c_R4_AC14 ;;
     R5.AC1) c_R5_AC1 ;; R5.AC2) c_R5_AC2 ;; R5.AC3) c_R5_AC3 ;; R5.AC4) c_R5_AC4 ;;
     R5.AC5) c_R5_AC5 ;; R5.AC6) c_R5_AC6 ;; R5.AC7) c_R5_AC7 ;; R5.AC8) c_R5_AC8 ;;
     R5.AC9) c_R5_AC9 ;; R5.AC10) c_R5_AC10 ;;
@@ -1321,10 +1449,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 67 ] && [ -z "$missing" ]; then
-    pass "every criterion of otel-core-and-exporter holds (67)"
+  if [ "$HELD_N" -eq 73 ] && [ -z "$missing" ]; then
+    pass "every criterion of otel-core-and-exporter holds (73)"
   else
-    fail "every criterion of otel-core-and-exporter holds (67)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of otel-core-and-exporter holds (73)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
