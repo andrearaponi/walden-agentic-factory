@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:37:23Z
+last_modified: 2026-12-05T12:45:56Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -352,7 +352,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 96 criteria held in that run, while the steps of tasks 1 to 8 and 10 to 15 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
-- [ ] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
+- [x] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R8.AC6`, `R8.AC7`, `R1.AC1`, `R1.AC2`, `R1.AC6`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC6`, `R2.AC11`, `R2.AC12`, `R2.AC13`, `R2.AC15`, `R3.AC2`, `R3.AC3`, `R3.AC7`, `R7.AC3`, `R7.AC4`, `R7.AC6`, `R7.AC7`, `NFR5`, `NFR6`, `NFR7`
   - Design: Architecture ("The cursor of a session file": `turn`; "Reading a session file"; "Claude Code responses"; "Turns"; "The records": identifiers, `gen_ai.chat`, `agent.turn`, `agent.tool_call`), Testability Matrix (rows `R8`, and the rows of the changed criteria named here)
   - Verification:

@@ -786,7 +786,8 @@ ISO_TIME = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,9})?(Z|[+-]\d\d:
 DECIMAL_TEXT = re.compile(r"-?\d+(\.\d+)?")
 WORKTREE_PATH = re.compile(r"(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)")
 ID_CHARS = r"[A-Za-z0-9._-]"
-SESSION_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last")
+SESSION_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last",
+                  "turn")
 
 
 def session_folders(environ):
@@ -910,13 +911,14 @@ def _text_parts(content):
 
 def _new_session(kind):
     return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
-            "item": None, "prompt": None, "time": None, "calls": [], "last": None}
+            "item": None, "prompt": None, "time": None, "calls": [], "last": None, "turn": None}
 
 
 def _copy_session(state):
     copy = dict(state)
     copy["calls"] = [dict(call) for call in state["calls"]]
     copy["last"] = dict(state["last"]) if state["last"] else None
+    copy["turn"] = dict(state["turn"]) if state["turn"] else None
     return copy
 
 
@@ -926,6 +928,10 @@ def _is_offset(value, below):
 
 def _is_decimal_text(value):
     return isinstance(value, str) and DECIMAL_TEXT.fullmatch(value) is not None
+
+
+def _is_nanos(value):
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
 
 
 def _valid_session(state, kind, offset):
@@ -963,6 +969,17 @@ def _valid_session(state, kind, offset):
         for key in ("item", "source"):
             if last[key] is not None and not isinstance(last[key], str):
                 return False
+    turn = state["turn"]
+    if turn is not None:
+        if not isinstance(turn, dict) or set(turn) != {"id", "span", "item", "source", "start", "end"}:
+            return False
+        if not isinstance(turn["id"], str) or _hex16(turn["span"]) is None:
+            return False
+        for key in ("item", "source"):
+            if turn[key] is not None and not isinstance(turn[key], str):
+                return False
+        if not (_is_nanos(turn["start"]) and _is_nanos(turn["end"])):
+            return False
     return True
 
 
@@ -1088,8 +1105,10 @@ class Reader:
             message = obj["message"]
             role = message.get("role")
             if role == "user":
+                self.complete_turn()
                 self.prompt(start, _text_parts(message.get("content")) or "")
             elif role == "assistant":
+                self.complete_turn()
                 self.pi_response(start, obj, message, moment)
             elif role == "toolResult":
                 self.pi_result(message, moment)
@@ -1113,6 +1132,7 @@ class Reader:
             if isinstance(content, str) or (isinstance(content, list) and any(
                     isinstance(p, dict) and p.get("type") == "text" for p in content)):
                 self.finalize_held()
+                self.complete_turn()
                 self.prompt(start, _text_parts(content) or "")
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
             self.compaction(start, _name(obj.get("uuid")), None, moment)
@@ -1192,9 +1212,14 @@ class Reader:
         return first, last
 
     def add(self, name, span_id, parent, item, start, end, status, attrs, content, links):
+        """The span record with these Decimal times; (start, end) in nanoseconds, or None
+        when no time is known and no record is made."""
         times = self.times(start, end)
-        if times is None:
-            return
+        if times is not None:
+            self.add_nanos(name, span_id, parent, item, times, status, attrs, content, links)
+        return times
+
+    def add_nanos(self, name, span_id, parent, item, times, status, attrs, content, links):
         content = {k: v for k, v in content.items() if v}
         for text in content.values():
             self.content += min(len(text.encode("utf-8", "replace")), MAX_TEXT)
@@ -1217,14 +1242,48 @@ class Reader:
         if cost is not None:
             attrs["factory.cost.estimated_usd"] = Decimal(cost)
 
-    def emit_turn(self, rid, attrs, start, end, item, source, content):
-        """The agent.turn record of a response; its span identifier."""
-        span_id = sha("agent.turn\0%s\0%s" % (self.session, rid), 16)
+    def span_id(self, name, key):
+        return sha("%s\0%s\0%s" % (name, self.session, key), 16)
+
+    def emit_response(self, rid, attrs, start, end, item, source, content):
+        """A complete response: its gen_ai.chat record, and its turn, which opens. The span
+        identifier of the agent.turn span that the turn will become."""
+        turn = self.span_id("agent.turn", rid)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
-        links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if item else []
-        self.add("agent.turn", span_id, None, item, start, end, None, attrs, content, links)
-        return span_id
+        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
+                         attrs, content, [])
+        self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source,
+                          "start": times[0] if times else None, "end": times[1] if times else None}
+        return turn
+
+    def widen_turn(self, span_id, times):
+        """The open turn takes in the times of a child of its span."""
+        turn = self.s["turn"]
+        if turn is None or turn["span"] != span_id or times is None:
+            return
+        if turn["start"] is None or times[0] < turn["start"]:
+            turn["start"] = times[0]
+        if turn["end"] is None or times[1] > turn["end"]:
+            turn["end"] = times[1]
+
+    def complete_turn(self):
+        """The agent.turn record of the open turn. A call of it without a result is dropped."""
+        turn = self.s["turn"]
+        if turn is None:
+            return
+        self.s["turn"] = None
+        self.s["calls"] = [c for c in self.s["calls"] if c["parent"] != turn["span"]]
+        if turn["start"] is None:
+            return
+        attrs = {}
+        if self.s["conversation"]:
+            attrs["gen_ai.conversation.id"] = self.s["conversation"]
+        attrs.update(self.agent_attrs())
+        attrs.update(self.item_attrs(turn["item"], turn["source"]))
+        links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if turn["item"] else []
+        self.add_nanos("agent.turn", turn["span"], None, turn["item"], (turn["start"], turn["end"]), None,
+                       attrs, {}, links)
 
     def compaction(self, start, entry_id, usage, moment):
         item, source = self.choose(None)
@@ -1235,7 +1294,7 @@ class Reader:
             self.pi_cost(attrs, usage)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
-        span_id = sha("agent.compaction\0%s\0%s" % (self.session, entry_id), 16)
+        span_id = self.span_id("agent.compaction", entry_id)
         self.add("agent.compaction", span_id, None, item, moment, moment, None, attrs, {}, [])
 
     # ------------------------------------------------------------ tool calls
@@ -1322,9 +1381,9 @@ class Reader:
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
             content["gen_ai.tool.call.result"] = text
-        span_id = sha("agent.tool_call\0%s\0%s" % (self.session, call["id"]), 16)
-        self.add("agent.tool_call", span_id, call["parent"], call["item"], start, end,
-                 "error" if error else None, attrs, content, [])
+        times = self.add("agent.tool_call", self.span_id("agent.tool_call", call["id"]), call["parent"],
+                         call["item"], start, end, "error" if error else None, attrs, content, [])
+        self.widen_turn(call["parent"], times)
 
     # ------------------------------------------------------------ pi
 
@@ -1373,7 +1432,7 @@ class Reader:
         end = begin + Decimal(duration) / 1000 if begin is not None else None
         content_texts = self.turn_content(s["prompt"], thinking, texts)
         s["prompt"] = None
-        span_id = self.emit_turn(rid, attrs, begin, end, item, source, content_texts)
+        span_id = self.emit_response(rid, attrs, begin, end, item, source, content_texts)
         for call_id, name, when in calls:
             self.pend(call_id, name, span_id, item, source, when if when is not None else _dec(s["time"]), start)
 
@@ -1409,6 +1468,7 @@ class Reader:
             return
         if not (held and mid and held["id"] == mid):
             self.finalize_held()
+            self.complete_turn()
             self.checkpoint = (start, _copy_session(s), len(self.records))
             prompt, s["prompt"] = s["prompt"], None
             begin = _dec(s["time"])
@@ -1443,6 +1503,8 @@ class Reader:
 
     def late_part(self, start, message, moment):
         s, last = self.s, self.s["last"]
+        if s["turn"] is None or s["turn"]["span"] != last["span"]:
+            return
         content = message.get("content")
         for part in content if isinstance(content, list) else []:
             if isinstance(part, dict) and part.get("type") == "tool_use" and _name(part.get("id")):
@@ -1488,7 +1550,7 @@ class Reader:
                     usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens"))
         texts = self.turn_content(held["prompt"], held["thinking"], held["texts"])
         end = held["end"] if held["end"] is not None else held["begin"]
-        span_id = self.emit_turn(rid, attrs, held["begin"], end, item, source, texts)
+        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, texts)
         for call_id, name, when, line in held["calls"]:
             if call_id in held["results"]:
                 result = held["results"][call_id]
@@ -1530,6 +1592,25 @@ def read_session_batch(ctx, path, kind, generation, offset, state):
     return reader.records, position, reader.s, True
 
 
+def post_records(cfg, records, generation):
+    """None when every record of a session was delivered, else why not. A request holds at most
+    BATCH_RECORDS spans, and one more span ends it when its texts would take it past BATCH_BYTES:
+    one line of a session file can make several records."""
+    chunks, size = [], 0
+    for rec in records:
+        weight = sum(min(len(text.encode("utf-8", "replace")), MAX_TEXT) for text in rec["content"].values())
+        if not chunks or len(chunks[-1]) >= BATCH_RECORDS or size + weight > BATCH_BYTES:
+            chunks.append([])
+            size = 0
+        chunks[-1].append(to_span(rec, 0, generation, cfg))
+        size += weight
+    for spans in chunks:
+        failure = post("traces", payload("traces", spans, cfg), cfg)
+        if failure:
+            return failure
+    return None
+
+
 def _export_session(cfg, ctx, cursors, kind, path):
     """(True, "ok") or (False, detail): every batch of the file, the entry saved after each 2xx."""
     try:
@@ -1550,11 +1631,9 @@ def _export_session(cfg, ctx, cursors, kind, path):
             records, end, new_state, done = read_session_batch(ctx, path, kind, generation, offset, state)
         except OSError:
             return True, "ok"
-        if records:
-            spans = [to_span(rec, 0, generation, cfg) for rec in records]
-            failure = post("traces", payload("traces", spans, cfg), cfg)
-            if failure:
-                return False, failure
+        failure = post_records(cfg, records, generation)
+        if failure:
+            return False, failure
         entry = {"offset": end, "generation": generation, "session": new_state}
         if cursors["sources"].get(path) != entry:
             cursors["sources"][path] = entry
