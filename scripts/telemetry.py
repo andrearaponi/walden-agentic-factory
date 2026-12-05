@@ -12,7 +12,9 @@ The scripts of a factory append one JSON line per event to the spool, state/tele
 This script reads the spool from its cursor and sends what it read to an OTLP/HTTP collector, as
 JSON, to <endpoint>/v1/traces, /v1/logs and /v1/metrics. The cursor, in state/telemetry/cursors.json,
 moves only when the collector answered 2xx to every request of the pass, so a record that was
-refused is sent again, with the same identifiers.
+refused is sent again, with the same identifiers. From the lock.run spans and the factory.git.commit
+logs of each batch the export also makes histograms of the waits and holds of the locks and counters of
+the lines and files of the commits, as delta points.
 
 --sample reads the state of the factory once, a sample, and appends its records to the spool: the
 gauges of bin/status.py --json, a span for each phase an item left, and a log for each new question,
@@ -622,6 +624,109 @@ def to_metric(rec, cfg):
     return metric
 
 
+# ---------------------------------------------------------------- histograms and counters
+
+# The export makes them from the lock.run spans and the factory.git.commit logs of each batch of the
+# spool, so a batch sent again carries the same points. They are deltas. The times of the points of one
+# series follow each other: series holds, for each, the time of its last point.
+
+LOCK_BOUNDS = [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+LOCK_HISTOGRAMS = (("factory.lock.wait.duration", "wait_ms"), ("factory.lock.held.duration", "hold_ms"))
+CODE_COUNTERS = (("factory.code.lines_added", "factory.git.lines_added", "{line}"),
+                 ("factory.code.lines_deleted", "factory.git.lines_deleted", "{line}"),
+                 ("factory.code.files_changed", "factory.git.files_changed", "{file}"))
+
+
+def _by_attributes(observations):
+    """[(attributes, [(start, end, value)])] of the observations (attributes, start, end, value)."""
+    import json
+    groups = {}
+    for attributes, start, end, value in observations:
+        key = json.dumps(attributes, sort_keys=True)
+        groups.setdefault(key, (attributes, []))[1].append((start, end, value))
+    return [groups[key] for key in sorted(groups)]
+
+
+def _point_times(series, name, attributes, group):
+    """The times of the next point of a series, which it records in series. The point starts where the
+    last one ended, or, for the first, at the earliest start of its observations; its time is their
+    latest end, and never its start."""
+    import json
+    key = name + " " + json.dumps(dict((a["key"], a["value"]) for a in attributes), sort_keys=True)
+    start = series[key] if key in series else min(observation[0] for observation in group)
+    series[key] = max(max(observation[1] for observation in group), start + 1000000)
+    return {"startTimeUnixNano": str(start), "timeUnixNano": str(series[key])}
+
+
+def histogram_metric(name, unit, bounds, observations, series):
+    """A delta histogram of the observations, one point per set of attributes; None with none. A value
+    is in the first bucket whose bound is not below it."""
+    import bisect
+    points = []
+    for attributes, group in _by_attributes(observations):
+        values = [observation[2] for observation in group]
+        counts = [0] * (len(bounds) + 1)
+        for value in values:
+            counts[bisect.bisect_left(bounds, value)] += 1
+        point = _point_times(series, name, attributes, group)
+        point.update({"count": str(len(values)), "sum": sum(values), "min": min(values), "max": max(values),
+                      "bucketCounts": [str(c) for c in counts], "explicitBounds": bounds, "attributes": attributes})
+        points.append(point)
+    if not points:
+        return None
+    return {"name": name, "unit": unit, "histogram": {"aggregationTemporality": 1, "dataPoints": points}}
+
+
+def sum_metric(name, unit, observations, series):
+    """A monotonic delta sum of the observations, one point per set of attributes; None with none."""
+    points = []
+    for attributes, group in _by_attributes(observations):
+        point = _point_times(series, name, attributes, group)
+        point.update({"asInt": str(sum(observation[2] for observation in group)), "attributes": attributes})
+        points.append(point)
+    if not points:
+        return None
+    return {"name": name, "unit": unit,
+            "sum": {"aggregationTemporality": 1, "isMonotonic": True, "dataPoints": points}}
+
+
+def _amount(value):
+    """An attribute that can be observed: an integer below 2^63, never below 0; else None."""
+    if isinstance(value, bool) or not isinstance(value, int) or value >= 2 ** 63:
+        return None
+    return max(value, 0)
+
+
+def _point_attributes(rec, cfg, names):
+    """The attributes of the points of a record: the named ones, its item and its agent, when it has them."""
+    values = dict((name, rec["attrs"].get(name)) for name in names)
+    values["factory.item.id"] = rec["item"]
+    values["agent.name"] = rec["attrs"].get("agent.name")
+    return attribute_list(dict((k, v) for k, v in values.items() if v != ""), cfg.cleaner)[0]
+
+
+def derived_metrics(records, cfg, series):
+    """The metrics made from the records of a batch; series gets the times of their points."""
+    observed = dict((name, []) for name, _ in LOCK_HISTOGRAMS)
+    observed.update((name, []) for name, _, _ in CODE_COUNTERS)
+    for rec in records:
+        if rec["kind"] == "span" and rec["name"] == "lock.run":
+            attributes = _point_attributes(rec, cfg, ("lock.resource", "lock.outcome"))
+            for name, field in LOCK_HISTOGRAMS:
+                milliseconds = _amount(rec["attrs"].get(field))
+                if milliseconds is not None:
+                    observed[name].append((attributes, rec["start"], rec["end"], milliseconds / 1000))
+        elif rec["kind"] == "log" and rec["attrs"].get("event.name") == "factory.git.commit":
+            attributes = _point_attributes(rec, cfg, ())
+            for name, field, _ in CODE_COUNTERS:
+                amount = _amount(rec["attrs"].get(field))
+                if amount is not None:
+                    observed[name].append((attributes, rec["time"], rec["time"], amount))
+    metrics = [histogram_metric(name, "s", LOCK_BOUNDS, observed[name], series) for name, _ in LOCK_HISTOGRAMS]
+    metrics += [sum_metric(name, unit, observed[name], series) for name, _, unit in CODE_COUNTERS]
+    return [metric for metric in metrics if metric is not None]
+
+
 def payload(signal, items, cfg):
     resource = {"attributes": cfg.resource}
     scope = {"name": NAME}
@@ -766,6 +871,9 @@ def load_cursors(set_aside):
         if set_aside:
             os.replace(path, path + ".bad")
         return fresh
+    series = data.get("series", {})
+    if not (isinstance(series, dict) and all(_is_nanos(v) for v in series.values())):
+        data["series"] = {}      # the series start again; the cursors of the sources are kept
     return data
 
 
@@ -2226,11 +2334,12 @@ def _export_spool(cfg, cursors):
                 save_cursors(cursors)
             return True, "ok"
         grouped = {"traces": [], "logs": [], "metrics": []}
-        times = []
+        records, times = [], []
         for offset, line in lines:
             rec = parse_line(line)
             if rec is None:
                 continue
+            records.append(rec)
             if rec["kind"] == "span":
                 place_spool_span(rec, cfg.round_id)
                 grouped["traces"].append(to_span(rec, offset, entry["generation"], cfg))
@@ -2239,12 +2348,17 @@ def _export_spool(cfg, cursors):
                 grouped["logs"].append(to_log(rec, cfg))
             else:
                 grouped["metrics"].append(to_metric(rec, cfg))
+        series = dict(cursors.get("series", {}))      # kept only when the collector took the batch
+        derived = derived_metrics(records, cfg, series)
+        grouped["metrics"].extend(derived)
         for signal in ("traces", "logs", "metrics"):
             if grouped[signal]:
                 failure = post(signal, payload(signal, grouped[signal], cfg), cfg)
                 if failure:
                     return False, failure
         widen_tree(cursors["tree"], times)
+        if derived:
+            cursors["series"] = series
         entry["offset"] = end
         save_cursors(cursors)
 
@@ -2533,12 +2647,42 @@ def _emit_time(text):
     return value
 
 
+def _pane_agent(panes, pane):
+    """The agent that state/panes.tsv gives that pane, or None."""
+    return next((name for name, at in panes.items() if pane and at == pane), None)
+
+
+def _lock_parties(plain, attrs):
+    """The agent of a call of bin/with-lock.sh and of the holder it found, from pane= and holder-*=.
+    Of a holder of another factory only that fact is said."""
+    pane, holder_root = plain.get("pane"), plain.get("holder-root")
+    if not pane and not holder_root:
+        return
+    panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
+    agent = _pane_agent(panes, pane)
+    if agent:
+        attrs["agent.name"] = agent
+    if not holder_root:
+        return
+    if os.path.realpath(holder_root) != REAL:
+        attrs["lock.holder.other_factory"] = True
+        return
+    holder = _pane_agent(panes, plain.get("holder-pane"))
+    if holder:
+        attrs["lock.holder.agent"] = holder
+    worktree = plain.get("holder-worktree")
+    item = item_of(worktree) if worktree else None
+    if item:
+        attrs["lock.holder.item"] = item
+
+
 def build_record(argv):
     """The spool record of `--emit span|log <name> field...`."""
     kind, name, fields = argv[0], argv[1], argv[2:]
     if kind not in ("span", "log") or not name:
         raise BadField(" ".join(argv[:2]))
-    allowed = ("start", "end", "id", "status", "item-of") if kind == "span" else ("id", "severity", "body", "item-of")
+    allowed = (("start", "end", "id", "status", "item-of", "pane", "holder-root", "holder-pane", "holder-worktree")
+               if kind == "span" else ("id", "severity", "body", "item-of"))
     plain, attrs, content, times = {}, {}, {}, []
     if kind == "log":
         attrs["event.name"] = name
@@ -2606,6 +2750,7 @@ def build_record(argv):
         item = item_of(plain["item-of"])
         if item:
             record["item"] = item
+    _lock_parties(plain, attrs)
     record["attrs"] = attrs
     if content:
         record["content"] = content
@@ -3127,6 +3272,141 @@ def _item_log(rid, phases, moment, event, body, item, attrs, content, severity="
     return record
 
 
+COMMIT_LIMIT = 1000
+GIT_SECONDS = 30
+
+
+def _worktree_folders():
+    """The folders wt/<repo>/<name> of this factory in the order of their paths, but _main and the
+    names that start with a dot."""
+    def inside(folder):
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return []
+        paths = [os.path.join(folder, n) for n in names if n != "_main" and not n.startswith(".")]
+        return [p for p in paths if os.path.isdir(p)]
+    return [worktree for repo in inside(os.path.join(ROOT, "wt")) for worktree in inside(repo)]
+
+
+def _git(folder, options, args):
+    """The output of git in the folder, as bytes; None when it cannot be run or fails."""
+    import subprocess
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        env.pop(name, None)
+    try:
+        done = subprocess.run(["git"] + options + ["-C", folder] + args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, timeout=GIT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _parse_commits(out):
+    """[commit] from the log of _read_worktree, newest first; None when a header does not parse."""
+    commits = []
+    for chunk in out.split(b"\x1e")[1:]:
+        lines = chunk.split(b"\n")
+        header = lines[0].split(b"\x1f", 3)
+        if len(header) != 4 or not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", header[0]) or not header[2].isdigit():
+            return None
+        files = added = deleted = 0
+        for line in lines[1:]:
+            parts = line.split(b"\t", 2)
+            if len(parts) != 3:
+                continue
+            files += 1
+            added += int(parts[0]) if parts[0].isdigit() else 0         # "-": a binary file
+            deleted += int(parts[1]) if parts[1].isdigit() else 0
+        commits.append({"id": header[0].decode("ascii"), "merge": len(header[1].split()) > 1,
+                        "time": int(header[2]), "subject": header[3].decode("utf-8", "replace"),
+                        "files": files, "added": added, "deleted": deleted})
+    return commits
+
+
+def _read_worktree(folder):
+    """The worktree of the factory in that folder: its top folder, its branch ("" for a detached
+    HEAD) and the commits of HEAD that no remote-tracking branch reaches; None when git fails."""
+    out = _git(folder, [], ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"])
+    lines = os.fsdecode(out).split("\n") if out is not None else []
+    if len(lines) < 2 or os.path.realpath(lines[0]) != os.path.realpath(folder):
+        return None
+    own = _git(folder, [], ["rev-list", "--first-parent", "--max-count=%d" % COMMIT_LIMIT,
+                            "HEAD", "--not", "--remotes"])
+    if own is None:
+        return None
+    log = _git(folder, ["-c", "log.showSignature=false"],
+               ["log", "--no-color", "--no-renames", "--max-count=%d" % COMMIT_LIMIT,
+                "--format=%x1e%H%x1f%P%x1f%ct%x1f%s", "--numstat", "HEAD", "--not", "--remotes"])
+    commits = _parse_commits(log) if log is not None else None
+    if commits is None:
+        return None
+    ref = lines[1]
+    return {"folder": folder, "top": lines[0], "commits": commits, "own": set(own.decode("ascii", "replace").split()),
+            "branch": ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""}
+
+
+def _commit_record(commit, worktree, item, agent):
+    attrs = {"vcs.ref.head.revision": commit["id"], "vcs.ref.head.name": worktree["branch"],
+             "worktree": worktree["top"], "factory.git.merge": commit["merge"], "agent.name": agent}
+    if not commit["merge"]:
+        attrs.update({"factory.git.files_changed": commit["files"], "factory.git.lines_added": commit["added"],
+                      "factory.git.lines_deleted": commit["deleted"]})
+    return _log(commit["time"], "factory.git.commit", "commit " + commit["id"][:12], item, attrs,
+                {"factory.git.subject": commit["subject"]})
+
+
+def _recorded_commits():
+    """The commits of commits.txt, which are never recorded again; None when it cannot be read. It
+    is a file of its own, so that a lifecycle.json set aside does not count a commit twice."""
+    try:
+        with open(state_path("commits.txt"), "rb") as handle:
+            lines = handle.read().split(b"\n")
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        return None
+    return set(line.decode("ascii") for line in lines if re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", line))
+
+
+def _record_commits(ids):
+    fd = os.open(state_path("commits.txt"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        write_line(fd, "".join(i + "\n" for i in ids).encode("ascii"))
+    finally:
+        os.close(fd)
+
+
+def _commit_records():
+    """(records, ids): one factory.git.commit record per new commit of the worktrees that
+    commits.txt does not have, oldest first within each worktree. A commit belongs to the first
+    worktree whose first parents reach it, else to the first whose HEAD reaches it, so that the
+    commits of an item merged elsewhere stay with the item."""
+    recorded = _recorded_commits()
+    if recorded is None:
+        return [], []
+    worktrees = [w for w in map(_read_worktree, _worktree_folders()) if w is not None]
+    owner = {}
+    for own_only in (True, False):
+        for worktree in worktrees:
+            for commit in worktree["commits"]:
+                if not own_only or commit["id"] in worktree["own"]:
+                    owner.setdefault(commit["id"], worktree)
+    items = read_items()
+    records, ids = [], []
+    for worktree in worktrees:
+        new = [c for c in reversed(worktree["commits"]) if owner[c["id"]] is worktree and c["id"] not in recorded]
+        if not new:
+            continue
+        item = item_of(worktree["folder"])
+        holders = items.get(item, {}).get("holders", set())
+        agent = next(iter(holders)) if len(holders) == 1 else ""
+        records.extend(_commit_record(c, worktree, item, agent) for c in new)
+        ids.extend(c["id"] for c in new)
+    return records, ids
+
+
 def sample(cfg):
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
     count): not ok when bin/status.py --json failed, with the reason."""
@@ -3147,7 +3427,12 @@ def sample(cfg):
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
         records.extend(_board_records(state, moment, functools.partial(_item_log, cfg.round_id, phases)))
+        commit_records, commit_ids = _commit_records()
+        records.extend(commit_records)
         append_lines(SOURCE, records)
+        # After the spool: a commit whose record was not written is found again.
+        if commit_ids:
+            _record_commits(commit_ids)
         write_whole("lifecycle.json", json.dumps(state, sort_keys=True) + "\n")
     finally:
         os.close(lock)
