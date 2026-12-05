@@ -31,7 +31,8 @@ R8.AC1 R8.AC2 R8.AC3 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 \
-R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 "
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
+R14.AC1 R14.AC2 R14.AC3 R14.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -1590,6 +1591,81 @@ c_R12_AC5() {
   end_crit
 }
 
+# ================================================================ R14
+
+c_R14_AC1() {
+  begin R14.AC1; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open
+  blocking "- **1** (2026-12-04 09:30, A) — of A"; blocking "- **2** (2026-12-04 09:31, all) — of all"
+  decision "- 2026-12-04 10:15 — question 1 (asked 2026-12-04 09:30): A (as recommended)"
+  sm; xp
+  eq "the finding, the question of A and its decision have factory.item.id A" \
+    "$(q "$M_DIR" "
+found = [l for l in logs() if A(l).get('event.name', '').startswith('review.finding')]
+asked = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '1']
+answered = ev('operator.decision')
+print([A(l).get('factory.item.id') for l in found + asked + answered])")" "['A', 'A', 'A']"
+  eq "the question of all has none" \
+    "$(q "$M_DIR" "print([A(l).get('factory.item.id') for l in ev('operator.question') if A(l)['operator.question.number'] == '2'])")" "[None]"
+  end_crit
+}
+
+# phased_finding: item A goes from spec through round_0, where finding 0.1 opens, to
+# implementation, where it closes; one sample after each step.
+phased_finding() {
+  item_row A "spec (requirements)"; item_board A
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"
+  finding A 0.1 major "first" wf-spec open
+  sm
+  brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; sm
+  brep "$F/board/A-feat-A.md" "| 0.1 | major | first | wf-spec | open |" "| 0.1 | major | first | wf-spec | closed @ abc1234 |"
+  sm
+}
+# FOUND: the finding logs received, by the state of their row.
+FOUND='found = dict((A(l)["review.finding.state"], l) for l in logs() if A(l).get("event.name", "").startswith("review.finding"))'
+
+c_R14_AC2() {
+  begin R14.AC2; start_mock
+  phased_finding
+  xp
+  eq "the opening log has the phase round_0, the closing log implementation" \
+    "$(q "$M_DIR" "$FOUND
+print(A(found['open']).get('factory.item.phase'), A(found['closed']).get('factory.item.phase'))")" "round_0 implementation"
+  end_crit
+}
+
+c_R14_AC3() {
+  begin R14.AC3; start_mock
+  phased_finding
+  xp
+  local expected
+  expected=$(python3 -B -c 'import hashlib, json, sys
+line = [x for x in map(json.loads, open(sys.argv[2], encoding="utf-8")) if x["item"] == "A" and x["to"] == "round_0"]
+text = "item.phase\0%s\0A\0%.6f\0%s" % (sys.argv[1], line[0]["time"], line[0]["to"])
+print(hashlib.sha256(text.encode()).hexdigest()[:16])' "$(rid "$F" "$(round_of)")" "$(phases)")
+  eq "the spanId of the opening log is that of the round_0 item.phase span, as the formula gives it, not that of the spec span" \
+    "$(q "$M_DIR" "$FOUND
+spans_of = dict((A(s)['factory.item.phase'], s['spanId']) for s in sp('item.phase'))
+log = found['open'].get('spanId')
+print(log == spans_of['round_0'], log == '$expected', log != spans_of['spec'])")" "True True True"
+  end_crit
+}
+
+c_R14_AC4() {
+  begin R14.AC4; start_mock
+  item_row A spec
+  log_line "$(($(stamp "2026-12-04 12:00") - 7200))" A null spec
+  blocking "- **1** (2026-12-04 09:30, A) — before the log"; blocking "- **2** (2026-12-04 12:30, A) — after it"
+  sm "$(EAST)"; xp
+  eq "the question asked before the first line of A has neither the phase nor a spanId" \
+    "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '1'][0]; print(A(l).get('factory.item.phase'), l.get('spanId'), A(l).get('factory.item.id'))")" "None None A"
+  eq "contrast: the question asked after it has both" \
+    "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '2'][0]; print(A(l).get('factory.item.phase'), len(l.get('spanId', '')))")" "spec 16"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1611,10 +1687,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 74 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (74)"
+  if [ "$HELD_N" -eq 78 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (78)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (74)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (78)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
