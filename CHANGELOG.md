@@ -16,6 +16,9 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
+- The reviewer gets a fresh context per item. The orchestrator's role and the plan template say to reset it before a step of another item than its last one.
+- A pull request merges only when every CI job has finished, as step 6 of `SKILL.md` and `references/integration-and-delivery.md` now say.
+- When features ship together, the whole suite runs at integration and not in the tasks of each feature. The spec writer's role and `references/integration-and-delivery.md` say so.
 - Restructured `references/interview.md` (with matching updates in `SKILL.md` and `README.md`) into four focused rounds, giving **team, harness (CLI), models, reasoning effort, and per-role skills** its own dedicated grilling round instead of burying it inside the rules-of-engagement bundle, and requiring an explicit `Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills` table before the operator's OK.
 
 ### Fixed

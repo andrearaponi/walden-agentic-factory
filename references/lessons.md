@@ -167,6 +167,12 @@ The round of 2026-11-27:
 
 So the plan now names the last repository change before the verify, and the time of one run. And an interface is tested with its worst-case data: the interview asks for the longest values and the widths, and the plan gives them to the screenshots and to the checklist.
 
+The round of 2026-12-04 (five features delivered in one pull request):
+- Each of the five features ran the whole test suite twice in its own proofs. The final verify took about 2 hours.
+- The pull request was merged while the macOS job of CI still ran. The job then hit its time limit, on the pull request and on the base branch.
+
+So, when features ship together, the whole suite runs at integration and not in each feature's last task. And a pull request merges only when every CI job has finished.
+
 ## 6. The orchestrator must not stop
 
 What happened:
@@ -252,6 +258,7 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 - **Approving again a document whose text did not change.** Of 16 approvals for one correction of wording, several changed only the front matter, because a design had been approved again.
 - **The approver's reading before round 0.** In three approvals it found one problem, in part, and round 0 then found 1 blocker and 9 majors in the same texts. Its value is after round 0, as a check that the findings are closed.
 - **A change to the repository after the final verify.** Three images cost two more hours of the lock.
+- **One conversation of the reviewer across items.** In the round of 2026-12-04 it covered five items, reached 1.03 million input tokens and made 37% of the cost of the round. So the role of the orchestrator and the plan now name the reviewer: one of its conversations holds one item.
 
 ## 10. Still open
 
