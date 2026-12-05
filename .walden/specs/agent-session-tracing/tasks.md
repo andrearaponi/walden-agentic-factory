@@ -359,7 +359,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
-- [ ] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
+- [x] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R8.AC6`, `R8.AC7`, `R1.AC1`, `R1.AC2`, `R1.AC6`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC6`, `R2.AC11`, `R2.AC12`, `R2.AC13`, `R2.AC15`, `R3.AC2`, `R3.AC3`, `R3.AC7`, `R7.AC3`, `R7.AC4`, `R7.AC6`, `R7.AC7`, `NFR5`, `NFR6`, `NFR7`
   - Design: Architecture ("The cursor of a session file": `turn`; "Reading a session file"; "Claude Code responses"; "Turns"; "The records": identifiers, `gen_ai.chat`, `agent.turn`, `agent.tool_call`), Testability Matrix (rows `R8`, and the rows of the changed criteria named here)
   - Verification:
@@ -451,7 +451,7 @@ Conventions of every task below:
     - `R8.AC7`: a pi response with tokens and a cost of `0.25`: its `agent.turn` span has no attribute that starts with `gen_ai.usage.` and no `factory.cost.estimated_usd`; its `gen_ai.chat` span has them.
     - The checks of the changed criteria keep the session files and the expected values of the first version, read on the `gen_ai.chat` span where they were read on `agent.turn`, and each adds the check quoted in its step: `R1.AC1`, `R1.AC2`, `R1.AC6` (the spans of the readable files), `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC6`, `R2.AC11`, `R2.AC12`, `R2.AC13` (held until a prompt, a 61-second `os.utime` or the closing of a later task), `R2.AC15`; `R3.AC2` (the parent of the tool call and of the `gen_ai.chat` span of its response is the computed `agent.turn` `spanId`), `R3.AC3` (the three attributes of the tool call; the agent attributes are checked by `R2.AC7` to `R2.AC10`), `R3.AC7`; `R7.AC3` (the later cycle: one `agent.tool_call`, no `gen_ai.chat`), `R7.AC4` (503 then 200: the same `spanId` values), `R7.AC6`, `R7.AC7`.
 
-- [ ] 11. Send one `agent.session` span per session file and trace when the file has ended, and add `--final`
+- [x] 11. Send one `agent.session` span per session file and trace when the file has ended, and add `--final`
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC6`, `R1.AC8`, `R6.AC1`, `R6.AC6`, `R7.AC1`, `R7.AC2`, `R7.AC5`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `NFR6`, `NFR7`, `C7`
   - Design: Architecture ("The export cycle"; "The cursor of a session file": `first`, `traces`, `stretch`, "An entry of the first version", "The `tree` object": `final`; "Sessions"; "The roots and the final export": `--final`; "Batches"), Failure Modes And Tradeoffs ("A factory updated while a round runs", "A cursor entry whose `session` object is damaged"), Testability Matrix (rows `R9`, `R11`, `R7.AC1`, `R7.AC2`)
   - Verification:
@@ -532,7 +532,7 @@ Conventions of every task below:
     - `R1.AC8`, `R6.AC1`, `R6.AC6`: the files and captures of the first version, the run ending with `--final`, each with the line quoted in its step. `R7.AC2`: the daemon run of the first version, then `--final`: three `gen_ai.chat` and three `agent.turn` spans, each `spanId` once over all requests. `R7.AC5`: the `agent.turn` and `gen_ai.chat` `spanId` values of a response equal the formulas, in two runs through `--final` with `cursors.json` removed between them.
     - `R7.AC1`: the runs of the first version, the turns of the last run completed by `--final`, at least one span received and each `spanId` once over both runs and `--final`. Added: a cursor entry written by the check in the first version's shape (the ten fields, with a pending call without `scope`) at the offset after two responses of a pi file, a third response appended, `--once`: the `gen_ai.chat` of the appended response arrives, and no `agent.turn` with the `spanId` of the first or the second response and no `gen_ai.chat` of the first two (the first version sent their turns already, and the completed entry has no open turn); the check's name is `a cursor entry of the first version goes on from its offset and sends only the appended response`.
 
-- [ ] 12. Put the turns of a response in the trace of its item, with the agent attributes on every span of a session and the texts on `gen_ai.chat`
+- [x] 12. Put the turns of a response in the trace of its item, with the agent attributes on every span of a session and the texts on `gen_ai.chat`
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R5.AC1`, `R5.AC3`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R2.AC10`, `R6.AC2`, `R6.AC5`, `NFR4`
   - Design: Architecture ("Prompts and the item of a response"; "The records": agent attributes, item attributes, links, content), Testability Matrix (rows of the criteria named here)
   - Verification:
@@ -586,7 +586,7 @@ Conventions of every task below:
       covers: ["R6.AC5", "NFR4"]
   - Notes: in `scripts/telemetry.py`: the turn, the `gen_ai.chat` record and the pending calls of a response share its item and source; `factory.item.id` and `factory.item.source` on `agent.turn`, `gen_ai.chat` and `agent.tool_call`, and no `factory.item.phase` (that attribute now belongs to `factory-metrics-and-lifecycle`, revision `phase-history-and-board-events`); the link to the round on `agent.turn` only; the agent attributes on every record of a session; the texts of `full` capture on `gen_ai.chat` only. The checks keep the session files and boards of the first version; the agent attributes of `R2.AC7` to `R2.AC10` are checked on every span of a session that the check's file gives, the `agent.session` span included, through `--final` (task 11). Each check adds the line quoted in its step.
 
-- [ ] 13. Send the roots of the traces in the final export, and close the round with `--final`
+- [x] 13. Send the roots of the traces in the final export, and close the round with `--final`
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC5`, `R10.AC6`, `R10.AC7`, `R10.AC8`, `R10.AC11`, `R11.AC5`, `NFR5`, `NFR7`, `C7`
   - Design: Architecture ("The roots and the final export": phase 4, extents, `bin/close.py`; "The `tree` object"; "The records": `factory.item`, `factory.round`, `agent.session` parent), Testability Matrix (rows `R10.AC1` to `R10.AC3`, `R10.AC5` to `R10.AC8`, `R10.AC11`, `R11.AC5`)
   - Verification:
@@ -638,7 +638,7 @@ Conventions of every task below:
     - `R11.AC5`: a scratch round as `tests/close.test.sh` makes it, with a session file and the mock collector, telemetry enabled: `bin/close.py` returns, and the mock received the `factory.round` span and the `agent.session` span of that session.
     - `R11.AC3`, added: in the check of task 11, the roots too arrive with the `--once` after the failed `--final`, with the `spanId` values the test computes, each once; the check's name is `the factory.item and factory.round spans of the failed final export arrive with the next --once, each once`.
 
-- [ ] 14. Give spool spans without a parent the root of their trace, and every span its scope
+- [x] 14. Give spool spans without a parent the root of their trace, and every span its scope
   - Requirements: `R10.AC4`, `R10.AC9`, `R10.AC10`, `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `R12.AC5`, `NFR7`
   - Design: Architecture ("Spool spans", "Scope", "The records": scope attribute), Shared files, Testability Matrix (rows `R10.AC4`, `R10.AC9`, `R10.AC10`, `R12`)
   - Verification:
@@ -682,7 +682,7 @@ Conventions of every task below:
     - `R12.AC4`: an orchestrator session without an item whose first response's tool call runs a command in `wt/repo/_integration`: its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans carry `integration`; the next response, whose tool call names no worktree, gives spans with `round`.
     - `R12.AC5`: the `factory.round` span, a spool span without an item, and the `agent.session` span of an orchestrator session in the trace of the round carry `round`.
 
-- [ ] 15. Link the session of a worker to the tool call that dispatched its prompt
+- [x] 15. Link the session of a worker to the tool call that dispatched its prompt
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `R13.AC4`, `NFR4`
   - Design: Architecture ("Dispatch links": reading a command, expanding a word, a prompt that was sent, the links; "The cursor of a session file": `asked`, `calls[].dispatch`, `cwd`, `traces[].asks`, `tree.dispatches`), Failure Modes And Tradeoffs (the dispatch lines), Testability Matrix (rows `R13`, gap line `R13.AC2`)
   - Verification:
@@ -704,7 +704,7 @@ Conventions of every task below:
     - `R13.AC3`: two dispatched prompts `Item C: write the design` and `Item C: correct it` in one `wf-spec` file, each inside the window of its own call: its `agent.session` span of `C` has two links, to the two calls; one orchestrator call whose command is `herdr agent prompt wf-spec "Item C: a"; herdr agent prompt wf-impl "Item C: b"`, with a `wf-spec` prompt and a `wf-impl` prompt inside its window: the `wf-spec` session and the `wf-impl` session each have one link, both to that one call.
     - `R13.AC4`: a session whose only prompt was typed, with no call in any file around it: its `agent.session` span has no `links`, or an empty list.
 
-- [ ] 16. Name the new spans and `--final` in the running guide, and keep the checks of the other features that read changed spans
+- [x] 16. Name the new spans and `--final` in the running guide, and keep the checks of the other features that read changed spans
   - Requirements: `C8`
   - Design: Architecture (Files: `references/running.md`, `tests/telemetry-round.test.sh`, `tests/formats.test.sh`), Test harness, Shared files
   - Verification:
