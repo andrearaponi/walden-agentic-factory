@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T13:05:45Z
-last_modified: 2026-12-05T14:09:12Z
-approved_fingerprint: sha256:154f5ad2587fc26aa8130f1f15344e68ba9c509344fcc8a66ba6ca95e8b815f9
-source_design_approved_at: 2026-12-05T13:03:04Z
-source_design_fingerprint: sha256:917e431fcddff9087c43d1912a179a2fe1b4d0e4bd1d464d5c72838aa46cc2aa
+status: draft
+approved_at: 
+last_modified: 2026-12-05T14:11:45Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -693,7 +693,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "f=references/running.md; grep -qF '| `gen_ai.client.token.usage` | metric |' \"$f\" && grep -qF '| `gen_ai.client.operation.duration` | metric |' \"$f\" && echo catalog-names-the-histograms-of-the-responses"]
       expect_output: "catalog-names-the-histograms-of-the-responses"
       covers: ["C11"]
-  - Notes: `response_metrics(records, cost)` builds, from the records named `gen_ai.chat` of a batch, four observations of `gen_ai.client.token.usage` and one of `gen_ai.client.operation.duration` per record, with the attributes and bounds of the design, through `histogram_metric`; the export posts them to `/v1/metrics` after the batch's request to `/v1/traces`, and saves the entry, the tree and `series` after every 2xx; no observation, no request. Two catalog rows: `metric`, the export cycle of `bin/telemetry.py`, from the session files, none: a metric has no trace. Checks, each on a pi session of the scratch `HOME`:
+  - Notes: `response_metrics(records, cost)` builds, from the records named `gen_ai.chat` of a batch, four observations of `gen_ai.client.token.usage` and one of `gen_ai.client.operation.duration` per record, with the attributes and bounds of the design, through `histogram_metric`, grouped before any cleaning and with `literals=("gen_ai.token.type",)`, so the token type is written as a `stringValue` without the cleaner, whose rule of secret names would redact it and merge the four series (design, after task 18 was blocked); the export posts them to `/v1/metrics` after the batch's request to `/v1/traces`, and saves the entry, the tree and `series` after every 2xx; no observation, no request. Two catalog rows: `metric`, the export cycle of `bin/telemetry.py`, from the session files, none: a metric has no trace. Checks, each on a pi session of the scratch `HOME`:
     - `R15.AC1`: one response, `input` 4, `output` 196, `cacheRead` 1305, `cacheWrite` 5824: type `input` count 1 sum 7133, type `output` count 1 sum 196.
     - `R15.AC2`: the same response: type `cache_read` sum 1305, type `cache_creation` sum 5824, count 1 each.
     - `R15.AC3`: the same response, agent `t-spec`, after `Item A: start`: `gen_ai.operation.name` `chat`, `gen_ai.provider.name` `pi`, its model, `t-spec`, `A`; a second session whose prompt names no item: no `factory.item.id`; no point has `gen_ai.conversation.id` or `gen_ai.response.id`.
@@ -723,7 +723,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "f=references/running.md; grep -qF '| `factory.cost.usd` | metric |' \"$f\" && echo catalog-names-the-cost"]
       expect_output: "catalog-names-the-cost"
       covers: ["C11"]
-  - Notes: one observation of `factory.cost.usd` per `gen_ai.chat` record that has `factory.cost.estimated_usd`; `sum_metric(name, unit, observations, value_key="asInt")` gains its parameter, and the cost passes `"asDouble"` with the `float` of the `Decimal` sum; the callers of `script-event-hooks` keep the default. The catalog row: `factory.cost.usd`, `metric`, the export cycle of `bin/telemetry.py`, from the session files, none. Checks:
+  - Notes: one observation of `factory.cost.usd` per `gen_ai.chat` record that has `factory.cost.estimated_usd`, 0 when that number is below 0; `sum_metric(name, unit, observations, value_key="asInt")` gains its parameter, and the cost passes `"asDouble"` with the `float` of the `Decimal` sum; the callers of `script-event-hooks` keep the default. The catalog row: `factory.cost.usd`, `metric`, the export cycle of `bin/telemetry.py`, from the session files, none. Checks:
     - `R17.AC1`: two pi responses of one agent, model and item, `usage.cost.total` 0.033317 and 0.010000: one point, `asDouble` 0.043317 to 6 places.
     - `R17.AC2`: those responses of `t-spec` on `A`: `pi`, their model, `t-spec`, `A`.
     - `R17.AC3`: the metric is a `sum` with `isMonotonic` true, `aggregationTemporality` 1 and unit `{USD}`.
