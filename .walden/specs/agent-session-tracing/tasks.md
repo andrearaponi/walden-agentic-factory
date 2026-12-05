@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:45:56Z
+last_modified: 2026-12-05T12:49:51Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -444,7 +444,7 @@ Conventions of every task below:
     - `R8.AC7`: a pi response with tokens and a cost of `0.25`: its `agent.turn` span has no attribute that starts with `gen_ai.usage.` and no `factory.cost.estimated_usd`; its `gen_ai.chat` span has them.
     - The checks of the changed criteria keep the session files and the expected values of the first version, read on the `gen_ai.chat` span where they were read on `agent.turn`, and each adds the check quoted in its step: `R1.AC1`, `R1.AC2`, `R1.AC6` (the spans of the readable files), `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC6`, `R2.AC11`, `R2.AC12`, `R2.AC13` (held until a prompt, a 61-second `os.utime` or the closing of a later task), `R2.AC15`; `R3.AC2` (the parent of the tool call and of the `gen_ai.chat` span of its response is the computed `agent.turn` `spanId`), `R3.AC3` (the three attributes of the tool call; the agent attributes are checked by `R2.AC7` to `R2.AC10`), `R3.AC7`; `R7.AC3` (the later cycle: one `agent.tool_call`, no `gen_ai.chat`), `R7.AC4` (503 then 200: the same `spanId` values), `R7.AC6`, `R7.AC7`.
 
-- [ ] 11. Send one `agent.session` span per session file and trace when the file has ended, and add `--final`
+- [x] 11. Send one `agent.session` span per session file and trace when the file has ended, and add `--final`
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC6`, `R1.AC8`, `R6.AC1`, `R6.AC6`, `R7.AC1`, `R7.AC2`, `R7.AC5`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `NFR6`, `NFR7`, `C7`
   - Design: Architecture ("The export cycle"; "The cursor of a session file": `first`, `traces`, `stretch`, "An entry of the first version", "The `tree` object": `final`; "Sessions"; "The roots and the final export": `--final`; "Batches"), Failure Modes And Tradeoffs ("A factory updated while a round runs", "A cursor entry whose `session` object is damaged"), Testability Matrix (rows `R9`, `R11`, `R7.AC1`, `R7.AC2`)
   - Verification:

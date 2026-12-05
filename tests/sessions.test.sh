@@ -28,7 +28,9 @@ R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 \
 R5.AC1 R5.AC2 R5.AC3 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
-R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 "
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 \
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC6 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -145,6 +147,8 @@ def chat(session, i): return by().get(sid("gen_ai.chat", session, i))
 def call(session, i): return by().get(sid("agent.tool_call", session, i))
 def chk(got, want): print("ok" if got == want else "got %r, want %r" % (got, want))
 def code(x): return x.get("status", {}).get("code")
+def named(name): return [s for s in spans() if s["name"] == name]
+def session(s, key, stretch=0): return sha("agent.session\0%s\0%s\0%d" % (s, key, stretch), 16)
 T = "\n".join(r["text"] for r in R)
 '
 # q <mock folder> <python code>: runs the code with the requests of the mock loaded.
@@ -247,6 +251,7 @@ tel() {
   cat "$SCRATCH/out" "$SCRATCH/err" >> "$SCRATCH/allout"
 }
 once() { tel "$(ep "$M_PORT")" "$@" -- --once; }      # [VAR=value ...]
+final() { tel "$(ep "$M_PORT")" "$@" -- --final; }    # [VAR=value ...]
 track_daemon() { local pid; pid=$(cat "${TF:-$F}/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $pid"; }
 # wait_spans <mock folder> <python expression>: until the expression is true of the requests that
 # arrived (FROM applies), at most 10 seconds.
@@ -389,6 +394,9 @@ c_R1_AC8() {
   once
   eq "--once exits 0" "$RC" 0
   after=$(fsig "$pi_file" "$cc_file"); eq "after --once: bytes and modification time as before" "$after" "$before"
+  final
+  eq "--final exits 0" "$RC" 0
+  after=$(fsig "$pi_file" "$cc_file"); eq "every session file is unchanged after --final" "$after" "$before"
   rm -f "$F/state/telemetry/cursors.json"
   n=$(nreq "$M_DIR")
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
@@ -828,7 +836,9 @@ c_R6_AC1() {
   sess 'marker_pi("m-pi"); marker_cc("m-cc")'
   once FACTORY_OTEL_CAPTURE=metadata
   ok "metadata: the spans arrive" 'chk(len(ids("gen_ai.chat")), 4); chk(len(ids("agent.tool_call")), 2)'
-  ok "metadata: no body holds a marker" 'chk([m for m in ("prompt-marker-11", "thinking-marker-12", "text-marker-13", "args-marker-14", "result-marker-15") if m in T], [])'
+  final FACTORY_OTEL_CAPTURE=metadata
+  eq "--final exits 0" "$RC" 0
+  ok "after --final no received span holds a text of the session in metadata capture" 'chk([bool(named("agent.session")), [m for m in ("prompt-marker-11", "thinking-marker-12", "text-marker-13", "args-marker-14", "result-marker-15") if m in T]], [True, []])'
   end_crit
 }
 
@@ -886,6 +896,8 @@ c_R6_AC6() {
   tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=metadata -- --once
   ok "no body holds the file name" 'chk("marker-file" in T, False)'
   ok "the response is in the trace of the item of worktree core" 'chk(chat(PS("s-one"), "p-1")["traceId"], tid("A"))'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=metadata -- --final
+  ok "after --final no attribute of the spans of the turn holds the path" 'chk([bool(turn(PS("s-one"), "p-1")), bool(named("agent.session")), [s["name"] for s in spans() if "marker-file" in json.dumps(s)]], [True, True, []])'
   end_crit
 }
 
@@ -899,6 +911,9 @@ c_R7_AC1() {
   sess 'put(pip("s-one"), pi_asst("p-3"))'
   once
   FROM=$n ok "the second --once sends only the new response" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-3\"))"
+  final
+  ok "over both runs and --final spans arrive and each spanId arrives once" 'x = [s["spanId"] for s in spans()]; chk([len(x) > 0, len(x) == len(set(x))], [True, True])'
+  ok "--final completed the turn of the last response" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2", "p-3"))'
   second_factory two "second round"
   start_mock
   sess 'lines = []
@@ -913,6 +928,26 @@ put(ccp("c-big"), *lines, cc_user("c-big", "next", T(700)))'
   n=$(nreq "$M_DIR")
   once
   eq "a second --once sends nothing" "$(nreq "$M_DIR")" "$n"
+  # a factory updated while a round runs: the entry the first version wrote, ten fields
+  second_factory three "third round"
+  start_mock
+  sess 'put(pip("old"), *pi_head("old"), pi_asst("p-1"), pi_asst("p-2", parts=[pi_call("tc-old")]))'
+  local file size
+  file=$(PI_DIR="$PI_DIR" sess 'print(os.path.realpath(pip("old")))')
+  size=$(wc -c < "$file" | tr -d ' ')
+  mkdir -p "$F2/state/telemetry"
+  python3 -B -c '
+import json, sys
+entry = {"offset": int(sys.argv[3]), "generation": 0, "session": {"kind": "pi", "conversation": "old",
+         "agent": None, "model": None, "provider": None, "item": None, "prompt": None, "time": "1767225600",
+         "calls": [{"id": "tc-old", "parent": "0123456789abcdef", "item": None, "source": None, "name": "bash",
+                    "start": None, "line": 0}], "last": None}}
+open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: entry}}))' \
+    "$F2/state/telemetry/cursors.json" "$file" "$size"
+  sess 'put(pip("old"), pi_asst("p-3"), pi_res("tc-old"))'
+  once
+  eq "--once on a first-version cursor entry exits 0" "$RC" 0
+  ok "a cursor entry of the first version goes on from its offset and sends only the appended response" 'old = exp("agent.turn", PS("old"), "p-1", "p-2"); chk([ids("gen_ai.chat"), [s for s in ids("agent.turn") if s in old], [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("old"), "p-3"), [], ["0123456789abcdef"]])'
   end_crit
 }
 
@@ -930,6 +965,8 @@ c_R7_AC2() {
   wait_spans "$M_DIR" 'len(set(ids("gen_ai.chat"))) == 3'
   tel -- --stop
   ok "over all requests: three responses, each once" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1", "p-2", "p-3"))'
+  final
+  ok "after the restart and --final each spanId arrives once, with three gen_ai.chat and three agent.turn spans" 'x = [s["spanId"] for s in spans()]; chk([len(x) == len(set(x)), ids("gen_ai.chat"), ids("agent.turn")], [True, exp("gen_ai.chat", PS("s-one"), "p-1", "p-2", "p-3"), exp("agent.turn", PS("s-one"), "p-1", "p-2", "p-3")])'
   end_crit
 }
 
@@ -965,12 +1002,13 @@ put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], T(1)), cc_res("c
 c_R7_AC5() {
   begin R7.AC5; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"))'
-  once
+  final
   local n; n=$(nreq "$M_DIR")
   ok "the first run: the computed identifiers" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1", "p-2"))'
   rm -f "$F/state/telemetry/cursors.json"
-  once
-  FROM=$n ok "after cursors.json is removed: the same identifiers again" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-1\", \"p-2\"))"
+  final
+  FROM=$n ok "the agent.turn and gen_ai.chat spanIds equal the test's formula in both runs through --final" "chk([ids(\"gen_ai.chat\"), ids(\"agent.turn\")], [exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-1\", \"p-2\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-1\", \"p-2\")])"
+  UPTO=$n ok "and in the first run" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2"))'
   n=$(nreq "$M_DIR")
   python3 -B -c '
 import json, sys
@@ -1090,6 +1128,163 @@ c_R8_AC7() {
   end_crit
 }
 
+c_R9_AC1() {
+  begin R9.AC1; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"), pi_asst("p-2"))
+put(ccp("c-two"), cc_user("c-two", "Item C: go", T(1)), cc_asst("c-two", "m-1", [cc_text("a")], T(2)), cc_user("c-two", "Item A: now", T(3)), cc_asst("c-two", "m-2", [cc_text("b")], T(4)))'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "pi: one agent.session, in the trace of item C" 'chk([(s["spanId"], s["traceId"]) for s in named("agent.session") if s["spanId"] == session(PS("s-c"), "C")], [(session(PS("s-c"), "C"), tid("C"))])'
+  ok "Claude Code: two, one in each trace" 'got = sorted((s["spanId"], s["traceId"]) for s in named("agent.session") if s["spanId"] != session(PS("s-c"), "C")); chk(got, sorted([(session(CS("c-two"), "C"), tid("C")), (session(CS("c-two"), "A"), tid("A"))]))'
+  ok "three agent.session spans in all" 'chk(len(named("agent.session")), 3)'
+  end_crit
+}
+
+c_R9_AC2() {
+  begin R9.AC2; start_mock
+  sess 'put(ccp("one"), cc("one", "agent-name", agentName="wf-spec"), cc_user("one", "go", T(1)), cc_asst("one", "m-1", [cc_text("a")], T(2)), cc_user("one", "next", T(3)))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "the only file of its agent: no agent.session span" 'chk([ids("gen_ai.chat") != [], named("agent.session")], [True, []])'
+  sess 'put(ccp("two"), cc("two", "agent-name", agentName="wf-spec"), cc_user("two", "go", T(10)), cc_asst("two", "m-2", [cc_text("a")], T(11)), cc_user("two", "next", T(12)))'
+  once
+  ok "a later file of the same agent: the agent.session of the first file, and none of the second" 'chk([s["spanId"] for s in named("agent.session")], [session(CS("one"), "")])'
+  once
+  ok "sent once" 'chk(len(named("agent.session")), 1)'
+  end_crit
+}
+
+c_R9_AC3() {
+  begin R9.AC3; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"), pi_compaction("cp-1"), pi_asst("p-2"))
+put(ccp("c-two"), cc_user("c-two", "Item C: go", T(1)), cc_asst("c-two", "m-1", [cc_text("a")], T(2)), cc_user("c-two", "Item A: now", T(3)), cc("c-two", "system", T(4), subtype="compact_boundary"), cc_asst("c-two", "m-2", [cc_text("b")], T(5)))'
+  final
+  ok "every agent.turn and agent.compaction: the child of the agent.session of its file and trace" 'x = [s for s in spans() if s["name"] in ("agent.turn", "agent.compaction")]; want = {tid("C"): {session(PS("s-c"), "C"), session(CS("c-two"), "C")}, tid("A"): {session(CS("c-two"), "A")}}; chk([len(x), all(s["parentSpanId"] in want[s["traceId"]] for s in x)], [6, True])'
+  ok "pi: both turns and the compaction have its session as parent" 'p = session(PS("s-c"), "C"); comp = by()[sid("agent.compaction", PS("s-c"), "cp-1")]; chk([comp["parentSpanId"], turn(PS("s-c"), "p-1")["parentSpanId"], turn(PS("s-c"), "p-2")["parentSpanId"]], [p] * 3)'
+  end_crit
+}
+
+c_R9_AC4() {
+  begin R9.AC4; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", ms=1767225600000, dur=1000), pi_asst("p-2", ms=1767225700000, dur=5000))'
+  final
+  ok "from the start of the first turn to the end of the last" 'x = named("agent.session")[0]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225705000000000"])'
+  end_crit
+}
+
+c_R9_AC5() {
+  begin R9.AC5; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))
+put(ccp("c-sess"), cc_asst("c-sess", "m-1", [cc_text("a")], T(1)))'
+  final
+  ok "pi and Claude Code: the conversation of each session" 'chk(sorted((s["spanId"], V(s, "gen_ai.conversation.id")) for s in named("agent.session")), sorted([(session(PS("s-one"), ""), "s-one"), (session(CS("c-sess"), ""), "c-sess")]))'
+  end_crit
+}
+
+c_R9_AC6() {
+  begin R9.AC6; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))
+put(pip("s-r"), *pi_head("s-r"), pi_user("hello"), pi_asst("p-2"))'
+  final
+  ok "the session of item C carries factory.item.id, the one of the round carries none" 'chk([V(by()[session(PS("s-c"), "C")], "factory.item.id"), "factory.item.id" in A(by()[session(PS("s-r"), "")])], ["C", False])'
+  end_crit
+}
+
+c_R9_AC7() {
+  begin R9.AC7; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  final
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-one"), pi_user("more"), pi_asst("p-2"))'
+  final
+  eq "the second --final exits 0" "$RC" 0
+  FROM=$n ok "one new agent.session, of stretch 1, parent of the new turn" "chk([[s['spanId'] for s in named('agent.session')], turn(PS('s-one'), 'p-2')['parentSpanId']], [[session(PS('s-one'), '', 1)], session(PS('s-one'), '', 1)])"
+  ok "the first agent.session was sent once" 'chk([s["spanId"] for s in named("agent.session")].count(session(PS("s-one"), "")), 1)'
+  end_crit
+}
+
+c_R9_AC8() {
+  begin R9.AC8; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1"), pi_asst("p-2"))'
+  final
+  local n; n=$(nreq "$M_DIR")
+  rm -f "$F/state/telemetry/cursors.json"
+  final
+  UPTO=$n ok "the first run: the identifier of the formula" 'chk([s["spanId"] for s in named("agent.session")], [session(PS("s-one"), "C")])'
+  FROM=$n ok "the second run, without cursors.json: the same identifier" "chk([s['spanId'] for s in named('agent.session')], [session(PS('s-one'), 'C')])"
+  end_crit
+}
+
+c_R11_AC1() {
+  begin R11.AC1; start_mock
+  sess 'put(ccp("c-held"), cc_asst("c-held", "msg-h", [cc_text("a")], T(1)))'
+  once
+  ok "--once: the response is held, no turn and no session" 'chk([ids("agent.turn"), named("agent.session")], [[], []])'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "it sends that agent.turn and that agent.session" 'chk([ids("agent.turn"), [s["spanId"] for s in named("agent.session")]], [exp("agent.turn", CS("c-held"), "msg-h"), [session(CS("c-held"), "")]])'
+  end_crit
+}
+
+c_R11_AC2() {
+  begin R11.AC2; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  local before after
+  mkdir -p "$F/state/telemetry"
+  printf 'keep\n' > "$F/state/telemetry/other"
+  before=$(find "$F/state/telemetry" -type f | sort | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+  tel -- --final
+  eq "disabled --final exits 0" "$RC" 0
+  eq "no request" "$(nreq "$M_DIR")" 0
+  after=$(find "$F/state/telemetry" -type f | sort | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+  eq "state/telemetry as before" "$after" "$before"
+  rm -rf "$F/state/telemetry"
+  tel -- --final
+  eq "state/telemetry is not created" "$(ls -d "$F/state/telemetry" 2> /dev/null)" ""
+  final
+  ok "contrast: with the endpoint, --final sends spans" 'chk(len(ids("gen_ai.chat")), 1)'
+  end_crit
+}
+
+c_R11_AC3() {
+  begin R11.AC3; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  answer "$M_DIR" 503
+  final
+  eq "--final against 503 exits 1" "$RC" 1
+  local n; n=$(nreq "$M_DIR")
+  answer "$M_DIR" 200
+  once
+  eq "the following --once exits 0" "$RC" 0
+  FROM=$n ok "it sends the agent.turn and the agent.session, with the computed identifiers" "chk([ids('agent.turn'), [s['spanId'] for s in named('agent.session')]], [exp('agent.turn', PS('s-one'), 'p-1'), [session(PS('s-one'), '')]])"
+  n=$(nreq "$M_DIR")
+  once
+  eq "and the next --once sends nothing" "$(nreq "$M_DIR")" "$n"
+  end_crit
+}
+
+c_R11_AC4() {
+  begin R11.AC4; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  local other
+  for other in --daemon --once --stop --status --sample; do
+    tel "$(ep "$M_PORT")" -- --final "$other"
+    eq "--final $other exits 2" "$RC" 2
+    has "--final $other prints the usage on standard error" "$(cat "$SCRATCH/err")" "usage: bin/telemetry.py"
+  done
+  eq "none of them sends a request" "$(nreq "$M_DIR")" 0
+  end_crit
+}
+
+c_R11_AC6() {
+  begin R11.AC6; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  answer "$M_DIR" 503
+  final
+  eq "--final against 503 exits with a status other than 0" "$([ "$RC" -ne 0 ] && echo yes)" yes
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1112,6 +1307,10 @@ run_criterion() {
     R7.AC5) c_R7_AC5 ;; R7.AC6) c_R7_AC6 ;; R7.AC7) c_R7_AC7 ;;
     R8.AC1) c_R8_AC1 ;; R8.AC2) c_R8_AC2 ;; R8.AC3) c_R8_AC3 ;; R8.AC4) c_R8_AC4 ;;
     R8.AC5) c_R8_AC5 ;; R8.AC6) c_R8_AC6 ;; R8.AC7) c_R8_AC7 ;;
+    R9.AC1) c_R9_AC1 ;; R9.AC2) c_R9_AC2 ;; R9.AC3) c_R9_AC3 ;; R9.AC4) c_R9_AC4 ;;
+    R9.AC5) c_R9_AC5 ;; R9.AC6) c_R9_AC6 ;; R9.AC7) c_R9_AC7 ;; R9.AC8) c_R9_AC8 ;;
+    R11.AC1) c_R11_AC1 ;; R11.AC2) c_R11_AC2 ;; R11.AC3) c_R11_AC3 ;; R11.AC4) c_R11_AC4 ;;
+    R11.AC6) c_R11_AC6 ;;
   esac
 }
 
@@ -1128,10 +1327,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 62 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (62)"
+  if [ "$HELD_N" -eq 75 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (75)"
   else
-    fail "every criterion of agent-session-tracing holds (62)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (75)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
