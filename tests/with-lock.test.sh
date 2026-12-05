@@ -249,7 +249,7 @@ expect_gone "the example: and the resource is free" "$LOCKS/images.dirty"
 
 # --- --run-timeout: a hung command stops cleanly and still runs its post hook ---------------
 
-"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; exec sleep 10' 2> "$SCRATCH/err"
+"$WITH_LOCK" images --run-timeout 1 -- sh -c 'docker tag branch localhost/app:latest; exec sleep 10' > /dev/null 2> "$SCRATCH/err"
 expect_eq "--run-timeout stops a hung command with status 124" "$?" "124"
 expect_eq "the post hook still ran and restored the shared state" "$(cat "$FAKE_TAGS")" "localhost/app:latest operator"
 expect_gone "the resource is not left dirty after --run-timeout" "$LOCKS/images.dirty"
@@ -262,5 +262,28 @@ expect_gone "and frees the lock" "$LOCKS/plain.lock"
 
 "$WITH_LOCK" plain --run-timeout nope -- true 2> "$SCRATCH/err"
 expect_eq "--run-timeout refuses a non-numeric limit" "$?" "2"
+
+# --- Signal arriving while release() is already running its post hook (Bash 3.2) ------------
+# On Bash 3.2, active HUP/INT/TERM traps can interrupt release() after the post hook puts the
+# shared state back and before the lock is removed. Ignore those signals inside release().
+cat > "$F/hooks/slowpost.pre.sh" <<EOF
+cp "$SHARED" "\$LOCK_STATE/saved"
+EOF
+cat > "$F/hooks/slowpost.post.sh" <<EOF
+touch "$SCRATCH/in-post"
+sleep 1
+if [ -f "\$LOCK_STATE/saved" ]; then cp "\$LOCK_STATE/saved" "$SHARED"; fi
+EOF
+rm -f "$SCRATCH/in-post"
+hold slowpost
+kill -TERM "$C" 2> /dev/null
+if wait_for "$SCRATCH/in-post" 5; then
+  kill -TERM "$W" 2> /dev/null
+  kill -HUP "$W" 2> /dev/null
+fi
+wait "$W" 2> /dev/null
+expect_eq "signal during release(): the shared state is put back" "$(cat "$SHARED")" "operator"
+expect_gone "signal during release(): the lock is still removed" "$LOCKS/slowpost.lock"
+expect_gone "signal during release(): the resource is not left dirty" "$LOCKS/slowpost.dirty"
 
 finish
