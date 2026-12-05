@@ -58,6 +58,7 @@ if [ -f "$ROOT/bin/telemetry-hook.sh" ]; then
 fi
 _telemetry_id=""; _telemetry_t0=""; _telemetry_t1=""; _telemetry_worktree=""
 _telemetry_commit=""; _telemetry_command=""; _telemetry_timed_out=""
+_telemetry_contended=""; _telemetry_signal=""; _telemetry_sleep=""; _telemetry_status=""
 if [ -f "$ROOT/factory.env" ]; then
   # shellcheck disable=SC1091
   if declare -F telemetry_source_env > /dev/null; then telemetry_source_env "$ROOT/factory.env"; else . "$ROOT/factory.env"; fi
@@ -105,11 +106,33 @@ with_lock_span() {
     fields+=("item-of=$_telemetry_worktree" "s:worktree=$_telemetry_worktree")
     if [ -n "$_telemetry_commit" ]; then fields+=("s:commit_sha=$_telemetry_commit"); fi
   fi
-  if [ -n "$_telemetry_t1" ]; then fields+=("ms:wait_ms=$_telemetry_t0,$_telemetry_t1" "ms:hold_ms=$_telemetry_t1,end"); fi
+  # A call that did not take the lock waited until it ended.
+  if [ -n "$_telemetry_t1" ]; then fields+=("ms:wait_ms=$_telemetry_t0,$_telemetry_t1" "ms:hold_ms=$_telemetry_t1,end")
+  else fields+=("ms:wait_ms=$_telemetry_t0,end"); fi
+  if [ -n "$_telemetry_contended" ]; then fields+=("b:lock.contended=true"); else fields+=("b:lock.contended=false"); fi
+  # How the call ended. wait_timeout and dirty are the two ends without the lock: a command that
+  # exits 75 or 76 itself has failed.
+  local outcome=failed
+  if [ -n "$_telemetry_timed_out" ]; then outcome=run_timeout
+  elif [ -n "$_telemetry_signal" ]; then outcome=interrupted
+  elif [ -z "$_telemetry_t1" ] && [ "$1" = 75 ]; then outcome=wait_timeout
+  elif [ -z "$_telemetry_t1" ] && [ "$1" = 76 ]; then outcome=dirty
+  elif [ "$1" = 0 ]; then outcome=completed
+  fi
+  fields+=("s:lock.outcome=$outcome")
   if [ -n "$_telemetry_timed_out" ]; then fields+=("b:timed_out=true"); else fields+=("b:timed_out=false"); fi
   if [ -e "$DIRTY" ]; then fields+=("b:dirty=true"); else fields+=("b:dirty=false"); fi
   fields+=("c:command=$_telemetry_command")
   telemetry_emit span lock.run "${fields[@]}"
+}
+# _telemetry_die <number> <name>: a signal before the lock is taken. The span of the call is
+# written, and the call then dies of that signal, as it does without telemetry.
+_telemetry_die() {
+  _telemetry_signal=1
+  trap - EXIT HUP INT TERM
+  if [ -n "$_telemetry_sleep" ]; then kill "$_telemetry_sleep" 2> /dev/null || true; fi
+  with_lock_span $((128 + $1))
+  kill -s "$2" $$
 }
 # incident <kind> <detail>: a line of incidents.log, and a log for it in the trace of this run.
 incident() {
@@ -173,7 +196,12 @@ if [ "$MODE" = run ] && [ "$_telemetry_on" = 1 ]; then
     case "$_telemetry_out" in
       *$'\n'*) _telemetry_worktree=${_telemetry_out%%$'\n'*}; _telemetry_commit=${_telemetry_out#*$'\n'} ;;
     esac
-    trap 'with_lock_span $?' EXIT
+    # While the span of a call that ends without the lock is written, signals are ignored, so
+    # that one cannot write a second span. A signal before that ends the call with its span.
+    trap '_telemetry_status=$?; trap "" HUP INT TERM; with_lock_span "$_telemetry_status"' EXIT
+    trap '_telemetry_die 1 HUP' HUP
+    trap '_telemetry_die 2 INT' INT
+    trap '_telemetry_die 15 TERM' TERM
   fi
 fi
 
@@ -253,12 +281,22 @@ while ! mkdir "$LOCK" 2> /dev/null; do
     rm -rf "$LOCK"
     continue
   fi
+  # The call waits behind a holder that is running or has not signed yet.
+  if [ "$_telemetry_on" = 1 ]; then _telemetry_contended=1; fi
   if [ "$TIMEOUT" -gt 0 ] && [ "$waited" -ge "$TIMEOUT" ]; then
     echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
     exit 75
   fi
   echo "with-lock: $RES is held ($owner); waiting ${POLL}s" >&2
-  sleep "$POLL"
+  if [ "$_telemetry_on" = 1 ]; then
+    # Bash runs a trap after its command in the foreground ends, and at once during wait.
+    sleep "$POLL" &
+    _telemetry_sleep=$!
+    wait "$_telemetry_sleep"
+    _telemetry_sleep=""
+  else
+    sleep "$POLL"
+  fi
   waited=$((waited + POLL))
 done
 # The journal of this holder: who it is, which factory it belongs to, and a folder for
@@ -282,7 +320,7 @@ export LOCK_STATE="$LOCK/state"
 # The hooks are sourced in this shell. One that assigns a name used here must not move
 # what release() removes: the assignment fails, with a message, and the hook goes on.
 readonly ROOT LOCKS RES LOCK DIRTY PRE POST LOCK_STATE
-readonly _telemetry_on _telemetry_id _telemetry_t0 _telemetry_t1 _telemetry_worktree _telemetry_commit _telemetry_command
+readonly _telemetry_on _telemetry_id _telemetry_t0 _telemetry_t1 _telemetry_worktree _telemetry_commit _telemetry_command _telemetry_contended
 
 _with_lock_cmd_pid=""
 _with_lock_timer_pid=""
@@ -319,8 +357,8 @@ release() {
   with_lock_span "$_with_lock_status"
 }
 trap release EXIT
-trap 'exit 129' HUP
-trap 'exit 143' INT TERM
+trap '_telemetry_signal=1; exit 129' HUP
+trap '_telemetry_signal=1; exit 143' INT TERM
 
 if [ -f "$PRE" ] || [ -f "$POST" ]; then : > "$LOCK/post-owed"; fi
 if [ -f "$PRE" ]; then

@@ -25,7 +25,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 # Every criterion but R1.AC3, as requirements.md numbers them.
 CRITERIA=" R1.AC1 R1.AC2 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
-R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 R3.AC15 R3.AC16 R3.AC21 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
@@ -127,6 +127,8 @@ def V(x, k):
     if "intValue" in v: return int(v["intValue"])
     return v
 def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
+# by(command): the lock.run spans of that command, in full capture
+def by(c): return [s for s in sp("lock.run") if V(s, "command") == c]
 def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
 def inc(): return [l for l in logs() if "lock.incident" in A(l)]
 def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
@@ -199,6 +201,35 @@ hold() {
   "$F/bin/with-lock.sh" "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
   HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
   if ! wait_for "$LOCKS/$1.lock/owner"; then fail "$(nm "a holder of $1 starts")"; fi
+}
+# wait_waiting <pid of a bin/with-lock.sh>: until that call is in its wait loop, that is until its
+# poll sleep runs. It gives up after 10 seconds.
+wait_waiting() {
+  local n=0
+  while ! pgrep -P "$1" sleep > /dev/null 2>&1; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then return 1; fi
+    sleep 0.05
+  done
+}
+# waiter <resource> <word>: a call in the background that echoes the word; WAITER is its pid, and it
+# waits behind the holder when this returns.
+waiter() {
+  "$F/bin/with-lock.sh" "$1" --poll 1 -- echo "$2" > /dev/null 2>&1 &
+  WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
+  if ! wait_waiting "$WAITER"; then fail "$(nm "a call waits for $1")"; fi
+}
+# ended <pid>: waits for a process of the test; $RC is its status.
+ended() { RC=0; wait "$1" 2> /dev/null || RC=$?; }
+# dead_pid: the number of a process that has ended.
+dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
+# spool_exits <command>: the exit_code of each lock.run line of the spool that has that command.
+spool_exits() {
+  python3 -B -c '
+import json, sys
+rs = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+print(",".join(str(r["attrs"]["exit_code"]) for r in rs
+               if r.get("name") == "lock.run" and r.get("content", {}).get("command") == sys.argv[2]))' "$(spool_file)" "$1"
 }
 
 # ================================================================ R2
@@ -365,6 +396,15 @@ c_R3_AC5() {
     "$(DUR=$waited_dur q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo waited"][0]; w = V(s, "wait_ms"); print(1500 <= w <= int(os.environ["DUR"]))')" "True"
   eq "wait_ms of the call on a free resource is lower than its duration" \
     "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo free"][0]; print(V(s, "wait_ms") < int(os.environ["DUR"]))')" "True"
+  hold plain "$SCRATCH/release"
+  t0=$(now)
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  t1=$(now)
+  eq "the call that gives up after --timeout 1 exits 75" "$RC" 75
+  touch "$SCRATCH/release"; ended "$HOLDER"
+  once
+  eq "wait_ms of the call that gave up after --timeout 1 is at least 1000 and at most its duration" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 'w = V(by("echo gave-up")[0], "wait_ms"); print(w is not None and 1000 <= w <= int(os.environ["DUR"]))')" "True"
   end_crit
 }
 
@@ -423,19 +463,52 @@ c_R3_AC10() {
 
 c_R3_AC12() {
   begin R3.AC12; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local waited killed gave_up
   hold plain "$SCRATCH/release"
   lock plain --timeout 1 --poll 1 -- echo gave-up
   eq "a call that gives up behind the holder exits 75" "$RC" 75
-  touch "$SCRATCH/release"; wait "$HOLDER" 2> /dev/null
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"; waited=$RC
+  touch "$SCRATCH/release"; ended "$HOLDER"
   echo "false" > "$F/hooks/dd.post.sh"
   lock dd -- true
   lock dd -- echo refused
   eq "a call on a dirty resource exits 76" "$RC" 76
   once
-  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sorted(sp("lock.run"), key=lambda s: V(s, "exit_code")) if V(s, "exit_code") > 0))')" "75,76"
-  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "2,2"
-  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "False,False"
-  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A([s for s in sp("lock.run") if V(s, "command") == "true"][0]))')" "True"
+  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in by("echo gave-up") + by("echo refused")))')" "75,76"
+  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in by("echo gave-up") + by("echo refused")))')" "2,2"
+  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in by("echo gave-up") + by("echo refused")))')" "False,False"
+  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A(by("true")[0]))')" "True"
+  eq "a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms" \
+    "$waited $(q "$M_DIR" 's = by("echo waiter"); print(len(s), ",".join("%s %s" % (V(x, "exit_code"), "hold_ms" in A(x)) for x in s))')" "143 1 143 False"
+
+  # A signal that arrives while the span of a call without the lock is written adds no second
+  # span. A stand-in of bin/telemetry.py runs the real one and then keeps the call in its trap.
+  rm -f "$(spool_file)"
+  mv "$F/bin/telemetry.py" "$F/bin/telemetry-real.py"
+  cat > "$F/bin/telemetry.py" <<EOF
+#!/bin/sh
+"$F/bin/telemetry-real.py" "\$@"
+st=\$?
+if [ "\$1 \$2 \$3" = "--emit span lock.run" ]; then : > "$SCRATCH/emitted"; sleep 2; fi
+exit \$st
+EOF
+  chmod +x "$F/bin/telemetry.py"
+  hold plain "$SCRATCH/release2"
+  "$F/bin/with-lock.sh" plain --timeout 1 --poll 1 -- echo gave-up > /dev/null 2>&1 &
+  WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
+  if ! wait_for "$SCRATCH/emitted"; then fail "$(nm "the call that gives up writes its span")"; fi
+  killed=0; kill -TERM "$WAITER" 2> /dev/null || killed=$?
+  ended "$WAITER"
+  gave_up="$killed $RC [$(spool_exits "echo gave-up")]"
+  # contrast: the stand-in passes records on, the one of a waiter ended by SIGTERM too
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"
+  eq "a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75" \
+    "$gave_up $RC [$(spool_exits "echo waiter")]" "0 75 [75] 143 [143]"
+  touch "$SCRATCH/release2"; ended "$HOLDER"
   end_crit
 }
 
@@ -450,6 +523,97 @@ c_R3_AC13() {
   eq "the wrapper exits 143" "$RC" 143
   once
   eq "its span has exit_code 143" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "143"
+  end_crit
+}
+
+c_R3_AC15() {
+  begin R3.AC15; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "the call that gives up behind the holder exits 75" "$RC" 75
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "released, the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  lock plain -- echo free
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- echo setup
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  mkdir -p "$LOCKS/st.lock"
+  echo "$(dead_pid) 2026-01-01T00:00:00Z /somewhere a command" > "$LOCKS/st.lock/owner"
+  lock st -- echo stale
+  eq "a call on a lock left by a dead process exits 0" "$RC" 0
+  has "and says that it removed the stale lock" "$(ERR)" "removing the stale lock"
+  once
+  eq "lock.contended is true for the two calls behind the holder" \
+    "$(q "$M_DIR" 'print([V(by(c)[0], "lock.contended") for c in ("echo behind", "echo gave-up")])')" "[True, True]"
+  eq "and false on a free resource, on a dirty one and on a stale lock" \
+    "$(q "$M_DIR" 'print([V(by(c)[0], "lock.contended") for c in ("echo free", "echo refused", "echo stale")])')" "[False, False, False]"
+  eq "it is a boolean" "$(q "$M_DIR" 'print(A(by("echo behind")[0])["lock.contended"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC16() {
+  begin R3.AC16; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local run
+  lock plain -- true ok-1
+  lock plain -- sh -c 'exit 7'
+  eq "a command that fails: its status" "$RC" 7
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "a call that gives up exits 75" "$RC" 75
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"
+  eq "a call sent SIGTERM while it waits exits 143" "$RC" 143
+  touch "$SCRATCH/release"; ended "$HOLDER"
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- echo setup
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  lock plain --run-timeout 1 -- sleep 30
+  eq "a call stopped by --run-timeout exits 124" "$RC" 124
+  echo "false" > "$F/hooks/pf.pre.sh"
+  lock pf -- echo pre
+  eq "a call whose pre hook fails exits 70" "$RC" 70
+  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" in-hold > /dev/null 2>&1 &
+  run=$!; BG_PIDS="$BG_PIDS $run"
+  if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
+  kill -TERM "$run" "$(cat "$SCRATCH/cmd.pid")"
+  ended "$run"
+  eq "a call sent SIGTERM while its command runs exits 143" "$RC" 143
+  lock plain -- sh -c 'exit 75'
+  eq "a command that itself exits 75 under the lock" "$RC" 75
+  once
+  eq "lock.outcome of the nine calls" "$(q "$M_DIR" '
+s = [by(c) for c in ("true ok-1", "sh -c exit 7", "echo gave-up", "echo refused", "sleep 30", "echo pre")]
+s.append([x for x in sp("lock.run") if (V(x, "command") or "").endswith(" in-hold")])
+s += [by("echo waiter"), by("sh -c exit 75")]
+print(",".join(str(V(x[0], "lock.outcome")) if len(x) == 1 else "spans:%d" % len(x) for x in s))')" \
+    "completed,failed,wait_timeout,dirty,run_timeout,failed,interrupted,interrupted,failed"
+  eq "it is a string" "$(q "$M_DIR" 'print(A(by("true ok-1")[0])["lock.outcome"])')" "{'stringValue': 'completed'}"
+  end_crit
+}
+
+c_R3_AC21() {
+  begin R3.AC21; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited exits 0" "$RC" 0
+  ended "$HOLDER"
+  lock plain -- echo free
+  once
+  eq "wait_ms + hold_ms is the duration of the span, within 2 ms" "$(q "$M_DIR" '
+out = []
+for c in ("echo behind", "echo free"):
+    s = by(c)[0]
+    d = (int(s["endTimeUnixNano"]) - int(s["startTimeUnixNano"])) / 1e6
+    out.append(abs(V(s, "wait_ms") + V(s, "hold_ms") - d) <= 2)
+print(out)')" "[True, True]"
   end_crit
 }
 
@@ -1434,10 +1598,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 64 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (64)"
+  if [ "$HELD_N" -eq 67 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (67)"
   else
-    fail "every criterion of script-event-hooks holds (64)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (67)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
