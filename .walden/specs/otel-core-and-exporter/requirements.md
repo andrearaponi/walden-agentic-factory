@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T08:59:34Z
-last_modified: 2026-12-05T08:59:34Z
-approved_fingerprint: sha256:bf3b429fe3510f539e9ed09a33f27f48f9fe26bf3fac73a382fef38d775f328d
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T09:19:47Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -284,7 +284,7 @@ In this document:
 - `C4` This feature defines the format of a spool record, in its design: the kinds, the fields, the item, the content, the times. The features that write records or add sources (script hooks, agent session tracing, factory metrics) use that format and the cursor file. They extend `scripts/telemetry.py` and `tests/telemetry.test.sh`, and are merged after this feature.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass with the script added.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
-- `C7` Revision of round `wf-otel-r2`: the scripts changed are `scripts/telemetry.py`; the documents changed are the telemetry section of `references/running.md`; the checks are in `tests/telemetry.test.sh`. It changes no other specification: the texts that `agent-session-tracing` cuts at 65536 bytes (its `R6.AC5`) are cut at 4096 or 2048 bytes by this one, which its criterion allows.
+- `C7` Revision of round `wf-otel-r2`: the scripts changed are `scripts/telemetry.py`; the documents changed are the telemetry section of `references/running.md` and, in `CONTRIBUTING.md`, the sentence that says where a version is, which gains the constant that `scripts/telemetry.py` carries (`R2.AC12`); the checks are in `tests/telemetry.test.sh`. It changes no other specification: the texts that `agent-session-tracing` cuts at 65536 bytes (its `R6.AC5`) are cut at 4096 or 2048 bytes by this one, which its criterion allows.
 
 ## Out Of Scope
 
