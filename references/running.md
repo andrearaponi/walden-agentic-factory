@@ -258,12 +258,16 @@ On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: 
 | `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.lock.wait.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each call waited | none: a metric has no trace |
 | `factory.lock.held.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each lock was held | none: a metric has no trace |
 | `factory.code.lines_added` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
 | `factory.code.lines_deleted` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
 | `factory.code.files_changed` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
+| `gen_ai.client.token.usage` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the tokens of each response, per token type | none: a metric has no trace |
+| `gen_ai.client.operation.duration` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the seconds of each response | none: a metric has no trace |
+| `factory.cost.usd` | metric | the export of `bin/telemetry.py`, from the session files: the cost that pi records with each response, and the total that Claude Code records for a session that has ended | none: a metric has no trace |
 
 The points of the two `factory.lock.*.duration` histograms and of the three `factory.code.*` counters are deltas. To get a total, sum the points of each series, which is a metric with its attributes.
 

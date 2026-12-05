@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T09:44:13Z
-last_modified: 2026-12-05T09:44:13Z
-approved_fingerprint: sha256:643b9ad6c819507f1b1c3498fb84320ff551e7c7c3d9682b7c26aacaec8a0284
+approved_at: 2026-12-05T14:18:59Z
+last_modified: 2026-12-05T14:18:59Z
+approved_fingerprint: sha256:7c5b86d3f0f368bd490639eec27ab055bb3bc3502d7c02f2ded2efc4527ba185
 ---
 
 # Requirements Document
@@ -19,15 +19,19 @@ This feature makes `bin/telemetry.py` read that state at intervals, a *sample*, 
 
 | Source | Records |
 | --- | --- |
-| `bin/status.py --json` | the gauges of the factory (`factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.attention.count`), and a log for each new line under Attention |
+| `bin/status.py --json` | the gauges of the factory (`factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`), and a log for each new line under Attention |
 | the Items table of `board/STATUS.md` | a line of the transition log for each phase an item enters, and a span `item.phase` for each phase an item leaves |
 | the questions and decisions of `board/STATUS.md` | a log `operator.question` for each question, also one answered before a sample saw it, a log `operator.decision` for each answer, with the time it waited |
 | the Findings table of each item's board | a log `review.finding.opened` when a finding opens, and a log `review.finding.closed`, with the time it stayed open, when it closes |
 | the Signals of `RETRO.md` | a log `retro.signal` for each signal |
+| the `gen_ai.chat` spans that an export cycle sends (revision of item F) | the histograms `gen_ai.client.token.usage` and `gen_ai.client.operation.duration`, and the sum `factory.cost.usd` |
+| the Claude Code session files that have ended (revision of item F) | the sum `factory.cost.usd`, with the total cost that the CLI recorded for the session |
 
 The daemon samples by itself. `bin/agents.py up` starts the daemon when telemetry is enabled, so a round that starts its team exports without another command. `bin/status.py` says, in its text, how far the export is behind.
 
 The revision of round `wf-otel-r2` fixes what the data of the round before showed. Every span of an item carried the phase that the board showed when the span was exported, so a replay at the end of the round gave `integrated` to the spans written while the specification was drafted. The logs of the findings had the time of the export, and no way to tell when a finding was closed. A question answered before any sample saw it left a decision and no question. Now each sample appends the phases it finds to an append-only *transition log*; the phase of a span of a session is read from that log at the time of the span, and never from the board; the logs of the board name the item and the `item.phase` span they happened in; and a finding has an opening and a closing event.
+
+A second revision of round `wf-otel-r2` (item F, audit TEL-10) adds what a backend needs to watch the team while the round runs. The gauge `factory.agents` counted agents per status, so a chart could say that two agents were idle but not which ones; it now has one point per agent, with its name, its role and its status, so the state of each agent over time is a series. The disk has its limit beside its free space, as a gauge, so a dashboard can draw the line under which `bin/status.py` warns. And the responses of the models, which `agent-session-tracing` turns into `gen_ai.chat` spans, also become the metrics of the OpenTelemetry semantic conventions for generative AI clients: the tokens and the duration of each response as histograms, and the cost that a CLI estimated as a sum, per agent, model and item: pi records it with each response, Claude Code once for a whole session, which is added when the session has ended. These metrics are made by the export cycle from the spans it sends, as the histograms of the locks are made by `script-event-hooks` from its `lock.run` spans, so the spool keeps its record version 1 with gauges only.
 
 In this document:
 
@@ -48,7 +52,10 @@ In this document:
 - *the root span of an item* is the span that `agent-session-tracing` makes the one root of the item's trace;
 - *a span of a session* is a span that `bin/telemetry.py` makes from the session file of an agent, as `agent-session-tracing` defines them; *a board log of an item* is an `operator.question`, `operator.decision`, `review.finding.opened` or `review.finding.closed` log that names an item;
 - *a finding opens* when a sample finds a finding row that no earlier sample recorded for that item, or finds it in the state `open` while the last state recorded for it is another; it *closes* when a sample finds it in a state other than `open` while the last state recorded for it is `open` or none. A finding that the first sample to see it finds closed opens and closes in that sample;
-- *the round* of a finding is the number written before the first `.` of its Finding cell, when it is written in digits: `0.3` is of round 0.
+- *the round* of a finding is the number written before the first `.` of its Finding cell, when it is written in digits: `0.3` is of round 0;
+- *a response* is a `gen_ai.chat` span that `agent-session-tracing` makes from a session file; *the metrics of the responses* are `gen_ai.client.token.usage`, `gen_ai.client.operation.duration` and `factory.cost.usd`;
+- *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file, the total that the CLI writes for the whole session when the session ends (`/clear`; whether an exit writes it too is not shown); *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
+- *the disk limit* is the number of free gigabytes under which `bin/status.py` lists the disk under Attention: the value of `FACTORY_LOW_DISK_GB` in its environment, or 20 when it is unset or empty.
 
 <!-- assumed: the times of the boards (YYYY-MM-DD HH:MM) are local times of the machine, as `date "+%Y-%m-%d %H:%M"` writes them for every agent of the factory (source: references/running.md and the Rules of a factory's PLAN.md). -->
 <!-- assumed: `delta` is a phase of this feature although the template of STATUS.md does not list it: PLAN.md, Queue row D, names it among the phases of an item, and an orchestrator that writes a delta pass in the Phase cell starts the cell with that word. Any other text is `other`. -->
@@ -61,6 +68,15 @@ In this document:
 <!-- assumed (revision wf-otel-r2): `factory.item.phase` on the spans of sessions moves from `agent-session-tracing` (its R4.AC7, "its phase when the span is exported") to this document, which owns the transition log; that clause of `agent-session-tracing` is removed by its own revision (item A of round wf-otel-r2), or else revised after it. See C8. -->
 <!-- assumed (revision wf-otel-r2): a board log carries the span id of the `item.phase` span it happened in, not of the agent turn that wrote the line, as the audit TEL-11 proposes. A sample sees a line of a board, not the edit that made it: an edit can come from a tool call, from a shell command or from the operator's editor, and no part of the factory ties a line to a turn. -->
 <!-- assumed (revision wf-otel-r2): `item.phase` spans are children of the root span of their item, and the spans of sessions are not their children. A conversation can go on across a change of phase, and a child would then end after its parent, which the round asks never to happen (PLAN.md, "Goal"). The phase of each span of a session is its attribute `factory.item.phase` (R13). -->
+<!-- assumed (revision of item F): `factory.agents` keeps its name and becomes one point per agent of `team.tsv`, value 1, with `agent.name`, `agent.role` and `agent.status`, rather than a second gauge per agent beside the counts: a sum by `agent.status` gives the counts of before, and the zero point of `R3.AC11` closes the series of a status that an agent left, so the state of each agent over time is drawn from one metric (source: audit TEL-10, which offers both shapes; PLAN.md, Queue row F, "`factory.agents` per agent name and role"). -->
+<!-- assumed (revision of item F): the statuses are those of `bin/status.py --json` (the status of Herdr, `not running`, or `?`). A status `waiting_lock`, which the audit names, is not one: no part of the factory tells the sampler that an agent waits for a lock. The waits for locks are the `lock.run` spans and the histogram `factory.lock.wait.duration` of `script-event-hooks` (item E). -->
+<!-- assumed (revision of item F): the sample interval stays 60 seconds, the default that `bin/agents.py up` gives the daemon, so a series gets about 60 points an hour rather than the 120 that the audit counts with 30 seconds; `--sample-interval 30` gives those. The daemon of `R10` already samples through the round: the single final point that the audit saw came from a round whose factory was made before this feature was merged. -->
+<!-- assumed (revision of item F): the metrics of the responses are made by the export cycle from the `gen_ai.chat` spans it sends, with delta temporality, as `script-event-hooks` (item E, its R10 and R12) makes its histograms and sums from the `lock.run` spans; a sample does not read the sessions. The names, units, attributes and bucket bounds of the two histograms are those of the OpenTelemetry semantic conventions for generative AI client metrics; `factory.cost.usd` is a name of the factory, since the conventions define no cost. -->
+<!-- assumed (revision of item F): `gen_ai.client.token.usage` has an observation for each of the four token counts of a response, with `gen_ai.token.type` = `input`, `output`, `cache_read` and `cache_creation`. The conventions name `input` and `output`; the two cache types are added because the audit asks for them. `input` counts every input token, the cache read and written included, as `gen_ai.usage.input_tokens` does (`agent-session-tracing` R2.AC4), so the two cache types are parts of `input` and are never added to it. -->
+<!-- assumed (revision of item F): `factory.cost.usd` adds the `factory.cost.estimated_usd` of the responses that carry it. pi records a cost with each response; Claude Code records one for a whole session when it ends, which no response carries (`agent-session-tracing` R2.AC6), so the cost of a Claude Code session is added once, from its recorded cost, when its session file has ended as `agent-session-tracing` defines it (another session file of the same agent starts after its last line, or the final export runs). Its unit is `{USD}`, an annotation in the form of the conventions' units. -->
+<!-- assumed (revision of item F, round 0 of the contract fix of question 101): a negative `factory.cost.estimated_usd` is added as 0, so `R17.AC3` (a monotonic sum) wins over `R17.AC1` on that input; no check provokes a negative cost, so this case is not proven. -->
+<!-- assumed (revision of item F, operator's decision 70): the cost of a Claude Code session is one point for the whole session, with `agent.name`, `gen_ai.provider.name` and the item of the session, and no `gen_ai.request.model`: the CLI records one total for every model of the session, and splitting it by model, by turn or by item would be a cost computed from a table of prices or from tokens. A session that worked on two items gives its whole cost to the item of its last response. The last `cost-state` line counts, so a session whose file grows after its cost was counted, and ends again with a higher total, adds the difference (`R17.AC7`); a lower total adds nothing, so a resumed session whose total restarts lower is under-counted. The point is in the export cycle that finds the session ended. The CLI writes the `cost-state` line only when the session ends (shown for `/clear`; not shown for an exit, which the follow-up for the close may use): a session still running when the final export runs has none, adds no cost (`R17.AC8`), and the cost of the sessions alive at the close of a round is not in the sum (round 0 of the design, finding 0.1; operator's question 81, option A, provisional). Ending the sessions at the close so that they write that line first is a follow-up for the close. -->
+<!-- assumed (revision of item F): the disk limit is read from the environment, as `bin/status.py` reads it, and not from `factory.env`: the sample runs `bin/status.py` with its own environment, so both read the same value. A value that `bin/status.py` cannot read as an integer makes it fail, and the sample then writes no gauge (`R2.AC6`). -->
 
 ## Requirements
 
@@ -108,24 +124,25 @@ In this document:
 
 **User Story:** As an operator, I want the numbers of the round as time series in my backend, so that I can see at a glance where items wait, how busy the team is, and what holds the round.
 
-Each metric is a gauge of spool record version 1, named and measured as this table says. Its values come from the answer of `bin/status.py --json` of that sample.
+Each metric is a gauge of spool record version 1, named and measured as this table says. Its values come from the answer of `bin/status.py --json` of that sample, and `factory.disk.min_free_gb` from the disk limit.
 
 | Metric | Unit | One point for each | Attributes of a point | Value |
 | --- | --- | --- | --- | --- |
 | `factory.items` | `{item}` | phase that has at least one item | `factory.item.phase` | the number of items in that phase |
-| `factory.agents` | `{agent}` | status that at least one agent has | `agent.status` | the number of agents with that status |
+| `factory.agents` | `{agent}` | agent of `team.tsv` | `agent.name`, `agent.role` (when its row has a role), `agent.status` | 1 |
 | `factory.questions.blocking` | `{question}` | sample | none | the number of blocking questions |
 | `factory.questions.non_blocking` | `{question}` | sample | none | the number of non-blocking questions |
 | `factory.lock.held_seconds` | `s` | resource held | `lock.resource`, `lock.held_by` | the seconds since the holder took the resource |
 | `factory.disk.free_gb` | `GBy` | sample | none | the free space of the disk of the factory folder, in gigabytes |
+| `factory.disk.min_free_gb` | `GBy` | sample | none | the disk limit |
 | `factory.attention.count` | `{line}` | sample | none | the number of Attention lines |
 
 #### Acceptance Criteria
 
 1. `R3.AC1` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.items` point for each phase that at least one item is in, with that phase as `factory.item.phase` and the number of items in it as value.
    - Acceptance check: with the Phase cells `spec (requirements)`, `Spec`, `round 0 (design)` and `waiting`, the exported points are `spec` 2, `round_0` 1 and `other` 1, and no other.
-2. `R3.AC2` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.agents` point for each status that at least one agent of `team.tsv` has, with that status as `agent.status` and the number of agents with it as value.
-   - Acceptance check: with a team of three agents and a stand-in Herdr that reports one `working` and one `idle`, the points are `working` 1, `idle` 1 and `not running` 1.
+2. `R3.AC2` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.agents` point for each agent of that answer, with its name as `agent.name`, its role as `agent.role` when it has one, its status as `agent.status`, and the value 1.
+   - Acceptance check: with a team `t-spec` (role `spec`), `t-impl` (role `implementer`) and `t-rev` (role `reviewer`), and a stand-in Herdr that reports `t-spec` `working` and `t-impl` `idle`, the points are (`t-spec`, `spec`, `working`, 1), (`t-impl`, `implementer`, `idle`, 1) and (`t-rev`, `reviewer`, `not running`, 1), and no other; after `t-spec` turns `idle`, the next sample writes (`t-spec`, `spec`, `working`, 0) once, by `R3.AC11`, and (`t-spec`, `spec`, `idle`, 1).
 3. `R3.AC3` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.questions.blocking` point whose value is the number of question lines under `### Blocking`.
    - Acceptance check: with two lines under Blocking and one under Non-blocking, the point is 2; with none, it is 0.
 4. `R3.AC4` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.questions.non_blocking` point whose value is the number of question lines under `### Non-blocking`.
@@ -144,6 +161,8 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
     - Acceptance check: all points of one `--sample` have one `timeUnixNano`, not before the test's clock reading just before the run and not after the one just after it.
 11. `R3.AC11` WHEN a point that the previous sample wrote for a metric and its attributes has no counterpart in the sample that follows, the system SHALL write that point once with the value 0.
     - Acceptance check: after a sample with one item in `spec` and a lock held, the item moved to `review` and the lock removed, the next sample writes `factory.items` `spec` 0 and `factory.lock.held_seconds` 0 for that resource; the sample after it writes neither.
+12. `R3.AC12` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.disk.min_free_gb` point whose value is the disk limit.
+    - Acceptance check: with `FACTORY_LOW_DISK_GB=35` in the environment of `--sample`, the point is 35; with it unset, 20; with it empty, 20.
 
 ### R4 How long each item stayed in each phase
 
@@ -352,6 +371,68 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 4. `R14.AC4` IF the item of a board log has no phase at the time of the log, THEN the system SHALL export the log without `factory.item.phase` and without a `spanId`.
    - Acceptance check: a question of item `A` asked `2026-12-04 09:30`, before the first line of `A` in the transition log, has neither.
 
+### R15 The tokens of the responses
+
+**User Story:** As an operator, I want the tokens that the models read and wrote as a metric per agent, model and item, so that I can chart them over the round without reading every span.
+
+#### Acceptance Criteria
+
+1. `R15.AC1` WHEN an export cycle exports a response, the system SHALL export, in the same cycle, the histogram `gen_ai.client.token.usage` with one observation of `gen_ai.usage.input_tokens` of the response, with `gen_ai.token.type` = `input`, and one of its `gen_ai.usage.output_tokens`, with `gen_ai.token.type` = `output`.
+   - Acceptance check: a pi session with one response of `input` 4, `output` 196, `cacheRead` 1305 and `cacheWrite` 5824 gives a point of type `input` with `count` 1 and `sum` 7133, and a point of type `output` with `count` 1 and `sum` 196.
+2. `R15.AC2` WHEN an export cycle exports a response, the system SHALL also count in `gen_ai.client.token.usage` one observation of its `gen_ai.usage.cache_read.input_tokens`, with `gen_ai.token.type` = `cache_read`, and one of its `gen_ai.usage.cache_creation.input_tokens`, with `gen_ai.token.type` = `cache_creation`.
+   - Acceptance check: the response of `R15.AC1` gives a point of type `cache_read` with `sum` 1305 and one of type `cache_creation` with `sum` 5824, each with `count` 1.
+3. `R15.AC3` The system SHALL give each point of `gen_ai.client.token.usage` the attributes `gen_ai.operation.name`, `gen_ai.provider.name` and `gen_ai.token.type`, and `gen_ai.request.model`, `agent.name` and `factory.item.id` when its responses carry them.
+   - Acceptance check: the response of `R15.AC1`, of an agent `t-spec` started with a prompt that names item `A`, gives points with `chat`, `pi`, its model, `t-spec` and `A`; a response that names no item gives points without `factory.item.id`.
+4. `R15.AC4` The system SHALL export `gen_ai.client.token.usage` with the unit `{token}`, delta temporality and the explicit bucket bounds 1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216 and 67108864.
+   - Acceptance check: each received point has the metric's `unit` `{token}`, `aggregationTemporality` 1 and `explicitBounds` equal to that list, and the observation 196 of `R15.AC1` is counted in the bucket above 64 and up to 256.
+
+### R16 The duration of the responses
+
+**User Story:** As an operator, I want the time each model took to answer as a histogram, so that I can see which models and agents wait longest for their answers.
+
+#### Acceptance Criteria
+
+1. `R16.AC1` WHEN an export cycle exports a response, the system SHALL export, in the same cycle, the histogram `gen_ai.client.operation.duration` with one observation equal to the seconds from the start to the end of that response.
+   - Acceptance check: a pi response with `durationMs` 2500 gives a point with `count` 1 and `sum` 2.5; two responses of the same agent, model and item in one cycle, of 2500 and 500 milliseconds, give one point with `count` 2 and `sum` 3.0.
+2. `R16.AC2` The system SHALL give each point of `gen_ai.client.operation.duration` the attributes `gen_ai.operation.name` and `gen_ai.provider.name`, and `gen_ai.request.model`, `agent.name` and `factory.item.id` when its responses carry them.
+   - Acceptance check: the response of `R16.AC1` of `t-spec` on item `A` gives a point with `chat`, `pi`, its model, `t-spec` and `A`.
+3. `R16.AC3` The system SHALL export `gen_ai.client.operation.duration` with the unit `s`, delta temporality and the explicit bucket bounds 0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96 and 81.92.
+   - Acceptance check: each received point has the `unit` `s`, `aggregationTemporality` 1 and `explicitBounds` equal to that list, and the observation 2.5 is counted in the bucket above 1.28 and up to 2.56.
+
+### R17 The cost of the responses and of the sessions
+
+**User Story:** As an operator, I want the cost that the CLIs estimated as a sum per agent, model and item, so that I can follow what the round spends while it runs, for pi as each response arrives and for Claude Code as each session ends.
+
+#### Acceptance Criteria
+
+1. `R17.AC1` WHEN an export cycle exports responses that carry `factory.cost.estimated_usd`, the system SHALL export, in the same cycle, the sum `factory.cost.usd` whose points add the `factory.cost.estimated_usd` of those responses.
+   - Acceptance check: two pi responses of the same agent, model and item with `usage.cost.total` 0.033317 and 0.010000 give one point of value 0.043317 (to 6 decimal places).
+2. `R17.AC2` The system SHALL give each point of `factory.cost.usd` the attributes `gen_ai.provider.name`, and `gen_ai.request.model`, `agent.name` and `factory.item.id` when its responses carry them.
+   - Acceptance check: the responses of `R17.AC1`, of `t-spec` on item `A`, give a point with `pi`, their model, `t-spec` and `A`.
+3. `R17.AC3` The system SHALL export `factory.cost.usd` as a monotonic sum with delta temporality and the unit `{USD}`.
+   - Acceptance check: each received point is in a `sum` with `isMonotonic` true and `aggregationTemporality` 1, and the metric has the `unit` `{USD}`.
+4. `R17.AC4` IF the responses that an export cycle exports carry no `factory.cost.estimated_usd`, THEN the system SHALL export no point of `factory.cost.usd` for them.
+   - Acceptance check: a Claude Code session file with two responses and no `cost-state` line, which has not ended, gives with `--once` points of `gen_ai.client.token.usage` and none of `factory.cost.usd`.
+5. `R17.AC5` WHEN an export cycle finds that a Claude Code session file whose recorded cost is a number has ended, the system SHALL add that recorded cost to `factory.cost.usd` in that cycle.
+   - Acceptance check: a Claude Code session file of `t-impl` with two responses and two `cost-state` lines, `totalCostUSD` 0.5 then 1.25: `--once` while it has not ended gives no point of `factory.cost.usd`; after a second session file of `t-impl` starts later than its last line, the next `--once` gives one point of value 1.25 (to 6 decimal places), and a pi session file that has ended adds no point beyond those of its responses.
+6. `R17.AC6` The system SHALL give the point of the recorded cost of a Claude Code session the attributes `gen_ai.provider.name` = `anthropic` and `agent.name`, and `factory.item.id` with the item of the session when it has one.
+   - Acceptance check: the session of `R17.AC5`, whose responses follow `Item C: start`, gives a point with `anthropic`, `t-impl` and `C` and no `gen_ai.request.model`; an ended session whose responses are in the trace of the round gives a point with no `factory.item.id`.
+7. `R17.AC7` IF a Claude Code session file whose recorded cost was added grows and ends again, THEN the system SHALL add only the amount by which its new recorded cost exceeds the cost added before, and nothing when it does not.
+   - Acceptance check: after the point of 1.25 of `R17.AC5`, a prompt, a response and a `cost-state` line with 2.0 are appended and a third session file of `t-impl` starts later: the next `--once` gives one point of 0.75; a further `--once`, and a `--final`, give no point for that session; over a daemon stopped and started between the two exports the result is the same.
+8. `R17.AC8` IF a Claude Code session file that has ended has no `cost-state` line, or its last one has no number in `totalCostUSD`, THEN the system SHALL add nothing to `factory.cost.usd` for that session, whose other records are exported as without it.
+   - Acceptance check: two ended session files, one with no `cost-state` line and one whose last `cost-state` line has `"totalCostUSD": "n/a"`: `--once` exits 0, sends their spans and points of `gen_ai.client.token.usage`, and no point of `factory.cost.usd`.
+
+### R18 Each response counted once
+
+**User Story:** As an operator, I want each response counted once in the metrics of the responses, so that the totals of a dashboard are the totals of the round.
+
+#### Acceptance Criteria
+
+1. `R18.AC1` The system SHALL count each response in the metrics of the responses in one export cycle only, except when that cycle failed and its spans are sent again.
+   - Acceptance check: a session with two responses and two `--once` runs give `count` 2 for type `output` in the first export and no point in the second; with the collector answering 503 to the first run and 200 to the second, the second run's point of type `output` has `count` 2 and the `sum` of the two responses.
+2. `R18.AC2` WHEN an export cycle exports no response and finds no Claude Code session file ended, the system SHALL export no point of the metrics of the responses.
+   - Acceptance check: an export cycle that sends only spool records, with no session file, sends no point of the three metrics.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: Bash 3.2 and the standard library of Python 3.9 or later, no GNU-only option, and no `__pycache__` or `.pyc` left in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
@@ -361,6 +442,7 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - `NFR5` Bounded growth of the spool: a sample writes at most one point per metric and attribute set, plus a record per line or state that changed since the last sample, and the daemon samples once per sample interval. The transition log grows by one line per change of phase. Bridged by `R2.AC4`, `R3.AC11`, `R9.AC1`, `R12.AC1` and `R12.AC2`.
 - `NFR6` One format: every record that a sample writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to its reading of the spool. Bridged by `R2.AC1`.
 - `NFR7` Bounded waiting: a sample waits at most 60 seconds for `bin/status.py --json`. Bridged by `R2.AC6`.
+- `NFR9` Low cardinality: the attributes of the points of the metrics of the responses and of `factory.agents` are names of agents, roles, statuses, models, providers, token types and items, never a path, a conversation, a response identifier or a text. Bridged by `R3.AC2`, `R15.AC3`, `R16.AC2`, `R17.AC2` and `R17.AC6`.
 - `NFR8` History over current state: what a record says about the past of an item (its phase, the times of its findings and questions) does not depend on when the record is exported, nor on what the board shows at that moment. Bridged by `R4.AC4`, `R6.AC6`, `R12.AC3`, `R13.AC1`, `R13.AC3` and `R14.AC2`.
 
 ## Constraints And Dependencies
@@ -374,6 +456,8 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - `C7` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C8` Revision of round `wf-otel-r2`: this document depends on the revision of `agent-session-tracing` made by item A of that round, for the root span of an item (`R4.AC7`) and for the spans of sessions it defines (`R13`). That revision is merged into this worktree before the design of this revision is written. `factory.item.phase` on a span of a session is defined here (`R13`), and no longer by `agent-session-tracing` `R4.AC7`, whose words "its phase when the span is exported" contradict `R13.AC1`: they are removed by item A's revision, or by a revision of `agent-session-tracing` made with this one.
 - `C9` The scripts changed by the revision are `scripts/telemetry.py` and the test files that check it; `scripts/agents.py` and `scripts/status.py` are not changed by it.
+- `C10` Revision of item F of round `wf-otel-r2`: the metrics of the responses depend on the revision of `agent-session-tracing` made by item A of that round, for the `gen_ai.chat` spans and their attributes (its R2.AC2, R2.AC4, R2.AC6, R2.AC8, R2.AC11, R2.AC12 and the trace of an item) and for the session files it reads, their agent, and its definition of a session file that has ended, and on the revision of `script-event-hooks` made by item E, for the export of histograms and monotonic sums with delta temporality. The branches of A and E are merged into this worktree before its design.
+- `C11` The revision of item F changes `scripts/telemetry.py`, the test files that check it, and, in the catalog table of the telemetry section of `references/running.md`, one row for each metric name it adds (`otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against that table). `scripts/status.py` and `scripts/agents.py` are not changed by it, and the output of `bin/status.py --json` keeps format 1 and its keys (`C5`).
 
 ## Out Of Scope
 
@@ -387,7 +471,12 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - Rewriting or compacting the transition log, and rebuilding it from the boards or from the history of a repository.
 - A record for a change of the Owner or the What of a finding, for a change between two states of a finding that are not `open` (`R6.AC9`), for an edit of a question, decision or signal line already recorded (an edited line is a new line), for a question removed from the board without a decision, or for an Attention line that went away.
 - Starting the daemon from `bin/agents.py add`, and stopping it from `remove`; `bin/close.py` stops it, in `script-event-hooks`.
-- Metric kinds other than a gauge; metrics of agent sessions, tokens or costs (`agent-session-tracing`).
+- Metric kinds other than a gauge, a histogram and a monotonic sum; metrics of tool calls, of compactions and of the tokens before and after a compaction.
+- The gauge `factory.ai.credits_remaining_pct`: the CLIs give no machine-readable usage (PLAN.md, Out of scope).
+- The cost of a Claude Code session still running when the final export runs, which has no `cost-state` line yet; ending the sessions at the close so that they write it is a follow-up for the close (operator's question 81).
+- A cost computed from a table of prices or from tokens; a cost of a Claude Code session per model, per turn or split between items; a cost from the subagent files of a Claude Code session: only the `cost-state` lines of the session's own file are read.
+- An agent status `waiting_lock`, and a status other than those of `bin/status.py --json`; a sample interval other than 60 seconds by default.
+- Dashboards and alerts in a backend.
 - Rotating or compacting the spool and the sampler state.
-- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`. One exception: the row of `review.finding` in the catalog table of the telemetry section of `references/running.md` becomes the rows of `review.finding.opened` and `review.finding.closed`, because `otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against the first cells of that table.
+- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`. Two exceptions: the row of `review.finding` in the catalog table of the telemetry section of `references/running.md` becomes the rows of `review.finding.opened` and `review.finding.closed`, and the revision of item F adds a row for each metric name it adds (`C11`), because `otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against the first cells of that table.
   <!-- assumed: the catalog row follows the rename in this revision rather than at integration, so that tests/run.sh stays green on this branch and on the items merged after it (round 0 of the design, finding 0.9) -->

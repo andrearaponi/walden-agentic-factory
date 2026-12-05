@@ -14,7 +14,7 @@
 . "$(dirname "$0")/lib.sh"
 
 # What the person who runs the tests has in the environment must not reach the scripts.
-for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE HERDR_ENV \
+for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE HERDR_ENV FACTORY_LOW_DISK_GB \
   http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
   unset "$v"
 done
@@ -22,7 +22,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
-R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R5.AC13 R5.AC14 R5.AC15 \
@@ -34,7 +34,11 @@ R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
 R13.AC1 R13.AC2 R13.AC3 \
-R14.AC1 R14.AC2 R14.AC3 R14.AC4 "
+R14.AC1 R14.AC2 R14.AC3 R14.AC4 \
+R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
+R16.AC1 R16.AC2 R16.AC3 \
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 R17.AC5 R17.AC6 R17.AC7 R17.AC8 \
+R18.AC1 R18.AC2 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -362,14 +366,14 @@ c_R2_AC1() {
   t0=$(now); sm; t1=$(now)
   eq "--sample exits 0" "$RC" 0
   has "it says how many records it wrote" "$(OUT)" "telemetry: sample taken ("
-  eq "the spool holds the six metrics of R3 that need no held lock" \
+  eq "the spool holds the seven metrics of R3 that need no held lock" \
     "$(spl "print(sorted(set(r['name'] for r in kind('metric'))))")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   eq "all the metrics have one time, that of the sample" \
     "$(spl "t = set(r['time'] for r in kind('metric')); print(len(t), $t0 <= min(t) and max(t) <= $t1)")" "1 True"
   xp; eq "--once exits 0" "$RC" 0
-  eq "the mock received the same six metrics" "$(q "$M_DIR" "print(mnames())")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  eq "the mock received the same seven metrics" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   end_crit
 }
 
@@ -425,12 +429,20 @@ c_R3_AC1() {
 
 c_R3_AC2() {
   begin R3.AC2; start_mock
-  printf 't-a\torchestrator\tpi\tall\t\nt-b\tspec\tpi\tall\t\nt-c\timplementer\tpi\tall\t\n' > "$F/team.tsv"
-  fake_agents t-a:working:p1 t-b:idle:p2
+  printf 't-spec\tspec\tpi\tall\t\nt-impl\timplementer\tpi\tall\t\nt-rev\treviewer\tpi\tall\t\n' > "$F/team.tsv"
+  fake_agents t-spec:working:p1 t-impl:idle:p2
   sm HERDR_ENV=1 "PATH=$FAKE:$PATH"; eq "--sample exits 0" "$RC" 0
   xp
-  eq "the factory.agents points are working 1, idle 1 and not running 1" "$(q "$M_DIR" "print(pmap('factory.agents', 'agent.status'))")" \
-    "[('idle', 1.0), ('not running', 1.0), ('working', 1.0)]"
+  local points n
+  points="print(sorted((p['a'].get('agent.name'), p['a'].get('agent.role'), p['a'].get('agent.status'), p['v']) for p in pv('factory.agents')))"
+  eq "one factory.agents point per agent with its name, role and status" "$(q "$M_DIR" "$points")" \
+    "[('t-impl', 'implementer', 'idle', 1.0), ('t-rev', 'reviewer', 'not running', 1.0), ('t-spec', 'spec', 'working', 1.0)]"
+  fake_agents t-spec:idle:p1 t-impl:idle:p2
+  n=$(nreq "$M_DIR")
+  sm HERDR_ENV=1 "PATH=$FAKE:$PATH"; eq "the second --sample exits 0" "$RC" 0
+  xp
+  eq "an agent that changed its status gets 0 for the one it left and 1 for the new one" "$(FROM=$n q "$M_DIR" "$points")" \
+    "[('t-impl', 'implementer', 'idle', 1.0), ('t-rev', 'reviewer', 'not running', 1.0), ('t-spec', 'spec', 'idle', 1.0), ('t-spec', 'spec', 'working', 0.0)]"
   end_crit
 }
 
@@ -521,8 +533,8 @@ c_R3_AC6() {
   sm; eq "--sample exits 0" "$RC" 0
   xp
   eq "no factory.lock.held_seconds point" "$(q "$M_DIR" "print(len(pv('factory.lock.held_seconds')))")" 0
-  eq "the six other metrics are written" "$(q "$M_DIR" "print(mnames())")" \
-    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
+  eq "the seven other metrics are written" "$(q "$M_DIR" "print(mnames())")" \
+    "['factory.agents', 'factory.attention.count', 'factory.disk.free_gb', 'factory.disk.min_free_gb', 'factory.items', 'factory.questions.blocking', 'factory.questions.non_blocking']"
   end_crit
 }
 
@@ -532,9 +544,9 @@ c_R3_AC9() {
   blocking "- **1** (2026-12-04 09:30, A) — one"; nonblocking "- **2** (2026-12-04 09:32, A) — two. Decided by default: A"
   hold x 30
   sm; xp
-  eq "seven metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 7
+  eq "eight metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 8
   eq "each has the unit of the table of R3" "$(q "$M_DIR" "print(sorted(set((m['name'], m['unit']) for m in metrics())))")" \
-    "[('factory.agents', '{agent}'), ('factory.attention.count', '{line}'), ('factory.disk.free_gb', 'GBy'), ('factory.items', '{item}'), ('factory.lock.held_seconds', 's'), ('factory.questions.blocking', '{question}'), ('factory.questions.non_blocking', '{question}')]"
+    "[('factory.agents', '{agent}'), ('factory.attention.count', '{line}'), ('factory.disk.free_gb', 'GBy'), ('factory.disk.min_free_gb', 'GBy'), ('factory.items', '{item}'), ('factory.lock.held_seconds', 's'), ('factory.questions.blocking', '{question}'), ('factory.questions.non_blocking', '{question}')]"
   end_crit
 }
 
@@ -555,6 +567,20 @@ c_R3_AC11() {
   eq "the third sample writes neither" \
     "$(SKIP=$n spl "print([r['attrs'] for r in S if r['kind'] == 'metric' and r['name'] in ('factory.lock.held_seconds', 'factory.items') and r['value'] == 0])")" "[]"
   eq "contrast: it writes the point of the phase the item is in" "$(SKIP=$n spl "print(len(met('factory.items')))")" 1
+  end_crit
+}
+
+c_R3_AC12() {
+  begin R3.AC12; start_mock
+  local n limits
+  limits="print([(p['v'], p['u']) for p in pv('factory.disk.min_free_gb')])"
+  sm FACTORY_LOW_DISK_GB=35; eq "--sample exits 0" "$RC" 0
+  xp
+  eq "FACTORY_LOW_DISK_GB=35: one point 35, in GBy" "$(q "$M_DIR" "$limits")" "[(35.0, 'GBy')]"
+  n=$(nreq "$M_DIR"); sm; xp
+  eq "unset: 20" "$(FROM=$n q "$M_DIR" "$limits")" "[(20.0, 'GBy')]"
+  n=$(nreq "$M_DIR"); sm FACTORY_LOW_DISK_GB=; xp
+  eq "empty: 20" "$(FROM=$n q "$M_DIR" "$limits")" "[(20.0, 'GBy')]"
   end_crit
 }
 
@@ -2004,6 +2030,461 @@ c_R14_AC4() {
   end_crit
 }
 
+# ---------------------------------------------------------------- the metrics of the responses
+
+# Session files of pi and Claude Code under the scratch HOME $SCRATCH/home and the scratch
+# CLAUDE_CONFIG_DIR, in the line shapes of agent-session-tracing. A response of pi has the tokens,
+# the cost and the duration the checks give it; a cost-state line of Claude Code has the total cost.
+RESP='
+import json, os, sys, time
+PI, CC, T0 = sys.argv[1], sys.argv[2], 1764920000
+N = [0]
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+def write(folder, name, lines):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name), "a", encoding="utf-8") as h:
+        for line in lines: h.write(json.dumps(line) + "\n")
+def pput(c, *lines): write(PI, "2026-01-01T00-00-00-000Z_%s.jsonl" % c, lines)
+def cput(c, *lines): write(CC, "%s.jsonl" % c, lines)
+def msg(t, body):
+    N[0] += 1
+    body["timestamp"] = int((T0 + t) * 1000)
+    return {"type": "message", "id": "m-%d-%d" % (N[0], int(t)), "timestamp": iso(T0 + t), "message": body}
+def pstart(c, agent, t=0):
+    return [{"type": "session", "id": c, "timestamp": iso(T0 + t), "cwd": "/x"},
+            {"type": "session_info", "id": c + "-info", "timestamp": iso(T0 + t), "name": agent}]
+def puser(text, t): return msg(t, {"role": "user", "content": [{"type": "text", "text": text}]})
+def passt(t, inp=4, out=196, read=1305, write_=5824, cost=None, ms=2500, model="m-one"):
+    usage = {"input": inp, "output": out, "cacheRead": read, "cacheWrite": write_}
+    if cost is not None: usage["cost"] = {"total": cost}
+    return msg(t, {"role": "assistant", "content": [{"type": "text", "text": "hi"}], "model": model,
+                   "provider": "pi", "durationMs": ms, "usage": usage})
+def cline(c, kind, t=None, **kw):
+    N[0] += 1
+    d = {"type": kind, "sessionId": c, "uuid": "u-%s-%d" % (c, N[0]), "isSidechain": False}
+    if t is not None: d["timestamp"] = iso(T0 + t)
+    d.update(kw)
+    return d
+def cname(c, agent): return cline(c, "agent-name", agentName=agent)
+def cuser(c, text, t): return cline(c, "user", t, message={"role": "user", "content": text})
+def casst(c, mid, t, out=2):
+    return cline(c, "assistant", t, message={"id": mid, "role": "assistant", "model": "c-model",
+                 "content": [{"type": "text", "text": "a"}],
+                 "usage": {"input_tokens": 1, "output_tokens": out, "cache_read_input_tokens": 0,
+                           "cache_creation_input_tokens": 0}})
+def ccost(c, total): return cline(c, "cost-state", totalCostUSD=total)
+'
+ccdir() { printf '%s/cc/projects/%s' "$SCRATCH" "$(printf '%s' "$F" | sed 's/[^A-Za-z0-9-]/-/g')"; }
+# rs <python code>: writes session files of the factory.
+rs() { python3 -B -c "$RESP
+$1" "$(pidir)" "$(ccdir)"; }
+# mo, mf: --once and --final that read the sessions of the scratch, and no other.
+mo() { xp HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" "$@"; }
+mf() { tel "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" -- --final; }
+# MET: pts(name) is the (metric, data, point) of every point of the metric, in the requests the
+# collector answered 200; at(p) its attributes; tok(type) the count and the sum of the token points
+# of that type.
+MET='
+def good(): return [r for r in reqs("/v1/metrics") if r["status"] == 200]
+def pts(name):
+    out = []
+    for r in good():
+        for x in (r["body"] or {}).get("resourceMetrics", []):
+            for s in x.get("scopeMetrics", []):
+                for m in s.get("metrics", []):
+                    if m["name"] != name: continue
+                    data = m.get("histogram") or m.get("sum") or m.get("gauge")
+                    out.extend((m, data, p) for p in data["dataPoints"])
+    return out
+def at(p): return A(p)
+TOK, DUR, COST = "gen_ai.client.token.usage", "gen_ai.client.operation.duration", "factory.cost.usd"
+def tok(kind): return [(int(p["count"]), p["sum"]) for m, d, p in pts(TOK) if at(p)["gen_ai.token.type"] == kind]
+def total(kind): return (sum(c for c, s in tok(kind)), sum(s for c, s in tok(kind)))
+def durs(): return [(int(p["count"]), p["sum"]) for m, d, p in pts(DUR)]
+def costs(): return [round(p["asDouble"], 6) for m, d, p in pts(COST)]
+'
+mq() { q "$M_DIR" "$MET
+$1"; }
+# again: another scratch factory and mock within one criterion, whose checks still count together.
+again() {
+  local passed=$B_PASSED failed=$B_FAILED
+  begin "$CUR"
+  B_PASSED=$passed
+  B_FAILED=$failed
+  start_mock
+}
+# one_response <agent> <session> <item prompt>: a pi session of one response of 2500 ms.
+one_response() { rs "pput('$2', *pstart('$2', '$1'), puser('$3', 1), passt(2), puser('next', 9))"; }
+
+# ================================================================ R15
+
+c_R15_AC1() {
+  begin R15.AC1; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "input: one observation of 7133, output: one of 196" "$(mq "print(tok('input'), tok('output'))")" "[(1, 7133)] [(1, 196)]"
+  end_crit
+}
+
+c_R15_AC2() {
+  begin R15.AC2; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "cache_read: one observation of 1305, cache_creation: one of 5824" "$(mq "print(tok('cache_read'), tok('cache_creation'))")" "[(1, 1305)] [(1, 5824)]"
+  end_crit
+}
+
+c_R15_AC3() {
+  begin R15.AC3; start_mock
+  item_row A implementation
+  one_response t-spec s-one "Item A: start"
+  one_response t-other s-two "go"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the points of the response of t-spec on A have these attributes, per type" \
+    "$(mq "x = [at(p) for m, d, p in pts(TOK) if at(p).get('agent.name') == 't-spec']
+print(sorted(a.pop('gen_ai.token.type') for a in x), sorted(set(tuple(sorted(a.items())) for a in x)))")" \
+    "['cache_creation', 'cache_read', 'input', 'output'] [(('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.operation.name', 'chat'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one'))]"
+  eq "the points of the response that names no item have no factory.item.id" \
+    "$(mq "x = [at(p) for m, d, p in pts(TOK) if at(p).get('agent.name') == 't-other']; print(len(x), any('factory.item.id' in a for a in x))")" "4 False"
+  eq "no point of the responses names a conversation or a response" \
+    "$(mq "x = [at(p) for n in (TOK, DUR) for m, d, p in pts(n)]; print(len(x) > 0, any(k in a for a in x for k in ('gen_ai.conversation.id', 'gen_ai.response.id')))")" "True False"
+  end_crit
+}
+
+BOUNDS_TOK="[1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864]"
+BOUNDS_DUR="[0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]"
+
+c_R15_AC4() {
+  begin R15.AC4; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "unit, temporality and bounds of every point" \
+    "$(mq "x = pts(TOK); print(len(x), sorted(set((m['unit'], d['aggregationTemporality']) for m, d, p in x)), all(p['explicitBounds'] == $BOUNDS_TOK for m, d, p in x))")" \
+    "4 [('{token}', 1)] True"
+  eq "196 is counted in the first bucket whose bound is not below it, above 64 and up to 256" \
+    "$(mq "i = next(i for i, b in enumerate($BOUNDS_TOK) if b >= 196)
+p = [p for m, d, p in pts(TOK) if at(p)['gen_ai.token.type'] == 'output'][0]
+print(i, [j for j, c in enumerate(p['bucketCounts']) if c != '0'])")" "4 [4]"
+  end_crit
+}
+
+# ================================================================ R16
+
+c_R16_AC1() {
+  begin R16.AC1; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "a response of 2500 ms: count 1, sum 2.5" "$(mq "print(durs())")" "[(1, 2.5)]"
+  start_mock
+  rs "pput('s-two', *pstart('s-two', 't-spec'), puser('go', 101), passt(102, ms=2500), passt(110, ms=500), puser('next', 119))"
+  mo; eq "the second --once exits 0" "$RC" 0
+  eq "two responses of 2500 and 500 ms of one agent, model and item: one point, count 2, sum 3.0" "$(mq "print(durs())")" "[(2, 3.0)]"
+  end_crit
+}
+
+c_R16_AC2() {
+  begin R16.AC2; start_mock
+  item_row A implementation
+  one_response t-spec s-one "Item A: start"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point has these attributes" "$(mq "print([sorted(at(p).items()) for m, d, p in pts(DUR)])")" \
+    "[[('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.operation.name', 'chat'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one')]]"
+  end_crit
+}
+
+c_R16_AC3() {
+  begin R16.AC3; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "unit, temporality and bounds" \
+    "$(mq "print([(m['unit'], d['aggregationTemporality'], p['explicitBounds'] == $BOUNDS_DUR) for m, d, p in pts(DUR)])")" "[('s', 1, True)]"
+  eq "2.5 is counted above 1.28 and up to 2.56" \
+    "$(mq "i = next(i for i, b in enumerate($BOUNDS_DUR) if b >= 2.5)
+p = pts(DUR)[0][2]
+print(${BOUNDS_DUR}[i - 1], ${BOUNDS_DUR}[i], [j for j, c in enumerate(p['bucketCounts']) if c != '0'] == [i])")" "1.28 2.56 True"
+  end_crit
+}
+
+# ================================================================ R17
+
+# two_costs <item prompt>: a pi session of t-spec of two responses that cost 0.033317 and 0.010000.
+two_costs() { rs "pput('s-cost', *pstart('s-cost', 't-spec'), puser('$1', 1), passt(2, cost=0.033317), passt(10, cost=0.010000), puser('next', 19))"; }
+
+c_R17_AC1() {
+  begin R17.AC1; start_mock
+  two_costs go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "one point of 0.043317" "$(mq "print(costs())")" "[0.043317]"
+  end_crit
+}
+
+c_R17_AC2() {
+  begin R17.AC2; start_mock
+  item_row A implementation
+  two_costs "Item A: start"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point has these attributes" "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one')]]"
+  end_crit
+}
+
+c_R17_AC3() {
+  begin R17.AC3; start_mock
+  two_costs go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "a monotonic delta sum in {USD}" \
+    "$(mq "print([('sum' in m, d.get('isMonotonic'), d['aggregationTemporality'], m['unit'], 'asDouble' in p) for m, d, p in pts(COST)])")" \
+    "[(True, True, 1, '{USD}', True)]"
+  end_crit
+}
+
+c_R17_AC4() {
+  begin R17.AC4; start_mock
+  rs "cput('c-open', cname('c-open', 't-impl'), cuser('c-open', 'go', 1), casst('c-open', 'm-1', 2), casst('c-open', 'm-2', 3), cuser('c-open', 'next', 9))"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "token points for the two responses" "$(mq "print(total('output'))")" "(2, 4)"
+  eq "and no point of factory.cost.usd" "$(mq "print(costs())")" "[]"
+  rs "pput('p-cost', *pstart('p-cost', 't-spec'), puser('go', 1), passt(2, cost=0.25), puser('next', 3))"
+  mo; eq "contrast: --once with a response that carries a cost exits 0" "$RC" 0
+  eq "contrast: that one has a point" "$(mq "print(costs())")" "[0.25]"
+  end_crit
+}
+
+# A Claude Code session file of t-impl, <session>, of two responses after the prompt <prompt>, with
+# the cost-state lines of the running totals <totals...>, delivered but not ended.
+ended_later() {      # <session> <agent> <second>: another file of the agent that starts then
+  rs "cput('$1', cname('$1', '$2'), cuser('$1', 'go', $3))"
+}
+costed() {           # <session> <prompt> <total...>
+  local session=$1 prompt=$2 lines="" total
+  shift 2
+  for total in "$@"; do lines="$lines, ccost('$session', $total)"; done
+  rs "cput('$session', cname('$session', 't-impl'), cuser('$session', '$prompt', 1), casst('$session', '$session-1', 2), casst('$session', '$session-2', 3), cuser('$session', 'next', 9)$lines)"
+}
+spans_of_conversation() {    # <first request> <conversation>: how many spans of sessions name it
+  FROM=$1 mq "print(len([s for s in spans() if A(s).get('gen_ai.conversation.id') == '$2']))"
+}
+
+c_R17_AC5() {
+  begin R17.AC5; start_mock
+  costed c-one go 0.5 1.25
+  # an ended pi file: its response costs 0.25, and nothing else of it is added
+  rs "pput('p-old', *pstart('p-old', 't-spec'), puser('go', 1), passt(2, cost=0.25), puser('next', 3))"
+  rs "pput('p-new', *pstart('p-new', 't-spec', 100), puser('go', 101))"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "while the Claude Code file has not ended, only the pi response has a cost" "$(mq "print(costs())")" "[0.25]"
+  local n
+  n=$(nreq "$M_DIR")
+  ended_later c-two t-impl 100
+  mo; eq "--once after another file of the agent exits 0" "$RC" 0
+  eq "one point of the recorded cost, 1.25" "$(FROM=$n mq "print(costs())")" "[1.25]"
+
+  # a cost-state line read after the sessions were delivered
+  again
+  rs "cput('c-late', cname('c-late', 't-impl'), cuser('c-late', 'go', 1), casst('c-late', 'm-1', 2), cuser('c-late', 'next', 3))"
+  ended_later c-next t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the ended file had no cost-state line: no cost point" "$(mq "print(costs())")" "[]"
+  eq "its sessions were delivered" "$(mq "print(len([s for s in spans() if s['name'] == 'agent.session' and A(s).get('gen_ai.conversation.id') == 'c-late']))")" 1
+  n=$(nreq "$M_DIR")
+  rs "cput('c-late', ccost('c-late', 0.8))"
+  ended_later c-last t-impl 200
+  mo; eq "the next --once exits 0" "$RC" 0
+  eq "one point of 0.8" "$(FROM=$n mq "print(costs())")" "[0.8]"
+  eq "posted with no span of that file" "$(spans_of_conversation "$n" c-late)" 0
+  end_crit
+}
+
+c_R17_AC6() {
+  begin R17.AC6; start_mock
+  item_row C implementation
+  costed c-item "Item C: start" 1.25
+  ended_later c-after t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point of the recorded cost: anthropic, the agent and the item, no model" \
+    "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-impl'), ('factory.item.id', 'C'), ('gen_ai.provider.name', 'anthropic')]]"
+  again
+  item_row C implementation
+  costed c-round go 1.25
+  ended_later c-after t-impl 100
+  mo; eq "--once exits 0 again" "$RC" 0
+  eq "a session in the trace of the round: no factory.item.id" \
+    "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-impl'), ('gen_ai.provider.name', 'anthropic')]]"
+  # a session of two items, whose last prompt names an item that no response worked on
+  again
+  item_row C implementation
+  item_row D implementation
+  costed c-both "Item C: start"
+  rs "cput('c-both', cuser('c-both', 'Item D: start', 10), ccost('c-both', 1.25))"
+  ended_later c-after t-impl 100
+  mo; eq "--once with a session whose last prompt names another item exits 0" "$RC" 0
+  eq "the whole cost goes to the item of its last response" \
+    "$(mq "print([at(p).get('factory.item.id') for m, d, p in pts(COST)])")" "['C']"
+  end_crit
+}
+
+# grow <session>: the session goes on and ends again with a total of 2.0.
+grow() {
+  rs "cput('$1', cuser('$1', 'more', 110), casst('$1', '$1-3', 111), cuser('$1', 'next', 112), ccost('$1', 2.0))"
+}
+# wait_cost <value>: until the collector has a point of that cost, 10 seconds at most.
+wait_cost() {
+  local deadline=$((SECONDS + 10))
+  while [ "$(mq "print($1 in costs())")" != True ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 0.05
+  done
+}
+daemon_start() {
+  tel "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" -- --daemon --interval 0.2
+  eq "--daemon exits 0" "$RC" 0
+  track_daemon
+}
+
+# hierarchy_entry <session>: its cursor entry as session-trace-hierarchy shaped it, without the fields
+# of tool-call-diagnostics, and with 0.5 of its cost already added.
+hierarchy_entry() {
+  python3 -B -c '
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+[s] = [v["session"] for k, v in data["sources"].items() if k.endswith("/" + sys.argv[2] + ".jsonl")]
+for key in ("cmodel", "skill", "queued"): del s[key]
+for call in s["calls"]: del call["kind"], call["skills"]
+if s["turn"]: del s["turn"]["skills"]
+for trace in s["traces"].values(): del trace["skills"]
+s["cost_added"] = "0.5"
+json.dump(data, open(path, "w"))' "$F/state/telemetry/cursors.json" "$1"
+}
+
+c_R17_AC7() {
+  begin R17.AC7; start_mock
+  costed c-one go 1.25
+  ended_later c-two t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the recorded cost 1.25 is added" "$(mq "print(costs())")" "[1.25]"
+  local n
+  n=$(nreq "$M_DIR")
+  grow c-one
+  ended_later c-three t-impl 200
+  mo; eq "--once after the session grew and ended again exits 0" "$RC" 0
+  eq "only the 0.75 by which the total grew" "$(FROM=$n mq "print(costs())")" "[0.75]"
+  eq "the point of 0.75 starts where the point of 1.25 ended, and ends after it" "$(mq '
+a, b = [p for m, d, p in pts(COST)]
+print(b["startTimeUnixNano"] == a["timeUnixNano"], int(b["timeUnixNano"]) > int(b["startTimeUnixNano"]))')" "True True"
+  n=$(nreq "$M_DIR")
+  mo; eq "a further --once exits 0" "$RC" 0
+  mf; eq "--final exits 0" "$RC" 0
+  eq "neither adds a cost" "$(FROM=$n mq "print(costs())")" "[]"
+
+  # the same over a daemon stopped and started between the two exports
+  again
+  costed c-one go 1.25
+  ended_later c-two t-impl 100
+  daemon_start
+  wait_cost 1.25 || fail "$(nm "the daemon adds 1.25")" "no point in 10 s: $(mq "print(costs())")"
+  tel "$(ep "$M_PORT")" -- --stop; eq "--stop exits 0" "$RC" 0
+  grow c-one
+  ended_later c-three t-impl 200
+  daemon_start
+  wait_cost 0.75 || fail "$(nm "the second daemon adds 0.75")" "no point in 10 s: $(mq "print(costs())")"
+  tel "$(ep "$M_PORT")" -- --stop; eq "the second --stop exits 0" "$RC" 0
+  eq "exactly two cost points were received" "$(mq "print(costs())")" "[1.25, 0.75]"
+
+  # an entry of an earlier shape that has the cost fields is completed, not read again from 0
+  again
+  costed c-old go 1.25
+  mo; eq "--once before the entry is of the earlier shape exits 0" "$RC" 0
+  eq "it sent the two responses" "$(mq "print(len(sp('gen_ai.chat')))")" 2
+  hierarchy_entry c-old
+  n=$(nreq "$M_DIR")
+  ended_later c-two t-impl 100
+  mo; eq "--once on a hierarchy entry with the cost fields, whose file ended, exits 0" "$RC" 0
+  eq "only the 0.75 that it did not have is added" "$(FROM=$n mq "print(costs())")" "[0.75]"
+  eq "and no response before its offset is sent again" "$(FROM=$n mq "print(len(sp('gen_ai.chat')))")" 0
+  end_crit
+}
+
+c_R17_AC8() {
+  begin R17.AC8; start_mock
+  rs "cput('c-none', cname('c-none', 't-impl'), cuser('c-none', 'go', 1), casst('c-none', 'm-1', 2, out=11), cuser('c-none', 'next', 3))"
+  rs "cput('c-text', cname('c-text', 't-spec'), cuser('c-text', 'go', 1), casst('c-text', 'm-2', 2, out=13), cuser('c-text', 'next', 3), ccost('c-text', 0.5), ccost('c-text', 'n/a'))"
+  ended_later c-after t-impl 100
+  ended_later c-later t-spec 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the spans of their responses and their token points are sent" \
+    "$(mq "print(len(sp('gen_ai.chat')), total('output'))")" "2 (2, 24)"
+  eq "and no point of factory.cost.usd" "$(mq "print(costs())")" "[]"
+  eq "contrast: both files ended, their sessions were sent" "$(mq "print(len(sp('agent.session')))")" 2
+  costed c-num go 0.5
+  ended_later c-num-after t-impl 200
+  mo; eq "contrast: --once with an ended file whose total is a number exits 0" "$RC" 0
+  eq "contrast: that one is added" "$(mq "print(costs())")" "[0.5]"
+  end_crit
+}
+
+# ================================================================ R18
+
+# two_responses <session>: a pi session of two responses of 196 and 7 output tokens.
+two_responses() { rs "pput('$1', *pstart('$1', 't-spec'), puser('go', 1), passt(2, out=196), passt(10, out=7), puser('next', 19))"; }
+
+c_R18_AC1() {
+  begin R18.AC1; start_mock
+  two_responses s-one
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the first export counts the two responses" "$(mq "print(total('output'))")" "(2, 203)"
+  local n
+  n=$(nreq "$M_DIR")
+  mo; eq "the second --once exits 0" "$RC" 0
+  eq "the second export has no point" "$(FROM=$n mq "print(len(pts(TOK)) + len(pts(DUR)))")" 0
+
+  again
+  two_responses s-one
+  answer "$M_DIR" 503; mo; eq "--once with the collector answering 503 exits 1" "$RC" 1
+  answer "$M_DIR" 200; mo; eq "the next --once exits 0" "$RC" 0
+  eq "the accepted export counts the two responses" "$(mq "print(total('output'))")" "(2, 203)"
+
+  # only the metrics request fails: the spans were accepted before it
+  again
+  two_responses s-one
+  answer "$M_DIR" "200 1500"
+  env "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" "$F/bin/telemetry.py" --once > "$SCRATCH/bg.out" 2>&1 &
+  local pid rc
+  pid=$!
+  BG_PIDS="$BG_PIDS $pid"
+  wait_reqs "$M_DIR" 1 || fail "$(nm "the export sends its first request")" "$(cat "$SCRATCH/bg.out")"
+  answer "$M_DIR" 503
+  rc=0; wait "$pid" || rc=$?
+  eq "the run whose metrics request alone fails exits 1" "$rc" 1
+  eq "its spans were accepted and its metrics were not" \
+    "$(q "$M_DIR" "print([(r['path'], r['status']) for r in R])")" "[('/v1/traces', 200), ('/v1/metrics', 503)]"
+  answer "$M_DIR" 200; mo; eq "the next --once exits 0" "$RC" 0
+  eq "over the accepted requests the two responses are counted once" "$(mq "print(total('output'))")" "(2, 203)"
+
+  # a Claude Code response that is held at the first export
+  again
+  rs "cput('c-held', cname('c-held', 't-impl'), cuser('c-held', 'go', 1), casst('c-held', 'm-1', 2, out=196), casst('c-held', 'm-2', 3, out=7))"
+  mo; eq "--once with a held response exits 0" "$RC" 0
+  rs "cput('c-held', cuser('c-held', 'next', 9))"
+  mo; eq "--once after the prompt exits 0" "$RC" 0
+  eq "over both runs the two responses are counted once" "$(mq "print(total('output'))")" "(2, 203)"
+  end_crit
+}
+
+c_R18_AC2() {
+  begin R18.AC2; start_mock
+  tel "$(ep "$M_PORT")" -- --emit log factory.test.note body=note
+  mo; eq "--once with spool records only exits 0" "$RC" 0
+  eq "it sent the log" "$(q "$M_DIR" "print(len(logs()))")" 1
+  eq "and no point of the metrics of the responses" "$(mq "print(len(pts(TOK)) + len(pts(DUR)) + len(pts(COST)))")" 0
+  one_response t-spec s-one go
+  mo; eq "contrast: --once with a session file exits 0" "$RC" 0
+  eq "contrast: its response has points" "$(mq "print(len(pts(TOK)) > 0, len(pts(DUR)) > 0)")" "True True"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -2025,10 +2506,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 89 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (89)"
+  if [ "$HELD_N" -eq 107 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (107)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (89)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (107)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
