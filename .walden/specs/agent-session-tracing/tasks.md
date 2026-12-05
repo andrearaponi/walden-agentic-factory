@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:26:11Z
+last_modified: 2026-12-05T13:28:05Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -753,7 +753,7 @@ Conventions of every task below:
     - `R17.AC3`: `echo "unclosed` and a `bash` call whose `command` is the number 7 give `other`.
     - `R17.AC4`: a pi `read` call and a Claude Code `Edit` call give spans without `factory.cmd.kind`.
 
-- [ ] 19. Say why a tool call failed: its error type, exit code, timeout and status message
+- [x] 19. Say why a tool call failed: its error type, exit code, timeout and status message
   - Requirements: `R14.AC1`, `R14.AC2`, `R14.AC3`, `R14.AC4`, `R14.AC5`, `R14.AC6`, `R14.AC7`, `NFR4`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "Why a tool call failed"), Testability Matrix (rows `R14.AC1` to `R14.AC7`)
   - Verification:

@@ -1233,11 +1233,91 @@ def _read_table(path, role):
     return table
 
 
+# ---------------------------------------------------------------- why a tool call failed
+
+ERROR_TAGS = re.compile(r"</?tool_use_error>")
+LOCK_BUSY = re.compile(r"with-lock: \S.* is still held after \d+s")
+PI_STATUS = ("Command exited with code ", "Command timed out after ", "Command aborted", "Command terminated")
+PI_EXIT = re.compile(r"Command exited with code (-?\d+)")
+CLAUDE_EXIT = re.compile(r"Exit code (-?\d+)")
+STATUS_MESSAGE_CHARS = 256
+PERMISSION = re.compile(r"Permission (for this (action|command|tool use) was denied|denied for \S+:"
+                        r"|to use .* has been denied)|The user doesn't want to proceed with this tool use"
+                        r"|The server-side auto mode classifier|Blocked: ")
+# (error type, tools it applies to or None for all, the first line of a failed result) per CLI
+FIRST_LINES = {
+    "pi": (("edit_mismatch", ("edit",), re.compile(r"Could not find (the exact text|edits\[\d+\])|Found \d+ occurrences of")),
+           ("aborted", None, re.compile(r"Operation aborted")),
+           ("invalid_input", None, re.compile(r"Tool \S+ not found|Validation failed for tool"))),
+    "claude": (("edit_mismatch", ("Edit", "MultiEdit"),
+                re.compile(r"String to replace not found|Found \d+ matches of the string to replace")),
+               ("permission_denied", None, PERMISSION),
+               ("aborted", None, re.compile(r"\[Request interrupted by user")),
+               ("invalid_input", None, re.compile(r"No such tool available|InputValidationError|Error: Tool '.*' not found"
+                                                  r"|File content \(\d+ tokens\) exceeds maximum allowed tokens")))}
+FIXED_MESSAGES = {"command_exit_nonzero": "command exited with code %s", "lock_busy": "command exited with code %s",
+                  "command_timeout": "command timed out", "edit_mismatch": "edit text not found",
+                  "permission_denied": "permission denied", "aborted": "aborted", "invalid_input": "invalid input",
+                  "unknown": "tool error", "model_error": "model error",
+                  "empty_model_response": "empty model response"}
+
+
+def _lines(text):
+    """The lines of a result that are not empty, without the tags Claude Code puts around errors."""
+    stripped = (line.rstrip() for line in ERROR_TAGS.sub("", text).split("\n"))
+    return [line for line in stripped if line]
+
+
+def message_line(text, cleaner):
+    """A line a tool or a provider wrote, as a status message: cleaned first and then cut, so a
+    cut never leaves a part of a secret that the patterns no longer see."""
+    return cleaner.clean(text)[0][:STATUS_MESSAGE_CHARS]
+
+
+def tool_failure(kind, name, text, cleaner):
+    """{"type", "code", "message"} of a failed tool call from the text of its result; the text
+    itself is not kept. cleaner is None while the capture is not full: the message is fixed."""
+    shell = name == SHELL_TOOLS[kind]
+    lines = _lines(text)
+    first = lines[0] if lines else ""
+    status = None       # the index of the status line
+    if shell and lines:
+        if kind == "pi" and lines[-1].startswith(PI_STATUS):
+            status = len(lines) - 1
+        elif kind == "claude" and CLAUDE_EXIT.fullmatch(first):
+            status = 0
+    said = "" if status is None else lines[status]
+    match = (PI_EXIT if kind == "pi" else CLAUDE_EXIT).fullmatch(said)
+    code = int(match.group(1)) if match and len(match.group(1)) <= 18 else None
+    timed_out = "Command timed out after"
+    if shell and (said.startswith(timed_out) if kind == "pi"
+                  else first.startswith(timed_out) or (status == 0 and lines[-1].startswith(timed_out))):
+        error = "command_timeout"
+    elif shell and code == 75 and any(LOCK_BUSY.match(line) for line in lines):
+        error = "lock_busy"
+    elif shell and code not in (None, 0):
+        error = "command_exit_nonzero"
+    elif said == "Command aborted":
+        error = "aborted"
+    else:
+        error = next((error for error, tools, pattern in FIRST_LINES[kind]
+                      if (tools is None or name in tools) and pattern.match(first)), "unknown")
+    fixed = FIXED_MESSAGES[error]
+    message = fixed % code if "%s" in fixed else fixed
+    if cleaner is not None and lines:
+        body = "\n".join(line for index, line in enumerate(lines) if index != status)
+        # a private key spans lines, so it is taken out before one line is chosen
+        body = _lines(PEM.sub(REDACTED, body))
+        message = message_line(body[-1] if body else said, cleaner)
+    return {"type": error, "code": code, "message": message}
+
+
 class Context:
     """What an export cycle reads once for every session file."""
 
     def __init__(self, cfg):
         self.full = cfg.capture_full
+        self.cleaner = cfg.cleaner
         self.round_id = cfg.round_id
         self.round_trace = trace_id(cfg.round_id, None)
         self.round_span = round_span_id(cfg.round_id)
@@ -1900,8 +1980,13 @@ class Reader:
             return None
         return _text_parts(content)
 
-    def emit_call(self, call, end, error, text, duration):
-        """The agent.tool_call record of a call whose result is read."""
+    def failure(self, name, content):
+        """Why the call of this tool failed, from the content of its result."""
+        return tool_failure(self.kind, name, _text_parts(content) or "", self.ctx.cleaner if self.ctx.full else None)
+
+    def emit_call(self, call, end, failure, text, duration):
+        """The agent.tool_call record of a call whose result is read; failure is None when it
+        did not fail."""
         if self.kind == "pi":
             start = None
             if end is not None:
@@ -1916,12 +2001,19 @@ class Reader:
         attrs["factory.scope"] = call["scope"]
         if call["name"] == SHELL_TOOLS[self.kind]:
             attrs["factory.cmd.kind"] = call["kind"] or "other"     # None: saved by an earlier version
+        if failure:
+            attrs["error.type"] = failure["type"]
+            attrs["factory.tool.timed_out"] = failure["type"] == "command_timeout"
+            if failure["code"] is not None:
+                attrs["process.exit_code"] = failure["code"]
         content = {}
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
             content["gen_ai.tool.call.result"] = text
         times = self.add("agent.tool_call", self.span_id("agent.tool_call", call["id"]), call["parent"],
-                         call["item"], start, end, "error" if error else None, attrs, content, [])
+                         call["item"], start, end, "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure["message"]
         self.widen_turn(call["parent"], times)
         if times is not None and call["dispatch"]:
             record = self.records[-1]
@@ -2003,7 +2095,8 @@ class Reader:
         duration = _count(message.get("durationMs"))
         duration = duration if duration is not None and duration >= 0 else 0
         text = _text_parts(message.get("content")) if self.ctx.full else None
-        self.emit_call(call, end, message.get("isError") is True, (text or "")[:MAX_KEPT], duration)
+        failure = self.failure(call["name"], message.get("content")) if message.get("isError") is True else None
+        self.emit_call(call, end, failure, (text or "")[:MAX_KEPT], duration)
 
     # ------------------------------------------------------------ Claude Code
 
@@ -2074,14 +2167,18 @@ class Reader:
         if self.ctx.full:
             text = (_text_parts(part.get("content")) or "")[:MAX_KEPT]
         end = moment if moment is not None else _dec(self.s["time"])
-        result = (end, part.get("is_error") is True, text)
+
+        def failure(name):
+            return self.failure(name, part.get("content")) if part.get("is_error") is True else None
+
         held = self.held
-        if held is not None and any(c[0] == call_id for c in held["calls"]):
-            held["results"].setdefault(call_id, result)
+        waiting = next((c for c in held["calls"] if c[0] == call_id), None) if held is not None else None
+        if waiting is not None:
+            held["results"].setdefault(call_id, (end, failure(waiting[1]), text))
             return
         call = self.pop_call(call_id)
         if call is not None:
-            self.emit_call(call, result[0], result[1], result[2], 0)
+            self.emit_call(call, end, failure(call["name"]), text, 0)
 
     def finalize_held(self):
         """The response that was held is complete: its records, its pending calls, `last`."""
