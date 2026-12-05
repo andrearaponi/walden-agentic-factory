@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-04T12:39:12Z
-last_modified: 2026-12-04T13:29:51Z
-approved_fingerprint: sha256:1059fd85830c3f110ae4d66f637b1b46b7022c47c0e8245c94446c1c7f442b29
-source_design_approved_at: 2026-12-04T11:58:12Z
-source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a428d6148686433451241
+approved_at: 2026-12-05T10:18:23Z
+last_modified: 2026-12-05T10:18:23Z
+approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
+source_design_approved_at: 2026-12-05T10:17:03Z
+source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
 ---
 
 # Implementation Plan
@@ -13,9 +13,9 @@ source_design_fingerprint: sha256:2fa56378d22f36cef2f49de896fef847435ae5ce903a42
 Conventions of every task below:
 
 - **Files.** Two new files: `scripts/telemetry-hook.sh` (executable, `#!/usr/bin/env bash`; run directly it prints that it is sourced, not run, and exits 2) and `tests/hooks.test.sh`. Changed files: `scripts/telemetry.py` (the internal modes `--now` and `--emit`, kept out of the usage), `scripts/with-lock.sh`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/notify.sh`, `scripts/agents.py`, `scripts/close.py` and `tests/lib.sh`. No other file. The tree holds the implementation of `otel-core-and-exporter` (`scripts/telemetry.py`, `tests/mock-collector.py`) before task 1 starts (`C1`). `tests/lint.sh` runs `bash -n` and `shellcheck` on the new shell files and compiles the Python scripts, so they stay clean at every task.
-- **Running one criterion.** `bash tests/hooks.test.sh` runs every check. `bash tests/hooks.test.sh <criterion> ...`, such as `R3.AC5`, runs only the checks of the criteria it names. A name that is not one of the 64 criteria of the test prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory, stand-ins, mock collectors and spool, so it runs alone and in any order. The frame of `tests/telemetry.test.sh` (`begin`, `end_crit`, `start_mock`, `q`, the selector) is the model; the file does not source that test.
+- **Running one criterion.** `bash tests/hooks.test.sh` runs every check. `bash tests/hooks.test.sh <criterion> ...`, such as `R3.AC5`, runs only the checks of the criteria it names. A name that is not one of the 94 criteria of the test prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory, stand-ins, mock collectors and spool, so it runs alone and in any order. The frame of `tests/telemetry.test.sh` (`begin`, `end_crit`, `start_mock`, `q`, the selector) is the model; the file does not source that test.
 - **The line a proof matches.** Every check of a criterion ends its name with the marker `(script-event-hooks <criterion>)`. The function of a criterion ends with `ok    criterion holds (script-event-hooks <criterion>)` only when at least one check ran since its start and none failed, and with `FAIL  criterion holds (...)` otherwise. A proof matches that `ok` line, so a missing function, a function without checks, a skipped criterion or a failed check cannot pass. `R2.AC1)` is not a substring of `R2.AC10)`: the closing parenthesis is part of the marker.
-- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of script-event-hooks holds (64)`, which passes only when the closing `ok` line of each of the 64 criteria, listed literally in the test from `requirements.md` (every criterion but `R1.AC3`), was printed in this run. The end-to-end proof (task 10) matches it. `R1.AC3` is proven by the existing test files of the hooked scripts (task 10).
+- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of script-event-hooks holds (94)`, which passes only when the closing `ok` line of each of the 94 criteria, listed literally in the test from `requirements.md` (every criterion but `R1.AC3`), was printed in this run. The end-to-end proof (task 10) matches it. `R1.AC3` is proven by the existing test files of the hooked scripts (task 10).
 - **Environment of every check.** `tests/lib.sh` unsets, when it loads, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` and `FACTORY_OTEL_CAPTURE` (task 1 writes it; task 10 proves it). `tests/hooks.test.sh` also unsets every other `OTEL_*` and the proxy variables, sets `no_proxy` and `NO_PROXY` to `127.0.0.1` and `PYTHONDONTWRITEBYTECODE=1`, as `tests/telemetry.test.sh` does. Every check sets or unsets `HERDR_ENV` itself: the person who runs the tests can be inside Herdr.
 - **Telemetry on and off.** A check enables telemetry with a line `OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:<port>"` in the scratch `factory.env` or the variable on the command line of the script, with the port of a mock collector of `tests/mock-collector.py`. `FACTORY_OTEL_CAPTURE=full` is set only where a check names it. A check reads the spool, `$F/state/telemetry/events.jsonl`, as JSON lines, and reads what a backend receives by running `$F/bin/telemetry.py --once` with the endpoint of its mock and then the mock's `requests.jsonl`.
 - **Stand-ins,** first in `PATH`: `walden` as `tests/approve.test.sh` and `tests/preflight.test.sh` write it; the Herdr of `tests/agents.test.sh`, copied, with a switch (a file or a variable) that makes `agent start` always fail; and `herdr`, `osascript` and `notify-send` for `bin/notify.sh`, each made to succeed or fail by the check. A check of `bin/notify.sh` copies `$SKILL/scripts/notify.sh` over the replacement that `new_factory` writes. No check reaches a real Herdr, notifies the person who runs it, or sends anything but to `127.0.0.1`.
@@ -26,6 +26,18 @@ Conventions of every task below:
 - **Read-only.** Every check works in the scratch folder of `tests/lib.sh` under `$TMPDIR` and writes nothing in the repository, so `walden verify` can run every proof again.
 - **Timing.** Four criteria state a time bound, each decided by one run: `R2.AC11` (the span inside the test's two clock readings, 10 ms allowed), `R3.AC5` (`wait_ms` of at least 1500 behind a holder that keeps the resource 2 seconds), `R3.AC6` (`hold_ms` of at least 500 for a command that sleeps 0.5 seconds), and `R9.AC8` (under 6 seconds for a bound of 5.5, where the run takes 0.06 to 0.16 seconds disabled, three runs measured when this plan was written). The first three compare with the test's own clock around the call, so a loaded machine makes both sides longer. They and `R2.AC3` (200 calls from 8 writers) are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: the proofs of tasks 1 to 9 failed because `tests/hooks.test.sh` does not exist yet (`bash: tests/hooks.test.sh: No such file or directory`, exit 127); the proof of `tests/lib.sh` in task 10 failed because the file unsets nothing yet; the two runs of `tests/run.sh` failed because they printed no line of the hooks test. Three steps of task 10 hold today: the run of the existing test files (`R1.AC3`, a guard that must keep holding) and the two guards on the tree after the runs; their task fails through the other steps. The form of every proof was checked too, on a copy of the tree with a frame of `tests/hooks.test.sh` whose checks were placeholders and a `tests/lib.sh` that unsets the variables: each proof passed there, the two runs of `tests/run.sh` included.
+
+- **Revision `lock-and-git-telemetry` (tasks 11 to 16, and the changed steps of task 10).** Tasks 1 to 10 were completed in round `wf-otel-r1`. The revision adds tasks 11 to 16 and changes the steps of task 10: the whole `tests/run.sh` runs once per round, at integration, so task 10 runs the test files that this feature touches, each once, and its count of criteria becomes 94.
+  - **Files of the revision.** `scripts/with-lock.sh` (the agent, the holder, the outcome, the traps before the lock), `scripts/telemetry.py` (`build_record` with `pane=` and the three `holder-` fields; `_commit_records` in `sample()` and `commits.txt`; `derived_metrics`, `histogram_metric`, `sum_metric` and the `series` of `cursors.json` in `_export_spool`), `tests/hooks.test.sh` (the 30 new criteria, the rewritten checks of `R3.AC5` and `R3.AC12`, the closing count `94`), and section 11 of `references/running.md` (task 16). `tests/lib.sh` and `tests/mock-collector.py` are used as they are. No other file.
+  - **New criteria.** `R3.AC15` to `R3.AC21`, `R10.AC1` to `R10.AC6`, `R11.AC1` to `R11.AC13` and `R12.AC1` to `R12.AC4` are added to `CRITERIA` in the order of `requirements.md`. Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. Their proofs match the closing `ok    criterion holds (...)` line.
+  - **Changed criteria.** `R3.AC5` and `R3.AC12` were amended after round 0 of the design. Their closing `ok` line is already printed on today's code, so their proofs in task 11 match the line of one new check, quoted in full in the task, which cannot be printed before that check exists and holds. The closing line of each is still matched by task 2, which `walden verify` runs again.
+  - **Waiting for a waiter.** A check that needs a call to be in its wait loop (a signal while it waits, a holder found) starts it in the background and polls, with the limit of "Waiting and background processes", until a `sleep` process whose parent is that call exists (`ps -A -o ppid= -o comm=`, portable to macOS and Linux): the poll sleep of the wait loop. No fixed sleep stands in for it.
+  - **Holders and panes.** A holder is the `hold` helper of the file, run with the `HERDR_PANE_ID` the check names. A check writes `$F/state/panes.tsv` itself, one tab-separated row per agent: name, pane, tab (`wf-impl` `p-7` `t-1`, `wf-rev` `p-8` `t-1`). A lock left by a dead process is written as `tests/with-lock.test.sh` writes it: a folder `$LOCKS/<resource>.lock` whose `owner` holds the number of a process that has ended (its `dead_pid`), a time, a folder and a command.
+  - **Commits in a check.** A check makes its repositories with `new_repo` of `tests/lib.sh` (a seed, a bare `origin`, a checkout, and the worktree `$F/wt/<repo>/<feature>` made by `bin/worktree.sh`), commits in the worktree with `tgit`, and runs `$F/bin/telemetry.py --sample` with telemetry enabled and the stand-in of `fake_herdr` first in `PATH` (`HERDR_ENV=1`), as `tests/lifecycle.test.sh` does. The rows of `board/STATUS.md` are written with `item_row`. Expected identifiers are read by the test with `git -C <worktree> rev-parse HEAD` after each commit; expected counts are those of the files the test wrote.
+  - **Points of a metric.** A check reads the `histogram` and `sum` points of the metrics requests of the mock (`reqs("/v1/metrics")`), and decides them from values read elsewhere: the `wait_ms` and `hold_ms` of the spans received in the same requests, the lines and files of the commits the test made, and the bucket bounds of `R10.AC4`, written literally in the test.
+  - **Timing.** Three checks of the revision compare with the test's own clock or with a span, each decided by one run: `R3.AC5` (a call that gives up after `--timeout 1` has a `wait_ms` of at least 1000 and at most its duration by the test's clock), `R3.AC21` (`wait_ms + hold_ms` within 2 ms of the span's duration, both read from the same span), and `R10.AC4` (a wait of about 2 seconds behind a holder falls in the bucket between 1 and 5). A loaded machine makes both sides of the first longer and moves the third further inside its bucket; the second is rounding only.
+  - **Shared code.** Task 15 changes `_export_spool` and `cursors.json`, which `agent-session-tracing` (revision `session-trace-hierarchy`) also changes. Before task 15 the branch of that revision is merged into this worktree with `git merge --no-ff`, at its own end of implementation, and the merge keeps both changes (design, "Shared files"). Tasks 11 to 14 and 16 do not touch those two and can be carried out before the merge.
+  - **Proofs run when the revision's tasks were written.** Every proof of tasks 10 to 16 was run once on this worktree at `f88eebc` (the code of round `wf-otel-r1`, with the requirements, design and tasks of this revision; no code of the revision). The 30 steps of new criteria printed `FAIL  unknown criterion: <id>` and exited 1. The three steps of rewritten criteria (`R3.AC5`, `R3.AC12` twice) printed the closing `ok` line of their criterion and not the quoted check (exit 0, 2 to 3 seconds each), so they fail for the reason of task 11. The step of task 16 printed `missing or wrong: [...]` with the six names and `commits.txt`; on a copy of the guide with the rows added, the same command printed the expected line. Task 10: the run of `tests/hooks.test.sh` under the system's `PATH` took 99 seconds and ended `ok    every criterion of script-event-hooks holds (64)`, not `(94)`, so it fails until the 30 criteria are in. The other steps hold today, as guards must, and their task fails through that one: `tests/lib.sh` unsets the settings; the five existing test files of the hooked scripts, 25 seconds; `tests/lint.sh`, 7 seconds; `tests/telemetry.test.sh`, 33; `tests/lifecycle.test.sh`, 129; `tests/sessions.test.sh`, 29; `tests/telemetry-round.test.sh`, 13; the two guards on the tree. The whole task 10 takes about six minutes, and `tests/hooks.test.sh` is expected to grow by about two minutes with the revision's checks.
 
 - [x] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
   - Requirements: `R2.AC2`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC11`, `R3.AC14`, `NFR4`, `NFR6`
@@ -337,9 +349,9 @@ Conventions of every task below:
     - `R2.AC7`: in those runs, the standard error of each of the six scripts has a line that holds `state/telemetry`, and none has a line `Traceback`.
     - `R2.AC11`: for `with-lock.sh plain -- sleep 0.2`, the approved `approve.sh` call and the clean `preflight-delivery.sh` call, the test reads its clock to the microsecond just before and just after each call: each received span has `startTimeUnixNano` not before the first reading less 10 ms, `endTimeUnixNano` not after the second plus 10 ms, and a start not after its end.
 
-- [x] 10. The existing tests keep passing, and the whole suite passes under both `PATH`s
-  - Requirements: `R1.AC3`, `NFR1`, `NFR2`, `NFR3`, `C5`, `C6`
-  - Design: Architecture ("Tests": `tests/lib.sh`), Verification Plan, Testability Matrix (`R1.AC3` gap line)
+- [x] 10. The existing tests keep passing, the test files this feature touches pass, under both `PATH`s for its own file, and the tree stays clean
+  - Requirements: `R1.AC3`, `NFR1`, `NFR2`, `NFR3`, `C5`, `C6`, `C9`
+  - Design: Architecture ("Tests": `tests/lib.sh`), Verification Plan, Testability Matrix (`R1.AC3` gap line), Shared files
   - Verification:
     - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "OTEL_EXPORTER_OTLP_HEADERS=x-a=b", "OTEL_EXPORTER_OTLP_COMPRESSION=none", "OTEL_EXPORTER_OTLP_TIMEOUT=500", "OTEL_SERVICE_NAME=s", "OTEL_RESOURCE_ATTRIBUTES=a=b", "OTEL_SDK_DISABLED=false", "FACTORY_OTEL_CAPTURE=full", "bash", "-c", ". tests/lib.sh; for v in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE; do if [ -n \"${!v+set}\" ]; then echo \"still set: $v\"; exit 1; fi; done; echo lib.sh-unsets-the-otel-settings"]
       expect_output: "lib.sh-unsets-the-otel-settings"
@@ -348,18 +360,206 @@ Conventions of every task below:
       expect_output: "tests: all green"
       covers: ["R1.AC3", "NFR2", "NFR3"]
       timeout: 15m
-    - command: ["bash", "tests/run.sh"]
-      expect_output: "ok    every criterion of script-event-hooks holds (64)"
+    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/hooks.test.sh"]
+      expect_output: "ok    every criterion of script-event-hooks holds (94)"
       covers: ["NFR1", "C5"]
-      timeout: 25m
-    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/run.sh"]
-      expect_output: "ok    every criterion of script-event-hooks holds (64)"
-      covers: ["NFR1", "C5"]
-      timeout: 25m
+      timeout: 15m
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5", "NFR1"]
+      timeout: 10m
+    - command: ["bash", "tests/telemetry.test.sh"]
+      expect_output: "ok    every criterion of otel-core-and-exporter holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/lifecycle.test.sh"]
+      expect_output: "ok    every criterion of factory-metrics-and-lifecycle holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/sessions.test.sh"]
+      expect_output: "ok    every criterion of agent-session-tracing holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/telemetry-round.test.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds ("
+      covers: ["C5", "C9"]
+      timeout: 15m
     - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
       expect_output: "no-bytecode-in-scripts-or-tests"
       covers: ["NFR1"]
     - command: ["sh", "-c", "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- scripts tests; then exit 1; fi; echo no-home-path-in-scripts-or-tests"]
       expect_output: "no-home-path-in-scripts-or-tests"
       covers: ["C6"]
-  - Notes: no new code is expected. The first step reads `tests/lib.sh` itself: with the eight variables set, sourcing it leaves none of them set. The second runs the existing test files of the five hooked scripts that have one (`bin/notify.sh` has none; its existing behaviour is the replacement of `tests/lib.sh`), unchanged, with an endpoint in the environment of the run: `tests/lib.sh` unsets it, so they run with telemetry disabled and must pass as before (`R1.AC3`). `tests/run.sh` is the repository's own command: `tests/lint.sh` and every test file, the hooks test with no argument. The expected line is printed only by a run of the whole hooks test in which all 64 criteria held, and `tests/run.sh` exits 0 only when every other file passed too. Under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` the run uses the system's `bash` 3.2 and `python3` (3.9 on macOS). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it. That guard searches `$HOME/`, with the slash, so it finds a path under the home folder and not a word that ends a path, such as `$LOCK/root` of `scripts/with-lock.sh` when the tests run as root (`HOME=/root`); it fails when `HOME` is empty or `/`, where the search would match every line. A full run took 171 seconds under the default `PATH` and 129 seconds under the system's when this plan was written, before `otel-core-and-exporter` was implemented in this tree, which adds about a minute; this feature's test is expected to add about two. The run of the existing test files took 82 seconds.
+  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (revision `lock-and-git-telemetry`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The first step reads `tests/lib.sh` itself: with the eight variables set, sourcing it leaves none of them set. The second runs, through the selector of `tests/run.sh`, only the existing test files of the five hooked scripts that have one (`tests/with-lock.test.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, `tests/agents.test.sh`, `tests/close.test.sh`; `bin/notify.sh` has none), unchanged, with an endpoint in the environment of the run: `tests/lib.sh` unsets it, so they run with telemetry disabled and must pass as before (`R1.AC3`); the signal handling that task 11 changes in `bin/with-lock.sh` is covered there too. The third runs `tests/hooks.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS); its closing line is printed only when all 94 criteria held in that run, while the steps of tasks 1 to 9 and 11 to 15 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, and the shape of section 11 of `references/running.md`), and the files of the other features that read `scripts/telemetry.py`: `tests/telemetry.test.sh` (the export and `cursors.json`), `tests/lifecycle.test.sh` (the sampler), `tests/sessions.test.sh` (the shared `_export_spool` and `cursors.json`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires that every name received in its end-to-end round, `factory.git.commit` and the new metrics included, is in the catalog that task 16 writes (`C9`). The steps of the other files match the start of their closing line without its count, which the revisions of those features change; a file prints that line only when every one of its criteria held, and `tests/lint.sh` prints `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it. That guard searches `$HOME/`, with the slash, so it finds a path under the home folder and not a word that ends a path, such as `$LOCK/root` of `scripts/with-lock.sh` when the tests run as root (`HOME=/root`); it fails when `HOME` is empty or `/`, where the search would match every line.
+  - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
+
+- [ ] 11. Say whether a call of `bin/with-lock.sh` was contended and how it ended, and end a waiter killed by a signal with one span
+  - Requirements: `R3.AC5`, `R3.AC12`, `R3.AC15`, `R3.AC16`, `R3.AC21`, `NFR3`
+  - Design: Architecture ("The agent, the holder and the outcome of a lock call": items 1, 2, 3 for `_telemetry_contended`, and 5; the fields `b:lock.contended`, `s:lock.outcome` and `ms:wait_ms=T0,end` of `with_lock_span`; the table of `<outcome>`; "The duration"), Failure Modes And Tradeoffs ("A signal while a call waits", "A hook killed with `SIGKILL`"), Testability Matrix (rows `R3.AC5`, `R3.AC12`, `R3.AC15`, `R3.AC16`, `R3.AC21`)
+  - Verification:
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC15"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC15)"
+      covers: ["R3.AC15"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC16"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC16)"
+      covers: ["R3.AC16", "NFR3"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC21"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC21)"
+      covers: ["R3.AC21"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC5"]
+      expect_output: "ok    wait_ms of the call that gave up after --timeout 1 is at least 1000 and at most its duration (script-event-hooks R3.AC5)"
+      covers: ["R3.AC5"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC12"]
+      expect_output: "ok    a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms (script-event-hooks R3.AC12)"
+      covers: ["R3.AC12", "NFR3"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC12"]
+      expect_output: "ok    a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75 (script-event-hooks R3.AC12)"
+      covers: ["R3.AC12"]
+  - Notes: in `bin/with-lock.sh`: `_telemetry_contended` and `_telemetry_signal` (set empty at step 1), the contended flag at the first try that finds the lock held by a live or not yet signed holder (after the checks that remove a stale lock), the traps after the lock with `_telemetry_signal=1`, and, while telemetry is enabled, the traps on `HUP`, `INT` and `TERM` before the lock with `_telemetry_die`, the `EXIT` trap before the lock that keeps the status and ignores the three signals while it writes the span (round 0, finding 0.7), and the poll sleep run in the background with `wait`; `wait_ms` to the end of a call that did not take the lock; `lock.contended` and `lock.outcome` in `with_lock_span`. While telemetry is disabled the wait loop and the traps are those of the first version, but the assignment `_telemetry_signal=1` in the traps after the lock. Where a check has several spans, it tells them apart by their `command`, in `full` capture. Checks:
+    - `R3.AC15`: a holder keeps `plain`; a call `--poll 1 -- echo behind`, released once it waits, and a call `--timeout 1 --poll 1 -- echo gave-up`: `lock.contended` `{"boolValue": true}` on both. A call on a free resource, a call on a resource left dirty by a post hook that fails (exit 76), and a call on a resource whose lock was left by a dead process (exit 0; its standard error says the stale lock was removed): `false` on the three.
+    - `R3.AC16`: nine calls, each with its own `command`: `-- true` (`completed`), `-- sh -c 'exit 7'` (`failed`), `--timeout 1 --poll 1` behind a holder (`wait_timeout`), a call on a dirty resource (`dirty`), `--run-timeout 1 -- sleep 30` with its output to `/dev/null` (`run_timeout`), a resource whose `hooks/<resource>.pre.sh` is `false` (exit 70, `failed`), a call sent `SIGTERM` while its command runs, as in `R3.AC13` (`interrupted`), a call sent `SIGTERM` while it waits behind a holder (`interrupted`; the call exits 143), and `-- sh -c 'exit 75'` on a free resource (exit 75, `failed`). Each span carries, as a string, the `lock.outcome` named in brackets.
+    - `R3.AC21`: a call released after waiting behind a holder, and a call on a free resource: for each span, the absolute difference between `wait_ms + hold_ms` and (`endTimeUnixNano` − `startTimeUnixNano`) / 10⁶, computed by the test, is at most 2.
+    - `R3.AC5`, added: a holder keeps `plain` until the test creates a file; the test reads its clock, runs `with-lock.sh plain --timeout 1 --poll 1 -- echo gave-up` (exit 75), and reads its clock again: the span's `wait_ms` is at least 1000 and at most the milliseconds between the two readings. The check's name is `wait_ms of the call that gave up after --timeout 1 is at least 1000 and at most its duration`.
+    - `R3.AC12`, added: a holder keeps `plain`; a waiter `with-lock.sh plain --poll 1 -- echo waiter` in the background; once it waits, `kill -TERM <its pid>`: the waiter exits 143 (the status `wait` gives), and its span, the only one with that `command`, has `exit_code` 143 and no `hold_ms`. The check's name is `a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms`. The existing check of the two spans with `exit_code` 75 and 76 selects them by their `command`, so the span of the waiter does not change it.
+    - `R3.AC12`, added (finding 0.7): `$F/bin/telemetry.py` moved to `$F/bin/telemetry-real.py` and replaced by a shell script that runs the real one with its arguments and keeps its status, and, after an `--emit span lock.run`, creates `$S/emitted` and sleeps 2 seconds before it exits. A holder keeps `plain` (its own span goes through the stand-in too; the check creates the holder's release file only at the end); `with-lock.sh plain --timeout 1 --poll 1 -- echo gave-up` in the background; once `$S/emitted` exists, `kill -TERM <the call's pid>`, which reaches `bin/with-lock.sh` while its `EXIT` trap waits for `--emit`. The call exits 75, and the spool has exactly one `lock.run` line whose `content.command` is `echo gave-up`. Contrast in the same check: a call `--poll 1 -- echo waiter` sent `SIGTERM` while it waits writes one line with `exit_code` 143 through the same stand-in, so the stand-in passes records on. The check's name is `a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75`.
+
+- [ ] 12. Name the agent of a call of `bin/with-lock.sh` and the holder it found
+  - Requirements: `R3.AC17`, `R3.AC18`, `R3.AC19`, `R3.AC20`, `NFR7`, `C7`
+  - Design: Architecture ("The agent, the holder and the outcome of a lock call": items 3 and 4, the fields `pane=` and `holder-root=`, `holder-pane=`, `holder-worktree=`, "`--emit` resolves them"; "The writer", the table of fields), Failure Modes And Tradeoffs ("A holder not yet signed", "A holder whose telemetry is disabled", "A factory reached through two paths"), Testability Matrix (rows `R3.AC17` to `R3.AC20`, gap line `R3.AC18`, `R3.AC19`)
+  - Verification:
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC17"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC17)"
+      covers: ["R3.AC17"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC18"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC18)"
+      covers: ["R3.AC18", "NFR7", "C7"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC19"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC19)"
+      covers: ["R3.AC19", "NFR7"]
+    - command: ["bash", "tests/hooks.test.sh", "R3.AC20"]
+      expect_output: "ok    criterion holds (script-event-hooks R3.AC20)"
+      covers: ["R3.AC20"]
+  - Notes: in `bin/with-lock.sh`: the `pane` file of the journal, written after `mkdir` succeeds and before `owner` while telemetry is enabled and `HERDR_PANE_ID` is not empty; the first lines of `root`, `head` and `pane` of the holder read once, at the first wait behind it; the four fields passed to `--emit`. In `scripts/telemetry.py#build_record`: `pane=`, `holder-root=`, `holder-pane=` and `holder-worktree=`, resolved through `state/panes.tsv` and `item_of`, and `realpath` of the two roots. Checks:
+    - `R3.AC17`: `state/panes.tsv` with the rows of `wf-impl` (`p-7`) and `wf-rev` (`p-8`); calls with `HERDR_PANE_ID=p-7`, with `HERDR_PANE_ID=p-9` and without it, each with its own `command`: `agent.name` `wf-impl` on the first, no `agent.name` on the two others.
+    - `R3.AC18`: a holder with `HERDR_PANE_ID=p-7` keeps `plain`; while it holds, `$LOCKS/plain.lock/pane` holds `p-7` and `owner`, `root` and `head` are there as the first version writes them (`C7`); a waiter with `HERDR_PANE_ID=p-8` and `--poll 1`, the holder released once the waiter waits: the waiter's span has `lock.holder.agent` = `wf-impl`; the holder's span, which found the resource free, has none. Contrast in the same check: a holder with telemetry disabled (`OTEL_EXPORTER_OTLP_ENDPOINT=` on its command line) and `HERDR_PANE_ID=p-7` leaves no `pane` file in its lock folder, and the call that waited behind it has no `lock.holder.agent`.
+    - `R3.AC19`: `new_repo repo feat` and the row of item `B` (`item_row B feat`); the holder of `R3.AC18` started in `$WT`: the waiter's span has `lock.holder.item` = `B`; the same with the holder started in `$SCRATCH/outside`, not in git: no `lock.holder.item`.
+    - `R3.AC20`: a second factory made by `scripts/factory-init.sh` in `$SCRATCH/factory2`, with the same `LOCK_DIR`, its own `state/panes.tsv` giving `wf-impl` the pane `p-7`, a worktree of item `B` on its board, and telemetry enabled; a holder of `plain` started from that factory's `bin/with-lock.sh` in that worktree with `HERDR_PANE_ID=p-7`; a waiter of the first factory with `HERDR_PANE_ID=p-8`: the waiter's span has `lock.holder.other_factory` `{"boolValue": true}`, and neither `lock.holder.agent` nor `lock.holder.item`. Contrast: the waiter of `R3.AC18`, run again in this check, has `lock.holder.agent` and no `lock.holder.other_factory`.
+
+- [ ] 13. Write a `factory.git.commit` log for each new commit of a worktree of the factory
+  - Requirements: `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `R11.AC8`, `R11.AC11`, `R11.AC13`, `NFR6`, `NFR7`, `C8`
+  - Design: Architecture ("Commits in the sampler": the worktrees, the three runs of `git`, the record of a commit), Failure Modes And Tradeoffs ("The cost of the sample", "A commit pushed before any sample", "More than 1000 new commits"), Testability Matrix (rows `R11.AC1` to `R11.AC8`, `R11.AC11`, `R11.AC13`)
+  - Verification:
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC1"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC1)"
+      covers: ["R11.AC1", "C8"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC2"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC2)"
+      covers: ["R11.AC2", "NFR7"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC3"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC3)"
+      covers: ["R11.AC3"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC4"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC4)"
+      covers: ["R11.AC4"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC5"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC5)"
+      covers: ["R11.AC5"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC6"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC6)"
+      covers: ["R11.AC6"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC7"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC7)"
+      covers: ["R11.AC7"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC8"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC8)"
+      covers: ["R11.AC8"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC11"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC11)"
+      covers: ["R11.AC11", "NFR6"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC13"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC13)"
+      covers: ["R11.AC13"]
+  - Notes: in `scripts/telemetry.py`: `_commit_records()` called by `sample()` after the records of the board and before the spool is written; the worktrees of `wt/` but `_main` and names that start with `.`; the three runs of `git` with their environment, timeout and parsing; one `factory.git.commit` record per commit, oldest first, through `_log`. The worktree of a commit and `commits.txt` come in task 14: until then a check of this task reads its records by their `vcs.ref.head.revision`, and runs one sample per state of its repositories. Checks:
+    - `R11.AC1`: `new_repo repo feat`, two commits in `$WT`; `--sample`: the spool gained two `factory.git.commit` records; `--once`: two logs with that `event.name` are received. Contrast: before the two commits, a `--sample` appended none.
+    - `R11.AC2`: a commit made with `GIT_COMMITTER_DATE` set to a time one hour before the test's clock, written by the test as `@<epoch seconds> +0000`: the received log's `timeUnixNano` is that epoch second times 10⁹.
+    - `R11.AC3`: `vcs.ref.head.revision` equals `git -C "$WT" rev-parse HEAD` read by the test after the commit.
+    - `R11.AC4`: a branch `feat` checked out in `$WT` (`tgit -C "$WT" checkout -q -b feat`; `bin/worktree.sh` names its own branch with the prefix of the factory) and a commit on it: `vcs.ref.head.name` = `feat`; a second worktree `new_repo other det`, its `HEAD` detached with `git -C <it> checkout --detach`, then a commit there: its log has no `vcs.ref.head.name`.
+    - `R11.AC5`: `worktree` = `<factory>/wt/repo/feat` in the received log (the exporter writes `<factory>` for the factory folder), and the spool record holds the path `pwd -P` gives for `$WT`.
+    - `R11.AC6`: a branch `side` with one commit, merged into `feat` in `$WT` with `tgit merge --no-ff side`: the merge commit's log has `factory.git.merge` `{"boolValue": true}`; the commit of `side` has `false`.
+    - `R11.AC7`: one commit that adds `three.txt` of 3 lines, removes 2 lines of `README` (which the check made of 4 lines in an earlier commit, pushed to `origin` so it is not new), and adds `blob.bin` with a NUL byte: `factory.git.files_changed` 3, `factory.git.lines_added` 3, `factory.git.lines_deleted` 2, as integers.
+    - `R11.AC8`: the merge commit of `R11.AC6`: none of the three counts.
+    - `R11.AC11`: a commit whose subject is `subject-marker-8d2e`: with `FACTORY_OTEL_CAPTURE=full` its log has `factory.git.subject` holding the marker; again in a new factory with the capture unset: the log is received and no received request text holds the marker.
+    - `R11.AC13`: a second worktree `wt/repo/broken` whose `.git` file names a folder that does not exist, beside `$WT` with one new commit: `--sample` appends the record of that commit and its standard error has no line `Traceback`; the same sample, from the same state saved with `cp -Rp`, run after `wt/repo/broken` is removed, exits with the same status.
+
+- [ ] 14. Give each commit to the worktree whose own line of work holds it, with its item and its agent, and record it once
+  - Requirements: `R11.AC9`, `R11.AC10`, `R11.AC12`
+  - Design: Architecture ("Commits in the sampler": "The worktree of a commit", the fields `item` and `agent.name` of the record, "The commits recorded"), Failure Modes And Tradeoffs ("`commits.txt` removed"), Testability Matrix (rows `R11.AC9`, `R11.AC10`, `R11.AC12`, gap lines `R11.AC9`, `R11.AC12`)
+  - Verification:
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC9"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC9)"
+      covers: ["R11.AC9"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC10"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC10)"
+      covers: ["R11.AC10"]
+    - command: ["bash", "tests/hooks.test.sh", "R11.AC12"]
+      expect_output: "ok    criterion holds (script-event-hooks R11.AC12)"
+      covers: ["R11.AC12"]
+  - Notes: in `scripts/telemetry.py`: every worktree read before any record is made; the worktree of a commit, by the `rev-list --first-parent` run first and then the `log` run, each in the order of the paths; `item_of` of that worktree and the one holder of its item from `read_items()`; `state/telemetry/commits.txt` read whole (lines of 40 or 64 lowercase hex only) and appended with one `os.write` on an `O_APPEND` descriptor under `sample.lock`, after the spool is written. Checks:
+    - `R11.AC9`: `new_repo repo feat` with the row of item `B`, and the worktree `wt/repo/_integration` of the same repository (`bin/worktree.sh integration repo "$SCRATCH/checkout-repo"`); a commit in `feat`, a sample: its log has the test's `trace_id` of item `B`; a commit in `_integration`, a sample: the `trace_id` of the round. Then, with no sample between: a commit in `feat`, `_integration` merges `feat` with `tgit merge --no-ff`, a sample: the commit of `feat` has the `trace_id` of item `B`, and the merge commit that of the round.
+    - `R11.AC10`: the row of item `B` with the Holder cell `wf-impl`: the log of the commit of `feat` has `agent.name` = `wf-impl`; the Holder cell `wf-impl, wf-spec` and a new commit: no `agent.name`; the commit of `_integration`: no `agent.name`.
+    - `R11.AC12`: after the sample of `R11.AC1`, a second `--sample` with no new commit appends no `factory.git.commit` record, and `commits.txt` holds the two identifiers the test read; `feat` merged into a worktree `wt/repo/other` with `tgit merge --no-ff`, then a sample: one record, whose `vcs.ref.head.revision` is the merge commit, and none for the two commits of `feat`. Then `lifecycle.json` replaced by `not json` and a sample: no record is appended (the commits survive a damaged `lifecycle.json`, finding 0.4).
+
+- [ ] 15. Export the histograms of the waits and holds of a lock and the counters of the code produced, per batch
+  - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R10.AC6`, `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `NFR8`
+  - Design: Architecture ("Histograms and counters in the export": the observations, their attributes, `histogram_metric`, `sum_metric`, "Times of a point"), Failure Modes And Tradeoffs ("`cursors.json` lost or set aside"), Shared files (`_export_spool`, `cursors.json`), Testability Matrix (rows `R10`, `R12`, gap lines `R10.AC4`, `R12.AC3`, `R10.AC5`, `R12.AC4`)
+  - Verification:
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC1"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC1)"
+      covers: ["R10.AC1"]
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC2"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC2)"
+      covers: ["R10.AC2"]
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC3"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC3)"
+      covers: ["R10.AC3", "NFR8"]
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC4"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC4)"
+      covers: ["R10.AC4"]
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC5"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC5)"
+      covers: ["R10.AC5"]
+    - command: ["bash", "tests/hooks.test.sh", "R10.AC6"]
+      expect_output: "ok    criterion holds (script-event-hooks R10.AC6)"
+      covers: ["R10.AC6"]
+    - command: ["bash", "tests/hooks.test.sh", "R12.AC1"]
+      expect_output: "ok    criterion holds (script-event-hooks R12.AC1)"
+      covers: ["R12.AC1"]
+    - command: ["bash", "tests/hooks.test.sh", "R12.AC2"]
+      expect_output: "ok    criterion holds (script-event-hooks R12.AC2)"
+      covers: ["R12.AC2", "NFR8"]
+    - command: ["bash", "tests/hooks.test.sh", "R12.AC3"]
+      expect_output: "ok    criterion holds (script-event-hooks R12.AC3)"
+      covers: ["R12.AC3"]
+    - command: ["bash", "tests/hooks.test.sh", "R12.AC4"]
+      expect_output: "ok    criterion holds (script-event-hooks R12.AC4)"
+      covers: ["R12.AC4"]
+  - Notes: before this task, the merge of `session-trace-hierarchy` (Conventions, "Shared code"). In `scripts/telemetry.py`: `_export_spool` keeps the records of a batch and appends to its metrics the points of `derived_metrics(records, cfg)`; `histogram_metric` and `sum_metric`; the key `series` of `cursors.json`, saved with the cursor of the batch after every request got a 2xx, and replaced by an empty object when it is not an object of non-negative integers. Checks:
+    - `R10.AC1`: a call released after waiting behind a holder, a call on a free resource and a call that gives up after `--timeout 1`, then `--once`: the counts of the received `factory.lock.wait.duration` points add up to 3, and their sums to the three `wait_ms` of the received spans divided by 1000, within 0.003.
+    - `R10.AC2`: two calls that take the lock and one that gives up: the counts of `factory.lock.held.duration` add up to 2, their sums to the two `hold_ms` divided by 1000, within 0.002.
+    - `R10.AC3`: `item_row B feat`, `state/panes.tsv` with `wf-impl` at `p-7`; a call on `res-a` in `$WT` with `HERDR_PANE_ID=p-7`, and a call on `res-b` in `$SCRATCH/outside` without `HERDR_PANE_ID`: the wait points have the attributes `lock.resource` `res-a`, `lock.outcome` `completed`, `factory.item.id` `B`, `agent.name` `wf-impl`, and `lock.resource` `res-b`, `lock.outcome` `completed` and no other; no point has an attribute whose value holds `/`.
+    - `R10.AC4`: a call released about 2 seconds after it starts waiting, then `--once`: every point of both histograms has `aggregationTemporality` 1 and `explicitBounds` `[0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]`, a literal of the test; the wait point's `bucketCounts` has its one observation in the bucket that the test computes from the received `wait_ms` and that list (the third, between 1 and 5); its `startTimeUnixNano` is before its `timeUnixNano`. A second call on the same resource, by the same caller, then a second `--once`: the new wait point of the same attributes starts at the `timeUnixNano` of the first.
+    - `R10.AC5`: two calls, `--once`, one call, `--once`: the counts of the wait points over both cycles add up to 3. Then one call with the mock answering 503, `--once` (fails), the mock answering 200, `--once`: the counts received in the requests answered 200 add up to the one call of that run.
+    - `R10.AC6`: a spool with only the record of an `approve.sh` call (a `walden.approve` span): the metrics requests of `--once` hold neither histogram. Contrast: a `with-lock.sh` call and a second `--once` send `factory.lock.wait.duration`.
+    - `R12.AC1`: two commits with 3 and 5 added lines, 2 and 0 deleted lines, 1 and 2 files, a `--sample`, `--once`: the points of `factory.code.lines_added`, `factory.code.lines_deleted` and `factory.code.files_changed` add up to 8, 2 and 3.
+    - `R12.AC2`: commits of `wt/repo/feat` of item `B`, whose Holder cell is `wf-impl`, and one commit of `wt/repo/_integration`: the points have the attributes `factory.item.id` `B` with `agent.name` `wf-impl`, and no attribute.
+    - `R12.AC3`: the points of `R12.AC1` are in a `sum` with `isMonotonic` true and `aggregationTemporality` 1, each with `startTimeUnixNano` before `timeUnixNano`.
+    - `R12.AC4`: one commit, `--sample`, `--once`; a second commit, `--sample`, `--once`: the points of `factory.code.lines_added` over both cycles add up to the lines the test added in the two commits.
+
+- [ ] 16. Name the new records and metrics, and `commits.txt`, in the telemetry section of the running guide
+  - Requirements: `C9`
+  - Design: Architecture (Files: `references/running.md`), Shared files (`references/running.md` section 11)
+  - Verification:
+    - command: ["python3", "-B", "-c", "import re; t = open('references/running.md', encoding='utf-8').read(); s = t.split('## 11. Telemetry', 1)[1].split('\\n## ', 1)[0]; rows = dict((m.group(1), m.group(2).strip()) for m in re.finditer(r'^\\| `([^`]+)` \\| ([^|]+)\\|', s, re.M)); want = {'factory.git.commit': 'log', 'factory.lock.wait.duration': 'metric', 'factory.lock.held.duration': 'metric', 'factory.code.lines_added': 'metric', 'factory.code.lines_deleted': 'metric', 'factory.code.files_changed': 'metric'}; bad = [n for n in sorted(want) if rows.get(n) != want[n]] + ([] if 'commits.txt' in rows else ['commits.txt']); print('running.md names the records, the metrics and commits.txt of script-event-hooks' if not bad else 'missing or wrong: %s' % bad)"]
+      expect_output: "running.md names the records, the metrics and commits.txt of script-event-hooks"
+      covers: ["C9"]
+  - Notes: in section 11 of `references/running.md`: rows of the table "What is exported" for `factory.git.commit` (kind `log`, written by a sample of `bin/telemetry.py`, from the worktrees of the factory, in the trace of the item of its worktree, else the round), `factory.lock.wait.duration` and `factory.lock.held.duration` (kind `metric`, made by the export from the `lock.run` spans) and the three `factory.code.*` counters (kind `metric`, made by the export from the `factory.git.commit` logs); a sentence that the points of these five metrics are deltas, to be summed per series; and a row of the table "Files on the machine" for `commits.txt`. The rows that other revisions of the round add to the same tables are kept at each merge. The step reads the two tables of section 11 for the six names, the kind of each, and `commits.txt`; `tests/lint.sh` and `tests/telemetry-round.test.sh` (task 10) read the same section.
