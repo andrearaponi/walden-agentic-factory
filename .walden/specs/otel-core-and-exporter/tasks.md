@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:23:48Z
-last_modified: 2026-12-05T10:31:52Z
+last_modified: 2026-12-05T10:33:08Z
 approved_fingerprint: sha256:6a47ed076466e0b742da824c9c71881388e952b49536b6ef230dde8190ad021f
 source_design_approved_at: 2026-12-05T10:02:55Z
 source_design_fingerprint: sha256:11798d8a88f12f87674ecad7993bcc7e4144da5c11b2e65612545a4081eb677f
@@ -450,7 +450,7 @@ Conventions of every task below:
     - `R4.AC17`: a span with a result of 5000 bytes and arguments of 100: `factory.attr.truncated_fields` is an `arrayValue` of `gen_ai.tool.call.result` only, and `truncated` is `true`; a span with no long text has neither; a spool log record whose `attrs` hold `big` of 70000 bytes: its log has `factory.attr.truncated_fields` = [`big`] (the log path, `to_log`, makes its own report of a cut).
     - `R4.AC18`: that span: `factory.attr.gen_ai.tool.call.result.original_bytes` `intValue` `"5000"`, none for the arguments; an attribute `big` of 70000 bytes on a span: `"70000"`; the log of `R4.AC17`: `factory.attr.big.original_bytes` `"70000"`.
   - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>`.
-- [ ] 12. Say the semantics of the tokens, the resource, the user names and the caps in the telemetry section
+- [x] 12. Say the semantics of the tokens, the resource, the user names and the caps in the telemetry section
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`
   - Design: Architecture ("Documentation"), Testability Matrix (rows `R8`)
   - Verification:
