@@ -154,7 +154,7 @@ def last_line(text):
 
 def close_telemetry(conf, needed, unneeded, removed):
     """What closing the round does for its telemetry: a log of the close, the daemon stopped, and one
-    last export, bounded. It never changes the exit status and lets no exception out."""
+    final export, bounded. It never changes the exit status and lets no exception out."""
     program = os.path.join(ROOT, "bin", "telemetry.py")
     enabled = telemetry_enabled(conf)
     raw = telemetry_setting("OTEL_EXPORTER_OTLP_TIMEOUT", conf).strip()
@@ -184,7 +184,7 @@ def close_telemetry(conf, needed, unneeded, removed):
         return
     why = ""
     try:
-        done = subprocess.run([program, "--once"], capture_output=True, text=True, errors="replace",
+        done = subprocess.run([program, "--final"], capture_output=True, text=True, errors="replace",
                               stdin=subprocess.DEVNULL, timeout=timeout + 5)
         if done.returncode != 0:
             why = last_line(done.stderr) or "status %d" % done.returncode
