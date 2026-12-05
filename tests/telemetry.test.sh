@@ -769,6 +769,10 @@ put({"kind": "span", "name": "named", "start": 1, "end": 2, "attrs": {"a": "key 
   eq "a token that holds the user name is redacted whole" "$(FROM=$n q "$M_DIR" '
 found = [w for w in ("sk" + "-zqxuser-0123456789abcdefABCDEF", "zqxuser.abcdefghijklmnop", "sk-<user>", "Bearer <user>", "0123456789abcdefABCDEF", "abcdefghijklmnop") if w in T]
 print(len(spans()), found, "[REDACTED]" in T)')" "1 [] True"
+  n=$(nreq "$M_DIR")
+  pyput 'put({"kind": "span", "name": "own-word", "start": 1, "end": 2, "attrs": {"a": "Bear" + "er zX9y8w7v6u5t4s3r2q1p", "b": "redacted wrote"}})'
+  tel "$(ep "$M_PORT")" USER=redacted LOGNAME=redacted -- --once
+  eq "a user called redacted leaves [REDACTED] as it is" "$(FROM=$n q "$M_DIR" 'a = A(spans()[0]); print(a["a"]["stringValue"], "|", a["b"]["stringValue"])')" "Bearer [REDACTED] | <user> wrote"
   end_crit
 }
 
@@ -935,14 +939,15 @@ c_R4_AC11() {
 P = [("/home/someone/x", "/home/<user>/x"), ("/Users/Some.One/y", "/Users/<user>/y"), ("\"/Users/bob\"", "\"/Users/<user>\""),
      ("/srv/home/x", "/srv/home/x"), ("/home/", "/home/"), (H + "/z", "~/z"), ("-I/home/someone/include", "-I/home/<user>/include"),
      ("PATH=/usr/bin:/home/bob/bin", "PATH=/usr/bin:/home/<user>/bin"), ("file:///home/bob/x", "file:///home/<user>/x"),
-     ("/home/<user>/x", "/home/<user>/x"), ("/srv" + H + "/z", "/srv" + H + "/z")]'
-  export TEST_HOME="$home"
+     ("/home/<user>/x", "/home/<user>/x"), ("/srv" + H + "/z", "/srv" + H + "/z"),
+     ("/srv" + os.environ["TEST_F"] + "/x", "/srv" + os.environ["TEST_F"] + "/x")]'
+  export TEST_HOME="$home" TEST_F="$F"
   put_pairs "$pairs"
   # shellcheck disable=SC2086
   tel "$(ep "$M_PORT")" $USERS HOME="$home" -- --once
   eq "the folder of a user under /home/ or /Users/ becomes <user>" "$(got_pairs "import os
 $pairs")" OK
-  unset TEST_HOME
+  unset TEST_HOME TEST_F
   end_crit
 }
 
