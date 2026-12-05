@@ -1,14 +1,15 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-04T10:37:49Z
-last_modified: 2026-12-04T10:37:49Z
-approved_fingerprint: sha256:e6422a4bbffacc44f3a8f5e904903852d72f0622d7c388d3338fc0c4ffe6e5fa
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T08:48:47Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision lock-and-git-telemetry -->
 
 ## Introduction
 
@@ -24,6 +25,8 @@ The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the 
 | `bin/agents.py` | an agent started, failed to start, or removed | log `agent.lifecycle` |
 | `bin/close.py` | the round closed; then the last export and the end of the exporter | log `round.closed` |
 
+**Revision `lock-and-git-telemetry` (2026-12-05).** The audit of round `wf-otel-r1` (TEL-06, TEL-09) asks for two things that a backend cannot answer today. The first is who blocked a run under a lock, and whether a run waited at all. The `lock.run` span already splits the wait from the hold (`wait_ms`, `hold_ms`), but it does not name the agent that made the call, the holder it waited behind, or how the run ended. It also gives no distribution of the waits. The second is how much code each item and each agent produced, whether an agent writes files with an editor tool or with a shell command. This revision adds to `lock.run` the agent of the call, whether the lock was contended, the holder found and the outcome (`R3.AC15` to `R3.AC21`). It adds two histograms of the waits and holds of a lock (`R10`), a log `factory.git.commit` for each new commit of a worktree of the factory (`R11`), and three counters of the code those commits changed (`R12`).
+
 A script that writes a record only appends one line to a local file. It never talks to the collector and never changes its own exit status or output for telemetry. `bin/close.py` is the one script that runs the exporter: it sends what is left in the spool when the round closes, and stops the exporter's daemon.
 
 In this document:
@@ -32,11 +35,24 @@ In this document:
 - *a hooked script* is one of `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh`, `bin/notify.sh`, `bin/agents.py` and `bin/close.py` of a factory folder;
 - *the exported span* or *the exported log* of a record is what the mock collector receives for it after `bin/telemetry.py --once`;
 - *the worktree of a call* is the top folder of the git worktree that a call of `bin/with-lock.sh` was started in, or that `bin/approve.sh` or `bin/preflight-delivery.sh` was given;
-- *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item of the row of `board/STATUS.md`, "## Items", whose Feature cell starts with `<name>`, as `bin/approve.sh` finds it today.
+- *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item of the row of `board/STATUS.md`, "## Items", whose Feature cell starts with `<name>`, as `bin/approve.sh` finds it today;
+- *the agent of a call* is the agent whose row of `state/panes.tsv` names, as its pane, the value of `HERDR_PANE_ID` in the environment of the call; a call whose environment has no `HERDR_PANE_ID`, or whose pane no row names, has no agent;
+- *the holder found by a call* of `bin/with-lock.sh` is the call that held the lock of the resource when the call first tried to take it and failed;
+- *a sample* and *the sampler* have the meanings that the requirements of `factory-metrics-and-lifecycle` give them: one run of the reading of the factory that `bin/telemetry.py --sample` does, and that the daemon does at each sample interval;
+- *a worktree of the factory* is a folder `wt/<repo>/<name>` of the factory folder that is the top folder of a git worktree, other than `wt/<repo>/_main`;
+- *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier sample of the factory recorded, from that worktree or from another;
+- *a merge commit* is a commit with more than one parent;
+- *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them.
 
 <!-- assumed: the "<1 ms" of PLAN.md, Queue row B, is the cost of the append itself: one write of one line to a local file, with no network, no lock and no fsync. Bash 3.2 has no clock finer than a second without starting a process, so building a record with times finer than a second can start one process while telemetry is enabled. While it is disabled a hook adds no process. The requirements state these properties (NFR2, NFR4) and prove that a hook sends nothing to a collector that does not answer (R2.AC6); they state no measured time for the append. -->
 <!-- assumed: the attribute names `wait_ms`, `hold_ms`, `exit_code`, `timed_out`, `dirty`, `worktree`, `commit_sha` and `command` are those of PLAN.md, Queue row B; `exit_code`, `worktree` and `commit_sha` mean the same on every span of this feature. Names this feature adds take a prefix of their own area: `lock.`, `walden.`, `approve.`, `delivery.`, `notify.`, `agent.`, `close.`. -->
 <!-- assumed: the text of an incident and the body of a notification can hold a command line or a message written by an agent, so they are content, exported only in `full` capture. -->
+<!-- assumed (revision lock-and-git-telemetry): the audit's names `factory.lock.name`, `factory.lock.wait_ms` and `factory.lock.held_ms` already exist as `lock.resource`, `wait_ms` and `hold_ms` (R3.AC2, R3.AC5, R3.AC6), and `exit_code` as the exit status. Their names stay, so the records that a running factory already writes keep their meaning; the new names take the prefix `lock.`, as the first version decided. The audit read "no distinction between wait and hold" from round wf-otel-r1, whose hooks were not installed while it ran: its data holds no `lock.run` span at all (source: audit, section 1, "3.237 spans": agent spans only; `scripts/with-lock.sh`, `with_lock_span`). -->
+<!-- assumed: Herdr gives every pane the variable `HERDR_PANE_ID`, and `bin/agents.py` records the pane of each agent in `state/panes.tsv` (checked in a pane of this factory on 2026-12-05); reading that variable adds no environment variable to the factory (C3). -->
+<!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
+<!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
+<!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
+<!-- assumed: the names of the commit log follow the OpenTelemetry semantic conventions for VCS, `vcs.ref.head.name` and `vcs.ref.head.revision`, rather than the audit's `git.branch` and `git.commit.sha`; the counts take the prefix `factory.git.` and the counters `factory.code.`, as the audit names them. -->
 
 ## Requirements
 
@@ -116,6 +132,20 @@ In this document:
     - Acceptance check: a call whose wrapper and command are both sent `SIGTERM` while the command sleeps is exported as a `lock.run` span with `exit_code` 143.
 14. `R3.AC14` WHEN `bin/with-lock.sh` runs with `--recover`, with `--clear`, or with arguments it refuses, the system SHALL write no `lock.run` span.
     - Acceptance check: after one call of each, the spool has no `lock.run` record.
+15. `R3.AC15` The system SHALL give each `lock.run` span the boolean attribute `lock.contended`, true when the call's first try to take the lock found it held and false otherwise.
+    - Acceptance check: a call that waits behind a holder and a call that gives up after `--timeout` behind a holder have `lock.contended` = `true`; a call on a free resource, and a call on a dirty resource, have `false`.
+16. `R3.AC16` The system SHALL give each `lock.run` span the attribute `lock.outcome`: `completed` when the command ran and the call exits 0, `wait_timeout` for exit status 75, `dirty` for 76, `run_timeout` when `--run-timeout` stopped the command, `interrupted` when a signal ended the call, and `failed` for any other exit status.
+    - Acceptance check: calls that exit 0, 7, 75, 76 and 124 (by `--run-timeout`), a call whose pre hook fails, and a call sent `SIGTERM` carry `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed` and `interrupted`.
+17. `R3.AC17` WHEN a call of `bin/with-lock.sh` has an agent, the system SHALL give its `lock.run` span the attribute `agent.name` with that agent.
+    - Acceptance check: with `state/panes.tsv` giving `wf-impl` the pane `p-7`, a call with `HERDR_PANE_ID=p-7` carries `agent.name` = `wf-impl`; a call with `HERDR_PANE_ID=p-9`, and a call without `HERDR_PANE_ID`, carry no `agent.name`.
+18. `R3.AC18` WHEN the holder found by a call is a call of the same factory folder that has an agent, the system SHALL give the `lock.run` span the attribute `lock.holder.agent` with the agent of the holder.
+    - Acceptance check: a call of `wf-impl` that holds the resource for 2 seconds and a call of `wf-rev` that starts during that hold: the span of `wf-rev` carries `lock.holder.agent` = `wf-impl`; the span of `wf-impl`, which found the resource free, carries no `lock.holder.agent`.
+19. `R3.AC19` WHEN the holder found by a call is a call of the same factory folder started in a worktree that has an item, the system SHALL give the `lock.run` span the attribute `lock.holder.item` with that item.
+    - Acceptance check: in the check of `R3.AC18`, with the holder started in `wt/repo/feat` of item `B`, the span of `wf-rev` carries `lock.holder.item` = `B`; with the holder started outside any worktree, it carries no `lock.holder.item`.
+20. `R3.AC20` WHEN the holder found by a call belongs to another factory folder, the system SHALL give the `lock.run` span the boolean attribute `lock.holder.other_factory` = `true`, and neither `lock.holder.agent` nor `lock.holder.item`.
+    - Acceptance check: a holder started from a second scratch factory that shares the lock folder, with an agent and an item there, gives the waiting call of the first factory `lock.holder.other_factory` = `true` and no holder agent or item; the span of `R3.AC18` has no `lock.holder.other_factory`.
+21. `R3.AC21` WHEN a call of `bin/with-lock.sh` took the lock, the system SHALL give its `lock.run` span a `wait_ms` and a `hold_ms` whose sum equals the duration of the span, within 2 milliseconds.
+    - Acceptance check: for a call that waited behind a holder and a call on a free resource, `wait_ms` + `hold_ms` differs from (`endTimeUnixNano` − `startTimeUnixNano`) / 10⁶ by at most 2.
 
 ### R4 A log for each incident of a lock
 
@@ -233,6 +263,73 @@ In this document:
 8. `R9.AC8` IF the collector does not answer the export of `R9.AC5`, THEN `bin/close.py` SHALL end that export within the time of `OTEL_EXPORTER_OTLP_TIMEOUT` and 5 seconds more.
    - Acceptance check: with `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a mock collector that holds every answer for 20 seconds, `bin/close.py` returns before 6 seconds have passed, in a scratch factory where the same run with telemetry disabled takes under 1 second.
 
+### R10 Histograms of the waits and holds of a lock
+
+**User Story:** As an operator, I want the distribution of how long runs waited for and held each resource, so that I can see how bad the contention is without reading every span.
+
+#### Acceptance Criteria
+
+1. `R10.AC1` WHEN an export cycle exports `lock.run` spans, the system SHALL export, in the same cycle, the histogram `factory.lock.wait.duration` in seconds, with one observation per span equal to its `wait_ms` divided by 1000.
+   - Acceptance check: after three calls whose `wait_ms` are read from their spans, the points of `factory.lock.wait.duration` received in that cycle have counts that add up to 3 and sums that add up to the three `wait_ms` divided by 1000, within 0.003.
+2. `R10.AC2` WHEN an export cycle exports `lock.run` spans that have `hold_ms`, the system SHALL export, in the same cycle, the histogram `factory.lock.held.duration` in seconds, with one observation per such span equal to its `hold_ms` divided by 1000.
+   - Acceptance check: after two calls that took the lock and one that gave up after `--timeout`, the points of `factory.lock.held.duration` have counts that add up to 2 and sums that add up to the two `hold_ms` divided by 1000, within 0.002.
+3. `R10.AC3` The system SHALL give each point of the histograms of `R10` the attributes `lock.resource` and `lock.outcome` of its spans, `factory.item.id` when its spans name an item, and `agent.name` when its spans carry one.
+   - Acceptance check: calls on `res-a` by `wf-impl` in the worktree of item `B` and on `res-b` with no agent outside any worktree give points whose attributes are, respectively, `res-a`, `completed`, `B`, `wf-impl`, and `res-b`, `completed` alone.
+4. `R10.AC4` The system SHALL export the histograms of `R10` with delta temporality and the explicit bucket bounds 0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800 and 3600 seconds.
+   - Acceptance check: each received point of both histograms has `aggregationTemporality` 1 and `explicitBounds` equal to that list, and a wait of 2 seconds falls in the bucket between 1 and 5.
+5. `R10.AC5` The system SHALL count each `lock.run` span in the histograms of `R10` in one export cycle only, except when that cycle failed and its spans are sent again.
+   - Acceptance check: after an export of two calls, one more call and a second `--once`: over both cycles, the counts of `factory.lock.wait.duration` add up to 3; after a cycle answered 503 and one answered 200, the counts received with 200 add up to the calls of that run.
+6. `R10.AC6` WHEN an export cycle exports no `lock.run` span, the system SHALL export no point of the histograms of `R10`.
+   - Acceptance check: a `--once` with only a `walden.approve` record in the spool sends no `factory.lock.wait.duration` and no `factory.lock.held.duration` metric.
+
+### R11 A log for each new commit
+
+**User Story:** As an operator, I want each commit that the agents made in the worktrees of the factory in the backend, with its size, item and agent, so that I can see what each item and each agent produced whatever tool wrote the files.
+
+#### Acceptance Criteria
+
+1. `R11.AC1` WHILE telemetry is enabled, WHEN a sample finds a new commit of a worktree of the factory, the system SHALL write one log record with `event.name` = `factory.git.commit` for that commit.
+   - Acceptance check: in a scratch factory whose worktree `wt/repo/feat` has two commits that its remote-tracking branch does not have, `--sample` appends two `factory.git.commit` records, and `--once` exports two logs.
+2. `R11.AC2` The system SHALL give each `factory.git.commit` log the time of the commit as its committer recorded it.
+   - Acceptance check: a commit made with `GIT_COMMITTER_DATE` one hour before the sample is exported with that time, to the second.
+3. `R11.AC3` The system SHALL give each `factory.git.commit` log the attribute `vcs.ref.head.revision`, the full identifier of the commit.
+   - Acceptance check: the log of a commit carries the value that `git rev-parse` gives for it in the test.
+4. `R11.AC4` WHEN the worktree of a new commit has a branch checked out, the system SHALL give its log the attribute `vcs.ref.head.name` with the name of that branch.
+   - Acceptance check: a commit found in a worktree on the branch `feat` carries `vcs.ref.head.name` = `feat`; a commit found in a worktree whose `HEAD` is detached carries no such attribute.
+5. `R11.AC5` The system SHALL give each `factory.git.commit` log the attribute `worktree`, the top folder of the worktree in which the sample found it.
+   - Acceptance check: the log of a commit of `wt/repo/feat` carries `worktree` = `<factory>/wt/repo/feat`.
+6. `R11.AC6` The system SHALL give each `factory.git.commit` log the boolean attribute `factory.git.merge`, true for a merge commit and false otherwise.
+   - Acceptance check: a commit made by `git merge --no-ff` carries `true`, and an ordinary commit carries `false`.
+7. `R11.AC7` WHEN a new commit is not a merge commit, the system SHALL give its log the integer attributes `factory.git.files_changed`, `factory.git.lines_added` and `factory.git.lines_deleted`, the files, added lines and deleted lines of its difference with its parent, counting a binary file as a file with no lines.
+   - Acceptance check: a commit that adds a file of 3 lines, removes 2 lines of another file and adds a binary file carries 3, 3 and 2.
+8. `R11.AC8` WHEN a new commit is a merge commit, the system SHALL give its log none of the attributes of `R11.AC7`.
+   - Acceptance check: the log of the merge commit of `R11.AC6` carries no `factory.git.files_changed`, `factory.git.lines_added` or `factory.git.lines_deleted`.
+9. `R11.AC9` The system SHALL name in each `factory.git.commit` log the item of the worktree in which the sample found it, and no item for a worktree that has none.
+   - Acceptance check: a commit of `wt/repo/feat`, which `board/STATUS.md` gives to item `B`, is exported with the `traceId` of item `B`; a commit of `wt/repo/_integration` is exported with the `traceId` of the round.
+10. `R11.AC10` WHEN the item of a new commit has exactly one holder at the sample that finds it, the system SHALL give its log the attribute `agent.name` with that holder.
+    - Acceptance check: with `wf-impl` the only holder of item `B`, the log of `R11.AC9` carries `agent.name` = `wf-impl`; with the Holder cell `wf-impl, wf-spec`, or for the commit of `_integration`, it carries no `agent.name`.
+11. `R11.AC11` The system SHALL put the first line of the message of a commit in the content of its log, under the name `factory.git.subject`.
+    - Acceptance check: a commit whose subject is a marker text is exported in `full` capture with `factory.git.subject` holding the marker; in `metadata` capture no received body holds the marker.
+12. `R11.AC12` The system SHALL write one `factory.git.commit` record per commit, across samples and worktrees.
+    - Acceptance check: a second `--sample` with no new commit appends no `factory.git.commit` record; after the branch of `wt/repo/feat` is merged into `wt/repo/other`, the next sample appends one record, for the merge commit, and none for the commits of `feat` again.
+13. `R11.AC13` IF `git` fails on a worktree of the factory, THEN the system SHALL write the records of that sample for the other worktrees and the other records of the sample, and give the exit status that the sample gives without it.
+    - Acceptance check: with one worktree whose `.git` file names a folder that does not exist, beside a worktree with one new commit, `--sample` exits with the status of the same sample run after the broken worktree is removed, appends the record of that commit, and prints no line `Traceback`.
+
+### R12 Counters of the code produced
+
+**User Story:** As an operator, I want running totals of the lines and files that each item and each agent changed, so that a dashboard can sum the code of a round in one query.
+
+#### Acceptance Criteria
+
+1. `R12.AC1` WHEN an export cycle exports `factory.git.commit` logs that carry the attributes of `R11.AC7`, the system SHALL export, in the same cycle, the counters `factory.code.lines_added`, `factory.code.lines_deleted` and `factory.code.files_changed`, increased by those attributes.
+   - Acceptance check: after two commits with 3 and 5 added lines, 2 and 0 deleted lines, and 1 and 2 files, the points of the three counters received in that cycle add up to 8, 2 and 3.
+2. `R12.AC2` The system SHALL give each point of the counters of `R12` the attribute `factory.item.id` when its commits name an item, and `agent.name` when their logs carry one.
+   - Acceptance check: the commits of item `B` by `wf-impl` and a commit of `_integration` give points whose attributes are `B` with `wf-impl`, and none.
+3. `R12.AC3` The system SHALL export the counters of `R12` as monotonic sums with delta temporality.
+   - Acceptance check: each received point of the three counters is in a `sum` with `isMonotonic` true and `aggregationTemporality` 1.
+4. `R12.AC4` The system SHALL count each commit in the counters of `R12` in one export cycle only, except when that cycle failed and its records are sent again.
+   - Acceptance check: after an export of one commit, a second commit and a second `--once`: over both cycles, the points of `factory.code.lines_added` add up to the lines added by the two commits.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
@@ -240,16 +337,21 @@ In this document:
 - `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked script or its standard output, also when the spool cannot be written or the collector is down. Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
 - `NFR4` Non-blocking: a hook appends one line to a local file. It opens no network connection, takes no lock and does not wait for the exporter; only `bin/close.py` runs the exporter, and waits at most the bound of `R9.AC8`. Bridged by `R2.AC3`, `R2.AC4` and `R9.AC8`.
 - `NFR5` One format: every record that a hook writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to that script's reading of the spool. Bridged by `R2.AC1`.
-- `NFR6` Privacy: a command line, the text of an incident and the body of a notification are content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R3.AC11`, `R4.AC4` and `R7.AC3`.
+- `NFR6` Privacy: a command line, the text of an incident, the body of a notification and the subject of a commit are content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R3.AC11`, `R4.AC4`, `R7.AC3` and `R11.AC11`.
+- `NFR7` History over current state: a commit is logged at its own time, and the holder of a lock is the one the call found, not the one that holds the lock when the record is exported. Bridged by `R3.AC18`, `R3.AC19` and `R11.AC2`.
+- `NFR8` Low cardinality: the attributes of the points of the histograms and counters are names of resources, outcomes, items and agents, never a path, a commit or a command. Bridged by `R10.AC3` and `R12.AC2`.
 
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`: on its spool record version 1, its settings rule, its identifiers of items and of the round, `bin/telemetry.py --once`, `--stop` and `--status`, and its mock collector `tests/mock-collector.py`. That feature is merged into this worktree before the design of this one is written.
-- `C2` The scripts changed are the six hooked scripts. A helper that more than one of them uses lives in `scripts/` and is copied to `bin/` as the other scripts are, or is written in each script.
+- `C2` The scripts changed are the six hooked scripts, and, for this revision, `scripts/telemetry.py`: its sampler (`R11`) and its export of metrics (`R10`, `R12`). A helper that more than one of them uses lives in `scripts/` and is copied to `bin/` as the other scripts are, or is written in each script.
 - `C3` No environment variable is added. The hooks read the settings of `otel-core-and-exporter`, and only to know whether telemetry is enabled.
 - `C4` The checks run against a scratch factory made by `tests/lib.sh#new_factory`, with stand-ins for Herdr and Walden as the existing tests use them, and a mock collector on `127.0.0.1`. No check touches the lock folder of the machine, a real Herdr, or any address but `127.0.0.1`, and no check notifies the person who runs it: the checks of `bin/notify.sh` run the real script with stand-ins for `herdr`, `osascript` and `notify-send`.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
+- `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and the format of `bin/status.py --json` do not change. The lock journal keeps the files that `bin/status.py` reads, as they are.
+- `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
+- `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because `R6.AC9` of `otel-docs-and-integration-tests` checks that every name received in its end-to-end round is in that table.
 
 ## Out Of Scope
 
@@ -260,3 +362,9 @@ In this document:
 - Records from the other scripts of the factory (`bin/status.py`, `bin/worktree.sh`, `bin/wait.py`, `bin/metrics.py`, `bin/view.py`, `bin/session-costs.py`, `bin/factory-adopt.py`, `bin/factory-init.sh`).
 - A span for a call of `bin/with-lock.sh` that is killed with `SIGKILL`, or for `--recover` and `--clear`: their incidents are logged (`R4`), not timed.
 - A measured time for the append of a record; see the note on "<1 ms" in the Introduction.
+- Renaming `lock.resource`, `wait_ms`, `hold_ms` or `exit_code` to the audit's `factory.lock.*` or to `process.exit_code`.
+- Every holder that a call waited behind after the first one, and a queue of the calls waiting for a resource.
+- Commits outside the worktrees of the factory, such as those of the operator's checkout, and commits made after the last sample of the round.
+- The author or committer identity of a commit, and any change to how agents commit.
+- The skills that a session loaded (`factory.skills.loaded`): the revision `tool-call-diagnostics` of `agent-session-tracing`.
+- Linking a `factory.git.commit` log to the tool call that made the commit.
