@@ -245,22 +245,26 @@ Conventions of every task below:
       timeout: 10m
   - Notes: no code is expected. In `metadata` the mock answers 503 from before step 1 until `bin/close.py` has returned, then 200, and step 11 runs `bin/telemetry.py --once`; in `off` `factory.env` has no endpoint and the mock listens. In `off`, after step 10, the round writes down what `R7.AC5` and `R7.AC6` read: the number of requests the mock received, whether `$R/factory/state/telemetry` exists, and the lines of `ps -Aww -o pid=,command=` that hold the factory's `bin/telemetry.py`. Then, as their contrast, it runs `bin/notify.sh` and `bin/telemetry.py --once` with the mock's endpoint on their command lines, and writes down the number of requests after them: it must be above 0, so the mock and the stand-ins of that run could have received what the round did not send. The last step runs the file whole: the three modes once each, and the 16 closing lines; the file kills every pid it listed, so no process is left after it.
 
-- [x] 8. The whole suite passes under both `PATH`s
+- [x] 8. The test files of this feature pass, under both `PATH`s for the round, and the tree stays clean
   - Requirements: `NFR1`, `C5`, `C6`
   - Design: Verification Plan
   - Verification:
-    - command: ["bash", "tests/run.sh"]
+    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/telemetry-round.test.sh"]
       expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
       covers: ["NFR1", "C5"]
-      timeout: 30m
-    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/run.sh"]
-      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      timeout: 15m
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: " passed, 0 failed"
       covers: ["NFR1", "C5"]
-      timeout: 30m
+      timeout: 10m
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
     - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
       expect_output: "no-bytecode-in-scripts-or-tests"
       covers: ["NFR1"]
     - command: ["sh", "-c", "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; if git grep -n -I -E '(^|[^0-9])192[.]168[.][0-9]' -- SKILL.md README.md CHANGELOG.md references assets tests; then exit 1; fi; echo no-home-path-or-lan-address"]
       expect_output: "no-home-path-or-lan-address"
       covers: ["C6"]
-  - Notes: no new code is expected. `tests/run.sh` is the repository's own command: `tests/lint.sh` and every test file, `tests/telemetry-round.test.sh` with no argument among them, so it exits 0 only when every file passed, and the line it is matched on is printed only when the 16 criteria held. Under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` it uses the system's `bash` 3.2 and `python3` (3.9 on macOS). The last two steps read the tree after the runs: no Python run left bytecode, and no document, template or test names the home folder of the person who runs it or an address of `192.168.0.0/16` (the search fails when `HOME` is empty or `/`, where it would match every line).
+  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (the factory's plan, "Integration and delivery"; revised in round `wf-otel-r2`, when the revision of `factory-metrics-and-lifecycle` changed this feature's requirements and design; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run, each once, `tests/telemetry-round.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS), whose closing line is printed only when its 16 criteria held, while the steps of tasks 1 to 7 run the criteria under the default `PATH` (`NFR1`); `tests/formats.test.sh` and `tests/lint.sh`, which print `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no document, template or test names the home folder of the person who runs it or an address of `192.168.0.0/16` (the search fails when `HOME` is empty or `/`, where it would match every line).
