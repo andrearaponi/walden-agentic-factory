@@ -35,6 +35,8 @@ Files changed:
 
 `tests/mock-collector.py` is reused as it is.
 
+The revision `tool-call-diagnostics` changes only `scripts/telemetry.py` and `tests/sessions.test.sh`. It adds to the records what a failed tool call, a failed call of the model and a compaction say about themselves, the kind of each shell command and the skills an agent loads, and it reads the prompts that Claude Code takes while the agent works ("Revision `tool-call-diagnostics`"). Every value comes from lines the reader already reads; no option, setting or file is added (`C7`).
+
 ```
 ~/.pi/agent/sessions/--<folder>--/*.jsonl ──┐
 <config>/projects/<folder>/*.jsonl ─────────┤  from the cursor of each file, complete lines only
@@ -181,8 +183,9 @@ A time that does not match, that `fromisoformat` refuses, or that is before 1970
 - `user` whose content has a `tool_result` part → for each such part, the result of the pending call whose `id` equals its `tool_use_id`. A line that is both text and `tool_result` counts as results only.
 - `user` whose content is text: a string, or a list of parts of which none is a `tool_result` and at least one is `text` → the held response is completed, the open turn is completed, then a prompt.
 - `system` with `subtype` = `compact_boundary` → an `agent.compaction` record.
+- `attachment` whose `attachment.type` is `queued_command`, whose `attachment.commandMode` is `prompt` and whose `attachment.prompt` is a string → a queued prompt, noted and handled later ("Queued prompts"). Other `attachment` lines are ignored.
 
-Every line with a valid `timestamp` sets `time` after it is handled, and sets `first` when `first` is `null`.
+Every line with a valid `timestamp` sets `time` after it is handled, and sets `first` when `first` is `null`, but a queued prompt, whose `timestamp` is the time the prompt was sent and not the time the line was written ("Queued prompts").
 
 ### Claude Code responses (`R2.AC1`, `R2.AC5`, `R2.AC12`, `R2.AC13`)
 
@@ -342,7 +345,7 @@ The phase of an item is no longer read: `factory.item.phase` on the spans of a s
 
 ### The records
 
-Each record is the dict that `_check_record` of `otel-core-and-exporter` returns for a valid span line, built directly, with every key that `to_span` reads: `kind: "span"`, `name`, `item` (`None` for the round), `start` and `end` as integer nanoseconds, `span_id`, `parent_span_id` (`None` only for the roots), `status` (`"error"` or `None`), `status_message` (`None`), `attrs` (a dict), `content` (a dict, empty in `metadata` capture), and `links` (a list, possibly empty). `to_span(rec, 0, generation, cfg)` maps it; its `offset` argument is never used, because every record of a session has its `span_id`.
+Each record is the dict that `_check_record` of `otel-core-and-exporter` returns for a valid span line, built directly, with every key that `to_span` reads: `kind: "span"`, `name`, `item` (`None` for the round), `start` and `end` as integer nanoseconds, `span_id`, `parent_span_id` (`None` only for the roots), `status` (`"error"` or `None`), `status_message` (`None`, or the message of "Why a tool call failed" and "A failed call of the model"), `attrs` (a dict), `content` (a dict, empty in `metadata` capture), and `links` (a list, possibly empty). `to_span(rec, 0, generation, cfg)` maps it; its `offset` argument is never used, because every record of a session has its `span_id`.
 
 Times of a record. The reader keeps times as `Decimal` seconds and converts each with `_time_ns` when it builds the record, so `startTimeUnixNano` is `1764843000500000000`, never `1764843000.5`. A start or end that is absent takes the other one; when both are absent, they take `time` of the state; when that is absent too, the record is not made, and the reader's state moves on as if it had been (its calls still become pending, the cursor still passes the line), so such a line never jams the file. A start after its end is set to the end. `_time_ns` refuses negative times, so no record has a time before 1970. The `agent.turn`, `agent.session`, `factory.item` and `factory.round` records take the nanosecond times their state holds.
 
@@ -368,7 +371,9 @@ The trace identifier is the `trace_id(round_id, item)` of `otel-core-and-exporte
 | `gen_ai.operation.name` | `chat` | `chat` |
 | `gen_ai.provider.name` | `message.provider`, else `provider` of the state | `anthropic` |
 | `gen_ai.request.model` | `message.model`, else `model` of the state | `message.model` |
-| `gen_ai.response.model` | `message.responseModel`, when present | `message.model` |
+| `gen_ai.response.model` | `message.responseModel`, when present; otherwise the requested model, with `factory.model.inferred` (`R2.AC16`) | `message.model` |
+| `factory.model.inferred` | `true` when `gen_ai.response.model` is the requested model, else absent (`R2.AC3`, `R2.AC16`) | never |
+| `error.type`, status | see "A failed call of the model" (`R15`) | see "A failed call of the model" |
 | `gen_ai.response.id` | `message.responseId`, when present | `message.id` |
 | `gen_ai.conversation.id` | `conversation` | `conversation` |
 | `gen_ai.usage.output_tokens` | `usage.output` | `usage.output_tokens` |
@@ -380,13 +385,13 @@ The trace identifier is the `trace_id(round_id, item)` of `otel-core-and-exporte
 
 A token count that is absent or not a count counts as 0, so the four token attributes are always integers (`R2.AC4`). A pi response without `message.timestamp` starts at the time of its line; without `durationMs`, or with one that is not a count or is negative, it ends when it starts.
 
-**`agent.turn`** (`R8`): parent, the `agent.session` of its trace and stretch (`R9.AC3`); times, those of `turn` (`R8.AC4`); attributes `gen_ai.conversation.id` when `conversation` is known (`R8.AC6`), the agent, item and scope attributes below, and no token or cost attribute (`R8.AC7`); links, as `R5` says. No content.
+**`agent.turn`** (`R8`): parent, the `agent.session` of its trace and stretch (`R9.AC3`); times, those of `turn` (`R8.AC4`); attributes `gen_ai.conversation.id` when `conversation` is known (`R8.AC6`), the agent, item and scope attributes below, and no token or cost attribute (`R8.AC7`); `factory.skills.loaded` when the turn loaded a skill (`R18.AC2`); links, as `R5` says. No content.
 
-**`agent.tool_call`** (`R3`): parent, the `agent.turn` of its response (`parent_span_id` = the turn's span identifier, same `item`, `R3.AC2`); `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id` (`R3.AC3`); `status` = `error` when the pi result's `isError` or the Claude Code part's `is_error` is `true`, else no status (`R3.AC6`). Times: pi, end = the result's `message.timestamp`, else the time of the result's line, and start = end − `durationMs`, where a `durationMs` that is absent, not a count or negative counts as 0 and a start below 0 is 0 (`R3.AC4`); Claude Code, start = the time of the line of the `tool_use` part, end = the time of the line of the result (`R3.AC5`).
+**`agent.tool_call`** (`R3`): parent, the `agent.turn` of its response (`parent_span_id` = the turn's span identifier, same `item`, `R3.AC2`); `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id` (`R3.AC3`); `status` = `error` when the pi result's `isError` or the Claude Code part's `is_error` is `true`, else no status (`R3.AC6`). Times: pi, end = the result's `message.timestamp`, else the time of the result's line, and start = end − `durationMs`, where a `durationMs` that is absent, not a count or negative counts as 0 and a start below 0 is 0 (`R3.AC4`); Claude Code, start = the time of the line of the `tool_use` part, end = the time of the line of the result (`R3.AC5`). A failed call also carries `error.type`, `factory.tool.timed_out`, `process.exit_code` when its status line gives one, and its status message ("Why a tool call failed", `R14`); a shell tool call carries `factory.cmd.kind` (`R17`), and a call that loads a skill `factory.skill.name` (`R18.AC1`).
 
-**`agent.compaction`** (`R2.AC14`): parent, the `agent.session` of its trace and stretch (`R9.AC3`); start and end = the time of its line; the agent, item and scope attributes; for pi, the four token attributes and the cost from its `usage` when it has one. A Claude Code compaction has no token attribute.
+**`agent.compaction`** (`R2.AC14`, `R16`): parent, the `agent.session` of its trace and stretch (`R9.AC3`); times, as "Compactions" says; `gen_ai.operation.name` = `compaction`, `gen_ai.conversation.id`, `gen_ai.request.model`, `factory.compaction.tokens_before` and `factory.compaction.tokens_after` when known; the agent, item and scope attributes; for pi, the four token attributes and the cost from its `usage` when it has one. A Claude Code compaction has none of the four token attributes.
 
-**`agent.session`** (`R9`): parent, `factory_item_span_id(key)`, or `round_span_id` for the key `""` (`R10.AC3`); times, those of its entry of `traces` (`R9.AC4`); attributes `gen_ai.conversation.id` when known (`R9.AC5`), `factory.item.id` = the key when it is an item (`R9.AC6`), the agent attributes and the scope; links, as "Dispatch links" says. No content.
+**`agent.session`** (`R9`): parent, `factory_item_span_id(key)`, or `round_span_id` for the key `""` (`R10.AC3`); times, those of its entry of `traces` (`R9.AC4`); attributes `gen_ai.conversation.id` when known (`R9.AC5`), `factory.item.id` = the key when it is an item (`R9.AC6`), `factory.skills.loaded` when its turns loaded a skill (`R18.AC3`), the agent attributes and the scope; links, as "Dispatch links" says. No content.
 
 **`factory.item`** (`R10`): no parent; `item` = the key; times, its extent; attributes `factory.item.id` (`R10.AC7`) and `factory.scope` = `item`; one link `{"trace_id": trace_id(round_id, None), "span_id": round_span_id}` (`R10.AC11`).
 
@@ -410,7 +415,7 @@ Links (`R5`): an `agent.turn` span in the trace of an item has `links` = `[{"tra
 | `agent.tool_call` | `gen_ai.tool.call.arguments` | the call's `arguments` (pi) or `input` (Claude Code) as compact JSON text |
 | `agent.tool_call` | `gen_ai.tool.call.result` | the result's text: its string, or its `text` parts joined with `\n` |
 
-An empty text gives no attribute. A text read again with `seek` is used only when the line at that offset can be read, is a complete line, parses as above, and is still that prompt or that call; otherwise the text is absent, and the span is exported without it. In `metadata` capture no record gets `content`, and the reader does not keep the texts of thinking, completions or results; it reads the arguments of a call only to find worktree names and dispatches, and keeps none of their text: a dispatch keeps a hash (`R6.AC1`, `NFR4`). No path of a tool call reaches any other attribute (`R6.AC6`).
+An empty text gives no attribute. A text read again with `seek` is used only when the line at that offset can be read, is a complete line, parses as above, and is still that prompt or that call; otherwise the text is absent, and the span is exported without it. In `metadata` capture no record gets `content`, and the reader does not keep the texts of thinking, completions or results; it reads the arguments of a call only to find worktree names, dispatches, the kind of a command and the skills it loads, and the text of a failed result only for its error type and exit code; it keeps none of their text: a dispatch keeps a hash, a call keeps a kind and skill names, a failed result its type, its code and a fixed message (`R6.AC1`, `R14.AC4`, `NFR4`). No path of a tool call reaches any other attribute (`R6.AC6`).
 
 <!-- assumed: the texts use factory.prompt, factory.thinking and factory.completion, because the OpenTelemetry semantic conventions carry messages as structured gen_ai.input.messages and gen_ai.output.messages, not as one text each; gen_ai.tool.call.arguments and gen_ai.tool.call.result are the conventions' own names. -->
 
@@ -424,12 +429,119 @@ An empty text gives no attribute. A text read again with `seek` is used only whe
 
 The records of one session file are sent in batches of at most 500 records, or fewer when the texts of their `content`, each counted at no more than 65536 bytes, reach 4 MiB, and always at least one record. A batch ends only at a line after which no Claude Code response is held, so the cursor saved after it is that line's end and the state there. When a batch reaches its limit while a Claude Code response is held, it is cut at the checkpoint of that response: the records made before the checkpoint are sent, the cursor saved is the checkpoint's offset and state, and the next batch starts by reading the response again from its first line. The checkpoint is noted after the open turn was completed, so a turn completed by the first line of a response is sent before the cut. After every request of a batch got a 2xx, the file's entry and the tree are saved; on a failure the cycle stops and they stay (`R7.AC4`). With nothing to send, the entry is still saved when it changed. The closing pass of a file sends its records in the same batches, and saves the entry after its last one.
 
+### Revision `tool-call-diagnostics`
+
+The sections below are the revision's. Each is decided by the reader from what it already reads: the lines of the session file, the arguments of a call, the text of a result. Only names, numbers, booleans and fixed texts leave the machine in `metadata` capture (`NFR4`).
+
+#### Queued prompts (`R4.AC10`, `R13.AC5`)
+
+When Claude Code takes a prompt while the agent is working, it writes no `user` line: it writes an `attachment` line of type `queued_command` after the `tool_result` it took the prompt with, and the prompt reaches the model with the next request. Its `timestamp` is the time the prompt was sent, earlier than the `tool_result` line before it (Claude Code sessions of this machine, 2026-12-05).
+
+A queued prompt is not handled at its line. The reader adds `[offset, time, hash, item]` to `queued`: the offset of its line, its time in nanoseconds, `sha256(text.strip())[:16]`, and the item its text names by rules 1 and 2 of "Prompts" (or `null`). It does not set `time` or `first`. The queued prompts take effect, in order, just before the next line that would complete the held response or open another one (a line of another response, or a prompt), and in the closing pass before step 2. Each is then handled as a prompt at its offset: the held response is completed, the open turn is completed, the prompt sets `item` when it names one, `prompt` to its offset, and `asked` to its hash and its own time (`R4.AC10`, `R13.AC5`).
+
+So a `tool_result` written after the attachment, for another call of the same response, is still read while its turn is open and gives its span (`R8.AC5` would drop it otherwise). The response that follows starts at the time of the line before it, the last `tool_result`, not at the earlier time of the queued prompt (`R2.AC12`). The dispatch is matched by the time the prompt was sent, which falls inside the window of the orchestrator's call even when the worker wrote the attachment after that call ended (`R13.AC5`). `queued` keeps at most 16 entries, the oldest dropped first. In `full` capture, the text of `factory.prompt` is read again with `seek` from the attachment line, which must still be a queued prompt.
+
+#### Reading a shell command (`R17`)
+
+A *shell tool call* is a call of pi `bash` or Claude Code `Bash`. Its `command` is read once, when the call becomes pending, with steps 1 and 2 of "Reading a command" (here-documents removed, then the tokens of `shlex`); the same tokens serve the dispatches, the kind and the skills. A `ValueError`, or a `command` that is not a string, gives the kind `other`, no dispatch and no skill (`R17.AC3`).
+
+*Simple commands.* A punctuation token that starts with `<` or `>` is a redirection: it and the word after it are skipped. Every other punctuation token (`;`, `&`, `&&`, `|`, `||`, a line end, `(`, `)` and their runs) ends a simple command. Ending one at `(` gives the same program as skipping `(` as a keyword.
+
+*The program* of a simple command is found by skipping, from its first word, as long as one applies:
+
+- the keywords `!`, `if`, `then`, `elif`, `else`, `while`, `until`, `do`, `{`; a simple command that starts with `for` has no program (its words are the loop's list);
+- a variable assignment, a word that matches `[A-Za-z_][A-Za-z0-9_]*=`;
+- the wrappers `env` (with its words that start with `-` and its assignments), `command`, `exec`, `nohup`, `time` (with `-p`) and `timeout` (with its words that start with `-`, and then one duration word).
+
+The first other word is the program word, and its *name* is its part after the last `/`. When the name is `bash`, `sh`, `python` or `python3`, the words after it that start with `-` are skipped, and the first other word, the script, becomes the program word; but `python` `-m <module>` makes `<module>` the program word, and `python` `-c`, or a `bash` or `sh` option word whose letters hold `c`, leaves the interpreter as the program (its code is a text, not a script). A simple command with no program matches no kind.
+
+*The kind* of a simple command is the first row of the table of the requirements it matches, with these readings: "named `x`" is a name equal to `x`; "a name that ends with `.test.sh`" is the name; "named `run.sh` or `lint.sh` in a folder named `tests`" is that name with `tests` as the part before it in the program word; "followed by the word `test`" is the first word after the program that does not start with `-`. The kind of the command is the kind, among those of its simple commands, that comes first in the order `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, and `other` when none matches (`R17.AC1`, `R17.AC2`).
+
+The pending call keeps it as `kind`, so a call whose result comes in a later cycle has it without its arguments. The `agent.tool_call` record of a shell tool call carries `factory.cmd.kind`; any other call carries none (`R17.AC4`). A pending shell call saved by an earlier version, with no `kind`, carries `other`.
+
+#### Why a tool call failed (`R14`)
+
+When a result is read with pi `isError` or Claude Code `is_error` = `true`, the reader reads its text (its string, or its `text` parts joined with `\n`) in both capture modes and keeps three values with the call: its error type, its exit code or none, and its message. The text itself is not kept. A result that did not fail gives none of the three, and its record keeps no status message (`R14.AC7`).
+
+*The lines.* Every `<tool_use_error>` and `</tool_use_error>`, the tags Claude Code puts around some error texts, is removed; the text is split at `\n`, each line stripped of white space at its end, and the empty lines dropped. *First* and *last* are the first and the last of these lines.
+
+*The status line*, of a shell tool call only: in pi, the last line when it starts with `Command exited with code `, `Command timed out after `, `Command aborted` or `Command terminated`; in Claude Code, the first line when it is `Exit code <n>` whole. The exit code is the integer of `Command exited with code (-?\d+)` or `Exit code (-?\d+)`, read whole (`R14.AC2`).
+
+*The error type* is the first rule that holds:
+
+| Error type | Rule |
+| --- | --- |
+| `command_timeout` | a shell tool call whose status line (pi), or whose first or last line (Claude Code), starts with `Command timed out after` |
+| `lock_busy` | a shell tool call with exit code 75 and a line that matches `^with-lock: \S.* is still held after \d+s`, the line of `bin/with-lock.sh` when it gives up |
+| `command_exit_nonzero` | a shell tool call with an exit code other than 0 |
+| `edit_mismatch` | a call of pi `edit`, Claude Code `Edit` or `MultiEdit` whose first line starts with `Could not find the exact text`, `Found <n> occurrences of` (pi), `String to replace not found` or `Found <n> matches of the string to replace` (Claude Code) |
+| `permission_denied` | the first line starts with `Permission for this action was denied`, `The user doesn't want to proceed with this tool use` or `The server-side auto mode classifier`, or matches `^Permission to use .* has been denied` (Claude Code) |
+| `aborted` | the status line is `Command aborted`, or the first line starts with `Operation aborted` (pi) or `[Request interrupted by user` (Claude Code) |
+| `invalid_input` | the first line matches `^Tool \S+ not found` or starts with `Validation failed for tool` (pi), or starts with `No such tool available` or `InputValidationError`, or matches `^Error: Tool '.*' not found` (Claude Code) |
+| `unknown` | any other failed result |
+
+<!-- assumed: the texts are those of pi 1.5.2 (`dist/core/tools/bash.js`: `appendStatus` puts the status after a blank line, last; the edit, tool-not-found and validation texts of its agent package) and of Claude Code 2.1.337 (strings of its executable), read on 2026-12-05, and the line of `scripts/with-lock.sh` (`with-lock: <resource> is still held after <n>s (<owner>)`). Claude Code 2.1 moves a `Bash` command that passes its timeout to the background and returns a result that is not an error, so a Claude Code `command_timeout` is matched loosely, on the first or last line. Only the first line is read for the texts of the CLI, so a line that a command printed further down cannot change the type of a call. -->
+
+The record of a failed call carries `error.type` (`R14.AC1`), `factory.tool.timed_out` = `true` for `command_timeout` and `false` otherwise (`R14.AC3`), and `process.exit_code`, an `int`, when the call is a shell tool call whose status line gave a code (`R14.AC2`).
+
+*Its status message.* While the capture is not `full`, the fixed message of its type (`R14.AC4`), `command exited with code <n>` holding the exit code. In `full` capture, the last line that is not the status line, or the status line when there is no other, or the fixed message when the result has no line (`R14.AC5`). That line is cleaned with `cfg.cleaner.clean` of `otel-core-and-exporter` first and then cut to its first 256 characters, so a secret is replaced before the cut and the cut cannot leave half a token that the patterns no longer see; `to_span` cleans it again, which changes nothing (`R14.AC6`).
+
+A pi result gives its record at once. A Claude Code result read while its response is held keeps the three values with the held results until the response completes, so the cursor never needs them: a batch ends only where no response is held ("Batches").
+
+#### A failed call of the model (`R15`, `R2.AC16`)
+
+When a response is complete, its `gen_ai.chat` record gets status `error` and `error.type`:
+
+1. `model_error` when the pi `message.stopReason` is `error` (`R15.AC1`);
+2. `aborted` when it is `aborted` (`R15.AC2`);
+3. otherwise `empty_model_response` when its output tokens count 0 (absent counts 0) and it has no response identifier: pi, no non-empty string `message.responseId`; Claude Code, no non-empty string `message.id` (`R15.AC3`).
+
+Any other response gets neither (`R15.AC6`). The status message is the fixed message (`model error`, `aborted`, `empty model response`) while the capture is not `full` (`R15.AC4`). In `full` capture it is the first non-empty line of a pi `message.errorMessage` that is a string, cleaned and then cut to 256 characters as above (`R15.AC5`), or the fixed message when there is none.
+
+When a pi response has no `responseModel`, its `gen_ai.response.model` is its requested model (`message.model`, else `model` of the state) and it carries `factory.model.inferred` = `true`; with no requested model either, it carries neither. A Claude Code response always records `message.model` and is never inferred (`R2.AC16`, `R2.AC3`).
+
+#### Compactions (`R16`)
+
+The state gains `cmodel`, the model in use: in pi, set by each `model_change` (its `modelId`) and by the first line of each response (its requested model); in Claude Code, by the first line of each response (`message.model`). It is set at the first line, not at the completion, because a `compact_boundary` may come while a Claude Code response is held (`R2.AC13`).
+
+An `agent.compaction` record gets `gen_ai.operation.name` = `compaction` (`R16.AC1`), `gen_ai.conversation.id` when `conversation` is known (`R16.AC2`), `gen_ai.request.model` = `cmodel` when it is set (`R16.AC3`), `factory.compaction.tokens_before` from the pi `tokensBefore` or the Claude Code `compactMetadata.preTokens` when it is a count (`R16.AC4`), and `factory.compaction.tokens_after` from the Claude Code `compactMetadata.postTokens` when it is a count (`R16.AC5`).
+
+Its end is the time of its line. Its start is the end minus `compactMetadata.durationMs` when that is a count (`R16.AC6`); otherwise `time` of the state before the line is handled, the time of the last line before it with a valid `timestamp`, or its own time when there is none (`R16.AC7`). By the rules of "Times of a record", a start below 0 is 0 and a start after the end is the end. The session of its trace widens to these times, so its `agent.session` still holds it (`R9.AC4`).
+
+#### Skills (`R18`)
+
+A skill name is kept only when it matches `[A-Za-z0-9._:-]{1,128}`: it is exported in `metadata` capture, so a text that is not a name is not one. When a call becomes pending, the reader keeps the skills it loads, in order, each once, at most 4, as `skills`:
+
+- a Claude Code call of `Skill` whose `skill` argument is a string: that name;
+- a call of pi `read` whose `path`, or of Claude Code `Read` whose `file_path`, is a string whose last `/` part is `SKILL.md`: the part before it, the name of its folder;
+- a shell tool call: for each simple command whose program name is `cat`, `head`, `sed`, `less`, `more` or `nl`, each later word whose last `/` part is `SKILL.md` gives the name of its folder.
+
+A path that is `SKILL.md` alone names no folder and loads nothing. The `agent.tool_call` record carries `factory.skill.name` = the first of `skills` (`R18.AC1`).
+
+A pi prompt whose text matches `^<skill name="([^"]+)"` sets `skill` to that name, as it sets `prompt`: a response takes it at its first line, and a tool result clears it. When the response's turn opens, `turn.skills` starts with that name. When a call's record is made, its `skills` are added to `turn.skills`, each once, at most 32. The `agent.turn` record carries `factory.skills.loaded` = `turn.skills` joined with `,` when it is not empty (`R18.AC2`). Completing a turn adds its `turn.skills` to the `skills` of its entry of `traces`, each once, at most 32, and the `agent.session` record carries them the same way (`R18.AC3`).
+
+#### The cursor entry
+
+The `session` object gains:
+
+| Field | Meaning |
+| --- | --- |
+| `cmodel` | the model in use for a compaction ("Compactions"), or `null` |
+| `skill` | the skill of the last prompt when no response and no tool result came after it, else `null` (`R18.AC2`) |
+| `queued` | the queued prompts that have not taken effect: `[offset, time in nanoseconds, hash, item or null]` each, at most 16 ("Queued prompts") |
+| `calls[].kind` | the kind of a shell tool call's command, else `null` (`R17`) |
+| `calls[].skills` | the skills the call loads, at most 4 (`R18.AC1`) |
+| `turn.skills` | the skills loaded in the open turn, at most 32 (`R18.AC2`) |
+| `traces[key].skills` | the skills loaded in the open session of that trace, at most 32 (`R18.AC3`) |
+
+**An entry of the revision `session-trace-hierarchy`**, a `session` object with exactly the sixteen fields of the table of "The cursor of a session file", each valid, is completed as an entry of the first version is: `cmodel` = its `model` (pi) or `null`, `skill` = `null`, `queued` = `[]`, and in each call, in `turn` and in each entry of `traces`, `kind` = `null` and `skills` = `[]`. A first-version entry is completed to that shape, then to this one. So a factory updated while a round runs goes on from its cursors (`R7.AC1`, `NFR5`). Any other shape is not trusted, as that section says.
+
 ### Test harness
 
-- `tests/sessions.test.sh` keeps its form: one function per criterion, a selector (`bash tests/sessions.test.sh R8.AC4`), the marker `(agent-session-tracing <criterion>)` on each check, a closing line `ok    criterion holds (agent-session-tracing <criterion>)` printed only when the criterion's checks ran and none failed, and, run whole, a last check `every criterion of agent-session-tracing holds (96)`.
+- `tests/sessions.test.sh` keeps its form: one function per criterion, a selector (`bash tests/sessions.test.sh R8.AC4`), the marker `(agent-session-tracing <criterion>)` on each check, a closing line `ok    criterion holds (agent-session-tracing <criterion>)` printed only when the criterion's checks ran and none failed, and, run whole, a last check `every criterion of agent-session-tracing holds (126)`.
 - Its helpers gain `final` (one run of `--final`, as `once` runs `--once`), `named <span name>` over the received spans, and the identifier formulas of "Identifiers" in its Python prelude, computed with `hashlib`.
 - Environment: every `OTEL_*`, `FACTORY_OTEL_CAPTURE`, `CLAUDE_CONFIG_DIR`, `HERDR_*` and proxy variable unset, `no_proxy=127.0.0.1`. Each run of `$F/bin/telemetry.py` gets `HOME=$SCRATCH/home`, so no session of the person who runs the tests is ever read (`C4`).
-- Session files are written by the test from short made-up lines, with literal times. A response held for 60 seconds is released by appending a prompt line, by setting the file's modification time 61 seconds back with `os.utime`, or by `--final`: no check waits for the clock.
+- Session files are written by the test from short made-up lines, with literal times. The failed results of `R14` are made-up results that hold the texts of pi, Claude Code and `bin/with-lock.sh` named in "Why a tool call failed". A response held for 60 seconds is released by appending a prompt line, by setting the file's modification time 61 seconds back with `os.utime`, or by `--final`: no check waits for the clock.
 - `tests/telemetry-round.test.sh` (`otel-docs-and-integration-tests`) runs `bin/close.py`, now with `--final`; its checks of `agent.turn` keep their meaning. `tests/formats.test.sh` R5.AC1 counts `agent.turn` spans after `--once`: its response is followed by a prompt, so its turn completes in that cycle. Both files are run by the tasks that change their inputs.
 
 ## Options Considered
@@ -440,6 +552,9 @@ The records of one session file are sent in batches of at most 500 records, or f
 4. **End an `agent.session` after a time of silence.** Rejected: an agent waits for a review or a decision for hours, the file unchanged, and its session would split into one span per dispatch, so "one per session file and trace" would not hold; a silence threshold also guesses at how long a tool may run. A newer file of the same agent is the end that the CLIs mark.
 5. **Keep the extents, the dispatches and the final flag in a file of their own.** Rejected: a batch, its cursor and what it adds to the tree must reach the disk together, or a crash between two writes loses an extent or a dispatch; `cursors.json` is already written whole after each batch.
 6. **Read every session file from its start at each cycle, and remember only what was sent.** Rejected (first version): a round's session files reach tens of megabytes each, and the daemon runs a cycle every 5 seconds (`NFR6`).
+8. **Handle a queued prompt at its own line** (revision `tool-call-diagnostics`). Rejected: Claude Code writes the attachment after the first `tool_result` it came with, so the results of the other calls of that response would come after their turn completed and give no span (`R8.AC5`), and the `timestamp` of the attachment, earlier than the line before it, would move `time` back and start the next response before the previous result.
+9. **Classify a command with a shell parser.** Rejected: none is in the standard library (`NFR1`). The tokens of `shlex`, already read for the dispatches, give the simple commands and their first words, which is all the kinds need.
+10. **Keep the failed result's text and decide its type when the record is made.** Rejected: a pi call's result gives its record at once, and a Claude Code result waits only in memory; keeping three values instead of a text keeps the text off the disk in every mode (`NFR4`).
 7. **Give a spool span with a broken `parent_span_id` a root too.** Rejected: the approved check `c_R3_AC8` of `otel-core-and-exporter` (`tests/telemetry.test.sh`) asserts that such a span arrives without a parent, and no script writes one.
 
 ## Simplicity And Elegance Review
@@ -447,6 +562,7 @@ The records of one session file are sent in batches of at most 500 records, or f
 - The reader keeps its shape: the new state is three small fields (`turn`, `traces`, `stretch`) and two for links (`asked`, `first`); the closing pass reuses the reader, forced, so a held response is completed by the same code that completes it at 60 seconds.
 - Every parent identifier is a pure function of what the child already knows, so no child waits for its parent and no lookup table of sent spans grows with the round.
 - One flag, `tree.final`, gives the carry-over of a failed final export: the next cycle is final because the flag is still set.
+- The revision `tool-call-diagnostics` reads each command once into tokens that serve the dispatches, the kind and the skills; a failed result leaves three values and no text; a queued prompt is a prompt that waits for the next response, and no other path is added.
 - Not added: a span per prompt, a parent for logs, a sweep of the session files of agents that are gone, an update of a span already sent.
 
 ## Failure Modes And Tradeoffs
@@ -463,7 +579,13 @@ The records of one session file are sent in batches of at most 500 records, or f
 - **A prompt typed into a worker while a dispatch to it runs** (the operator, or another tool) is linked to that dispatch: the time rule cannot tell them apart, and the text chooses only between two dispatches. A typed prompt outside every dispatch window gets no link (`R13.AC4`).
 - **A `<<` inside a quoted dispatch text** is read as a here-document that is not there, and the lines after it are dropped; when the text goes on to the next line, the unclosed quote that is left gives no dispatch for the call. None of the 46 calls of round 0's sample has one.
 - **A text that cannot be expanded** (`$HOME`, a variable of an earlier command, a command substitution or a backquote): the dispatch still links by time; only the choice between two simultaneous dispatches falls back to the later one.
-- **A Claude Code prompt absorbed while the agent is busy**: Claude Code writes a `queue-operation` line and an `attachment` of type `queued_command`, and no `user` line. It is not a prompt by the definition of the requirements, so it names no item (`R4.AC1`), completes no turn and gives no link (`R13`): the work it starts stays in the trace of the last prompt that named an item until the next prompt (round 0, finding 0.3). Counting it as a prompt changes that definition; the board of item A proposes it for the revision `tool-call-diagnostics` of this feature.
+- **A Claude Code prompt absorbed while the agent is busy**: a queued prompt since the revision `tool-call-diagnostics` ("Queued prompts"). A queued slash command or shell command (`commandMode` other than `prompt`) and the `queue-operation` lines are ignored (requirements, Out Of Scope).
+- **A queued prompt that no response follows** before its file ends takes effect in the closing pass: it sets the item of later lines and an ask that no response moves, so it gives no link.
+- **A truncated pi `bash` output**: pi puts its notice (`[Showing lines … Full output: <path>]`) between the output and the status line, so in `full` capture that notice is the status message, its path cleaned like every text.
+- **An agent CLI that changes its error texts**: a shell call still gets its exit code and `command_exit_nonzero` from the status line; the other types fall to `unknown` until the rules follow the new texts.
+- **A command given as a text** (`bash -c "…"`, `python3 -c`, `eval`): its kind is `other`, since its inner command is not read. `npm run test` is `other` too: the word after `npm` is `run`.
+- **A pending call saved before this revision** has no `kind` and no `skills`: a shell call's span carries `other`, and its skills are not counted.
+- **A skill name that is not a name** (spaces, quotes, more than 128 characters) is not counted, so no free text of a `Skill` call is exported.
 - **A factory updated while a round runs** (`scripts/factory-init.sh --update-scripts`): its session files go on from their cursors ("An entry of the first version"); a tool call pending at the update keeps its first-version parent.
 - **More than 1024 dispatches** in a round: the oldest are dropped, and a session closed after that cannot link to them.
 - **`cursors.json` lost or set aside**: every file is read again from its start; spans keep their identifiers, `stretch` starts again at 0, and the extents and dispatches start empty, so the roots of a final export after that cover only what was sent again.
@@ -481,7 +603,7 @@ Every criterion is proven by `tests/sessions.test.sh` through the commands a use
 
 The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and `tests/lint.sh` checks it. `tests/telemetry.test.sh`, `tests/hooks.test.sh`, `tests/lifecycle.test.sh`, `tests/formats.test.sh` and `tests/telemetry-round.test.sh` read spool spans or session spans, so the tasks that change the spool mapping or `bin/close.py` run them. The end-to-end proof is `tests/run.sh`, the repository's own command, at integration.
 
-Cost: 96 criteria, each with its own scratch factory (about 0.7 s) and one to four runs of the script; two daemon checks with `--interval 0.2`; one run of `bin/close.py`. Expected under three minutes for the file.
+Cost: 126 criteria, each with its own scratch factory (about 0.7 s) and one to four runs of the script; two daemon checks with `--interval 0.2`; one run of `bin/close.py`. Expected under four minutes for the file. The 30 criteria of the revision `tool-call-diagnostics` each add one function to `tests/sessions.test.sh`, run in `metadata` and, where they say so, in `full` capture.
 
 ### Testability Matrix
 
@@ -499,7 +621,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R1.AC8` | session files; `--once`, `--final`, then `--daemon --interval 0.2` until a request, `--stop` | `cksum` and `st_mtime_ns` of each file | equal before and after | example | checkpoint | none |
 | `R2.AC1` | pi file with 3 responses; Claude response over 3 parts, then a prompt; Claude parts around a `tool_result`; two Claude lines without `message.id` | `gen_ai.chat` counts | 3; 1; 1 with both tool calls under its turn; 2 | example | inner loop | none |
 | `R2.AC2` | pi `m-one`, `p-one`, session `s-one`; Claude model `c-model` | 4 attributes of `gen_ai.chat` | `chat`, `p-one`, `m-one`, `s-one`; `anthropic`, `c-model` | example | inner loop | none |
-| `R2.AC3` | pi with and without `responseModel` `m-two`; Claude response | `gen_ai.response.model` | `m-two`; absent; its `message.model` | example | inner loop | none |
+| `R2.AC3` | pi with `responseModel` `m-two`; Claude response | `gen_ai.response.model`, `factory.model.inferred` | `m-two` and no `factory.model.inferred`; its `message.model` | example | inner loop | none |
 | `R2.AC4` | pi usage 4/196/1305/5824; Claude same | 4 `intValue`s on `gen_ai.chat` | `"196"`, `"1305"`, `"5824"`, `"7133"` | example | inner loop | none |
 | `R2.AC5` | Claude response of 3 parts, 50 output tokens each; a response released by idle, then a late part with a `tool_use` and its result | output tokens; spans | `"50"`; one `gen_ai.chat`, its tool call under its `agent.turn` | example | inner loop | none |
 | `R2.AC6` | pi cost 0.033317; pi cost 2; Claude response | `factory.cost.estimated_usd` | `doubleValue` 0.033317; 2; absent | example | inner loop | none |
@@ -512,6 +634,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R2.AC13` | Claude file ending with a part; append part 2 and `system`; append a prompt; second file, `os.utime` 61 s back | `gen_ai.chat` per run | 0; 0; 1 with both parts; 1 | example | inner loop | none: platform control (`os.utime`) |
 | `R2.AC14` | pi `compaction` with `usage`; Claude `compact_boundary` | `agent.compaction` spans | with tokens; without | example | inner loop | none |
 | `R2.AC15` | pi `responseId` `r-one`, one without; Claude `msg-one` | `gen_ai.response.id` | `r-one`; absent; `msg-one` | example | inner loop | none |
+| `R2.AC16` | pi response of `m-one` without `responseModel`; one with neither model nor a `model_change` | `gen_ai.response.model`, `factory.model.inferred` | `m-one`, `true`; neither | example | inner loop | none |
 | `R3.AC1` | pi response with 2 calls and 2 results; same in Claude | `agent.tool_call` spans | 2 each | example | inner loop | none |
 | `R3.AC2` | same; `--final` | `parentSpanId`, `traceId` | the `agent.turn` `spanId` and `traceId`, test's formula | example | inner loop | none |
 | `R3.AC3` | call of `bash` id `toolu_x` | attributes | `execute_tool`, `bash`, `toolu_x` | example | inner loop | none |
@@ -528,6 +651,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R4.AC7` | sessions of `R4.AC1`, `R4.AC4`, `R4.AC5`, `R4.AC6`; `--final` | `factory.item.id`, `factory.item.source` on turn, chat, tool call | item and `prompt`/`path`/`holder`; neither | example | inner loop | none |
 | `R4.AC8` | `STATUS.md` removed; `Item C: go`, a response; second session with the row removed between runs | `traceId`; exit | round's; 0 | example | inner loop | none |
 | `R4.AC9` | compaction after `Item C: start`; compaction in an unnamed session | `traceId` | C's; round's | example | inner loop | none |
+| `R4.AC10` | Claude session: `Item A: start`; a response with two `tool_use` parts; the first `tool_result`; a queued prompt `Item C: also this`; the second `tool_result`; a second response | `traceId` of turns, chats and tool calls | first turn and both tool calls in A's trace; the second turn and chat in C's | example | inner loop | none |
 | `R5.AC1` | the session of `R4.AC1` | `links` of `agent.turn` | one: round `traceId`, `round_span_id` of the test | example | inner loop | none |
 | `R5.AC2` | two sessions, two runs | link `spanId`s | equal | example | inner loop | none |
 | `R5.AC3` | the session of `R4.AC6` | `links` of `agent.turn` | absent or empty | example | inner loop | none |
@@ -537,7 +661,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R6.AC4` | `full`; `Bearer` and `ghp_` tokens built from pieces | bodies | tokens absent, `[REDACTED]` present | example | inner loop | none |
 | `R6.AC5` | `full`; a 70000-byte result | bytes; `truncated` | ≤ 65536; `true` on the tool span only | example | inner loop | none |
 | `R6.AC6` | `metadata`; call reading `wt/repo/core/marker-file.py`; `--final` | bodies; `traceId` | no `marker-file`; the item's trace | example | inner loop | none |
-| `R7.AC1` | 2 responses, `--once`, append 1, `--once`; a Claude file of 300 responses with a call each; a cursor entry in the first version's ten-field shape at the offset after 2 responses, then 1 response appended | second run's `gen_ai.chat`; ids over runs; spans of the last run | 1; each `spanId` once, in 2 or more requests; only the appended response's | example | inner loop | none |
+| `R7.AC1` | 2 responses, `--once`, append 1, `--once`; a Claude file of 300 responses with a call each; a cursor entry in the first version's ten-field shape at the offset after 2 responses, then 1 response appended; the same with an entry in the sixteen-field shape of `session-trace-hierarchy` | second run's `gen_ai.chat`; ids over runs; spans of the last run | 1; each `spanId` once, in 2 or more requests; only the appended response's | example | inner loop | none |
 | `R7.AC2` | `--daemon`, 2 responses; wait for both; `--stop`; append 1; `--daemon`; wait; `--stop`; `--final` | `spanId`s over all requests | each once; 3 `gen_ai.chat`, 3 `agent.turn` | example | checkpoint | none |
 | `R7.AC3` | the check of `R3.AC7` | second run's spans | 1 tool call, 0 `gen_ai.chat` | example | inner loop | none |
 | `R7.AC4` | answer 503, `--once`; answer 200, `--once` | ids of both | every chat and tool call again, same ids | example | inner loop | none |
@@ -585,6 +709,34 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R13.AC2` | a call to `wf-impl` around the prompt; a call to `wf-spec` whose result is before the prompt; one that starts after it; a `wf-spec` compaction summary inside a call's window, followed by a response; two calls to `wf-spec` around the prompt, the earlier with the prompt's text (written `$B/board` with `B=$PWD` on the line before, the `tool_use` line's `cwd` being `/f`, and its `tool_result` line, between the call and the completion of the response, carrying another `cwd`); two around it whose texts differ; a call whose command writes a here-document and then, after its closing word, runs `herdr agent prompt wf-spec` | `links` | none; none; none; none; the earlier, by its text; the later; one, to that call | example | inner loop | none |
 | `R13.AC3` | two dispatched prompts in one file in trace C; one orchestrator call whose command is `herdr agent prompt wf-spec "Item C: a"; herdr agent prompt wf-impl "Item C: b"`, with a `wf-spec` prompt and a `wf-impl` prompt inside its window | `links` | two, to the two calls; the `wf-spec` session and the `wf-impl` session each one link, both to that one call | example | inner loop | none |
 | `R13.AC4` | a typed prompt, no call | `links` | absent or empty | example | inner loop | none |
+| `R13.AC5` | orchestrator call `herdr agent prompt wf-spec "Item C: also this"` from T0 to T2; a Claude `wf-spec` file whose queued prompt has `timestamp` T1 and follows a `tool_result` at T3 > T2, then a response; later files of both agents | `links` of the `wf-spec` session in C | one, the call's ids, test's formula | example | inner loop | none |
+| `R14.AC1` | nine failed results with the texts of the check (pi, Claude Code, `with-lock`) | `error.type` of each tool call | the nine types of the check | example | inner loop | none |
+| `R14.AC2` | pi `Command exited with code 2`; Claude `Exit code 1`; pi timeout | `process.exit_code` | `intValue` 2; 1; absent | example | inner loop | none |
+| `R14.AC3` | the timeout and the exit 2 of `R14.AC1` | `factory.tool.timed_out` | `true`; `false` | example | inner loop | none |
+| `R14.AC4` | the results of `R14.AC1` with marker texts in their outputs; `metadata` | `status.message`; every body | the nine fixed messages; no marker | example | inner loop | none |
+| `R14.AC5` | `full`; `building\nFAIL: marker-x\n\nCommand exited with code 1`; a lone timeout line; a last line of 300 characters | `status.message` | `FAIL: marker-x`; the line; its first 256, sliced by the test | example | inner loop | none |
+| `R14.AC6` | `full`; a last line with a `ghp_` token built from pieces | `status.message`; every body | `[REDACTED]`; no token | example | inner loop | none |
+| `R14.AC7` | pi `bash` result not an error ending `Command exited with code 0` | its tool call span | no `error.type`, `process.exit_code`, `factory.tool.timed_out`, `status.message` | example | inner loop | none |
+| `R15.AC1` | pi response `stopReason` `error` | `status.code`, `error.type` of its chat | 2, `model_error` | example | inner loop | none |
+| `R15.AC2` | pi `stopReason` `aborted`, `output` 0, no `responseId` | same | 2, `aborted` | example | inner loop | none |
+| `R15.AC3` | pi `stop`, `output` 0, no `responseId`; one with a `responseId` | same | 2, `empty_model_response`; neither | example | inner loop | none |
+| `R15.AC4` | the three of `R15.AC1` to `R15.AC3`, `errorMessage` holding a marker; `metadata` | `status.message`; every body | `model error`, `aborted`, `empty model response`; no marker | example | inner loop | none |
+| `R15.AC5` | `full`; `stopReason` `error`, `errorMessage` `marker-e: overloaded` | `status.message` | `marker-e: overloaded` | example | inner loop | none |
+| `R15.AC6` | the responses of `R2.AC1` | `status.code`, `error.type` | not 2; absent | example | inner loop | none |
+| `R16.AC1` | pi `compaction`; Claude `compact_boundary` | `gen_ai.operation.name` of `agent.compaction` | `compaction` | example | inner loop | none |
+| `R16.AC2` | the same in `s-one` and in a Claude `sessionId` | `gen_ai.conversation.id` | `s-one`; the `sessionId` | example | inner loop | none |
+| `R16.AC3` | pi compaction after a response of `m-one`; Claude after `c-model`, with a response held at the boundary; a compaction on line 1 | `gen_ai.request.model` | `m-one`; `c-model`; absent | example | inner loop | none |
+| `R16.AC4` | pi `tokensBefore` 180000; Claude `preTokens` 170000 | `factory.compaction.tokens_before` | `intValue` 180000; 170000 | example | inner loop | none |
+| `R16.AC5` | Claude `postTokens` 9000; a pi compaction | `factory.compaction.tokens_after` | 9000; absent | example | inner loop | none |
+| `R16.AC6` | Claude boundary at T, `durationMs` 41000 | start, end nanos | literals T − 41000 ms, T | example | inner loop | none |
+| `R16.AC7` | pi compaction at T1 after a line at T0; one on line 1 at T2 | start, end | literals T0, T1; T2, T2 | example | inner loop | none |
+| `R17.AC1` | nine `bash` calls with the commands of the check | `factory.cmd.kind` | the nine kinds of the check | example | inner loop | none |
+| `R17.AC2` | `git status; sleep 5; bin/wait.py`; `while ! git fetch; do sleep 30; done` | `factory.cmd.kind` | `wait`; `poll` | example | inner loop | none |
+| `R17.AC3` | `echo "unclosed`; a `command` that is a number | `factory.cmd.kind` | `other` | example | inner loop | none |
+| `R17.AC4` | pi `read`; Claude `Edit` | attributes of their tool calls | no `factory.cmd.kind` | example | inner loop | none |
+| `R18.AC1` | Claude `Skill` `walden`; pi `read` and Claude `Read` of two `SKILL.md`; pi `bash` `cat …/walden/SKILL.md`; pi `read` of `README.md` | `factory.skill.name` | `walden`, `walden-testability`, `other`, `walden`; absent | example | inner loop | none |
+| `R18.AC2` | pi prompt `<skill name="walden">…`, then reads of the `SKILL.md` of `walden-testability` and `walden`; a turn without a skill; `--final` | `factory.skills.loaded` of `agent.turn` | `walden,walden-testability`; absent | example | inner loop | none |
+| `R18.AC3` | a session whose first turn loads `walden`, second `walden-testability` and `walden`; one loading none; `--final` | `factory.skills.loaded` of `agent.session` | `walden,walden-testability`; absent | example | inner loop | none |
 
 Gap lines:
 
@@ -603,6 +755,14 @@ Gap lines:
 - `R13.AC2` (round 0, findings 0.1, 0.5 and the third round): a literal text passes a text check while real dispatches, written with variables, line breaks and here-documents, give no link. Accepted change, with the revision of `R13.AC2` (and finding 0.8: one dispatch per agent a call names, checked in the `R13.AC3` row): a dispatch links by agent and time window, and the text, expanded with the line-end tokens of finding 0.5 and the `cwd` of the call's own line (finding 0.6), only chooses between two; the rows check a dispatch written on two lines with `$B`, a here-document before the herdr line, and the compaction summary.
 - `R7.AC1` (round 0, finding 0.2): a factory updated while a round runs would read its session files again from 0. Accepted change: an entry of the first version is completed ("The cursor of a session file"), and the row checks it.
 
+- `R14.AC1`, `R14.AC4` (revision `tool-call-diagnostics`): the oracle is the requirements' list of texts and types; the results are made up by the test with the texts of pi, Claude Code and `bin/with-lock.sh`, never recorded from the implementation. Each marker of `R14.AC4` sits in a line that the fixed message replaces, so a message taken from the result would show it.
+- `R4.AC10` and `R13.AC5`: a queued prompt handled at its own line would drop the second `tool_result` and move `time` back. Accepted change: queued prompts take effect at the next response ("Queued prompts"); the `R4.AC10` row checks the second tool call in A's trace, and the `R13.AC5` row writes the attachment after a `tool_result` later than the end of the call.
+- `R14.AC6`: a cut at 256 characters could split a token that the cleaner would no longer see. Accepted change: the message is cleaned before it is cut ("Why a tool call failed"); the check puts the token at the start of the line, and the 300-character line of `R14.AC5` holds no secret.
+- `R7.AC1`: a factory updated while a round runs would set aside every cursor entry of `session-trace-hierarchy`, since the revision adds fields. Accepted change: such an entry is completed ("The cursor entry"), and the row checks it.
+- `R16.AC3`: a compaction that comes while a Claude Code response is held would not know that response's model. Accepted change: `cmodel` is set at the first line of a response ("Compactions"), and the row holds a response at the boundary.
+- `R16.AC6`, `R16.AC7`, `R14.AC5`: the expected times and the 256 characters are literals of the test, or slices of its own text.
+- `R17.AC1` to `R17.AC3`: an example proof over the commands the requirements list. A property proof is not needed: the kinds are a fixed table and the commands of the checks enumerate its rows and its order.
+
 No proposed change was rejected. No criterion is unverifiable.
 
 ## Requirement Coverage
@@ -610,9 +770,9 @@ No proposed change was rejected. No criterion is unverifiable.
 | Requirement | Covered By |
 | --- | --- |
 | `R1` | Session folders (`session_files`), the disabled exits; checks R1.AC1–AC8 in `tests/sessions.test.sh` |
-| `R2` | Reading a session file, Claude Code responses, The records (`gen_ai.chat`, `agent.compaction`, agent attributes); checks R2.AC1–AC15 |
+| `R2` | Reading a session file, Claude Code responses, The records (`gen_ai.chat`, `agent.compaction`, agent attributes), A failed call of the model (the inferred model); checks R2.AC1–AC16 |
 | `R3` | Pending calls in the cursor, The records (`agent.tool_call`); checks R3.AC1–AC7 |
-| `R4` | Prompts and the item of a response, item attributes; checks R4.AC1–AC9 |
+| `R4` | Prompts and the item of a response, item attributes, Queued prompts; checks R4.AC1–AC10 |
 | `R5` | `round_span_id`, `links` on `agent.turn`; checks R5.AC1–AC3 |
 | `R6` | Content in `full` only, on `gen_ai.chat` and `agent.tool_call`; checks R6.AC1–AC6 |
 | `R7` | The cursor of a session file, checkpoints, derived identifiers, batches; checks R7.AC1–AC7 |
@@ -621,11 +781,16 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R10` | The roots and the final export, the `tree` object, Spool spans; checks R10.AC1–AC11 |
 | `R11` | `--final` in `parse_args` and `run`, `tree.final`, `bin/close.py`; checks R11.AC1–AC6 |
 | `R12` | Scope; Spool spans; checks R12.AC1–AC5 |
-| `R13` | Dispatch links: dispatches, `asked`, `asks`, matching in the closing pass; checks R13.AC1–AC4 |
+| `R13` | Dispatch links: dispatches, `asked`, `asks`, matching in the closing pass; Queued prompts; checks R13.AC1–AC5 |
+| `R14` | Why a tool call failed: the lines, the status line, the error types, the message; checks R14.AC1–AC7 |
+| `R15` | A failed call of the model; checks R15.AC1–AC6 |
+| `R16` | Compactions: `cmodel`, the attributes, the times; checks R16.AC1–AC7 |
+| `R17` | Reading a shell command: simple commands, the program, the kind; checks R17.AC1–AC4 |
+| `R18` | Skills: the skills of a call, `skill`, `turn.skills`, `traces[key].skills`; checks R18.AC1–AC3 |
 | `NFR1` | Standard library only (`shlex`, `hashlib`); the test file under both `PATH`s; `tests/lint.sh` |
 | `NFR2` | The cycle is never reached while disabled; R1.AC7, R11.AC2 |
 | `NFR3` | Files opened `rb`, never written or locked; R1.AC8 |
-| `NFR4` | `content` only in `full`, cleaned; dispatches keep a hash; R6 |
+| `NFR4` | `content` only in `full`, cleaned; dispatches keep a hash; a failed result keeps a type, a code and a fixed message, its line only in `full`, cleaned; a call keeps a kind and skill names; R6, R14.AC4, R14.AC6, R15.AC4, R17.AC1 |
 | `NFR5` | Entries and tree saved after every 2xx only; derived identifiers; `stretch`; `roots_sent`; `tree.final`; R7, R9.AC7, R10.AC8, R11.AC3, R11.AC6 |
 | `NFR6` | Reading from `offset`; held lines read again only while a response is held; R7.AC1, R7.AC3, R2.AC13 |
 | `NFR7` | Times of each parent from its children's; one root per trace; R8.AC4, R9.AC4, R10.AC5, R10.AC6, R10.AC9, R10.AC10 |
@@ -645,3 +810,9 @@ No proposed change was rejected. No criterion is unverifiable.
 - `factory_item_span_id(item)` and `round_span_id` ("Identifiers"): B gives `item.phase` spans `factory_item_span_id` as parent through "Spool spans", with no change of its own.
 - `scripts/close.py`: one word (`--once` → `--final`); no other item of the Queue changes it.
 - `references/running.md` section 11 and `tests/telemetry-round.test.sh`: B, C, E and F add names to the same table; each adds its rows, and the merge keeps them all.
+
+Revision `tool-call-diagnostics` (item D):
+
+- `scripts/telemetry.py`: the reader of this feature (`Reader`, the records, the cursor entry). `session-trace-hierarchy` (A) is merged first: this branch merged it at `7e61355` and merges it again if its tasks change its design. `exporter-redaction-payload-resource` (C) changes `clean` and `to_span`; the status message goes through both, and the merge keeps C's cleaner. `lock-and-git-telemetry` (E) and `continuous-agent-metrics` (F) change `_export_spool` and the spool's entry of `cursors.json`, which this revision does not touch; whichever is merged second merges the other and keeps both.
+- `tests/sessions.test.sh`: A's checks, merged first; this revision adds one function per new criterion, a check to `c_R7_AC1`, and the closing count `(126)`.
+- `references/running.md`: no change; the revision adds attributes, not span names.
