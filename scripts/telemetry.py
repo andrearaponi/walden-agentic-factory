@@ -1635,18 +1635,16 @@ class Reader:
         if self.kind == "claude" and obj.get("isSidechain") is True:
             return
         moment = _iso_seconds(obj.get("timestamp"))
+        # the timestamp of a queued prompt is when it was sent, not when the line was written
+        queued = self.kind == "claude" and _queued_text(obj) is not None
         try:
-            if self.kind == "claude" and _queued_text(obj) is not None:
-                # its timestamp is when it was sent, not when the line was written
-                self.queue(start, _queued_text(obj), moment)
-                return
             if self.kind == "pi":
                 self.pi_line(start, obj, moment)
             else:
                 self.claude_line(start, obj, moment)
         except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
             pass    # a line of a shape nobody foresaw is skipped: it never stops the file
-        if moment is not None:
+        if moment is not None and not queued:
             self.s["time"] = _fmt(moment)
             if self.s["first"] is None:
                 self.s["first"] = self.s["time"]
@@ -1709,6 +1707,8 @@ class Reader:
             meta = obj.get("compactMetadata") if isinstance(obj.get("compactMetadata"), dict) else {}
             self.compaction(start, _name(obj.get("uuid")), None, moment, meta.get("preTokens"),
                             meta.get("postTokens"), meta.get("durationMs"))
+        elif _queued_text(obj) is not None:
+            self.queue(start, _queued_text(obj), moment)
 
     # ------------------------------------------------------------ prompts and items
 
