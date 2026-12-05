@@ -1615,9 +1615,10 @@ class Reader:
             s["agent"] = _name(obj.get("name")) or s["agent"]
         elif kind == "model_change":
             s["model"] = _name(obj.get("modelId")) or s["model"]
+            s["cmodel"] = _name(obj.get("modelId")) or s["cmodel"]
             s["provider"] = _name(obj.get("provider")) or s["provider"]
         elif kind == "compaction":
-            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment)
+            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment, obj.get("tokensBefore"))
         elif kind == "message" and isinstance(obj.get("message"), dict):
             message = obj["message"]
             role = message.get("role")
@@ -1658,7 +1659,9 @@ class Reader:
                 self.prompt(start, _text_parts(content) or "", moment,
                             summary=obj.get("isCompactSummary") is True)
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
-            self.compaction(start, _name(obj.get("uuid")), None, moment)
+            meta = obj.get("compactMetadata") if isinstance(obj.get("compactMetadata"), dict) else {}
+            self.compaction(start, _name(obj.get("uuid")), None, moment, meta.get("preTokens"),
+                            meta.get("postTokens"), meta.get("durationMs"))
 
     # ------------------------------------------------------------ prompts and items
 
@@ -1906,17 +1909,30 @@ class Reader:
         self.add_nanos("agent.turn", turn["span"], self.in_session(turn["item"], times), turn["item"], times,
                        None, attrs, {}, links)
 
-    def compaction(self, start, entry_id, usage, moment):
+    def compaction(self, start, entry_id, usage, moment, before, after=None, duration=None):
+        """The agent.compaction record of a compaction line: before and after are the sizes of
+        the context in tokens, duration in milliseconds, each when the session records it."""
         item, source = self.choose(None)
         entry_id = entry_id or "@%d:%d" % (self.generation, start)
-        attrs = {}
+        attrs = {"gen_ai.operation.name": "compaction"}
+        if self.s["conversation"]:
+            attrs["gen_ai.conversation.id"] = self.s["conversation"]
+        if self.s["cmodel"]:
+            attrs["gen_ai.request.model"] = self.s["cmodel"]
+        for key, value in (("before", before), ("after", after)):
+            if _count(value) is not None:
+                attrs["factory.compaction.tokens_" + key] = value
         if isinstance(usage, dict):
             self.tokens(attrs, usage.get("input"), usage.get("output"), usage.get("cacheRead"), usage.get("cacheWrite"))
             self.pi_cost(attrs, usage)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = self.scope(item)
-        times = self.times(moment, moment)
+        end = moment if moment is not None else _dec(self.s["time"])
+        begin = _dec(self.s["time"])        # the line before it
+        if _count(duration) is not None and end is not None:
+            begin = max(end - Decimal(duration) / 1000, Decimal(0))
+        times = self.times(begin, end)
         if times is not None:
             self.add_nanos("agent.compaction", self.span_id("agent.compaction", entry_id),
                            self.in_session(item, times), item, times, None, attrs, {}, [])
@@ -2074,6 +2090,7 @@ class Reader:
         attrs = {"gen_ai.operation.name": "chat"}
         provider = _name(message.get("provider")) or s["provider"]
         model = _name(message.get("model")) or s["model"]
+        s["cmodel"] = model or s["cmodel"]
         if provider:
             attrs["gen_ai.provider.name"] = provider
         if model:
@@ -2148,6 +2165,8 @@ class Reader:
             self.held = {"id": mid, "first": start, "begin": begin if begin is not None else moment,
                          "end": None, "usage": None, "model": None, "calls": [], "results": {}, "names": set(),
                          "thinking": [], "texts": [], "prompt": prompt}
+            # known from its first line: a compact_boundary may come while the response is held
+            s["cmodel"] = _name(model) or s["cmodel"]
         held = self.held
         content = message.get("content")
         if isinstance(content, str):

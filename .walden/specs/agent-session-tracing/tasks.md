@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:30:14Z
+last_modified: 2026-12-05T13:32:28Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -823,7 +823,7 @@ Conventions of every task below:
     - `R2.AC16`: a pi response of model `m-one` without `responseModel` carries `gen_ai.response.model` `m-one` and `factory.model.inferred` `true`; a pi response with no model, in a file with no `model_change`, carries neither.
     - `R2.AC3`, changed: the first version's checks, and a pi response with `responseModel` `m-two` carries no `factory.model.inferred`; the check's name is `a pi response with responseModel carries no factory.model.inferred`.
 
-- [ ] 21. Complete each compaction: operation, conversation, model, sizes and times
+- [x] 21. Complete each compaction: operation, conversation, model, sizes and times
   - Requirements: `R16.AC1`, `R16.AC2`, `R16.AC3`, `R16.AC4`, `R16.AC5`, `R16.AC6`, `R16.AC7`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "Compactions"), Testability Matrix (rows `R16.AC1` to `R16.AC7`)
   - Verification:
