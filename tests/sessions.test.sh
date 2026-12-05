@@ -36,6 +36,7 @@ R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
 R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 R14.AC5 R14.AC6 R14.AC7 \
 R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 \
+R16.AC1 R16.AC2 R16.AC3 R16.AC4 R16.AC5 R16.AC6 R16.AC7 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
@@ -1916,6 +1917,94 @@ put(pip("bad"), *pi_head("bad"), pi_asst("p-1", stopReason="error"), pi_user("ne
   end_crit
 }
 
+# ================================================================ R16
+
+# ZPRE: a pi compaction with the size of the context before it, and a Claude Code
+# compact_boundary with its metadata.
+ZPRE='
+def pic(i, ts=Z, **fields): return dict(pi_compaction(i, ts=ts), **fields)
+def ccc(c, ts, **meta): return cc(c, "system", ts, subtype="compact_boundary", **({"compactMetadata": meta} if meta else {}))
+'
+ZQ='
+def comp(kind, conversation):
+    x = [s for s in named("agent.compaction") if V(s, "gen_ai.conversation.id") == conversation]
+    return x[0] if len(x) == 1 else {"found": len(x)}
+def pcomp(c, i="cp-1"): return by()[sid("agent.compaction", PS(c), i)]
+def span_times(s): return [s["startTimeUnixNano"], s["endTimeUnixNano"]]
+'
+# two_compactions: one of pi, in session s-one, and one of Claude Code, in c-sess.
+two_compactions() {
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pic("cp-1", tokensBefore=180000))
+put(ccp("c-sess"), ccc("c-sess", T(1), preTokens=170000, postTokens=9000), cc_user("c-sess", "next", T(2)))'
+}
+
+c_R16_AC1() {
+  begin R16.AC1; start_mock
+  two_compactions
+  once
+  ok "both compactions carry gen_ai.operation.name compaction" 'chk([V(s, "gen_ai.operation.name") for s in named("agent.compaction")], ["compaction"] * 2)'
+  end_crit
+}
+
+c_R16_AC2() {
+  begin R16.AC2; start_mock
+  two_compactions
+  once
+  ok "each compaction carries the conversation of its session" 'chk(sorted(V(s, "gen_ai.conversation.id") or "" for s in named("agent.compaction")), ["c-sess", "s-one"])'
+  end_crit
+}
+
+c_R16_AC3() {
+  begin R16.AC3; start_mock
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pic("cp-1"))
+put(pip("s-change"), *pi_head("s-change"), pi_asst("p-1"), *(pi_head("s-change", model="m-two", provider="p-one")[1:]), pic("cp-1"))
+put(ccp("c-held"), cc_asst("c-held", "m-1", [cc_use("tu-1")], T(1)), ccc("c-held", T(2)), cc_asst("c-held", "m-1", [cc_text("b")], T(3)), cc_res("c-held", "tu-1", ts=T(4)), cc_user("c-held", "next", T(5)))
+put(pip("s-first"), pic("cp-1"), *pi_head("s-first"))'
+  once
+  ok "pi: the model of the last response, or of a later model_change" "$ZQ"'chk([V(pcomp("s-one"), "gen_ai.request.model"), V(pcomp("s-change"), "gen_ai.request.model")], ["m-one", "m-two"])'
+  ok "Claude Code: the model of the response held at the boundary" "$ZQ"'chk(V(comp("claude", "c-held"), "gen_ai.request.model"), "c-model")'
+  ok "a compaction on the first line of its file carries none" "$ZQ"'chk("gen_ai.request.model" in A(pcomp("s-first")), False)'
+  end_crit
+}
+
+c_R16_AC4() {
+  begin R16.AC4; start_mock
+  two_compactions
+  once
+  ok "factory.compaction.tokens_before from tokensBefore and preTokens" "$ZQ"'chk([A(pcomp("s-one")).get("factory.compaction.tokens_before"), A(comp("claude", "c-sess")).get("factory.compaction.tokens_before")], [{"intValue": "180000"}, {"intValue": "170000"}])'
+  end_crit
+}
+
+c_R16_AC5() {
+  begin R16.AC5; start_mock
+  two_compactions
+  once
+  ok "factory.compaction.tokens_after from postTokens, none for pi" "$ZQ"'chk([A(comp("claude", "c-sess")).get("factory.compaction.tokens_after"), "factory.compaction.tokens_after" in A(pcomp("s-one"))], [{"intValue": "9000"}, False])'
+  end_crit
+}
+
+c_R16_AC6() {
+  begin R16.AC6; start_mock
+  sess "$ZPRE"'put(ccp("c-d"), cc_user("c-d", "go", T(1)), ccc("c-d", T(60), durationMs=41000), cc_asst("c-d", "m-1", [cc_text("a")], T(70)), cc_user("c-d", "next", T(71)))'
+  final
+  ok "the boundary at 00:01:00 with durationMs 41000 starts 41 seconds before" "$ZQ"'chk(span_times(comp("claude", "c-d")), ["1767225619000000000", "1767225660000000000"])'
+  ok "its agent.session holds it" 's = by()[session(CS("c-d"), "")]; chk(s["startTimeUnixNano"], "1767225619000000000")'
+  end_crit
+}
+
+c_R16_AC7() {
+  begin R16.AC7; start_mock
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pi_user("go", ts=T(10)), pic("cp-1", ts=T(30)))
+put(pip("s-first"), pic("cp-1", ts=T(30)), *pi_head("s-first"))'
+  once
+  ok "without a duration: from the line before it to its own line" "$ZQ"'chk(span_times(pcomp("s-one")), ["1767225610000000000", "1767225630000000000"])'
+  ok "on the first line of its file: its own time, twice" "$ZQ"'chk(span_times(pcomp("s-first")), ["1767225630000000000"] * 2)'
+  end_crit
+}
+
 # ================================================================ R17
 
 # KPRE: pi bash calls with these commands, and factory.cmd.kind of each of their spans.
@@ -2022,6 +2111,8 @@ run_criterion() {
     R14.AC5) c_R14_AC5 ;; R14.AC6) c_R14_AC6 ;; R14.AC7) c_R14_AC7 ;;
     R15.AC1) c_R15_AC1 ;; R15.AC2) c_R15_AC2 ;; R15.AC3) c_R15_AC3 ;; R15.AC4) c_R15_AC4 ;;
     R15.AC5) c_R15_AC5 ;; R15.AC6) c_R15_AC6 ;;
+    R16.AC1) c_R16_AC1 ;; R16.AC2) c_R16_AC2 ;; R16.AC3) c_R16_AC3 ;; R16.AC4) c_R16_AC4 ;;
+    R16.AC5) c_R16_AC5 ;; R16.AC6) c_R16_AC6 ;; R16.AC7) c_R16_AC7 ;;
     R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
   esac
 }
