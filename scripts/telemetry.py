@@ -63,7 +63,7 @@ its children, with the identifier its children already named: a turn when the ne
 response comes, a session when its file has ended, and the roots of the traces, factory.item and
 factory.round, only by --final, which also ends every open turn and session. With the spans of each
 batch of a session file go the metrics of its responses, the gen_ai.chat records: their tokens and
-durations as histograms. The records of a
+durations as histograms, and the cost that the CLI recorded with each, factory.cost.usd. The records of a
 session are built in memory and never go through the spool; the cursor of a session file, with the state of its reader, is
 saved in cursors.json under the real path of the file, after the collector answered 2xx.
 Standard library only, Python 3.9 or later.
@@ -681,12 +681,14 @@ def histogram_metric(name, unit, bounds, observations, series):
     return {"name": name, "unit": unit, "histogram": {"aggregationTemporality": 1, "dataPoints": points}}
 
 
-def sum_metric(name, unit, observations, series):
-    """A monotonic delta sum of the observations, one point per set of attributes; None with none."""
+def sum_metric(name, unit, observations, series, value_key="asInt"):
+    """A monotonic delta sum of the observations, one point per set of attributes; None with none.
+    value_key is "asDouble" for observations that are not integers."""
     points = []
     for attributes, group in _by_attributes(observations):
         point = _point_times(series, name, attributes, group)
-        point.update({"asInt": str(sum(observation[2] for observation in group)), "attributes": attributes})
+        total = sum(observation[2] for observation in group)
+        point.update({value_key: str(total) if value_key == "asInt" else float(total), "attributes": attributes})
         points.append(point)
     if not points:
         return None
@@ -747,7 +749,8 @@ TOKEN_TYPES = (("input", "gen_ai.usage.input_tokens"), ("output", "gen_ai.usage.
 def response_metrics(records, cfg, series):
     """The metrics of the responses of a batch of session records; series gets the times of their
     points."""
-    tokens, durations = [], []
+    from decimal import Decimal
+    tokens, durations, costs = [], [], []
     for rec in records:
         if rec["name"] != "gen_ai.chat":
             continue
@@ -761,8 +764,14 @@ def response_metrics(records, cfg, series):
                 typed = attributes + [{"key": "gen_ai.token.type", "value": {"stringValue": kind}}]
                 tokens.append((typed, rec["start"], rec["end"], amount))
         durations.append((attributes, rec["start"], rec["end"], max(rec["end"] - rec["start"], 0) / 1e9))
+    for rec in records:
+        cost = rec["attrs"].get("factory.cost.estimated_usd")
+        if rec["name"] == "gen_ai.chat" and isinstance(cost, (int, Decimal)):
+            attributes = _point_attributes(rec, cfg, ("gen_ai.provider.name", "gen_ai.request.model"))
+            costs.append((attributes, rec["start"], rec["end"], max(cost, 0)))     # the sum is monotonic
     metrics = [histogram_metric("gen_ai.client.token.usage", "{token}", TOKEN_BOUNDS, tokens, series),
-               histogram_metric("gen_ai.client.operation.duration", "s", DURATION_BOUNDS, durations, series)]
+               histogram_metric("gen_ai.client.operation.duration", "s", DURATION_BOUNDS, durations, series),
+               sum_metric("factory.cost.usd", "{USD}", costs, series, "asDouble")]
     return [metric for metric in metrics if metric is not None]
 
 

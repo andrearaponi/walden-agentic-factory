@@ -263,6 +263,7 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 | `factory.code.files_changed` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
 | `gen_ai.client.token.usage` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the tokens of each response, per token type | none: a metric has no trace |
 | `gen_ai.client.operation.duration` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the seconds of each response | none: a metric has no trace |
+| `factory.cost.usd` | metric | the export of `bin/telemetry.py`, from the session files: the cost that pi records with each response, and the total that Claude Code records for a session that has ended | none: a metric has no trace |
 
 The points of the two `factory.lock.*.duration` histograms and of the three `factory.code.*` counters are deltas. To get a total, sum the points of each series, which is a metric with its attributes.
 
