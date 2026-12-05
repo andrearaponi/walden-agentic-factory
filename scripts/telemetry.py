@@ -63,6 +63,7 @@ import time
 from decimal import Decimal
 
 NAME = "walden-agentic-factory"
+VERSION = "0.2.1"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL = os.path.realpath(ROOT)
 STATE = os.path.join(ROOT, "state", "telemetry")
@@ -200,6 +201,8 @@ class Config:
 
     def _build_resource(self):
         merged = {"service.name": (NAME, False)}
+        for key, value in detected_resource({key for key, _ in self.resource_pairs}):
+            merged[key] = (value, False)    # computed here, never cleaned
         for key, value in self.resource_pairs:
             merged[key] = (value, True)
         if self.service_name:
@@ -216,6 +219,47 @@ class Config:
                     value = self.cleaner.clean(value)[0]
             attributes.append({"key": key, "value": {"stringValue": value}})
         return attributes
+
+
+# ---------------------------------------------------------------- the resource
+
+HOST_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "i386": "x86",
+             "i686": "x86", "x86": "x86", "armv7l": "arm32", "ppc64": "ppc64", "ppc64le": "ppc64",
+             "s390x": "s390x"}
+
+
+def base_commit():
+    """The commit of the product that state/origin records, or None. Only the hexadecimal word:
+    the rest of the line can name a path."""
+    try:
+        with open(os.path.join(ROOT, "state", "origin"), encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("product-commit:"):
+                    word = re.match(r"product-commit:[ \t]*([^\s,]*)", line).group(1)
+                    return word if re.fullmatch(r"[0-9a-fA-F]{7,40}", word) else None
+    except OSError:
+        pass
+    return None
+
+
+def detected_resource(pair_keys):
+    """[(key, value)] of the resource attributes the script computes; a pair of
+    OTEL_RESOURCE_ATTRIBUTES, whose keys are pair_keys, replaces any of them."""
+    import platform
+    found = [("service.version", VERSION), ("telemetry.sdk.name", NAME),
+             ("telemetry.sdk.language", "python"), ("telemetry.sdk.version", VERSION)]
+    if not pair_keys & {"deployment.environment.name", "deployment.environment"}:
+        found.append(("deployment.environment.name", "local"))
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system:
+        found.append(("os.type", system))
+    if machine:
+        found.append(("host.arch", HOST_ARCH.get(machine, machine)))
+    commit = base_commit()
+    if commit:
+        found.append(("factory.base_commit", commit))
+    return found
 
 
 # ---------------------------------------------------------------- identifiers

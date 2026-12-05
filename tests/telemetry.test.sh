@@ -20,7 +20,7 @@ done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 \
-R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 R2.AC17 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 \
@@ -138,8 +138,8 @@ T = "\n".join(r["text"] for r in R)
 '
 # q <mock folder> <python code>: runs the code with the requests of the mock loaded.
 # FROM=<n> q ... looks only at the requests after the n first.
-q() { python3 -B -c "$PRE
-$2" "$1" 2>&1; }
+q() { local d=$1 code=$2; shift 2; python3 -B -c "$PRE
+$code" "$d" "$@" 2>&1; }
 
 # ---------------------------------------------------------------- the factory and its spool
 
@@ -429,6 +429,120 @@ c_R2_AC11() {
   local n; n=$(nreq "$M_DIR"); spans r2
   tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=factory.round.id=forged -- --once
   eq "a pair of OTEL_RESOURCE_ATTRIBUTES cannot replace it" "$(FROM=$n q "$M_DIR" "$code")" "$want"
+  end_crit
+}
+
+# skill_version: the version that SKILL.md declares.
+skill_version() { sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$SKILL/SKILL.md" | head -n 1; }
+# res <key> [...]: key=value of the resource of the first request of $M_DIR (FROM applies), "absent" for none.
+res() {
+  q "$M_DIR" "d = A({'attributes': resources()[0]})
+print(' '.join(k + '=' + d.get(k, {}).get('stringValue', 'absent') for k in sys.argv[2:]))" "$@"
+}
+# origin <product-commit text>: a state/origin as scripts/factory-init.sh writes it.
+origin() {
+  mkdir -p "$F/state"
+  printf '%s\n' "skill: $(skill_version)" "product: $SCRATCH/the-product" "product-commit: $1" "made: 2026-12-05 11:00" > "$F/state/origin"
+}
+
+c_R2_AC12() {
+  begin R2.AC12; start_mock
+  local v; v=$(skill_version)
+  eq "SKILL.md declares a version" "$([ -n "$v" ] && echo yes || echo no)" yes
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "service.version is the version of SKILL.md" "$(res service.version)" "service.version=$v"
+  end_crit
+}
+
+c_R2_AC13() {
+  begin R2.AC13; start_mock
+  local v; v=$(skill_version)
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the three attributes of the SDK" "$(res telemetry.sdk.name telemetry.sdk.language telemetry.sdk.version)" \
+    "telemetry.sdk.name=walden-agentic-factory telemetry.sdk.language=python telemetry.sdk.version=$v"
+  end_crit
+}
+
+c_R2_AC14() {
+  begin R2.AC14; start_mock
+  local n
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "no pairs: local" "$(res deployment.environment.name)" "deployment.environment.name=local"
+  n=$(nreq "$M_DIR"); spans r2
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging -- --once
+  eq "a pair names the environment" "$(FROM=$n res deployment.environment.name)" "deployment.environment.name=staging"
+  n=$(nreq "$M_DIR"); spans r3
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test -- --once
+  eq "the old key is kept, and no .name is added" "$(FROM=$n res deployment.environment deployment.environment.name)" \
+    "deployment.environment=test deployment.environment.name=absent"
+  end_crit
+}
+
+# expected_os, expected_arch: os.type and host.arch of this machine, by the design's table.
+expected_os() { uname -s | tr '[:upper:]' '[:lower:]'; }
+expected_arch() {
+  local m; m=$(uname -m)
+  case $m in
+    x86_64 | amd64) echo amd64 ;;
+    aarch64 | arm64) echo arm64 ;;
+    i386 | i686 | x86) echo x86 ;;
+    armv7l) echo arm32 ;;
+    ppc64 | ppc64le) echo ppc64 ;;
+    *) printf '%s\n' "$m" | tr '[:upper:]' '[:lower:]' ;;
+  esac
+}
+
+c_R2_AC15() {
+  begin R2.AC15; start_mock
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "os.type and host.arch of this machine" "$(res os.type host.arch)" "os.type=$(expected_os) host.arch=$(expected_arch)"
+  end_crit
+}
+
+c_R2_AC16() {
+  begin R2.AC16; start_mock
+  local n
+  origin "e2e6cd9, with changes that are not committed"
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "a comma after the word: the word only" "$(res factory.base_commit)" "factory.base_commit=e2e6cd9"
+  n=$(nreq "$M_DIR"); spans r2
+  origin "e2e6cd9 of $SCRATCH/outer, the repository that it is in"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "a repository that it is in: the word only" "$(FROM=$n res factory.base_commit)" "factory.base_commit=e2e6cd9"
+  eq "its path is in no body" "$(FROM=$n q "$M_DIR" 'print(sys.argv[2] in T)' "$SCRATCH/outer")" "False"
+  n=$(nreq "$M_DIR"); spans r3
+  origin "not a repository"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "not a repository: exit 0" "$RC" 0
+  eq "not a repository: no factory.base_commit" "$(FROM=$n res factory.base_commit)" "factory.base_commit=absent"
+  n=$(nreq "$M_DIR"); spans r4
+  rm -f "$F/state/origin"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "no state/origin: exit 0" "$RC" 0
+  eq "no state/origin: no factory.base_commit" "$(FROM=$n res factory.base_commit)" "factory.base_commit=absent"
+  end_crit
+}
+
+c_R2_AC17() {
+  begin R2.AC17; start_mock
+  local n without
+  local code='d = A({"attributes": resources()[0]})
+print(" ".join(k + "=" + d.get(k, {}).get("stringValue", "absent") for k in
+  ("telemetry.sdk.name", "telemetry.sdk.language", "telemetry.sdk.version", "deployment.environment.name", "host.arch", "factory.base_commit")))'
+  origin "e2e6cd9"
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  without=$(q "$M_DIR" "$code")
+  has "without pairs the others are there" "$without" "factory.base_commit=e2e6cd9"
+  n=$(nreq "$M_DIR"); spans r2
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9 -- --once
+  eq "the pairs replace the computed attributes" "$(FROM=$n res service.version os.type)" "service.version=9.9.9 os.type=plan9"
+  eq "the others are as without them" "$(FROM=$n q "$M_DIR" "$code")" "$without"
   end_crit
 }
 
@@ -1177,6 +1291,8 @@ run_criterion() {
     R2.AC1) c_R2_AC1 ;; R2.AC2) c_R2_AC2 ;; R2.AC3) c_R2_AC3 ;; R2.AC4) c_R2_AC4 ;;
     R2.AC5) c_R2_AC5 ;; R2.AC6) c_R2_AC6 ;; R2.AC7) c_R2_AC7 ;; R2.AC8) c_R2_AC8 ;;
     R2.AC9) c_R2_AC9 ;; R2.AC10) c_R2_AC10 ;; R2.AC11) c_R2_AC11 ;;
+    R2.AC12) c_R2_AC12 ;; R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;;
+    R2.AC15) c_R2_AC15 ;; R2.AC16) c_R2_AC16 ;; R2.AC17) c_R2_AC17 ;;
     R3.AC1) c_R3_AC1 ;; R3.AC2) c_R3_AC2 ;; R3.AC3) c_R3_AC3 ;; R3.AC4) c_R3_AC4 ;;
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;; R3.AC8) c_R3_AC8 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
@@ -1205,10 +1321,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 61 ] && [ -z "$missing" ]; then
-    pass "every criterion of otel-core-and-exporter holds (61)"
+  if [ "$HELD_N" -eq 67 ] && [ -z "$missing" ]; then
+    pass "every criterion of otel-core-and-exporter holds (67)"
   else
-    fail "every criterion of otel-core-and-exporter holds (61)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of otel-core-and-exporter holds (67)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

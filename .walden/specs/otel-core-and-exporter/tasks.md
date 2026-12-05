@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:23:48Z
-last_modified: 2026-12-05T10:23:48Z
+last_modified: 2026-12-05T10:27:17Z
 approved_fingerprint: sha256:6a47ed076466e0b742da824c9c71881388e952b49536b6ef230dde8190ad021f
 source_design_approved_at: 2026-12-05T10:02:55Z
 source_design_fingerprint: sha256:11798d8a88f12f87674ecad7993bcc7e4144da5c11b2e65612545a4081eb677f
@@ -357,7 +357,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (the factory's plan, "Integration and delivery"; revision of round `wf-otel-r2`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run, each once, `tests/telemetry.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS), whose closing line is printed only when all 82 criteria held in that run, while the steps of tasks 1 to 12 run its criteria under the default `PATH` (`NFR1`); `tests/lint.sh`; and the files of the other features whose records pass through the cleaner, the caps and the resource: `tests/sessions.test.sh` (its `R6.AC5` accepts the 4 KB cap), `tests/hooks.test.sh`, `tests/lifecycle.test.sh`, `tests/telemetry-round.test.sh` and `tests/formats.test.sh`. A step of another file matches the start of its closing line without its count, which the revisions of those features change; `tests/lint.sh` and `tests/formats.test.sh`, which have no such line, print `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last step reads the tree after the runs: no Python run left bytecode.
   - Proofs run when the revision's tasks were written: see the board of the item.
 
-- [ ] 9. Give every export request the resource that tells builds and systems apart
+- [x] 9. Give every export request the resource that tells builds and systems apart
   - Requirements: `R2.AC12`, `R2.AC13`, `R2.AC14`, `R2.AC15`, `R2.AC16`, `R2.AC17`, `NFR8`, `C7`
   - Design: Architecture ("OTLP JSON mapping": the resource, `VERSION`, `factory.base_commit`; "Documentation": `CONTRIBUTING.md`), Testability Matrix (rows `R2.AC12` to `R2.AC17`)
   - Verification:
