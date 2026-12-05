@@ -351,7 +351,7 @@ Times of a record. The reader keeps times as `Decimal` seconds and converts each
 
 Numbers of a record. Each token attribute is a count, else 0, so it is an `int` and maps to `intValue` (`R2.AC4`). `factory.cost.estimated_usd` is a number converted with `Decimal(value)`, so an integer cost such as `0` or `2` maps to `doubleValue` too (`R2.AC6`); a cost that is not a number gives no attribute.
 
-**Identifiers** (`R7.AC5`, `R9.AC8`), each the first 16 hex characters of a SHA-256 of UTF-8 text, with the zero rule of `otel-core-and-exporter` (an all-zero value has its last character replaced with `1`):
+**Identifiers** (`R7.AC5`, `R9.AC8`), each `sha(text, 16)` of `scripts/telemetry.py`: the first 16 hex characters of a SHA-256 of the text encoded as UTF-8 with `surrogatepass` (an item of a spool record may hold a lone surrogate, which strict UTF-8 refuses), with the zero rule of `otel-core-and-exporter` (an all-zero value has its last character replaced with `1`); the test's formulas encode the same way:
 
 - `session` is `<kind>/<the file name without .jsonl>`, such as `pi/2026-01-01T00-00-00-000Z_s-one`;
 - `agent.turn`: `sha256("agent.turn\0" + session + "\0" + response_id)`, where `response_id` is the pi line's `id`, or the Claude Code `message.id`; when it has none, `"@" + generation + ":" + offset` of its first line. This is the identifier of the first version's response span, so a tool call's parent does not change;
@@ -816,7 +816,7 @@ No proposed change was rejected. No criterion is unverifiable.
 - `state/telemetry/cursors.json`: this revision adds the top-level `tree` key and fields of the `session` object. A later source keeps both.
 - `factory_item_span_id(item)` and `round_span_id` ("Identifiers"): B gives `item.phase` spans `factory_item_span_id` as parent through "Spool spans", with no change of its own.
 - `scripts/close.py`: one word (`--once` → `--final`); no other item of the Queue changes it.
-- `tests/telemetry.test.sh` (`c_R5_AC2`, `c_R5_AC5`): C's tasks rewrite the same checks (`exporter-redaction-payload-resource`); whichever is merged second keeps both changes, the scope left out of the compared list.
+- `tests/telemetry.test.sh`: this revision changes `c_R5_AC2` and `c_R5_AC5` (task 14), which C (`exporter-redaction-payload-resource`) does not change. C adds to `c_R4_AC17` a check ("a cut span name or body sets truncated only") that compares the exact keys of a spool span, which carries `factory.scope` once this revision is merged. This revision is merged first (Queue order), so C's check leaves `factory.scope` out of the compared keys, as `c_R5_AC2` and `c_R5_AC5` do here; C can make that change on its own branch before the merge, and the merge keeps it.
 - `tests/hooks.test.sh` (`c_R2_AC1`, `c_R9_AC8`): E (`lock-and-git-telemetry`) changes the same file; whichever is merged second keeps both changes.
 - `references/running.md` section 11 and `tests/telemetry-round.test.sh`: B, C, E and F add names to the same table; each adds its rows, and the merge keeps them all.
 
