@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T10:17:03Z
-last_modified: 2026-12-05T10:17:03Z
-approved_fingerprint: sha256:6afab29f0dc0b7f5496a78d6207a7115884456ba7f7746ccbf2e06552d458bd2
+approved_at: 2026-12-05T14:14:34Z
+last_modified: 2026-12-05T14:14:34Z
+approved_fingerprint: sha256:c42935f42620040acc2265b4641a23dfd41a98cff08db37f7830b324e1cccc3c
 ---
 
 # Requirements Document
@@ -336,7 +336,8 @@ In this document:
 
 - `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
 - `NFR2` No cost when off: while telemetry is disabled a hook writes no file, starts no process for telemetry and sends nothing. Bridged by `R1.AC1`, `R1.AC2` and `R1.AC3`.
-- `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked script or its standard output, also when the spool cannot be written or the collector is down. Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
+- `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked script or its standard output, also when the spool cannot be written or the collector is down. One case is outside this: a `SIGINT` sent to a waiting call of `bin/with-lock.sh` alone, not to its process group, ends the call while telemetry is enabled, as `SIGHUP` and `SIGTERM` do; while it is disabled, bash drops a `SIGINT` that only it received during a foreground command, and the call goes on waiting and runs its command.
+  <!-- assumed (round 1, finding 1.1): the exception is named, and the code keeps its traps. A trap cannot tell whether bash was running a foreground command when the signal came, so no trap can repeat bash's own handling of `SIGINT` in every window before the lock; a `SIGINT` to the process group (Ctrl-C in a terminal) ends the call in both cases, with the same status; no script of the factory sends `SIGINT` to a process; and ending the call is what the sender of a `SIGINT` asks for. --> Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
 - `NFR4` Non-blocking: a hook appends one line to a local file. It opens no network connection, takes no lock and does not wait for the exporter; only `bin/close.py` runs the exporter, and waits at most the bound of `R9.AC8`. Bridged by `R2.AC3`, `R2.AC4` and `R9.AC8`.
 - `NFR5` One format: every record that a hook writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to that script's reading of the spool. Bridged by `R2.AC1`.
 - `NFR6` Privacy: a command line, the text of an incident, the body of a notification and the subject of a commit are content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R3.AC11`, `R4.AC4`, `R7.AC3` and `R11.AC11`.
@@ -349,7 +350,7 @@ In this document:
 - `C2` The scripts changed are the six hooked scripts, and, for this revision, `scripts/telemetry.py`: its sampler (`R11`) and its export of metrics (`R10`, `R12`). A helper that more than one of them uses lives in `scripts/` and is copied to `bin/` as the other scripts are, or is written in each script.
 - `C3` No environment variable is added. The hooks read the settings of `otel-core-and-exporter`, and only to know whether telemetry is enabled.
 - `C4` The checks run against a scratch factory made by `tests/lib.sh#new_factory`, with stand-ins for Herdr and Walden as the existing tests use them, and a mock collector on `127.0.0.1`. No check touches the lock folder of the machine, a real Herdr, or any address but `127.0.0.1`, and no check notifies the person who runs it: the checks of `bin/notify.sh` run the real script with stand-ins for `herdr`, `osascript` and `notify-send`.
-- `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
+- `C5` `tests/lint.sh`, the test files of the hooked scripts and those of the other features that read `scripts/telemetry.py` pass, and `tests/hooks.test.sh` passes also under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`; `tests/run.sh`, under the default `PATH` and under that one, is run at the integration of the round, not by a task of this revision.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and the format of `bin/status.py --json` do not change. The lock journal keeps the files that `bin/status.py` reads, as they are.
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
