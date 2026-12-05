@@ -2343,6 +2343,22 @@ daemon_start() {
   track_daemon
 }
 
+# hierarchy_entry <session>: its cursor entry as session-trace-hierarchy shaped it, without the fields
+# of tool-call-diagnostics, and with 0.5 of its cost already added.
+hierarchy_entry() {
+  python3 -B -c '
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+[s] = [v["session"] for k, v in data["sources"].items() if k.endswith("/" + sys.argv[2] + ".jsonl")]
+for key in ("cmodel", "skill", "queued"): del s[key]
+for call in s["calls"]: del call["kind"], call["skills"]
+if s["turn"]: del s["turn"]["skills"]
+for trace in s["traces"].values(): del trace["skills"]
+s["cost_added"] = "0.5"
+json.dump(data, open(path, "w"))' "$F/state/telemetry/cursors.json" "$1"
+}
+
 c_R17_AC7() {
   begin R17.AC7; start_mock
   costed c-one go 1.25
@@ -2376,6 +2392,18 @@ print(b["startTimeUnixNano"] == a["timeUnixNano"], int(b["timeUnixNano"]) > int(
   wait_cost 0.75 || fail "$(nm "the second daemon adds 0.75")" "no point in 10 s: $(mq "print(costs())")"
   tel "$(ep "$M_PORT")" -- --stop; eq "the second --stop exits 0" "$RC" 0
   eq "exactly two cost points were received" "$(mq "print(costs())")" "[1.25, 0.75]"
+
+  # an entry of an earlier shape that has the cost fields is completed, not read again from 0
+  again
+  costed c-old go 1.25
+  mo; eq "--once before the entry is of the earlier shape exits 0" "$RC" 0
+  eq "it sent the two responses" "$(mq "print(len(sp('gen_ai.chat')))")" 2
+  hierarchy_entry c-old
+  n=$(nreq "$M_DIR")
+  ended_later c-two t-impl 100
+  mo; eq "--once on a hierarchy entry with the cost fields, whose file ended, exits 0" "$RC" 0
+  eq "only the 0.75 that it did not have is added" "$(FROM=$n mq "print(costs())")" "[0.75]"
+  eq "and no response before its offset is sent again" "$(FROM=$n mq "print(len(sp('gen_ai.chat')))")" 0
   end_crit
 }
 
