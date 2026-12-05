@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:53:50Z
+last_modified: 2026-12-05T12:57:07Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -631,7 +631,7 @@ Conventions of every task below:
     - `R11.AC5`: a scratch round as `tests/close.test.sh` makes it, with a session file and the mock collector, telemetry enabled: `bin/close.py` returns, and the mock received the `factory.round` span and the `agent.session` span of that session.
     - `R11.AC3`, added: in the check of task 11, the roots too arrive with the `--once` after the failed `--final`, with the `spanId` values the test computes, each once; the check's name is `the factory.item and factory.round spans of the failed final export arrive with the next --once, each once`.
 
-- [ ] 14. Give spool spans without a parent the root of their trace, and every span its scope
+- [x] 14. Give spool spans without a parent the root of their trace, and every span its scope
   - Requirements: `R10.AC4`, `R10.AC9`, `R10.AC10`, `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `R12.AC5`, `NFR7`
   - Design: Architecture ("Spool spans", "Scope", "The records": scope attribute), Shared files, Testability Matrix (rows `R10.AC4`, `R10.AC9`, `R10.AC10`, `R12`)
   - Verification:
