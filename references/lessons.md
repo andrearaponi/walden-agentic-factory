@@ -320,6 +320,8 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 24. `bin/preflight-delivery.sh --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.
 25. An output folder for each running instance in the end-to-end harness of a repository, so that a build cannot change an instance that is running. It belongs to the repository: propose it as a maintenance item.
 26. A check that the installed copy of the skill is the commit it was installed from. That a retrospective never edits the skill is a sentence today, and `install.sh` replaces an edited copy without saying that it had changed.
+27. `bin/status.py`: a line under Attention when the context of an agent passes a threshold, so that a reviewer that nobody reset between items is seen. Today the reset is a sentence in a role and in the plan (section 9).
+28. A mode of `bin/preflight-delivery.sh` that reads `gh pr checks` and names each job of a pull request that has not finished or did not pass. Today waiting for the whole CI is a sentence (section 5).
 
 ## 12. Adopted, not yet judged by a round
 
