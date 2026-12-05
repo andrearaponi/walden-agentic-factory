@@ -1312,6 +1312,25 @@ def tool_failure(kind, name, text, cleaner):
     return {"type": error, "code": code, "message": message}
 
 
+def model_failure(stop, output, response_id, said, cleaner):
+    """(error type, status message) of a call of the model that failed or gave nothing, else None.
+    said is the errorMessage of the response; cleaner is None while the capture is not full."""
+    if stop == "error":
+        error = "model_error"
+    elif stop == "aborted":
+        error = "aborted"
+    elif _tokens(output) == 0 and response_id is None:
+        error = "empty_model_response"
+    else:
+        return None
+    message = FIXED_MESSAGES[error]
+    if cleaner is not None and isinstance(said, str):
+        lines = _lines(PEM.sub(REDACTED, said))
+        if lines:
+            message = message_line(lines[0], cleaner)
+    return error, message
+
+
 class Context:
     """What an export cycle reads once for every session file."""
 
@@ -1833,9 +1852,10 @@ class Reader:
     def span_id(self, name, key):
         return sha("%s\0%s\0%s" % (name, self.session, key), 16)
 
-    def emit_response(self, rid, attrs, start, end, item, source, scope, content):
+    def emit_response(self, rid, attrs, start, end, item, source, scope, content, failure):
         """A complete response: its gen_ai.chat record, and its turn, which opens. The span
-        identifier of the agent.turn span that the turn will become."""
+        identifier of the agent.turn span that the turn will become. failure is that of
+        model_failure."""
         turn = self.span_id("agent.turn", rid)
         asked, self.s["asked"] = self.s["asked"], None
         if asked:       # the prompt this response answers goes into the open session of its trace
@@ -1845,8 +1865,12 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = scope
-        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
-                         attrs, content, [])
+        if failure:
+            attrs["error.type"] = failure[0]
+        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end,
+                         "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure[1]
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
                           "start": times[0] if times else None, "end": times[1] if times else None,
                           "skills": []}
@@ -2056,6 +2080,9 @@ class Reader:
             attrs["gen_ai.request.model"] = model
         if _name(message.get("responseModel")):
             attrs["gen_ai.response.model"] = message["responseModel"]
+        elif model:
+            attrs["gen_ai.response.model"] = model
+            attrs["factory.model.inferred"] = True
         if _name(message.get("responseId")):
             attrs["gen_ai.response.id"] = message["responseId"]
         if s["conversation"]:
@@ -2072,7 +2099,9 @@ class Reader:
         s["prompt"] = None
         s["skill"] = None
         scope = self.scope(item, names)
-        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
+        failure = model_failure(message.get("stopReason"), usage.get("output"), _name(message.get("responseId")),
+                                message.get("errorMessage"), self.ctx.cleaner if self.ctx.full else None)
+        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts, failure)
         for call_id, name, when, reading in calls:
             self.pend(self.pending(call_id, name, span_id, item, source, scope,
                                    when if when is not None else _dec(s["time"]), start, reading))
@@ -2202,7 +2231,8 @@ class Reader:
         texts = self.turn_content(held["prompt"], held["thinking"], held["texts"])
         end = held["end"] if held["end"] is not None else held["begin"]
         scope = self.scope(item, held["names"])
-        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
+        failure = model_failure(None, usage.get("output_tokens"), held["id"], None, None)
+        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts, failure)
         for call_id, name, when, line, reading in held["calls"]:
             call = self.pending(call_id, name, span_id, item, source, scope, when, line, reading)
             if call_id in held["results"]:
