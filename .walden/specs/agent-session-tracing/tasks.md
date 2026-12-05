@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T12:49:51Z
+last_modified: 2026-12-05T12:51:34Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -525,7 +525,7 @@ Conventions of every task below:
     - `R1.AC8`, `R6.AC1`, `R6.AC6`: the files and captures of the first version, the run ending with `--final`, each with the line quoted in its step. `R7.AC2`: the daemon run of the first version, then `--final`: three `gen_ai.chat` and three `agent.turn` spans, each `spanId` once over all requests. `R7.AC5`: the `agent.turn` and `gen_ai.chat` `spanId` values of a response equal the formulas, in two runs through `--final` with `cursors.json` removed between them.
     - `R7.AC1`: the runs of the first version, the turns of the last run completed by `--final`, at least one span received and each `spanId` once over both runs and `--final`. Added: a cursor entry written by the check in the first version's shape (the ten fields, with a pending call without `scope`) at the offset after two responses of a pi file, a third response appended, `--once`: the `gen_ai.chat` of the appended response arrives, and no `agent.turn` with the `spanId` of the first or the second response and no `gen_ai.chat` of the first two (the first version sent their turns already, and the completed entry has no open turn); the check's name is `a cursor entry of the first version goes on from its offset and sends only the appended response`.
 
-- [ ] 12. Put the turns of a response in the trace of its item, with the agent attributes on every span of a session and the texts on `gen_ai.chat`
+- [x] 12. Put the turns of a response in the trace of its item, with the agent attributes on every span of a session and the texts on `gen_ai.chat`
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R5.AC1`, `R5.AC3`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R2.AC10`, `R6.AC2`, `R6.AC5`, `NFR4`
   - Design: Architecture ("Prompts and the item of a response"; "The records": agent attributes, item attributes, links, content), Testability Matrix (rows of the criteria named here)
   - Verification:

@@ -1115,7 +1115,7 @@ def _cells(line):
 
 
 def read_items():
-    """{id: {"worktree", "phase", "holders"}} from board/STATUS.md, "## Items", as scripts/approve.sh reads it."""
+    """{id: {"worktree", "holders"}} from board/STATUS.md, "## Items", as scripts/approve.sh reads it."""
     items = {}
     try:
         with open(os.path.join(ROOT, "board", "STATUS.md"), encoding="utf-8") as handle:
@@ -1141,9 +1141,7 @@ def read_items():
         if not re.fullmatch(ID_CHARS + "+", item) or item in items:
             continue
         match = re.match(ID_CHARS + "+", cells[3])
-        words = cells[4].split()
         items[item] = {"worktree": match.group(0) if match else "",
-                       "phase": words[0] if words else "",
                        "holders": set(re.findall(ID_CHARS + "+", cells[5]))}
     return items
 
@@ -1317,11 +1315,7 @@ class Reader:
     def item_attrs(self, item, source):
         if not item:
             return {}
-        attrs = {"factory.item.id": item, "factory.item.source": source}
-        phase = self.ctx.items.get(item, {}).get("phase")
-        if phase:
-            attrs["factory.item.phase"] = phase
-        return attrs
+        return {"factory.item.id": item, "factory.item.source": source}
 
     def scope(self, item, names=None):
         """The factory.scope of what a response, or a compaction, makes."""
