@@ -24,7 +24,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 R1.AC8 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 \
 R5.AC1 R5.AC2 R5.AC3 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
@@ -33,7 +33,7 @@ R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
-R13.AC1 R13.AC2 R13.AC3 R13.AC4 "
+R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -221,6 +221,7 @@ def cc_text(t): return {"type": "text", "text": t}
 def cc_think(t): return {"type": "thinking", "thinking": t}
 def cc_use(tid, name="bash", inp=None): return {"type": "tool_use", "id": tid, "name": name, "input": {"command": "ls"} if inp is None else inp}
 def cc_user(c, text, ts=None): return cc(c, "user", ts, message={"role": "user", "content": text})
+def cc_queued(c, text, ts=None, mode="prompt"): return cc(c, "attachment", ts, attachment={"type": "queued_command", "commandMode": mode, "prompt": text})
 def cc_asst(c, mid, parts, ts=None, usage=None, model="c-model"):
     m = {"role": "assistant", "content": parts}
     if model: m["model"] = model
@@ -797,6 +798,37 @@ put(pip("s-two"), *pi_head("s-two"), pi_compaction("cp-2"))'
   end_crit
 }
 
+c_R4_AC10() {
+  begin R4.AC10; start_mock; write_status
+  sess 'c = "c-q"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-1"), cc_use("tu-2")], T(10)),
+    cc_res(c, "tu-1", ts=T(20)), cc_queued(c, "Item C: also this", T(15)), cc_res(c, "tu-2", ts=T(25)), cc_asst(c, "m-2", [cc_text("a")], T(30)))
+c = "c-last"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-9")], T(10)),
+    cc_res(c, "tu-9", ts=T(20)), cc_queued(c, "Item C: also this", T(15)), cc_asst(c, "m-2", [cc_text("a")], T(30)))
+c = "c-mode"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-8")], T(10)),
+    cc_res(c, "tu-8", ts=T(20)), cc_queued(c, "Item C: not a prompt", T(15), mode="bash"), cc_asst(c, "m-2", [cc_text("a")], T(30)))'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "the turn the prompt arrived in and both its tool calls stay in the trace of A" 'x = [turn(CS("c-q"), "m-1"), call(CS("c-q"), "tu-1"), call(CS("c-q"), "tu-2")]; chk([s and s["traceId"] for s in x], [tid("A")] * 3)'
+  ok "the next turn and its gen_ai.chat are in the trace of C" 'chk([turn(CS("c-q"), "m-2")["traceId"], chat(CS("c-q"), "m-2")["traceId"]], [tid("C")] * 2)'
+  ok "that gen_ai.chat starts at the second tool_result, not at the time of the queued prompt" 'chk(chat(CS("c-q"), "m-2")["startTimeUnixNano"], "1767225625000000000")'
+  ok "a queued prompt that is the last line before a response: the response starts at the tool_result before it" 'chk([chat(CS("c-last"), "m-2")["traceId"], chat(CS("c-last"), "m-2")["startTimeUnixNano"]], [tid("C"), "1767225620000000000"])'
+  ok "a queued command that is not a prompt names no item" 'chk(chat(CS("c-mode"), "m-2")["traceId"], tid("A"))'
+  second_factory two "second round"; write_status; start_mock
+  sess 'c = "c-full"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-1")], T(10)),
+    cc_res(c, "tu-1", ts=T(20)), cc_queued(c, "Item C: queued-marker-31", T(15)))
+old = time.time() - 61
+os.utime(ccp(c), (old, old))'
+  once FACTORY_OTEL_CAPTURE=full
+  sess 'put(ccp("c-full"), cc_asst("c-full", "m-2", [cc_text("a")], T(30)))'
+  final FACTORY_OTEL_CAPTURE=full
+  ok "in full capture, a queued prompt of an earlier cycle is read again as factory.prompt" 'chk([V(chat(CS("c-full"), "m-2"), "factory.prompt"), chat(CS("c-full"), "m-2")["traceId"]], ["Item C: queued-marker-31", tid("C")])'
+  end_crit
+}
+
 # ================================================================ R5
 
 c_R5_AC1() {
@@ -957,6 +989,30 @@ open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: 
   once
   eq "--once on a first-version cursor entry exits 0" "$RC" 0
   ok "a cursor entry of the first version goes on from its offset and sends only the appended response" 'old = exp("agent.turn", PS("old"), "p-1", "p-2"); chk([ids("gen_ai.chat"), [s for s in ids("agent.turn") if s in old], [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("old"), "p-3"), [], ["0123456789abcdef"]])'
+  # a factory updated while a round runs: the entry of session-trace-hierarchy, sixteen fields
+  second_factory four "fourth round"
+  start_mock
+  sess 'put(pip("mid"), *pi_head("mid"), pi_asst("p-1"), pi_asst("p-2", parts=[pi_call("tc-mid")]))'
+  file=$(PI_DIR="$PI_DIR" sess 'print(os.path.realpath(pip("mid")))')
+  size=$(wc -c < "$file" | tr -d ' ')
+  mkdir -p "$F2/state/telemetry"
+  python3 -B -c '
+import hashlib, json, sys
+span = hashlib.sha256("agent.turn\0pi/2026-01-01T00-00-00-000Z_mid\0p-2".encode()).hexdigest()[:16]
+times = {"start": 1767225600000000000, "end": 1767225606758000000}
+entry = {"offset": int(sys.argv[3]), "generation": 0, "session": {"kind": "pi", "conversation": "mid",
+         "agent": None, "model": "m-one", "provider": "p-one", "item": None, "prompt": None, "time": "1767225600",
+         "calls": [{"id": "tc-mid", "parent": span, "item": None, "source": None, "name": "bash",
+                    "start": None, "line": 0, "scope": "round", "dispatch": []}], "last": None,
+         "first": "1767225600", "asked": None,
+         "turn": dict(times, id="p-2", span=span, item=None, source=None, scope="round"),
+         "traces": {"": dict(times, asks=[])}, "stretch": {}, "cwd": "/x"}}
+open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: entry}}))' \
+    "$F2/state/telemetry/cursors.json" "$file" "$size"
+  sess 'put(pip("mid"), pi_res("tc-mid"), pi_asst("p-3"))'
+  once
+  eq "--once on a cursor entry of session-trace-hierarchy exits 0" "$RC" 0
+  ok "a cursor entry of session-trace-hierarchy goes on from its offset and sends only the appended response" 'chk([ids("gen_ai.chat"), ids("agent.turn"), [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("mid"), "p-3"), exp("agent.turn", PS("mid"), "p-2"), exp("agent.turn", PS("mid"), "p-2")])'
   end_crit
 }
 
@@ -1627,6 +1683,20 @@ c_R13_AC4() {
   end_crit
 }
 
+c_R13_AC5() {
+  begin R13.AC5; start_mock; write_status
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: also this\"", 10, 12)
+put(ccp("w"), cc("w", "agent-name", agentName="wf-spec"), cc_user("w", "work", T(0)), cc_asst("w", "m-1", [cc_use("wu-1")], T(1)),
+    cc_res("w", "wu-1", ts=T(15)), cc_queued("w", "Item C: also this", T(11)), cc_asst("w", "m-2", [cc_text("a")], T(16)))
+put(ccp("c-orch2"), cc("c-orch2", "agent-name", agentName="wf-orchestrator"), cc_user("c-orch2", "later", T(100)))
+put(ccp("w2"), cc("w2", "agent-name", agentName="wf-spec"), cc_user("w2", "later", T(100)))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "a queued prompt inside the window of a call, written after it: one link, to that call" "$LQ"'chk(by()[session(CS("w"), "C")].get("links", []), [to("c-orch")])'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1641,7 +1711,7 @@ run_criterion() {
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
     R4.AC5) c_R4_AC5 ;; R4.AC6) c_R4_AC6 ;; R4.AC7) c_R4_AC7 ;; R4.AC8) c_R4_AC8 ;;
-    R4.AC9) c_R4_AC9 ;;
+    R4.AC9) c_R4_AC9 ;; R4.AC10) c_R4_AC10 ;;
     R5.AC1) c_R5_AC1 ;; R5.AC2) c_R5_AC2 ;; R5.AC3) c_R5_AC3 ;;
     R6.AC1) c_R6_AC1 ;; R6.AC2) c_R6_AC2 ;; R6.AC3) c_R6_AC3 ;; R6.AC4) c_R6_AC4 ;;
     R6.AC5) c_R6_AC5 ;; R6.AC6) c_R6_AC6 ;;
@@ -1659,6 +1729,7 @@ run_criterion() {
     R12.AC1) c_R12_AC1 ;; R12.AC2) c_R12_AC2 ;; R12.AC3) c_R12_AC3 ;; R12.AC4) c_R12_AC4 ;;
     R12.AC5) c_R12_AC5 ;;
     R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
+    R13.AC5) c_R13_AC5 ;;
   esac
 }
 
@@ -1675,10 +1746,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 96 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (96)"
+  if [ "$HELD_N" -eq 126 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (126)"
   else
-    fail "every criterion of agent-session-tracing holds (96)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (126)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T12:51:02Z
+last_modified: 2026-12-05T13:24:32Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -713,7 +713,7 @@ Conventions of every task below:
       covers: ["C8"]
   - Notes: in section 11 of `references/running.md`: rows of the table "What is exported" for `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round` (kind `span`), the row of `agent.turn` saying it now holds the call of the model and the tool calls, and `--final` described beside the daemon and `--once`. The rows that other revisions of the round add to the same table are kept at each merge. In `tests/telemetry-round.test.sh` and `tests/formats.test.sh`, only a check that reads on `agent.turn` what is now on `gen_ai.chat`, or that counts spans a final export adds, is updated, and each file passes whole in task 9. The step reads the table "What is exported" of section 11, from its header row `| Name | Kind | Written by | Trace |` to the blank line after it, for the six span names with kind `span`, and the paragraph **The daemon.** for `--final`.
 
-- [ ] 17. Read the prompts Claude Code takes while the agent works, and go on from a cursor entry of `session-trace-hierarchy`
+- [x] 17. Read the prompts Claude Code takes while the agent works, and go on from a cursor entry of `session-trace-hierarchy`
   - Requirements: `R4.AC10`, `R13.AC5`, `R7.AC1`, `NFR5`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "Queued prompts", "The cursor entry"), Testability Matrix (rows `R4.AC10`, `R13.AC5`, `R7.AC1`)
   - Verification:
