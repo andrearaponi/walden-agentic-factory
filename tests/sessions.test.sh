@@ -30,7 +30,8 @@ R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
-R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC6 "
+R10.AC1 R10.AC2 R10.AC3 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC11 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -149,6 +150,7 @@ def chk(got, want): print("ok" if got == want else "got %r, want %r" % (got, wan
 def code(x): return x.get("status", {}).get("code")
 def named(name): return [s for s in spans() if s["name"] == name]
 def session(s, key, stretch=0): return sha("agent.session\0%s\0%s\0%d" % (s, key, stretch), 16)
+def item_root(item): return sha("factory.item\0%s\0%s" % (RID, item), 16)
 T = "\n".join(r["text"] for r in R)
 '
 # q <mock folder> <python code>: runs the code with the requests of the mock loaded.
@@ -1252,8 +1254,8 @@ c_R11_AC2() {
 }
 
 c_R11_AC3() {
-  begin R11.AC3; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  begin R11.AC3; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1"))'
   answer "$M_DIR" 503
   final
   eq "--final against 503 exits 1" "$RC" 1
@@ -1261,7 +1263,8 @@ c_R11_AC3() {
   answer "$M_DIR" 200
   once
   eq "the following --once exits 0" "$RC" 0
-  FROM=$n ok "it sends the agent.turn and the agent.session, with the computed identifiers" "chk([ids('agent.turn'), [s['spanId'] for s in named('agent.session')]], [exp('agent.turn', PS('s-one'), 'p-1'), [session(PS('s-one'), '')]])"
+  FROM=$n ok "it sends the agent.turn and the agent.session, with the computed identifiers" "chk([ids('agent.turn'), [s['spanId'] for s in named('agent.session')]], [exp('agent.turn', PS('s-one'), 'p-1'), [session(PS('s-one'), 'C')]])"
+  FROM=$n ok "the factory.item and factory.round spans of the failed final export arrive with the next --once, each once" "chk([[s['spanId'] for s in named('factory.item')], [s['spanId'] for s in named('factory.round')]], [[item_root('C')], [RSPAN]])"
   n=$(nreq "$M_DIR")
   once
   eq "and the next --once sends nothing" "$(nreq "$M_DIR")" "$n"
@@ -1290,6 +1293,102 @@ c_R11_AC6() {
   end_crit
 }
 
+c_R10_AC1() {
+  begin R10.AC1; start_mock; write_status '| 1 | A | core | implementation | wf-impl | |' '| 2 | B | other | spec | wf-b | |' '| 3 | C | session-tracing | spec | wf-spec | |'
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"spool-a","item":"A","start":1764843000,"end":1764843001}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))'
+  once
+  ok "--once sends no factory.item" 'chk(named("factory.item"), [])'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "one factory.item in the trace of A and one in the trace of C, none in B's" 'chk(sorted((s["spanId"], s["traceId"]) for s in named("factory.item")), sorted((item_root(i), tid(i)) for i in ("A", "C")))'
+  end_crit
+}
+
+c_R10_AC2() {
+  begin R10.AC2; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: read the board"), pi_asst("p-1"), pi_user("next"))'
+  once
+  ok "--once sends no factory.round" 'chk(named("factory.round"), [])'
+  final
+  ok "one factory.round, with the trace and span of the link of the agent.turn span" 'link = turn(PS("s-one"), "p-1")["links"][0]; chk([(s["traceId"], s["spanId"]) for s in named("factory.round")], [(link["traceId"], link["spanId"])])'
+  end_crit
+}
+
+c_R10_AC3() {
+  begin R10.AC3; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))
+put(pip("s-r"), *pi_head("s-r"), pi_user("hello"), pi_asst("p-2"))'
+  final
+  ok "the session of C: the child of the factory.item of C" 'chk(by()[session(PS("s-c"), "C")]["parentSpanId"], by()[item_root("C")]["spanId"])'
+  ok "the session of the round: the child of factory.round" 'chk(by()[session(PS("s-r"), "")]["parentSpanId"], by()[RSPAN]["spanId"])'
+  end_crit
+}
+
+# roots_setup: a pi session of item A (a turn that ends at T1), and spool spans of A and of the round.
+roots_setup() {
+  start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"spool-a","item":"A","start":1767225500,"end":1767225501}' \
+    '{"kind":"span","name":"spool-r","start":1767225400,"end":1767225402}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-a"), *pi_head("s-a"), pi_user("Item A: go"), pi_asst("p-1", ms=1767225600000, dur=7000))'
+}
+
+c_R10_AC5() {
+  begin R10.AC5; roots_setup
+  final
+  ok "from the start of the spool span to the end of the turn" 'x = by()[item_root("A")]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225500000000000", "1767225607000000000"])'
+  end_crit
+}
+
+c_R10_AC6() {
+  begin R10.AC6; roots_setup
+  final
+  ok "factory.round covers every span: the earliest start and the latest end" 'x = by()[RSPAN]; rest = [s for s in spans() if s["spanId"] != x["spanId"]]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], [str(min(int(s["startTimeUnixNano"]) for s in rest)), str(max(int(s["endTimeUnixNano"]) for s in rest))])'
+  ok "the earliest is that of the spool span of the round" 'chk(by()[RSPAN]["startTimeUnixNano"], "1767225400000000000")'
+  end_crit
+}
+
+c_R10_AC7() {
+  begin R10.AC7; roots_setup
+  final
+  ok "the factory.item span carries factory.item.id" 'chk(V(by()[item_root("A")], "factory.item.id"), "A")'
+  end_crit
+}
+
+c_R10_AC8() {
+  begin R10.AC8; roots_setup
+  final
+  eq "the first --final exits 0" "$RC" 0
+  ok "it sends both roots" 'chk([len(named("factory.item")), len(named("factory.round"))], [1, 1])'
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-a"), pi_user("more"), pi_asst("p-2"))'
+  final
+  eq "the second --final exits 0" "$RC" 0
+  FROM=$n ok "it sends neither again" "chk([named('factory.item'), named('factory.round'), len(named('agent.turn'))], [[], [], 1])"
+  end_crit
+}
+
+c_R10_AC11() {
+  begin R10.AC11; roots_setup
+  final
+  ok "one link, to the received factory.round" 'x = by()[item_root("A")]; r = named("factory.round")[0]; chk(x["links"], [{"traceId": r["traceId"], "spanId": r["spanId"]}])'
+  end_crit
+}
+
+c_R11_AC5() {
+  begin R11.AC5; start_mock
+  P="$SCRATCH/product"
+  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  RC=0
+  env -u HERDR_ENV HOME="$SCRATCH/home" "$(ep "$M_PORT")" "$F/bin/close.py" --product "$P" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/close.py returns" "$RC" 0
+  ok "the collector received factory.round and the agent.session of the session" 'chk([[s["spanId"] for s in named("factory.round")], [s["spanId"] for s in named("agent.session")]], [[RSPAN], [session(PS("s-one"), "")]])'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1315,7 +1414,9 @@ run_criterion() {
     R9.AC1) c_R9_AC1 ;; R9.AC2) c_R9_AC2 ;; R9.AC3) c_R9_AC3 ;; R9.AC4) c_R9_AC4 ;;
     R9.AC5) c_R9_AC5 ;; R9.AC6) c_R9_AC6 ;; R9.AC7) c_R9_AC7 ;; R9.AC8) c_R9_AC8 ;;
     R11.AC1) c_R11_AC1 ;; R11.AC2) c_R11_AC2 ;; R11.AC3) c_R11_AC3 ;; R11.AC4) c_R11_AC4 ;;
-    R11.AC6) c_R11_AC6 ;;
+    R11.AC5) c_R11_AC5 ;; R11.AC6) c_R11_AC6 ;;
+    R10.AC1) c_R10_AC1 ;; R10.AC2) c_R10_AC2 ;; R10.AC3) c_R10_AC3 ;; R10.AC5) c_R10_AC5 ;;
+    R10.AC6) c_R10_AC6 ;; R10.AC7) c_R10_AC7 ;; R10.AC8) c_R10_AC8 ;; R10.AC11) c_R10_AC11 ;;
   esac
 }
 
@@ -1332,10 +1433,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 75 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (75)"
+  if [ "$HELD_N" -eq 84 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (84)"
   else
-    fail "every criterion of agent-session-tracing holds (75)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (84)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
