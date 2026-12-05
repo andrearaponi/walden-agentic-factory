@@ -1078,6 +1078,115 @@
       "result": "passed",
       "verified_at": "2026-12-05T13:40:20Z"
     },
+    "17": {
+      "task_fingerprint": "sha256:df412ccc2f87cf49f0134f81a560599fca657a7fd183011980d0d58e8eddcef4",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:c2b81fb258e2f7a0c3b1f5da56e8529382f0547df0dc4e512c97fdff6b972a9b"
+      },
+      "requirements_fingerprint": "sha256:4c200e16de1e8e56b2388e8243d58cc5633cd70459df4d9a9acf28554f24fab4",
+      "design_fingerprint": "sha256:917e431fcddff9087c43d1912a179a2fe1b4d0e4bd1d464d5c72838aa46cc2aa",
+      "tasks_fingerprint": "sha256:154f5ad2587fc26aa8130f1f15344e68ba9c509344fcc8a66ba6ca95e8b815f9",
+      "code_identity": "sha256:c2b81fb258e2f7a0c3b1f5da56e8529382f0547df0dc4e512c97fdff6b972a9b",
+      "tree": {
+        "commit": "59f58a1805bb873c2af32e23735663be8b76b443",
+        "paths": {
+          "references/running.md": "100644:21930b6776ed5b3461a40bae4b3f5c5baa4b7cba",
+          "scripts/telemetry.py": "100755:00e33bff055d41a396d8e18c2dd0502d987cfc5a",
+          "tests/lifecycle.test.sh": "100755:7f47f214f9bd644434b475ddd495b4cce9731a1c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C11": "sha256:c6941fe07842bb866255e049d09e4d302feb8df41882a20ba0dcffb479b2f82a",
+          "NFR9": "sha256:eda664dea7450f93a46702103023cf2aaced0182c20f66216c157ad4ec6fa444",
+          "R2.AC1": "sha256:fc68d3390c24c4084e3cfd4227b77c906769b54f3ecd0854a00cf17ad3d7a3ac",
+          "R3.AC12": "sha256:3ce9d20a47ce64dc6d38205e9051912d8d6a18a212487c9e6e840f9871656895",
+          "R3.AC2": "sha256:997054dd0a852ec265e22f7b6a2ed2c6c51e0e7c52bc816d411c8cf1f004eddb",
+          "R3.AC6": "sha256:1345cab2c9202252e99084c2b6ae4f58c0973e9477c44f81223c9822bb764019",
+          "R3.AC9": "sha256:06ce87f33804eee04fec000f2b0ef702f8030a8afedc96bb979e86b0af83a832"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e99f040104e9abab7a665a60219cbc8d31b6d15c805421131b8e90a6e7dc6d1f",
+          "duration_ms": 710
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC12"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4b28f27d426997af845c4890e4f28eaa5227d7295b6e528144b79a30b3f5f82d",
+          "duration_ms": 882
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R2.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f503569f9f53d60bff137aa35d6ffecde5d572b42499b1a3c6594e51ba1be47a",
+          "duration_ms": 608
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c93cb7e7fbc2fc24f88da5c6bafcdd82d433100896dde3a53a89e2df5cb83070",
+          "duration_ms": 525
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R3.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5821a198b00fae2dda03f088ae22530990b1a93b96ba77a5e85b7f21ab09ef85",
+          "duration_ms": 574
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "f=references/running.md; grep -qF '| `factory.disk.min_free_gb` | metric |' \"$f\" \u0026\u0026 echo catalog-names-the-disk-limit"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ac26c2e2d730758daf8c43069b029a25c6fffc921e9aeab26d30a751c6cd3cc2",
+          "duration_ms": 2
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-05T14:09:12Z"
+    },
     "2": {
       "task_fingerprint": "sha256:5bf5cda97e498f16b0060e479864fa45236c4a6d8954c7489f823fe3784fb71f",
       "task_fingerprint_scheme": "walden/task-definition/v2",
