@@ -26,7 +26,7 @@ R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R5.AC13 R5.AC14 R5.AC15 \
-R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
+R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 R6.AC8 R6.AC9 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 \
 R8.AC1 R8.AC2 R8.AC3 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 \
@@ -872,25 +872,49 @@ c_R5_AC15() {
 
 # ================================================================ R6
 
+# state_to <item> <id> <old state> <new state>: the State cell of the finding row of that id.
+state_to() {
+  python3 -B -c '
+import sys
+path, ident, old, new = sys.argv[1:5]
+lines = open(path, encoding="utf-8").read().split("\n")
+hits = [i for i, l in enumerate(lines) if l.startswith("| %s |" % ident) and l.endswith("| %s |" % old)]
+if len(hits) != 1:
+    sys.exit("no row %s in state %s" % (ident, old))
+lines[hits[0]] = lines[hits[0]][:-len("| %s |" % old)] + "| %s |" % new
+open(path, "w", encoding="utf-8").write("\n".join(lines))' "$F/board/$1-feat-$1.md" "$2" "$3" "$4"
+}
+# finding_logs <first line to count after>: (name without "review.finding.", id) of the finding records.
+finding_logs() {
+  SKIP=$1 spl "print([(r['attrs']['event.name'][len('review.finding.'):], r['attrs']['review.finding.id']) for r in S if r.get('attrs', {}).get('event.name', '').startswith('review.finding')])"
+}
+
 c_R6_AC1() {
   begin R6.AC1; start_mock
   item_row A spec; item_board A
   finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open
   local n
-  n=$(nlines); sm; eq "two review.finding lines after one sample" "$(added "$n" review.finding)" 2
+  n=$(nlines); sm
+  eq "two open findings give two review.finding.opened logs" "$(finding_logs "$n")" "[('opened', '0.1'), ('opened', '0.2')]"
   xp
-  eq "they have the traceId of item A" "$(q "$M_DIR" "print(sorted(set(l['traceId'] for l in ev('review.finding'))))")" "['$(item_trace A)']"
-  n=$(nlines); sm; eq "none after a second sample" "$(added "$n" review.finding)" 0
+  eq "they have the traceId of item A" "$(q "$M_DIR" "print(len(ev('review.finding.opened')), sorted(set(l['traceId'] for l in ev('review.finding.opened'))))")" "2 ['$(item_trace A)']"
+  n=$(nlines); sm; eq "none after a second sample" "$(finding_logs "$n")" "[]"
   end_crit
 }
+
+FOUR="[A(l).get('review.finding.' + k) for k in ('id', 'severity', 'owner', 'state')]"
 
 c_R6_AC2() {
   begin R6.AC2; start_mock
   item_row A spec; item_board A
   finding A 1.2 major "the what" wf-impl open
+  sm
+  state_to A 1.2 open "closed @ abc1234"
   sm; xp
-  eq "the row is exported with 1.2, major, wf-impl and open" \
-    "$(q "$M_DIR" "l = ev('review.finding')[0]; print([A(l)[k] for k in ('review.finding.id', 'review.finding.severity', 'review.finding.owner', 'review.finding.state')])")" "['1.2', 'major', 'wf-impl', 'open']"
+  eq "the opening log has 1.2, major, wf-impl and open" \
+    "$(q "$M_DIR" "print([$FOUR for l in ev('review.finding.opened')])")" "[['1.2', 'major', 'wf-impl', 'open']]"
+  eq "the closing log has the four attributes, with state closed" \
+    "$(q "$M_DIR" "print([$FOUR for l in ev('review.finding.closed')])")" "[['1.2', 'major', 'wf-impl', 'closed']]"
   end_crit
 }
 
@@ -899,11 +923,14 @@ c_R6_AC3() {
   item_row A spec; item_board A
   finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open
   sm
-  brep "$F/board/A-feat-A.md" "| 0.1 | major | first | wf-spec | open |" "| 0.1 | major | first | wf-spec | closed @ abc1234 |"
+  state_to A 0.1 open "closed @ abc1234"
   local n
   n=$(nlines); sm
-  eq "one log after the State cell changed" "$(added "$n" review.finding)" 1
-  eq "it is for 0.1, with state closed" "$(SKIP=$n spl "print([(r['attrs']['review.finding.id'], r['attrs']['review.finding.state']) for r in ev('review.finding')])")" "[('0.1', 'closed')]"
+  eq "one review.finding.closed log for 0.1 and none for 0.2" "$(finding_logs "$n")" "[('closed', '0.1')]"
+  finding A 0.3 minor "third" wf-spec "left: out of scope"
+  n=$(nlines); sm
+  eq "a row first seen as left gives one review.finding.opened and one review.finding.closed log" \
+    "$(finding_logs "$n")" "[('opened', '0.3'), ('closed', '0.3')]"
   end_crit
 }
 
@@ -912,13 +939,15 @@ c_R6_AC4() {
   item_row A spec; item_board A
   finding A 1.1 major "a major" wf-spec open
   sm
-  brep "$F/board/A-feat-A.md" "| 1.1 | major | a major | wf-spec | open |" "| 1.1 | major | a major | wf-spec | closed @ abc1234 |"
+  state_to A 1.1 open "closed @ abc1234"
   sm
   finding A 1.2 minor "a minor" wf-spec open
   sm; xp
-  eq "WARN for the open major, INFO once closed, INFO for the open minor" \
-    "$(q "$M_DIR" "print([(A(l)['review.finding.id'], A(l)['review.finding.state'], l['severityText']) for l in ev('review.finding')])")" \
-    "[('1.1', 'open', 'WARN'), ('1.1', 'closed', 'INFO'), ('1.2', 'open', 'INFO')]"
+  eq "the opening log of the open major is WARN, its closing log INFO" \
+    "$(q "$M_DIR" "print([(A(l)['review.finding.id'], l['severityText']) for l in ev('review.finding.opened') + ev('review.finding.closed') if A(l)['review.finding.id'] == '1.1'])")" \
+    "[('1.1', 'WARN'), ('1.1', 'INFO')]"
+  eq "the opening log of an open minor is INFO" \
+    "$(q "$M_DIR" "print([l['severityText'] for l in ev('review.finding.opened') if A(l)['review.finding.id'] == '1.2'])")" "['INFO']"
   end_crit
 }
 
@@ -927,7 +956,80 @@ c_R6_AC5() {
   item_row A spec; item_board A
   finding A 0.1 major "the what FMARK-$$-2b9d" wf-spec open
   sm
-  capture_check review.finding review.finding.text "FMARK-$$-2b9d"
+  state_to A 0.1 open "closed @ abc1234"
+  sm
+  capture_check review.finding.opened review.finding.text "FMARK-$$-2b9d"
+  eq "in full capture the closing log has review.finding.text too" \
+    "$(q "$M_DIR" "print([('FMARK-$$-2b9d' in A(l).get('review.finding.text', '')) for l in ev('review.finding.closed')])")" "[True]"
+  end_crit
+}
+
+# timed_finding: finding 0.1 of item A opened by one sample and closed by the next, with the clock
+# read around each (T0..T1 and T2..T3); then a row first seen as left. bin/status.py takes a
+# second in the first sample, so the two samples are at least a second apart.
+timed_finding() {
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open
+  stub_status slow
+  T0=$(now); sm; T1=$(now)
+  unstub_status
+  state_to A 0.1 open "closed @ abc1234"
+  T2=$(now); sm; T3=$(now)
+  finding A 0.2 minor "second" wf-spec "left: out of scope"
+  sm
+}
+BY_ID='def one(name, ident): return [l for l in ev("review.finding." + name) if A(l)["review.finding.id"] == ident][0]'
+
+c_R6_AC6() {
+  begin R6.AC6; start_mock
+  timed_finding
+  xp
+  eq "each log of 0.1 has the time of the sample that wrote it" \
+    "$(q "$M_DIR" "$BY_ID
+print($T0 <= int(one('opened', '0.1')['timeUnixNano']) / 1e9 <= $T1, $T2 <= int(one('closed', '0.1')['timeUnixNano']) / 1e9 <= $T3)")" "True True"
+  end_crit
+}
+
+c_R6_AC7() {
+  begin R6.AC7; start_mock
+  timed_finding
+  xp
+  eq "the closing log of 0.1 has the whole seconds from its opening log" \
+    "$(q "$M_DIR" "$BY_ID
+opened, closed = (int(one(n, '0.1')['timeUnixNano']) for n in ('opened', 'closed'))
+seconds = int(A(one('closed', '0.1'))['review.finding.resolution_seconds']['intValue'])
+print(seconds == (closed - opened) // 10**9, seconds >= 1)")" "True True"
+  eq "the row first seen as left has a closing log without it" \
+    "$(q "$M_DIR" "$BY_ID
+print('review.finding.resolution_seconds' in A(one('closed', '0.2')))")" False
+  end_crit
+}
+
+c_R6_AC8() {
+  begin R6.AC8; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open; finding A 1.2 minor "second" wf-spec open; finding A x1 nit "third" wf-spec open
+  sm
+  state_to A 0.1 open "closed @ abc1234"; state_to A 1.2 open "closed @ abc1234"; state_to A x1 open "closed @ abc1234"
+  sm; xp
+  eq "review.round is 0 for 0.1, 1 for 1.2 and absent for x1, on each log" \
+    "$(q "$M_DIR" "print(sorted((A(l)['review.finding.id'], l['body']['stringValue'].split()[-1], str(A(l).get('review.round'))) for l in logs() if A(l).get('event.name', '').startswith('review.finding')))")" \
+    "[('0.1', 'closed', \"{'intValue': '0'}\"), ('0.1', 'opened', \"{'intValue': '0'}\"), ('1.2', 'closed', \"{'intValue': '1'}\"), ('1.2', 'opened', \"{'intValue': '1'}\"), ('x1', 'closed', 'None'), ('x1', 'opened', 'None')]"
+  end_crit
+}
+
+c_R6_AC9() {
+  begin R6.AC9; start_mock
+  item_row A spec; item_board A
+  finding A 0.1 major "first" wf-spec open
+  sm
+  state_to A 0.1 open "closed @ abc1234"
+  sm
+  state_to A 0.1 "closed @ abc1234" "left: duplicate"
+  local n
+  n=$(nlines); sm; eq "from closed to left: no finding log" "$(finding_logs "$n")" "[]"
+  state_to A 0.1 "left: duplicate" open
+  n=$(nlines); sm; eq "back to open: one review.finding.opened" "$(finding_logs "$n")" "[('opened', '0.1')]"
   end_crit
 }
 
@@ -1049,8 +1151,9 @@ c_R2_AC7() {
   stub_status exit1
   sm
   eq "--sample exits 1" "$RC" 1
-  eq "it appended one operator.question, one operator.decision, one review.finding and one retro.signal" \
-    "$(spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding', 'retro.signal')])")" "[1, 1, 1, 1]"
+  eq "it appended one operator.question, one operator.decision, one review.finding.opened and one retro.signal" \
+    "$(spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding.opened', 'retro.signal')])")" "[1, 1, 1, 1]"
+  eq "the failing answer still gives one review.finding.opened log" "$(spl "print(len(ev('review.finding.opened')))")" 1
   eq "and no metric" "$(spl "print(len(kind('metric')))")" 0
   end_crit
 }
@@ -1080,7 +1183,7 @@ boards_for_r9() {
   signal "- 2026-12-04 11:00 · wf-spec · one · board/D"; signal "- 2026-12-04 11:05 · wf-reviewer · two · board/A"
 }
 kinds_counts() {    # <first line to count after>: questions, decisions, findings, signals
-  SKIP=$1 spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding', 'retro.signal')])"
+  SKIP=$1 spl "print([len(ev(n)) for n in ('operator.question', 'operator.decision', 'review.finding.opened', 'retro.signal')])"
 }
 
 c_R9_AC1() {
@@ -1657,7 +1760,7 @@ c_R14_AC1() {
   sm; xp
   eq "the finding, the question of A and its decision have factory.item.id A" \
     "$(q "$M_DIR" "
-found = [l for l in logs() if A(l).get('event.name', '').startswith('review.finding')]
+found = ev('review.finding.opened')
 asked = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '1']
 answered = ev('operator.decision')
 print([A(l).get('factory.item.id') for l in found + asked + answered])")" "['A', 'A', 'A']"
@@ -1679,7 +1782,7 @@ phased_finding() {
   sm
 }
 # FOUND: the finding logs received, by the state of their row.
-FOUND='found = dict((A(l)["review.finding.state"], l) for l in logs() if A(l).get("event.name", "").startswith("review.finding"))'
+FOUND='found = {"open": ev("review.finding.opened")[0], "closed": ev("review.finding.closed")[0]}'
 
 c_R14_AC2() {
   begin R14.AC2; start_mock
@@ -1742,10 +1845,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 81 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (81)"
+  if [ "$HELD_N" -eq 85 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (85)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (81)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (85)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

@@ -2570,6 +2570,41 @@ def _gauge_records(answer, state, moment):
     return records
 
 
+def _finding_records(moment, item, finding, seen, opened, item_log):
+    """The logs of a finding row: one when the finding opens, one when it closes. seen and opened
+    are the last state and the time of the last opening log of each finding of the item."""
+    ident, severity, owner, state, what = finding
+    previous = seen.get(ident)
+    if previous == state:
+        return []
+    seen[ident] = state
+    if previous is None:
+        events = ["opened"] if state == "open" else ["opened", "closed"]
+    elif state == "open":
+        events = ["opened"]
+    elif previous == "open":
+        events = ["closed"]
+    else:
+        events = []         # from one state that is not open to another
+    attrs = {"review.finding.id": ident, "review.finding.severity": severity,
+             "review.finding.owner": owner, "review.finding.state": state}
+    number = re.match(r"^(\d+)\.", ident)
+    if number:
+        attrs["review.round"] = int(number.group(1))
+    records = []
+    now = round(moment, 6)
+    for event in events:
+        extra = {}
+        if event == "opened":
+            opened[ident] = now
+        elif previous == "open" and ident in opened:
+            extra["review.finding.resolution_seconds"] = (ns_of(now) - ns_of(opened[ident])) // 10 ** 9
+        warn = event == "opened" and state == "open" and severity in ("blocker", "major")
+        records.append(item_log(moment, "review.finding." + event, "finding %s %s" % (ident, event), item,
+                                dict(attrs, **extra), {"review.finding.text": what}, "WARN" if warn else "INFO"))
+    return records
+
+
 def _board_records(state, moment, item_log):
     records = []
     status = read_lines(os.path.join(ROOT, "board", "STATUS.md"))
@@ -2619,17 +2654,12 @@ def _board_records(state, moment, item_log):
                 if found is not None:
                     lines.extend(found)
             seen = state["findings"].setdefault(item, {})
-            for ident, severity, owner, finding_state, what in read_findings(lines):
-                if ident in seen and seen[ident] == finding_state:
-                    continue
-                seen[ident] = finding_state
-                warn = finding_state == "open" and severity in ("blocker", "major")
-                records.append(item_log(moment, "review.finding", "finding %s %s" % (ident, finding_state), item,
-                                    {"review.finding.id": ident, "review.finding.severity": severity,
-                                     "review.finding.owner": owner, "review.finding.state": finding_state},
-                                    {"review.finding.text": what}, "WARN" if warn else "INFO"))
-            if not seen:
-                del state["findings"][item]
+            opened = state["opened"].setdefault(item, {})
+            for finding in read_findings(lines):
+                records.extend(_finding_records(moment, item, finding, seen, opened, item_log))
+            for table, kept in ((state["findings"], seen), (state["opened"], opened)):
+                if not kept:
+                    del table[item]
     retro = read_lines(os.path.join(ROOT, "RETRO.md"))
     if retro is not None:
         for key, stamp, who, fact, source in read_signals(retro):
