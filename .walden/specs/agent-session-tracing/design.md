@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T12:35:20Z
-last_modified: 2026-12-05T12:35:20Z
-approved_fingerprint: sha256:434400f01fa849e53fb5ba2996fd7579f7a4ec6e3360f97be35840d1564cf679
-source_requirements_approved_at: 2026-12-05T12:35:20Z
-source_requirements_fingerprint: sha256:c35bf37be30122e6c0929263731cf50c1496ef10dec6f1d53044f883cd17af07
+status: draft
+approved_at: 
+last_modified: 2026-12-05T12:38:38Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -739,7 +739,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R17.AC2` | `git status; sleep 5; bin/wait.py`; `while ! git fetch; do sleep 30; done` | `factory.cmd.kind` | `wait`; `poll` | example | inner loop | none |
 | `R17.AC3` | `echo "unclosed`; a `command` that is a number | `factory.cmd.kind` | `other` | example | inner loop | none |
 | `R17.AC4` | pi `read`; Claude `Edit` | attributes of their tool calls | no `factory.cmd.kind` | example | inner loop | none |
-| `R18.AC1` | Claude `Skill` `walden`; pi `read` of `/x/skills/walden-testability/SKILL.md`, Claude `Read` of `/x/.claude/skills/other/SKILL.md`; pi `bash` `cat /x/skills/walden/SKILL.md`; pi `read` of `README.md`; Claude `Read` of `/x/wt/repo/feat/SKILL.md` | `factory.skill.name` | `walden`, `walden-testability`, `other`, `walden`; absent; absent | example | inner loop | none |
+| `R18.AC1` | Claude `Skill` `walden`; pi `read` of `/x/skills/walden-testability/SKILL.md`, Claude `Read` of `/x/.claude/skills/other/SKILL.md`; pi `bash` `cat /x/skills/walden/SKILL.md`; pi `read` of `README.md`; Claude `Read` of `/x/wt/repo/feat/SKILL.md`; pi `bash` `cat /x/wt/repo/feat/SKILL.md` | `factory.skill.name` | `walden`, `walden-testability`, `other`, `walden`; absent; absent; absent | example | inner loop | none |
 | `R18.AC2` | pi prompt `<skill name="walden">…`, then reads of the `SKILL.md` of `walden-testability` and `walden`; a turn without a skill; `--final` | `factory.skills.loaded` of `agent.turn` | `walden,walden-testability`; absent | example | inner loop | none |
 | `R18.AC3` | a session whose first turn loads `walden`, second `walden-testability` and `walden`; one loading none; `--final` | `factory.skills.loaded` of `agent.session` | `walden,walden-testability`; absent | example | inner loop | none |
 
@@ -767,7 +767,7 @@ Gap lines:
 - `R16.AC3`: a compaction that comes while a Claude Code response is held would not know that response's model. Accepted change: `cmodel` is set at the first line of a response ("Compactions"), and the row holds a response at the boundary.
 - `R16.AC6`, `R16.AC7`, `R14.AC5`: the expected times and the 256 characters are literals of the test, or slices of its own text.
 - `R14.AC1` (round 0, finding 0.1): the check's nine texts left out denials and edit texts the CLIs write. Accepted change: the table matches them, and the row adds a result for each family the round found, so a narrower rule fails it.
-- `R18.AC1` (round 0, finding 0.2): a `SKILL.md` outside a `skills` folder named a worktree as a skill. Accepted change, with the requirements: only a skill path loads a skill; the row reads a worktree's `SKILL.md` and expects no `factory.skill.name`.
+- `R18.AC1` (round 0, finding 0.2): a `SKILL.md` outside a `skills` folder named a worktree as a skill. Accepted change, with the requirements: only a skill path loads a skill; the row reads a worktree's `SKILL.md` with the read tool and with `cat`, and expects no `factory.skill.name` for either (round 0, finding 0.8).
 - `R17.AC1` to `R17.AC3`: an example proof over the commands the requirements list. A property proof is not needed: the kinds are a fixed table and the commands of the checks enumerate its rows and its order.
 
 No proposed change was rejected. No criterion is unverifiable.
