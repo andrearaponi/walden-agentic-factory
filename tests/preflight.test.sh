@@ -69,6 +69,56 @@ preflight "$APP"
 expect_eq "a longer name that only contains a script's name passes" "$?" "0"
 drop spec.md
 
+# The skill that makes factories documents its own scripts/<name> as bin/<name>: the name that
+# the script has in a factory. It is the repository that tracks scripts/factory-init.sh.
+write spec.md 'Complete the task through `bin/with-lock.sh e2e` around `walden task complete`.'
+write scripts/with-lock.sh '#!/bin/sh'
+preflight "$APP"
+expect_eq "a scripts/ folder alone does not make a repository the skill" "$?" "1"
+write scripts/factory-init.sh '#!/bin/sh'
+preflight "$APP"
+expect_eq "in the skill, bin/<name> names the script that it tracks as scripts/<name>" "$?" "0"
+write other.md 'Then `bin/wait.py 60`.'
+preflight "$APP"
+expect_eq "a script of the factory that the skill does not track is still refused" "$?" "1"
+expect_grep "and only its line is shown" 'REFUSED local paths: 1 line' "$SCRATCH/preflight.out"
+drop other.md
+write other.md "The lock was taken with $F/bin/with-lock.sh on this machine."
+preflight "$APP"
+expect_eq "in the skill too, a script named by the path of the factory is refused" "$?" "1"
+drop other.md
+drop spec.md; drop scripts/with-lock.sh; drop scripts/factory-init.sh
+
+# --- This repository passes its own check --------------------------------------------------------
+# A copy of the tracked files of the tree under test, as a head, checked by a factory made from
+# it. The factory has a name that no document uses: the check also searches for that name.
+
+if git -C "$SKILL" ls-files --error-unmatch scripts/preflight-delivery.sh > /dev/null 2>&1; then
+  SELF="$SCRATCH/self"; OWN="$SCRATCH/factory-for-the-self-check"
+  mkdir -p "$SELF"
+  git -C "$SKILL" ls-files | while IFS= read -r file; do
+    mkdir -p "$SELF/$(dirname "$file")"
+    cp -p "$SKILL/$file" "$SELF/$file"
+  done
+  git init -q -b main "$SELF"
+  tgit -C "$SELF" add -A -f
+  tgit -C "$SELF" commit -q -m "the tracked files of the tree under test"
+  "$SKILL/scripts/factory-init.sh" "$OWN" --name "self check" --prefix c > /dev/null 2>&1
+  own_preflight() { "$OWN/bin/preflight-delivery.sh" "$SELF" > "$SCRATCH/preflight.out" 2>&1; }
+
+  expect_grep "the documents of this repository name scripts of a factory's bin/" 'bin/with-lock\.sh' "$SELF/SKILL.md"
+  own_preflight
+  expect_eq "this repository passes the check of a factory" "$?" "0"
+  printf 'The proof was run from %s/dev/tool.sh.\n' "$HOME" > "$SELF/leak.md"
+  tgit -C "$SELF" add leak.md; tgit -C "$SELF" commit -q -m "a home path"
+  own_preflight
+  expect_eq "and with a real home path in it, it is refused" "$?" "1"
+  expect_grep "for that line" '^  leak\.md:1:' "$SCRATCH/preflight.out"
+  expect_grep "and for no other" 'REFUSED local paths: 1 line' "$SCRATCH/preflight.out"
+else
+  printf 'skip  the tree under test is not a git repository: it cannot be checked as a head\n'
+fi
+
 # --- The head is what is delivered ----------------------------------------------------------
 
 echo "not committed" >> "$APP/README"
