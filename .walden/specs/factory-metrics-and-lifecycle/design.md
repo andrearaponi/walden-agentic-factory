@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T12:37:05Z
-last_modified: 2026-12-05T12:37:05Z
-approved_fingerprint: sha256:6982c24207fa3e08d0349cd541428993ccf19a55d41ec0ce796cb86a5b32e360
-source_requirements_approved_at: 2026-12-05T12:35:20Z
-source_requirements_fingerprint: sha256:fb8d7d03ba0c020364f8b46e9e92471983fd52afe114b70b5fa461778f5de571
+status: draft
+approved_at: 
+last_modified: 2026-12-05T12:55:38Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -410,7 +410,7 @@ Revision `wf-otel-r2`. `C9` lets the revision change the test files that check `
 - **Revision: `references/running.md`** gets the two catalog rows of the finding logs, which `otel-docs-and-integration-tests#R6.AC9` checks, and nothing else: it does not list `phases.jsonl` in its files table nor describe the phase of a span or the new attributes of the board logs. That documentation is out of scope for this feature (requirements, Out Of Scope); the round writes it at integration with the rest of its documentation (PLAN.md, "Integration and delivery"). No test reads those texts.
 
 - **Revision of item F: the cost of a Claude Code session is late.** It is added when its file has ended: when another session of the same agent starts, or at the final export. A dashboard sees the cost of a long session at its end. Accepted by the requirements (decision 70 of the operator).
-- **Revision of item F: the sessions alive at the close add no cost.** The CLI writes the `cost-state` line only when a session ends (`/clear` or exit); `bin/close.py` runs the final export at the end of a close even while agents still run, and stops them with `herdr pane close`, which is not shown to write that line. A session still running at the final export has no `cost-state` line and adds nothing (`R17.AC8`). In this round's files, the sessions still open held 67% of the output tokens (round 0 of the design, finding 0.1), so `factory.cost.usd` can miss most of a round's Claude Code cost until the close ends the sessions first. Accepted, provisionally, as option A of the operator's question 81; the follow-up for the close records option B (`/clear` before `--final`).
+- **Revision of item F: the sessions alive at the close add no cost.** The CLI writes the `cost-state` line only when a session ends (shown for `/clear`; whether an exit writes it is not shown); `bin/close.py` runs the final export at the end of a close even while agents still run, and stops them with `herdr pane close`, which is not shown to write that line. A session still running at the final export has no `cost-state` line and adds nothing (`R17.AC8`). In this round's files, the sessions still open held 67% of the output tokens (round 0 of the design, finding 0.1), so `factory.cost.usd` can miss most of a round's Claude Code cost until the close ends the sessions first. Accepted, provisionally, as option A of the operator's question 81; the follow-up for the close records option B (`/clear` before `--final`).
 - **Revision of item F: a lower recorded total adds nothing.** The design adds `cost − cost_added` only when it is positive, so a `cost-state` line of `0` written mid-session, which one file of this machine holds, never subtracts, and a resumed session whose total restarts lower is under-counted, with no line that says so. No file of this round shows a session that grows and ends again (`R17.AC7` is proven on a file the test writes).
 - **Revision of item F: the times of a point when a cycle reads two files of one series.** Session files are read in the `sorted()` order of their paths, and Claude Code names its files with UUIDs, so an older file of an agent can be read after a newer one; the closing pass also sends an old file's last held response after the new file's records. Then the older observations get a point that starts at the series' later time, with a time 1 ms after it. The sums and counts stay right; only the times of such a point on a chart are late. It happens when one cycle reads two files of one agent, model and item: a daemon catching up, or a `/clear` inside one item. Accepted: changing the rule of `script-event-hooks` for these metrics alone would give the round two rules for the times of a delta point.
 - **Revision of item F: a session that worked on two items** gives all its cost to the item of its last response. Accepted by the requirements (their note).
@@ -543,7 +543,7 @@ Mode: review of the drafted design (the revision of item F replaces the rows of 
 | `R17.AC6` | the file of `R17.AC5` after `Item C: start`; an ended file whose responses are in the trace of the round | attributes of the cost points | `anthropic`, `t-impl`, `C`, no `gen_ai.request.model`; the second without `factory.item.id` | example | inner loop | none |
 | `R17.AC7` | after `R17.AC5`: a prompt, a response and `cost-state` 2.0 appended, a third file of `t-impl`; `--once`; `--once`; `--final`; then the same with a daemon stopped and started between the exports | cost points of each run | 0.75; none; none; the same with the daemon | example | checkpoint (daemon, a few seconds) | none: `cost_added` in `cursors.json` is read back by every run |
 | `R17.AC8` | two ended files: one with no `cost-state` line, one whose last has `"totalCostUSD": "n/a"`; `--once` | exit; spans; metric names | 0; their `gen_ai.chat` spans; token points, no `factory.cost.usd` | example | inner loop | none |
-| `R18.AC1` | a pi session of two responses; `--once`; `--once`; then a new scratch factory with the mock answering 503, `--once`, 200, `--once` | `count` and `sum` of type `output` per run | 2, then no point; first run no accepted point, second run count 2 and the sum of the two | example | inner loop | none: platform control (the mock's answer file) |
+| `R18.AC1` | a pi session of two responses; `--once`; `--once`; then a new scratch factory with the mock answering 503, `--once`, 200, `--once`; a third where the metrics request alone fails: `--once` in the background with the answer `200 1500`, `503` written once the `/v1/traces` request is logged, then `200` and `--once`; a Claude Code file of two responses whose last is held at the first `--once` and released by an appended prompt before the second | `count` and `sum` of type `output` per run, over the accepted `/v1/metrics` requests | 2, then no point; second run count 2 and the sum of the two; over the accepted requests count 2 and the sum of the two (a save after the spans alone loses them); over both runs count 2 (a held response counted once) | example | inner loop | none: platform control (the mock's answer file, rewritten while a request is held) |
 | `R18.AC2` | spool records only, no session file; `--once` | metric names of the requests | none of the three | example | inner loop | none |
 
 Gap lines:
