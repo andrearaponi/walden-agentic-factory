@@ -2201,7 +2201,7 @@ c_R16_AC3() {
   eq "2.5 is counted above 1.28 and up to 2.56" \
     "$(mq "i = next(i for i, b in enumerate($BOUNDS_DUR) if b >= 2.5)
 p = pts(DUR)[0][2]
-print($BOUNDS_DUR[i - 1], $BOUNDS_DUR[i], [j for j, c in enumerate(p['bucketCounts']) if c != '0'] == [i])")" "1.28 2.56 True"
+print(${BOUNDS_DUR}[i - 1], ${BOUNDS_DUR}[i], [j for j, c in enumerate(p['bucketCounts']) if c != '0'] == [i])")" "1.28 2.56 True"
   end_crit
 }
 
