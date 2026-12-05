@@ -1755,17 +1755,19 @@ ccfailed("c-more", ("Bash", "Permission for this command was denied by a built-i
          ("Edit", "<tool_use_error>String to replace not found in file.</tool_use_error>"),
          ("MultiEdit", "Found 2 matches of the string to replace, but replace_all is false."),
          ("x", "<tool_use_error>No such tool available: x</tool_use_error>"), ("Bash", "[Request interrupted by user for tool use]"),
-         ("Bash", "Permission to use Bash has been denied."), ("Grep", "Permission denied for Grep: no"))
+         ("Bash", "Permission to use Bash has been denied."), ("Grep", "Permission denied for Grep: no"),
+         ("Bash", "Error: x\nrunning\nCommand timed out after 2m"))
 failed("more", ("edit", "Could not find edits[1] in f.txt. The oldText must match exactly"),
        ("edit", "Found 3 occurrences of the text in f.txt."), ("bash", "Command timed out after 9s of work\n\nCommand exited with code 1"),
        ("read", "Command exited with code 2"), ("bash", "Operation aborted"), ("read", "Validation failed for tool \"read\""),
-       ("write", "with-lock: res is still held after 60s\n\nCommand exited with code 75"))'
+       ("write", "with-lock: res is still held after 60s\n\nCommand exited with code 75"),
+       ("bash", "with-lock: res is still held after 60s\n\nCommand exited with code 1"))'
   once
   eq "--once exits 0" "$RC" 0
   ok "the nine failed results give their nine types" "$FQ"'chk([V(s, "error.type") for s in nine()], ["command_exit_nonzero", "command_timeout", "lock_busy", "aborted", "edit_mismatch", "invalid_input", "command_exit_nonzero", "permission_denied", "unknown"])'
   ok "and each of the nine is an error" "$FQ"'chk([code(s) for s in nine()], [2] * 9)'
-  ok "the denials, blocks, edit texts and timeouts of the CLIs" "$FQ"'chk(types("c-more", 11, CS), ["permission_denied", "permission_denied", "invalid_input", "command_timeout", "command_exit_nonzero", "edit_mismatch", "edit_mismatch", "invalid_input", "aborted", "permission_denied", "permission_denied"])'
-  ok "pi: several edits, a line a command printed, and texts that are those of another tool" "$FQ"'chk(types("more", 7), ["edit_mismatch", "edit_mismatch", "command_exit_nonzero", "unknown", "aborted", "invalid_input", "unknown"])'
+  ok "the denials, blocks, edit texts and timeouts of the CLIs" "$FQ"'chk(types("c-more", 12, CS), ["permission_denied", "permission_denied", "invalid_input", "command_timeout", "command_exit_nonzero", "edit_mismatch", "edit_mismatch", "invalid_input", "aborted", "permission_denied", "permission_denied", "unknown"])'
+  ok "pi: several edits, a line a command printed, and texts that are those of another tool" "$FQ"'chk(types("more", 8), ["edit_mismatch", "edit_mismatch", "command_exit_nonzero", "unknown", "aborted", "invalid_input", "unknown", "command_exit_nonzero"])'
   end_crit
 }
 
@@ -2037,6 +2039,13 @@ run("w", "env -i A=1 timeout --kill-after=5 30 git log", "X=1 command exec nohup
     "cat <<EOF\ngit status\nEOF", "for git in a b; do echo; done", "! pnpm --silent test")'
   once
   ok "wrappers, assignments, scripts of an interpreter, redirections, loop lists and here-documents" "$KQ"'chk(kinds("w", 17), ["git", "walden", "test", "test", "other", "other", "test", "other", "git", "other", "other", "other", "other", "test", "other", "other", "test"])'
+  second_factory comments "comments round"; start_mock
+  # shellcheck disable=SC2016
+  sess "$KPRE"'
+run("h", "f=${w##*:}; git log", "ls # x\nsleep 1", "git log --format=%h#x; sleep 3", "grep \x27#\x27 f; git log",
+    "echo \"a #b\"; walden status", "# don\x27t stop\nwalden status", "echo a\\ #b; git log", "ls;# git log", "echo $#; git log")'
+  once
+  ok "a # inside a word or a quote is not a comment, and a comment ends with its line" "$KQ"'chk(kinds("h", 9), ["git", "poll", "poll", "git", "walden", "walden", "git", "other", "git"])'
   second_factory three "third round"; start_mock
   sess 'put(ccp("c-k"), cc_asst("c-k", "m-1", [cc_use("tu-1", "Bash", {"command": "git status"})], T(1)), cc_res("c-k", "tu-1", ts=T(2)))'
   sess 'put(pip("later"), *(pi_head("later") + [pi_asst("p-1", parts=[pi_call("tc-w", "bash", {"command": "sleep 5"})])]))'
