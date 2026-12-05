@@ -920,6 +920,19 @@ P.append((\"owner $me here\", \"owner <user> here\"))"
     eq "no body holds the name of id -un as a word" "$(q "$M_DIR" 'import re
 print(re.search(r"(?<!\w)" + re.escape(sys.argv[2]) + r"(?!\w)", T, re.I) is None)' "$me")" "True"
   fi
+  local named='P = [("[zqxuser] said", "[<user>] said"), ("<zqxuser>", "<<user>>")]'
+  local own='P = [("a <user> b", "a <user> b"), ("<User>", "<<user>>")]'
+  local n first second
+  n=$(nreq "$M_DIR")
+  put_pairs "$named"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  first=$(FROM=$n got_pairs "$named")
+  n=$(nreq "$M_DIR")
+  put_pairs "$own"
+  tel "$(ep "$M_PORT")" USER=user LOGNAME=user -- --once
+  second=$(FROM=$n got_pairs "$own")
+  eq "a user name between brackets is replaced unless it is a placeholder" "$first $second" "OK OK"
   end_crit
 }
 

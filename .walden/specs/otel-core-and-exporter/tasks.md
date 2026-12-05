@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:55:43Z
-last_modified: 2026-12-05T12:55:43Z
+last_modified: 2026-12-05T12:58:25Z
 approved_fingerprint: sha256:c85836d2dd8981ec7400baf4b7bcdc0c2e7cab5d4e436d71fa8bf79c8819c3d0
 source_design_approved_at: 2026-12-05T12:50:21Z
 source_design_fingerprint: sha256:0417465a1208bada2eb9e22ae00ad39662ad6eecc356aa03074583bc32b5a018
@@ -478,7 +478,7 @@ Conventions of every task below:
     - `R8.AC4`: `<user>`, `/home/` and `/Users/` named.
     - `R8.AC5`: `4 KB` with no digit before it (`(?<![0-9])4 KB`, since section 11 already says `64 KB`) in a sentence that names `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`; `2 KB` with no digit before it in a sentence that names `factory.thinking`; `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`.
   - Proofs run when written: the five steps printed `FAIL  unknown criterion: <id>`.
-- [ ] 13. Replace a user name between brackets unless it is a placeholder as written
+- [x] 13. Replace a user name between brackets unless it is a placeholder as written
   - Requirements: `R4.AC9`, `NFR4`
   - Design: Architecture ("Cleaning a text": step 3, user name), Testability Matrix (row `R4.AC9`)
   - Verification:

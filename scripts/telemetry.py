@@ -73,6 +73,7 @@ REAL = os.path.realpath(ROOT)
 STATE = os.path.join(ROOT, "state", "telemetry")
 SOURCE = "events.jsonl"
 REDACTED = "[REDACTED]"
+PLACEHOLDERS = ("<user>", "<factory>", REDACTED)    # what the cleaner writes between brackets
 MAX_TEXT = 65536    # bytes of UTF-8 of every text that is exported, unless CAPS names a smaller cap
 CAPS = {"gen_ai.tool.call.arguments": 4096, "gen_ai.tool.call.result": 4096, "factory.thinking": 2048}
 BATCH_RECORDS = 500
@@ -371,10 +372,10 @@ def user_names():
 
 
 def user_word(match):
-    """<user>, except inside <...> or [...]: a user called factory, user or redacted leaves the
-    placeholders of the earlier steps as they are."""
+    """<user>, unless the word with the character before and after it is, exactly, a placeholder of
+    the earlier steps: a user called factory, user or redacted leaves those as they are."""
     text, start, end = match.string, match.start(), match.end()
-    if start and end < len(text) and text[start - 1] + text[end] in ("<>", "[]"):
+    if start and text[start - 1:end + 1] in PLACEHOLDERS:
         return match.group(0)
     return "<user>"
 
