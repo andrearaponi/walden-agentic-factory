@@ -31,7 +31,7 @@ Files changed:
 - `scripts/telemetry.py`: the reader of session files, the closing pass, the roots, `--final`, and two changes to the export of spool spans;
 - `scripts/close.py`: its last export runs `--final` in place of `--once` (`R11.AC5`);
 - `references/running.md`, section 11: the new names and `--final` (`C8`);
-- `tests/sessions.test.sh`: the checks of every criterion; `tests/telemetry-round.test.sh` and `tests/formats.test.sh` only where a check of theirs reads a changed span (see "Test harness").
+- `tests/sessions.test.sh`: the checks of every criterion; `tests/telemetry-round.test.sh`, `tests/formats.test.sh`, `tests/telemetry.test.sh` and `tests/hooks.test.sh` only where a check of theirs reads a changed span (see "Test harness").
 
 `tests/mock-collector.py` is reused as it is.
 
@@ -431,6 +431,8 @@ The records of one session file are sent in batches of at most 500 records, or f
 - Environment: every `OTEL_*`, `FACTORY_OTEL_CAPTURE`, `CLAUDE_CONFIG_DIR`, `HERDR_*` and proxy variable unset, `no_proxy=127.0.0.1`. Each run of `$F/bin/telemetry.py` gets `HOME=$SCRATCH/home`, so no session of the person who runs the tests is ever read (`C4`).
 - Session files are written by the test from short made-up lines, with literal times. A response held for 60 seconds is released by appending a prompt line, by setting the file's modification time 61 seconds back with `os.utime`, or by `--final`: no check waits for the clock.
 - `tests/telemetry-round.test.sh` (`otel-docs-and-integration-tests`) runs `bin/close.py`, now with `--final`; its checks of `agent.turn` keep their meaning. `tests/formats.test.sh` R5.AC1 counts `agent.turn` spans after `--once`: its response is followed by a prompt, so its turn completes in that cycle. Both files are run by the tasks that change their inputs.
+- `tests/telemetry.test.sh` (`otel-core-and-exporter`): `c_R5_AC2` and `c_R5_AC5` compare the exact attribute list of a spool span, which now carries `factory.scope`. They compare the attributes without `factory.scope` with the record's, and check `factory.scope` apart. This is the reading of its `R5.AC2` ("arrives with the same … attributes"): the record's attributes, plus the scope that this revision adds. `c_R3_AC8` is unchanged.
+- `tests/hooks.test.sh` (`script-event-hooks`): `bin/close.py` now runs `--final`, whose phase 4 sends `factory.round` and `factory.item`. `c_R2_AC1` counts and names only the spans of spool records (the exported span of a record, as that feature reads it), leaving the two roots out; the stand-in `bin/telemetry.py` of `c_R9_AC8` acts on `--final` as it acted on `--once`, so the bound of `bin/close.py` is still tested.
 
 ## Options Considered
 
@@ -644,4 +646,6 @@ No proposed change was rejected. No criterion is unverifiable.
 - `state/telemetry/cursors.json`: this revision adds the top-level `tree` key and fields of the `session` object. A later source keeps both.
 - `factory_item_span_id(item)` and `round_span_id` ("Identifiers"): B gives `item.phase` spans `factory_item_span_id` as parent through "Spool spans", with no change of its own.
 - `scripts/close.py`: one word (`--once` → `--final`); no other item of the Queue changes it.
+- `tests/telemetry.test.sh` (`c_R5_AC2`, `c_R5_AC5`): C's tasks rewrite the same checks (`exporter-redaction-payload-resource`); whichever is merged second keeps both changes, the scope left out of the compared list.
+- `tests/hooks.test.sh` (`c_R2_AC1`, `c_R9_AC8`): E (`lock-and-git-telemetry`) changes the same file; whichever is merged second keeps both changes.
 - `references/running.md` section 11 and `tests/telemetry-round.test.sh`: B, C, E and F add names to the same table; each adds its rows, and the merge keeps them all.
