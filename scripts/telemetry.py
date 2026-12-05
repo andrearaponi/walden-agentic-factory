@@ -1528,6 +1528,51 @@ def command_kind(tokens):
     return next((kind for kind in KINDS if kind in found), "other")
 
 
+# A skill name is exported in metadata capture, so a text that is not a name is not one.
+SKILL_NAME = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+SKILL_PROMPT = re.compile(r'<skill name="([^"]+)"')
+SKILL_READERS = ("cat", "head", "sed", "less", "more", "nl")
+READ_TOOLS = {"pi": ("read", "path"), "claude": ("Read", "file_path")}
+
+
+def _skill_name(value):
+    return value if isinstance(value, str) and SKILL_NAME.fullmatch(value) else None
+
+
+def _skill_of_path(path):
+    """The skill of a path that ends with skills/<name>/SKILL.md, else None."""
+    parts = path.split("/") if isinstance(path, str) else []
+    if len(parts) < 3 or parts[-1] != "SKILL.md" or parts[-3] != "skills":
+        return None
+    return _skill_name(parts[-2])
+
+
+def call_skills(kind, name, arguments, tokens):
+    """The skills a tool call loads, in order, each once: by the Skill tool, the read tool, or a
+    shell command that reads a SKILL.md. tokens are those of the command of a shell tool call."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    read, key = READ_TOOLS[kind]
+    found = []
+    if kind == "claude" and name == "Skill":
+        found = [_skill_name(arguments.get("skill"))]
+    elif name == read:
+        found = [_skill_of_path(arguments.get(key))]
+    elif name == SHELL_TOOLS[kind]:
+        for words in simple_commands(tokens or []):
+            at = program(words)
+            if at is not None and _program_name(words[at]) in SKILL_READERS:
+                found.extend(_skill_of_path(word) for word in words[at + 1:])
+    return _merged([], found, MAX_CALL_SKILLS)
+
+
+def _merged(skills, more, most):
+    """skills with those of more that it lacks, at most `most`."""
+    for name in more:
+        if name and name not in skills and len(skills) < most:
+            skills.append(name)
+    return skills
+
+
 def dispatch_runs(tokens, pwd):
     """[[agent, hash of the text or None]] of the `herdr agent prompt` runs among the tokens of a
     command that ran in pwd, in their order, at most MAX_RUNS. Only the tokens and pwd are read."""
@@ -1625,8 +1670,10 @@ class Reader:
             if role == "user":
                 self.complete_turn()
                 when = _ms_seconds(message.get("timestamp"))
-                self.prompt(start, _text_parts(message.get("content")) or "",
-                            when if when is not None else moment)
+                text = _text_parts(message.get("content")) or ""
+                self.prompt(start, text, when if when is not None else moment)
+                match = SKILL_PROMPT.match(text)
+                s["skill"] = _skill_name(match.group(1)) if match else None
             elif role == "assistant":
                 self.complete_turn()
                 self.pi_response(start, obj, message, moment)
@@ -1797,6 +1844,8 @@ class Reader:
                 attrs["factory.item.id"] = key
             attrs.update(self.agent_attrs())
             attrs["factory.scope"] = self.scope(key or None)
+            if entry["skills"]:
+                attrs["factory.skills.loaded"] = ",".join(entry["skills"])
             parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
             self.add_nanos("agent.session", self.session_span(key), parent, key or None,
                            (entry["start"], entry["end"]), None, attrs, {},
@@ -1855,10 +1904,10 @@ class Reader:
     def span_id(self, name, key):
         return sha("%s\0%s\0%s" % (name, self.session, key), 16)
 
-    def emit_response(self, rid, attrs, start, end, item, source, scope, content, failure):
+    def emit_response(self, rid, attrs, start, end, item, source, scope, content, failure, skill=None):
         """A complete response: its gen_ai.chat record, and its turn, which opens. The span
         identifier of the agent.turn span that the turn will become. failure is that of
-        model_failure."""
+        model_failure; skill, the one its prompt loaded."""
         turn = self.span_id("agent.turn", rid)
         asked, self.s["asked"] = self.s["asked"], None
         if asked:       # the prompt this response answers goes into the open session of its trace
@@ -1876,7 +1925,7 @@ class Reader:
             self.records[-1]["status_message"] = failure[1]
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
                           "start": times[0] if times else None, "end": times[1] if times else None,
-                          "skills": []}
+                          "skills": [skill] if skill else []}
         return turn
 
     def widen_turn(self, span_id, times):
@@ -1904,10 +1953,13 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(turn["item"], turn["source"]))
         attrs["factory.scope"] = turn["scope"]
+        if turn["skills"]:
+            attrs["factory.skills.loaded"] = ",".join(turn["skills"])
         links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if turn["item"] else []
         times = (turn["start"], turn["end"])
         self.add_nanos("agent.turn", turn["span"], self.in_session(turn["item"], times), turn["item"], times,
                        None, attrs, {}, links)
+        _merged(self.open_session(turn["item"])["skills"], turn["skills"], MAX_SKILLS)
 
     def compaction(self, start, entry_id, usage, moment, before, after=None, duration=None):
         """The agent.compaction record of a compaction line: before and after are the sizes of
@@ -1947,7 +1999,8 @@ class Reader:
         # one reading of the command serves everything; a command that nothing asks about is not read
         tokens = command_tokens(command) if shell or (isinstance(command, str) and "herdr" in command) else None
         return {"dispatch": dispatch_runs(tokens, self.s["cwd"]),
-                "kind": command_kind(tokens) if shell else None, "skills": []}
+                "kind": command_kind(tokens) if shell else None,
+                "skills": call_skills(self.kind, name, arguments, tokens)}
 
     def pending(self, call_id, name, parent, item, source, scope, when, line, reading):
         """A tool call whose result is not read yet, as the cursor keeps it."""
@@ -2041,6 +2094,8 @@ class Reader:
         attrs["factory.scope"] = call["scope"]
         if call["name"] == SHELL_TOOLS[self.kind]:
             attrs["factory.cmd.kind"] = call["kind"] or "other"     # None: saved by an earlier version
+        if call["skills"]:
+            attrs["factory.skill.name"] = call["skills"][0]
         if failure:
             attrs["error.type"] = failure["type"]
             attrs["factory.tool.timed_out"] = failure["type"] == "command_timeout"
@@ -2055,6 +2110,9 @@ class Reader:
         if times is not None and failure:
             self.records[-1]["status_message"] = failure["message"]
         self.widen_turn(call["parent"], times)
+        turn = self.s["turn"]
+        if times is not None and turn is not None and turn["span"] == call["parent"]:
+            _merged(turn["skills"], call["skills"], MAX_SKILLS)
         if times is not None and call["dispatch"]:
             record = self.records[-1]
             trace = trace_id(self.ctx.round_id, call["item"])
@@ -2113,12 +2171,13 @@ class Reader:
         duration = duration if duration is not None and duration >= 0 else 0
         end = begin + Decimal(duration) / 1000 if begin is not None else None
         content_texts = self.turn_content(s["prompt"], thinking, texts)
+        skill = s["skill"]
         s["prompt"] = None
         s["skill"] = None
         scope = self.scope(item, names)
         failure = model_failure(message.get("stopReason"), usage.get("output"), _name(message.get("responseId")),
                                 message.get("errorMessage"), self.ctx.cleaner if self.ctx.full else None)
-        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts, failure)
+        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts, failure, skill)
         for call_id, name, when, reading in calls:
             self.pend(self.pending(call_id, name, span_id, item, source, scope,
                                    when if when is not None else _dec(s["time"]), start, reading))

@@ -37,7 +37,8 @@ R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 R14.AC5 R14.AC6 R14.AC7 \
 R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 \
 R16.AC1 R16.AC2 R16.AC3 R16.AC4 R16.AC5 R16.AC6 R16.AC7 \
-R17.AC1 R17.AC2 R17.AC3 R17.AC4 "
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 \
+R18.AC1 R18.AC2 R18.AC3 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -2074,6 +2075,65 @@ put(ccp("c"), cc_asst("c", "m-1", [cc_use("tu-e", "Edit", {"file_path": "/x/f"})
   end_crit
 }
 
+# ================================================================ R18
+
+# SKPRE: reads of skills. load(name) are the arguments of a read of that skill's SKILL.md;
+# turn_of(i, *skills) a pi response with one such read per skill, followed by its results.
+SKPRE='
+def load(name): return {"path": "/x/skills/%s/SKILL.md" % name}
+def turn_of(i, *skills):
+    ids = ["%s-%d" % (i, n) for n in range(len(skills))]
+    return [pi_asst(i, parts=[pi_call(c, "read", load(s)) for c, s in zip(ids, skills)])] + [pi_res(c) for c in ids]
+'
+SKQ='
+def loaded(x): return V(x, "factory.skills.loaded")
+'
+
+c_R18_AC1() {
+  begin R18.AC1; start_mock
+  sess 'def pi(c, name, args): put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=[pi_call("k", name, args)]), pi_res("k"), pi_user("next")]))
+def claude(c, name, args): put(ccp(c), cc_asst(c, "m-1", [cc_use("k", name, args)], T(1)), cc_res(c, "k", ts=T(2)), cc_user(c, "next", T(3)))
+claude("c-skill", "Skill", {"skill": "walden"})
+pi("p-read", "read", {"path": "/x/skills/walden-testability/SKILL.md"})
+claude("c-read", "Read", {"file_path": "/x/.claude/skills/other/SKILL.md"})
+pi("p-cat", "bash", {"command": "cat /x/skills/walden/SKILL.md"})
+pi("p-readme", "read", {"path": "/x/README.md"})
+claude("c-root", "Read", {"file_path": "/x/wt/repo/feat/SKILL.md"})
+pi("p-catroot", "bash", {"command": "cat /x/wt/repo/feat/SKILL.md"})
+claude("c-bad", "Skill", {"skill": "x/y z"})
+claude("c-sed", "Bash", {"command": "cd /x && sed -n 1,40p skills/unslop/SKILL.md skills/walden/SKILL.md | head"})
+pi("p-ls", "bash", {"command": "ls /x/skills/walden/SKILL.md; echo cat /x/skills/walden/SKILL.md"})'
+  once
+  ok "the Skill tool, the read tools and cat of a skill give its name" 'x = [call(CS("c-skill"), "k"), call(PS("p-read"), "k"), call(CS("c-read"), "k"), call(PS("p-cat"), "k")]; chk([V(s, "factory.skill.name") for s in x], ["walden", "walden-testability", "other", "walden"])'
+  ok "another file, a SKILL.md outside a skills folder, and a name that is not one give none" 'x = [call(PS("p-readme"), "k"), call(CS("c-root"), "k"), call(PS("p-catroot"), "k"), call(CS("c-bad"), "k")]; chk([[s is not None, "factory.skill.name" in A(s)] for s in x], [[True, False]] * 4)'
+  ok "sed of two skills names the first; a command that does not read the file names none" 'chk([V(call(CS("c-sed"), "k"), "factory.skill.name"), "factory.skill.name" in A(call(PS("p-ls"), "k"))], ["unslop", False])'
+  end_crit
+}
+
+c_R18_AC2() {
+  begin R18.AC2; start_mock
+  sess "$SKPRE"'
+prompt = "<skill name=\"walden\" location=\"/x/skills/walden/SKILL.md\">\nbody\n</skill>"
+put(pip("s"), *(pi_head("s") + [pi_user(prompt)] + turn_of("p-1", "walden-testability", "walden") + [pi_user("next")] + turn_of("p-2") + [pi_user("and"), pi_asst("p-3", parts=[pi_call("t", "bash", {"command": "ls"})]), pi_res("t")]))'
+  final
+  ok "the prompt and the reads of the turn, each skill once, in the order they were loaded" "$SKQ"'chk(loaded(turn(PS("s"), "p-1")), "walden,walden-testability")'
+  ok "a turn that loads none has no factory.skills.loaded" 'x = [turn(PS("s"), "p-2"), turn(PS("s"), "p-3")]; chk([[s is not None, "factory.skills.loaded" in A(s)] for s in x], [[True, False]] * 2)'
+  end_crit
+}
+
+c_R18_AC3() {
+  begin R18.AC3; start_mock
+  sess "$SKPRE"'
+put(pip("s"), *(pi_head("s") + turn_of("p-1", "walden") + [pi_user("next")]))
+put(pip("none"), *(pi_head("none") + [pi_asst("p-1"), pi_user("next")]))'
+  once
+  sess "$SKPRE"'put(pip("s"), *turn_of("p-2", "walden-testability", "walden"))'
+  final
+  ok "the skills of the turns of a session, read in two cycles, each once, in order" "$SKQ"'chk(loaded(by()[session(PS("s"), "")]), "walden,walden-testability")'
+  ok "a session that loads none has no factory.skills.loaded" 'x = by()[session(PS("none"), "")]; chk("factory.skills.loaded" in A(x), False)'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -2114,6 +2174,7 @@ run_criterion() {
     R16.AC1) c_R16_AC1 ;; R16.AC2) c_R16_AC2 ;; R16.AC3) c_R16_AC3 ;; R16.AC4) c_R16_AC4 ;;
     R16.AC5) c_R16_AC5 ;; R16.AC6) c_R16_AC6 ;; R16.AC7) c_R16_AC7 ;;
     R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
+    R18.AC1) c_R18_AC1 ;; R18.AC2) c_R18_AC2 ;; R18.AC3) c_R18_AC3 ;;
   esac
 }
 
