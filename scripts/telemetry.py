@@ -2344,6 +2344,14 @@ def valid_lifecycle(data):
             return False
     if not text_map(data.get("questions", {})):
         return False
+
+    def number_map(value):
+        return isinstance(value, dict) and all(number(v) for v in value.values())
+    if not number_map(data.get("asked", {})):
+        return False
+    opened = data.get("opened", {})
+    if not isinstance(opened, dict) or not all(number_map(v) for v in opened.values()):
+        return False
     for key in ("decisions", "signals", "attention"):
         if not texts(data.get(key, [])):
             return False
@@ -2379,6 +2387,7 @@ def load_lifecycle():
         data = None
     data = data if isinstance(data, dict) else {}
     return {"version": 1, "questions": dict(data.get("questions", {})),
+            "asked": dict(data.get("asked", {})), "opened": dict(data.get("opened", {})),
             "decisions": list(data.get("decisions", [])), "findings": dict(data.get("findings", {})),
             "signals": list(data.get("signals", [])), "points": list(data.get("points", [])),
             "attention": list(data.get("attention", []))}
@@ -2575,15 +2584,25 @@ def _board_records(state, moment, item_log):
             owner = item if item in known else ""
             state["questions"][number] = owner
             when = board_time(asked) if asked else None
+            if when is not None:
+                state["asked"][number] = when
             records.append(item_log(moment if when is None else when, "operator.question", "question " + number, owner,
                                 {"operator.question.number": number, "operator.question.blocking": blocking,
                                  "operator.question.by_default": "decided by default:" in text.lower()},
                                 {"operator.question.text": text}))
         for key, decided, number, asked, mark, text in read_decisions(parts):
+            when, then = board_time(decided), board_time(asked) if asked else None
+            if number and number not in state["questions"]:
+                # answered before any sample saw the question: the decision is what is left of it
+                state["questions"][number] = ""
+                found = then if then is not None else when
+                records.append(item_log(moment if found is None else found, "operator.question",
+                                        "question " + number, "", {"operator.question.number": number}, {}))
             if key in state["decisions"]:
                 continue
             state["decisions"].append(key)
-            when, then = board_time(decided), board_time(asked) if asked else None
+            if then is None and number:
+                then = state["asked"].get(number)
             attrs = {"operator.question.number": number or ""}
             if when is not None and then is not None:
                 attrs["wait_seconds"] = int(when - then)

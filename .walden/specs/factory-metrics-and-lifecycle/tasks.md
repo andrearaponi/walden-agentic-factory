@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:29:26Z
+last_modified: 2026-12-05T10:30:27Z
 approved_fingerprint: sha256:71fbef5ccb7e247a7610ec1bba0ea87b73016b1b29f948677badc3d577274836
 source_design_approved_at: 2026-12-05T09:44:13Z
 source_design_fingerprint: sha256:f116b810381943db1b9c6bef443c714c1fa9e1fe4f3fd92d8970cdf9459e9d9a
@@ -495,7 +495,7 @@ Conventions of every task below:
     - `R14.AC3`: those logs, then `--once`: the `spanId` of the opening log equals the `spanId` of the exported `item.phase` span of `round_0`, and equals the identifier the test computes from the formula and the `round_0` line read from `phases.jsonl`; it differs from the `spanId` of the `spec` span (the log of the check begins with `A` in `spec`).
     - `R14.AC4`: a log written by the check whose first line of `A` is at `2026-12-04 12:00` local time, and a question of `A` asked `2026-12-04 09:30` (`TZ=XYZ-2`): its log has neither `factory.item.phase` nor a `spanId`; contrast: a question of `A` asked `2026-12-04 12:30` has both.
   - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>` and exited 1.
-- [ ] 14. Write the questions found only in decisions, and the wait of a decision from the recorded question
+- [x] 14. Write the questions found only in decisions, and the wait of a decision from the recorded question
   - Requirements: `R5.AC13`, `R5.AC14`, `R5.AC15`, `R5.AC8`
   - Design: Architecture ("The board logs in the trace of their item": questions found in decisions, the asked time of a decision; "The sampler state": `questions`, `asked`), Testability Matrix (rows `R5.AC8`, `R5.AC13` to `R5.AC15`)
   - Verification:
