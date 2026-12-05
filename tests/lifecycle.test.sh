@@ -34,7 +34,10 @@ R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
 R13.AC1 R13.AC2 R13.AC3 \
-R14.AC1 R14.AC2 R14.AC3 R14.AC4 "
+R14.AC1 R14.AC2 R14.AC3 R14.AC4 \
+R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
+R16.AC1 R16.AC2 R16.AC3 \
+R18.AC1 R18.AC2 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -2023,6 +2026,241 @@ c_R14_AC4() {
     "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '1'][0]; print(A(l).get('factory.item.phase'), l.get('spanId'), A(l).get('factory.item.id'))")" "None None A"
   eq "contrast: the question asked after it has both" \
     "$(q "$M_DIR" "l = [l for l in ev('operator.question') if A(l)['operator.question.number'] == '2'][0]; print(A(l).get('factory.item.phase'), len(l.get('spanId', '')))")" "spec 16"
+  end_crit
+}
+
+# ---------------------------------------------------------------- the metrics of the responses
+
+# Session files of pi and Claude Code under the scratch HOME $SCRATCH/home and the scratch
+# CLAUDE_CONFIG_DIR, in the line shapes of agent-session-tracing. A response of pi has the tokens,
+# the cost and the duration the checks give it; a cost-state line of Claude Code has the total cost.
+RESP='
+import json, os, sys, time
+PI, CC, T0 = sys.argv[1], sys.argv[2], 1764920000
+N = [0]
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+def write(folder, name, lines):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name), "a", encoding="utf-8") as h:
+        for line in lines: h.write(json.dumps(line) + "\n")
+def pput(c, *lines): write(PI, "2026-01-01T00-00-00-000Z_%s.jsonl" % c, lines)
+def cput(c, *lines): write(CC, "%s.jsonl" % c, lines)
+def msg(t, body):
+    N[0] += 1
+    body["timestamp"] = int((T0 + t) * 1000)
+    return {"type": "message", "id": "m-%d-%d" % (N[0], int(t)), "timestamp": iso(T0 + t), "message": body}
+def pstart(c, agent, t=0):
+    return [{"type": "session", "id": c, "timestamp": iso(T0 + t), "cwd": "/x"},
+            {"type": "session_info", "id": c + "-info", "timestamp": iso(T0 + t), "name": agent}]
+def puser(text, t): return msg(t, {"role": "user", "content": [{"type": "text", "text": text}]})
+def passt(t, inp=4, out=196, read=1305, write_=5824, cost=None, ms=2500, model="m-one"):
+    usage = {"input": inp, "output": out, "cacheRead": read, "cacheWrite": write_}
+    if cost is not None: usage["cost"] = {"total": cost}
+    return msg(t, {"role": "assistant", "content": [{"type": "text", "text": "hi"}], "model": model,
+                   "provider": "pi", "durationMs": ms, "usage": usage})
+def cline(c, kind, t=None, **kw):
+    N[0] += 1
+    d = {"type": kind, "sessionId": c, "uuid": "u-%s-%d" % (c, N[0]), "isSidechain": False}
+    if t is not None: d["timestamp"] = iso(T0 + t)
+    d.update(kw)
+    return d
+def cname(c, agent): return cline(c, "agent-name", agentName=agent)
+def cuser(c, text, t): return cline(c, "user", t, message={"role": "user", "content": text})
+def casst(c, mid, t, out=2):
+    return cline(c, "assistant", t, message={"id": mid, "role": "assistant", "model": "c-model",
+                 "content": [{"type": "text", "text": "a"}],
+                 "usage": {"input_tokens": 1, "output_tokens": out, "cache_read_input_tokens": 0,
+                           "cache_creation_input_tokens": 0}})
+def ccost(c, total): return cline(c, "cost-state", totalCostUSD=total)
+'
+ccdir() { printf '%s/cc/projects/%s' "$SCRATCH" "$(printf '%s' "$F" | sed 's/[^A-Za-z0-9-]/-/g')"; }
+# rs <python code>: writes session files of the factory.
+rs() { python3 -B -c "$RESP
+$1" "$(pidir)" "$(ccdir)"; }
+# mo, mf: --once and --final that read the sessions of the scratch, and no other.
+mo() { xp HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" "$@"; }
+mf() { tel "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" -- --final; }
+# MET: pts(name) is the (metric, data, point) of every point of the metric, in the requests the
+# collector answered 200; at(p) its attributes; tok(type) the count and the sum of the token points
+# of that type.
+MET='
+def good(): return [r for r in reqs("/v1/metrics") if r["status"] == 200]
+def pts(name):
+    out = []
+    for r in good():
+        for x in (r["body"] or {}).get("resourceMetrics", []):
+            for s in x.get("scopeMetrics", []):
+                for m in s.get("metrics", []):
+                    if m["name"] != name: continue
+                    data = m.get("histogram") or m.get("sum") or m.get("gauge")
+                    out.extend((m, data, p) for p in data["dataPoints"])
+    return out
+def at(p): return A(p)
+TOK, DUR, COST = "gen_ai.client.token.usage", "gen_ai.client.operation.duration", "factory.cost.usd"
+def tok(kind): return [(int(p["count"]), p["sum"]) for m, d, p in pts(TOK) if at(p)["gen_ai.token.type"] == kind]
+def total(kind): return (sum(c for c, s in tok(kind)), sum(s for c, s in tok(kind)))
+def durs(): return [(int(p["count"]), p["sum"]) for m, d, p in pts(DUR)]
+def costs(): return [round(p["asDouble"], 6) for m, d, p in pts(COST)]
+'
+mq() { q "$M_DIR" "$MET
+$1"; }
+# again: another scratch factory and mock within one criterion, whose checks still count together.
+again() {
+  local passed=$B_PASSED failed=$B_FAILED
+  begin "$CUR"
+  B_PASSED=$passed
+  B_FAILED=$failed
+  start_mock
+}
+# one_response <agent> <session> <item prompt>: a pi session of one response of 2500 ms.
+one_response() { rs "pput('$2', *pstart('$2', '$1'), puser('$3', 1), passt(2), puser('next', 9))"; }
+
+# ================================================================ R15
+
+c_R15_AC1() {
+  begin R15.AC1; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "input: one observation of 7133, output: one of 196" "$(mq "print(tok('input'), tok('output'))")" "[(1, 7133)] [(1, 196)]"
+  end_crit
+}
+
+c_R15_AC2() {
+  begin R15.AC2; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "cache_read: one observation of 1305, cache_creation: one of 5824" "$(mq "print(tok('cache_read'), tok('cache_creation'))")" "[(1, 1305)] [(1, 5824)]"
+  end_crit
+}
+
+c_R15_AC3() {
+  begin R15.AC3; start_mock
+  item_row A implementation
+  one_response t-spec s-one "Item A: start"
+  one_response t-other s-two "go"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the points of the response of t-spec on A have these attributes, per type" \
+    "$(mq "x = [at(p) for m, d, p in pts(TOK) if at(p).get('agent.name') == 't-spec']
+print(sorted(a.pop('gen_ai.token.type') for a in x), sorted(set(tuple(sorted(a.items())) for a in x)))")" \
+    "['cache_creation', 'cache_read', 'input', 'output'] [(('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.operation.name', 'chat'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one'))]"
+  eq "the points of the response that names no item have no factory.item.id" \
+    "$(mq "x = [at(p) for m, d, p in pts(TOK) if at(p).get('agent.name') == 't-other']; print(len(x), any('factory.item.id' in a for a in x))")" "4 False"
+  eq "no point of the responses names a conversation or a response" \
+    "$(mq "x = [at(p) for n in (TOK, DUR) for m, d, p in pts(n)]; print(len(x) > 0, any(k in a for a in x for k in ('gen_ai.conversation.id', 'gen_ai.response.id')))")" "True False"
+  end_crit
+}
+
+BOUNDS_TOK="[1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864]"
+BOUNDS_DUR="[0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]"
+
+c_R15_AC4() {
+  begin R15.AC4; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "unit, temporality and bounds of every point" \
+    "$(mq "x = pts(TOK); print(len(x), sorted(set((m['unit'], d['aggregationTemporality']) for m, d, p in x)), all(p['explicitBounds'] == $BOUNDS_TOK for m, d, p in x))")" \
+    "4 [('{token}', 1)] True"
+  eq "196 is counted in the first bucket whose bound is not below it, above 64 and up to 256" \
+    "$(mq "i = next(i for i, b in enumerate($BOUNDS_TOK) if b >= 196)
+p = [p for m, d, p in pts(TOK) if at(p)['gen_ai.token.type'] == 'output'][0]
+print(i, [j for j, c in enumerate(p['bucketCounts']) if c != '0'])")" "4 [4]"
+  end_crit
+}
+
+# ================================================================ R16
+
+c_R16_AC1() {
+  begin R16.AC1; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "a response of 2500 ms: count 1, sum 2.5" "$(mq "print(durs())")" "[(1, 2.5)]"
+  start_mock
+  rs "pput('s-two', *pstart('s-two', 't-spec'), puser('go', 101), passt(102, ms=2500), passt(110, ms=500), puser('next', 119))"
+  mo; eq "the second --once exits 0" "$RC" 0
+  eq "two responses of 2500 and 500 ms of one agent, model and item: one point, count 2, sum 3.0" "$(mq "print(durs())")" "[(2, 3.0)]"
+  end_crit
+}
+
+c_R16_AC2() {
+  begin R16.AC2; start_mock
+  item_row A implementation
+  one_response t-spec s-one "Item A: start"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point has these attributes" "$(mq "print([sorted(at(p).items()) for m, d, p in pts(DUR)])")" \
+    "[[('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.operation.name', 'chat'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one')]]"
+  end_crit
+}
+
+c_R16_AC3() {
+  begin R16.AC3; start_mock
+  one_response t-spec s-one go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "unit, temporality and bounds" \
+    "$(mq "print([(m['unit'], d['aggregationTemporality'], p['explicitBounds'] == $BOUNDS_DUR) for m, d, p in pts(DUR)])")" "[('s', 1, True)]"
+  eq "2.5 is counted above 1.28 and up to 2.56" \
+    "$(mq "i = next(i for i, b in enumerate($BOUNDS_DUR) if b >= 2.5)
+p = pts(DUR)[0][2]
+print($BOUNDS_DUR[i - 1], $BOUNDS_DUR[i], [j for j, c in enumerate(p['bucketCounts']) if c != '0'] == [i])")" "1.28 2.56 True"
+  end_crit
+}
+
+# ================================================================ R18
+
+# two_responses <session>: a pi session of two responses of 196 and 7 output tokens.
+two_responses() { rs "pput('$1', *pstart('$1', 't-spec'), puser('go', 1), passt(2, out=196), passt(10, out=7), puser('next', 19))"; }
+
+c_R18_AC1() {
+  begin R18.AC1; start_mock
+  two_responses s-one
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the first export counts the two responses" "$(mq "print(total('output'))")" "(2, 203)"
+  local n
+  n=$(nreq "$M_DIR")
+  mo; eq "the second --once exits 0" "$RC" 0
+  eq "the second export has no point" "$(FROM=$n mq "print(len(pts(TOK)) + len(pts(DUR)))")" 0
+
+  again
+  two_responses s-one
+  answer "$M_DIR" 503; mo; eq "--once with the collector answering 503 exits 1" "$RC" 1
+  answer "$M_DIR" 200; mo; eq "the next --once exits 0" "$RC" 0
+  eq "the accepted export counts the two responses" "$(mq "print(total('output'))")" "(2, 203)"
+
+  # only the metrics request fails: the spans were accepted before it
+  again
+  two_responses s-one
+  answer "$M_DIR" "200 1500"
+  env "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" "$F/bin/telemetry.py" --once > "$SCRATCH/bg.out" 2>&1 &
+  local pid rc
+  pid=$!
+  BG_PIDS="$BG_PIDS $pid"
+  wait_reqs "$M_DIR" 1 || fail "$(nm "the export sends its first request")" "$(cat "$SCRATCH/bg.out")"
+  answer "$M_DIR" 503
+  rc=0; wait "$pid" || rc=$?
+  eq "the run whose metrics request alone fails exits 1" "$rc" 1
+  eq "its spans were accepted and its metrics were not" \
+    "$(q "$M_DIR" "print([(r['path'], r['status']) for r in R])")" "[('/v1/traces', 200), ('/v1/metrics', 503)]"
+  answer "$M_DIR" 200; mo; eq "the next --once exits 0" "$RC" 0
+  eq "over the accepted requests the two responses are counted once" "$(mq "print(total('output'))")" "(2, 203)"
+
+  # a Claude Code response that is held at the first export
+  again
+  rs "cput('c-held', cname('c-held', 't-impl'), cuser('c-held', 'go', 1), casst('c-held', 'm-1', 2, out=196), casst('c-held', 'm-2', 3, out=7))"
+  mo; eq "--once with a held response exits 0" "$RC" 0
+  rs "cput('c-held', cuser('c-held', 'next', 9))"
+  mo; eq "--once after the prompt exits 0" "$RC" 0
+  eq "over both runs the two responses are counted once" "$(mq "print(total('output'))")" "(2, 203)"
+  end_crit
+}
+
+c_R18_AC2() {
+  begin R18.AC2; start_mock
+  tel "$(ep "$M_PORT")" -- --emit log factory.test.note body=note
+  mo; eq "--once with spool records only exits 0" "$RC" 0
+  eq "it sent the log" "$(q "$M_DIR" "print(len(logs()))")" 1
+  eq "and no point of the metrics of the responses" "$(mq "print(len(pts(TOK)) + len(pts(DUR)) + len(pts(COST)))")" 0
+  one_response t-spec s-one go
+  mo; eq "contrast: --once with a session file exits 0" "$RC" 0
+  eq "contrast: its response has points" "$(mq "print(len(pts(TOK)) > 0, len(pts(DUR)) > 0)")" "True True"
   end_crit
 }
 

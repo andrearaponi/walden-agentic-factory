@@ -61,7 +61,9 @@ agent.session span of their file. A response is in the trace of the item it work
 of an item has a link to the round. A span is sent once and never updated, so a parent is sent after
 its children, with the identifier its children already named: a turn when the next prompt or
 response comes, a session when its file has ended, and the roots of the traces, factory.item and
-factory.round, only by --final, which also ends every open turn and session. The records of a
+factory.round, only by --final, which also ends every open turn and session. With the spans of each
+batch of a session file go the metrics of its responses, the gen_ai.chat records: their tokens and
+durations as histograms. The records of a
 session are built in memory and never go through the spool; the cursor of a session file, with the state of its reader, is
 saved in cursors.json under the real path of the file, after the collector answered 2xx.
 Standard library only, Python 3.9 or later.
@@ -726,6 +728,41 @@ def derived_metrics(records, cfg, series):
                     observed[name].append((attributes, rec["time"], rec["time"], amount))
     metrics = [histogram_metric(name, "s", LOCK_BOUNDS, observed[name], series) for name, _ in LOCK_HISTOGRAMS]
     metrics += [sum_metric(name, unit, observed[name], series) for name, _, unit in CODE_COUNTERS]
+    return [metric for metric in metrics if metric is not None]
+
+
+# ---------------------------------------------------------------- the metrics of the responses
+
+# The export makes them from the gen_ai.chat records of each batch of a session file, as it makes
+# the ones above from the spool. The bounds are those of the OpenTelemetry semantic conventions for
+# the client metrics of generative AI.
+
+TOKEN_BOUNDS = [1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864]
+DURATION_BOUNDS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92]
+TOKEN_TYPES = (("input", "gen_ai.usage.input_tokens"), ("output", "gen_ai.usage.output_tokens"),
+               ("cache_read", "gen_ai.usage.cache_read.input_tokens"),
+               ("cache_creation", "gen_ai.usage.cache_creation.input_tokens"))
+
+
+def response_metrics(records, cfg, series):
+    """The metrics of the responses of a batch of session records; series gets the times of their
+    points."""
+    tokens, durations = [], []
+    for rec in records:
+        if rec["name"] != "gen_ai.chat":
+            continue
+        attributes = _point_attributes(rec, cfg, ("gen_ai.operation.name", "gen_ai.provider.name",
+                                                  "gen_ai.request.model"))
+        for kind, field in TOKEN_TYPES:
+            amount = _amount(rec["attrs"].get(field))
+            if amount is not None:
+                # Not cleaned: the value is a literal of this code, and the rule of secret names would redact
+                # it by its name, which would merge the series of the four types into one.
+                typed = attributes + [{"key": "gen_ai.token.type", "value": {"stringValue": kind}}]
+                tokens.append((typed, rec["start"], rec["end"], amount))
+        durations.append((attributes, rec["start"], rec["end"], max(rec["end"] - rec["start"], 0) / 1e9))
+    metrics = [histogram_metric("gen_ai.client.token.usage", "{token}", TOKEN_BOUNDS, tokens, series),
+               histogram_metric("gen_ai.client.operation.duration", "s", DURATION_BOUNDS, durations, series)]
     return [metric for metric in metrics if metric is not None]
 
 
@@ -2111,6 +2148,19 @@ def post_records(cfg, records, generation):
     return None
 
 
+def post_responses(cfg, cursors, records):
+    """None when the metrics of the responses of a batch were delivered, or it has none, else why
+    not. The times of their points are kept only when the collector took them."""
+    series = dict(cursors.get("series", {}))
+    metrics = response_metrics(records, cfg, series)
+    if not metrics:
+        return None
+    failure = post("metrics", payload("metrics", metrics, cfg), cfg)
+    if not failure:
+        cursors["series"] = series      # saved with the cursor of the file, by save_entry
+    return failure
+
+
 def save_entry(cursors, path, offset, generation, state, records=()):
     """The entry of a session file, with what its delivered records add to the tree, in one write."""
     widen_tree(cursors["tree"], [(rec["item"], rec["start"], rec["end"]) for rec in records])
@@ -2149,7 +2199,7 @@ def _export_session(cfg, ctx, cursors, kind, path):
             records, end, new_state, done = read_session_batch(ctx, path, kind, generation, offset, state)
         except OSError:
             return True, "ok"
-        failure = post_records(cfg, records, generation)
+        failure = post_records(cfg, records, generation) or post_responses(cfg, cursors, records)
         if failure:
             return False, failure
         save_entry(cursors, path, end, generation, new_state, records)
@@ -2217,7 +2267,8 @@ def _closing_pass(cfg, ctx, cursors, files, final):
         reads.append((reader, end))
     for reader, end in reads:      # every file is read first: a session may link to a call of another
         reader.close_sessions(ctx.dispatches + cursors["tree"]["dispatches"])
-        failure = post_records(cfg, reader.records, reader.generation)
+        failure = (post_records(cfg, reader.records, reader.generation)
+                   or post_responses(cfg, cursors, reader.records))
         if failure:
             return False, failure
         save_entry(cursors, reader.path, end, reader.generation, reader.s, reader.records)
