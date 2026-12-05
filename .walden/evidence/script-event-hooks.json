@@ -830,6 +830,53 @@
       "result": "passed",
       "verified_at": "2026-12-05T13:35:47Z"
     },
+    "16": {
+      "task_fingerprint": "sha256:5b10ad1c3f13a3efb3acdc594bcf2dd2fc3f72ed46ea40d0faf6bab70d31a900",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:ab2d6bc96fd7328ccd95927ff6e8447e77a41d515479c31cf5ae5154d05c9089"
+      },
+      "requirements_fingerprint": "sha256:6afab29f0dc0b7f5496a78d6207a7115884456ba7f7746ccbf2e06552d458bd2",
+      "design_fingerprint": "sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5",
+      "tasks_fingerprint": "sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6",
+      "code_identity": "sha256:ab2d6bc96fd7328ccd95927ff6e8447e77a41d515479c31cf5ae5154d05c9089",
+      "tree": {
+        "commit": "c104bbb1cc220c8152c17594e9a8dfd7cc9fc73b",
+        "paths": {
+          "references/running.md": "100644:88f81d95f6977d5b34a538f2f48b9c85e506a839"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C9": "sha256:eea55d11657c2f2665e0ee812178052dff99ea44cd34b6fe93c37fc486ad731f"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "python3",
+            "-B",
+            "-c",
+            "import re; t = open('references/running.md', encoding='utf-8').read(); s = t.split('## 11. Telemetry', 1)[1].split('\\n## ', 1)[0]; rows = dict((m.group(1), m.group(2).strip()) for m in re.finditer(r'^\\| `([^`]+)` \\| ([^|]+)\\|', s, re.M)); want = {'factory.git.commit': 'log', 'factory.lock.wait.duration': 'metric', 'factory.lock.held.duration': 'metric', 'factory.code.lines_added': 'metric', 'factory.code.lines_deleted': 'metric', 'factory.code.files_changed': 'metric'}; bad = [n for n in sorted(want) if rows.get(n) != want[n]] + ([] if 'commits.txt' in rows else ['commits.txt']); print('running.md names the records, the metrics and commits.txt of script-event-hooks' if not bad else 'missing or wrong: %s' % bad)"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0416bafecd09cf0373c8268468fe8106d4d74e157bd966a648ad9f353b312d49",
+          "duration_ms": 19
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-05T13:36:32Z"
+    },
     "2": {
       "task_fingerprint": "sha256:bba5a8e75a87b7d978de3c3ed6f4de59e2c46fd69a54a19cd27fdd7b2d681a23",
       "task_fingerprint_scheme": "walden/task-definition/v2",

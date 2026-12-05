@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T13:35:47Z
+last_modified: 2026-12-05T13:36:32Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -555,7 +555,7 @@ Conventions of every task below:
     - `R12.AC3`: the points of `R12.AC1` are in a `sum` with `isMonotonic` true and `aggregationTemporality` 1, each with `startTimeUnixNano` before `timeUnixNano`.
     - `R12.AC4`: one commit, `--sample`, `--once`; a second commit, `--sample`, `--once`: the points of `factory.code.lines_added` over both cycles add up to the lines the test added in the two commits.
 
-- [ ] 16. Name the new records and metrics, and `commits.txt`, in the telemetry section of the running guide
+- [x] 16. Name the new records and metrics, and `commits.txt`, in the telemetry section of the running guide
   - Requirements: `C9`
   - Design: Architecture (Files: `references/running.md`), Shared files (`references/running.md` section 11)
   - Verification:
