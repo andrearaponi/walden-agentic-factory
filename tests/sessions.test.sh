@@ -22,7 +22,7 @@ done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 R1.AC8 \
-R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 \
 R5.AC1 R5.AC2 R5.AC3 \
@@ -35,6 +35,7 @@ R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
 R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 R14.AC5 R14.AC6 R14.AC7 \
+R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
@@ -451,8 +452,8 @@ c_R2_AC3() {
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_asst("c-sess", "msg-1", [cc_text("b")], T(2), model=None), cc_user("c-sess", "next", T(3)))'
   once
   ok "the gen_ai.chat span carries gen_ai.response.model" 'chk(V(chat(PS("s-one"), "p-1"), "gen_ai.response.model"), "m-two")'
-  ok "a pi response without it has no such attribute" 'chk("gen_ai.response.model" in A(chat(PS("s-one"), "p-2")), False)'
-  ok "Claude Code: the message model, kept when a later part omits it" 'x = chat(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model")], ["c-model", "c-model"])'
+  ok "a pi response with responseModel carries no factory.model.inferred" 'x = chat(PS("s-one"), "p-1"); chk([V(x, "gen_ai.response.model"), "factory.model.inferred" in A(x)], ["m-two", False])'
+  ok "Claude Code: the message model, kept when a later part omits it" 'x = chat(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model"), "factory.model.inferred" in A(x)], ["c-model", "c-model", False])'
   end_crit
 }
 
@@ -586,6 +587,18 @@ c_R2_AC13() {
 os.utime(ccp("c-idle"), (old, old))'
   once
   ok "the file idle for 61 seconds: its response" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", CS("c-idle"), "msg-i"))'
+  end_crit
+}
+
+c_R2_AC16() {
+  begin R2.AC16; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_user("next"))
+put(pip("s-two"), *pi_head("s-two"), pi_asst("p-1", model=None), pi_user("next"))
+put(pip("s-three"), *pi_head("s-three", model="m-state", provider="p-one"), pi_asst("p-1", model=None), pi_user("next"))'
+  once
+  ok "without responseModel: the requested model, marked as inferred" 'x = chat(PS("s-one"), "p-1"); chk([V(x, "gen_ai.response.model"), A(x).get("factory.model.inferred")], ["m-one", {"boolValue": True}])'
+  ok "the requested model of the last model_change serves too" 'x = chat(PS("s-three"), "p-1"); chk([V(x, "gen_ai.response.model"), V(x, "factory.model.inferred")], ["m-state", True])'
+  ok "with no model at all, neither attribute" 'x = chat(PS("s-two"), "p-1"); chk([k for k in ("gen_ai.request.model", "gen_ai.response.model", "factory.model.inferred") if k in A(x)], [])'
   end_crit
 }
 
@@ -1815,6 +1828,94 @@ failed("bad", ("bash", "done\n\nCommand exited with code 2"))'
   end_crit
 }
 
+# ================================================================ R15
+
+# MPRE: failed calls of the model. fail(c, **fields) writes a pi response with those fields and
+# no output tokens; three() the ones of R15.AC1 to R15.AC3, each with a marker in errorMessage.
+MPRE='
+NONE = {"input": 1, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+def fail(c, usage=NONE, **fields):
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", usage=usage, **fields), pi_user("next")]))
+def three():
+    fail("err", stopReason="error", errorMessage="marker-e1: overloaded")
+    fail("abt", stopReason="aborted", errorMessage="marker-e2: stopped")
+    fail("empty", stopReason="stop", errorMessage="marker-e3: nothing")
+'
+MQ='
+def one(c): return chat(PS(c), "p-1")
+def failure(c): return [code(one(c)), V(one(c), "error.type")]
+def message(c): return one(c)["status"].get("message")
+'
+
+c_R15_AC1() {
+  begin R15.AC1; start_mock
+  sess "$MPRE"'fail("err", usage={"input": 1, "output": 5, "cacheRead": 0, "cacheWrite": 0}, stopReason="error", responseId="r-1")'
+  once
+  ok "stopReason error: status error and model_error, whatever the tokens" "$MQ"'chk(failure("err"), [2, "model_error"])'
+  end_crit
+}
+
+c_R15_AC2() {
+  begin R15.AC2; start_mock
+  sess "$MPRE"'fail("abt", stopReason="aborted")'
+  once
+  ok "stopReason aborted: status error and aborted" "$MQ"'chk(failure("abt"), [2, "aborted"])'
+  end_crit
+}
+
+c_R15_AC3() {
+  begin R15.AC3; start_mock
+  sess "$MPRE"'fail("empty", stopReason="stop")
+fail("answered", stopReason="stop", responseId="r-2")
+fail("nousage", usage=False)
+fail("tokens", usage={"input": 1, "output": 3, "cacheRead": 0, "cacheWrite": 0})
+put(ccp("c-e"), cc_asst("c-e", None, [cc_text("a")], T(1), usage={"input_tokens": 1}), cc_user("c-e", "next", T(2)))
+put(ccp("c-id"), cc_asst("c-id", "msg-1", [cc_text("a")], T(1), usage={"input_tokens": 1}), cc_user("c-id", "next", T(2)))'
+  once
+  ok "no output tokens and no response identifier: empty_model_response" "$MQ"'chk([failure("empty"), failure("nousage")], [[2, "empty_model_response"]] * 2)'
+  ok "a response identifier, or output tokens: no error" "$MQ"'chk([[code(one(c)) == 2, "error.type" in A(one(c))] for c in ("answered", "tokens")], [[False, False]] * 2)'
+  ok "Claude Code: the message id is the response identifier" 'x = [s for s in named("gen_ai.chat") if V(s, "gen_ai.conversation.id") == "c-e"][0]; y = chat(CS("c-id"), "msg-1"); chk([code(x), V(x, "error.type"), code(y) == 2, "error.type" in A(y)], [2, "empty_model_response", False, False])'
+  end_crit
+}
+
+c_R15_AC4() {
+  begin R15.AC4; start_mock
+  sess "$MPRE"'three()'
+  once
+  ok "metadata: the fixed messages" "$MQ"'chk([message(c) for c in ("err", "abt", "empty")], ["model error", "aborted", "empty model response"])'
+  ok "no body holds the marker of an errorMessage" 'chk([i for i in (1, 2, 3) if "marker-e%d" % i in T], [])'
+  end_crit
+}
+
+c_R15_AC5() {
+  begin R15.AC5; start_mock
+  sess "$MPRE"'
+token = "gh" + "p_" + "Ab3" * 10 + "Cd"
+fail("err", stopReason="error", errorMessage="marker-e: overloaded\nmore")
+fail("blank", stopReason="error", errorMessage="\n\n  second line\nthird")
+fail("cut", stopReason="error", errorMessage="a" * 240 + token)
+fail("none", stopReason="error")
+fail("quiet", stopReason="stop")'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "full: the first line of errorMessage that is not empty" "$MQ"'chk([message("err"), message("blank")], ["marker-e: overloaded", "  second line"])'
+  ok "cleaned and then cut" "$MQ"'chk(message("cut"), "a" * 240 + "[REDACTED]")'
+  ok "no body holds the first part of the token" 'token = "gh" + "p_" + "Ab3" * 10 + "Cd"; chk(token[:16] in T, False)'
+  ok "without an errorMessage, or for a response that is only empty, the fixed message" "$MQ"'chk([message("none"), message("quiet")], ["model error", "empty model response"])'
+  end_crit
+}
+
+c_R15_AC6() {
+  begin R15.AC6; start_mock
+  sess 'put(pip("s3"), *pi_head("s3"), pi_asst("p-1"), pi_asst("p-2", stopReason="toolUse"), pi_asst("p-3", stopReason="length"), pi_user("next"))
+put(ccp("cc-a"), cc_asst("cc-a", "msg-a", [cc_think("t")], T(1)), cc_asst("cc-a", "msg-a", [cc_text("x")], T(2)), cc_user("cc-a", "next", T(4)))
+put(ccp("cc-n"), cc_asst("cc-n", None, [cc_text("x")], T(1)), cc_user("cc-n", "next", T(3)))
+put(pip("bad"), *pi_head("bad"), pi_asst("p-1", stopReason="error"), pi_user("next"))'
+  once
+  ok "the response that failed in the same run is marked" 'chk(code(chat(PS("bad"), "p-1")), 2)'
+  ok "responses with output tokens carry no status error and no error.type" 'x = [s for s in named("gen_ai.chat") if s["spanId"] != chat(PS("bad"), "p-1")["spanId"]]; chk([len(x), [s["spanId"] for s in x if code(s) == 2 or "error.type" in A(s)]], [5, []])'
+  end_crit
+}
+
 # ================================================================ R17
 
 # KPRE: pi bash calls with these commands, and factory.cmd.kind of each of their spans.
@@ -1893,7 +1994,7 @@ run_criterion() {
     R2.AC1) c_R2_AC1 ;; R2.AC2) c_R2_AC2 ;; R2.AC3) c_R2_AC3 ;; R2.AC4) c_R2_AC4 ;;
     R2.AC5) c_R2_AC5 ;; R2.AC6) c_R2_AC6 ;; R2.AC7) c_R2_AC7 ;; R2.AC8) c_R2_AC8 ;;
     R2.AC9) c_R2_AC9 ;; R2.AC10) c_R2_AC10 ;; R2.AC11) c_R2_AC11 ;; R2.AC12) c_R2_AC12 ;;
-    R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;; R2.AC15) c_R2_AC15 ;;
+    R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;; R2.AC15) c_R2_AC15 ;; R2.AC16) c_R2_AC16 ;;
     R3.AC1) c_R3_AC1 ;; R3.AC2) c_R3_AC2 ;; R3.AC3) c_R3_AC3 ;; R3.AC4) c_R3_AC4 ;;
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
@@ -1919,6 +2020,8 @@ run_criterion() {
     R13.AC5) c_R13_AC5 ;;
     R14.AC1) c_R14_AC1 ;; R14.AC2) c_R14_AC2 ;; R14.AC3) c_R14_AC3 ;; R14.AC4) c_R14_AC4 ;;
     R14.AC5) c_R14_AC5 ;; R14.AC6) c_R14_AC6 ;; R14.AC7) c_R14_AC7 ;;
+    R15.AC1) c_R15_AC1 ;; R15.AC2) c_R15_AC2 ;; R15.AC3) c_R15_AC3 ;; R15.AC4) c_R15_AC4 ;;
+    R15.AC5) c_R15_AC5 ;; R15.AC6) c_R15_AC6 ;;
     R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
   esac
 }

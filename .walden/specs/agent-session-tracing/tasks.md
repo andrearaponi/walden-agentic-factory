@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:28:05Z
+last_modified: 2026-12-05T13:30:14Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -787,7 +787,7 @@ Conventions of every task below:
     - `R14.AC6`: in `full` capture, a failed result whose last line starts with a `ghp_` token built from pieces arrives with `[REDACTED]` in its status message, and no received body holds the token; a failed result whose last line is 240 characters `a` followed by a 36-character `ghp_` token built from pieces arrives with `status.message` = those 240 characters then `[REDACTED]`, and no received body holds `ghp_` followed by the token's first 12 characters (a cut before the cleaning would export part of it).
     - `R14.AC7`: a pi `bash` result that is not an error and ends with `Command exited with code 0` gives a tool call span without `error.type`, `process.exit_code`, `factory.tool.timed_out` and `status.message`.
 
-- [ ] 20. Mark a failed or empty call of the model as an error, and infer the response model
+- [x] 20. Mark a failed or empty call of the model as an error, and infer the response model
   - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5`, `R15.AC6`, `R2.AC16`, `R2.AC3`, `NFR4`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "A failed call of the model"), Testability Matrix (rows `R15.AC1` to `R15.AC6`, `R2.AC3`, `R2.AC16`)
   - Verification:
