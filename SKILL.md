@@ -132,7 +132,7 @@ Items that pass alone can fail together. Follow [references/integration-and-deli
 4. Have the final verify run, as the last commit. On a merged tree the evidence of the items is stale, and any commit after the verify makes it stale again. One run can take hours: the plan has the time.
 5. Check each head you are about to push: `bin/preflight-delivery.sh <worktree> --all`. It refuses a tracked file that names this machine or the factory folder, and Walden evidence older than the last commit.
 6. Write each description with a section per item: what changes, how it was verified, what is not verified.
-7. Show the descriptions to the operator. After their OK, you push and open the pull requests. The operator merges.
+7. Show the descriptions to the operator. After their OK, you push and open the pull requests. The operator merges, and a pull request merges only when every CI job has finished: while one is pending or running, tell the operator to wait, and explain every red one.
 8. After the merge, prove that the base branch is what was tested: the same tree, and the end-to-end suite when CI does not run it.
 
 ### 7. Retrospective
