@@ -216,11 +216,11 @@ A factory can send what a round does to an OpenTelemetry collector: traces of ea
 
 A setting in the environment wins over its line in `factory.env`, even an empty one. So an endpoint exported in the operator's shell turns telemetry on for every script started from it, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command. Check with `bin/telemetry.py --status` before you tell the operator that it is off.
 
-**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` sends what is left, and stops it. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` sends the spool once. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
+**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` stops it, and sends what is left with `bin/telemetry.py --final`. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` exports once: the spool and the sessions. `bin/telemetry.py --final` is the last export of a round: it also closes every open session, and sends the root span of each trace, once. When it fails, the next export, of `--once`, `--final` or the daemon, does what it left. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
 
 **What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. Each text is cut at 64 KB and its record gets `truncated` set to `true`. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
 
-**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. Each response span of an item has a link to the trace of the round. Every record carries `factory.round.id`, which tells two rounds apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
+**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. The root of the trace of an item is `factory.item`, with a link to `factory.round`, the root of the trace of the round. Under a root are one `agent.session` for each session file that worked on it, under that its `agent.turn` spans, and under each turn the `gen_ai.chat` of the model and its `agent.tool_call` spans. A span is sent once and never changed, so the parents arrive after their children, the roots last. Each `agent.turn` of an item has a link to `factory.round`. An `agent.session` has a link to the `agent.tool_call` that sent it a prompt with `herdr agent prompt`. Every span carries `factory.scope`: `item`, `round`, or `integration` for the work of the tester and of the `_integration` worktrees. Every record carries `factory.round.id`, which tells two rounds apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
 
 **What is exported.** A log's name is its attribute `event.name`. A sample is taken by `bin/telemetry.py --sample`.
 
@@ -230,16 +230,21 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 | `walden.approve` | span | `bin/approve.sh` | the item of its worktree, else the round |
 | `delivery.preflight` | span | `bin/preflight-delivery.sh` | the item of its worktree, else the round |
 | `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
-| `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
+| `agent.session` | span | `bin/telemetry.py`, when a session file has ended, and in the final export | the item of its turns, else the round |
+| `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code; it holds one call of the model and its tool calls | the item of the prompt, of a path or of the holder, else the round |
+| `gen_ai.chat` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code; the model, the tokens and the cost of a response | the trace of its `agent.turn` |
 | `agent.tool_call` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
 | `agent.compaction` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+| `factory.item` | span | `bin/telemetry.py --final`; the root of the trace of an item | the item |
+| `factory.round` | span | `bin/telemetry.py --final`; the root of the trace of the round | the round |
 | `lock.incident` | log | `bin/with-lock.sh` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
 | `operator.notify` | log | `bin/notify.sh` | the round |
 | `agent.lifecycle` | log | `bin/agents.py` | the round |
 | `round.closed` | log | `bin/close.py` | the round |
 | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
 | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
-| `review.finding` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+| `review.finding.opened` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+| `review.finding.closed` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
 | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
 | `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
 | `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
