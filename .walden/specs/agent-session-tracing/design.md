@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T10:02:55Z
-last_modified: 2026-12-05T10:02:55Z
-approved_fingerprint: sha256:e61948ee97cc0c4d0e964836cf2765fed473c756089e96f8c4935daad9098a44
-source_requirements_approved_at: 2026-12-05T10:02:55Z
-source_requirements_fingerprint: sha256:c93e0a2b928cdd1334fe05a98040069a444f464a210a6d221788814df39ba57a
+status: draft
+approved_at: 
+last_modified: 2026-12-05T10:09:48Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -145,7 +145,7 @@ Any other `session` object that is not in the shape above (not an object, a miss
 | `roots_sent` | the roots of `R10.AC1` and `R10.AC2` were delivered (`R10.AC8`) |
 | `extents` | for each trace key, the earliest start and the latest end of every span delivered in that trace (`R10.AC5`) |
 | `round` | the earliest start and the latest end of every span delivered in the round (`R10.AC6`) |
-| `dispatches` | the tool calls that ran `herdr agent prompt`: the agent named, the hash of the text (or `null`), the start and the end of the `agent.tool_call` span in nanoseconds, its trace identifier and its span identifier (`R13`); at most 1024, the oldest dropped first |
+| `dispatches` | one entry per `herdr agent prompt` run of a tool call, so a call that prompts three agents takes three entries: the agent named, the hash of the text (or `null`), the start and the end of the `agent.tool_call` span in nanoseconds, its trace identifier and its span identifier (`R13`); at most 1024, the oldest dropped first |
 
 `load_cursors` keeps unknown top-level keys, and `save_cursors` writes the whole dictionary, so the spool's entry and the session entries are unchanged by this key. A `tree` that is not in this shape is replaced by an empty one (`final` and `roots_sent` false, no extents, no dispatches); the cursors of the sources are kept.
 

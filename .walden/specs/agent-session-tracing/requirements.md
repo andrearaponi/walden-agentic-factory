@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T10:02:55Z
-last_modified: 2026-12-05T10:02:55Z
-approved_fingerprint: sha256:c93e0a2b928cdd1334fe05a98040069a444f464a210a6d221788814df39ba57a
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T10:10:44Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -366,7 +366,7 @@ In this document:
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C7` The revision adds one option, `bin/telemetry.py --final`, and `bin/close.py` runs it in place of its last `--once`. The settings, `FACTORY_OTEL_CAPTURE`, the record of the spool and the format of `bin/status.py --json` do not change.
-- `C8` The table "What is exported" of `references/running.md`, section 11, names the new spans `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round`, and `--final` is described with the daemon, because `R6.AC9` of `otel-docs-and-integration-tests` checks that every span name received in its end-to-end round is in that table. The checks of `tests/telemetry-round.test.sh` that this revision changes are updated with it.
+- `C8` The table "What is exported" of `references/running.md`, section 11, names the new spans `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round`, and `--final` is described with the daemon, because the end-to-end check of `otel-docs-and-integration-tests` requires every span name received in its round to be in that table. The checks of `tests/telemetry-round.test.sh` that this revision changes are updated with it.
 
 ## Out Of Scope
 
