@@ -1,0 +1,1443 @@
+#!/usr/bin/env bash
+# hooks.test.sh — the scripts that write events to the spool: bin/with-lock.sh, bin/approve.sh,
+# bin/preflight-delivery.sh, bin/notify.sh, bin/agents.py and bin/close.py.
+#
+#   tests/hooks.test.sh                 every criterion of script-event-hooks
+#   tests/hooks.test.sh R3.AC5 R4.AC3   only those criteria
+#
+# Each criterion has one function that makes its own scratch factory, its own mock collectors
+# (tests/mock-collector.py, on 127.0.0.1), its stand-ins and its spool, so it runs alone and in
+# any order. Every check of a criterion ends its name with "(script-event-hooks <criterion>)",
+# and a criterion that ran at least one check, none of which failed, ends with the line
+# "criterion holds (script-event-hooks <criterion>)". R1.AC3 is proven by the other test files of
+# the hooked scripts (tests/run.sh with-lock approve preflight agents close), with tests/lib.sh
+# unsetting every OTEL_* variable. Nothing imports a script, and every Python run uses -B.
+# shellcheck disable=SC1091,SC2016,SC2119,SC2120  # single quotes hold what a hook reads; start_mock takes an optional port
+. "$(dirname "$0")/lib.sh"
+
+# What the person who runs the tests has in the environment must not reach the scripts.
+for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE \
+  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  unset "$v"
+done
+export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
+
+# Every criterion but R1.AC3, as requirements.md numbers them.
+CRITERIA=" R1.AC1 R1.AC2 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 \
+R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
+R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 "
+CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
+M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
+
+# ---------------------------------------------------------------- frame of a criterion
+
+stop_bg() {
+  local pid
+  for pid in $BG_PIDS; do
+    kill -KILL "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+  done
+  BG_PIDS=""
+}
+
+# begin <criterion>: a clean scratch factory, no process of the criterion before. A check sets
+# or unsets HERDR_ENV itself: whoever runs the tests can be inside Herdr.
+begin() {
+  CUR=$1
+  # shellcheck disable=SC2153  # PASSED and FAILED are counted by tests/lib.sh
+  B_PASSED=$PASSED
+  # shellcheck disable=SC2153
+  B_FAILED=$FAILED
+  stop_bg
+  if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; SCRATCH=""; fi
+  unset HERDR_ENV OTEL_EXPORTER_OTLP_ENDPOINT
+  new_factory
+  MOCKN=0
+}
+
+# end_crit: the closing line of the criterion.
+end_crit() {
+  stop_bg
+  if [ "$PASSED" -gt "$B_PASSED" ] && [ "$FAILED" -eq "$B_FAILED" ]; then
+    pass "criterion holds (script-event-hooks $CUR)"
+    HELD="$HELD $CUR"; HELD_N=$((HELD_N + 1))
+  else
+    fail "criterion holds (script-event-hooks $CUR)" "checks run: $((PASSED - B_PASSED)), failed: $((FAILED - B_FAILED))"
+  fi
+}
+
+nm() { printf '%s (script-event-hooks %s)' "$1" "$CUR"; }
+eq() { expect_eq "$(nm "$1")" "$2" "$3"; }      # <what> <actual> <expected>
+# has <what> <text> <needle>: the text holds the needle
+has() { case "$2" in *"$3"*) pass "$(nm "$1")" ;; *) fail "$(nm "$1")" "no '$3' in: $2" ;; esac; }
+# lacks <what> <text> <needle>
+lacks() { case "$2" in *"$3"*) fail "$(nm "$1")" "found '$3' in: $2" ;; *) pass "$(nm "$1")" ;; esac; }
+# ok <what> <status of a test>: a command that succeeded
+ok() { if [ "$2" = 0 ]; then pass "$(nm "$1")"; else fail "$(nm "$1")" "status $2"; fi; }
+
+# ---------------------------------------------------------------- the mock collector
+
+# start_mock [port]: a mock collector in $M_DIR on $M_PORT, stopped with the criterion.
+start_mock() {
+  MOCKN=$((MOCKN + 1)); M_DIR="$SCRATCH/mock$MOCKN"; mkdir -p "$M_DIR"
+  python3 -B "$TESTS/mock-collector.py" "$M_DIR" ${1:+"$1"} > "$M_DIR/mock.log" 2>&1 &
+  M_PID=$!
+  BG_PIDS="$BG_PIDS $M_PID"
+  if ! wait_for "$M_DIR/port"; then fail "$(nm "the mock collector starts")" "$(cat "$M_DIR/mock.log")"; fi
+  M_PORT=$(cat "$M_DIR/port" 2> /dev/null)
+}
+answer() { printf '%s\n' "$2" > "$1/answer"; }        # <mock folder> "<status> [<delay ms>]"
+# closed_port: sets CLOSED to a port nobody listens on (the port of a mock that was stopped).
+closed_port() {
+  start_mock
+  CLOSED=$M_PORT
+  kill -KILL "$M_PID" 2> /dev/null
+  wait "$M_PID" 2> /dev/null
+}
+nreq() { if [ -f "$1/requests.jsonl" ]; then wc -l < "$1/requests.jsonl" | tr -d ' '; else echo 0; fi; }
+
+PRE='
+import json, os, sys
+D = sys.argv[1]
+P = os.path.join(D, "requests.jsonl")
+R = [json.loads(l) for l in open(P, encoding="utf-8")] if os.path.exists(P) else []
+R = R[int(os.environ.get("FROM", "0")):]
+def reqs(path): return [r for r in R if r["method"] == "POST" and r["path"].endswith(path)]
+def _walk(path, top, scope, inner):
+    out = []
+    for r in reqs(path):
+        for x in (r["body"] or {}).get(top, []):
+            for s in x.get(scope, []):
+                out.extend(s.get(inner, []))
+    return out
+def spans(): return _walk("/v1/traces", "resourceSpans", "scopeSpans", "spans")
+def logs(): return _walk("/v1/logs", "resourceLogs", "scopeLogs", "logRecords")
+def A(x): return {a["key"]: a["value"] for a in x.get("attributes", [])}
+def V(x, k):
+    v = A(x).get(k)
+    if v is None: return None
+    for t in ("stringValue", "boolValue"):
+        if t in v: return v[t]
+    if "intValue" in v: return int(v["intValue"])
+    return v
+def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
+def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
+def inc(): return [l for l in logs() if "lock.incident" in A(l)]
+def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
+def agent_logs(): return [l for l in logs() if V(l, "event.name") == "agent.lifecycle"]
+def code(s): return s.get("status", {}).get("code")
+def ms(ns): return int(ns) / 1e6
+T = "\n".join(r["text"] for r in R)
+'
+# q <mock folder> <python code>: runs the code with the requests of the mock loaded.
+# FROM=<n> q ... looks only at the requests after the n first.
+q() { python3 -B -c "$PRE
+$2" "$1" 2>&1; }
+
+# ---------------------------------------------------------------- the factory, its settings and its spool
+
+spool_file() { printf '%s/state/telemetry/events.jsonl' "$F"; }
+# settings <line> ...: lines added to the factory.env of the scratch factory.
+settings() { local line; for line in "$@"; do printf '%s\n' "$line" >> "$F/factory.env"; done; }
+# enable: telemetry on, with the endpoint of the mock in $M_PORT.
+enable() { settings "OTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:$M_PORT\""; }
+# once [VAR=value ...]: the export of the spool, as a user runs it; $RC is its status.
+once() {
+  RC=0
+  env "$@" "$F/bin/telemetry.py" --once > "$SCRATCH/once.out" 2>&1 || RC=$?
+}
+# spool_count <name>: the lines of the spool that are a span of that name or a log of that event.
+spool_count() {
+  python3 -B -c '
+import json, os, sys
+n = 0
+if os.path.exists(sys.argv[1]):
+    for line in open(sys.argv[1], encoding="utf-8"):
+        r = json.loads(line)
+        if r.get("name") == sys.argv[2] or r.get("attrs", {}).get("event.name") == sys.argv[2]:
+            n += 1
+print(n)' "$(spool_file)" "$1"
+}
+spool_lines() { if [ -f "$(spool_file)" ]; then wc -l < "$(spool_file)" | tr -d ' '; else echo 0; fi; }
+# lock <arguments>: bin/with-lock.sh; $RC is its status, $SCRATCH/out and $SCRATCH/err what it printed.
+lock() {
+  RC=0
+  "$F/bin/with-lock.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+OUT() { cat "$SCRATCH/out"; }
+ERR() { cat "$SCRATCH/err"; }
+now() { python3 -B -c 'import time; print("%.6f" % time.time())'; }
+# rid <factory real path> <round>, tid <round id> [<item>]: the identifiers of otel-core-and-exporter.
+rid() { python3 -B -c 'import hashlib, sys
+print(hashlib.sha256(("walden-agentic-factory/round\0" + sys.argv[1] + "\0" + sys.argv[2]).encode()).hexdigest()[:16])' "$1" "$2"; }
+tid() { python3 -B -c 'import hashlib, sys
+s = "trace\0" + sys.argv[1] + ("\0" + sys.argv[2] if len(sys.argv) > 2 else "")
+print(hashlib.sha256(s.encode()).hexdigest()[:32])' "$@"; }
+round_of() { sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env"; }
+# round_trace / item_trace <item>: the trace identifiers of this factory's round and of an item.
+round_trace() { tid "$(rid "$F" "$(round_of)")"; }
+item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
+
+
+# item_row <item> <feature cell>: the Items table of board/STATUS.md with that one row.
+item_row() {
+  if [ ! -f "$SCRATCH/STATUS.template" ]; then cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"; fi
+  awk -v row="| 1 | $1 | $2 | spec | t-spec | |" '
+    { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
+}
+# hold <resource> <release file> [<command>]: a holder of the resource in the background that keeps it
+# until the test creates the file, and then runs the command; HOLDER is its pid, and the lock is
+# held when this returns.
+hold() {
+  rm -f "$LOCKS/$1.lock/owner"
+  "$F/bin/with-lock.sh" "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
+  HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
+  if ! wait_for "$LOCKS/$1.lock/owner"; then fail "$(nm "a holder of $1 starts")"; fi
+}
+
+# ================================================================ R2
+
+c_R2_AC2() {
+  begin R2.AC2; start_mock; enable
+  expect_gone "$(nm "there is no state/telemetry before the call")" "$F/state/telemetry"
+  lock plain -- true
+  eq "the call exits 0" "$RC" 0
+  expect_exists "$(nm "state/telemetry exists after it")" "$F/state/telemetry"
+  eq "the spool has one line" "$(spool_lines)" 1
+  eq "which is the lock.run span" "$(python3 -B -c '
+import json, sys
+r = json.loads(open(sys.argv[1], encoding="utf-8").readline())
+print(r["kind"], r["name"])' "$(spool_file)")" "span lock.run"
+  end_crit
+}
+
+# ================================================================ R3
+
+c_R3_AC1() {
+  begin R3.AC1; start_mock; enable
+  lock plain -- true
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "exactly one span is received" "$(q "$M_DIR" 'print(len(spans()))')" 1
+  eq "named lock.run" "$(q "$M_DIR" 'print(spans()[0]["name"])')" "lock.run"
+  eq "no request was sent by the call itself: the export is the only one" "$(nreq "$M_DIR")" 1
+  end_crit
+}
+
+c_R3_AC2() {
+  begin R3.AC2; start_mock; enable
+  lock plain -- true
+  once
+  eq "the span has lock.resource = plain" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "lock.resource"))')" "plain"
+  end_crit
+}
+
+# three_calls: a call that succeeds, one that exits 7, one stopped by --run-timeout, exported.
+three_calls() {
+  lock plain -- true
+  eq "the first call exits 0" "$RC" 0
+  lock plain -- sh -c 'exit 7'
+  eq "the second call exits 7" "$RC" 7
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2> "$SCRATCH/err"
+  eq "the third call exits 124" "$?" 124
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+}
+
+c_R3_AC3() {
+  begin R3.AC3; start_mock; enable
+  three_calls
+  eq "exit_code is 0, 7 and 124" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "0,7,124"
+  eq "exit_code is an integer" "$(q "$M_DIR" 'print(A(sp("lock.run")[1])["exit_code"])')" "{'intValue': '7'}"
+  end_crit
+}
+
+c_R3_AC4() {
+  begin R3.AC4; start_mock; enable
+  three_calls
+  eq "status.code is 1, 2 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run")))')" "1,2,2"
+  end_crit
+}
+
+c_R3_AC7() {
+  begin R3.AC7; start_mock; enable
+  three_calls
+  eq "timed_out is false, false and true" "$(q "$M_DIR" 'print(",".join(str(V(s, "timed_out")) for s in sp("lock.run")))')" "False,False,True"
+  eq "timed_out is a boolean" "$(q "$M_DIR" 'print(A(sp("lock.run")[2])["timed_out"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC11() {
+  begin R3.AC11; start_mock; enable
+  local n
+  lock plain -- echo cmd-marker-5c1e
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the span is received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  has "and its command holds the marker" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "command"))')" "cmd-marker-5c1e"
+  n=$(nreq "$M_DIR")
+  lock plain -- echo cmd-marker-5c1e
+  once
+  eq "in metadata capture the span is received" "$(FROM=$n q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("cmd-marker-5c1e" in T)')" "False"
+  eq "it has no command attribute" "$(FROM=$n q "$M_DIR" 'print(V(sp("lock.run")[0], "command"))')" "None"
+  end_crit
+}
+
+c_R3_AC14() {
+  begin R3.AC14; start_mock; enable
+  lock plain --recover
+  eq "--recover on a resource that is not dirty exits 1" "$RC" 1
+  lock plain --clear
+  eq "--clear on a free resource exits 0" "$RC" 0
+  lock plain --bogus -- true
+  eq "an unknown option exits 2" "$RC" 2
+  lock plain --
+  eq "a call with no command exits 2" "$RC" 2
+  eq "none of them wrote a lock.run line" "$(spool_count lock.run)" 0
+  lock plain -- true
+  eq "contrast: a call that runs a command writes one" "$(spool_count lock.run)" 1
+  end_crit
+}
+
+c_R2_AC3() {
+  begin R2.AC3; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local arg n pid loops=""
+  arg=$(head -c 3000 /dev/zero | tr '\0' 'x')
+  for n in 1 2 3 4 5 6 7 8; do
+    ( for _ in $(seq 25); do "$F/bin/with-lock.sh" "r$n" -- true "$arg" > /dev/null 2>&1; done ) &
+    loops="$loops $!"; BG_PIDS="$BG_PIDS $!"
+  done
+  for pid in $loops; do wait "$pid" 2> /dev/null; done
+  eq "the spool has 200 lines" "$(spool_lines)" 200
+  eq "each is a JSON object of a lock.run span" "$(python3 -B -c '
+import json, sys
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    assert isinstance(r, dict) and r["kind"] == "span" and r["name"] == "lock.run"
+    n += 1
+print(n)' "$(spool_file)" 2>&1)" 200
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "200 lock.run spans are exported" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 200
+  end_crit
+}
+
+c_R2_AC10() {
+  begin R2.AC10; start_mock; enable
+  mkdir "$SCRATCH/outside"
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  if ! new_repo other nobody; then fail "$(nm "a worktree no row names")"; end_crit; return; fi
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  # a worktree named like the header of the Items table is no item either
+  if ! new_repo third Feature; then fail "$(nm "a worktree named Feature")"; end_crit; return; fi
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+  eq "all have the trace of the round" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp("lock.run")))')" "$(round_trace),$(round_trace),$(round_trace)"
+  end_crit
+}
+
+c_R3_AC5() {
+  begin R3.AC5; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local t0 t1
+  hold plain "$SCRATCH/go" "sleep 2"
+  t0=$(now); touch "$SCRATCH/go"
+  lock plain --poll 1 -- echo waited
+  t1=$(now)
+  wait "$HOLDER" 2> /dev/null
+  eq "the call that waited exits 0" "$RC" 0
+  local waited_dur
+  waited_dur=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1")
+  t0=$(now)
+  lock plain -- echo free
+  t1=$(now)
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "wait_ms of the call behind the holder is at least 1500 and at most its duration" \
+    "$(DUR=$waited_dur q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo waited"][0]; w = V(s, "wait_ms"); print(1500 <= w <= int(os.environ["DUR"]))')" "True"
+  eq "wait_ms of the call on a free resource is lower than its duration" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo free"][0]; print(V(s, "wait_ms") < int(os.environ["DUR"]))')" "True"
+  end_crit
+}
+
+c_R3_AC6() {
+  begin R3.AC6; start_mock; enable
+  local t0 t1
+  t0=$(now)
+  lock plain -- sleep 0.5
+  t1=$(now)
+  once
+  eq "hold_ms is at least 500 and at most the duration of the call" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 'h = V(sp("lock.run")[0], "hold_ms"); print(500 <= h <= int(os.environ["DUR"]))')" "True"
+  end_crit
+}
+
+c_R3_AC8() {
+  begin R3.AC8; start_mock; enable
+  echo "false" > "$F/hooks/pf.post.sh"
+  echo "true" > "$F/hooks/okp.post.sh"
+  lock pf -- true
+  eq "the call on the resource whose post hook fails exits 0" "$RC" 0
+  expect_exists "$(nm "its .dirty file exists")" "$LOCKS/pf.dirty"
+  lock okp -- true
+  expect_gone "$(nm "the resource whose post hook succeeds has no .dirty file")" "$LOCKS/okp.dirty"
+  once
+  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
+  eq "dirty is true for the first and false for the second" "$(q "$M_DIR" 'print(",".join(str(V(s, "dirty")) for s in sp("lock.run")))')" "True,False"
+  eq "dirty is a boolean" "$(q "$M_DIR" 'print(A(sp("lock.run")[0])["dirty"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC9() {
+  begin R3.AC9; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  mkdir "$WT/sub" "$SCRATCH/outside"
+  ( cd "$WT/sub" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
+  eq "the call in a subfolder of the worktree has the top folder of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "the call outside git has no worktree attribute" "$(q "$M_DIR" 'print("worktree" in A(sp("lock.run")[1]))')" "False"
+  end_crit
+}
+
+c_R3_AC10() {
+  begin R3.AC10; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  local head
+  head=$(git -C "$WT" rev-parse HEAD)
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  once
+  eq "commit_sha is the head of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "commit_sha"))')" "$head"
+  eq "and is 40 characters" "${#head}" 40
+  end_crit
+}
+
+c_R3_AC12() {
+  begin R3.AC12; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "a call that gives up behind the holder exits 75" "$RC" 75
+  touch "$SCRATCH/release"; wait "$HOLDER" 2> /dev/null
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- true
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  once
+  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sorted(sp("lock.run"), key=lambda s: V(s, "exit_code")) if V(s, "exit_code") > 0))')" "75,76"
+  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "2,2"
+  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "False,False"
+  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A([s for s in sp("lock.run") if V(s, "command") == "true"][0]))')" "True"
+  end_crit
+}
+
+c_R3_AC13() {
+  begin R3.AC13; start_mock; enable
+  local wrapper
+  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" > /dev/null 2>&1 &
+  wrapper=$!; BG_PIDS="$BG_PIDS $wrapper"
+  if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
+  kill -TERM "$(cat "$SCRATCH/cmd.pid")" "$wrapper"
+  RC=0; wait "$wrapper" 2> /dev/null || RC=$?
+  eq "the wrapper exits 143" "$RC" 143
+  once
+  eq "its span has exit_code 143" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "143"
+  end_crit
+}
+
+# ================================================================ R4
+
+# incident_sequence: a run stopped by --run-timeout, a run whose post hook fails, a --recover that
+# fails, one that succeeds, a post hook that fails again and a --clear; then the export. NLINES is
+# the number of lines those calls added to incidents.log.
+incident_sequence() {
+  local before=0
+  if [ -f "$LOCKS/incidents.log" ]; then before=$(wc -l < "$LOCKS/incidents.log" | tr -d ' '); fi
+  echo 'echo saved > "$LOCK_STATE/saved"' > "$F/hooks/d1.pre.sh"
+  printf '[ ! -e "%s/fail" ]\n' "$SCRATCH" > "$F/hooks/d1.post.sh"
+  echo "false" > "$F/hooks/d2.post.sh"
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2>&1
+  touch "$SCRATCH/fail"
+  lock d1 -- true
+  lock d1 --recover
+  eq "a --recover that fails exits 1" "$RC" 1
+  rm -f "$SCRATCH/fail"
+  lock d1 --recover
+  eq "a --recover that succeeds exits 0" "$RC" 0
+  lock d2 -- true
+  lock d2 --clear
+  eq "--clear exits 0" "$RC" 0
+  NLINES=$(( $(wc -l < "$LOCKS/incidents.log" | tr -d ' ') - before ))
+  once
+  eq "the export succeeds" "$RC" 0
+}
+c_R4_AC1() {
+  begin R4.AC1; start_mock; enable
+  incident_sequence
+  eq "the calls added six lines to incidents.log" "$NLINES" 6
+  eq "six incident logs are received" "$(q "$M_DIR" "print(len(inc()))")" 6
+  end_crit
+}
+
+c_R4_AC2() {
+  begin R4.AC2; start_mock; enable
+  incident_sequence
+  eq "the kinds, in order" "$(q "$M_DIR" "print(','.join(V(l, 'lock.incident') for l in inc()))")" "timed-out,dirty,recover-failed,recovered,dirty,cleared"
+  eq "the resources, in order" "$(q "$M_DIR" "print(','.join(V(l, 'lock.resource') for l in inc()))")" "plain,d1,d1,d1,d2,d2"
+  eq "each log has event.name lock.incident" "$(q "$M_DIR" "print(set(V(l, 'event.name') for l in inc()))")" "{'lock.incident'}"
+  end_crit
+}
+
+c_R4_AC3() {
+  begin R4.AC3; start_mock; enable
+  incident_sequence
+  eq "WARN for timed-out, dirty and recover-failed, INFO for recovered and cleared" \
+    "$(q "$M_DIR" "print(','.join(l['severityText'] for l in inc()))")" "WARN,WARN,WARN,INFO,WARN,INFO"
+  end_crit
+}
+
+c_R4_AC4() {
+  begin R4.AC4; start_mock; enable
+  local n
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the incident log is received" "$(q "$M_DIR" "print(len(inc()))")" 1
+  has "its lock.incident.detail holds the marker" "$(q "$M_DIR" "print(V(inc()[0], 'lock.incident.detail'))")" "inc-marker-3b7d"
+  n=$(nreq "$M_DIR")
+  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  once
+  eq "in metadata capture the incident log is received" "$(FROM=$n q "$M_DIR" "print(len(inc()))")" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("inc-marker-3b7d" in T)')" "False"
+  end_crit
+}
+
+c_R4_AC5() {
+  begin R4.AC5; start_mock; enable
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
+  once
+  eq "the incident log has the spanId of the lock.run span" \
+    "$(q "$M_DIR" "print(inc()[0]['spanId'] == sp('lock.run')[0]['spanId'])")" "True"
+  eq "and the traceId of that span" "$(q "$M_DIR" "print(inc()[0]['traceId'] == sp('lock.run')[0]['traceId'])")" "True"
+  eq "which is the trace of item B" "$(q "$M_DIR" "print(inc()[0]['traceId'])")" "$(item_trace B)"
+  end_crit
+}
+
+# ================================================================ R5
+
+# worktree_setup: the worktree of feat with item B, its board, the specification committed, and the
+# stand-in walden. approve <arguments> runs bin/approve.sh in the worktree as the spec agent does.
+worktree_setup() {
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; return 1; fi
+  item_row B feat
+  cp "$F/board/_ITEM.md" "$F/board/B-feat.md"
+  local doc
+  for doc in requirements design; do
+    mkdir -p "$WT/.walden/specs/feat"
+    printf '%s\n' "---" "status: in-review" "approved_at:" "---" "" "# The $doc" "" "One sentence." > "$WT/.walden/specs/feat/$doc.md"
+    tgit -C "$WT" add ".walden/specs/feat/$doc.md"; tgit -C "$WT" commit -q -m "$doc of feat"
+  done
+  BIN="$SCRATCH/standin"; mkdir -p "$BIN" "$SCRATCH/outside"
+  printf '#!/bin/sh\necho "Summary: review gate approved"\nexit 0\n' > "$BIN/walden"
+  chmod +x "$BIN/walden"
+}
+approve() {
+  RC=0
+  ( cd "$WT" && PATH="$BIN:$PATH" "$F/bin/approve.sh" "$@" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# three_approvals: an approved call, a refused one (the last round 0 found a major) and one that
+# could not check (a folder outside git), then the export.
+three_approvals() {
+  worktree_setup || return 1
+  HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
+  approve feat requirements "$WT"
+  eq "the approved call exits 0" "$RC" 0
+  echo "DONE B round 0 @ repo=${HEAD_BEFORE%"${HEAD_BEFORE#???????}"}: 0 blocker, 1 major, 0 minor" >> "$F/board/B-feat.md"
+  approve feat design "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  REFUSED_OUT=$(cat "$SCRATCH/out")
+  approve feat design "$SCRATCH/outside"
+  eq "the call that could not check exits 2" "$RC" 2
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R5_AC1() {
+  begin R5.AC1; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "three spans named walden.approve are received" "$(q "$M_DIR" 'print(len(sp()), set(s["name"] for s in sp()))')" "3 {'walden.approve'}"
+  end_crit
+}
+
+c_R5_AC2() {
+  begin R5.AC2; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "the refused call has walden.feature feat and walden.phase design" "$(q "$M_DIR" 's = sp()[1]; print(V(s, "walden.feature"), V(s, "walden.phase"))')" "feat design"
+  end_crit
+}
+
+c_R5_AC3() {
+  begin R5.AC3; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "exit_code is 0, 1 and 2" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp()))')" "0,1,2"
+  eq "status.code is 1, 2 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp()))')" "1,2,2"
+  end_crit
+}
+
+c_R5_AC4() {
+  begin R5.AC4; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "approve.outcome is approved, refused and unchecked" "$(q "$M_DIR" 'print(",".join(V(s, "approve.outcome") for s in sp()))')" "approved,refused,unchecked"
+  end_crit
+}
+
+c_R5_AC5() {
+  begin R5.AC5; start_mock; enable
+  three_approvals || { end_crit; return; }
+  local reason
+  reason=$(printf '%s\n' "$REFUSED_OUT" | sed -n 's/^REFUSED //p' | head -n 1)
+  eq "the reason is the text after REFUSED on the first such line" "$reason" "the last round 0 of B found 0 blocker and 1 major"
+  eq "approve.reason of the refused span is that text" "$(q "$M_DIR" 'print(V(sp()[1], "approve.reason"))')" "$reason"
+  eq "the approved span has no approve.reason" "$(q "$M_DIR" 'print("approve.reason" in A(sp()[0]))')" "False"
+  end_crit
+}
+
+c_R5_AC6() {
+  begin R5.AC6; start_mock; enable
+  three_approvals || { end_crit; return; }
+  eq "the approved span has the worktree" "$(q "$M_DIR" 'print(V(sp()[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "and the commit of its head" "$(q "$M_DIR" 'print(V(sp()[0], "commit_sha"))')" "$HEAD_BEFORE"
+  eq "the unchecked span has neither" "$(q "$M_DIR" 'a = A(sp()[2]); print("worktree" in a, "commit_sha" in a)')" "False False"
+  end_crit
+}
+
+c_R5_AC7() {
+  begin R5.AC7; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  approve
+  eq "no argument exits 2" "$RC" 2
+  approve feat bogus "$WT"
+  eq "the phase bogus exits 2" "$RC" 2
+  approve feat design "$WT" extra
+  eq "four arguments exit 2" "$RC" 2
+  eq "none of them wrote a walden.approve line" "$(spool_count walden.approve)" 0
+  approve feat requirements "$WT"
+  eq "contrast: an approved call writes one" "$(spool_count walden.approve)" 1
+  end_crit
+}
+
+# ================================================================ R6
+
+# pf <arguments>: bin/preflight-delivery.sh with the stand-in walden first in PATH.
+pf() {
+  RC=0
+  PATH="$BIN:$PATH" "$F/bin/preflight-delivery.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# refuse_head: what makes the head refused: an uncommitted file, and a committed file that names this factory.
+refuse_head() {
+  echo "Set HF_DIR=$F/tmp/e2e before the run." > "$WT/spec.md"
+  tgit -C "$WT" add spec.md; tgit -C "$WT" commit -q -m "a path"
+  echo "left by a run" > "$WT/left.log"
+}
+# two_preflights: a clean call and a refused one, then the export.
+two_preflights() {
+  worktree_setup || return 1
+  HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
+  pf "$WT"
+  eq "the clean call exits 0" "$RC" 0
+  refuse_head
+  pf "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  REFUSED_LINES=$(grep -c '^REFUSED' "$SCRATCH/out")
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R6_AC1() {
+  begin R6.AC1; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "two spans named delivery.preflight are received" "$(q "$M_DIR" 'print(len(sp()), set(s["name"] for s in sp()))')" "2 {'delivery.preflight'}"
+  end_crit
+}
+
+c_R6_AC2() {
+  begin R6.AC2; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "exit_code is 0 and 1" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp()))')" "0,1"
+  eq "status.code is 1 and 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp()))')" "1,2"
+  end_crit
+}
+
+c_R6_AC3() {
+  begin R6.AC3; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf "$WT"
+  eq "the clean call exits 0" "$RC" 0
+  mkdir -p "$F/checks"
+  printf 'exit 3\n' > "$F/checks/x.delivery.sh"
+  pf "$WT"
+  eq "a call whose factory check exits 3 exits 2" "$RC" 2
+  rm -f "$F/checks/x.delivery.sh"
+  pf "$SCRATCH/outside"
+  eq "a folder outside git exits 2" "$RC" 2
+  refuse_head
+  pf "$WT"
+  eq "the refused call exits 1" "$RC" 1
+  once
+  eq "delivery.outcome is passed, unchecked, unchecked and refused" "$(q "$M_DIR" 'print(",".join(V(s, "delivery.outcome") for s in sp()))')" "passed,unchecked,unchecked,refused"
+  eq "the call outside git has no worktree attribute" "$(q "$M_DIR" 'print("worktree" in A(sp()[2]))')" "False"
+  end_crit
+}
+
+c_R6_AC4() {
+  begin R6.AC4; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "the refused call printed two REFUSED lines" "$REFUSED_LINES" 2
+  eq "delivery.findings is 0 and 2, as integers" "$(q "$M_DIR" 'print(",".join(str(V(s, "delivery.findings")) for s in sp()), A(sp()[1])["delivery.findings"])')" "0,2 {'intValue': '2'}"
+  end_crit
+}
+
+c_R6_AC5() {
+  begin R6.AC5; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf "$WT"
+  eq "a call with no feature exits 0" "$RC" 0
+  pf "$WT" feat-a feat-b
+  eq "a call with two features exits 0" "$RC" 0
+  pf "$WT" --all
+  eq "a call with --all exits 0" "$RC" 0
+  once
+  eq "delivery.features is absent, then the two features, then --all" "$(q "$M_DIR" 'print([V(s, "delivery.features") for s in sp()])')" "[None, 'feat-a feat-b', '--all']"
+  end_crit
+}
+
+c_R6_AC6() {
+  begin R6.AC6; start_mock; enable
+  two_preflights || { end_crit; return; }
+  eq "the clean span has the worktree" "$(q "$M_DIR" 'print(V(sp()[0], "worktree"))')" "<factory>/wt/repo/feat"
+  eq "and the commit of its head" "$(q "$M_DIR" 'print(V(sp()[0], "commit_sha"))')" "$HEAD_BEFORE"
+  end_crit
+}
+
+c_R6_AC7() {
+  begin R6.AC7; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  pf
+  eq "no argument exits 2" "$RC" 2
+  pf "$WT" --bogus
+  eq "an unknown option exits 2" "$RC" 2
+  eq "neither wrote a delivery.preflight line" "$(spool_count delivery.preflight)" 0
+  pf "$WT"
+  eq "contrast: a clean call writes one" "$(spool_count delivery.preflight)" 1
+  end_crit
+}
+
+c_R2_AC9() {
+  begin R2.AC9; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  approve feat requirements "$WT"
+  eq "the approved call exits 0" "$RC" 0
+  pf "$WT"
+  eq "the clean preflight exits 0" "$RC" 0
+  once
+  eq "three spans are received" "$(q "$M_DIR" 'print(",".join(s["name"] for s in sp()))')" "lock.run,walden.approve,delivery.preflight"
+  eq "they have the trace of item B" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp()))')" "$(item_trace B),$(item_trace B),$(item_trace B)"
+  eq "which is not the trace of the round" "$(item_trace B | grep -c "^$(round_trace)$" || true)" 0
+  end_crit
+}
+
+# ================================================================ R7
+
+# notify_setup: the real scripts/notify.sh in the scratch factory, and stand-ins for herdr,
+# osascript and notify-send first in PATH, each answering the status in its file <name>.rc.
+notify_setup() {
+  cp "$SKILL/scripts/notify.sh" "$F/bin/notify.sh"
+  NFAKE="$SCRATCH/notifiers"; mkdir -p "$NFAKE"
+  local name
+  for name in herdr osascript notify-send; do
+    printf '#!/bin/sh\nexit "$(cat "%s/%s.rc" 2> /dev/null || echo 0)"\n' "$NFAKE" "$name" > "$NFAKE/$name"
+    chmod +x "$NFAKE/$name"
+  done
+  stubs herdr=0 osascript=0 notify-send=0
+}
+# stubs name=status ...: what each stand-in answers.
+stubs() { local a; for a in "$@"; do printf '%s\n' "${a#*=}" > "$NFAKE/${a%%=*}.rc"; done; }
+# notify <arguments>: bin/notify.sh with the stand-ins first in PATH; $RC is its status.
+notify() {
+  RC=0
+  PATH="$NFAKE:$PATH" "$F/bin/notify.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+
+c_R7_AC1() {
+  begin R7.AC1; start_mock; enable; notify_setup
+  HERDR_ENV=1 notify "title" "body"
+  eq "the call exits 0" "$RC" 0
+  once
+  eq "exactly one log is received" "$(q "$M_DIR" 'print(len(logs()))')" 1
+  eq "with event.name operator.notify" "$(q "$M_DIR" "print(len(notes()))")" 1
+  end_crit
+}
+
+c_R7_AC2() {
+  begin R7.AC2; start_mock; enable; notify_setup; settings 'ROUND="r1"'
+  HERDR_ENV=1 notify "title" "body"
+  once
+  eq "the body of the log is [r1] title" "$(q "$M_DIR" "print(notes()[0]['body']['stringValue'])")" "[r1] title"
+  end_crit
+}
+
+c_R7_AC3() {
+  begin R7.AC3; start_mock; enable; notify_setup
+  local n
+  HERDR_ENV=1 notify "title" notify-marker-8d2f
+  once FACTORY_OTEL_CAPTURE=full
+  eq "in full capture the log is received" "$(q "$M_DIR" "print(len(notes()))")" 1
+  has "and notify.body holds the marker" "$(q "$M_DIR" "print(V(notes()[0], 'notify.body'))")" "notify-marker-8d2f"
+  n=$(nreq "$M_DIR")
+  HERDR_ENV=1 notify "title" notify-marker-8d2f
+  once
+  eq "in metadata capture the log is received" "$(FROM=$n q "$M_DIR" "print(len(notes()))")" 1
+  eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("notify-marker-8d2f" in T)')" "False"
+  end_crit
+}
+
+c_R7_AC4() {
+  begin R7.AC4; start_mock; enable; notify_setup
+  HERDR_ENV=1 notify "in herdr" "b"
+  eq "the herdr call exits 0" "$RC" 0
+  stubs herdr=1 osascript=0 notify-send=0
+  notify "on the desktop" "b"
+  eq "the desktop call exits 0" "$RC" 0
+  stubs herdr=1 osascript=1 notify-send=1
+  HERDR_ENV=1 notify "bell" "b"
+  eq "the call whose notifiers all fail exits 0" "$RC" 0
+  once
+  eq "notify.channel is herdr, desktop and bell" "$(q "$M_DIR" "print(','.join(V(l, 'notify.channel') for l in notes()))")" "herdr,desktop,bell"
+  end_crit
+}
+
+c_R7_AC5() {
+  begin R7.AC5; start_mock; enable; notify_setup
+  notify
+  eq "no argument exits 2" "$RC" 2
+  notify --help
+  eq "--help exits 2" "$RC" 2
+  expect_gone "$(nm "neither made a spool")" "$F/state/telemetry/events.jsonl"
+  HERDR_ENV=1 notify t
+  eq "contrast: a call with a title writes one line" "$(spool_lines)" 1
+  end_crit
+}
+
+c_R2_AC8() {
+  begin R2.AC8; start_mock; notify_setup
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s  # mock' "$M_PORT" >> "$F/factory.env"
+  lock plain -- true
+  eq "with-lock.sh exits 0" "$RC" 0
+  eq "and wrote a lock.run line" "$(spool_count lock.run)" 1
+  HERDR_ENV=1 notify t
+  eq "notify.sh exits 0" "$RC" 0
+  eq "and wrote an operator.notify line" "$(spool_count operator.notify)" 1
+  end_crit
+}
+
+# ================================================================ R8
+
+# agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file (the one of
+# tests/agents.test.sh, with a switch that makes `agent start` fail), and a team of two agents
+# on, and a third row that is off. agents <arguments> runs bin/agents.py as inside Herdr.
+agents_setup() {
+  FAKE="$SCRATCH/fake"; mkdir -p "$FAKE" "$SCRATCH/home"
+  cat > "$FAKE/herdr" <<'STUB'
+#!/usr/bin/env python3
+"""A stand-in for herdr: tabs, panes and agents live in the file $FAKE_HERDR."""
+import json, os, sys
+
+path = os.environ["FAKE_HERDR"]
+state = json.load(open(path)) if os.path.exists(path) else {"panes": {}, "agents": {}, "next": 1}
+args = sys.argv[1:]
+
+def option(name):
+    return args[args.index(name) + 1] if name in args else None
+
+def new_pane(tab, width, height):
+    pane = "p%d" % state["next"]
+    state["next"] += 1
+    state["panes"][pane] = {"tab": tab, "width": width, "height": height}
+    return pane
+
+def answer(result=None, code=0, write=True):
+    if write:                  # `agent list` only reads: a daemon that samples must not rewrite the file
+        json.dump(state, open(path, "w"))
+    if result is not None:
+        print(json.dumps({"result": result}))
+    sys.exit(code)
+
+command = " ".join(args[:2])
+if command == "agent list":
+    answer({"agents": [{"name": name, "pane_id": agent["pane"], "agent_status": agent["status"]}
+                       for name, agent in sorted(state["agents"].items())]}, write=False)
+if command == "tab create":
+    tab = "t%d" % state["next"]
+    state["next"] += 1
+    answer({"tab": {"tab_id": tab}, "root_pane": {"pane_id": new_pane(tab, 240, 60)}})
+if command == "pane layout":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    answer({"layout": {"panes": [{"pane_id": name, "rect": {"width": other["width"], "height": other["height"]}}
+                                 for name, other in sorted(state["panes"].items()) if other["tab"] == pane["tab"]]}})
+if command == "pane split":
+    pane = state["panes"].get(option("--pane"))
+    if pane is None:
+        answer(code=1)
+    side = "width" if option("--direction") == "right" else "height"
+    pane[side] //= 2
+    answer({"pane": {"pane_id": new_pane(pane["tab"], pane["width"], pane["height"])}})
+if command == "agent start":
+    name, pane = args[2], option("--pane")
+    if os.path.exists(os.environ.get("FAKE_HERDR_FAIL", "/nonexistent")):
+        answer(code=1)            # the switch of the test: Herdr refuses every start
+    if name in state["agents"] or pane not in state["panes"]:
+        answer(code=1)            # a name is unique in a session
+    state["agents"][name] = {"pane": pane, "status": "idle"}
+    answer({})
+if command == "pane close":
+    pane = args[2]
+    state["panes"].pop(pane, None)
+    state["agents"] = {name: agent for name, agent in state["agents"].items() if agent["pane"] != pane}
+    answer({})
+answer(code=1)
+STUB
+  chmod +x "$FAKE/herdr"
+  local pi_args='--name {name} --model test/model --append-system-prompt {role_file}'
+  local claude_args='--name {name} --model test-model --permission-mode auto --append-system-prompt-file {role_file}'
+  printf '%s\t%s\t%s\t%s\n' t-spec spec pi "$pi_args" t-reviewer reviewer claude "$claude_args" > "$F/team.tsv"
+  printf '#off %s\t%s\t%s\t%s\n' t-implementer implementer pi "$pi_args" >> "$F/team.tsv"
+  export FAKE_HERDR="$SCRATCH/herdr.json" HERDR_WORKSPACE_ID=w1
+  unset FAKE_HERDR_FAIL
+}
+agents() {
+  RC=0
+  HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# up starts the telemetry daemon while telemetry is enabled (factory-metrics-and-lifecycle): its pid is
+# tracked as soon as up returns (UPPID), and up_daemon_stopped ends it with --stop and checks it was
+# running before and gone after.
+UPPID=""
+up_daemon_tracked() { track_daemon; UPPID=$DPID; }
+up_daemon_stopped() {
+  local before="" after="" n=0
+  if [ -n "$UPPID" ]; then before=$(alive "$UPPID"); fi
+  "$F/bin/telemetry.py" --stop > /dev/null 2>&1
+  after=$(alive "$UPPID")
+  while [ "$after" = running ] && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.05; after=$(alive "$UPPID"); done
+  if [ -n "$UPPID" ] && [ "$before" = running ] && [ "$after" = gone ]; then
+    pass "$(nm "the telemetry daemon that up started was stopped")"
+  else
+    fail "$(nm "the telemetry daemon that up started was stopped")" "pid '$UPPID': $before before --stop, $after after"
+  fi
+}
+# up_and_add: up with the two agents that are on, then add the third.
+up_and_add() {
+  agents up
+  eq "up exits 0" "$RC" 0
+  up_daemon_tracked
+  agents add t-implementer
+  eq "add exits 0" "$RC" 0
+  once
+  eq "the export succeeds" "$RC" 0
+}
+
+c_R8_AC1() {
+  begin R8.AC1; start_mock; enable; agents_setup
+  up_and_add
+  eq "three agent.lifecycle logs are received" "$(q "$M_DIR" "print(len(agent_logs()))")" 3
+  eq "each has agent.action start" "$(q "$M_DIR" "print(set(V(l, 'agent.action') for l in agent_logs()))")" "{'start'}"
+  up_daemon_stopped
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2; start_mock; enable; agents_setup
+  up_and_add
+  local expected
+  expected=$(python3 -B -c '
+import sys
+panes = {}
+for line in open(sys.argv[2], encoding="utf-8"):
+    p = line.rstrip("\n").split("\t")
+    panes[p[0]] = p[1]
+rows = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line.startswith("#off "): line = line[5:]
+    p = line.split("\t")
+    if len(p) >= 3: rows.append("%s %s %s %s" % (p[0], p[1], p[2], panes[p[0]]))
+print(",".join(sorted(rows)))' "$F/team.tsv" "$F/state/panes.tsv")
+  eq "name, role, kind and pane of each log are those of team.tsv and state/panes.tsv" \
+    "$(q "$M_DIR" "print(','.join(sorted('%s %s %s %s' % tuple(V(l, k) for k in ('agent.name', 'agent.role', 'agent.kind', 'agent.pane')) for l in agent_logs())))")" "$expected"
+  up_daemon_stopped
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3; start_mock; enable; agents_setup
+  agents up
+  up_daemon_tracked
+  agents remove t-reviewer
+  eq "remove exits 0" "$RC" 0
+  once
+  eq "one log has agent.action remove" "$(q "$M_DIR" "print([V(l, 'agent.name') for l in agent_logs() if V(l, 'agent.action') == 'remove'])")" "['t-reviewer']"
+  up_daemon_stopped
+  end_crit
+}
+
+c_R8_AC4() {
+  begin R8.AC4; start_mock; enable; agents_setup
+  : > "$SCRATCH/herdr.fail"
+  FAKE_HERDR_FAIL="$SCRATCH/herdr.fail" agents add t-implementer
+  eq "add exits 1" "$RC" 1
+  once
+  eq "one log is received" "$(q "$M_DIR" "print(len(agent_logs()))")" 1
+  eq "it has agent.action start-failed, ERROR and the name of the agent" "$(q "$M_DIR" "l = agent_logs()[0]; print(V(l, 'agent.action'), l['severityText'], V(l, 'agent.name'))")" "start-failed ERROR t-implementer"
+  end_crit
+}
+
+c_R8_AC5() {
+  begin R8.AC5; start_mock; enable; agents_setup
+  agents list
+  eq "list exits 0" "$RC" 0
+  agents up --dry-run
+  eq "up --dry-run exits 0" "$RC" 0
+  agents add t-implementer --dry-run
+  eq "add --dry-run exits 0" "$RC" 0
+  expect_gone "$(nm "none of them made a spool")" "$F/state/telemetry/events.jsonl"
+  agents add t-implementer
+  eq "contrast: add writes one line" "$(spool_lines)" 1
+  end_crit
+}
+
+# ================================================================ R9
+
+# close_setup: a product, for bin/close.py of the scratch factory ($P); the round is the factory.
+close_setup() {
+  P="$SCRATCH/product"
+  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+}
+# close_py <arguments>: bin/close.py outside Herdr, as the tests of the script run it; $RC is its
+# status, $SCRATCH/out and $SCRATCH/err what it printed.
+close_py() {
+  RC=0
+  env -u HERDR_ENV "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# track_daemon: the pid of the daemon of the scratch factory goes into BG_PIDS; DPID is it.
+track_daemon() { DPID=$(cat "$F/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $DPID"; }
+alive() { kill -0 "$1" 2> /dev/null && echo running || echo gone; }
+
+c_R9_AC1() {
+  begin R9.AC1; start_mock; enable; close_setup
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "one log has event.name round.closed" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
+  eq "it has the trace of the round" "$(q "$M_DIR" 'print([l for l in logs() if V(l, "event.name") == "round.closed"][0]["traceId"])')" "$(round_trace)"
+  eq "and names no item: the spool line has no item" "$(grep -c '"item"' "$(spool_file)" || true)" 0
+  end_crit
+}
+
+c_R9_AC2() {
+  begin R9.AC2; start_mock; enable; close_setup
+  if ! new_repo app feat-a || ! new_repo api feat-b || ! new_repo web feat-c; then fail "$(nm "worktrees")"; end_crit; return; fi
+  echo "left by a run" > "$WT/left.log"
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  has "it prints the line of the worktrees" "$(cat "$SCRATCH/out")" "  worktrees of wt/: 1 still needed, 2 not needed and still there, 0 removed"
+  eq "the log has close.worktrees.needed, unneeded and removed as 1, 2 and 0" \
+    "$(q "$M_DIR" 'l = [l for l in logs() if V(l, "event.name") == "round.closed"][0]; print(V(l, "close.worktrees.needed"), V(l, "close.worktrees.unneeded"), V(l, "close.worktrees.removed"), A(l)["close.worktrees.needed"])')" "1 2 0 {'intValue': '1'}"
+  end_crit
+}
+
+c_R9_AC3() {
+  begin R9.AC3; start_mock; enable
+  RC=0
+  env -u HERDR_ENV "$F/bin/close.py" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "a folder without a product exits 1" "$RC" 1
+  close_setup
+  close_py --bogus
+  eq "an unknown argument exits 2" "$RC" 2
+  eq "neither wrote a round.closed line" "$(spool_count round.closed)" 0
+  close_py
+  eq "contrast: the closing run exits 0" "$RC" 0
+  eq "and writes one" "$(spool_count round.closed)" 1
+  end_crit
+}
+
+c_R9_AC4() {
+  begin R9.AC4; start_mock; enable; close_setup
+  "$F/bin/telemetry.py" --daemon --interval 0.2 > "$SCRATCH/daemon.out" 2>&1
+  track_daemon
+  eq "the daemon runs" "$(alive "$DPID")" running
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "the daemon is no longer a process when it returns" "$(alive "$DPID")" gone
+  # The endpoint only on the command line of the daemon: bin/close.py runs with telemetry disabled.
+  grep -v '^OTEL_EXPORTER_OTLP_ENDPOINT=' "$F/factory.env" > "$F/factory.env.new" && mv "$F/factory.env.new" "$F/factory.env"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" "$F/bin/telemetry.py" --daemon --interval 0.2 > "$SCRATCH/daemon.out" 2>&1
+  track_daemon
+  eq "the second daemon runs" "$(alive "$DPID")" running
+  close_py
+  eq "bin/close.py exits 0 with telemetry disabled" "$RC" 0
+  eq "the second daemon is gone too" "$(alive "$DPID")" gone
+  end_crit
+}
+
+c_R9_AC5() {
+  begin R9.AC5; start_mock; enable; close_setup; notify_setup
+  lock plain -- true
+  HERDR_ENV=1 notify t
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "the mock received the lock.run span" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 1
+  eq "the operator.notify log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "operator.notify"]))')" 1
+  eq "and the round.closed log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
+  "$F/bin/telemetry.py" --status > "$SCRATCH/status.out" 2>&1
+  has "--status shows nothing pending" "$(cat "$SCRATCH/status.out")" "pending: events.jsonl 0 bytes"
+  end_crit
+}
+
+# failure_run <label> <endpoint>: one spool record, then bin/close.py disabled and enabled from the
+# same files. The files of the label: $SCRATCH/<label>.{disabled,out,err,rc}.
+failure_run() {
+  local label=$1 snap="$SCRATCH/snap-$1"
+  OTEL_EXPORTER_OTLP_ENDPOINT=$2 lock plain -- true
+  mkdir -p "$snap"
+  cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
+  OTEL_EXPORTER_OTLP_ENDPOINT='' close_py
+  cp "$SCRATCH/out" "$SCRATCH/$label.disabled"
+  rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
+  OTEL_EXPORTER_OTLP_ENDPOINT=$2 close_py
+  cp "$SCRATCH/out" "$SCRATCH/$label.out"; cp "$SCRATCH/err" "$SCRATCH/$label.err"
+  printf '%s' "$RC" > "$SCRATCH/$label.rc"
+}
+failure_runs() {
+  close_setup
+  closed_port
+  failure_run closed "http://127.0.0.1:$CLOSED"
+  start_mock; answer "$M_DIR" 503
+  failure_run refused "http://127.0.0.1:$M_PORT"
+  start_mock
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" lock plain -- true
+  mv "$F/bin/telemetry.py" "$SCRATCH/telemetry.py.aside"
+  local snap="$SCRATCH/snap-missing"
+  mkdir -p "$snap"; cp -Rp "$F/state" "$snap/state"; cp -Rp "$P" "$snap/product"
+  OTEL_EXPORTER_OTLP_ENDPOINT='' close_py
+  cp "$SCRATCH/out" "$SCRATCH/missing.disabled"
+  rm -rf "$F/state" "$P"; cp -Rp "$snap/state" "$F/state"; cp -Rp "$snap/product" "$P"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" close_py
+  cp "$SCRATCH/out" "$SCRATCH/missing.out"; cp "$SCRATCH/err" "$SCRATCH/missing.err"
+  printf '%s' "$RC" > "$SCRATCH/missing.rc"
+}
+
+c_R9_AC6() {
+  begin R9.AC6
+  failure_runs
+  eq "with the endpoint at a closed port, bin/close.py exits 0" "$(cat "$SCRATCH/closed.rc")" 0
+  eq "with a collector that answers 503, it exits 0" "$(cat "$SCRATCH/refused.rc")" 0
+  eq "with bin/telemetry.py removed, it exits 0" "$(cat "$SCRATCH/missing.rc")" 0
+  end_crit
+}
+
+c_R9_AC7() {
+  begin R9.AC7
+  failure_runs
+  local label
+  for label in closed refused missing; do
+    eq "$label: one line says the telemetry was not all exported" "$(grep -c 'not all exported' "$SCRATCH/$label.err" || true)" 1
+    eq "$label: no line Traceback" "$(grep -c 'Traceback' "$SCRATCH/$label.err" || true)" 0
+    eq "$label: the standard output is that of the run with telemetry disabled" "$(cat "$SCRATCH/$label.out")" "$(cat "$SCRATCH/$label.disabled")"
+  done
+  end_crit
+}
+
+c_R9_AC8() {
+  begin R9.AC8; start_mock; close_setup
+  local t0 t1 took
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT='' close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "the run with telemetry disabled takes under 1 second" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 1)' "$took")" True
+  # a collector that holds every answer for 20 seconds, and a timeout of 500 ms
+  answer "$M_DIR" "200 20000"
+  OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" lock plain -- true
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "it returns before 6 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 6)' "$took")" True
+  # a bin/telemetry.py that takes no end from its own timeout: only bin/close.py's bound stops it
+  cat > "$F/bin/telemetry.py" <<STUB
+#!/bin/sh
+case "\$1" in
+  --once) echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$F/bin/telemetry.py"
+  t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
+  took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
+  eq "with the stand-in, bin/close.py exits 0" "$RC" 0
+  eq "and returns before 10 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" True
+  eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
+  end_crit
+}
+
+# ================================================================ the six scripts together
+
+SIX="lock approve preflight notify agents close"
+# six_setup: one round that the six scripts can run in: a product for bin/close.py, the worktree of
+# feat with item B and its board, the stand-in walden, the real bin/notify.sh with stand-in
+# notifiers, and the team of agents_setup. LOCK_CMD is what the call of bin/with-lock.sh runs.
+six_setup() {
+  start_mock
+  close_setup
+  worktree_setup || return 1
+  notify_setup
+  agents_setup
+  cp "$F/factory.env" "$F/factory.env.base"
+  cp "$F/team.tsv" "$F/team.tsv.base"
+  LOCK_CMD=(true)
+}
+# six <script>: one run of that script; $RC, $SCRATCH/out and $SCRATCH/err are what it did.
+six() {
+  case $1 in
+    lock) RC=0; ( cd "$WT" && "$F/bin/with-lock.sh" plain -- "${LOCK_CMD[@]}" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$? ;;
+    approve) approve feat requirements "$WT" ;;
+    preflight) pf "$WT" ;;
+    notify) HERDR_ENV=1 notify t b ;;
+    agents) rm -f "$FAKE_HERDR" "$F/state/panes.tsv"; cp "$F/team.tsv.base" "$F/team.tsv"; agents add t-implementer ;;
+    close) close_py ;;
+  esac
+}
+# apply_setting <unset|env-empty|sdk-disabled|enabled>: how telemetry is set for the next runs.
+apply_setting() {
+  cp "$F/factory.env.base" "$F/factory.env"
+  unset OTEL_EXPORTER_OTLP_ENDPOINT
+  case $1 in
+    unset) ;;
+    env-empty) enable; export OTEL_EXPORTER_OTLP_ENDPOINT="" ;;
+    sdk-disabled) enable; settings 'OTEL_SDK_DISABLED=TRUE  # off' ;;
+    enabled) enable ;;
+  esac
+}
+# state_listing: the files of state/telemetry with size and checksum, or "absent".
+state_listing() {
+  local d="$F/state/telemetry" f
+  if [ ! -d "$d" ]; then echo absent; return; fi
+  (cd "$d" && find . -type f | sort | while read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+}
+# post_fails_run: the call of bin/with-lock.sh whose command is bin/notify.sh and whose post hook
+# fails, so that bin/with-lock.sh runs bin/notify.sh from mark_dirty too; then the resource is cleared.
+post_fails_run() {
+  echo "false" > "$F/hooks/pf.post.sh"
+  ( cd "$WT" && PATH="$NFAKE:$PATH" HERDR_ENV=1 "$F/bin/with-lock.sh" pf -- "$F/bin/notify.sh" t ) > /dev/null 2>&1
+  "$F/bin/with-lock.sh" pf --clear > /dev/null 2>&1
+}
+# save_state / restore_state: what the six scripts change, put back before the next run.
+save_state() {
+  rm -rf "$SCRATCH/saved"; mkdir "$SCRATCH/saved"
+  cp -Rp "$F/state" "$SCRATCH/saved/state"; cp -Rp "$P" "$SCRATCH/saved/product"; cp -p "$F/team.tsv" "$SCRATCH/saved/team.tsv"
+}
+restore_state() {
+  rm -rf "$F/state" "$P"; cp -Rp "$SCRATCH/saved/state" "$F/state"; cp -Rp "$SCRATCH/saved/product" "$P"; cp -p "$SCRATCH/saved/team.tsv" "$F/team.tsv"
+}
+
+c_R1_AC1() {
+  begin R1.AC1; six_setup || { end_crit; return; }
+  local setting x before
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+    eq "$setting: no state/telemetry is made in a factory that had none" "$(state_listing)" absent
+  done
+  apply_setting enabled
+  six lock
+  before=$(state_listing)
+  has "an enabled run wrote a spool" "$before" "./events.jsonl"
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+    eq "$setting: state/telemetry is as it was" "$(state_listing)" "$before"
+  done
+  eq "the collector received nothing" "$(nreq "$M_DIR")" 0
+  apply_setting enabled
+  before=$(spool_lines)
+  for x in $SIX; do six "$x"; done
+  eq "contrast: the six runs enabled add six lines" "$(( $(spool_lines) - before ))" 6
+  end_crit
+}
+
+c_R1_AC2() {
+  begin R1.AC2; six_setup || { end_crit; return; }
+  local setting x
+  printf '#!/bin/sh\necho "$*" >> "%s/telemetry.calls"\ncase "$1" in --now) echo "1764843000.000000 00f067aa0ba902b7" ;; esac\nexit 0\n' "$SCRATCH" > "$F/bin/telemetry.py"
+  chmod +x "$F/bin/telemetry.py"
+  for setting in unset env-empty sdk-disabled; do
+    apply_setting "$setting"
+    for x in $SIX; do six "$x"; done
+    post_fails_run
+  done
+  expect_gone "$(nm "no run of bin/telemetry.py while disabled")" "$SCRATCH/telemetry.calls"
+  expect_gone "$(nm "and no state/telemetry")" "$F/state/telemetry"
+  apply_setting enabled
+  six lock
+  has "contrast: an enabled run starts it for the time" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--now"
+  has "and for the record" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
+  end_crit
+}
+
+c_R2_AC1() {
+  begin R2.AC1; six_setup || { end_crit; return; }
+  local x
+  apply_setting enabled
+  for x in $SIX; do six "$x"; done
+  once
+  eq "the last export succeeds" "$RC" 0
+  eq "every line of the spool is a JSON object with v 1" "$(python3 -B -c '
+import json, sys
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    assert isinstance(r, dict) and r["v"] == 1
+    n += 1
+print(n)' "$(spool_file)" 2>&1)" "$(spool_lines)"
+  eq "as many spans and logs are received as the spool has lines" "$(q "$M_DIR" 'print(len(spans()) + len(logs()))')" "$(spool_lines)"
+  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans())))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
+  eq "and the logs of the three others" "$(q "$M_DIR" 'print(sorted(set(V(l, "event.name") for l in logs())))')" "['agent.lifecycle', 'operator.notify', 'round.closed']"
+  end_crit
+}
+
+c_R2_AC4() {
+  begin R2.AC4; six_setup || { end_crit; return; }
+  local x
+  apply_setting enabled
+  for x in lock approve preflight notify agents; do six "$x"; done
+  eq "the spool has the line of each of the five scripts" "$(for x in lock.run walden.approve delivery.preflight operator.notify agent.lifecycle; do spool_count "$x"; done | tr '\n' ' ')" "1 1 1 1 1 "
+  eq "the mock collector received no request" "$(nreq "$M_DIR")" 0
+  end_crit
+}
+
+# faulty_runs: each of the six scripts run with telemetry disabled and then enabled, from the same
+# files, while state/telemetry is a regular file: $SCRATCH/<script>.{d,}{rc,out,err}.
+faulty_runs() {
+  six_setup || return 1
+  local x
+  LOCK_CMD=(sh -c 'echo cmd-out; exit 7')
+  apply_setting enabled
+  mkdir -p "$F/state"; : > "$F/state/telemetry"
+  for x in $SIX; do
+    save_state
+    OTEL_EXPORTER_OTLP_ENDPOINT='' six "$x"
+    printf '%s' "$RC" > "$SCRATCH/$x.drc"; cp "$SCRATCH/out" "$SCRATCH/$x.dout"
+    restore_state
+    six "$x"
+    printf '%s' "$RC" > "$SCRATCH/$x.rc"; cp "$SCRATCH/out" "$SCRATCH/$x.out"; cp "$SCRATCH/err" "$SCRATCH/$x.err"
+  done
+}
+
+c_R2_AC5() {
+  begin R2.AC5
+  faulty_runs || { end_crit; return; }
+  local x
+  eq "bin/with-lock.sh with a command that exits 7 exits 7" "$(cat "$SCRATCH/lock.rc")" 7
+  for x in approve preflight notify agents close; do
+    eq "$x exits as in the same run with telemetry disabled" "$(cat "$SCRATCH/$x.rc")" "$(cat "$SCRATCH/$x.drc")"
+  done
+  end_crit
+}
+
+c_R2_AC6() {
+  begin R2.AC6
+  faulty_runs || { end_crit; return; }
+  local x
+  eq "the standard output of bin/with-lock.sh is the command's alone" "$(cat "$SCRATCH/lock.out")" "cmd-out"
+  for x in approve preflight notify agents close; do
+    eq "$x prints on standard output what it prints with telemetry disabled" "$(cat "$SCRATCH/$x.out")" "$(cat "$SCRATCH/$x.dout")"
+    eq "$x: and that is not empty" "$([ -s "$SCRATCH/$x.dout" ] && echo yes || echo no)" yes
+  done
+  end_crit
+}
+
+c_R2_AC7() {
+  begin R2.AC7
+  faulty_runs || { end_crit; return; }
+  local x
+  for x in $SIX; do
+    eq "$x: a line of standard error names state/telemetry" "$([ "$(grep -c 'state/telemetry' "$SCRATCH/$x.err" || true)" -ge 1 ] && echo yes || echo no)" yes
+    eq "$x: no line Traceback" "$(grep -c 'Traceback' "$SCRATCH/$x.err" || true)" 0
+  done
+  end_crit
+}
+
+c_R2_AC11() {
+  begin R2.AC11; six_setup || { end_crit; return; }
+  local pairs="" before after
+  apply_setting enabled
+  LOCK_CMD=(sleep 0.2)
+  for x in lock approve preflight; do
+    before=$(now); six "$x"; after=$(now)
+    eq "$x exits 0" "$RC" 0
+    pairs="$pairs$before,$after;"
+  done
+  once
+  eq "each span starts and ends inside the readings of the test, 10 ms allowed" "$(PAIRS=$pairs q "$M_DIR" '
+out = []
+for span, pair in zip([sp("lock.run")[0], sp("walden.approve")[0], sp("delivery.preflight")[0]], os.environ["PAIRS"].strip(";").split(";")):
+    b, a = [float(x) for x in pair.split(",")]
+    start, end = int(span["startTimeUnixNano"]), int(span["endTimeUnixNano"])
+    out.append(start >= b * 1e9 - 1e7 and end <= a * 1e9 + 1e7 and start <= end)
+print(out)')" "[True, True, True]"
+  end_crit
+}
+
+# ================================================================ the whole file
+
+run_criterion() {
+  local fn="c_${1//./_}"
+  if [ "$(type -t "$fn")" = function ]; then
+    "$fn"
+  else
+    begin "$1"
+    fail "$(nm "criterion $1 has no function in this file")"
+    end_crit
+  fi
+}
+
+if [ $# -gt 0 ]; then
+  for id in "$@"; do
+    case "$CRITERIA" in
+      *" $id "*) run_criterion "$id" ;;
+      *) fail "unknown criterion: $id" ;;
+    esac
+  done
+else
+  for id in $CRITERIA; do run_criterion "$id"; done
+  missing=""
+  for id in $CRITERIA; do
+    case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
+  done
+  if [ "$HELD_N" -eq 64 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (64)"
+  else
+    fail "every criterion of script-event-hooks holds (64)" "held: $HELD_N" "missing:$missing"
+  fi
+fi
+finish

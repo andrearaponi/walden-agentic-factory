@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agents.py — the factory's agents in Herdr: start the team, add one, remove one.
 
-  bin/agents.py up [--dry-run]               start every enabled agent of team.tsv in a new tab
+  bin/agents.py up [--dry-run]               start every enabled agent of team.tsv in a new tab,
+                                             and the telemetry daemon when telemetry is enabled
   bin/agents.py add NAME [--like OTHER] [--dry-run]
                                              start one more agent: a row of team.tsv that is
                                              off, or a copy of OTHER's row under the new name
@@ -82,6 +83,39 @@ def settings():
                         parts = []
                     out[match.group(1)] = parts[0] if parts else ""
     return out
+
+
+def telemetry_enabled():
+    """Whether telemetry is enabled, by the rule of bin/telemetry.py: the endpoint is not empty and
+    OTEL_SDK_DISABLED is not true; the environment wins over factory.env, even when empty."""
+    conf = []
+
+    def setting(name):
+        if name in os.environ:
+            return os.environ[name]
+        if not conf:
+            conf.append(settings())
+        return conf[0].get(name, "")
+    if setting("OTEL_SDK_DISABLED").strip().lower() == "true":
+        return False
+    return setting("OTEL_EXPORTER_OTLP_ENDPOINT").strip() != ""
+
+
+def telemetry_log(action, name, severity="INFO", row=None, pane=None):
+    """One log of the team for the spool, when telemetry is enabled. It never changes what the
+    command does: a failure is one line on standard error."""
+    if not telemetry_enabled():
+        return
+    command = [os.path.join(ROOT, "bin", "telemetry.py"), "--emit", "log", "agent.lifecycle",
+               "severity=" + severity, "s:agent.action=" + action, "s:agent.name=" + name]
+    if row:
+        command += ["s:agent.role=" + row["role"], "s:agent.kind=" + row["kind"]]
+    if pane:
+        command.append("s:agent.pane=" + pane)
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except OSError as error:
+        print("agents: telemetry: %s" % error, file=sys.stderr)
 
 
 def tab_label():
@@ -366,6 +400,7 @@ def start_agent(row, pane):
             break
         time.sleep(3)
     else:
+        telemetry_log("start-failed", row["name"], "ERROR", row, pane)
         die("could not start %s in %s: %s" % (row["name"], pane, (proc.stderr or proc.stdout).strip()[:400]))
     if proc.returncode != 0:
         print("agents: %s started but is not ready yet: read its pane (%s)" % (row["name"], pane), file=sys.stderr)
@@ -373,6 +408,7 @@ def start_agent(row, pane):
         herdr("agent", "prompt", row["name"],
               "Read %s now: it is your role in this factory. Then wait for work." % role_file, check=False)
     print("started  %-26s %-13s %s" % (row["name"], row["role"], pane))
+    telemetry_log("start", row["name"], row=row, pane=pane)
 
 
 def split_direction(width, height):
@@ -417,6 +453,31 @@ def show(command):
     print("  " + " ".join(shlex.quote(part) for part in command))
 
 
+def start_telemetry_daemon():
+    """Start bin/telemetry.py --daemon when telemetry is enabled, and print what it printed. It never
+    changes what `up` does: a failure is one line on standard error."""
+    if not telemetry_enabled():
+        return
+    command = [os.path.join(ROOT, "bin", "telemetry.py"), "--daemon"]
+    try:
+        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
+        why = "no bin/telemetry.py"
+    except OSError as error:
+        why = error.strerror or "error"
+    except subprocess.TimeoutExpired:
+        why = "no answer in 30 s"
+    else:
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                print(line)
+            return
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        why = lines[-1] if lines else "exit %d" % proc.returncode
+    print("agents: the telemetry daemon did not start (%s): bin/telemetry.py --daemon starts it"
+          % " ".join(why.split()), file=sys.stderr)
+
+
 def cmd_up(dry):
     rows = [row for row in load_team() if not row["off"]]
     if not rows:
@@ -451,6 +512,7 @@ def cmd_up(dry):
         save_panes(panes)
         start_agent(row, pane)
     cmd_list()
+    start_telemetry_daemon()
 
 
 def cmd_add(name, like, dry):
@@ -507,6 +569,7 @@ def cmd_remove(name, force):
               % (name, alive[name].get("pane_id", "?")), file=sys.stderr)
     else:
         herdr("pane", "close", panes[name]["pane"], check=False)
+    pane = panes[name]["pane"]
     del panes[name]
     save_panes(panes)
     lines = team_lines()
@@ -515,6 +578,7 @@ def cmd_remove(name, force):
             lines[row["line"]] = OFF + row_text(row)
     write_team(lines)
     print("removed  %s (its row in team.tsv is off; `agents.py add %s` brings it back)" % (name, name))
+    telemetry_log("remove", name, pane=pane)
 
 
 def cmd_list():

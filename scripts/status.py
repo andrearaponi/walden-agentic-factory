@@ -20,6 +20,10 @@ environment, and each line it prints is a line under Attention after its name. S
 reads and changes nothing. It has CHECK_SECONDS; one that takes longer, or that ends with a
 status that is not zero, is said under Attention too. checks/README.md has the rules.
 
+While telemetry is enabled (OTEL_EXPORTER_OTLP_ENDPOINT is set and OTEL_SDK_DISABLED is not true) the
+text has one more line, "telemetry: ...": the bytes of the spool that were not exported yet, whether the
+daemon of bin/telemetry.py runs, and the time and result of the last export. --json is not changed.
+
 It reads team.tsv, board/STATUS.md and state/, asks Herdr for the agents' state, and looks
 at the machine's lock folder, which every factory on the machine shares.
 An agent counts as this factory's only when it runs in the pane recorded for its name in
@@ -465,6 +469,71 @@ def held_too_long(name, owner):
     return None
 
 
+def telemetry_setting(name):
+    """A setting of telemetry, as bin/telemetry.py reads it: the environment when the name is in it,
+    even empty, else factory.env."""
+    return os.environ[name] if name in os.environ else setting(name)
+
+
+def telemetry_line():
+    """The line "telemetry: ..." for the text, or None while telemetry is disabled. It only reads
+    state/telemetry: nothing is created, changed or removed there, and a file that is missing or
+    cannot be parsed is said, not raised."""
+    import fcntl
+    if telemetry_setting("OTEL_SDK_DISABLED").strip().lower() == "true":
+        return None
+    if telemetry_setting("OTEL_EXPORTER_OTLP_ENDPOINT").strip() == "":
+        return None
+    folder = os.path.join(ROOT, "state", "telemetry")
+    try:
+        size = os.stat(os.path.join(folder, "events.jsonl")).st_size
+    except OSError:
+        size = 0
+    offset = 0
+    try:
+        with open(os.path.join(folder, "cursors.json"), encoding="utf-8") as handle:
+            offset = json.load(handle)["sources"]["events.jsonl"]["offset"]
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0 or offset > size:
+            offset = 0
+    except (OSError, ValueError, KeyError, TypeError):
+        offset = 0
+    pending = size - offset
+    try:
+        fd = os.open(os.path.join(folder, "daemon.lock"), os.O_RDONLY)
+    except FileNotFoundError:
+        daemon = "daemon not running"
+    except OSError:
+        daemon = "daemon state cannot be read"
+    else:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            daemon = "daemon not running"
+        except OSError:
+            pid = ""
+            try:
+                with open(os.path.join(folder, "daemon.pid"), encoding="utf-8") as handle:
+                    pid = handle.read().strip()
+            except OSError:
+                pass
+            daemon = "daemon running (pid %s)" % (pid if pid.isdigit() else "unknown")
+        finally:
+            os.close(fd)
+    try:
+        with open(os.path.join(folder, "last.json"), encoding="utf-8") as handle:
+            last = json.load(handle)
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(last["time"])))
+        if last.get("ok"):
+            export = "last export %s ok" % when
+        else:
+            export = "last export %s failed (%s)" % (when, cut(str(last.get("detail", "")), 120))
+    except FileNotFoundError:
+        export = "no export has run yet"
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        export = "last export cannot be read"
+    return "telemetry: %d bytes not exported, %s, %s" % (pending, daemon, export)
+
+
 def cut(text, width):
     return text if len(text) <= width else text[:width - 1] + "…"
 
@@ -714,6 +783,10 @@ def main(as_data=False):
     for line in [line for line in parts.get("log", []) if line.startswith("- ")][-EVENTS:]:
         data["events"].append(event(line))
         say("  " + cut(line[2:], 170))
+
+    line = None if as_data else telemetry_line()
+    if line:
+        say(line)
 
     attention.extend(clock_trouble(parts.get("log", []), now.strftime("%Y-%m-%d %H:%M")))
     if paused:

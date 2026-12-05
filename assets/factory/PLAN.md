@@ -12,6 +12,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
 - **Operator:** <name>. Speaks <language>. Available <hours and days>. Reach them with `bin/notify.sh`.
+- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>. They are written in factory.env.
 
 An item is **ready** when:
 1. its tasks are complete with Walden evidence, and `walden verify <feature>` and `walden release check <feature>` pass;
@@ -173,6 +174,7 @@ Ask with the options and the one you recommend, and go on with other work meanwh
 - changing a contract between repositories, deployment or environment configuration, or a release workflow;
 - anything with an effect outside this machine or with a cost: real services, real model calls, comments or changes on issues and pull requests;
 - anything that reads or changes the operator's running environment or data;
+- sending the telemetry of the round to a collector that is not on this machine, and choosing `full` capture: prompts, completions, tool calls and board texts then leave the machine;
 - product choices that the sources do not settle;
 - <other decisions the operator named>.
 

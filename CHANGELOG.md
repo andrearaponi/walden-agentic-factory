@@ -6,6 +6,14 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Added
+
+- OpenTelemetry for a round, off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `bin/telemetry.py` exports traces, logs and metrics over OTLP/HTTP with JSON, with no package and no vendor: `--once` sends the spool, `--daemon` keeps sending, `--stop`, `--status` and `--sample`. It reads the settings from the environment or from `factory.env`, redacts secrets, cuts texts at 64 KB, and moves its cursors only after a 2xx answer. `FACTORY_OTEL_CAPTURE` is `metadata` by default and `full` adds the content.
+- The scripts that run a round write records for it: `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh`, `bin/notify.sh`, `bin/agents.py` and `bin/close.py`, through `bin/telemetry-hook.sh`, which `bin/with-lock.sh`, `bin/approve.sh`, `bin/preflight-delivery.sh` and `bin/notify.sh` source. A record is one append to the spool, and a script never fails because of it.
+- The sessions of pi and of Claude Code become `agent.turn` and `agent.tool_call` spans with `gen_ai.*` attributes, in the trace of the item that the prompt, a path or the holder names, each linked to the trace of the round.
+- Samples of the boards and of `bin/status.py --json`: seven metrics, `item.phase` spans, and logs for questions, decisions, findings, signals and what needs attention. `bin/agents.py up` starts the daemon when telemetry is enabled, `bin/close.py` stops it, and `bin/status.py` shows a `telemetry:` line with the lag of the export.
+- The documents and the checks: a telemetry section in `references/running.md` with the settings and the catalog of what is exported, the settings in the `factory.env` template, a line and a reserved decision in the plan template, a question in the setup interview, and lint checks that hold the documents to the code. `tests/telemetry-round.test.sh` runs one round with every source against one mock collector.
+
 ### Changed
 
 - Restructured `references/interview.md` (with matching updates in `SKILL.md` and `README.md`) into four focused rounds, giving **team, harness (CLI), models, reasoning effort, and per-role skills** its own dedicated grilling round instead of burying it inside the rules-of-engagement bundle, and requiring an explicit `Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills` table before the operator's OK.
@@ -13,6 +21,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 ### Fixed
 
 - `install.sh` writes `git archive` to a temporary tar file inside its work directory instead of piping directly to `tar -x`, preventing intermittent `SIGPIPE` (`141`) failures under `set -o pipefail` with BSD `tar` on macOS.
+- `bin/with-lock.sh` ignores `HUP`, `INT`, and `TERM` inside `release()`, preventing Bash 3.2 from aborting cleanup mid-`EXIT` when a second signal arrives during the post hook (which left the lock behind or left shared state un-restored).
 - `tests/with-lock.test.sh` matches the running `bash`'s own localized readonly-variable error message instead of hardcoding English `"LOCK: readonly variable"`, so `tests/run.sh` passes under non-English locales (such as Italian `it_IT.UTF-8`), and uses `exec sleep 10` in the `--run-timeout` test so no orphan `sleep` process is left behind.
 
 ## [0.2.1] - 2026-12-03
