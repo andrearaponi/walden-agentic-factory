@@ -2312,6 +2312,16 @@ c_R17_AC6() {
   eq "a session in the trace of the round: no factory.item.id" \
     "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
     "[[('agent.name', 't-impl'), ('gen_ai.provider.name', 'anthropic')]]"
+  # a session of two items, whose last prompt names an item that no response worked on
+  again
+  item_row C implementation
+  item_row D implementation
+  costed c-both "Item C: start"
+  rs "cput('c-both', cuser('c-both', 'Item D: start', 10), ccost('c-both', 1.25))"
+  ended_later c-after t-impl 100
+  mo; eq "--once with a session whose last prompt names another item exits 0" "$RC" 0
+  eq "the whole cost goes to the item of its last response" \
+    "$(mq "print([at(p).get('factory.item.id') for m, d, p in pts(COST)])")" "['C']"
   end_crit
 }
 
@@ -2321,10 +2331,9 @@ grow() {
 }
 # wait_cost <value>: until the collector has a point of that cost, 10 seconds at most.
 wait_cost() {
-  local n=0
+  local deadline=$((SECONDS + 10))
   while [ "$(mq "print($1 in costs())")" != True ]; do
-    n=$((n + 1))
-    if [ "$n" -gt 200 ]; then return 1; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
     sleep 0.05
   done
 }
@@ -2346,6 +2355,9 @@ c_R17_AC7() {
   ended_later c-three t-impl 200
   mo; eq "--once after the session grew and ended again exits 0" "$RC" 0
   eq "only the 0.75 by which the total grew" "$(FROM=$n mq "print(costs())")" "[0.75]"
+  eq "the point of 0.75 starts where the point of 1.25 ended, and ends after it" "$(mq '
+a, b = [p for m, d, p in pts(COST)]
+print(b["startTimeUnixNano"] == a["timeUnixNano"], int(b["timeUnixNano"]) > int(b["startTimeUnixNano"]))')" "True True"
   n=$(nreq "$M_DIR")
   mo; eq "a further --once exits 0" "$RC" 0
   mf; eq "--final exits 0" "$RC" 0
