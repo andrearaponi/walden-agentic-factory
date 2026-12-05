@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T08:59:34Z
-last_modified: 2026-12-05T08:59:34Z
-approved_fingerprint: sha256:3bcf3e49e728c2614880e39bcf425d95b59a2f277654338413f111bf4408e613
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T09:41:10Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -389,4 +389,5 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - Starting the daemon from `bin/agents.py add`, and stopping it from `remove`; `bin/close.py` stops it, in `script-event-hooks`.
 - Metric kinds other than a gauge; metrics of agent sessions, tokens or costs (`agent-session-tracing`).
 - Rotating or compacting the spool and the sampler state.
-- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`.
+- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`. One exception: the row of `review.finding` in the catalog table of the telemetry section of `references/running.md` becomes the rows of `review.finding.opened` and `review.finding.closed`, because `otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against the first cells of that table.
+  <!-- assumed: the catalog row follows the rename in this revision rather than at integration, so that tests/run.sh stays green on this branch and on the items merged after it (round 0 of the design, finding 0.9) -->
