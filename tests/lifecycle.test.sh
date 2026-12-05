@@ -37,7 +37,7 @@ R13.AC1 R13.AC2 R13.AC3 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 \
 R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
 R16.AC1 R16.AC2 R16.AC3 \
-R17.AC1 R17.AC2 R17.AC3 R17.AC4 \
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 R17.AC5 R17.AC6 R17.AC7 R17.AC8 \
 R18.AC1 R18.AC2 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
@@ -2250,6 +2250,141 @@ c_R17_AC4() {
   end_crit
 }
 
+# A Claude Code session file of t-impl, <session>, of two responses after the prompt <prompt>, with
+# the cost-state lines of the running totals <totals...>, delivered but not ended.
+ended_later() {      # <session> <agent> <second>: another file of the agent that starts then
+  rs "cput('$1', cname('$1', '$2'), cuser('$1', 'go', $3))"
+}
+costed() {           # <session> <prompt> <total...>
+  local session=$1 prompt=$2 lines="" total
+  shift 2
+  for total in "$@"; do lines="$lines, ccost('$session', $total)"; done
+  rs "cput('$session', cname('$session', 't-impl'), cuser('$session', '$prompt', 1), casst('$session', '$session-1', 2), casst('$session', '$session-2', 3), cuser('$session', 'next', 9)$lines)"
+}
+spans_of_conversation() {    # <first request> <conversation>: how many spans of sessions name it
+  FROM=$1 mq "print(len([s for s in spans() if A(s).get('gen_ai.conversation.id') == '$2']))"
+}
+
+c_R17_AC5() {
+  begin R17.AC5; start_mock
+  costed c-one go 0.5 1.25
+  # an ended pi file: its response costs 0.25, and nothing else of it is added
+  rs "pput('p-old', *pstart('p-old', 't-spec'), puser('go', 1), passt(2, cost=0.25), puser('next', 3))"
+  rs "pput('p-new', *pstart('p-new', 't-spec', 100), puser('go', 101))"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "while the Claude Code file has not ended, only the pi response has a cost" "$(mq "print(costs())")" "[0.25]"
+  local n
+  n=$(nreq "$M_DIR")
+  ended_later c-two t-impl 100
+  mo; eq "--once after another file of the agent exits 0" "$RC" 0
+  eq "one point of the recorded cost, 1.25" "$(FROM=$n mq "print(costs())")" "[1.25]"
+
+  # a cost-state line read after the sessions were delivered
+  again
+  rs "cput('c-late', cname('c-late', 't-impl'), cuser('c-late', 'go', 1), casst('c-late', 'm-1', 2), cuser('c-late', 'next', 3))"
+  ended_later c-next t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the ended file had no cost-state line: no cost point" "$(mq "print(costs())")" "[]"
+  eq "its sessions were delivered" "$(mq "print(len([s for s in spans() if s['name'] == 'agent.session' and A(s).get('gen_ai.conversation.id') == 'c-late']))")" 1
+  n=$(nreq "$M_DIR")
+  rs "cput('c-late', ccost('c-late', 0.8))"
+  ended_later c-last t-impl 200
+  mo; eq "the next --once exits 0" "$RC" 0
+  eq "one point of 0.8" "$(FROM=$n mq "print(costs())")" "[0.8]"
+  eq "posted with no span of that file" "$(spans_of_conversation "$n" c-late)" 0
+  end_crit
+}
+
+c_R17_AC6() {
+  begin R17.AC6; start_mock
+  item_row C implementation
+  costed c-item "Item C: start" 1.25
+  ended_later c-after t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point of the recorded cost: anthropic, the agent and the item, no model" \
+    "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-impl'), ('factory.item.id', 'C'), ('gen_ai.provider.name', 'anthropic')]]"
+  again
+  item_row C implementation
+  costed c-round go 1.25
+  ended_later c-after t-impl 100
+  mo; eq "--once exits 0 again" "$RC" 0
+  eq "a session in the trace of the round: no factory.item.id" \
+    "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-impl'), ('gen_ai.provider.name', 'anthropic')]]"
+  end_crit
+}
+
+# grow <session>: the session goes on and ends again with a total of 2.0.
+grow() {
+  rs "cput('$1', cuser('$1', 'more', 110), casst('$1', '$1-3', 111), cuser('$1', 'next', 112), ccost('$1', 2.0))"
+}
+# wait_cost <value>: until the collector has a point of that cost, 10 seconds at most.
+wait_cost() {
+  local n=0
+  while [ "$(mq "print($1 in costs())")" != True ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then return 1; fi
+    sleep 0.05
+  done
+}
+daemon_start() {
+  tel "$(ep "$M_PORT")" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" -- --daemon --interval 0.2
+  eq "--daemon exits 0" "$RC" 0
+  track_daemon
+}
+
+c_R17_AC7() {
+  begin R17.AC7; start_mock
+  costed c-one go 1.25
+  ended_later c-two t-impl 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the recorded cost 1.25 is added" "$(mq "print(costs())")" "[1.25]"
+  local n
+  n=$(nreq "$M_DIR")
+  grow c-one
+  ended_later c-three t-impl 200
+  mo; eq "--once after the session grew and ended again exits 0" "$RC" 0
+  eq "only the 0.75 by which the total grew" "$(FROM=$n mq "print(costs())")" "[0.75]"
+  n=$(nreq "$M_DIR")
+  mo; eq "a further --once exits 0" "$RC" 0
+  mf; eq "--final exits 0" "$RC" 0
+  eq "neither adds a cost" "$(FROM=$n mq "print(costs())")" "[]"
+
+  # the same over a daemon stopped and started between the two exports
+  again
+  costed c-one go 1.25
+  ended_later c-two t-impl 100
+  daemon_start
+  wait_cost 1.25 || fail "$(nm "the daemon adds 1.25")" "no point in 10 s: $(mq "print(costs())")"
+  tel "$(ep "$M_PORT")" -- --stop; eq "--stop exits 0" "$RC" 0
+  grow c-one
+  ended_later c-three t-impl 200
+  daemon_start
+  wait_cost 0.75 || fail "$(nm "the second daemon adds 0.75")" "no point in 10 s: $(mq "print(costs())")"
+  tel "$(ep "$M_PORT")" -- --stop; eq "the second --stop exits 0" "$RC" 0
+  eq "exactly two cost points were received" "$(mq "print(costs())")" "[1.25, 0.75]"
+  end_crit
+}
+
+c_R17_AC8() {
+  begin R17.AC8; start_mock
+  rs "cput('c-none', cname('c-none', 't-impl'), cuser('c-none', 'go', 1), casst('c-none', 'm-1', 2, out=11), cuser('c-none', 'next', 3))"
+  rs "cput('c-text', cname('c-text', 't-spec'), cuser('c-text', 'go', 1), casst('c-text', 'm-2', 2, out=13), cuser('c-text', 'next', 3), ccost('c-text', 0.5), ccost('c-text', 'n/a'))"
+  ended_later c-after t-impl 100
+  ended_later c-later t-spec 100
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the spans of their responses and their token points are sent" \
+    "$(mq "print(len(sp('gen_ai.chat')), total('output'))")" "2 (2, 24)"
+  eq "and no point of factory.cost.usd" "$(mq "print(costs())")" "[]"
+  eq "contrast: both files ended, their sessions were sent" "$(mq "print(len(sp('agent.session')))")" 2
+  costed c-num go 0.5
+  ended_later c-num-after t-impl 200
+  mo; eq "contrast: --once with an ended file whose total is a number exits 0" "$RC" 0
+  eq "contrast: that one is added" "$(mq "print(costs())")" "[0.5]"
+  end_crit
+}
+
 # ================================================================ R18
 
 # two_responses <session>: a pi session of two responses of 196 and 7 output tokens.
@@ -2331,10 +2466,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 89 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (89)"
+  if [ "$HELD_N" -eq 107 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (107)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (89)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (107)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
