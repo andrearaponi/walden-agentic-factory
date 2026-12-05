@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-05T08:47:24Z
+last_modified: 2026-12-05T10:11:29Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -13,9 +13,9 @@ source_design_fingerprint:
 Conventions of every task below:
 
 - **Files.** Three new files and no other change: `scripts/telemetry.py` (executable, `#!/usr/bin/env python3`, standard library only), `tests/mock-collector.py` and `tests/telemetry.test.sh`. Each task grows them; the design names their parts. `tests/lint.sh` runs `bash -n` and `shellcheck` on the test file and compiles the script, so both stay clean at every task.
-- **Running one criterion.** `bash tests/telemetry.test.sh` runs every check. `bash tests/telemetry.test.sh <criterion> ...`, such as `R2.AC8`, runs only the checks of the criteria it names. A name that is not one of the 61 criteria of the test prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory, mock collectors and spool, so it runs alone and in any order.
+- **Running one criterion.** `bash tests/telemetry.test.sh` runs every check. `bash tests/telemetry.test.sh <criterion> ...`, such as `R2.AC8`, runs only the checks of the criteria it names. A name that is not one of the 82 criteria of the test prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory, mock collectors and spool, so it runs alone and in any order.
 - **The line a proof matches.** Every check of a criterion ends its name with the marker `(otel-core-and-exporter <criterion>)`, as the design says. The function of a criterion starts with a helper that notes the count of checks, and ends with a helper that prints `ok    criterion holds (otel-core-and-exporter <criterion>)` only when at least one check ran since the start and none failed, and `FAIL  criterion holds (...)` otherwise. A proof matches that `ok` line and the exit status 0 of `finish`, so a missing function, a function without checks, a skipped criterion or a failed check cannot pass. `R1.AC1)` is not a substring of `R1.AC10)`: the closing parenthesis is part of the marker.
-- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of otel-core-and-exporter holds (61)`, which passes only when the closing `ok` line of each of the 61 criteria, listed literally in the test from `requirements.md`, was printed in this run. The end-to-end proof (task 8) matches it.
+- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of otel-core-and-exporter holds (82)`, which passes only when the closing `ok` line of each of the 82 criteria, listed literally in the test from `requirements.md`, was printed in this run. The end-to-end proof (task 8) matches it.
 - **Environment of every check.** Every `OTEL_*`, `FACTORY_OTEL_CAPTURE` and proxy variable (`http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `all_proxy`) is unset, and `no_proxy`/`NO_PROXY` are `127.0.0.1`. A check sets only the variables its case names, on the command line of the run (`VAR=value "$F/bin/telemetry.py" --once`) or in the scratch `factory.env`.
 - **Mock collector.** `python3 -B "$TESTS/mock-collector.py" <folder> [<port>] &`, its pid added to `BG_PIDS`, then `wait_for <folder>/port`. A check reads `<folder>/requests.jsonl` with `json_of` or a short inline `python3 -c`. A *closed port* is the port of a mock that was started and then killed, read from its `port` file.
 - **Daemons.** Every check that starts a daemon adds the pid of `state/telemetry/daemon.pid` to `BG_PIDS` as soon as it is known, and ends with `--stop`, so no daemon outlives the test even when a check fails. Daemons run with `--interval 0.2`.
@@ -24,7 +24,14 @@ Conventions of every task below:
 - **Secret samples.** The test builds each secret sample at run time from pieces (`"gh""p_"` and 36 letters and digits, `"-----BEGIN "` and `"PRIVATE KEY-----"`), so no tracked line looks like a real token to a secret scanner.
 - **Read-only.** Every check works in the scratch folder of `tests/lib.sh` under `$TMPDIR` and writes nothing in the repository, so `walden verify` can run every proof again.
 - **Timing.** `R2.AC8` decides a time bound in one run, with a margin of ten (a 500 ms timeout against an answer held 5 seconds; the run must end in under 4 seconds). It and the daemon checks of task 7 are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
-- **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: each failed because `tests/telemetry.test.sh` and `scripts/telemetry.py` do not exist yet (`bash: tests/telemetry.test.sh: No such file or directory`, exit 127), and the end-to-end proofs failed because `tests/run.sh` printed no line of the telemetry test. The third step of task 8 holds today: it is a guard on the tree after the two runs, and its task fails through the first two. The form of every proof was checked too, on a copy of the tree with a frame of `tests/telemetry.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
+- **Test-first (round `wf-otel-r1`, tasks 1 to 8).** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: each failed because `tests/telemetry.test.sh` and `scripts/telemetry.py` do not exist yet (`bash: tests/telemetry.test.sh: No such file or directory`, exit 127), and the end-to-end proofs failed because `tests/run.sh` printed no line of the telemetry test. The third step of task 8 holds today: it is a guard on the tree after the two runs, and its task fails through the first two. The form of every proof was checked too, on a copy of the tree with a frame of `tests/telemetry.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
+- **Revision `wf-otel-r2` (tasks 9 to 12, and the changed steps of task 8).** Tasks 1 to 8 were completed in round `wf-otel-r1`. The revision adds tasks 9 to 12 and changes the steps of task 8: the whole `tests/run.sh` runs once per round, at integration, so task 8 runs the test files that read `scripts/telemetry.py`, each once, and the count of criteria of the closing line becomes 82.
+  - **Files of the revision.** `scripts/telemetry.py` (`Cleaner.__init__`, `Cleaner.basic`, `Cleaner.clean`, `any_value`, `attribute_list`, `_record_attributes`, `_truncated`, `to_span`, `to_log`, `Config._build_resource`, the constants `VERSION` and `CAPS`), `tests/telemetry.test.sh` (the 21 new criteria in `CRITERIA`, the added checks of `R4.AC3` and `R4.AC7`, the closing count `82`), section 11 of `references/running.md`, and the sentence of `CONTRIBUTING.md` that says where a version is. No other file (`C7`).
+  - **New criteria.** `R2.AC12` to `R2.AC17`, `R4.AC9` to `R4.AC18` and `R8.AC1` to `R8.AC5` are added to `CRITERIA` in the order of `requirements.md`; until then their selector prints `FAIL  unknown criterion: <id>` and the file exits 1. Their proofs match the closing `ok    criterion holds (...)` line.
+  - **Changed criteria.** `R4.AC3` and `R4.AC7` already print their closing line on today's code. Their proofs in task 10 match the line of one added check, quoted in full there, which cannot be printed before that check exists and holds; their closing lines are still matched by the proofs of tasks 6 and 7, which `walden verify` runs again.
+  - **User names in a check.** A check sets `USER`, `LOGNAME` and `HOME` on the command line of the script's run (platform control), with the distinctive names of the design (`zqxuser`, `zqhome`, `qz`, `LOGNAME=factory`); the real name is read with `id -un` and checked only for its absence, and the checks that need it are skipped, with a line that says so, when it has fewer than 3 characters. Secret samples that hold a user name are built from pieces, as the other secret samples are.
+  - **Expected values of the resource.** The version is read by the test from the front matter of `SKILL.md` with `sed`; `os.type` and `host.arch` come from the test's own table applied to `uname -s` and `uname -m` (the table of the design); `factory.base_commit` from the `state/origin` the test writes.
+  - **Proofs run when the revision's tasks were written.** Run once on this worktree at its approved design (the code of round `wf-otel-r1`, no code of the revision). What each printed is summarised under each task and in the board of the item.
 
 - [x] 1. Send span records to `/v1/traces` with `--once`, configured by the environment or `factory.env`
   - Requirements: `R1.AC6`, `R1.AC7`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC12`, `NFR1`, `NFR6`
@@ -312,19 +319,160 @@ Conventions of every task below:
     - `R4.AC7`: `OTEL_EXPORTER_OTLP_HEADERS=x-marker=hdrmark-7f3a9c`; spans that do not hold the marker; answer 503, `--once`; answer 200, `--once`; `--status`; `--daemon --interval 0.2`, a span appended and a wait until the mock receives it, `--stop`. Every request has `x-marker: hdrmark-7f3a9c`; no received body, no standard output or error of these runs, and no file under `state/telemetry/` but `events.jsonl` (`cursors.json`, `last.json`, `daemon.log` and the others) holds `hdrmark-7f3a9c`. Then a span whose attribute `note` is `x hdrmark-7f3a9c y`, `--once`: the body holds no `hdrmark-7f3a9c`.
     - `R6.AC5`: spans `r0` to `r9`; answer `200 1000`; `--daemon --interval 0.2`; wait for `requests.jsonl`, which the mock writes before it holds its answer, so the daemon's cycle holds `export.lock`; then `--once`: it exits 0; after `--stop`, the `spanId` values of all the requests received are ten, each once.
 
-- [x] 8. The whole suite passes under both `PATH`s
+- [x] 8. The test files that read the script pass, under both `PATH`s for its own file, and the tree stays clean
   - Requirements: `NFR1`, `C5`
   - Design: Verification Plan
   - Verification:
-    - command: ["bash", "tests/run.sh"]
-      expect_output: "ok    every criterion of otel-core-and-exporter holds (61)"
+    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/telemetry.test.sh"]
+      expect_output: "ok    every criterion of otel-core-and-exporter holds (82)"
       covers: ["NFR1", "C5"]
-      timeout: 20m
-    - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/run.sh"]
-      expect_output: "ok    every criterion of otel-core-and-exporter holds (61)"
-      covers: ["NFR1", "C5"]
-      timeout: 20m
+      timeout: 15m
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5", "NFR1"]
+      timeout: 10m
+    - command: ["bash", "tests/sessions.test.sh"]
+      expect_output: "ok    every criterion of agent-session-tracing holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/hooks.test.sh"]
+      expect_output: "ok    every criterion of script-event-hooks holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/lifecycle.test.sh"]
+      expect_output: "ok    every criterion of factory-metrics-and-lifecycle holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/telemetry-round.test.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds ("
+      covers: ["C5"]
+      timeout: 15m
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
     - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
       expect_output: "no-bytecode-in-scripts-or-tests"
       covers: ["NFR1"]
-  - Notes: `tests/run.sh` is the repository's own command: `tests/lint.sh` and every test file, the telemetry test with no argument. The expected line is printed only by a run of the whole telemetry test in which all 61 criteria held, and `tests/run.sh` exits 0 only when every other file passed too. Under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` the run uses the system's `bash` and `python3` (3.9 on macOS). The last step reads the tree after both runs: no Python run of the tests or of the script left bytecode. A full run took 155 seconds before this feature; the telemetry test adds about a minute.
+  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (the factory's plan, "Integration and delivery"; revision of round `wf-otel-r2`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run, each once, `tests/telemetry.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS), whose closing line is printed only when all 82 criteria held in that run, while the steps of tasks 1 to 12 run its criteria under the default `PATH` (`NFR1`); `tests/lint.sh`; and the files of the other features whose records pass through the cleaner, the caps and the resource: `tests/sessions.test.sh` (its `R6.AC5` accepts the 4 KB cap), `tests/hooks.test.sh`, `tests/lifecycle.test.sh`, `tests/telemetry-round.test.sh` and `tests/formats.test.sh`. A step of another file matches the start of its closing line without its count, which the revisions of those features change; `tests/lint.sh` and `tests/formats.test.sh`, which have no such line, print `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last step reads the tree after the runs: no Python run left bytecode.
+  - Proofs run when the revision's tasks were written: see the board of the item.
+
+- [ ] 9. Give every export request the resource that tells builds and systems apart
+  - Requirements: `R2.AC12`, `R2.AC13`, `R2.AC14`, `R2.AC15`, `R2.AC16`, `R2.AC17`, `NFR8`, `C7`
+  - Design: Architecture ("OTLP JSON mapping": the resource, `VERSION`, `factory.base_commit`; "Documentation": `CONTRIBUTING.md`), Testability Matrix (rows `R2.AC12` to `R2.AC17`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC12"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC12)"
+      covers: ["R2.AC12", "NFR8"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC13"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC13)"
+      covers: ["R2.AC13"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC14"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC14)"
+      covers: ["R2.AC14"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC15"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC15)"
+      covers: ["R2.AC15", "NFR8"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC16"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC16)"
+      covers: ["R2.AC16", "NFR8"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC17"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC17)"
+      covers: ["R2.AC17"]
+    - command: ["sh", "-c", "grep -n 'scripts/telemetry.py' CONTRIBUTING.md | grep -q VERSION && echo contributing-names-the-version-constant"]
+      expect_output: "contributing-names-the-version-constant"
+      covers: ["C7"]
+  - Notes: the five steps of the resource in order (`service.name`, the computed attributes, the pairs of `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`, the round), `VERSION` next to `NAME` equal to the `version:` of `SKILL.md`, `factory.base_commit` from the first hexadecimal word of the `product-commit:` line of `state/origin` read with `errors="replace"`, `deployment.environment.name` = `local` unless a pair gives it or `deployment.environment`. In `CONTRIBUTING.md`, the sentence on where a version is names `VERSION` in `scripts/telemetry.py` and the check that keeps it equal to `SKILL.md`. Checks:
+    - `R2.AC12`: any export: `service.version` is the version the test read from `SKILL.md`.
+    - `R2.AC13`: `telemetry.sdk.name` `walden-agentic-factory`, `telemetry.sdk.language` `python`, `telemetry.sdk.version` that version.
+    - `R2.AC14`: no pairs: `deployment.environment.name` `local`; `deployment.environment.name=staging`: `staging`; `deployment.environment=test`: `test` under that key and no `deployment.environment.name`.
+    - `R2.AC15`: `os.type` and `host.arch` equal the test's mapping of `uname -s` and `uname -m`.
+    - `R2.AC16`: `state/origin` with `product-commit: e2e6cd9 (main)`: `factory.base_commit` `e2e6cd9`; `product-commit: not a repository`: absent; no file: absent, exit 0.
+    - `R2.AC17`: `OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9`: `9.9.9` and `plan9`, the other attributes as without pairs.
+  - Proofs run when written: the six steps printed `FAIL  unknown criterion: <id>` and exited 1; the step of `CONTRIBUTING.md` printed nothing and exited 1.
+- [ ] 10. Replace user names and the folders of users, also in dash-encoded paths, after the secrets
+  - Requirements: `R4.AC9`, `R4.AC10`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R4.AC3`, `R4.AC7`, `NFR4`
+  - Design: Architecture ("Cleaning a text": steps 1.2, 1.4, 1.5, the left boundary, step 2 secrets, step 3 user name), Testability Matrix (rows `R4.AC3`, `R4.AC7`, `R4.AC9` to `R4.AC14`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC9"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC9)"
+      covers: ["R4.AC9", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC10"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC10)"
+      covers: ["R4.AC10"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC11"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC11)"
+      covers: ["R4.AC11", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC12"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC12)"
+      covers: ["R4.AC12", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC13"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC13)"
+      covers: ["R4.AC13", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC14"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC14)"
+      covers: ["R4.AC14"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC3"]
+      expect_output: "ok    a token that holds the user name is redacted whole (otel-core-and-exporter R4.AC3)"
+      covers: ["R4.AC3", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC7"]
+      expect_output: "ok    a header value that holds the user name stays out of every body (otel-core-and-exporter R4.AC7)"
+      covers: ["R4.AC7", "NFR4"]
+  - Notes: the order paths, secrets, user names, size; the pi and Claude Code forms of `ROOT` and `REAL`; the folder after `/home/` or `/Users/` and after `home-` or `Users-` of a dash-encoded path; the left boundary of steps 1.1, 1.3 and 1.4; the user names of `USER`, `LOGNAME` and the password database, 3 characters or more, whole words in any case, never inside `<…>` or `[…]`. Checks:
+    - `R4.AC9`: `USER` and `LOGNAME` `zqxuser`: `drwx 2 zqxuser staff` → `drwx 2 <user> staff`, `ZqxUser wrote` → `<user> wrote`, `zqxusers` unchanged; `owner <id -un> here` → `owner <user> here`; no body holds `id -un` as a whole word.
+    - `R4.AC10`: `USER` and `LOGNAME` `qz`: `qz said` unchanged, `/home/qz/x` → `/home/<user>/x`.
+    - `R4.AC11`: the texts of the acceptance check, and `-I/home/someone/include` → `-I/home/<user>/include`.
+    - `R4.AC12`: the pi form between `--` → `--<factory>--`; the Claude Code form followed by `-wt-repo-x` → `<factory>-wt-repo-x`; neither form in any body.
+    - `R4.AC13`: `/s/--Users-alice-dev-x--/f.jsonl` → `/s/--Users-<user>-dev-x--/f.jsonl`, `projects/-home-bob-dev-x` → `projects/-home-<user>-dev-x`, `make-home-page` unchanged.
+    - `R4.AC14`: `HOME=$SCRATCH/zqhome`, `USER=zqhome`, `LOGNAME=factory`: `$HOME/x` → `~/x`, the factory's path → `<factory>`, no `<user>` in either.
+    - `R4.AC3`, added: `USER` and `LOGNAME` `zqxuser`, the samples `sk-zqxuser-0123456789abcdefABCDEF` and `Bearer zqxuser.abcdefghijklmnop` in `full`: neither sample, no `sk-<user>` and no `Bearer <user>` in any body, `[REDACTED]` present; check `a token that holds the user name is redacted whole`.
+    - `R4.AC7`, added: `USER` and `LOGNAME` `zqxuser`, `OTEL_EXPORTER_OTLP_HEADERS=x-k=hdr-zqxuser-secretvalue`, a record that holds that value: the value only in the request headers, no `secretvalue` and no `hdr-<user>` in any body, output or file of `state/telemetry/` but the spool; check `a header value that holds the user name stays out of every body`.
+  - Proofs run when written: the six steps of new criteria printed `FAIL  unknown criterion: <id>`; the steps of `R4.AC3` and `R4.AC7` printed their closing `ok` line and not the quoted check.
+- [ ] 11. Cut the tool calls and the thinking to their caps, and say what was cut
+  - Requirements: `R4.AC15`, `R4.AC16`, `R4.AC17`, `R4.AC18`, `NFR7`
+  - Design: Architecture ("Cleaning a text": step 4 and the report of a cut), Testability Matrix (rows `R4.AC15` to `R4.AC18`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC15"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC15)"
+      covers: ["R4.AC15", "NFR7"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC16"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC16)"
+      covers: ["R4.AC16", "NFR7"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC17"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC17)"
+      covers: ["R4.AC17"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC18"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC18)"
+      covers: ["R4.AC18"]
+  - Notes: `CAPS` by attribute name, `MAX_TEXT` for the rest, `clean` returning the size before the cut, `_truncated` adding `truncated`, `factory.attr.truncated_fields` (sorted names, `arrayValue`) and `factory.attr.<name>.original_bytes` last. Checks:
+    - `R4.AC15`: `full`; a `gen_ai.tool.call.result` of 5000 bytes: at most 4096 bytes, a prefix of the text written; arguments of `€` across byte 4096: valid UTF-8, at most 4096; a result of 4000 bytes on another span: whole.
+    - `R4.AC16`: `factory.thinking` of 3000 bytes: at most 2048; of 2000: whole; a `factory.prompt` of 5000: whole.
+    - `R4.AC17`: a span with a result of 5000 bytes and arguments of 100: `factory.attr.truncated_fields` is an `arrayValue` of `gen_ai.tool.call.result` only, and `truncated` is `true`; a span with no long text has neither.
+    - `R4.AC18`: that span: `factory.attr.gen_ai.tool.call.result.original_bytes` `intValue` `"5000"`, none for the arguments; an attribute `big` of 70000 bytes: `"70000"`.
+  - Proofs run when written: the four steps printed `FAIL  unknown criterion: <id>`.
+- [ ] 12. Say the semantics of the tokens, the resource, the user names and the caps in the telemetry section
+  - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`
+  - Design: Architecture ("Documentation"), Testability Matrix (rows `R8`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R8.AC1"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC1)"
+      covers: ["R8.AC1"]
+    - command: ["bash", "tests/telemetry.test.sh", "R8.AC2"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC2)"
+      covers: ["R8.AC2"]
+    - command: ["bash", "tests/telemetry.test.sh", "R8.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC3)"
+      covers: ["R8.AC3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R8.AC4"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC4)"
+      covers: ["R8.AC4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R8.AC5"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC5)"
+      covers: ["R8.AC5"]
+  - Notes: the two places of section 11 of `references/running.md` that the design names, in the style of the section and under the factory's writing skills; `tests/lint.sh` keeps checking the words `full`, `[REDACTED]`, `64 KB` and `truncated`. Each check reads section 11 with a short inline Python and looks for the words of the acceptance check:
+    - `R8.AC1`: the three token attributes named, and that the cache read and the cache written are counted in `gen_ai.usage.input_tokens`.
+    - `R8.AC2`: `agent.name` and `gen_ai.agent.name` named with the word `alias`.
+    - `R8.AC3`: the eight resource attributes of `R2.AC12` to `R2.AC16` named.
+    - `R8.AC4`: `<user>`, `/home/` and `/Users/` named.
+    - `R8.AC5`: `4 KB` with the two tool attributes, `2 KB` with `factory.thinking`, `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`.
+  - Proofs run when written: the five steps printed `FAIL  unknown criterion: <id>`.
