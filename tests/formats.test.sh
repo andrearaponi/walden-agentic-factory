@@ -373,8 +373,8 @@ expect_eq "the decision line of the template gives 21600 seconds and as recommen
 r5_close R5.AC4
 
 r5_open
-expect_eq "the finding row of the board gives one review.finding log with its four values ($OT R5.AC5)" \
-  "$(q5 'print([tuple(A(l).get("review.finding." + k) for k in ("id", "severity", "owner", "state")) for l in event("review.finding")])')" "[('1.2', 'minor', 't-implementer', 'open')]"
+expect_eq "the finding row of the board gives one review.finding.opened log with its four values ($OT R5.AC5)" \
+  "$(q5 'print([tuple(A(l).get("review.finding." + k) for k in ("id", "severity", "owner", "state")) for l in event("review.finding.opened")])')" "[('1.2', 'minor', 't-implementer', 'open')]"
 r5_close R5.AC5
 
 r5_open
