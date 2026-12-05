@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T09:41:53Z
-last_modified: 2026-12-05T09:41:53Z
-approved_fingerprint: sha256:9282db45ca1afdc69a9045bb3fdef787ea9be8fdcb651a82f1311b72810128b1
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T10:08:59Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -353,7 +353,7 @@ In this document:
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and the format of `bin/status.py --json` do not change. The lock journal keeps the files that `bin/status.py` reads, as they are.
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
-- `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because `R6.AC9` of `otel-docs-and-integration-tests` checks that every name received in its end-to-end round is in that table.
+- `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
 
 ## Out Of Scope
 
