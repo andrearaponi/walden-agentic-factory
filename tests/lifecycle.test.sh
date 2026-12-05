@@ -23,14 +23,15 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 \
 R8.AC1 R8.AC2 R8.AC3 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 \
-R11.AC1 R11.AC2 R11.AC3 R11.AC4 "
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 \
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -258,6 +259,31 @@ full_boards() {
   signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
   signal "- 2026-12-04 11:05 · wf-reviewer · a note · board/A"
 }
+# The transition log. phl <python code>: runs the code with L, the lines of phases.jsonl that are
+# JSON objects, and of(item), those of an item.
+phases() { printf '%s/state/telemetry/phases.jsonl' "$F"; }
+PHL='
+import json, os, sys
+P = sys.argv[1]
+def _load(l):
+    try: return json.loads(l)
+    except ValueError: return None
+L = [x for x in map(_load, open(P, encoding="utf-8")) if isinstance(x, dict)] if os.path.exists(P) else []
+def of(item): return [x for x in L if x.get("item") == item]
+'
+phl() { python3 -B -c "$PHL
+$1" "$(phases)" 2>&1; }
+# log_line <time as JSON> <item> <from, or null> <to>: one line of phases.jsonl written by a check.
+log_line() {
+  mkdir -p "$F/state/telemetry"
+  python3 -B -c 'import json, sys
+when, item, left, entered = sys.argv[1:5]
+print(json.dumps({"v": 1, "time": json.loads(when), "item": item, "from": None if left == "null" else left,
+                  "to": entered}, separators=(",", ":")))' "$@" >> "$(phases)"
+}
+# phase_spans <first line to count after>: the item.phase records of the spool.
+phase_spans() { SKIP=$1 spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))"; }
+mtime_ns() { python3 -B -c 'import os, sys; print(os.stat(sys.argv[1]).st_mtime_ns)' "$1"; }
 # stub_status <exit1|notjson|hang|slow>: bin/status.py of the scratch factory replaced by a
 # stand-in; the real one stays beside it as bin/status.real.py.
 stub_status() {
@@ -361,7 +387,9 @@ c_R2_AC3() {
   eq "--once sent no request" "$(nreq "$M_DIR")" 0
   expect_gone "$(nm "--once left no events.jsonl")" "$(spool_file)"
   expect_gone "$(nm "--once left no lifecycle.json")" "$F/state/telemetry/lifecycle.json"
+  expect_gone "$(nm "--once writes no phases.jsonl")" "$(phases)"
   sm
+  expect_exists "$(nm "contrast: --sample writes phases.jsonl")" "$(phases)"
   expect_exists "$(nm "contrast: --sample writes the spool")" "$(spool_file)"
   expect_exists "$(nm "contrast: --sample writes lifecycle.json")" "$F/state/telemetry/lifecycle.json"
   end_crit
@@ -534,12 +562,17 @@ c_R4_AC1() {
   item_row A "spec (requirements)"
   local n
   n=$(nlines); sm; eq "the first sample exits 0" "$RC" 0
-  eq "item A in spec: no item.phase line" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 0
+  eq "item A in spec: no item.phase line" "$(phase_spans "$n")" 0
+  local first second
+  first=$(phl "print(len(of('A')))")
   brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"
   n=$(nlines); sm
-  eq "the Phase cell changed: exactly one item.phase line" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 1
+  eq "the Phase cell changed: exactly one item.phase line" "$(phase_spans "$n")" 1
+  second=$(phl "print(len(of('A')), of('A')[-1]['to'])")
+  eq "the sample that found the change appended one line of A to phases.jsonl" "$second" "$((first + 1)) round_0"
   n=$(nlines); sm
-  eq "nothing changed: none" "$(SKIP=$n spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))")" 0
+  eq "nothing changed: none" "$(phase_spans "$n")" 0
+  eq "and no further line of A" "$(phl "print(len(of('A')))")" "$((first + 1))"
   end_crit
 }
 
@@ -574,6 +607,20 @@ c_R4_AC4() {
   xp
   eq "the span starts at the first sample and ends at the sample that found the change" \
     "$(q "$M_DIR" "s = sp('item.phase')[0]; print(len(sp('item.phase')), $a0 <= int(s['startTimeUnixNano']) / 1e9 <= $a1, $b0 <= int(s['endTimeUnixNano']) / 1e9 <= $b1)")" "1 True True"
+  local lines
+  lines=$(phl "print([round(x['time'] * 1e6) for x in of('A')])")
+  eq "start and end are the times of the two lines of A in phases.jsonl" \
+    "$(q "$M_DIR" "s = sp('item.phase')[0]; print([(int(s[k]) + 500) // 1000 for k in ('startTimeUnixNano', 'endTimeUnixNano')])")" "$lines"
+  # a line in the future stands for a wall clock that was set back
+  local future
+  future=$(python3 -B -c 'import time; print(round(time.time() + 60, 6))')
+  item_row B review
+  log_line "$future" B null spec
+  local n
+  n=$(nlines); sm
+  eq "a last line in the future: the new line and the end of the span take its time" \
+    "$(phl "print([x['time'] for x in of('B')])") $(SKIP=$n spl "print([(r['item'], r['start'], r['end']) for r in kind('span') if r['name'] == 'item.phase'])")" \
+    "[$future, $future] [('B', $future, $future)]"
   end_crit
 }
 
@@ -596,6 +643,27 @@ c_R4_AC6() {
   xp
   eq "the spec span has entry_seen false, the round_0 span true" \
     "$(q "$M_DIR" "print([(A(s)['factory.item.phase'], A(s)['factory.item.phase.entry_seen']) for s in sp('item.phase')])")" "[('spec', False), ('round_0', True)]"
+  end_crit
+}
+
+c_R4_AC8() {
+  begin R4.AC8; start_mock
+  item_row A spec
+  sm; eq "the first sample exits 0" "$RC" 0
+  printf 'not json' > "$F/state/telemetry/lifecycle.json"
+  local n
+  n=$(nlines); sm
+  eq "a reset sampler state: --sample exits 0" "$RC" 0
+  eq "it was set aside" "$(cat "$F/state/telemetry/lifecycle.json.bad")" "not json"
+  eq "no item.phase record" "$(phase_spans "$n")" 0
+  eq "and still one line of A" "$(phl "print(len(of('A')))")" 1
+  brep "$(STATUS_MD)" "| spec |" "| implementation |"
+  n=$(nlines); sm
+  eq "the cell changed: one item.phase record, for spec, with its entry not seen" \
+    "$(SKIP=$n spl "print([(r['attrs']['factory.item.phase'], r['attrs']['factory.item.phase.entry_seen']) for r in kind('span') if r['name'] == 'item.phase'])")" \
+    "[('spec', False)]"
+  eq "its start is the time of the first line" \
+    "$(SKIP=$n spl "print([r['start'] for r in kind('span') if r['name'] == 'item.phase'])")" "$(phl "print([of('A')[0]['time']])")"
   end_crit
 }
 
@@ -1427,6 +1495,101 @@ c_R11_AC4() {
   end_crit
 }
 
+# ================================================================ R12
+
+c_R12_AC1() {
+  begin R12.AC1; start_mock
+  item_row A "spec (requirements)"
+  local a0 a1 c0 c1
+  a0=$(now); sm; a1=$(now)
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| spec (design) |"; sm
+  brep "$(STATUS_MD)" "| spec (design) |" "| round 0 (design) |"
+  c0=$(now); sm; c1=$(now)
+  eq "two lines of A: none to spec, spec to round_0" \
+    "$(phl "print([(x['from'], x['to']) for x in of('A')])")" "[(None, 'spec'), ('spec', 'round_0')]"
+  eq "the first has the time of the first sample, the second that of the third" \
+    "$(phl "a, b = of('A'); print($a0 <= a['time'] <= $a1, $c0 <= b['time'] <= $c1)")" "True True"
+  eq "each line holds v 1, time, item, from and to, and nothing else" \
+    "$(phl "print(len(L), all(sorted(x) == ['from', 'item', 'time', 'to', 'v'] and x['v'] == 1 for x in L))")" "2 True"
+  end_crit
+}
+
+c_R12_AC2() {
+  begin R12.AC2; start_mock
+  item_row A spec
+  sm
+  local bytes stamp_before
+  bytes=$(cksum < "$(phases)"); stamp_before=$(mtime_ns "$(phases)")
+  sm; eq "a second sample of an unchanged board exits 0" "$RC" 0
+  eq "it leaves the bytes of phases.jsonl" "$(cksum < "$(phases)")" "$bytes"
+  eq "and its modification time" "$(mtime_ns "$(phases)")" "$stamp_before"
+  brep "$(STATUS_MD)" "| spec |" "| review |"; sm
+  eq "contrast: a sample after a change changes both" \
+    "$([ "$(cksum < "$(phases)")" != "$bytes" ] && [ "$(mtime_ns "$(phases)")" != "$stamp_before" ] && echo yes)" yes
+  end_crit
+}
+
+# keeps_prefix <what>: takes a sample; phases.jsonl starts with its whole content before.
+keeps_prefix() {
+  cp "$(phases)" "$SCRATCH/phases.before"
+  sm
+  eq "$1: the content before the sample is a prefix of the content after it" \
+    "$(python3 -B -c 'import sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:3])
+print(len(a) > 0, b.startswith(a))' "$SCRATCH/phases.before" "$(phases)")" "True True"
+}
+
+c_R12_AC3() {
+  begin R12.AC3; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; keeps_prefix "a first change"
+  brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; keeps_prefix "a second change"
+  printf 'not json' > "$F/state/telemetry/lifecycle.json"; keeps_prefix "a reset sampler state"
+  keeps_prefix "an unchanged board"
+  eq "and the log holds the three phases" "$(phl "print([x['to'] for x in of('A')])")" "['spec', 'round_0', 'implementation']"
+  end_crit
+}
+
+c_R12_AC4() {
+  begin R12.AC4; start_mock
+  item_row A review; item_row B spec
+  log_line 1764920000.5 A null spec
+  printf 'not json\n' >> "$(phases)"
+  log_line 1764920100.5 A spec review
+  log_line true B null spec
+  local n
+  n=$(nlines); sm
+  eq "a sample of an unchanged board exits 0" "$RC" 0
+  eq "it appends no line of A" "$(phl "print(len(of('A')))")" 2
+  eq "and the line that is not json is still there" "$(grep -c '^not json$' "$(phases)")" 1
+  eq "and writes no item.phase record" "$(phase_spans "$n")" 0
+  eq "the line of B whose time is true is skipped: B gets a first line" \
+    "$(phl "print([(x['from'], x['to'], x['time'] is True) for x in of('B')])")" "[(None, 'spec', True), (None, 'spec', False)]"
+  brep "$(STATUS_MD)" "| review |" "| implementation |"
+  n=$(nlines); sm
+  eq "after a change one line is appended, from the last valid line" \
+    "$(phl "print(len(of('A')), of('A')[-1]['from'], of('A')[-1]['to'])")" "3 review implementation"
+  end_crit
+}
+
+c_R12_AC5() {
+  begin R12.AC5; start_mock
+  item_row A spec
+  sm
+  brep "$(STATUS_MD)" "| spec |" "| review |"
+  local bytes stamp_before
+  bytes=$(cksum < "$(phases)"); stamp_before=$(mtime_ns "$(phases)")
+  xp; eq "--once exits 0" "$RC" 0
+  eq "--once leaves the bytes and the time of phases.jsonl" "$(cksum < "$(phases)") $(mtime_ns "$(phases)")" "$bytes $stamp_before"
+  rm -f "$(phases)"
+  xp; eq "--once without phases.jsonl exits 0" "$RC" 0
+  expect_gone "$(nm "it creates none")" "$(phases)"
+  sm
+  expect_exists "$(nm "contrast: a --sample creates it")" "$(phases)"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1448,10 +1611,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 68 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (68)"
+  if [ "$HELD_N" -eq 74 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (74)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (68)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (74)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
