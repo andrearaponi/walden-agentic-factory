@@ -22,9 +22,9 @@ done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 R1.AC8 \
-R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 \
 R5.AC1 R5.AC2 R5.AC3 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
@@ -33,7 +33,12 @@ R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
-R13.AC1 R13.AC2 R13.AC3 R13.AC4 "
+R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
+R14.AC1 R14.AC2 R14.AC3 R14.AC4 R14.AC5 R14.AC6 R14.AC7 \
+R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 \
+R16.AC1 R16.AC2 R16.AC3 R16.AC4 R16.AC5 R16.AC6 R16.AC7 \
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 \
+R18.AC1 R18.AC2 R18.AC3 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -221,6 +226,7 @@ def cc_text(t): return {"type": "text", "text": t}
 def cc_think(t): return {"type": "thinking", "thinking": t}
 def cc_use(tid, name="bash", inp=None): return {"type": "tool_use", "id": tid, "name": name, "input": {"command": "ls"} if inp is None else inp}
 def cc_user(c, text, ts=None): return cc(c, "user", ts, message={"role": "user", "content": text})
+def cc_queued(c, text, ts=None, mode="prompt"): return cc(c, "attachment", ts, attachment={"type": "queued_command", "commandMode": mode, "prompt": text})
 def cc_asst(c, mid, parts, ts=None, usage=None, model="c-model"):
     m = {"role": "assistant", "content": parts}
     if model: m["model"] = model
@@ -448,8 +454,8 @@ c_R2_AC3() {
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_asst("c-sess", "msg-1", [cc_text("b")], T(2), model=None), cc_user("c-sess", "next", T(3)))'
   once
   ok "the gen_ai.chat span carries gen_ai.response.model" 'chk(V(chat(PS("s-one"), "p-1"), "gen_ai.response.model"), "m-two")'
-  ok "a pi response without it has no such attribute" 'chk("gen_ai.response.model" in A(chat(PS("s-one"), "p-2")), False)'
-  ok "Claude Code: the message model, kept when a later part omits it" 'x = chat(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model")], ["c-model", "c-model"])'
+  ok "a pi response with responseModel carries no factory.model.inferred" 'x = chat(PS("s-one"), "p-1"); chk([V(x, "gen_ai.response.model"), "factory.model.inferred" in A(x)], ["m-two", False])'
+  ok "Claude Code: the message model, kept when a later part omits it" 'x = chat(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model"), "factory.model.inferred" in A(x)], ["c-model", "c-model", False])'
   end_crit
 }
 
@@ -588,6 +594,18 @@ c_R2_AC13() {
 os.utime(ccp("c-idle"), (old, old))'
   once
   ok "the file idle for 61 seconds: its response" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", CS("c-idle"), "msg-i"))'
+  end_crit
+}
+
+c_R2_AC16() {
+  begin R2.AC16; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_user("next"))
+put(pip("s-two"), *pi_head("s-two"), pi_asst("p-1", model=None), pi_user("next"))
+put(pip("s-three"), *pi_head("s-three", model="m-state", provider="p-one"), pi_asst("p-1", model=None), pi_user("next"))'
+  once
+  ok "without responseModel: the requested model, marked as inferred" 'x = chat(PS("s-one"), "p-1"); chk([V(x, "gen_ai.response.model"), A(x).get("factory.model.inferred")], ["m-one", {"boolValue": True}])'
+  ok "the requested model of the last model_change serves too" 'x = chat(PS("s-three"), "p-1"); chk([V(x, "gen_ai.response.model"), V(x, "factory.model.inferred")], ["m-state", True])'
+  ok "with no model at all, neither attribute" 'x = chat(PS("s-two"), "p-1"); chk([k for k in ("gen_ai.request.model", "gen_ai.response.model", "factory.model.inferred") if k in A(x)], [])'
   end_crit
 }
 
@@ -802,6 +820,37 @@ put(pip("s-two"), *pi_head("s-two"), pi_compaction("cp-2"))'
   end_crit
 }
 
+c_R4_AC10() {
+  begin R4.AC10; start_mock; write_status
+  sess 'c = "c-q"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-1"), cc_use("tu-2")], T(10)),
+    cc_res(c, "tu-1", ts=T(20)), cc_queued(c, "Item C: also this", T(15)), cc_res(c, "tu-2", ts=T(25)), cc_asst(c, "m-2", [cc_text("a")], T(30)))
+c = "c-last"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-9")], T(10)),
+    cc_res(c, "tu-9", ts=T(20)), cc_queued(c, "Item C: also this", T(15)), cc_asst(c, "m-2", [cc_text("a")], T(30)))
+c = "c-mode"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-8")], T(10)),
+    cc_res(c, "tu-8", ts=T(20)), cc_queued(c, "Item C: not a prompt", T(15), mode="bash"), cc_asst(c, "m-2", [cc_text("a")], T(30)))'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "the turn the prompt arrived in and both its tool calls stay in the trace of A" 'x = [turn(CS("c-q"), "m-1"), call(CS("c-q"), "tu-1"), call(CS("c-q"), "tu-2")]; chk([s and s["traceId"] for s in x], [tid("A")] * 3)'
+  ok "the next turn and its gen_ai.chat are in the trace of C" 'chk([turn(CS("c-q"), "m-2")["traceId"], chat(CS("c-q"), "m-2")["traceId"]], [tid("C")] * 2)'
+  ok "that gen_ai.chat starts at the second tool_result, not at the time of the queued prompt" 'chk(chat(CS("c-q"), "m-2")["startTimeUnixNano"], "1767225625000000000")'
+  ok "a queued prompt that is the last line before a response: the response starts at the tool_result before it" 'chk([chat(CS("c-last"), "m-2")["traceId"], chat(CS("c-last"), "m-2")["startTimeUnixNano"]], [tid("C"), "1767225620000000000"])'
+  ok "a queued command that is not a prompt names no item" 'chk(chat(CS("c-mode"), "m-2")["traceId"], tid("A"))'
+  second_factory two "second round"; write_status; start_mock
+  sess 'c = "c-full"
+put(ccp(c), cc_user(c, "Item A: start", T(0)), cc_asst(c, "m-1", [cc_use("tu-1")], T(10)),
+    cc_res(c, "tu-1", ts=T(20)), cc_queued(c, "Item C: queued-marker-31", T(15)))
+old = time.time() - 61
+os.utime(ccp(c), (old, old))'
+  once FACTORY_OTEL_CAPTURE=full
+  sess 'put(ccp("c-full"), cc_asst("c-full", "m-2", [cc_text("a")], T(30)))'
+  final FACTORY_OTEL_CAPTURE=full
+  ok "in full capture, a queued prompt of an earlier cycle is read again as factory.prompt" 'chk([V(chat(CS("c-full"), "m-2"), "factory.prompt"), chat(CS("c-full"), "m-2")["traceId"]], ["Item C: queued-marker-31", tid("C")])'
+  end_crit
+}
+
 # ================================================================ R5
 
 c_R5_AC1() {
@@ -987,6 +1036,30 @@ open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: 
 put(pip("old"), pi_asst("p-2", ms=MS(200), ts=T(200)))'
   once
   ok "an upgraded entry started when its file did: the other session of its agent has not ended" 'chk([ids("gen_ai.chat"), named("agent.session")], [sorted(exp("gen_ai.chat", PS("old"), "p-2") + exp("gen_ai.chat", PS("other"), "o-1")), []])'
+  # a factory updated while a round runs: the entry of session-trace-hierarchy, sixteen fields
+  second_factory five "fifth round"
+  start_mock
+  sess 'put(pip("mid"), *pi_head("mid"), pi_asst("p-1"), pi_asst("p-2", parts=[pi_call("tc-mid")]))'
+  file=$(PI_DIR="$PI_DIR" sess 'print(os.path.realpath(pip("mid")))')
+  size=$(wc -c < "$file" | tr -d ' ')
+  mkdir -p "$F2/state/telemetry"
+  python3 -B -c '
+import hashlib, json, sys
+span = hashlib.sha256("agent.turn\0pi/2026-01-01T00-00-00-000Z_mid\0p-2".encode()).hexdigest()[:16]
+times = {"start": 1767225600000000000, "end": 1767225606758000000}
+entry = {"offset": int(sys.argv[3]), "generation": 0, "session": {"kind": "pi", "conversation": "mid",
+         "agent": None, "model": "m-one", "provider": "p-one", "item": None, "prompt": None, "time": "1767225600",
+         "calls": [{"id": "tc-mid", "parent": span, "item": None, "source": None, "name": "bash",
+                    "start": None, "line": 0, "scope": "round", "dispatch": []}], "last": None,
+         "first": "1767225600", "asked": None,
+         "turn": dict(times, id="p-2", span=span, item=None, source=None, scope="round"),
+         "traces": {"": dict(times, asks=[])}, "stretch": {}, "cwd": "/x"}}
+open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: entry}}))' \
+    "$F2/state/telemetry/cursors.json" "$file" "$size"
+  sess 'put(pip("mid"), pi_res("tc-mid"), pi_asst("p-3"))'
+  once
+  eq "--once on a cursor entry of session-trace-hierarchy exits 0" "$RC" 0
+  ok "a cursor entry of session-trace-hierarchy goes on from its offset and sends only the appended response" 'chk([ids("gen_ai.chat"), ids("agent.turn"), [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("mid"), "p-3"), exp("agent.turn", PS("mid"), "p-2"), exp("agent.turn", PS("mid"), "p-2")])'
   end_crit
 }
 
@@ -1694,6 +1767,449 @@ c_R13_AC4() {
   end_crit
 }
 
+c_R13_AC5() {
+  begin R13.AC5; start_mock; write_status
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: also this\"", 10, 12)
+put(ccp("w"), cc("w", "agent-name", agentName="wf-spec"), cc_user("w", "work", T(0)), cc_asst("w", "m-1", [cc_use("wu-1")], T(1)),
+    cc_res("w", "wu-1", ts=T(15)), cc_queued("w", "Item C: also this", T(11)), cc_asst("w", "m-2", [cc_text("a")], T(16)))
+put(ccp("c-orch2"), cc("c-orch2", "agent-name", agentName="wf-orchestrator"), cc_user("c-orch2", "later", T(100)))
+put(ccp("w2"), cc("w2", "agent-name", agentName="wf-spec"), cc_user("w2", "later", T(100)))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "a queued prompt inside the window of a call, written after it: one link, to that call" "$LQ"'chk(by()[session(CS("w"), "C")].get("links", []), [to("c-orch")])'
+  end_crit
+}
+
+# ================================================================ R14
+
+# FPRE: failed tool calls. failed(c, (tool, result text), ...) writes a pi session with a call of
+# each tool, its result an error; ccfailed does it for Claude Code. nine() writes the nine failed
+# calls of the acceptance check of R14.AC1, each with a marker text in its result.
+FPRE='
+def failed(c, *cases, **kw):
+    calls = [pi_call("f-%d" % i, name, {"command": "x"} if name == "bash" else {"path": "f.txt"}) for i, (name, _) in enumerate(cases)]
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=calls)] + [pi_res("f-%d" % i, text=text, err=kw.get("err", True)) for i, (_, text) in enumerate(cases)] + [pi_user("next")]))
+def ccfailed(c, *cases):
+    uses = [cc_use("f-%d" % i, name, {"command": "x"}) for i, (name, _) in enumerate(cases)]
+    results = [cc_res(c, "f-%d" % i, text, err=True, ts=T(2)) for i, (_, text) in enumerate(cases)]
+    put(ccp(c), cc_asst(c, "m-1", uses, T(1)), *(results + [cc_user(c, "next", T(3))]))
+def nine():
+    failed("nine", ("bash", "marker-1\n\nCommand exited with code 2"), ("bash", "marker-2\n\nCommand timed out after 30 seconds"),
+           ("bash", "with-lock: res is still held after 60s (marker-3)\n\nCommand exited with code 75"), ("bash", "marker-4\n\nCommand aborted"),
+           ("edit", "Could not find the exact text in f.txt. The old text must match exactly marker-5"), ("nope", "Tool nope not found\nmarker-6"),
+           ("read", "ENOENT: no such file or directory, open marker-9"))
+    ccfailed("c-nine", ("Bash", "Exit code 1\nmarker-7"), ("Write", "Permission for this action was denied by marker-8"))
+'
+# FQ: the failed calls of nine(), in the order of the acceptance check.
+FQ='
+def nine():
+    pi = [call(PS("nine"), "f-%d" % i) for i in range(7)]
+    return pi[:6] + [call(CS("c-nine"), "f-0"), call(CS("c-nine"), "f-1"), pi[6]]
+def calls(c, n, kind=PS): return [call(kind(c), "f-%d" % i) for i in range(n)]
+def types(c, n, kind=PS): return [V(s, "error.type") for s in calls(c, n, kind)]
+def message(s): return s["status"].get("message")
+'
+
+c_R14_AC1() {
+  begin R14.AC1; start_mock
+  sess "$FPRE"'
+nine()
+ccfailed("c-more", ("Bash", "Permission for this command was denied by a built-in Claude Code safety check, not by the user"),
+         ("Bash", "<tool_use_error>Blocked: sleep 30 followed by: echo</tool_use_error>"),
+         ("Read", "File content (31550 tokens) exceeds maximum allowed tokens (25000). Use offset and limit."),
+         ("Bash", "Exit code 1\nrunning\nCommand timed out after 2m"), ("Bash", "Exit code 1\nrunning\ndone"),
+         ("Edit", "<tool_use_error>String to replace not found in file.</tool_use_error>"),
+         ("MultiEdit", "Found 2 matches of the string to replace, but replace_all is false."),
+         ("x", "<tool_use_error>No such tool available: x</tool_use_error>"), ("Bash", "[Request interrupted by user for tool use]"),
+         ("Bash", "Permission to use Bash has been denied."), ("Grep", "Permission denied for Grep: no"),
+         ("Bash", "Error: x\nrunning\nCommand timed out after 2m"))
+failed("more", ("edit", "Could not find edits[1] in f.txt. The oldText must match exactly"),
+       ("edit", "Found 3 occurrences of the text in f.txt."), ("bash", "Command timed out after 9s of work\n\nCommand exited with code 1"),
+       ("read", "Command exited with code 2"), ("bash", "Operation aborted"), ("read", "Validation failed for tool \"read\""),
+       ("write", "with-lock: res is still held after 60s\n\nCommand exited with code 75"),
+       ("bash", "with-lock: res is still held after 60s\n\nCommand exited with code 1"))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "the nine failed results give their nine types" "$FQ"'chk([V(s, "error.type") for s in nine()], ["command_exit_nonzero", "command_timeout", "lock_busy", "aborted", "edit_mismatch", "invalid_input", "command_exit_nonzero", "permission_denied", "unknown"])'
+  ok "and each of the nine is an error" "$FQ"'chk([code(s) for s in nine()], [2] * 9)'
+  ok "the denials, blocks, edit texts and timeouts of the CLIs" "$FQ"'chk(types("c-more", 12, CS), ["permission_denied", "permission_denied", "invalid_input", "command_timeout", "command_exit_nonzero", "edit_mismatch", "edit_mismatch", "invalid_input", "aborted", "permission_denied", "permission_denied", "unknown"])'
+  ok "pi: several edits, a line a command printed, and texts that are those of another tool" "$FQ"'chk(types("more", 8), ["edit_mismatch", "edit_mismatch", "command_exit_nonzero", "unknown", "aborted", "invalid_input", "unknown", "command_exit_nonzero"])'
+  end_crit
+}
+
+c_R14_AC2() {
+  begin R14.AC2; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "process.exit_code of an exit 2 and of a Claude Code Exit code 1; none for a pi timeout" "$FQ"'n = nine(); chk([A(n[0]).get("process.exit_code"), A(n[6]).get("process.exit_code"), "process.exit_code" in A(n[1]), A(n[2]).get("process.exit_code")], [{"intValue": "2"}, {"intValue": "1"}, False, {"intValue": "75"}])'
+  end_crit
+}
+
+c_R14_AC3() {
+  begin R14.AC3; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "factory.tool.timed_out: true on the timed-out call, false on every other failed call" "$FQ"'chk([A(s).get("factory.tool.timed_out") for s in nine()], [{"boolValue": i == 1} for i in range(9)])'
+  end_crit
+}
+
+c_R14_AC4() {
+  begin R14.AC4; start_mock
+  sess "$FPRE"'nine()'
+  once
+  ok "metadata: the fixed message of each type" "$FQ"'chk([message(s) for s in nine()], ["command exited with code 2", "command timed out", "command exited with code 75", "aborted", "edit text not found", "invalid input", "command exited with code 1", "permission denied", "tool error"])'
+  ok "no body holds a marker of a result" 'chk([i for i in range(1, 10) if "marker-%d" % i in T], [])'
+  end_crit
+}
+
+c_R14_AC5() {
+  begin R14.AC5; start_mock
+  sess "$FPRE"'
+failed("s", ("bash", "building\nFAIL: marker-x\n\nCommand exited with code 1"), ("bash", "Command timed out after 30 seconds"),
+       ("bash", "first\n" + "m" * 300), ("read", ""))
+ccfailed("c", ("Bash", "Exit code 1\nfoo\nbar\n"), ("Bash", "Exit code 3"))'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "full: the last line that is not the status line, the status line when there is no other, the fixed message without a line" "$FQ"'chk([message(s) for s in calls("s", 4)], ["FAIL: marker-x", "Command timed out after 30 seconds", ("m" * 300)[:256], "tool error"])'
+  ok "Claude Code: the status line is the first line" "$FQ"'chk([message(s) for s in calls("c", 2, CS)], ["bar", "Exit code 3"])'
+  end_crit
+}
+
+c_R14_AC6() {
+  begin R14.AC6; start_mock
+  sess "$FPRE"'
+token = "gh" + "p_" + "Ab3" * 10 + "Cd"
+failed("s", ("bash", "x\n" + token + " refused\n\nCommand exited with code 1"),
+       ("bash", "x\n" + "a" * 240 + token + "\n\nCommand exited with code 1"),
+       ("bash", "x\n-----BEGIN PRIVATE" + " KEY-----\nkeybody-marker-7\n-----END PRIVATE" + " KEY-----\n\nCommand exited with code 1"))'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "a token at the start of the line is redacted, and a token across the cut" "$FQ"'chk([message(s) for s in calls("s", 2)], ["[REDACTED] refused", "a" * 240 + "[REDACTED]"])'
+  ok "no body holds the token, or its first part" 'token = "gh" + "p_" + "Ab3" * 10 + "Cd"; chk([token in T, token[:16] in T], [False, False])'
+  ok "a line inside a private key is not the message" "$FQ"'chk([message(calls("s", 3)[2]), "keybody-marker-7" in T], ["[REDACTED]", False])'
+  end_crit
+}
+
+c_R14_AC7() {
+  begin R14.AC7; start_mock
+  sess "$FPRE"'failed("s", ("bash", "done\n\nCommand exited with code 0"), err=False)
+failed("bad", ("bash", "done\n\nCommand exited with code 2"))'
+  once
+  ok "in the same run, a result that is an error carries them" "$FQ"'s = calls("bad", 1)[0]; chk([V(s, "error.type"), V(s, "process.exit_code"), code(s)], ["command_exit_nonzero", "2", 2])'
+  ok "a result that is not an error: no error.type, exit code, timeout or status message" 's = call(PS("s"), "f-0"); chk([s is not None, [k for k in ("error.type", "process.exit_code", "factory.tool.timed_out") if k in A(s)], s["status"].get("message"), code(s) == 2], [True, [], None, False])'
+  end_crit
+}
+
+# ================================================================ R15
+
+# MPRE: failed calls of the model. fail(c, **fields) writes a pi response with those fields and
+# no output tokens; three() the ones of R15.AC1 to R15.AC3, each with a marker in errorMessage.
+MPRE='
+NONE = {"input": 1, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+def fail(c, usage=NONE, **fields):
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", usage=usage, **fields), pi_user("next")]))
+def three():
+    fail("err", stopReason="error", errorMessage="marker-e1: overloaded")
+    fail("abt", stopReason="aborted", errorMessage="marker-e2: stopped")
+    fail("empty", stopReason="stop", errorMessage="marker-e3: nothing")
+'
+MQ='
+def one(c): return chat(PS(c), "p-1")
+def failure(c): return [code(one(c)), V(one(c), "error.type")]
+def message(c): return one(c)["status"].get("message")
+'
+
+c_R15_AC1() {
+  begin R15.AC1; start_mock
+  sess "$MPRE"'fail("err", usage={"input": 1, "output": 5, "cacheRead": 0, "cacheWrite": 0}, stopReason="error", responseId="r-1")'
+  once
+  ok "stopReason error: status error and model_error, whatever the tokens" "$MQ"'chk(failure("err"), [2, "model_error"])'
+  end_crit
+}
+
+c_R15_AC2() {
+  begin R15.AC2; start_mock
+  sess "$MPRE"'fail("abt", stopReason="aborted")'
+  once
+  ok "stopReason aborted: status error and aborted" "$MQ"'chk(failure("abt"), [2, "aborted"])'
+  end_crit
+}
+
+c_R15_AC3() {
+  begin R15.AC3; start_mock
+  sess "$MPRE"'fail("empty", stopReason="stop")
+fail("answered", stopReason="stop", responseId="r-2")
+fail("nousage", usage=False)
+fail("tokens", usage={"input": 1, "output": 3, "cacheRead": 0, "cacheWrite": 0})
+put(ccp("c-e"), cc_asst("c-e", None, [cc_text("a")], T(1), usage={"input_tokens": 1}), cc_user("c-e", "next", T(2)))
+put(ccp("c-id"), cc_asst("c-id", "msg-1", [cc_text("a")], T(1), usage={"input_tokens": 1}), cc_user("c-id", "next", T(2)))'
+  once
+  ok "no output tokens and no response identifier: empty_model_response" "$MQ"'chk([failure("empty"), failure("nousage")], [[2, "empty_model_response"]] * 2)'
+  ok "a response identifier, or output tokens: no error" "$MQ"'chk([[code(one(c)) == 2, "error.type" in A(one(c))] for c in ("answered", "tokens")], [[False, False]] * 2)'
+  ok "Claude Code: the message id is the response identifier" 'x = [s for s in named("gen_ai.chat") if V(s, "gen_ai.conversation.id") == "c-e"][0]; y = chat(CS("c-id"), "msg-1"); chk([code(x), V(x, "error.type"), code(y) == 2, "error.type" in A(y)], [2, "empty_model_response", False, False])'
+  end_crit
+}
+
+c_R15_AC4() {
+  begin R15.AC4; start_mock
+  sess "$MPRE"'three()'
+  once
+  ok "metadata: the fixed messages" "$MQ"'chk([message(c) for c in ("err", "abt", "empty")], ["model error", "aborted", "empty model response"])'
+  ok "no body holds the marker of an errorMessage" 'chk([i for i in (1, 2, 3) if "marker-e%d" % i in T], [])'
+  end_crit
+}
+
+c_R15_AC5() {
+  begin R15.AC5; start_mock
+  sess "$MPRE"'
+token = "gh" + "p_" + "Ab3" * 10 + "Cd"
+fail("err", stopReason="error", errorMessage="marker-e: overloaded\nmore")
+fail("blank", stopReason="error", errorMessage="\n\n  second line\nthird")
+fail("cut", stopReason="error", errorMessage="a" * 240 + token)
+fail("none", stopReason="error")
+fail("quiet", stopReason="stop")'
+  once FACTORY_OTEL_CAPTURE=full
+  ok "full: the first line of errorMessage that is not empty" "$MQ"'chk([message("err"), message("blank")], ["marker-e: overloaded", "  second line"])'
+  ok "cleaned and then cut" "$MQ"'chk(message("cut"), "a" * 240 + "[REDACTED]")'
+  ok "no body holds the first part of the token" 'token = "gh" + "p_" + "Ab3" * 10 + "Cd"; chk(token[:16] in T, False)'
+  ok "without an errorMessage, or for a response that is only empty, the fixed message" "$MQ"'chk([message("none"), message("quiet")], ["model error", "empty model response"])'
+  end_crit
+}
+
+c_R15_AC6() {
+  begin R15.AC6; start_mock
+  sess 'put(pip("s3"), *pi_head("s3"), pi_asst("p-1"), pi_asst("p-2", stopReason="toolUse"), pi_asst("p-3", stopReason="length"), pi_user("next"))
+put(ccp("cc-a"), cc_asst("cc-a", "msg-a", [cc_think("t")], T(1)), cc_asst("cc-a", "msg-a", [cc_text("x")], T(2)), cc_user("cc-a", "next", T(4)))
+put(ccp("cc-n"), cc_asst("cc-n", None, [cc_text("x")], T(1)), cc_user("cc-n", "next", T(3)))
+put(pip("bad"), *pi_head("bad"), pi_asst("p-1", stopReason="error"), pi_user("next"))'
+  once
+  ok "the response that failed in the same run is marked" 'chk(code(chat(PS("bad"), "p-1")), 2)'
+  ok "responses with output tokens carry no status error and no error.type" 'x = [s for s in named("gen_ai.chat") if s["spanId"] != chat(PS("bad"), "p-1")["spanId"]]; chk([len(x), [s["spanId"] for s in x if code(s) == 2 or "error.type" in A(s)]], [5, []])'
+  end_crit
+}
+
+# ================================================================ R16
+
+# ZPRE: a pi compaction with the size of the context before it, and a Claude Code
+# compact_boundary with its metadata.
+ZPRE='
+def pic(i, ts=Z, **fields): return dict(pi_compaction(i, ts=ts), **fields)
+def ccc(c, ts, **meta): return cc(c, "system", ts, subtype="compact_boundary", **({"compactMetadata": meta} if meta else {}))
+'
+ZQ='
+def comp(kind, conversation):
+    x = [s for s in named("agent.compaction") if V(s, "gen_ai.conversation.id") == conversation]
+    return x[0] if len(x) == 1 else {"found": len(x)}
+def pcomp(c, i="cp-1"): return by()[sid("agent.compaction", PS(c), i)]
+def span_times(s): return [s["startTimeUnixNano"], s["endTimeUnixNano"]]
+'
+# two_compactions: one of pi, in session s-one, and one of Claude Code, in c-sess.
+two_compactions() {
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pic("cp-1", tokensBefore=180000))
+put(ccp("c-sess"), ccc("c-sess", T(1), preTokens=170000, postTokens=9000), cc_user("c-sess", "next", T(2)))'
+}
+
+c_R16_AC1() {
+  begin R16.AC1; start_mock
+  two_compactions
+  once
+  ok "both compactions carry gen_ai.operation.name compaction" 'chk([V(s, "gen_ai.operation.name") for s in named("agent.compaction")], ["compaction"] * 2)'
+  end_crit
+}
+
+c_R16_AC2() {
+  begin R16.AC2; start_mock
+  two_compactions
+  once
+  ok "each compaction carries the conversation of its session" 'chk(sorted(V(s, "gen_ai.conversation.id") or "" for s in named("agent.compaction")), ["c-sess", "s-one"])'
+  end_crit
+}
+
+c_R16_AC3() {
+  begin R16.AC3; start_mock
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pic("cp-1"))
+put(pip("s-change"), *pi_head("s-change"), pi_asst("p-1"), *(pi_head("s-change", model="m-two", provider="p-one")[1:]), pic("cp-1"))
+put(ccp("c-held"), cc_asst("c-held", "m-1", [cc_use("tu-1")], T(1)), ccc("c-held", T(2)), cc_asst("c-held", "m-1", [cc_text("b")], T(3)), cc_res("c-held", "tu-1", ts=T(4)), cc_user("c-held", "next", T(5)))
+put(pip("s-first"), pic("cp-1"), *pi_head("s-first"))'
+  once
+  ok "pi: the model of the last response, or of a later model_change" "$ZQ"'chk([V(pcomp("s-one"), "gen_ai.request.model"), V(pcomp("s-change"), "gen_ai.request.model")], ["m-one", "m-two"])'
+  ok "Claude Code: the model of the response held at the boundary" "$ZQ"'chk(V(comp("claude", "c-held"), "gen_ai.request.model"), "c-model")'
+  ok "a compaction on the first line of its file carries none" "$ZQ"'chk("gen_ai.request.model" in A(pcomp("s-first")), False)'
+  end_crit
+}
+
+c_R16_AC4() {
+  begin R16.AC4; start_mock
+  two_compactions
+  once
+  ok "factory.compaction.tokens_before from tokensBefore and preTokens" "$ZQ"'chk([A(pcomp("s-one")).get("factory.compaction.tokens_before"), A(comp("claude", "c-sess")).get("factory.compaction.tokens_before")], [{"intValue": "180000"}, {"intValue": "170000"}])'
+  end_crit
+}
+
+c_R16_AC5() {
+  begin R16.AC5; start_mock
+  two_compactions
+  once
+  ok "factory.compaction.tokens_after from postTokens, none for pi" "$ZQ"'chk([A(comp("claude", "c-sess")).get("factory.compaction.tokens_after"), "factory.compaction.tokens_after" in A(pcomp("s-one"))], [{"intValue": "9000"}, False])'
+  end_crit
+}
+
+c_R16_AC6() {
+  begin R16.AC6; start_mock
+  sess "$ZPRE"'put(ccp("c-d"), cc_user("c-d", "go", T(1)), ccc("c-d", T(60), durationMs=41000), cc_asst("c-d", "m-1", [cc_text("a")], T(70)), cc_user("c-d", "next", T(71)))'
+  final
+  ok "the boundary at 00:01:00 with durationMs 41000 starts 41 seconds before" "$ZQ"'chk(span_times(comp("claude", "c-d")), ["1767225619000000000", "1767225660000000000"])'
+  ok "its agent.session holds it" 's = by()[session(CS("c-d"), "")]; chk(s["startTimeUnixNano"], "1767225619000000000")'
+  end_crit
+}
+
+c_R16_AC7() {
+  begin R16.AC7; start_mock
+  sess "$ZPRE"'
+put(pip("s-one"), *pi_head("s-one"), pi_user("go", ts=T(10)), pic("cp-1", ts=T(30)))
+put(pip("s-first"), pic("cp-1", ts=T(30)), *pi_head("s-first"))'
+  once
+  ok "without a duration: from the line before it to its own line" "$ZQ"'chk(span_times(pcomp("s-one")), ["1767225610000000000", "1767225630000000000"])'
+  ok "on the first line of its file: its own time, twice" "$ZQ"'chk(span_times(pcomp("s-first")), ["1767225630000000000"] * 2)'
+  end_crit
+}
+
+# ================================================================ R17
+
+# KPRE: pi bash calls with these commands, and factory.cmd.kind of each of their spans.
+KPRE='
+def run(c, *commands):
+    parts = [pi_call("k-%d" % i, "bash", {"command": cmd}) for i, cmd in enumerate(commands)]
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=parts)] + [pi_res("k-%d" % i) for i in range(len(commands))] + [pi_user("next")]))
+'
+KQ='
+def kinds(c, n): return [V(call(PS(c), "k-%d" % i), "factory.cmd.kind") for i in range(n)]
+'
+
+c_R17_AC1() {
+  begin R17.AC1; start_mock
+  # shellcheck disable=SC2016  # the $ are those of the commands the session ran
+  sess "$KPRE"'
+run("k", "bin/wait.py --timeout 300", "cd wt/r/x && ../../../bin/with-lock.sh suite -- tests/run.sh",
+    "for i in $(seq 1 5); do test -e f && break; sleep 10; done", "python3 run-proofs.py feat",
+    "bash tests/sessions.test.sh R1.AC1", "walden status feat", "herdr agent prompt wf-spec \"go\"",
+    "git -C wt/r/x log -1", "ls -la")'
+  once
+  ok "the nine commands give the nine kinds" "$KQ"'chk(kinds("k", 9), ["wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git", "other"])'
+  second_factory two "second round"; start_mock
+  # shellcheck disable=SC2016
+  sess "$KPRE"'
+run("w", "env -i A=1 timeout --kill-after=5 30 git log", "X=1 command exec nohup time -p walden status", "env bash -e tests/run.sh",
+    "python3 -B -m pytest -q", "python3 -c \"import x\" tests/run.sh", "bash -lc \"git status\"", "make -j4 test", "go build ./...",
+    "if git diff; then echo; fi", "echo a > git", "ls tests/run.sh", "npm run build", "{ lint.sh; }", "(cd x; tests/lint.sh)",
+    "cat <<EOF\ngit status\nEOF", "for git in a b; do echo; done", "! pnpm --silent test")'
+  once
+  ok "wrappers, assignments, scripts of an interpreter, redirections, loop lists and here-documents" "$KQ"'chk(kinds("w", 17), ["git", "walden", "test", "test", "other", "other", "test", "other", "git", "other", "other", "other", "other", "test", "other", "other", "test"])'
+  second_factory comments "comments round"; start_mock
+  # shellcheck disable=SC2016
+  sess "$KPRE"'
+run("h", "f=${w##*:}; git log", "ls # x\nsleep 1", "git log --format=%h#x; sleep 3", "grep \x27#\x27 f; git log",
+    "echo \"a #b\"; walden status", "# don\x27t stop\nwalden status", "echo a\\ #b; git log", "ls;# git log", "echo $#; git log")'
+  once
+  ok "a # inside a word or a quote is not a comment, and a comment ends with its line" "$KQ"'chk(kinds("h", 9), ["git", "poll", "poll", "git", "walden", "walden", "git", "other", "git"])'
+  second_factory three "third round"; start_mock
+  sess 'put(ccp("c-k"), cc_asst("c-k", "m-1", [cc_use("tu-1", "Bash", {"command": "git status"})], T(1)), cc_res("c-k", "tu-1", ts=T(2)))'
+  sess 'put(pip("later"), *(pi_head("later") + [pi_asst("p-1", parts=[pi_call("tc-w", "bash", {"command": "sleep 5"})])]))'
+  once
+  sess 'put(pip("later"), pi_res("tc-w"))'
+  final
+  ok "a Claude Code Bash call" 'chk(V(call(CS("c-k"), "tu-1"), "factory.cmd.kind"), "git")'
+  ok "a result read in a later cycle keeps the kind of its call" 'chk(V(call(PS("later"), "tc-w"), "factory.cmd.kind"), "poll")'
+  end_crit
+}
+
+c_R17_AC2() {
+  begin R17.AC2; start_mock
+  sess "$KPRE"'
+run("k", "git status; sleep 5; bin/wait.py", "while ! git fetch; do sleep 30; done")'
+  once
+  ok "the first kind in the order of the kinds" "$KQ"'chk(kinds("k", 2), ["wait", "poll"])'
+  end_crit
+}
+
+c_R17_AC3() {
+  begin R17.AC3; start_mock
+  sess "$KPRE"'
+run("k", "echo \"unclosed", 7)'
+  once
+  ok "an unclosed quote, and a command that is a number" "$KQ"'chk(kinds("k", 2), ["other", "other"])'
+  end_crit
+}
+
+c_R17_AC4() {
+  begin R17.AC4; start_mock
+  sess 'put(pip("s"), *(pi_head("s") + [pi_asst("p-1", parts=[pi_call("tc-r", "read", {"path": "/x/git", "command": "git log"})]), pi_res("tc-r"), pi_user("next")]))
+put(ccp("c"), cc_asst("c", "m-1", [cc_use("tu-e", "Edit", {"file_path": "/x/f"})], T(1)), cc_res("c", "tu-e", ts=T(2)), cc_user("c", "next", T(3)))'
+  once
+  ok "a read and an Edit call carry no factory.cmd.kind" 'x = [call(PS("s"), "tc-r"), call(CS("c"), "tu-e")]; chk([[s is not None, "factory.cmd.kind" in A(s)] for s in x], [[True, False]] * 2)'
+  end_crit
+}
+
+# ================================================================ R18
+
+# SKPRE: reads of skills. load(name) are the arguments of a read of that skill's SKILL.md;
+# turn_of(i, *skills) a pi response with one such read per skill, followed by its results.
+SKPRE='
+def load(name): return {"path": "/x/skills/%s/SKILL.md" % name}
+def turn_of(i, *skills):
+    ids = ["%s-%d" % (i, n) for n in range(len(skills))]
+    return [pi_asst(i, parts=[pi_call(c, "read", load(s)) for c, s in zip(ids, skills)])] + [pi_res(c) for c in ids]
+'
+SKQ='
+def loaded(x): return V(x, "factory.skills.loaded")
+'
+
+c_R18_AC1() {
+  begin R18.AC1; start_mock
+  sess 'def pi(c, name, args): put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=[pi_call("k", name, args)]), pi_res("k"), pi_user("next")]))
+def claude(c, name, args): put(ccp(c), cc_asst(c, "m-1", [cc_use("k", name, args)], T(1)), cc_res(c, "k", ts=T(2)), cc_user(c, "next", T(3)))
+claude("c-skill", "Skill", {"skill": "walden"})
+pi("p-read", "read", {"path": "/x/skills/walden-testability/SKILL.md"})
+claude("c-read", "Read", {"file_path": "/x/.claude/skills/other/SKILL.md"})
+pi("p-cat", "bash", {"command": "cat /x/skills/walden/SKILL.md"})
+pi("p-readme", "read", {"path": "/x/README.md"})
+claude("c-root", "Read", {"file_path": "/x/wt/repo/feat/SKILL.md"})
+pi("p-catroot", "bash", {"command": "cat /x/wt/repo/feat/SKILL.md"})
+claude("c-bad", "Skill", {"skill": "x/y z"})
+claude("c-sed", "Bash", {"command": "cd /x && sed -n 1,40p skills/unslop/SKILL.md skills/walden/SKILL.md | head"})
+pi("p-ls", "bash", {"command": "ls /x/skills/walden/SKILL.md; echo cat /x/skills/walden/SKILL.md"})'
+  once
+  ok "the Skill tool, the read tools and cat of a skill give its name" 'x = [call(CS("c-skill"), "k"), call(PS("p-read"), "k"), call(CS("c-read"), "k"), call(PS("p-cat"), "k")]; chk([V(s, "factory.skill.name") for s in x], ["walden", "walden-testability", "other", "walden"])'
+  ok "another file, a SKILL.md outside a skills folder, and a name that is not one give none" 'x = [call(PS("p-readme"), "k"), call(CS("c-root"), "k"), call(PS("p-catroot"), "k"), call(CS("c-bad"), "k")]; chk([[s is not None, "factory.skill.name" in A(s)] for s in x], [[True, False]] * 4)'
+  ok "sed of two skills names the first; a command that does not read the file names none" 'chk([V(call(CS("c-sed"), "k"), "factory.skill.name"), "factory.skill.name" in A(call(PS("p-ls"), "k"))], ["unslop", False])'
+  end_crit
+}
+
+c_R18_AC2() {
+  begin R18.AC2; start_mock
+  sess "$SKPRE"'
+prompt = "<skill name=\"walden\" location=\"/x/skills/walden/SKILL.md\">\nbody\n</skill>"
+put(pip("s"), *(pi_head("s") + [pi_user(prompt)] + turn_of("p-1", "walden-testability", "walden") + [pi_user("next")] + turn_of("p-2") + [pi_user("and"), pi_asst("p-3", parts=[pi_call("t", "bash", {"command": "ls"})]), pi_res("t")]))'
+  final
+  ok "the prompt and the reads of the turn, each skill once, in the order they were loaded" "$SKQ"'chk(loaded(turn(PS("s"), "p-1")), "walden,walden-testability")'
+  ok "a turn that loads none has no factory.skills.loaded" 'x = [turn(PS("s"), "p-2"), turn(PS("s"), "p-3")]; chk([[s is not None, "factory.skills.loaded" in A(s)] for s in x], [[True, False]] * 2)'
+  end_crit
+}
+
+c_R18_AC3() {
+  begin R18.AC3; start_mock
+  sess "$SKPRE"'
+put(pip("s"), *(pi_head("s") + turn_of("p-1", "walden") + [pi_user("next")]))
+put(pip("none"), *(pi_head("none") + [pi_asst("p-1"), pi_user("next")]))'
+  once
+  sess "$SKPRE"'put(pip("s"), *turn_of("p-2", "walden-testability", "walden"))'
+  final
+  ok "the skills of the turns of a session, read in two cycles, each once, in order" "$SKQ"'chk(loaded(by()[session(PS("s"), "")]), "walden,walden-testability")'
+  ok "a session that loads none has no factory.skills.loaded" 'x = by()[session(PS("none"), "")]; chk("factory.skills.loaded" in A(x), False)'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1703,12 +2219,12 @@ run_criterion() {
     R2.AC1) c_R2_AC1 ;; R2.AC2) c_R2_AC2 ;; R2.AC3) c_R2_AC3 ;; R2.AC4) c_R2_AC4 ;;
     R2.AC5) c_R2_AC5 ;; R2.AC6) c_R2_AC6 ;; R2.AC7) c_R2_AC7 ;; R2.AC8) c_R2_AC8 ;;
     R2.AC9) c_R2_AC9 ;; R2.AC10) c_R2_AC10 ;; R2.AC11) c_R2_AC11 ;; R2.AC12) c_R2_AC12 ;;
-    R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;; R2.AC15) c_R2_AC15 ;;
+    R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;; R2.AC15) c_R2_AC15 ;; R2.AC16) c_R2_AC16 ;;
     R3.AC1) c_R3_AC1 ;; R3.AC2) c_R3_AC2 ;; R3.AC3) c_R3_AC3 ;; R3.AC4) c_R3_AC4 ;;
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
     R4.AC5) c_R4_AC5 ;; R4.AC6) c_R4_AC6 ;; R4.AC7) c_R4_AC7 ;; R4.AC8) c_R4_AC8 ;;
-    R4.AC9) c_R4_AC9 ;;
+    R4.AC9) c_R4_AC9 ;; R4.AC10) c_R4_AC10 ;;
     R5.AC1) c_R5_AC1 ;; R5.AC2) c_R5_AC2 ;; R5.AC3) c_R5_AC3 ;;
     R6.AC1) c_R6_AC1 ;; R6.AC2) c_R6_AC2 ;; R6.AC3) c_R6_AC3 ;; R6.AC4) c_R6_AC4 ;;
     R6.AC5) c_R6_AC5 ;; R6.AC6) c_R6_AC6 ;;
@@ -1726,6 +2242,15 @@ run_criterion() {
     R12.AC1) c_R12_AC1 ;; R12.AC2) c_R12_AC2 ;; R12.AC3) c_R12_AC3 ;; R12.AC4) c_R12_AC4 ;;
     R12.AC5) c_R12_AC5 ;;
     R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
+    R13.AC5) c_R13_AC5 ;;
+    R14.AC1) c_R14_AC1 ;; R14.AC2) c_R14_AC2 ;; R14.AC3) c_R14_AC3 ;; R14.AC4) c_R14_AC4 ;;
+    R14.AC5) c_R14_AC5 ;; R14.AC6) c_R14_AC6 ;; R14.AC7) c_R14_AC7 ;;
+    R15.AC1) c_R15_AC1 ;; R15.AC2) c_R15_AC2 ;; R15.AC3) c_R15_AC3 ;; R15.AC4) c_R15_AC4 ;;
+    R15.AC5) c_R15_AC5 ;; R15.AC6) c_R15_AC6 ;;
+    R16.AC1) c_R16_AC1 ;; R16.AC2) c_R16_AC2 ;; R16.AC3) c_R16_AC3 ;; R16.AC4) c_R16_AC4 ;;
+    R16.AC5) c_R16_AC5 ;; R16.AC6) c_R16_AC6 ;; R16.AC7) c_R16_AC7 ;;
+    R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
+    R18.AC1) c_R18_AC1 ;; R18.AC2) c_R18_AC2 ;; R18.AC3) c_R18_AC3 ;;
   esac
 }
 
@@ -1742,10 +2267,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 96 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (96)"
+  if [ "$HELD_N" -eq 126 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (126)"
   else
-    fail "every criterion of agent-session-tracing holds (96)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (126)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
