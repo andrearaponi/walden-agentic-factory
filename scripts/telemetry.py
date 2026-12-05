@@ -21,6 +21,8 @@ gauges of bin/status.py --json, a span for each phase an item left, and a log fo
 decision, finding, signal and Attention line of the boards. It sends nothing; the export does. The
 daemon takes a sample when it starts and every --sample-interval seconds (default 60). The sampler
 state is state/telemetry/lifecycle.json, and state/telemetry/sample.lock lets one sample run at a time.
+The samples append each change of phase to state/telemetry/phases.jsonl; a span of a session of an
+item gets factory.item.phase from it, the phase of the item when the span started.
 
 Settings are the standard OpenTelemetry variables, read from the environment, or else from
 factory.env: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS,
@@ -29,8 +31,12 @@ OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES, OTEL_SDK_DISABLED, and FACTORY_OTEL
 (metadata, the default, or full: the content of a record is exported only then). Without an
 endpoint, or with OTEL_SDK_DISABLED=true, the script does nothing and writes nothing.
 
-Every text that leaves the machine is cleaned: the path of the factory becomes <factory> and the
-home becomes ~, secrets become [REDACTED], and a text over 64 KB is cut (truncated=true).
+Every text that leaves the machine is cleaned: the path of the factory becomes <factory> (also as
+the CLIs name the folder of a session) and the home becomes ~, secrets become [REDACTED], the folder
+of any user under /home/ or /Users/ and the user name become <user>, and a text over 64 KB is cut
+(truncated=true); the arguments and the result of a tool call are cut at 4 KB, the thinking at 2 KB.
+A record with a cut attribute names it in factory.attr.truncated_fields and gives its size before
+the cut in factory.attr.<name>.original_bytes.
 
 The record of the spool, version 1 (one JSON object per line, ended by a newline; times are
 seconds since the Unix epoch, as JSON numbers):
@@ -72,12 +78,15 @@ import time
 from decimal import Decimal
 
 NAME = "walden-agentic-factory"
+VERSION = "0.2.1"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL = os.path.realpath(ROOT)
 STATE = os.path.join(ROOT, "state", "telemetry")
 SOURCE = "events.jsonl"
 REDACTED = "[REDACTED]"
-MAX_TEXT = 65536
+PLACEHOLDERS = ("<user>", "<factory>", REDACTED)    # what the cleaner writes between brackets
+MAX_TEXT = 65536    # bytes of UTF-8 of every text that is exported, unless CAPS names a smaller cap
+CAPS = {"gen_ai.tool.call.arguments": 4096, "gen_ai.tool.call.result": 4096, "factory.thinking": 2048}
 BATCH_RECORDS = 500
 BATCH_BYTES = 4 * 1024 * 1024
 SETTINGS = ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
@@ -211,6 +220,8 @@ class Config:
 
     def _build_resource(self):
         merged = {"service.name": (NAME, False)}
+        for key, value in detected_resource({key for key, _ in self.resource_pairs}):
+            merged[key] = (value, False)    # computed here, never cleaned
         for key, value in self.resource_pairs:
             merged[key] = (value, True)
         if self.service_name:
@@ -227,6 +238,47 @@ class Config:
                     value = self.cleaner.clean(value)[0]
             attributes.append({"key": key, "value": {"stringValue": value}})
         return attributes
+
+
+# ---------------------------------------------------------------- the resource
+
+HOST_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "i386": "x86",
+             "i686": "x86", "x86": "x86", "armv7l": "arm32", "ppc64": "ppc64", "ppc64le": "ppc64",
+             "s390x": "s390x"}
+
+
+def base_commit():
+    """The commit of the product that state/origin records, or None. Only the hexadecimal word:
+    the rest of the line can name a path."""
+    try:
+        with open(os.path.join(ROOT, "state", "origin"), encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("product-commit:"):
+                    word = re.match(r"product-commit:[ \t]*([^\s,]*)", line).group(1)
+                    return word if re.fullmatch(r"[0-9a-fA-F]{7,40}", word) else None
+    except OSError:
+        pass
+    return None
+
+
+def detected_resource(pair_keys):
+    """[(key, value)] of the resource attributes the script computes; a pair of
+    OTEL_RESOURCE_ATTRIBUTES, whose keys are pair_keys, replaces any of them."""
+    import platform
+    found = [("service.version", VERSION), ("telemetry.sdk.name", NAME),
+             ("telemetry.sdk.language", "python"), ("telemetry.sdk.version", VERSION)]
+    if not pair_keys & {"deployment.environment.name", "deployment.environment"}:
+        found.append(("deployment.environment.name", "local"))
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system:
+        found.append(("os.type", system))
+    if machine:
+        found.append(("host.arch", HOST_ARCH.get(machine, machine)))
+    commit = base_commit()
+    if commit:
+        found.append(("factory.base_commit", commit))
+    return found
 
 
 # ---------------------------------------------------------------- identifiers
@@ -276,6 +328,10 @@ BEARER = re.compile(r"\b(Bearer[ \t]+)[A-Za-z0-9._~+/=\-]+", re.I)
 TOKENS = (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
           re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
           re.compile(r"sk-[A-Za-z0-9_\-]{16,}"))
+PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+# the folder of any user, as it is written and as the CLIs name the folder of a session
+USER_FOLDER = re.compile(r"/(home|Users)/([^/\s\"'`<>:;,|()\[\]{}]+)")
+DASH_USER_FOLDER = re.compile(r"(?<![A-Za-z0-9._])(--?)(home|Users)-([A-Za-z0-9._]+)")
 
 
 def redact_key_values(text):
@@ -309,8 +365,46 @@ def redact_key_values(text):
     return "".join(out)
 
 
+def at_path_start(replacement):
+    """The replacement of a path, refused when the match continues a longer path: a / and a name
+    just before it, as in /srv/home/x."""
+    def replace(match):
+        text, start = match.string, match.start()
+        i = start
+        while i and text[i - 1] in PATH_CHARS:
+            i -= 1
+        if 0 < i < start and text[i - 1] == "/":
+            return match.group(0)
+        return match.expand(replacement)
+    return replace
+
+
+def user_names():
+    """The names of the user that runs the script, 3 characters or more, the longest first."""
+    names = [os.environ.get("USER", ""), os.environ.get("LOGNAME", "")]
+    try:
+        import pwd
+        names.append(pwd.getpwuid(os.getuid()).pw_name)
+    except (ImportError, KeyError):
+        pass
+    found = {}
+    for name in (n.strip() for n in names):
+        if len(name) >= 3:
+            found.setdefault(name.lower(), name)
+    return sorted(found.values(), key=lambda n: (-len(n), n))
+
+
+def user_word(match):
+    """<user>, unless the word with the character before and after it is, exactly, a placeholder of
+    the earlier steps: a user called factory, user or redacted leaves those as they are."""
+    text, start, end = match.string, match.start(), match.end()
+    if start and text[start - 1:end + 1] in PLACEHOLDERS:
+        return match.group(0)
+    return "<user>"
+
+
 class Cleaner:
-    """Steps 1 and 2 of the design on a text (paths, secrets), and step 3 (size) with clean()."""
+    """The steps of the design on a text: paths, secrets, user names (basic), then size (clean)."""
 
     def __init__(self, secret_values):
         self.secret_values = secret_values
@@ -323,8 +417,20 @@ class Cleaner:
             path = path.rstrip("/")
             if path:
                 home_paths.add(path)
-        self.paths = [(self._path_re(p), "<factory>") for p in sorted(factory_paths, key=lambda p: (-len(p), p))]
-        self.paths += [(self._path_re(p), "~") for p in sorted(home_paths, key=lambda p: (-len(p), p))]
+        factory_paths = sorted(factory_paths, key=lambda p: (-len(p), p))
+        self.paths = [(self._path_re(p), at_path_start("<factory>")) for p in factory_paths]
+        # The folder of a session: pi writes the path between -- and --, without its first /, with
+        # each / as -; Claude Code writes each character but letters, digits and - as -.
+        self.paths += [(re.compile(r"(?<=--)" + re.escape(p[1:].replace("/", "-")) + r"(?![A-Za-z0-9])"),
+                        "<factory>") for p in factory_paths]
+        self.paths += [(re.compile(r"(?<![A-Za-z0-9\-])" + re.escape(re.sub(r"[^A-Za-z0-9-]", "-", p))
+                                   + r"(?![A-Za-z0-9])"), "<factory>") for p in factory_paths]
+        self.paths += [(self._path_re(p), at_path_start("~"))
+                       for p in sorted(home_paths, key=lambda p: (-len(p), p))]
+        self.paths += [(USER_FOLDER, at_path_start(r"/\1/<user>")), (DASH_USER_FOLDER, r"\1\2-<user>")]
+        names = user_names()
+        self.users = (re.compile(r"(?<!\w)(?:%s)(?!\w)" % "|".join(map(re.escape, names)), re.I)
+                      if names else None)
 
     @staticmethod
     def _path_re(path):
@@ -345,15 +451,19 @@ class Cleaner:
             text = pattern.sub(REDACTED, text)
         for value in self.secret_values:
             text = text.replace(value, REDACTED)
+        # after the secrets: a <user> written inside a token or a header value would hide it from them
+        if self.users:
+            text = self.users.sub(user_word, text)
         return text
 
-    def clean(self, text):
-        """(text, cut): redacted first, then cut to 65536 bytes at a character boundary."""
+    def clean(self, text, limit=MAX_TEXT):
+        """(text, cut, size): redacted first, then cut to limit bytes at a character boundary;
+        size is the bytes of UTF-8 of the redacted text before the cut."""
         text = self.basic(text)
         raw = text.encode("utf-8")
-        if len(raw) > MAX_TEXT:
-            return raw[:MAX_TEXT].decode("utf-8", errors="ignore"), True
-        return text, False
+        if len(raw) > limit:
+            return raw[:limit].decode("utf-8", errors="ignore"), True, len(raw)
+        return text, False, len(raw)
 
 
 # ---------------------------------------------------------------- the record of the spool
@@ -508,43 +618,45 @@ def _json_default(value):
 
 
 def any_value(name, value, cleaner):
-    """(OTLP value, cut) of an attribute value, or None to drop the attribute."""
+    """(OTLP value, size) of an attribute value, or None to drop the attribute. size is the bytes of
+    the text before the cut when the text was cut, else None."""
     import json
     import math
     from decimal import Decimal
     if value is None:
         return None
     if isinstance(value, bool):
-        return {"boolValue": value}, False
+        return {"boolValue": value}, None
     if isinstance(value, int):
         if -2 ** 63 <= value < 2 ** 63:
-            return {"intValue": str(value)}, False
-        return {"stringValue": str(value)}, False
+            return {"intValue": str(value)}, None
+        return {"stringValue": str(value)}, None
     if isinstance(value, Decimal):
         number = float(value)
         if math.isfinite(number):
-            return {"doubleValue": number}, False
-        return {"stringValue": str(value)}, False
+            return {"doubleValue": number}, None
+        return {"stringValue": str(value)}, None
     if isinstance(value, str):
         text = value
     else:
         text = json.dumps(value, default=_json_default, ensure_ascii=False)
     if cleaner.is_secret_name(name):
-        return {"stringValue": REDACTED}, False
-    text, cut = cleaner.clean(text)
-    return {"stringValue": text}, cut
+        return {"stringValue": REDACTED}, None
+    text, cut, size = cleaner.clean(text, CAPS.get(name, MAX_TEXT))
+    return {"stringValue": text}, size if cut else None
 
 
 def attribute_list(mapping, cleaner):
-    """([OTLP attribute], cut) of a dict of attribute values."""
-    attributes, cut = [], False
+    """([OTLP attribute], {name: size before the cut} of the cut ones) of a dict of attribute values."""
+    attributes, sizes = [], {}
     for key, value in mapping.items():
         converted = any_value(key, value, cleaner)
         if converted is None:
             continue
         attributes.append({"key": key, "value": converted[0]})
-        cut = cut or converted[1]
-    return attributes, cut
+        if converted[1] is not None:
+            sizes[key] = converted[1]
+    return attributes, sizes
 
 
 def _record_attributes(rec, cfg):
@@ -554,16 +666,25 @@ def _record_attributes(rec, cfg):
     return attribute_list(merged, cfg.cleaner)
 
 
-def _truncated(attributes, cut):
-    if cut:
-        attributes = [a for a in attributes if a["key"] != "truncated"]
-        attributes.append({"key": "truncated", "value": {"boolValue": True}})
-    return attributes
+def _truncated(attributes, cut, sizes):
+    """The attributes with the report of a cut added last: truncated, and for the cut attributes
+    their names and their sizes. cut tells of another cut text, such as a body."""
+    if not (cut or sizes):
+        return attributes
+    report = [{"key": "truncated", "value": {"boolValue": True}}]
+    if sizes:
+        names = sorted(sizes)
+        report.append({"key": "factory.attr.truncated_fields",
+                       "value": {"arrayValue": {"values": [{"stringValue": name} for name in names]}}})
+        report += [{"key": "factory.attr.%s.original_bytes" % name, "value": {"intValue": str(sizes[name])}}
+                   for name in names]
+    keys = {added["key"] for added in report}
+    return [a for a in attributes if a["key"] not in keys] + report
 
 
 def to_span(rec, offset, generation, cfg):
-    attributes, cut = _record_attributes(rec, cfg)
-    name, name_cut = cfg.cleaner.clean(rec["name"])
+    attributes, sizes = _record_attributes(rec, cfg)
+    name, cut, _ = cfg.cleaner.clean(rec["name"])
     span = {
         "traceId": trace_id(cfg.round_id, rec["item"]),
         "spanId": rec["span_id"] or derived_span_id(SOURCE, generation, offset),
@@ -580,11 +701,11 @@ def to_span(rec, offset, generation, cfg):
     elif rec["status"] == "error":
         status = {"code": 2}
         if rec["status_message"]:
-            message, message_cut = cfg.cleaner.clean(rec["status_message"])
+            message, message_cut, _ = cfg.cleaner.clean(rec["status_message"])
             status["message"] = message
             cut = cut or message_cut
     span["status"] = status
-    span["attributes"] = _truncated(attributes, cut or name_cut)
+    span["attributes"] = _truncated(attributes, cut, sizes)
     links = [{"traceId": link["trace_id"], "spanId": link["span_id"]} for link in _links(rec.get("links"))]
     if links:
         span["links"] = links
@@ -592,8 +713,8 @@ def to_span(rec, offset, generation, cfg):
 
 
 def to_log(rec, cfg):
-    attributes, cut = _record_attributes(rec, cfg)
-    body, body_cut = cfg.cleaner.clean(rec["body"])
+    attributes, sizes = _record_attributes(rec, cfg)
+    body, body_cut, _ = cfg.cleaner.clean(rec["body"])
     severity = "WARN" if rec["severity"] == "WARNING" else rec["severity"]
     log = {
         "timeUnixNano": str(rec["time"]),
@@ -601,7 +722,7 @@ def to_log(rec, cfg):
         "severityText": severity,
         "severityNumber": SEVERITY[severity],
         "body": {"stringValue": body},
-        "attributes": _truncated(attributes, cut or body_cut),
+        "attributes": _truncated(attributes, body_cut, sizes),
         "traceId": trace_id(cfg.round_id, rec["item"]),
     }
     if rec["span_id"]:
@@ -915,14 +1036,23 @@ DECIMAL_TEXT = re.compile(r"-?\d+(\.\d+)?")
 WORKTREE_PATH = re.compile(r"(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)")
 ID_CHARS = r"[A-Za-z0-9._-]"
 FIRST_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last")
-SESSION_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+HIERARCHY_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+SESSION_FIELDS = HIERARCHY_FIELDS + ("cmodel", "skill", "queued")
 FIRST_CALL_FIELDS = ("id", "parent", "item", "source", "name", "start", "line")
-CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
-TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+HIERARCHY_CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
+CALL_FIELDS = HIERARCHY_CALL_FIELDS + ("kind", "skills")
+HIERARCHY_TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+TURN_FIELDS = HIERARCHY_TURN_FIELDS + ("skills",)
+HIERARCHY_TRACE_FIELDS = ("start", "end", "asks")
+TRACE_FIELDS = HIERARCHY_TRACE_FIELDS + ("skills",)
 SCOPES = ("item", "round", "integration")
 MAX_ASKS = 64
 MAX_RUNS = 16
 MAX_DISPATCHES = 1024
+MAX_QUEUED = 16
+SHELL_TOOLS = {"pi": "bash", "claude": "Bash"}
+MAX_CALL_SKILLS = 4
+MAX_SKILLS = 32
 
 def session_folders(environ):
     """[(kind, folder)] of the factory: pi and Claude Code, for ROOT and for REAL when they differ."""
@@ -1046,18 +1176,21 @@ def _text_parts(content):
 def _new_session(kind):
     return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
             "item": None, "prompt": None, "time": None, "calls": [], "last": None, "first": None,
-            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None}
+            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None, "cmodel": None,
+            "skill": None, "queued": []}
 
 
 def _copy_session(state):
     copy = dict(state)
-    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]]) for call in state["calls"]]
+    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]], skills=list(call["skills"]))
+                     for call in state["calls"]]
     copy["last"] = dict(state["last"]) if state["last"] else None
     copy["asked"] = list(state["asked"]) if state["asked"] else None
-    copy["turn"] = dict(state["turn"]) if state["turn"] else None
-    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]]))
+    copy["turn"] = dict(state["turn"], skills=list(state["turn"]["skills"])) if state["turn"] else None
+    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]], skills=list(entry["skills"])))
                           for key, entry in state["traces"].items())
     copy["stretch"] = dict(state["stretch"])
+    copy["queued"] = [list(queued) for queued in state["queued"]]
     return copy
 
 
@@ -1101,26 +1234,44 @@ def _valid_call(call, offset, fields):
             return False
         if not all(_valid_run(run) for run in runs):
             return False
+    if "kind" in fields:
+        if not _texts_or_none(call, ("kind",)) or not _valid_skills(call["skills"], MAX_CALL_SKILLS):
+            return False
     return _is_offset(call["line"], offset)
 
 
-def _valid_turn(turn):
+def _valid_skills(skills, most):
+    return isinstance(skills, list) and len(skills) <= most and all(isinstance(name, str) for name in skills)
+
+
+def _valid_queued(queued, offset):
+    """[offset of its line, time or None, hash of the text, item or None] of a queued prompt."""
+    return (isinstance(queued, list) and len(queued) == 4 and _is_offset(queued[0], offset)
+            and (queued[1] is None or _is_nanos(queued[1])) and _hex16(queued[2]) is not None
+            and (queued[3] is None or isinstance(queued[3], str)))
+
+
+def _valid_turn(turn, fields):
     if turn is None:
         return True
-    if not isinstance(turn, dict) or set(turn) != set(TURN_FIELDS):
+    if not isinstance(turn, dict) or set(turn) != set(fields):
         return False
     if not isinstance(turn["id"], str) or _hex16(turn["span"]) is None or turn["scope"] not in SCOPES:
         return False
     if not _texts_or_none(turn, ("item", "source")):
         return False
+    if "skills" in fields and not _valid_skills(turn["skills"], MAX_SKILLS):
+        return False
     return all(turn[key] is None or _is_nanos(turn[key]) for key in ("start", "end"))
 
 
-def _valid_open_sessions(traces, stretch):
+def _valid_open_sessions(traces, stretch, fields):
     if not isinstance(traces, dict) or not isinstance(stretch, dict):
         return False
     for entry in traces.values():
-        if not isinstance(entry, dict) or set(entry) != {"start", "end", "asks"}:
+        if not isinstance(entry, dict) or set(entry) != set(fields):
+            return False
+        if "skills" in fields and not _valid_skills(entry["skills"], MAX_SKILLS):
             return False
         if not all(entry[key] is None or _is_nanos(entry[key]) for key in ("start", "end")):
             return False
@@ -1130,10 +1281,16 @@ def _valid_open_sessions(traces, stretch):
     return all(_is_nanos(count) for count in stretch.values())
 
 
-def _valid_session(state, kind, offset, first_version=False):
-    """True when a session object read from cursors.json is in the shape the reader writes, or,
-    with first_version, in the ten fields that the first version wrote."""
-    fields = FIRST_FIELDS if first_version else SESSION_FIELDS
+# The shapes of a session object: its fields, those of a pending call, of the turn and of a trace.
+SHAPES = {"current": (SESSION_FIELDS, CALL_FIELDS, TURN_FIELDS, TRACE_FIELDS),
+          "hierarchy": (HIERARCHY_FIELDS, HIERARCHY_CALL_FIELDS, HIERARCHY_TURN_FIELDS, HIERARCHY_TRACE_FIELDS),
+          "first": (FIRST_FIELDS, FIRST_CALL_FIELDS, (), ())}
+
+
+def _valid_session(state, kind, offset, shape):
+    """True when a session object read from cursors.json is in this shape: the one the reader
+    writes, that of the revision session-trace-hierarchy, or the ten fields of the first version."""
+    fields, call_fields, turn_fields, trace_fields = SHAPES[shape]
     if not isinstance(state, dict) or set(state) != set(fields) or state["kind"] != kind:
         return False
     if not _texts_or_none(state, ("conversation", "agent", "model", "provider", "item")):
@@ -1143,7 +1300,6 @@ def _valid_session(state, kind, offset, first_version=False):
     if state["time"] is not None and not _is_decimal_text(state["time"]):
         return False
     calls = state["calls"]
-    call_fields = FIRST_CALL_FIELDS if first_version else CALL_FIELDS
     if not isinstance(calls, list) or len(calls) > MAX_CALLS:
         return False
     if not all(_valid_call(call, offset, call_fields) for call in calls):
@@ -1156,15 +1312,24 @@ def _valid_session(state, kind, offset, first_version=False):
             return False
         if not _texts_or_none(last, ("item", "source")):
             return False
-    if first_version:
+    if shape == "first":
         return True
+    if shape == "current":
+        if not _texts_or_none(state, ("cmodel", "skill")):
+            return False
+        queued = state["queued"]
+        if not isinstance(queued, list) or len(queued) > MAX_QUEUED:
+            return False
+        if not all(_valid_queued(entry, offset) for entry in queued):
+            return False
     if state["first"] is not None and not _is_decimal_text(state["first"]):
         return False
     if state["asked"] is not None and not _is_ask(state["asked"]):
         return False
     if state["cwd"] is not None and not isinstance(state["cwd"], str):
         return False
-    return _valid_turn(state["turn"]) and _valid_open_sessions(state["traces"], state["stretch"])
+    return (_valid_turn(state["turn"], turn_fields)
+            and _valid_open_sessions(state["traces"], state["stretch"], trace_fields))
 
 
 def _first_time(path, kind, offset):
@@ -1186,20 +1351,25 @@ def _first_time(path, kind, offset):
 
 
 def load_state(ctx, state, path, kind, offset):
-    """(state, upgraded) of the session object of a cursor entry. An entry of the first version
-    is completed, so that its file goes on from its offset; (None, False) when the object is in
-    neither shape. OSError when the session file cannot be read."""
-    if _valid_session(state, kind, offset):
+    """(state, upgraded) of the session object of a cursor entry. An entry of an earlier shape is
+    completed, so that its file goes on from its offset; (None, False) when the object is in no
+    shape the reader knows. OSError when the session file cannot be read."""
+    if _valid_session(state, kind, offset, "current"):
         return _copy_session(state), False
-    if not _valid_session(state, kind, offset, first_version=True):
+    if _valid_session(state, kind, offset, "first"):
+        role = ctx.roles.get(state["agent"])
+        calls = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
+                      dispatch=[]) for call in state["calls"]]
+        state = dict(state, calls=calls, first=_first_time(path, kind, offset), asked=None, turn=None,
+                     traces={}, stretch={}, cwd=None)
+    elif not _valid_session(state, kind, offset, "hierarchy"):
         return None, False
-    full = _new_session(kind)
-    full.update(state)
-    role = ctx.roles.get(state["agent"])
-    full["calls"] = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
-                          dispatch=[]) for call in state["calls"]]
-    full["first"] = _first_time(path, kind, offset)
-    return full, True
+    turn = state["turn"]
+    return _copy_session(dict(
+        state, cmodel=state["model"] if kind == "pi" else None, skill=None, queued=[],
+        calls=[dict(call, kind=None, skills=[]) for call in state["calls"]],
+        turn=dict(turn, skills=[]) if turn else None,
+        traces=dict((key, dict(entry, skills=[])) for key, entry in state["traces"].items()))), True
 
 
 # ---------------------------------------------------------------- what an export keeps of the whole tree
@@ -1294,11 +1464,110 @@ def _read_table(path, role):
     return table
 
 
+# ---------------------------------------------------------------- why a tool call failed
+
+ERROR_TAGS = re.compile(r"</?tool_use_error>")
+LOCK_BUSY = re.compile(r"with-lock: \S.* is still held after \d+s")
+PI_STATUS = ("Command exited with code ", "Command timed out after ", "Command aborted", "Command terminated")
+PI_EXIT = re.compile(r"Command exited with code (-?\d+)")
+CLAUDE_EXIT = re.compile(r"Exit code (-?\d+)")
+STATUS_MESSAGE_CHARS = 256
+PERMISSION = re.compile(r"Permission (for this (action|command|tool use) was denied|denied for \S+:"
+                        r"|to use .* has been denied)|The user doesn't want to proceed with this tool use"
+                        r"|The server-side auto mode classifier|Blocked: ")
+# (error type, tools it applies to or None for all, the first line of a failed result) per CLI
+FIRST_LINES = {
+    "pi": (("edit_mismatch", ("edit",), re.compile(r"Could not find (the exact text|edits\[\d+\])|Found \d+ occurrences of")),
+           ("aborted", None, re.compile(r"Operation aborted")),
+           ("invalid_input", None, re.compile(r"Tool \S+ not found|Validation failed for tool"))),
+    "claude": (("edit_mismatch", ("Edit", "MultiEdit"),
+                re.compile(r"String to replace not found|Found \d+ matches of the string to replace")),
+               ("permission_denied", None, PERMISSION),
+               ("aborted", None, re.compile(r"\[Request interrupted by user")),
+               ("invalid_input", None, re.compile(r"No such tool available|InputValidationError|Error: Tool '.*' not found"
+                                                  r"|File content \(\d+ tokens\) exceeds maximum allowed tokens")))}
+FIXED_MESSAGES = {"command_exit_nonzero": "command exited with code %s", "lock_busy": "command exited with code %s",
+                  "command_timeout": "command timed out", "edit_mismatch": "edit text not found",
+                  "permission_denied": "permission denied", "aborted": "aborted", "invalid_input": "invalid input",
+                  "unknown": "tool error", "model_error": "model error",
+                  "empty_model_response": "empty model response"}
+
+
+def _lines(text):
+    """The lines of a result that are not empty, without the tags Claude Code puts around errors."""
+    stripped = (line.rstrip() for line in ERROR_TAGS.sub("", text).split("\n"))
+    return [line for line in stripped if line]
+
+
+def message_line(text, cleaner):
+    """A line a tool or a provider wrote, as a status message: cleaned first and then cut, so a
+    cut never leaves a part of a secret that the patterns no longer see."""
+    return cleaner.clean(text)[0][:STATUS_MESSAGE_CHARS]
+
+
+def tool_failure(kind, name, text, cleaner):
+    """{"type", "code", "message"} of a failed tool call from the text of its result; the text
+    itself is not kept. cleaner is None while the capture is not full: the message is fixed."""
+    shell = name == SHELL_TOOLS[kind]
+    lines = _lines(text)
+    first = lines[0] if lines else ""
+    status = None       # the index of the status line
+    if shell and lines:
+        if kind == "pi" and lines[-1].startswith(PI_STATUS):
+            status = len(lines) - 1
+        elif kind == "claude" and CLAUDE_EXIT.fullmatch(first):
+            status = 0
+    said = "" if status is None else lines[status]
+    match = (PI_EXIT if kind == "pi" else CLAUDE_EXIT).fullmatch(said)
+    code = int(match.group(1)) if match and len(match.group(1)) <= 18 else None
+    timed_out = "Command timed out after"
+    if shell and (said.startswith(timed_out) if kind == "pi"
+                  else first.startswith(timed_out) or (status == 0 and lines[-1].startswith(timed_out))):
+        error = "command_timeout"
+    elif shell and code == 75 and any(LOCK_BUSY.match(line) for line in lines):
+        error = "lock_busy"
+    elif shell and code not in (None, 0):
+        error = "command_exit_nonzero"
+    elif said == "Command aborted":
+        error = "aborted"
+    else:
+        error = next((error for error, tools, pattern in FIRST_LINES[kind]
+                      if (tools is None or name in tools) and pattern.match(first)), "unknown")
+    fixed = FIXED_MESSAGES[error]
+    message = fixed % code if "%s" in fixed else fixed
+    if cleaner is not None and lines:
+        body = "\n".join(line for index, line in enumerate(lines) if index != status)
+        # a private key spans lines, so it is taken out before one line is chosen
+        body = _lines(PEM.sub(REDACTED, body))
+        message = message_line(body[-1] if body else said, cleaner)
+    return {"type": error, "code": code, "message": message}
+
+
+def model_failure(stop, output, response_id, said, cleaner):
+    """(error type, status message) of a call of the model that failed or gave nothing, else None.
+    said is the errorMessage of the response; cleaner is None while the capture is not full."""
+    if stop == "error":
+        error = "model_error"
+    elif stop == "aborted":
+        error = "aborted"
+    elif _tokens(output) == 0 and response_id is None:
+        error = "empty_model_response"
+    else:
+        return None
+    message = FIXED_MESSAGES[error]
+    if cleaner is not None and isinstance(said, str):
+        lines = _lines(PEM.sub(REDACTED, said))
+        if lines:
+            message = message_line(lines[0], cleaner)
+    return error, message
+
+
 class Context:
     """What an export cycle reads once for every session file."""
 
     def __init__(self, cfg):
         self.full = cfg.capture_full
+        self.cleaner = cfg.cleaner
         self.round_id = cfg.round_id
         self.round_trace = trace_id(cfg.round_id, None)
         self.round_span = round_span_id(cfg.round_id)
@@ -1306,9 +1575,33 @@ class Context:
         self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
         self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
         self.dispatches = []        # those of the tool_call records this cycle made
+        self.read_phases()
+
+    def read_phases(self):
+        """The transition log and the time of this read, both taken under the shared phases.lock.
+        A log that cannot be read is an empty one."""
+        import fcntl
+        lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            self.read_ns = ns_of(time.time())
+            try:
+                self.phases = read_transitions()
+            except OSError:
+                self.phases = {}
+        finally:
+            os.close(lock)
+
+    def phase_at(self, item, start):
+        """The phase of the item at the time, in nanoseconds, or None. The log is read again for a
+        time after the last read: a sample may have added a line since."""
+        if start > self.read_ns:
+            self.read_phases()
+        line = phase_line_at(self.phases, item, start)
+        return line[2] if line else None
 
 
-# ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
+# ---- the command of a tool call: its words, its `herdr agent prompt` runs, its kind
 
 HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"\\]+))""")
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
@@ -1369,21 +1662,190 @@ def _shell_step(words, table):
             table[match.group(1)] = text
 
 
-def dispatch_runs(command, pwd):
-    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs of a shell command
-    that ran in pwd, in their order, at most MAX_RUNS. Only the command and pwd are read."""
-    if "herdr" not in command:
-        return []
-    lexer = shlex.shlex(_without_heredocs(command), posix=True, punctuation_chars=PUNCTUATION)
+# What a scan for comments steps over: an escaped character, a continued line, a quoted text;
+# the group is a comment: a # that starts a word, to the end of its line.
+SHELL_COMMENT = re.compile(r"""\\[^\n]\#*|\\\n|'[^']*'|"[^"\\]*(?:\\.[^"\\]*)*"|(?<![^\s;&|()<>])(\#[^\n]*)""", re.S)
+
+
+def _without_comments(command):
+    """The command without its comments, their line ends kept. shlex would take a # inside a
+    word for a comment too, and would drop the line end with it."""
+    return SHELL_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), command)
+
+
+def command_tokens(command):
+    """The words and punctuation of a shell command, without its here-documents; None when it is
+    not a text or cannot be read as words."""
+    if not isinstance(command, str):
+        return None
+    lexer = shlex.shlex(_without_comments(_without_heredocs(command)), posix=True, punctuation_chars=PUNCTUATION)
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
-        tokens = list(lexer)
+        return list(lexer)
     except ValueError:
-        return []
-    commands, words = [], []
+        return None
+
+
+def _is_punctuation(token):
+    return token != "" and all(c in PUNCTUATION for c in token)
+
+
+def simple_commands(tokens):
+    """The words of each simple command, without its redirections."""
+    commands, words, target = [], [], False
     for token in tokens:
-        if token and all(c in PUNCTUATION for c in token):
+        if _is_punctuation(token):
+            target = token[0] in "<>"
+            if not target:
+                commands.append(words)
+                words = []
+        elif target:
+            target = False
+        else:
+            words.append(token)
+    commands.append(words)
+    return [words for words in commands if words]
+
+
+KEYWORDS = ("!", "if", "then", "elif", "else", "while", "until", "do", "{")
+INTERPRETERS = ("bash", "sh", "python", "python3")
+
+
+def _program_name(word):
+    return word.rsplit("/", 1)[-1]
+
+
+def program(words):
+    """The index of the program word of a simple command, or None when it has no program."""
+    index, count = 0, len(words)
+
+    def skip(test):
+        nonlocal index
+        while index < count and test(words[index]):
+            index += 1
+
+    while index < count:
+        word = words[index]
+        if word == "for":
+            return None
+        if word in KEYWORDS or word in ("command", "exec", "nohup") or ASSIGNMENT.match(word):
+            index += 1
+        elif word == "env":
+            index += 1
+            skip(lambda w: w.startswith("-") or ASSIGNMENT.match(w))
+        elif word == "time":
+            index += 1
+            skip(lambda w: w == "-p")
+        elif word == "timeout":
+            index += 1
+            skip(lambda w: w.startswith("-"))
+            index += 1      # the duration
+        else:
+            break
+    if index >= count:
+        return None
+    name = _program_name(words[index])
+    if name not in INTERPRETERS:
+        return index
+    python = name.startswith("python")
+    for at in range(index + 1, count):
+        option = words[at]
+        if not option.startswith("-"):
+            return at       # the script
+        if python and option == "-m":
+            return at + 1 if at + 1 < count else index
+        if option == "-c" if python else not option.startswith("--") and "c" in option:
+            return index    # its code is a text, not a script
+    return index
+
+
+# The kinds of a command, the first one winning.
+KINDS = ("wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git")
+
+
+def _simple_kind(words):
+    at = program(words)
+    if at is None:
+        return None
+    parts = words[at].split("/")
+    name = parts[-1]
+    follows = next((w for w in words[at + 1:] if not w.startswith("-")), None)
+    if name in ("walden", "herdr", "git"):
+        return name
+    if name == "wait.py":
+        return "wait"
+    if name == "with-lock.sh":
+        return "lock"
+    if name == "sleep":
+        return "poll"
+    if name == "run-proofs.py":
+        return "proofs"
+    if (name.endswith(".test.sh") or name in ("pytest", "bats")
+            or (name in ("run.sh", "lint.sh") and parts[-2:-1] == ["tests"])
+            or (name in ("go", "cargo", "npm", "pnpm", "yarn", "make") and follows == "test")):
+        return "test"
+    return None
+
+
+def command_kind(tokens):
+    """The kind of a command from its tokens; "other" when it matches none, or has none."""
+    found = set(_simple_kind(words) for words in simple_commands(tokens or []))
+    return next((kind for kind in KINDS if kind in found), "other")
+
+
+# A skill name is exported in metadata capture, so a text that is not a name is not one.
+SKILL_NAME = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+SKILL_PROMPT = re.compile(r'<skill name="([^"]+)"')
+SKILL_READERS = ("cat", "head", "sed", "less", "more", "nl")
+READ_TOOLS = {"pi": ("read", "path"), "claude": ("Read", "file_path")}
+
+
+def _skill_name(value):
+    return value if isinstance(value, str) and SKILL_NAME.fullmatch(value) else None
+
+
+def _skill_of_path(path):
+    """The skill of a path that ends with skills/<name>/SKILL.md, else None."""
+    parts = path.split("/") if isinstance(path, str) else []
+    if len(parts) < 3 or parts[-1] != "SKILL.md" or parts[-3] != "skills":
+        return None
+    return _skill_name(parts[-2])
+
+
+def call_skills(kind, name, arguments, tokens):
+    """The skills a tool call loads, in order, each once: by the Skill tool, the read tool, or a
+    shell command that reads a SKILL.md. tokens are those of the command of a shell tool call."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    read, key = READ_TOOLS[kind]
+    found = []
+    if kind == "claude" and name == "Skill":
+        found = [_skill_name(arguments.get("skill"))]
+    elif name == read:
+        found = [_skill_of_path(arguments.get(key))]
+    elif name == SHELL_TOOLS[kind]:
+        for words in simple_commands(tokens or []):
+            at = program(words)
+            if at is not None and _program_name(words[at]) in SKILL_READERS:
+                found.extend(_skill_of_path(word) for word in words[at + 1:])
+    return _merged([], found, MAX_CALL_SKILLS)
+
+
+def _merged(skills, more, most):
+    """skills with those of more that it lacks, at most `most`."""
+    for name in more:
+        if name and name not in skills and len(skills) < most:
+            skills.append(name)
+    return skills
+
+
+def dispatch_runs(tokens, pwd):
+    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs among the tokens of a
+    command that ran in pwd, in their order, at most MAX_RUNS. Only the tokens and pwd are read."""
+    commands, words = [], []
+    for token in tokens or []:
+        if _is_punctuation(token):
             commands.append(words)
             words = []
         else:
@@ -1404,6 +1866,17 @@ def dispatch_runs(command, pwd):
                     runs.append([agent, None if text is None else sha(text.strip(), 16)])
         _shell_step(words, table)
     return runs[:MAX_RUNS]
+
+
+def _queued_text(line):
+    """The text of a Claude Code line that queues a prompt taken while the agent was working,
+    or None when the line is not one."""
+    attachment = line.get("attachment")
+    if line.get("type") != "attachment" or not isinstance(attachment, dict):
+        return None
+    if attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt":
+        return None
+    return attachment["prompt"] if isinstance(attachment.get("prompt"), str) else None
 
 
 class Reader:
@@ -1429,6 +1902,8 @@ class Reader:
         if self.kind == "claude" and obj.get("isSidechain") is True:
             return
         moment = _iso_seconds(obj.get("timestamp"))
+        # the timestamp of a queued prompt is when it was sent, not when the line was written
+        queued = self.kind == "claude" and _queued_text(obj) is not None
         try:
             if self.kind == "pi":
                 self.pi_line(start, obj, moment)
@@ -1436,7 +1911,7 @@ class Reader:
                 self.claude_line(start, obj, moment)
         except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
             pass    # a line of a shape nobody foresaw is skipped: it never stops the file
-        if moment is not None:
+        if moment is not None and not queued:
             self.s["time"] = _fmt(moment)
             if self.s["first"] is None:
                 self.s["first"] = self.s["time"]
@@ -1450,17 +1925,20 @@ class Reader:
             s["agent"] = _name(obj.get("name")) or s["agent"]
         elif kind == "model_change":
             s["model"] = _name(obj.get("modelId")) or s["model"]
+            s["cmodel"] = _name(obj.get("modelId")) or s["cmodel"]
             s["provider"] = _name(obj.get("provider")) or s["provider"]
         elif kind == "compaction":
-            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment)
+            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment, obj.get("tokensBefore"))
         elif kind == "message" and isinstance(obj.get("message"), dict):
             message = obj["message"]
             role = message.get("role")
             if role == "user":
                 self.complete_turn()
                 when = _ms_seconds(message.get("timestamp"))
-                self.prompt(start, _text_parts(message.get("content")) or "",
-                            when if when is not None else moment)
+                text = _text_parts(message.get("content")) or ""
+                self.prompt(start, text, when if when is not None else moment)
+                match = SKILL_PROMPT.match(text)
+                s["skill"] = _skill_name(match.group(1)) if match else None
             elif role == "assistant":
                 self.complete_turn()
                 self.pi_response(start, obj, message, moment)
@@ -1481,17 +1959,23 @@ class Reader:
                 if isinstance(content, list) else []
             if results:
                 s["prompt"] = None
+                s["skill"] = None
                 for part in results:
                     self.claude_result(part, moment)
                 return
             if isinstance(content, str) or (isinstance(content, list) and any(
                     isinstance(p, dict) and p.get("type") == "text" for p in content)):
+                self.take_queued()
                 self.finalize_held()
                 self.complete_turn()
                 self.prompt(start, _text_parts(content) or "", moment,
                             summary=obj.get("isCompactSummary") is True)
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
-            self.compaction(start, _name(obj.get("uuid")), None, moment)
+            meta = obj.get("compactMetadata") if isinstance(obj.get("compactMetadata"), dict) else {}
+            self.compaction(start, _name(obj.get("uuid")), None, moment, meta.get("preTokens"),
+                            meta.get("postTokens"), meta.get("durationMs"))
+        elif _queued_text(obj) is not None:
+            self.queue(start, _queued_text(obj), moment)
 
     # ------------------------------------------------------------ prompts and items
 
@@ -1506,8 +1990,29 @@ class Reader:
         if item:
             s["item"] = item
         s["prompt"] = start
+        s["skill"] = None
         if self.ctx.full:
             self.prompts = {start: text[:MAX_KEPT]}
+
+    def queue(self, start, text, when):
+        """A prompt taken while the agent was working: noted, and handled by take_queued."""
+        moment = when if when is not None else _dec(self.s["time"])
+        nanos = None if moment is None else _time_ns(moment)
+        self.s["queued"].append([start, nanos, sha(text.strip(), 16), self.prompt_item(text)])
+        del self.s["queued"][:-MAX_QUEUED]
+
+    def take_queued(self):
+        """The queued prompts take effect, in their order: before the response they reach."""
+        s = self.s
+        queued, s["queued"] = s["queued"], []
+        for offset, when, digest, item in queued:
+            self.finalize_held()
+            self.complete_turn()
+            if item:
+                s["item"] = item
+            s["prompt"] = offset
+            s["skill"] = None
+            s["asked"] = None if when is None else [digest, when]
 
     def prompt_item(self, text):
         items = self.ctx.items
@@ -1565,7 +2070,7 @@ class Reader:
 
     def open_session(self, item):
         """The open session of the trace of item."""
-        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": []})
+        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": [], "skills": []})
 
     def in_session(self, item, times):
         """Takes a child into the open session of its trace; the span identifier of that session."""
@@ -1606,6 +2111,8 @@ class Reader:
                 attrs["factory.item.id"] = key
             attrs.update(self.agent_attrs())
             attrs["factory.scope"] = self.scope(key or None)
+            if entry["skills"]:
+                attrs["factory.skills.loaded"] = ",".join(entry["skills"])
             parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
             self.add_nanos("agent.session", self.session_span(key), parent, key or None,
                            (entry["start"], entry["end"]), None, attrs, {},
@@ -1639,6 +2146,11 @@ class Reader:
         return times
 
     def add_nanos(self, name, span_id, parent, item, times, status, attrs, content, links):
+        """Every span of a session goes through here. One of an item gets the phase the item was
+        in when the span started."""
+        phase = self.ctx.phase_at(item, times[0]) if item else None
+        if phase:
+            attrs["factory.item.phase"] = phase
         content = {k: v for k, v in content.items() if v}
         for text in content.values():
             self.content += min(len(text.encode("utf-8", "replace")), MAX_TEXT)
@@ -1664,9 +2176,10 @@ class Reader:
     def span_id(self, name, key):
         return sha("%s\0%s\0%s" % (name, self.session, key), 16)
 
-    def emit_response(self, rid, attrs, start, end, item, source, scope, content):
+    def emit_response(self, rid, attrs, start, end, item, source, scope, content, failure, skill=None):
         """A complete response: its gen_ai.chat record, and its turn, which opens. The span
-        identifier of the agent.turn span that the turn will become."""
+        identifier of the agent.turn span that the turn will become. failure is that of
+        model_failure; skill, the one its prompt loaded."""
         turn = self.span_id("agent.turn", rid)
         asked, self.s["asked"] = self.s["asked"], None
         if asked:       # the prompt this response answers goes into the open session of its trace
@@ -1676,10 +2189,15 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = scope
-        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
-                         attrs, content, [])
+        if failure:
+            attrs["error.type"] = failure[0]
+        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end,
+                         "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure[1]
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
-                          "start": times[0] if times else None, "end": times[1] if times else None}
+                          "start": times[0] if times else None, "end": times[1] if times else None,
+                          "skills": [skill] if skill else []}
         return turn
 
     def widen_turn(self, span_id, times):
@@ -1707,38 +2225,64 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(turn["item"], turn["source"]))
         attrs["factory.scope"] = turn["scope"]
+        if turn["skills"]:
+            attrs["factory.skills.loaded"] = ",".join(turn["skills"])
         links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if turn["item"] else []
         times = (turn["start"], turn["end"])
         self.add_nanos("agent.turn", turn["span"], self.in_session(turn["item"], times), turn["item"], times,
                        None, attrs, {}, links)
+        _merged(self.open_session(turn["item"])["skills"], turn["skills"], MAX_SKILLS)
 
-    def compaction(self, start, entry_id, usage, moment):
+    def compaction(self, start, entry_id, usage, moment, before, after=None, duration=None):
+        """The agent.compaction record of a compaction line: before and after are the sizes of
+        the context in tokens, duration in milliseconds, each when the session records it."""
         item, source = self.choose(None)
         entry_id = entry_id or "@%d:%d" % (self.generation, start)
-        attrs = {}
+        attrs = {"gen_ai.operation.name": "compaction"}
+        if self.s["conversation"]:
+            attrs["gen_ai.conversation.id"] = self.s["conversation"]
+        if self.s["cmodel"]:
+            attrs["gen_ai.request.model"] = self.s["cmodel"]
+        for key, value in (("before", before), ("after", after)):
+            if _count(value) is not None:
+                attrs["factory.compaction.tokens_" + key] = value
         if isinstance(usage, dict):
             self.tokens(attrs, usage.get("input"), usage.get("output"), usage.get("cacheRead"), usage.get("cacheWrite"))
             self.pi_cost(attrs, usage)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = self.scope(item)
-        times = self.times(moment, moment)
+        end = moment if moment is not None else _dec(self.s["time"])
+        begin = _dec(self.s["time"])        # the line before it
+        if _count(duration) is not None and end is not None:
+            begin = max(end - Decimal(duration) / 1000, Decimal(0))
+        times = self.times(begin, end)
         if times is not None:
             self.add_nanos("agent.compaction", self.span_id("agent.compaction", entry_id),
                            self.in_session(item, times), item, times, None, attrs, {}, [])
 
     # ------------------------------------------------------------ tool calls
 
-    def command_runs(self, arguments):
-        """The dispatches of a tool call, from the folder the line that holds it ran in."""
+    def read_call(self, name, arguments):
+        """What the cursor keeps of the arguments of a tool call: the dispatches of its command,
+        from the folder the line that holds it ran in, and the kind of a shell tool call."""
         command = arguments.get("command") if isinstance(arguments, dict) else None
-        return dispatch_runs(command, self.s["cwd"]) if isinstance(command, str) else []
+        shell = name == SHELL_TOOLS[self.kind]
+        # one reading of the command serves everything; a command that nothing asks about is not read
+        tokens = command_tokens(command) if shell or (isinstance(command, str) and "herdr" in command) else None
+        return {"dispatch": dispatch_runs(tokens, self.s["cwd"]),
+                "kind": command_kind(tokens) if shell else None,
+                "skills": call_skills(self.kind, name, arguments, tokens)}
 
-    def pend(self, call_id, name, parent, item, source, scope, when, line, runs):
+    def pending(self, call_id, name, parent, item, source, scope, when, line, reading):
+        """A tool call whose result is not read yet, as the cursor keeps it."""
+        return dict(reading, id=call_id, parent=parent, item=item, source=source, scope=scope,
+                    name=name, start=_fmt(when), line=line)
+
+    def pend(self, call):
         calls = self.s["calls"]
-        calls[:] = [c for c in calls if c["id"] != call_id]
-        calls.append({"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
-                      "name": name, "start": _fmt(when), "line": line, "dispatch": runs})
+        calls[:] = [c for c in calls if c["id"] != call["id"]]
+        calls.append(call)
         del calls[:-MAX_CALLS]
 
     def pop_call(self, call_id):
@@ -1787,6 +2331,8 @@ class Reader:
         obj = self.reread(offset)
         if obj is None:
             return None
+        if self.kind == "claude" and _queued_text(obj) is not None:
+            return None if obj.get("isSidechain") is True else _queued_text(obj)
         message = obj.get("message") if isinstance(obj.get("message"), dict) else {}
         if self.kind == "pi":
             if obj.get("type") != "message" or message.get("role") != "user":
@@ -1799,8 +2345,13 @@ class Reader:
             return None
         return _text_parts(content)
 
-    def emit_call(self, call, end, error, text, duration):
-        """The agent.tool_call record of a call whose result is read."""
+    def failure(self, name, content):
+        """Why the call of this tool failed, from the content of its result."""
+        return tool_failure(self.kind, name, _text_parts(content) or "", self.ctx.cleaner if self.ctx.full else None)
+
+    def emit_call(self, call, end, failure, text, duration):
+        """The agent.tool_call record of a call whose result is read; failure is None when it
+        did not fail."""
         if self.kind == "pi":
             start = None
             if end is not None:
@@ -1813,13 +2364,27 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(call["item"], call["source"]))
         attrs["factory.scope"] = call["scope"]
+        if call["name"] == SHELL_TOOLS[self.kind]:
+            attrs["factory.cmd.kind"] = call["kind"] or "other"     # None: saved by an earlier version
+        if call["skills"]:
+            attrs["factory.skill.name"] = call["skills"][0]
+        if failure:
+            attrs["error.type"] = failure["type"]
+            attrs["factory.tool.timed_out"] = failure["type"] == "command_timeout"
+            if failure["code"] is not None:
+                attrs["process.exit_code"] = failure["code"]
         content = {}
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
             content["gen_ai.tool.call.result"] = text
         times = self.add("agent.tool_call", self.span_id("agent.tool_call", call["id"]), call["parent"],
-                         call["item"], start, end, "error" if error else None, attrs, content, [])
+                         call["item"], start, end, "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure["message"]
         self.widen_turn(call["parent"], times)
+        turn = self.s["turn"]
+        if times is not None and turn is not None and turn["span"] == call["parent"]:
+            _merged(turn["skills"], call["skills"], MAX_SKILLS)
         if times is not None and call["dispatch"]:
             record = self.records[-1]
             trace = trace_id(self.ctx.round_id, call["item"])
@@ -1845,7 +2410,7 @@ class Reader:
                     if self.ctx.full:
                         self.args[part["id"]] = text[:MAX_KEPT]
                 calls.append((part["id"], _name(part.get("name")), moment,
-                              self.command_runs(part.get("arguments"))))
+                              self.read_call(part.get("name"), part.get("arguments"))))
             elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
                 thinking.append(part["thinking"])
             elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
@@ -1855,12 +2420,16 @@ class Reader:
         attrs = {"gen_ai.operation.name": "chat"}
         provider = _name(message.get("provider")) or s["provider"]
         model = _name(message.get("model")) or s["model"]
+        s["cmodel"] = model or s["cmodel"]
         if provider:
             attrs["gen_ai.provider.name"] = provider
         if model:
             attrs["gen_ai.request.model"] = model
         if _name(message.get("responseModel")):
             attrs["gen_ai.response.model"] = message["responseModel"]
+        elif model:
+            attrs["gen_ai.response.model"] = model
+            attrs["factory.model.inferred"] = True
         if _name(message.get("responseId")):
             attrs["gen_ai.response.id"] = message["responseId"]
         if s["conversation"]:
@@ -1874,12 +2443,16 @@ class Reader:
         duration = duration if duration is not None and duration >= 0 else 0
         end = begin + Decimal(duration) / 1000 if begin is not None else None
         content_texts = self.turn_content(s["prompt"], thinking, texts)
+        skill = s["skill"]
         s["prompt"] = None
+        s["skill"] = None
         scope = self.scope(item, names)
-        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
-        for call_id, name, when, runs in calls:
-            self.pend(call_id, name, span_id, item, source, scope,
-                      when if when is not None else _dec(s["time"]), start, runs)
+        failure = model_failure(message.get("stopReason"), usage.get("output"), _name(message.get("responseId")),
+                                message.get("errorMessage"), self.ctx.cleaner if self.ctx.full else None)
+        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts, failure, skill)
+        for call_id, name, when, reading in calls:
+            self.pend(self.pending(call_id, name, span_id, item, source, scope,
+                                   when if when is not None else _dec(s["time"]), start, reading))
 
     def turn_content(self, prompt, thinking, texts):
         if not self.ctx.full:
@@ -1889,6 +2462,7 @@ class Reader:
 
     def pi_result(self, message, moment):
         self.s["prompt"] = None
+        self.s["skill"] = None
         call = self.pop_call(message.get("toolCallId"))
         if call is None:
             return
@@ -1898,7 +2472,8 @@ class Reader:
         duration = _count(message.get("durationMs"))
         duration = duration if duration is not None and duration >= 0 else 0
         text = _text_parts(message.get("content")) if self.ctx.full else None
-        self.emit_call(call, end, message.get("isError") is True, (text or "")[:MAX_KEPT], duration)
+        failure = self.failure(call["name"], message.get("content")) if message.get("isError") is True else None
+        self.emit_call(call, end, failure, (text or "")[:MAX_KEPT], duration)
 
     # ------------------------------------------------------------ Claude Code
 
@@ -1912,6 +2487,7 @@ class Reader:
             self.late_part(start, message, moment)
             return
         if not (held and mid and held["id"] == mid):
+            self.take_queued()
             self.finalize_held()
             self.complete_turn()
             self.checkpoint = (start, _copy_session(s), len(self.records))
@@ -1920,6 +2496,8 @@ class Reader:
             self.held = {"id": mid, "first": start, "begin": begin if begin is not None else moment,
                          "end": None, "usage": None, "model": None, "calls": [], "results": {}, "names": set(),
                          "thinking": [], "texts": [], "prompt": prompt}
+            # known from its first line: a compact_boundary may come while the response is held
+            s["cmodel"] = _name(model) or s["cmodel"]
         held = self.held
         content = message.get("content")
         if isinstance(content, str):
@@ -1932,7 +2510,7 @@ class Reader:
                 if all(c[0] != part["id"] for c in held["calls"]):
                     held["calls"].append((part["id"], _name(part.get("name")),
                                           moment if moment is not None else _dec(s["time"]), start,
-                                          self.command_runs(part.get("input"))))
+                                          self.read_call(part.get("name"), part.get("input"))))
                 text = _dumps(part["input"]) if "input" in part else None
                 if text:
                     held["names"].update(WORKTREE_PATH.findall(text))
@@ -1957,9 +2535,10 @@ class Reader:
                 text = _dumps(part["input"]) if "input" in part else None
                 if text and self.ctx.full:
                     self.args[part["id"]] = text[:MAX_KEPT]
-                self.pend(part["id"], _name(part.get("name")), last["span"], last["item"], last["source"],
-                          s["turn"]["scope"], moment if moment is not None else _dec(s["time"]), start,
-                          self.command_runs(part.get("input")))
+                self.pend(self.pending(part["id"], _name(part.get("name")), last["span"], last["item"],
+                                       last["source"], s["turn"]["scope"],
+                                       moment if moment is not None else _dec(s["time"]), start,
+                                       self.read_call(part.get("name"), part.get("input"))))
 
     def claude_result(self, part, moment):
         call_id = part.get("tool_use_id")
@@ -1967,14 +2546,18 @@ class Reader:
         if self.ctx.full:
             text = (_text_parts(part.get("content")) or "")[:MAX_KEPT]
         end = moment if moment is not None else _dec(self.s["time"])
-        result = (end, part.get("is_error") is True, text)
+
+        def failure(name):
+            return self.failure(name, part.get("content")) if part.get("is_error") is True else None
+
         held = self.held
-        if held is not None and any(c[0] == call_id for c in held["calls"]):
-            held["results"].setdefault(call_id, result)
+        waiting = next((c for c in held["calls"] if c[0] == call_id), None) if held is not None else None
+        if waiting is not None:
+            held["results"].setdefault(call_id, (end, failure(waiting[1]), text))
             return
         call = self.pop_call(call_id)
         if call is not None:
-            self.emit_call(call, result[0], result[1], result[2], 0)
+            self.emit_call(call, end, failure(call["name"]), text, 0)
 
     def finalize_held(self):
         """The response that was held is complete: its records, its pending calls, `last`."""
@@ -1998,15 +2581,15 @@ class Reader:
         texts = self.turn_content(held["prompt"], held["thinking"], held["texts"])
         end = held["end"] if held["end"] is not None else held["begin"]
         scope = self.scope(item, held["names"])
-        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
-        for call_id, name, when, line, runs in held["calls"]:
+        failure = model_failure(None, usage.get("output_tokens"), held["id"], None, None)
+        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts, failure)
+        for call_id, name, when, line, reading in held["calls"]:
+            call = self.pending(call_id, name, span_id, item, source, scope, when, line, reading)
             if call_id in held["results"]:
                 result = held["results"][call_id]
-                call = {"id": call_id, "parent": span_id, "item": item, "source": source, "scope": scope,
-                        "name": name, "start": _fmt(when), "line": line, "dispatch": runs}
                 self.emit_call(call, result[0], result[1], result[2], 0)
             else:
-                self.pend(call_id, name, span_id, item, source, scope, when, line, runs)
+                self.pend(call)
         s["last"] = {"id": held["id"], "span": span_id, "item": item, "source": source} if held["id"] else None
 
 
@@ -2143,6 +2726,7 @@ def read_to_close(ctx, path, kind, generation, offset, state):
             start = position
             position += len(line)
             reader.feed(start, line)
+    reader.take_queued()
     reader.finalize_held()
     reader.complete_turn()
     return reader, position
@@ -2413,7 +2997,7 @@ def daemon_loop(cfg, interval, sample_interval):
             if time.monotonic() >= next_sample:
                 began = time.monotonic()
                 try:
-                    ok, detail, _count = sample()
+                    ok, detail, _count = sample(cfg)
                     detail = "bin/status.py --json failed (%s)" % detail
                 except Exception as error:  # noqa: BLE001 - never BaseException: SIGTERM must end the daemon
                     ok, detail = False, str(error)
@@ -2941,6 +3525,112 @@ def board_files(item):
             if name.endswith(".md") and (name.startswith(item + "-") or name.startswith(item + "."))]
 
 
+# ---------------------------------------------------------------- the transition log
+
+def ns_of(seconds):
+    return int(round(seconds * 10 ** 6)) * 1000
+
+
+def read_transitions():
+    """{item: [(ns, from, to, time text)]} of state/telemetry/phases.jsonl, each list in time order.
+    A line that is not a transition is skipped. A missing file is an empty log; any other OSError
+    is raised."""
+    import json
+    try:
+        with open(state_path("phases.jsonl"), "rb") as handle:
+            data = handle.read()
+    except FileNotFoundError:
+        return {}
+    log = {}
+    for raw in data.split(b"\n"):
+        try:
+            line = json.loads(raw.decode("utf-8"))
+            when, item, left, entered = line["time"], line["item"], line.get("from"), line["to"]
+            if isinstance(when, bool) or not isinstance(when, (int, float)):
+                continue
+            entry = (ns_of(when), left, entered, "%.6f" % when)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            continue
+        if not (isinstance(item, str) and item and isinstance(entered, str) and entered
+                and (left is None or isinstance(left, str))):
+            continue
+        log.setdefault(item, []).append(entry)
+    for lines in log.values():
+        lines.sort(key=lambda entry: entry[0])      # stable: equal times keep the order of the file
+    return log
+
+
+def phase_line_at(log, item, ns):
+    """The last line of the item that is not after the time, or None."""
+    import bisect
+    lines = log.get(item, [])
+    at = bisect.bisect_right([line[0] for line in lines], ns)
+    return lines[at - 1] if at else None
+
+
+def phase_span_id(rid, item, line):
+    """The identifier of the item.phase span of the phase that the item entered by this line."""
+    return sha("item.phase\0" + rid + "\0" + item + "\0" + line[3] + "\0" + line[2], 16)
+
+
+def append_lines(name, records):
+    """Appends the records to a file of state/telemetry, one line in one write each."""
+    import json
+    if not records:
+        return
+    fd = os.open(state_path(name), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        for record in records:
+            write_line(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def record_transitions(rid):
+    """The time of a sample, taken under phases.lock; a line of the transition log for each item
+    whose phase is not the last one the log holds, and the item.phase span of each phase left.
+    (time, the log with the lines appended here, number of spans)."""
+    import fcntl
+    lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        moment = time.time()
+        rows = read_item_rows(read_lines(os.path.join(ROOT, "board", "STATUS.md")) or [])
+        try:
+            log = read_transitions()
+        except OSError:
+            say("telemetry: cannot read state/telemetry/phases.jsonl", sys.stderr)
+            return moment, {}, 0
+        lines, spans, seen = [], [], set()
+        for item, phase in rows:
+            if item in seen:
+                continue
+            seen.add(item)
+            last = log[item][-1] if item in log else None
+            if last is not None and last[2] == phase:
+                continue
+            when = round(moment, 6)
+            if last is not None:
+                entered = float(last[3])
+                when = max(when, entered)       # a clock set back never makes a time go back
+                spans.append({"v": 1, "kind": "span", "name": "item.phase",
+                              "span_id": phase_span_id(rid, item, last), "item": item,
+                              "start": entered, "end": when,
+                              "attrs": {"factory.item.phase": last[2], "factory.item.next_phase": phase,
+                                        "factory.item.phase.entry_seen": last[1] is not None}})
+            left = last[2] if last else None
+            lines.append({"v": 1, "time": when, "item": item, "from": left, "to": phase})
+            log.setdefault(item, []).append((ns_of(when), left, phase, "%.6f" % when))
+        # the log first: a sample killed between the two loses the span and never sends it twice
+        append_lines("phases.jsonl", lines)
+        append_lines(SOURCE, spans)
+    finally:
+        os.close(lock)
+    return moment, log, len(spans)
+
+
+# ---------------------------------------------------------------- the sampler state
+
 def valid_lifecycle(data):
     """Whether the sampler state has the shape of the design, field by field."""
     def number(value):
@@ -2962,6 +3652,14 @@ def valid_lifecycle(data):
                 and isinstance(entry.get("entry_seen"), bool)):
             return False
     if not text_map(data.get("questions", {})):
+        return False
+
+    def number_map(value):
+        return isinstance(value, dict) and all(number(v) for v in value.values())
+    if not number_map(data.get("asked", {})):
+        return False
+    opened = data.get("opened", {})
+    if not isinstance(opened, dict) or not all(number_map(v) for v in opened.values()):
         return False
     for key in ("decisions", "signals", "attention"):
         if not texts(data.get(key, [])):
@@ -2997,7 +3695,8 @@ def load_lifecycle():
         os.replace(path, path + ".bad")
         data = None
     data = data if isinstance(data, dict) else {}
-    return {"version": 1, "items": dict(data.get("items", {})), "questions": dict(data.get("questions", {})),
+    return {"version": 1, "questions": dict(data.get("questions", {})),
+            "asked": dict(data.get("asked", {})), "opened": dict(data.get("opened", {})),
             "decisions": list(data.get("decisions", [])), "findings": dict(data.get("findings", {})),
             "signals": list(data.get("signals", [])), "points": list(data.get("points", [])),
             "attention": list(data.get("attention", []))}
@@ -3251,10 +3950,24 @@ def _commit_records():
     return records, ids
 
 
-def sample():
+def _item_log(rid, phases, moment, event, body, item, attrs, content, severity="INFO"):
+    """A log of a board. One that names an item carries the item, its phase at the time of the log
+    and the identifier of the item.phase span of that phase."""
+    record = _log(moment, event, body, item, attrs, content, severity)
+    if item:
+        record["attrs"]["factory.item.id"] = item
+        line = phase_line_at(phases, item, ns_of(record["time"]))
+        if line is not None:
+            record["attrs"]["factory.item.phase"] = line[2]
+            record["span_id"] = phase_span_id(rid, item, line)
+    return record
+
+
+def sample(cfg):
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
     count): not ok when bin/status.py --json failed, with the reason."""
     import fcntl
+    import functools
     import json
     ensure_state()
     try:
@@ -3263,28 +3976,23 @@ def sample():
         raise Fatal("cannot write state/telemetry: %s" % (error.strerror or "error"))
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        moment = time.time()
+        moment, phases, spans = record_transitions(cfg.round_id)    # before bin/status.py, which can take long
         state = load_lifecycle()
         answer, why = run_status()
         records = []
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
-        records.extend(_board_records(state, moment))
+        records.extend(_board_records(state, moment, functools.partial(_item_log, cfg.round_id, phases)))
         commit_records, commit_ids = _commit_records()
         records.extend(commit_records)
-        fd = os.open(state_path(SOURCE), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-        try:
-            for record in records:
-                write_line(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-        finally:
-            os.close(fd)
+        append_lines(SOURCE, records)
         # After the spool: a commit whose record was not written is found again.
         if commit_ids:
             _record_commits(commit_ids)
         write_whole("lifecycle.json", json.dumps(state, sort_keys=True) + "\n")
     finally:
         os.close(lock)
-    return answer is not None, why, len(records)
+    return answer is not None, why, spans + len(records)
 
 
 def _gauge_records(answer, state, moment):
@@ -3312,7 +4020,42 @@ def _gauge_records(answer, state, moment):
     return records
 
 
-def _board_records(state, moment):
+def _finding_records(moment, item, finding, seen, opened, item_log):
+    """The logs of a finding row: one when the finding opens, one when it closes. seen and opened
+    are the last state and the time of the last opening log of each finding of the item."""
+    ident, severity, owner, state, what = finding
+    previous = seen.get(ident)
+    if previous == state:
+        return []
+    seen[ident] = state
+    if previous is None:
+        events = ["opened"] if state == "open" else ["opened", "closed"]
+    elif state == "open":
+        events = ["opened"]
+    elif previous == "open":
+        events = ["closed"]
+    else:
+        events = []         # from one state that is not open to another
+    attrs = {"review.finding.id": ident, "review.finding.severity": severity,
+             "review.finding.owner": owner, "review.finding.state": state}
+    number = re.match(r"^(\d+)\.", ident)
+    if number:
+        attrs["review.round"] = int(number.group(1))
+    records = []
+    now = round(moment, 6)
+    for event in events:
+        extra = {}
+        if event == "opened":
+            opened[ident] = now
+        elif previous == "open" and ident in opened:
+            extra["review.finding.resolution_seconds"] = (ns_of(now) - ns_of(opened[ident])) // 10 ** 9
+        warn = event == "opened" and state == "open" and severity in ("blocker", "major")
+        records.append(item_log(moment, "review.finding." + event, "finding %s %s" % (ident, event), item,
+                                dict(attrs, **extra), {"review.finding.text": what}, "WARN" if warn else "INFO"))
+    return records
+
+
+def _board_records(state, moment, item_log):
     records = []
     status = read_lines(os.path.join(ROOT, "board", "STATUS.md"))
     rows = []
@@ -3320,37 +4063,37 @@ def _board_records(state, moment):
         parts = board_sections(status)
         rows = read_item_rows(status)
         known = set(item for item, _ in rows)
-        for item, phase in rows:
-            entry = state["items"].get(item)
-            if entry is None:
-                state["items"][item] = {"phase": phase, "since": moment, "entry_seen": False}
-            elif entry["phase"] != phase:
-                records.append({"v": 1, "kind": "span", "name": "item.phase", "start": round(entry["since"], 6),
-                                "end": round(max(moment, entry["since"]), 6), "item": item,
-                                "attrs": {"factory.item.phase": entry["phase"], "factory.item.next_phase": phase,
-                                          "factory.item.phase.entry_seen": entry["entry_seen"]}})
-                state["items"][item] = {"phase": phase, "since": moment, "entry_seen": True}
         for number, blocking, asked, item, text, _line in read_questions(parts):
             if number in state["questions"]:
                 continue
             owner = item if item in known else ""
             state["questions"][number] = owner
             when = board_time(asked) if asked else None
-            records.append(_log(moment if when is None else when, "operator.question", "question " + number, owner,
+            if when is not None:
+                state["asked"][number] = when
+            records.append(item_log(moment if when is None else when, "operator.question", "question " + number, owner,
                                 {"operator.question.number": number, "operator.question.blocking": blocking,
                                  "operator.question.by_default": "decided by default:" in text.lower()},
                                 {"operator.question.text": text}))
         for key, decided, number, asked, mark, text in read_decisions(parts):
+            when, then = board_time(decided), board_time(asked) if asked else None
+            if number and number not in state["questions"]:
+                # answered before any sample saw the question: the decision is what is left of it
+                state["questions"][number] = ""
+                found = then if then is not None else when
+                records.append(item_log(moment if found is None else found, "operator.question",
+                                        "question " + number, "", {"operator.question.number": number}, {}))
             if key in state["decisions"]:
                 continue
             state["decisions"].append(key)
-            when, then = board_time(decided), board_time(asked) if asked else None
+            if then is None and number:
+                then = state["asked"].get(number)
             attrs = {"operator.question.number": number or ""}
             if when is not None and then is not None:
                 attrs["wait_seconds"] = int(when - then)
             if mark:
                 attrs["operator.decision.outcome"] = mark
-            records.append(_log(moment if when is None else when, "operator.decision",
+            records.append(item_log(moment if when is None else when, "operator.decision",
                                 "decision of question " + number if number else "decision",
                                 state["questions"].get(number, "") if number else "", attrs,
                                 {"operator.decision.text": text}))
@@ -3361,17 +4104,12 @@ def _board_records(state, moment):
                 if found is not None:
                     lines.extend(found)
             seen = state["findings"].setdefault(item, {})
-            for ident, severity, owner, finding_state, what in read_findings(lines):
-                if ident in seen and seen[ident] == finding_state:
-                    continue
-                seen[ident] = finding_state
-                warn = finding_state == "open" and severity in ("blocker", "major")
-                records.append(_log(moment, "review.finding", "finding %s %s" % (ident, finding_state), item,
-                                    {"review.finding.id": ident, "review.finding.severity": severity,
-                                     "review.finding.owner": owner, "review.finding.state": finding_state},
-                                    {"review.finding.text": what}, "WARN" if warn else "INFO"))
-            if not seen:
-                del state["findings"][item]
+            opened = state["opened"].setdefault(item, {})
+            for finding in read_findings(lines):
+                records.extend(_finding_records(moment, item, finding, seen, opened, item_log))
+            for table, kept in ((state["findings"], seen), (state["opened"], opened)):
+                if not kept:
+                    del table[item]
     retro = read_lines(os.path.join(ROOT, "RETRO.md"))
     if retro is not None:
         for key, stamp, who, fact, source in read_signals(retro):
@@ -3422,8 +4160,8 @@ def parse_args(argv):
     return mode, (interval if interval is not None else 5.0), (sample_interval if sample_interval is not None else 60.0)
 
 
-def run_sample():
-    ok, why, count = sample()
+def run_sample(cfg):
+    ok, why, count = sample(cfg)
     if not ok:
         say("telemetry: bin/status.py --json failed (%s)" % why, sys.stderr)
         return 1
@@ -3447,7 +4185,7 @@ def run(mode, interval, sample_interval):
     if mode == "--final":
         return run_once(cfg, final=True)
     if mode == "--sample":
-        return run_sample()
+        return run_sample(cfg)
     if mode == "--daemon":
         return start_daemon(interval, sample_interval)
     if mode == "--daemon-loop":
