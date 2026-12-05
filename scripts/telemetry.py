@@ -928,14 +928,23 @@ DECIMAL_TEXT = re.compile(r"-?\d+(\.\d+)?")
 WORKTREE_PATH = re.compile(r"(?<![A-Za-z0-9._-])wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)")
 ID_CHARS = r"[A-Za-z0-9._-]"
 FIRST_FIELDS = ("kind", "conversation", "agent", "model", "provider", "item", "prompt", "time", "calls", "last")
-SESSION_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+HIERARCHY_FIELDS = FIRST_FIELDS + ("first", "asked", "turn", "traces", "stretch", "cwd")
+SESSION_FIELDS = HIERARCHY_FIELDS + ("cmodel", "skill", "queued")
 FIRST_CALL_FIELDS = ("id", "parent", "item", "source", "name", "start", "line")
-CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
-TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+HIERARCHY_CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
+CALL_FIELDS = HIERARCHY_CALL_FIELDS + ("kind", "skills")
+HIERARCHY_TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
+TURN_FIELDS = HIERARCHY_TURN_FIELDS + ("skills",)
+HIERARCHY_TRACE_FIELDS = ("start", "end", "asks")
+TRACE_FIELDS = HIERARCHY_TRACE_FIELDS + ("skills",)
 SCOPES = ("item", "round", "integration")
 MAX_ASKS = 64
 MAX_RUNS = 16
 MAX_DISPATCHES = 1024
+MAX_QUEUED = 16
+SHELL_TOOLS = {"pi": "bash", "claude": "Bash"}
+MAX_CALL_SKILLS = 4
+MAX_SKILLS = 32
 
 def session_folders(environ):
     """[(kind, folder)] of the factory: pi and Claude Code, for ROOT and for REAL when they differ."""
@@ -1059,18 +1068,21 @@ def _text_parts(content):
 def _new_session(kind):
     return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
             "item": None, "prompt": None, "time": None, "calls": [], "last": None, "first": None,
-            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None}
+            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None, "cmodel": None,
+            "skill": None, "queued": []}
 
 
 def _copy_session(state):
     copy = dict(state)
-    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]]) for call in state["calls"]]
+    copy["calls"] = [dict(call, dispatch=[list(run) for run in call["dispatch"]], skills=list(call["skills"]))
+                     for call in state["calls"]]
     copy["last"] = dict(state["last"]) if state["last"] else None
     copy["asked"] = list(state["asked"]) if state["asked"] else None
-    copy["turn"] = dict(state["turn"]) if state["turn"] else None
-    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]]))
+    copy["turn"] = dict(state["turn"], skills=list(state["turn"]["skills"])) if state["turn"] else None
+    copy["traces"] = dict((key, dict(entry, asks=[list(ask) for ask in entry["asks"]], skills=list(entry["skills"])))
                           for key, entry in state["traces"].items())
     copy["stretch"] = dict(state["stretch"])
+    copy["queued"] = [list(queued) for queued in state["queued"]]
     return copy
 
 
@@ -1114,26 +1126,44 @@ def _valid_call(call, offset, fields):
             return False
         if not all(_valid_run(run) for run in runs):
             return False
+    if "kind" in fields:
+        if not _texts_or_none(call, ("kind",)) or not _valid_skills(call["skills"], MAX_CALL_SKILLS):
+            return False
     return _is_offset(call["line"], offset)
 
 
-def _valid_turn(turn):
+def _valid_skills(skills, most):
+    return isinstance(skills, list) and len(skills) <= most and all(isinstance(name, str) for name in skills)
+
+
+def _valid_queued(queued, offset):
+    """[offset of its line, time or None, hash of the text, item or None] of a queued prompt."""
+    return (isinstance(queued, list) and len(queued) == 4 and _is_offset(queued[0], offset)
+            and (queued[1] is None or _is_nanos(queued[1])) and _hex16(queued[2]) is not None
+            and (queued[3] is None or isinstance(queued[3], str)))
+
+
+def _valid_turn(turn, fields):
     if turn is None:
         return True
-    if not isinstance(turn, dict) or set(turn) != set(TURN_FIELDS):
+    if not isinstance(turn, dict) or set(turn) != set(fields):
         return False
     if not isinstance(turn["id"], str) or _hex16(turn["span"]) is None or turn["scope"] not in SCOPES:
         return False
     if not _texts_or_none(turn, ("item", "source")):
         return False
+    if "skills" in fields and not _valid_skills(turn["skills"], MAX_SKILLS):
+        return False
     return all(turn[key] is None or _is_nanos(turn[key]) for key in ("start", "end"))
 
 
-def _valid_open_sessions(traces, stretch):
+def _valid_open_sessions(traces, stretch, fields):
     if not isinstance(traces, dict) or not isinstance(stretch, dict):
         return False
     for entry in traces.values():
-        if not isinstance(entry, dict) or set(entry) != {"start", "end", "asks"}:
+        if not isinstance(entry, dict) or set(entry) != set(fields):
+            return False
+        if "skills" in fields and not _valid_skills(entry["skills"], MAX_SKILLS):
             return False
         if not all(entry[key] is None or _is_nanos(entry[key]) for key in ("start", "end")):
             return False
@@ -1143,10 +1173,16 @@ def _valid_open_sessions(traces, stretch):
     return all(_is_nanos(count) for count in stretch.values())
 
 
-def _valid_session(state, kind, offset, first_version=False):
-    """True when a session object read from cursors.json is in the shape the reader writes, or,
-    with first_version, in the ten fields that the first version wrote."""
-    fields = FIRST_FIELDS if first_version else SESSION_FIELDS
+# The shapes of a session object: its fields, those of a pending call, of the turn and of a trace.
+SHAPES = {"current": (SESSION_FIELDS, CALL_FIELDS, TURN_FIELDS, TRACE_FIELDS),
+          "hierarchy": (HIERARCHY_FIELDS, HIERARCHY_CALL_FIELDS, HIERARCHY_TURN_FIELDS, HIERARCHY_TRACE_FIELDS),
+          "first": (FIRST_FIELDS, FIRST_CALL_FIELDS, (), ())}
+
+
+def _valid_session(state, kind, offset, shape):
+    """True when a session object read from cursors.json is in this shape: the one the reader
+    writes, that of the revision session-trace-hierarchy, or the ten fields of the first version."""
+    fields, call_fields, turn_fields, trace_fields = SHAPES[shape]
     if not isinstance(state, dict) or set(state) != set(fields) or state["kind"] != kind:
         return False
     if not _texts_or_none(state, ("conversation", "agent", "model", "provider", "item")):
@@ -1156,7 +1192,6 @@ def _valid_session(state, kind, offset, first_version=False):
     if state["time"] is not None and not _is_decimal_text(state["time"]):
         return False
     calls = state["calls"]
-    call_fields = FIRST_CALL_FIELDS if first_version else CALL_FIELDS
     if not isinstance(calls, list) or len(calls) > MAX_CALLS:
         return False
     if not all(_valid_call(call, offset, call_fields) for call in calls):
@@ -1169,15 +1204,24 @@ def _valid_session(state, kind, offset, first_version=False):
             return False
         if not _texts_or_none(last, ("item", "source")):
             return False
-    if first_version:
+    if shape == "first":
         return True
+    if shape == "current":
+        if not _texts_or_none(state, ("cmodel", "skill")):
+            return False
+        queued = state["queued"]
+        if not isinstance(queued, list) or len(queued) > MAX_QUEUED:
+            return False
+        if not all(_valid_queued(entry, offset) for entry in queued):
+            return False
     if state["first"] is not None and not _is_decimal_text(state["first"]):
         return False
     if state["asked"] is not None and not _is_ask(state["asked"]):
         return False
     if state["cwd"] is not None and not isinstance(state["cwd"], str):
         return False
-    return _valid_turn(state["turn"]) and _valid_open_sessions(state["traces"], state["stretch"])
+    return (_valid_turn(state["turn"], turn_fields)
+            and _valid_open_sessions(state["traces"], state["stretch"], trace_fields))
 
 
 def _first_time(path, kind, offset):
@@ -1199,20 +1243,25 @@ def _first_time(path, kind, offset):
 
 
 def load_state(ctx, state, path, kind, offset):
-    """(state, upgraded) of the session object of a cursor entry. An entry of the first version
-    is completed, so that its file goes on from its offset; (None, False) when the object is in
-    neither shape. OSError when the session file cannot be read."""
-    if _valid_session(state, kind, offset):
+    """(state, upgraded) of the session object of a cursor entry. An entry of an earlier shape is
+    completed, so that its file goes on from its offset; (None, False) when the object is in no
+    shape the reader knows. OSError when the session file cannot be read."""
+    if _valid_session(state, kind, offset, "current"):
         return _copy_session(state), False
-    if not _valid_session(state, kind, offset, first_version=True):
+    if _valid_session(state, kind, offset, "first"):
+        role = ctx.roles.get(state["agent"])
+        calls = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
+                      dispatch=[]) for call in state["calls"]]
+        state = dict(state, calls=calls, first=_first_time(path, kind, offset), asked=None, turn=None,
+                     traces={}, stretch={}, cwd=None)
+    elif not _valid_session(state, kind, offset, "hierarchy"):
         return None, False
-    full = _new_session(kind)
-    full.update(state)
-    role = ctx.roles.get(state["agent"])
-    full["calls"] = [dict(call, scope="item" if call["item"] else "integration" if role == "tester" else "round",
-                          dispatch=[]) for call in state["calls"]]
-    full["first"] = _first_time(path, kind, offset)
-    return full, True
+    turn = state["turn"]
+    return _copy_session(dict(
+        state, cmodel=state["model"] if kind == "pi" else None, skill=None, queued=[],
+        calls=[dict(call, kind=None, skills=[]) for call in state["calls"]],
+        turn=dict(turn, skills=[]) if turn else None,
+        traces=dict((key, dict(entry, skills=[])) for key, entry in state["traces"].items()))), True
 
 
 # ---------------------------------------------------------------- what an export keeps of the whole tree
@@ -1307,11 +1356,110 @@ def _read_table(path, role):
     return table
 
 
+# ---------------------------------------------------------------- why a tool call failed
+
+ERROR_TAGS = re.compile(r"</?tool_use_error>")
+LOCK_BUSY = re.compile(r"with-lock: \S.* is still held after \d+s")
+PI_STATUS = ("Command exited with code ", "Command timed out after ", "Command aborted", "Command terminated")
+PI_EXIT = re.compile(r"Command exited with code (-?\d+)")
+CLAUDE_EXIT = re.compile(r"Exit code (-?\d+)")
+STATUS_MESSAGE_CHARS = 256
+PERMISSION = re.compile(r"Permission (for this (action|command|tool use) was denied|denied for \S+:"
+                        r"|to use .* has been denied)|The user doesn't want to proceed with this tool use"
+                        r"|The server-side auto mode classifier|Blocked: ")
+# (error type, tools it applies to or None for all, the first line of a failed result) per CLI
+FIRST_LINES = {
+    "pi": (("edit_mismatch", ("edit",), re.compile(r"Could not find (the exact text|edits\[\d+\])|Found \d+ occurrences of")),
+           ("aborted", None, re.compile(r"Operation aborted")),
+           ("invalid_input", None, re.compile(r"Tool \S+ not found|Validation failed for tool"))),
+    "claude": (("edit_mismatch", ("Edit", "MultiEdit"),
+                re.compile(r"String to replace not found|Found \d+ matches of the string to replace")),
+               ("permission_denied", None, PERMISSION),
+               ("aborted", None, re.compile(r"\[Request interrupted by user")),
+               ("invalid_input", None, re.compile(r"No such tool available|InputValidationError|Error: Tool '.*' not found"
+                                                  r"|File content \(\d+ tokens\) exceeds maximum allowed tokens")))}
+FIXED_MESSAGES = {"command_exit_nonzero": "command exited with code %s", "lock_busy": "command exited with code %s",
+                  "command_timeout": "command timed out", "edit_mismatch": "edit text not found",
+                  "permission_denied": "permission denied", "aborted": "aborted", "invalid_input": "invalid input",
+                  "unknown": "tool error", "model_error": "model error",
+                  "empty_model_response": "empty model response"}
+
+
+def _lines(text):
+    """The lines of a result that are not empty, without the tags Claude Code puts around errors."""
+    stripped = (line.rstrip() for line in ERROR_TAGS.sub("", text).split("\n"))
+    return [line for line in stripped if line]
+
+
+def message_line(text, cleaner):
+    """A line a tool or a provider wrote, as a status message: cleaned first and then cut, so a
+    cut never leaves a part of a secret that the patterns no longer see."""
+    return cleaner.clean(text)[0][:STATUS_MESSAGE_CHARS]
+
+
+def tool_failure(kind, name, text, cleaner):
+    """{"type", "code", "message"} of a failed tool call from the text of its result; the text
+    itself is not kept. cleaner is None while the capture is not full: the message is fixed."""
+    shell = name == SHELL_TOOLS[kind]
+    lines = _lines(text)
+    first = lines[0] if lines else ""
+    status = None       # the index of the status line
+    if shell and lines:
+        if kind == "pi" and lines[-1].startswith(PI_STATUS):
+            status = len(lines) - 1
+        elif kind == "claude" and CLAUDE_EXIT.fullmatch(first):
+            status = 0
+    said = "" if status is None else lines[status]
+    match = (PI_EXIT if kind == "pi" else CLAUDE_EXIT).fullmatch(said)
+    code = int(match.group(1)) if match and len(match.group(1)) <= 18 else None
+    timed_out = "Command timed out after"
+    if shell and (said.startswith(timed_out) if kind == "pi"
+                  else first.startswith(timed_out) or (status == 0 and lines[-1].startswith(timed_out))):
+        error = "command_timeout"
+    elif shell and code == 75 and any(LOCK_BUSY.match(line) for line in lines):
+        error = "lock_busy"
+    elif shell and code not in (None, 0):
+        error = "command_exit_nonzero"
+    elif said == "Command aborted":
+        error = "aborted"
+    else:
+        error = next((error for error, tools, pattern in FIRST_LINES[kind]
+                      if (tools is None or name in tools) and pattern.match(first)), "unknown")
+    fixed = FIXED_MESSAGES[error]
+    message = fixed % code if "%s" in fixed else fixed
+    if cleaner is not None and lines:
+        body = "\n".join(line for index, line in enumerate(lines) if index != status)
+        # a private key spans lines, so it is taken out before one line is chosen
+        body = _lines(PEM.sub(REDACTED, body))
+        message = message_line(body[-1] if body else said, cleaner)
+    return {"type": error, "code": code, "message": message}
+
+
+def model_failure(stop, output, response_id, said, cleaner):
+    """(error type, status message) of a call of the model that failed or gave nothing, else None.
+    said is the errorMessage of the response; cleaner is None while the capture is not full."""
+    if stop == "error":
+        error = "model_error"
+    elif stop == "aborted":
+        error = "aborted"
+    elif _tokens(output) == 0 and response_id is None:
+        error = "empty_model_response"
+    else:
+        return None
+    message = FIXED_MESSAGES[error]
+    if cleaner is not None and isinstance(said, str):
+        lines = _lines(PEM.sub(REDACTED, said))
+        if lines:
+            message = message_line(lines[0], cleaner)
+    return error, message
+
+
 class Context:
     """What an export cycle reads once for every session file."""
 
     def __init__(self, cfg):
         self.full = cfg.capture_full
+        self.cleaner = cfg.cleaner
         self.round_id = cfg.round_id
         self.round_trace = trace_id(cfg.round_id, None)
         self.round_span = round_span_id(cfg.round_id)
@@ -1345,7 +1493,7 @@ class Context:
         return line[2] if line else None
 
 
-# ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
+# ---- the command of a tool call: its words, its `herdr agent prompt` runs, its kind
 
 HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"\\]+))""")
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
@@ -1406,21 +1554,190 @@ def _shell_step(words, table):
             table[match.group(1)] = text
 
 
-def dispatch_runs(command, pwd):
-    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs of a shell command
-    that ran in pwd, in their order, at most MAX_RUNS. Only the command and pwd are read."""
-    if "herdr" not in command:
-        return []
-    lexer = shlex.shlex(_without_heredocs(command), posix=True, punctuation_chars=PUNCTUATION)
+# What a scan for comments steps over: an escaped character, a continued line, a quoted text;
+# the group is a comment: a # that starts a word, to the end of its line.
+SHELL_COMMENT = re.compile(r"""\\[^\n]\#*|\\\n|'[^']*'|"[^"\\]*(?:\\.[^"\\]*)*"|(?<![^\s;&|()<>])(\#[^\n]*)""", re.S)
+
+
+def _without_comments(command):
+    """The command without its comments, their line ends kept. shlex would take a # inside a
+    word for a comment too, and would drop the line end with it."""
+    return SHELL_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), command)
+
+
+def command_tokens(command):
+    """The words and punctuation of a shell command, without its here-documents; None when it is
+    not a text or cannot be read as words."""
+    if not isinstance(command, str):
+        return None
+    lexer = shlex.shlex(_without_comments(_without_heredocs(command)), posix=True, punctuation_chars=PUNCTUATION)
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
-        tokens = list(lexer)
+        return list(lexer)
     except ValueError:
-        return []
-    commands, words = [], []
+        return None
+
+
+def _is_punctuation(token):
+    return token != "" and all(c in PUNCTUATION for c in token)
+
+
+def simple_commands(tokens):
+    """The words of each simple command, without its redirections."""
+    commands, words, target = [], [], False
     for token in tokens:
-        if token and all(c in PUNCTUATION for c in token):
+        if _is_punctuation(token):
+            target = token[0] in "<>"
+            if not target:
+                commands.append(words)
+                words = []
+        elif target:
+            target = False
+        else:
+            words.append(token)
+    commands.append(words)
+    return [words for words in commands if words]
+
+
+KEYWORDS = ("!", "if", "then", "elif", "else", "while", "until", "do", "{")
+INTERPRETERS = ("bash", "sh", "python", "python3")
+
+
+def _program_name(word):
+    return word.rsplit("/", 1)[-1]
+
+
+def program(words):
+    """The index of the program word of a simple command, or None when it has no program."""
+    index, count = 0, len(words)
+
+    def skip(test):
+        nonlocal index
+        while index < count and test(words[index]):
+            index += 1
+
+    while index < count:
+        word = words[index]
+        if word == "for":
+            return None
+        if word in KEYWORDS or word in ("command", "exec", "nohup") or ASSIGNMENT.match(word):
+            index += 1
+        elif word == "env":
+            index += 1
+            skip(lambda w: w.startswith("-") or ASSIGNMENT.match(w))
+        elif word == "time":
+            index += 1
+            skip(lambda w: w == "-p")
+        elif word == "timeout":
+            index += 1
+            skip(lambda w: w.startswith("-"))
+            index += 1      # the duration
+        else:
+            break
+    if index >= count:
+        return None
+    name = _program_name(words[index])
+    if name not in INTERPRETERS:
+        return index
+    python = name.startswith("python")
+    for at in range(index + 1, count):
+        option = words[at]
+        if not option.startswith("-"):
+            return at       # the script
+        if python and option == "-m":
+            return at + 1 if at + 1 < count else index
+        if option == "-c" if python else not option.startswith("--") and "c" in option:
+            return index    # its code is a text, not a script
+    return index
+
+
+# The kinds of a command, the first one winning.
+KINDS = ("wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git")
+
+
+def _simple_kind(words):
+    at = program(words)
+    if at is None:
+        return None
+    parts = words[at].split("/")
+    name = parts[-1]
+    follows = next((w for w in words[at + 1:] if not w.startswith("-")), None)
+    if name in ("walden", "herdr", "git"):
+        return name
+    if name == "wait.py":
+        return "wait"
+    if name == "with-lock.sh":
+        return "lock"
+    if name == "sleep":
+        return "poll"
+    if name == "run-proofs.py":
+        return "proofs"
+    if (name.endswith(".test.sh") or name in ("pytest", "bats")
+            or (name in ("run.sh", "lint.sh") and parts[-2:-1] == ["tests"])
+            or (name in ("go", "cargo", "npm", "pnpm", "yarn", "make") and follows == "test")):
+        return "test"
+    return None
+
+
+def command_kind(tokens):
+    """The kind of a command from its tokens; "other" when it matches none, or has none."""
+    found = set(_simple_kind(words) for words in simple_commands(tokens or []))
+    return next((kind for kind in KINDS if kind in found), "other")
+
+
+# A skill name is exported in metadata capture, so a text that is not a name is not one.
+SKILL_NAME = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+SKILL_PROMPT = re.compile(r'<skill name="([^"]+)"')
+SKILL_READERS = ("cat", "head", "sed", "less", "more", "nl")
+READ_TOOLS = {"pi": ("read", "path"), "claude": ("Read", "file_path")}
+
+
+def _skill_name(value):
+    return value if isinstance(value, str) and SKILL_NAME.fullmatch(value) else None
+
+
+def _skill_of_path(path):
+    """The skill of a path that ends with skills/<name>/SKILL.md, else None."""
+    parts = path.split("/") if isinstance(path, str) else []
+    if len(parts) < 3 or parts[-1] != "SKILL.md" or parts[-3] != "skills":
+        return None
+    return _skill_name(parts[-2])
+
+
+def call_skills(kind, name, arguments, tokens):
+    """The skills a tool call loads, in order, each once: by the Skill tool, the read tool, or a
+    shell command that reads a SKILL.md. tokens are those of the command of a shell tool call."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    read, key = READ_TOOLS[kind]
+    found = []
+    if kind == "claude" and name == "Skill":
+        found = [_skill_name(arguments.get("skill"))]
+    elif name == read:
+        found = [_skill_of_path(arguments.get(key))]
+    elif name == SHELL_TOOLS[kind]:
+        for words in simple_commands(tokens or []):
+            at = program(words)
+            if at is not None and _program_name(words[at]) in SKILL_READERS:
+                found.extend(_skill_of_path(word) for word in words[at + 1:])
+    return _merged([], found, MAX_CALL_SKILLS)
+
+
+def _merged(skills, more, most):
+    """skills with those of more that it lacks, at most `most`."""
+    for name in more:
+        if name and name not in skills and len(skills) < most:
+            skills.append(name)
+    return skills
+
+
+def dispatch_runs(tokens, pwd):
+    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs among the tokens of a
+    command that ran in pwd, in their order, at most MAX_RUNS. Only the tokens and pwd are read."""
+    commands, words = [], []
+    for token in tokens or []:
+        if _is_punctuation(token):
             commands.append(words)
             words = []
         else:
@@ -1441,6 +1758,17 @@ def dispatch_runs(command, pwd):
                     runs.append([agent, None if text is None else sha(text.strip(), 16)])
         _shell_step(words, table)
     return runs[:MAX_RUNS]
+
+
+def _queued_text(line):
+    """The text of a Claude Code line that queues a prompt taken while the agent was working,
+    or None when the line is not one."""
+    attachment = line.get("attachment")
+    if line.get("type") != "attachment" or not isinstance(attachment, dict):
+        return None
+    if attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt":
+        return None
+    return attachment["prompt"] if isinstance(attachment.get("prompt"), str) else None
 
 
 class Reader:
@@ -1466,6 +1794,8 @@ class Reader:
         if self.kind == "claude" and obj.get("isSidechain") is True:
             return
         moment = _iso_seconds(obj.get("timestamp"))
+        # the timestamp of a queued prompt is when it was sent, not when the line was written
+        queued = self.kind == "claude" and _queued_text(obj) is not None
         try:
             if self.kind == "pi":
                 self.pi_line(start, obj, moment)
@@ -1473,7 +1803,7 @@ class Reader:
                 self.claude_line(start, obj, moment)
         except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
             pass    # a line of a shape nobody foresaw is skipped: it never stops the file
-        if moment is not None:
+        if moment is not None and not queued:
             self.s["time"] = _fmt(moment)
             if self.s["first"] is None:
                 self.s["first"] = self.s["time"]
@@ -1487,17 +1817,20 @@ class Reader:
             s["agent"] = _name(obj.get("name")) or s["agent"]
         elif kind == "model_change":
             s["model"] = _name(obj.get("modelId")) or s["model"]
+            s["cmodel"] = _name(obj.get("modelId")) or s["cmodel"]
             s["provider"] = _name(obj.get("provider")) or s["provider"]
         elif kind == "compaction":
-            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment)
+            self.compaction(start, _name(obj.get("id")), obj.get("usage"), moment, obj.get("tokensBefore"))
         elif kind == "message" and isinstance(obj.get("message"), dict):
             message = obj["message"]
             role = message.get("role")
             if role == "user":
                 self.complete_turn()
                 when = _ms_seconds(message.get("timestamp"))
-                self.prompt(start, _text_parts(message.get("content")) or "",
-                            when if when is not None else moment)
+                text = _text_parts(message.get("content")) or ""
+                self.prompt(start, text, when if when is not None else moment)
+                match = SKILL_PROMPT.match(text)
+                s["skill"] = _skill_name(match.group(1)) if match else None
             elif role == "assistant":
                 self.complete_turn()
                 self.pi_response(start, obj, message, moment)
@@ -1518,17 +1851,23 @@ class Reader:
                 if isinstance(content, list) else []
             if results:
                 s["prompt"] = None
+                s["skill"] = None
                 for part in results:
                     self.claude_result(part, moment)
                 return
             if isinstance(content, str) or (isinstance(content, list) and any(
                     isinstance(p, dict) and p.get("type") == "text" for p in content)):
+                self.take_queued()
                 self.finalize_held()
                 self.complete_turn()
                 self.prompt(start, _text_parts(content) or "", moment,
                             summary=obj.get("isCompactSummary") is True)
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
-            self.compaction(start, _name(obj.get("uuid")), None, moment)
+            meta = obj.get("compactMetadata") if isinstance(obj.get("compactMetadata"), dict) else {}
+            self.compaction(start, _name(obj.get("uuid")), None, moment, meta.get("preTokens"),
+                            meta.get("postTokens"), meta.get("durationMs"))
+        elif _queued_text(obj) is not None:
+            self.queue(start, _queued_text(obj), moment)
 
     # ------------------------------------------------------------ prompts and items
 
@@ -1543,8 +1882,29 @@ class Reader:
         if item:
             s["item"] = item
         s["prompt"] = start
+        s["skill"] = None
         if self.ctx.full:
             self.prompts = {start: text[:MAX_KEPT]}
+
+    def queue(self, start, text, when):
+        """A prompt taken while the agent was working: noted, and handled by take_queued."""
+        moment = when if when is not None else _dec(self.s["time"])
+        nanos = None if moment is None else _time_ns(moment)
+        self.s["queued"].append([start, nanos, sha(text.strip(), 16), self.prompt_item(text)])
+        del self.s["queued"][:-MAX_QUEUED]
+
+    def take_queued(self):
+        """The queued prompts take effect, in their order: before the response they reach."""
+        s = self.s
+        queued, s["queued"] = s["queued"], []
+        for offset, when, digest, item in queued:
+            self.finalize_held()
+            self.complete_turn()
+            if item:
+                s["item"] = item
+            s["prompt"] = offset
+            s["skill"] = None
+            s["asked"] = None if when is None else [digest, when]
 
     def prompt_item(self, text):
         items = self.ctx.items
@@ -1602,7 +1962,7 @@ class Reader:
 
     def open_session(self, item):
         """The open session of the trace of item."""
-        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": []})
+        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": [], "skills": []})
 
     def in_session(self, item, times):
         """Takes a child into the open session of its trace; the span identifier of that session."""
@@ -1643,6 +2003,8 @@ class Reader:
                 attrs["factory.item.id"] = key
             attrs.update(self.agent_attrs())
             attrs["factory.scope"] = self.scope(key or None)
+            if entry["skills"]:
+                attrs["factory.skills.loaded"] = ",".join(entry["skills"])
             parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
             self.add_nanos("agent.session", self.session_span(key), parent, key or None,
                            (entry["start"], entry["end"]), None, attrs, {},
@@ -1706,9 +2068,10 @@ class Reader:
     def span_id(self, name, key):
         return sha("%s\0%s\0%s" % (name, self.session, key), 16)
 
-    def emit_response(self, rid, attrs, start, end, item, source, scope, content):
+    def emit_response(self, rid, attrs, start, end, item, source, scope, content, failure, skill=None):
         """A complete response: its gen_ai.chat record, and its turn, which opens. The span
-        identifier of the agent.turn span that the turn will become."""
+        identifier of the agent.turn span that the turn will become. failure is that of
+        model_failure; skill, the one its prompt loaded."""
         turn = self.span_id("agent.turn", rid)
         asked, self.s["asked"] = self.s["asked"], None
         if asked:       # the prompt this response answers goes into the open session of its trace
@@ -1718,10 +2081,15 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = scope
-        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
-                         attrs, content, [])
+        if failure:
+            attrs["error.type"] = failure[0]
+        times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end,
+                         "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure[1]
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
-                          "start": times[0] if times else None, "end": times[1] if times else None}
+                          "start": times[0] if times else None, "end": times[1] if times else None,
+                          "skills": [skill] if skill else []}
         return turn
 
     def widen_turn(self, span_id, times):
@@ -1749,38 +2117,64 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(turn["item"], turn["source"]))
         attrs["factory.scope"] = turn["scope"]
+        if turn["skills"]:
+            attrs["factory.skills.loaded"] = ",".join(turn["skills"])
         links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if turn["item"] else []
         times = (turn["start"], turn["end"])
         self.add_nanos("agent.turn", turn["span"], self.in_session(turn["item"], times), turn["item"], times,
                        None, attrs, {}, links)
+        _merged(self.open_session(turn["item"])["skills"], turn["skills"], MAX_SKILLS)
 
-    def compaction(self, start, entry_id, usage, moment):
+    def compaction(self, start, entry_id, usage, moment, before, after=None, duration=None):
+        """The agent.compaction record of a compaction line: before and after are the sizes of
+        the context in tokens, duration in milliseconds, each when the session records it."""
         item, source = self.choose(None)
         entry_id = entry_id or "@%d:%d" % (self.generation, start)
-        attrs = {}
+        attrs = {"gen_ai.operation.name": "compaction"}
+        if self.s["conversation"]:
+            attrs["gen_ai.conversation.id"] = self.s["conversation"]
+        if self.s["cmodel"]:
+            attrs["gen_ai.request.model"] = self.s["cmodel"]
+        for key, value in (("before", before), ("after", after)):
+            if _count(value) is not None:
+                attrs["factory.compaction.tokens_" + key] = value
         if isinstance(usage, dict):
             self.tokens(attrs, usage.get("input"), usage.get("output"), usage.get("cacheRead"), usage.get("cacheWrite"))
             self.pi_cost(attrs, usage)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = self.scope(item)
-        times = self.times(moment, moment)
+        end = moment if moment is not None else _dec(self.s["time"])
+        begin = _dec(self.s["time"])        # the line before it
+        if _count(duration) is not None and end is not None:
+            begin = max(end - Decimal(duration) / 1000, Decimal(0))
+        times = self.times(begin, end)
         if times is not None:
             self.add_nanos("agent.compaction", self.span_id("agent.compaction", entry_id),
                            self.in_session(item, times), item, times, None, attrs, {}, [])
 
     # ------------------------------------------------------------ tool calls
 
-    def command_runs(self, arguments):
-        """The dispatches of a tool call, from the folder the line that holds it ran in."""
+    def read_call(self, name, arguments):
+        """What the cursor keeps of the arguments of a tool call: the dispatches of its command,
+        from the folder the line that holds it ran in, and the kind of a shell tool call."""
         command = arguments.get("command") if isinstance(arguments, dict) else None
-        return dispatch_runs(command, self.s["cwd"]) if isinstance(command, str) else []
+        shell = name == SHELL_TOOLS[self.kind]
+        # one reading of the command serves everything; a command that nothing asks about is not read
+        tokens = command_tokens(command) if shell or (isinstance(command, str) and "herdr" in command) else None
+        return {"dispatch": dispatch_runs(tokens, self.s["cwd"]),
+                "kind": command_kind(tokens) if shell else None,
+                "skills": call_skills(self.kind, name, arguments, tokens)}
 
-    def pend(self, call_id, name, parent, item, source, scope, when, line, runs):
+    def pending(self, call_id, name, parent, item, source, scope, when, line, reading):
+        """A tool call whose result is not read yet, as the cursor keeps it."""
+        return dict(reading, id=call_id, parent=parent, item=item, source=source, scope=scope,
+                    name=name, start=_fmt(when), line=line)
+
+    def pend(self, call):
         calls = self.s["calls"]
-        calls[:] = [c for c in calls if c["id"] != call_id]
-        calls.append({"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
-                      "name": name, "start": _fmt(when), "line": line, "dispatch": runs})
+        calls[:] = [c for c in calls if c["id"] != call["id"]]
+        calls.append(call)
         del calls[:-MAX_CALLS]
 
     def pop_call(self, call_id):
@@ -1829,6 +2223,8 @@ class Reader:
         obj = self.reread(offset)
         if obj is None:
             return None
+        if self.kind == "claude" and _queued_text(obj) is not None:
+            return None if obj.get("isSidechain") is True else _queued_text(obj)
         message = obj.get("message") if isinstance(obj.get("message"), dict) else {}
         if self.kind == "pi":
             if obj.get("type") != "message" or message.get("role") != "user":
@@ -1841,8 +2237,13 @@ class Reader:
             return None
         return _text_parts(content)
 
-    def emit_call(self, call, end, error, text, duration):
-        """The agent.tool_call record of a call whose result is read."""
+    def failure(self, name, content):
+        """Why the call of this tool failed, from the content of its result."""
+        return tool_failure(self.kind, name, _text_parts(content) or "", self.ctx.cleaner if self.ctx.full else None)
+
+    def emit_call(self, call, end, failure, text, duration):
+        """The agent.tool_call record of a call whose result is read; failure is None when it
+        did not fail."""
         if self.kind == "pi":
             start = None
             if end is not None:
@@ -1855,13 +2256,27 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(call["item"], call["source"]))
         attrs["factory.scope"] = call["scope"]
+        if call["name"] == SHELL_TOOLS[self.kind]:
+            attrs["factory.cmd.kind"] = call["kind"] or "other"     # None: saved by an earlier version
+        if call["skills"]:
+            attrs["factory.skill.name"] = call["skills"][0]
+        if failure:
+            attrs["error.type"] = failure["type"]
+            attrs["factory.tool.timed_out"] = failure["type"] == "command_timeout"
+            if failure["code"] is not None:
+                attrs["process.exit_code"] = failure["code"]
         content = {}
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
             content["gen_ai.tool.call.result"] = text
         times = self.add("agent.tool_call", self.span_id("agent.tool_call", call["id"]), call["parent"],
-                         call["item"], start, end, "error" if error else None, attrs, content, [])
+                         call["item"], start, end, "error" if failure else None, attrs, content, [])
+        if times is not None and failure:
+            self.records[-1]["status_message"] = failure["message"]
         self.widen_turn(call["parent"], times)
+        turn = self.s["turn"]
+        if times is not None and turn is not None and turn["span"] == call["parent"]:
+            _merged(turn["skills"], call["skills"], MAX_SKILLS)
         if times is not None and call["dispatch"]:
             record = self.records[-1]
             trace = trace_id(self.ctx.round_id, call["item"])
@@ -1887,7 +2302,7 @@ class Reader:
                     if self.ctx.full:
                         self.args[part["id"]] = text[:MAX_KEPT]
                 calls.append((part["id"], _name(part.get("name")), moment,
-                              self.command_runs(part.get("arguments"))))
+                              self.read_call(part.get("name"), part.get("arguments"))))
             elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
                 thinking.append(part["thinking"])
             elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
@@ -1897,12 +2312,16 @@ class Reader:
         attrs = {"gen_ai.operation.name": "chat"}
         provider = _name(message.get("provider")) or s["provider"]
         model = _name(message.get("model")) or s["model"]
+        s["cmodel"] = model or s["cmodel"]
         if provider:
             attrs["gen_ai.provider.name"] = provider
         if model:
             attrs["gen_ai.request.model"] = model
         if _name(message.get("responseModel")):
             attrs["gen_ai.response.model"] = message["responseModel"]
+        elif model:
+            attrs["gen_ai.response.model"] = model
+            attrs["factory.model.inferred"] = True
         if _name(message.get("responseId")):
             attrs["gen_ai.response.id"] = message["responseId"]
         if s["conversation"]:
@@ -1916,12 +2335,16 @@ class Reader:
         duration = duration if duration is not None and duration >= 0 else 0
         end = begin + Decimal(duration) / 1000 if begin is not None else None
         content_texts = self.turn_content(s["prompt"], thinking, texts)
+        skill = s["skill"]
         s["prompt"] = None
+        s["skill"] = None
         scope = self.scope(item, names)
-        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
-        for call_id, name, when, runs in calls:
-            self.pend(call_id, name, span_id, item, source, scope,
-                      when if when is not None else _dec(s["time"]), start, runs)
+        failure = model_failure(message.get("stopReason"), usage.get("output"), _name(message.get("responseId")),
+                                message.get("errorMessage"), self.ctx.cleaner if self.ctx.full else None)
+        span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts, failure, skill)
+        for call_id, name, when, reading in calls:
+            self.pend(self.pending(call_id, name, span_id, item, source, scope,
+                                   when if when is not None else _dec(s["time"]), start, reading))
 
     def turn_content(self, prompt, thinking, texts):
         if not self.ctx.full:
@@ -1931,6 +2354,7 @@ class Reader:
 
     def pi_result(self, message, moment):
         self.s["prompt"] = None
+        self.s["skill"] = None
         call = self.pop_call(message.get("toolCallId"))
         if call is None:
             return
@@ -1940,7 +2364,8 @@ class Reader:
         duration = _count(message.get("durationMs"))
         duration = duration if duration is not None and duration >= 0 else 0
         text = _text_parts(message.get("content")) if self.ctx.full else None
-        self.emit_call(call, end, message.get("isError") is True, (text or "")[:MAX_KEPT], duration)
+        failure = self.failure(call["name"], message.get("content")) if message.get("isError") is True else None
+        self.emit_call(call, end, failure, (text or "")[:MAX_KEPT], duration)
 
     # ------------------------------------------------------------ Claude Code
 
@@ -1954,6 +2379,7 @@ class Reader:
             self.late_part(start, message, moment)
             return
         if not (held and mid and held["id"] == mid):
+            self.take_queued()
             self.finalize_held()
             self.complete_turn()
             self.checkpoint = (start, _copy_session(s), len(self.records))
@@ -1962,6 +2388,8 @@ class Reader:
             self.held = {"id": mid, "first": start, "begin": begin if begin is not None else moment,
                          "end": None, "usage": None, "model": None, "calls": [], "results": {}, "names": set(),
                          "thinking": [], "texts": [], "prompt": prompt}
+            # known from its first line: a compact_boundary may come while the response is held
+            s["cmodel"] = _name(model) or s["cmodel"]
         held = self.held
         content = message.get("content")
         if isinstance(content, str):
@@ -1974,7 +2402,7 @@ class Reader:
                 if all(c[0] != part["id"] for c in held["calls"]):
                     held["calls"].append((part["id"], _name(part.get("name")),
                                           moment if moment is not None else _dec(s["time"]), start,
-                                          self.command_runs(part.get("input"))))
+                                          self.read_call(part.get("name"), part.get("input"))))
                 text = _dumps(part["input"]) if "input" in part else None
                 if text:
                     held["names"].update(WORKTREE_PATH.findall(text))
@@ -1999,9 +2427,10 @@ class Reader:
                 text = _dumps(part["input"]) if "input" in part else None
                 if text and self.ctx.full:
                     self.args[part["id"]] = text[:MAX_KEPT]
-                self.pend(part["id"], _name(part.get("name")), last["span"], last["item"], last["source"],
-                          s["turn"]["scope"], moment if moment is not None else _dec(s["time"]), start,
-                          self.command_runs(part.get("input")))
+                self.pend(self.pending(part["id"], _name(part.get("name")), last["span"], last["item"],
+                                       last["source"], s["turn"]["scope"],
+                                       moment if moment is not None else _dec(s["time"]), start,
+                                       self.read_call(part.get("name"), part.get("input"))))
 
     def claude_result(self, part, moment):
         call_id = part.get("tool_use_id")
@@ -2009,14 +2438,18 @@ class Reader:
         if self.ctx.full:
             text = (_text_parts(part.get("content")) or "")[:MAX_KEPT]
         end = moment if moment is not None else _dec(self.s["time"])
-        result = (end, part.get("is_error") is True, text)
+
+        def failure(name):
+            return self.failure(name, part.get("content")) if part.get("is_error") is True else None
+
         held = self.held
-        if held is not None and any(c[0] == call_id for c in held["calls"]):
-            held["results"].setdefault(call_id, result)
+        waiting = next((c for c in held["calls"] if c[0] == call_id), None) if held is not None else None
+        if waiting is not None:
+            held["results"].setdefault(call_id, (end, failure(waiting[1]), text))
             return
         call = self.pop_call(call_id)
         if call is not None:
-            self.emit_call(call, result[0], result[1], result[2], 0)
+            self.emit_call(call, end, failure(call["name"]), text, 0)
 
     def finalize_held(self):
         """The response that was held is complete: its records, its pending calls, `last`."""
@@ -2040,15 +2473,15 @@ class Reader:
         texts = self.turn_content(held["prompt"], held["thinking"], held["texts"])
         end = held["end"] if held["end"] is not None else held["begin"]
         scope = self.scope(item, held["names"])
-        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
-        for call_id, name, when, line, runs in held["calls"]:
+        failure = model_failure(None, usage.get("output_tokens"), held["id"], None, None)
+        span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts, failure)
+        for call_id, name, when, line, reading in held["calls"]:
+            call = self.pending(call_id, name, span_id, item, source, scope, when, line, reading)
             if call_id in held["results"]:
                 result = held["results"][call_id]
-                call = {"id": call_id, "parent": span_id, "item": item, "source": source, "scope": scope,
-                        "name": name, "start": _fmt(when), "line": line, "dispatch": runs}
                 self.emit_call(call, result[0], result[1], result[2], 0)
             else:
-                self.pend(call_id, name, span_id, item, source, scope, when, line, runs)
+                self.pend(call)
         s["last"] = {"id": held["id"], "span": span_id, "item": item, "source": source} if held["id"] else None
 
 
@@ -2185,6 +2618,7 @@ def read_to_close(ctx, path, kind, generation, offset, state):
             start = position
             position += len(line)
             reader.feed(start, line)
+    reader.take_queued()
     reader.finalize_held()
     reader.complete_turn()
     return reader, position
