@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-05T08:47:24Z
+last_modified: 2026-12-05T09:04:23Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -13,6 +13,8 @@ source_requirements_fingerprint:
 ## Architecture
 
 One new executable script, `scripts/telemetry.py`, Python 3.9 standard library only. `scripts/factory-init.sh` already copies every file of `scripts/` but `factory-*` into a factory's `bin/`, so it becomes `bin/telemetry.py` with no change to the installer. One new test file, `tests/telemetry.test.sh`, and one new test helper, `tests/mock-collector.py`, which later features reuse.
+
+The revision of round `wf-otel-r2` changes this script and adds no file: two steps of paths and one of user names in `Cleaner` ("Cleaning a text"), caps by attribute name and the report of a cut (step 4 of the same), the attributes of the resource and the constant `VERSION` ("OTLP JSON mapping"), and the telemetry section of `references/running.md` ("Documentation"). The functions it touches are `Cleaner.__init__`, `Cleaner.basic`, `Cleaner.clean`, `any_value`, `attribute_list`, `_record_attributes`, `_truncated`, `to_span`, `to_log` and `Config._build_resource`.
 
 ```
 writers (later features)          bin/telemetry.py                               collector
@@ -66,7 +68,7 @@ Derived values:
 - *resource attributes*: `OTEL_RESOURCE_ATTRIBUTES`, parsed the same way.
 - *endpoint*: split with `urllib.parse.urlsplit`. Its scheme must be `http` or `https`, in any case; any other scheme (`file`, `ftp`, none) makes every export cycle fail with the detail `endpoint: scheme must be http or https`, before any request, so `urllib` never opens a file or another protocol. A user and a password in it are percent-decoded with `urllib.parse.unquote`, taken out of the URL, and sent as `Authorization: Basic <base64(user:password)>`, unless the headers already have an `Authorization` header, compared without regard to case. The host part is what follows the last `@` of the `netloc` (`netloc.rpartition("@")[2]`), so an IPv6 address keeps its brackets. The URL of a signal keeps scheme, host part and query, and its path is `path.rstrip("/") + "/v1/" + signal` (`R2.AC4`).
 - *shown endpoint* (`--status`): `scheme://<host part>path`, without user, password, query or fragment (`R7.AC10`).
-- *secret values*: the decoded header values and the decoded endpoint password that are 8 characters or longer, longest first. Step 2 of "Cleaning a text" replaces them.
+- *secret values*: the decoded header values and the decoded endpoint password that are 8 characters or longer, longest first. Step 3 of "Cleaning a text" replaces them.
 
 ### The spool record, version 1 (the contract for later features)
 
@@ -105,10 +107,18 @@ A line that is not a JSON object, or breaks a rule of the table, is invalid (`R5
 
 ### Cleaning a text (`R4`)
 
-`clean(text, ctx)` returns `(text, cut)`. It runs on every text that comes from a record or from a setting and leaves the machine: string attribute values (record `attrs`, `content`, the values of `OTEL_RESOURCE_ATTRIBUTES`), `OTEL_SERVICE_NAME`, the `ROUND` name, a log body, a span name, a status message, a JSON text made of a list or an object. It does not run on what the script computes itself: the constant `walden-agentic-factory`, `factory.round.id`, trace and span identifiers, times and numbers. Steps, in this order:
+`clean(text, ctx, limit)` returns `(text, cut, size)`, where `size` is the UTF-8 length of the text after steps 1 to 3, before step 4. It runs on every text that comes from a record or from a setting and leaves the machine: string attribute values (record `attrs`, `content`, the values of `OTEL_RESOURCE_ATTRIBUTES`), `OTEL_SERVICE_NAME`, the `ROUND` name, a log body, a span name, a status message, a JSON text made of a list or an object. It does not run on what the script computes itself: the constant `walden-agentic-factory`, `VERSION`, `factory.round.id`, `factory.base_commit`, `os.type`, `host.arch`, trace and span identifiers, times and numbers. Steps, in this order:
 
-1. **Paths** (`R4.AC8`): replace `ROOT` and `REAL` with `<factory>`, longest first; then the value of `HOME` and its real path with `~`. A path is replaced only when the character after it is `/`, the end of the text, or not a letter, digit, `.`, `_` or `-`. An empty `HOME` or `/` is not replaced.
-2. **Secrets** (`R4.AC3`, `R4.AC7`), each match replaced by `[REDACTED]`:
+1. **Paths** (`R4.AC8`, `R4.AC11` to `R4.AC13`), in this order, each one a regular expression built once in `Cleaner.__init__`:
+   1. `ROOT` and `REAL` become `<factory>`, longest first.
+   2. The dash-encoded forms of `ROOT` and `REAL` become `<factory>` (`R4.AC12`). For a path `P`, the pi form is `P[1:]` with each `/` written `-`, matched only right after `--`; the Claude Code form is `P` with each character that is not an ASCII letter, a digit or `-` written `-`, matched only where the character before it is not a letter, a digit or `-`. Both are matched only when no letter or digit follows, so `--home-u-f--` becomes `--<factory>--`, `--home-u-f-wt-repo-x--` becomes `--<factory>-wt-repo-x--`, and `projects/-home-u-f-wt-repo-x` becomes `projects/<factory>-wt-repo-x`. The pi forms run before the Claude Code forms, longest first.
+   3. The value of `HOME` and its real path become `~`.
+   4. A folder name after `/home/` or `/Users/` becomes `<user>` (`R4.AC11`): `(?<![A-Za-z0-9._-])/(home|Users)/([^/\s"'`<>:;,|()\[\]{}]+)` is replaced by `/\1/<user>`. A name that is already `<user>` holds `<` and is not matched again; `/srv/home/x` is not matched (a letter comes before `/home/`), nor is `/home/` with no name.
+   5. The folder name after `home-` or `Users-` at the start of a dash-encoded path becomes `<user>` (`R4.AC13`): `(?<![A-Za-z0-9._])(--?)(home|Users)-([A-Za-z0-9._]+)` is replaced by `\1\2-<user>`. The name ends at the next `-`, as both CLIs write the next `/` (and Claude Code a `.`) as `-`. `make-home-page` is not matched: a letter comes before `-home-`.
+
+   A path of steps 1.1 and 1.3 is replaced only when the character after it is `/`, the end of the text, or not a letter, digit, `.`, `_` or `-`. An empty `HOME` or `/` is not replaced.
+2. **User name** (`R4.AC9`, `R4.AC10`, `R4.AC14`): the user names are the values of `USER` and `LOGNAME` and `pwd.getpwuid(os.getuid()).pw_name` (an `ImportError` or a `KeyError` gives none), each stripped, kept when it has 3 characters or more, longest first, duplicates in any case removed. Each whole word that is one of them, in any case (`re.IGNORECASE`), becomes `<user>`: a whole word has no letter, digit or `_` just before or after it, and the match is also refused when `<` is just before it and `>` just after it, so the placeholders `<user>` and `<factory>` written by step 1 are not rewritten when the user is called `user` or `factory`. Step 2 runs after step 1 (`R4.AC14`), so a user name inside the factory path or the home is already gone. A user name shorter than 3 characters is not searched for as a word (`R4.AC10`); steps 1.4 and 1.5 still replace it inside paths.
+3. **Secrets** (`R4.AC3`, `R4.AC7`), each match replaced by `[REDACTED]`:
    - a block from `-----BEGIN ` followed by zero or more words of capitals or digits, each followed by a space, then `PRIVATE KEY-----` (`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`, which matches PKCS#8 `BEGIN PRIVATE KEY` as well as `BEGIN RSA PRIVATE KEY` and `BEGIN OPENSSH PRIVATE KEY`), to its `-----END ...-----` line, or to the end of the text;
    - `Bearer` (any case) followed by spaces and a token: the token;
    - `gh[pousr]_` followed by 20 or more letters or digits, and `github_pat_` followed by 20 or more letters, digits or `_`;
@@ -116,11 +126,11 @@ A line that is not a JSON object, or breaks a rule of the table, is invalid (`R5
    - the value after a *secret key*. A secret key is a run of letters, digits, `_`, `.` and `-`, not preceded by a letter or digit, that contains, in any case, `password`, `passwd`, `secret`, `authorization`, `api_key`, `apikey`, `api-key`, or `token` **not followed by a letter**: `token`, `GITHUB_TOKEN`, `access_token`, `x-auth-token` and `token_type` are secret keys; `gen_ai.usage.input_tokens`, `max_tokens` and `tokenizer` are not. The key may be followed by a closing quote (`"` or `'`), then optional spaces, `=` or `:`, and optional spaces. The value is then either a quoted text, from an opening `"` or `'` to the same closing quote or the end of the text, of which the text between the quotes is replaced and the quotes kept; or an unquoted run up to a space, `,`, `;`, `&`, a quote, `}`, `)` or `]`, with a leading `Basic `, `Bearer `, `Token ` or `Digest ` included in the value. So `password="s3 cr3t"` becomes `password="[REDACTED]"`, `{"password": "s3cr3t"}` becomes `{"password": "[REDACTED]"}`, and `Authorization: Bearer abc` becomes `Authorization: [REDACTED]`;
    - each of the *secret values* of Settings (header values and endpoint password of 8 characters or more), wherever it appears. A shorter value is not searched for: replacing a value such as `c` would rewrite every `c` of every text;
    - an attribute (of `attrs`, `content` or the resource) whose own name is a secret key has its whole value replaced when that value is a text, a list or an object. A number or a boolean is kept as it is, so a token count is never redacted.
-3. **Size** (`R4.AC4`): when the UTF-8 encoding is longer than 65536 bytes, keep the first 65536 bytes and decode with `errors="ignore"`, which drops a cut character; `cut` is `True`.
+4. **Size** (`R4.AC4`, `R4.AC15`, `R4.AC16`): `limit` is `CAPS.get(name, MAX_TEXT)` for an attribute, where `CAPS = {"gen_ai.tool.call.arguments": 4096, "gen_ai.tool.call.result": 4096, "factory.thinking": 2048}` and `MAX_TEXT = 65536`; a body, a span name, a status message and a resource value use `MAX_TEXT`. When the UTF-8 encoding is longer than `limit`, keep its first `limit` bytes and decode with `errors="ignore"`, which drops a cut character; `cut` is `True`.
 
-A span or log with any `cut` gets the attribute `truncated` = `true` (`boolValue`) (`R4.AC5`). Redaction runs before the cut, so a secret across the limit is replaced whole (`R4.AC6`). Metric and resource texts are cleaned but carry no `truncated` flag.
+A span or log with any `cut` gets the attribute `truncated` = `true` (`boolValue`) (`R4.AC5`). When the cut texts include attributes, it also gets `factory.attr.truncated_fields`, an `arrayValue` whose `values` are the `stringValue` names of those attributes, sorted (`R4.AC17`), and, for each of them, `factory.attr.<name>.original_bytes`, an `intValue` holding the `size` that `clean` returned for it (`R4.AC18`). A cut body, span name or status message sets `truncated` only. These attributes are added last by `_truncated(attributes, cut, sizes)`, which first removes any attribute of the record with the same name, as it does today for `truncated`. `attribute_list` returns the sizes of the cut attributes with the list. Redaction runs before the cut, so a secret across the limit is replaced whole (`R4.AC6`), and `size` is the size of the redacted text. Metric and resource texts are cleaned but carry no flag.
 
-The same steps 1 and 2 run on every line the script prints and on every detail it writes to `last.json` and `daemon.log`. The script never prints or writes a header, a request body or the endpoint's user information, so the secret values reach none of them in the first place (`R4.AC7`).
+The same steps 1 to 3 run on every line the script prints and on every detail it writes to `last.json` and `daemon.log`. The script never prints or writes a header, a request body or the endpoint's user information, so the secret values reach none of them in the first place (`R4.AC7`).
 
 <!-- assumed: header values and an endpoint password shorter than 8 characters are not searched for in exported texts; the script never copies them into a body, an output or a file, and a record text that happens to contain such a short value is exported as it is (source: round 0 finding 0.1; R4.AC7's acceptance check uses a marker text). -->
 
@@ -130,11 +140,14 @@ The OTLP/JSON encoding: lowerCamelCase field names, trace and span identifiers a
 
 - **Resource**, the same in every request, built as one map in which a later step replaces an earlier key, so each key appears once:
   1. `service.name` = `walden-agentic-factory`;
-  2. each pair of `OTEL_RESOURCE_ATTRIBUTES`, in order (a later pair replaces an earlier one), its `service.name` included;
-  3. `service.name` = `OTEL_SERVICE_NAME`, when it is not empty after stripping;
-  4. `factory.round.id` = the round identifier, and `factory.round.name` = `ROUND` when `ROUND` is not empty.
+  2. the attributes the script computes (`R2.AC12` to `R2.AC16`): `service.version` = `VERSION`; `telemetry.sdk.name` = `walden-agentic-factory`, `telemetry.sdk.language` = `python`, `telemetry.sdk.version` = `VERSION`; `deployment.environment.name` = `local`, only when no pair of `OTEL_RESOURCE_ATTRIBUTES` has the key `deployment.environment.name` or `deployment.environment`; `os.type` = `platform.system().lower()`; `host.arch` = `platform.machine()` mapped as the semantic conventions name it (`x86_64` and `amd64` → `amd64`; `aarch64` and `arm64` → `arm64`; `i386`, `i686` and `x86` → `x86`; `armv7l` → `arm32`; `ppc64` and `ppc64le` → `ppc64`; `s390x` → `s390x`; any other value lowercased; an empty value gives no attribute); `factory.base_commit`, when `ROOT/state/origin` can be read and its first line that starts with `product-commit:` has, after that prefix and the blanks after it, a first word (up to a blank or a `,`) that matches `[0-9a-fA-F]{7,40}` in full;
+  3. each pair of `OTEL_RESOURCE_ATTRIBUTES`, in order (a later pair replaces an earlier one), its `service.name` included, so a pair replaces any attribute of step 2 (`R2.AC17`);
+  4. `service.name` = `OTEL_SERVICE_NAME`, when it is not empty after stripping;
+  5. `factory.round.id` = the round identifier, and `factory.round.name` = `ROUND` when `ROUND` is not empty.
 
-  This is the merge of the OpenTelemetry SDK specification: `OTEL_SERVICE_NAME` wins over a `service.name` of `OTEL_RESOURCE_ATTRIBUTES` (`R2.AC10`), which wins over the default. Without either, `service.name` is `walden-agentic-factory` (`R2.AC9`). The round attributes come last, so a pair of `OTEL_RESOURCE_ATTRIBUTES` cannot replace them (`R2.AC11`).
+  This is the merge of the OpenTelemetry SDK specification: `OTEL_SERVICE_NAME` wins over a `service.name` of `OTEL_RESOURCE_ATTRIBUTES` (`R2.AC10`), which wins over the default and over the attributes the script detects. Without either, `service.name` is `walden-agentic-factory` (`R2.AC9`). The round attributes come last, so a pair of `OTEL_RESOURCE_ATTRIBUTES` cannot replace them (`R2.AC11`).
+
+  `VERSION` is a constant at the top of `scripts/telemetry.py`, next to `NAME`, equal to the `version:` of the front matter of `SKILL.md` (`0.2.1` today). A factory has no `SKILL.md` and is not a repository, so the script carries its own version; the proof of `R2.AC12` compares the two, so a release that changes one and not the other fails `tests/telemetry.test.sh`. `state/origin` is read with `errors="replace"`; a missing or unreadable file, or a line without a matching word, gives no `factory.base_commit` and no error. Only the hexadecimal word is taken, never the rest of the line, which can name the product's path.
 
   <!-- assumed: with OTEL_SERVICE_NAME unset or empty and a service.name pair in OTEL_RESOURCE_ATTRIBUTES, that pair gives service.name, as the OpenTelemetry SDK specification does and as R2.AC10 reads ("except a service.name pair when OTEL_SERVICE_NAME is set"); R2.AC9's "without one" is read as "without one from either variable", and an empty OTEL_SERVICE_NAME counts as unset, as in R2.AC9 (source: round 0 finding 0.6). -->
 - **Scope**: `{"name": "walden-agentic-factory"}`.
@@ -181,7 +194,7 @@ bin/telemetry.py --status
 bin/telemetry.py -h | --help
 ```
 
-Arguments are read by hand, as the other scripts do. Exactly one mode; `--interval` only with `--daemon`, a decimal number of seconds that is finite and greater than 0 (`nan`, `inf` and `0` are refused), default 5. Anything else prints the usage on standard error and exits 2 (`R7.AC12`). An `OSError` on a file or folder of `STATE` (creating it, opening a lock, writing a file) is caught where it happens and becomes the line `telemetry: cannot write state/telemetry: <strerror>`, which names the folder relative to the factory and never the absolute path of the exception (`R7.AC11`, `NFR4`). Any other exception that escapes a mode is caught in `main`, printed as one line `telemetry: <message>` on standard error after steps 1 and 2 of `clean`, and exits 1: no traceback (`R7.AC3`, `R7.AC11`).
+Arguments are read by hand, as the other scripts do. Exactly one mode; `--interval` only with `--daemon`, a decimal number of seconds that is finite and greater than 0 (`nan`, `inf` and `0` are refused), default 5. Anything else prints the usage on standard error and exits 2 (`R7.AC12`). An `OSError` on a file or folder of `STATE` (creating it, opening a lock, writing a file) is caught where it happens and becomes the line `telemetry: cannot write state/telemetry: <strerror>`, which names the folder relative to the factory and never the absolute path of the exception (`R7.AC11`, `NFR4`). Any other exception that escapes a mode is caught in `main`, printed as one line `telemetry: <message>` on standard error after steps 1 to 3 of `clean`, and exits 1: no traceback (`R7.AC3`, `R7.AC11`).
 
 - `--once`: disabled → exit 0 (`R1.AC1`). Enabled → one cycle, which sends batches until the source is drained or a request fails. Exit 0 when nothing failed (`R7.AC1`); otherwise the detail on standard error and exit 1 (`R7.AC2`, `R7.AC3`).
 - `--daemon`: disabled → exit 0, nothing started (`R1.AC3`). Enabled → `makedirs(STATE)`; if `daemon.lock` is held (non-blocking `flock` fails), print `telemetry: a daemon runs (pid N)` and exit 0 (`R7.AC5`). Otherwise release the lock and start `[sys.executable, "-B", <this script>, "--daemon-loop", "--interval", S]` with `subprocess.Popen(start_new_session=True, stdin=DEVNULL, stdout/stderr=daemon.log)`, and wait up to 10 seconds, polling, for one of three outcomes:
@@ -208,6 +221,13 @@ last export: 2026-12-04 11:30:12 ok | 2026-12-04 11:29:55 failed (traces: HTTP 5
 
 Pending bytes are the size of the spool minus its cursor offset, or its whole size when it has no cursor or is shorter than the cursor.
 
+### Documentation (`R8`)
+
+The telemetry section of `references/running.md` (section 11) changes in two places, in the style of the section and under `skills/technical-writing` and `skills/unslop`:
+
+- **What it sends.** The paragraph adds, after the sentence on `<factory>` and `~`: the user name, and the folder of any user under `/home/` or `/Users/`, become `<user>`, also in the names of session folders where a path is written with `-` (`R8.AC4`); and, after the sentence on 64 KB: the arguments and the result of a tool call are cut at 4 KB, the thinking at 2 KB, every other text at 64 KB, and a record with a cut text gets `truncated`, `factory.attr.truncated_fields` and `factory.attr.<name>.original_bytes` (`R8.AC5`). The words `full`, `[REDACTED]`, `64 KB` and `truncated` stay, which `tests/lint.sh` checks.
+- **What every record carries.** A new paragraph after **Traces**: the resource attributes of `R2.AC12` to `R2.AC16`, each named (`R8.AC3`), and that a pair of `OTEL_RESOURCE_ATTRIBUTES` replaces any of them; `gen_ai.usage.input_tokens` counts every input token, the uncached input, the cache read and the cache written, and `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` are parts of it, never to be added to it (`R8.AC1`); `gen_ai.agent.name` is an alias of `agent.name`, with the same value (`R8.AC2`).
+
 ### Test harness
 
 - `tests/mock-collector.py <folder> [<port>]`: a `http.server.ThreadingHTTPServer` on `127.0.0.1`, port 0 unless given, with `allow_reuse_address = True` set explicitly, so it can bind a port that a test closed a moment before. It writes its port to `<folder>/port` once listening. For each request, in this order: it reads `<folder>/answer` (`<status> [<delay ms>]`, default `200 0`); appends one JSON line to `<folder>/requests.jsonl` with the method, path, headers, the raw body length, the body decoded (gunzipped when `Content-Encoding: gzip`) and parsed, and flushes it; sleeps the delay; answers. So a request is in the log while its answer is held back (`R2.AC8`, `R6.AC5`), and a request answered 503 is in the log too (`R3.AC7`). A client that gave up during the delay makes writing the answer raise `BrokenPipeError` or `ConnectionResetError`, which the handler ignores. It runs with `python3 -B`, writes nothing in `tests/`, and is started in the background and stopped with `BG_PIDS` of `tests/lib.sh`.
@@ -221,6 +241,12 @@ Pending bytes are the size of the spool minus its cursor offset, or its whole si
 4. **Daemon liveness by `flock` on `daemon.lock`, against a pid file alone.** A pid can be reused by another process after a crash; a lock dies with its holder. The pid file stays for `--status` and `--stop`.
 5. **OTLP/JSON, against protobuf.** Protobuf needs a package or a hand-written encoder; JSON is in the standard library and every OTLP/HTTP receiver accepts it.
 6. **Derived span identifiers, against random ones.** A random identifier changes when a failed batch is sent again, so the backend shows the span twice with two identities; a derived one lets the backend, or a reader, see the duplicate.
+7. **Revision `wf-otel-r2`: the user name from `USER`, `LOGNAME` and the password database, against the last folder of `HOME`.** `HOME` can point anywhere (a scratch folder in the tests, a service account): its last folder can be `home` or another common word, which would be rewritten in every text. The three sources name the user that runs the script; `USER` and `LOGNAME` let a test choose a distinctive name.
+8. **Revision: caps by attribute name in the exporter, against caps in the session parser.** The exporter already cuts every text; a table of three names is the smallest change, and it applies to any record that carries those names. Capping in the parser would leave other writers uncapped and need a second report of the cut.
+9. **Revision: fixed caps, against a setting.** A setting (the audit's `FACTORY_OTEL_CAPTURE_CONTENT`) is a new variable of the public contract, which C2 and PLAN.md keep for the operator to decide. Rejected for now.
+10. **Revision: `factory.attr.<name>.original_bytes` per cut attribute, against `<name>_bytes` or two parallel arrays.** `gen_ai.tool.call.result_bytes` puts a made-up name in the namespace of the semantic conventions; two arrays (names and sizes) are hard to query. One integer per cut attribute, under `factory.attr.`, reads directly.
+11. **Revision: `VERSION` in the script, against reading `state/origin`'s `skill:` line.** `state/origin` exists only for a factory made with a product (`scripts/factory-init.sh`), so the version would often be missing. The constant is always there, and a check keeps it equal to `SKILL.md`.
+12. **Revision: the alias documented, against dropping `agent.name` or `gen_ai.agent.name`.** Both are required by `agent-session-tracing` `R2.AC8`, revised by other items of the round; documenting the alias changes no contract.
 
 ## Simplicity And Elegance Review
 
@@ -229,6 +255,7 @@ Pending bytes are the size of the spool minus its cursor offset, or its whole si
 - The installer, `tests/lint.sh` and `tests/init.test.sh` need no change: they already take every file of `scripts/`.
 - The format of a record is flat and small, so a bash writer can produce it with `printf`.
 - Not added: retries inside a cycle, backoff, a queue in memory, spool rotation, metric kinds other than a gauge. The cursor and the daemon's interval give the retry.
+- The revision adds no file and no setting: three steps in `Cleaner`, a table of caps, a constant, a few lines in `_build_resource` and `_truncated`, and two paragraphs of documentation.
 
 ## Failure Modes And Tradeoffs
 
@@ -245,6 +272,14 @@ Pending bytes are the size of the spool minus its cursor offset, or its whole si
 - **Paths under `HOME` named like it**: `/home/bob` is not replaced inside `/home/bobby` (boundary rule); a value that is a relative path stays as it is.
 - **A test of a time bound** (`R2.AC8`): it uses a 500 ms timeout against a 5-second delay, a margin of ten, and decides on one run. Under heavy load a run can still take longer; the factory serialises full suites with its lock. The proof also checks that the request reached the collector and that the error names a timeout, so a fast failure of another kind cannot pass it.
 - **A daemon that cannot start** (bad interpreter, `STATE` not writable by the child): `--daemon` reports it and exits 1 instead of claiming a start.
+- **Revision: a user name that is a common word** (`root`, `runner` on a CI machine, `dev`): every whole word equal to it, in any case, becomes `<user>`, in content and in printed lines. Accepted: the requirements put privacy first. A name shorter than 3 characters is searched for inside paths only.
+- **Revision: a user called `home` or `Users`**: step 2 would turn `/home/<user>` into `/<user>/<user>`. Accepted: rare, and still nothing private leaves. The proofs choose distinctive names.
+- **Revision: a folder next to the factory whose name starts with the factory's** (`/x/f` and `/x/f-old`): the Claude Code form of `-x-f-old` is matched as `<factory>-old`, since `-` may follow the encoded path (worktrees of the factory are written that way). Accepted: it hides more, never less.
+- **Revision: a folder named `home` inside the factory**: `<factory>/home/x` becomes `<factory>/home/<user>`. Accepted: harmless.
+- **Revision: a user name with a `.` or a `-`** (`a.b`): Claude Code writes it `a-b` in a session folder, and step 1.5 replaces `a` only, leaving `-b`; step 2 replaces `a.b` as a word. Accepted: the rest of such a name is a fragment.
+- **Revision: `VERSION` and `SKILL.md` drift apart** at a release: the check of `R2.AC12` fails in CI, which is the point.
+- **Revision: `R2.AC15` proves the mapping of the machine it runs on only** (Linux on `x86_64` locally and on Ubuntu, macOS on `arm64` in CI). The other rows of the table of `host.arch` are not exercised by a proof. A seam to choose the machine (a variable) was rejected: C2 adds no environment variable. Open gap, accepted.
+- **Revision: smaller caps hide the end of a long tool result** in `full` capture. Accepted by the requirements; `factory.attr.<name>.original_bytes` says how much was cut. The audit's 70 % reduction of attribute size is read on the data of a round, not proven here.
 
 ## Verification Plan
 
@@ -254,9 +289,11 @@ The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/
 
 Cost: about 80 runs of the script at roughly 0.1 s each, and the daemon checks wait on polling with intervals of 0.2 s and limits of 10 s; the file is expected to take under a minute.
 
+Revision `wf-otel-r2`: the new criteria are proven the same way, in `tests/telemetry.test.sh`, one function per criterion, each check named with its criterion: `R2.AC12` to `R2.AC17` read the resource of a received request; `R4.AC9` to `R4.AC18` write spool records whose `attrs` and `content` hold the texts of the acceptance checks and read the received attributes; `R8.AC1` to `R8.AC5` read section 11 of `references/running.md` with a short inline Python and look for the words of each acceptance check. The test chooses `USER`, `LOGNAME` and `HOME` for the run of the script (platform control); it reads the version from `SKILL.md` with `sed`, computes the two dash-encoded forms of the scratch factory's real path from the definition in the requirements, and maps `uname -s` and `uname -m` with its own table. The criteria are added to `CRITERIA` at the top of the file. The changed symbols (`Cleaner.basic`, `Cleaner.clean`, `any_value`, `attribute_list`, `_truncated`, `Config._build_resource`) are already exercised by the checks of `R2.AC9` to `R2.AC11`, `R4.AC3` to `R4.AC8` of this file and `R6.AC5` of `tests/sessions.test.sh`, so no characterization proof is needed: those checks run unchanged and must still pass. Cost: about 25 more runs of the script, a few seconds.
+
 ### Testability Matrix
 
-Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (new), `tests/telemetry.test.sh` (new), `tests/mock-collector.py` (new), `tests/lib.sh#new_factory`, `tests/lib.sh#wait_for`, `scripts/factory-init.sh` (copy loop, unchanged), `scripts/status.py#setting` (read for the settings rule).
+Mode: review of the drafted design (the revision of round `wf-otel-r2` adds the rows of `R2.AC12` to `R2.AC17`, `R4.AC9` to `R4.AC18` and `R8.AC1` to `R8.AC5`; the other rows are unchanged). Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (new; in the revision `Cleaner`, `any_value`, `attribute_list`, `_truncated`, `Config._build_resource`), `references/running.md` (section 11), `SKILL.md` (front matter, read), `scripts/factory-init.sh` (writer of `state/origin`, read), `tests/telemetry.test.sh` (new), `tests/mock-collector.py` (new), `tests/lib.sh#new_factory`, `tests/lib.sh#wait_for`, `scripts/factory-init.sh` (copy loop, unchanged), `scripts/status.py#setting` (read for the settings rule).
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -278,6 +315,12 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R2.AC9` | with and without `OTEL_SERVICE_NAME` | resource attributes | given name; `walden-agentic-factory` | example | inner loop | none |
 | `R2.AC10` | `OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test,team=a%2Cb,service.name=ignored` with `OTEL_SERVICE_NAME=chosen` | resource attributes | `test`; `a,b`; exactly one `service.name`, equal to `chosen` | example | inner loop | none |
 | `R2.AC11` | any export | resource `factory.round.id` | test's own sha256 of real path and `ROUND` | example | inner loop | none |
+| `R2.AC12` | any export | resource `service.version` | the `version:` of `SKILL.md`, read by the test with `sed` | example | inner loop | none: the accepted change `VERSION` (Architecture, "OTLP JSON mapping") |
+| `R2.AC13` | any export | resource `telemetry.sdk.*` | `walden-agentic-factory`, `python`, the version of `SKILL.md` | example | inner loop | none |
+| `R2.AC14` | no pairs; `deployment.environment.name=staging`; `deployment.environment=test` | resource attributes | `local`; `staging`; `test` under the old key and no `.name` | example | inner loop | none |
+| `R2.AC15` | any export, on the machine of the run | resource `os.type`, `host.arch` | the test's own table applied to `uname -s`, `uname -m` | example | inner loop | controllability: the machine; one mapping per platform of CI |
+| `R2.AC16` | `$F/state/origin` written by the test: hex word with a suffix; `not a repository`; no file | resource; exit status | `e2e6cd9`; absent; absent and 0 | example | inner loop | none |
+| `R2.AC17` | `OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9` | resource | `9.9.9`, `plan9`; the others as without pairs | example | inner loop | none |
 | `R3.AC1` | `--once` via `$F` and via a symlink to it | `factory.round.id` | equal | example | inner loop | none |
 | `R3.AC2` | two factories, same `ROUND` | `factory.round.id` | different | example | inner loop | none |
 | `R3.AC3` | factory in a distinctively named folder | `factory.round.id` | `^[0-9a-f]{16}$`; distinctive name absent | example | inner loop | none |
@@ -294,6 +337,16 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R4.AC6` | an attribute of 65519 bytes of `a`, a space, a 40-character `ghp_` token from byte 65520 to 65560 (across 65536), a space and 100 bytes of `z` | body; attributes | `ghp_` and the token's last 36 characters absent; `[REDACTED]` present (it ends at byte 65530, before the cut); `truncated` = `true` | example | inner loop | none |
 | `R4.AC7` | header value marker of 8 characters or more (such as `hdrmark-7f3a9c`), no record holds it; then a second run with a record that holds it | bodies; stdout/stderr of `--once`, `--status`; files of `state/telemetry/` the script writes (all but the spool) | marker only in request headers | example | inner loop | none |
 | `R4.AC8` | attrs `$F/wt/repo/x`, `$HOME/.config/x`, with `HOME` set to a scratch folder | attribute values; bodies | `<factory>/wt/repo/x`, `~/.config/x`; paths absent | example | inner loop | none: platform control (`HOME` override) |
+| `R4.AC9` | `USER=zqxuser`; attrs `drwx 2 zqxuser staff`, `ZqxUser wrote`, `zqxusers` | attribute values; all bodies | the texts of the acceptance check; no whole word equal to `id -un` (3 characters or more) | example | inner loop | none: platform control (`USER` for one run) |
+| `R4.AC10` | `USER=qz`, `LOGNAME=qz`; attrs `qz said`, `/home/qz/x` | attribute values | `qz said`; `/home/<user>/x` | example | inner loop | none: platform control |
+| `R4.AC11` | attrs `/home/someone/x`, `/Users/Some.One/y`, `"/Users/bob"`, `/srv/home/x`, `/home/`, `$HOME/z` | attribute values | the texts of the acceptance check | example | inner loop | none |
+| `R4.AC12` | attrs holding the pi form between `--`, and the Claude Code form followed by `-wt-repo-x`, of the scratch factory's real path | attribute values; all bodies | `--<factory>--`; `<factory>-wt-repo-x`; neither form in any body | example | inner loop | none: the test encodes the path from the requirements' definition |
+| `R4.AC13` | attrs `/s/--Users-alice-dev-x--/f.jsonl`, `projects/-home-bob-dev-x`, `make-home-page` | attribute values | the texts of the acceptance check | example | inner loop | none |
+| `R4.AC14` | `HOME=$SCRATCH/zqhome`, `USER=zqhome`; attrs `$HOME/x` and the scratch factory's path | attribute values | `~/x`; `<factory>`; no `<user>` in either | example | inner loop | none: platform control; a distinctive folder name |
+| `R4.AC15` | `full`; content `gen_ai.tool.call.result` of 5000 bytes, `gen_ai.tool.call.arguments` of `€` across 4096, a result of 4000 bytes on another span | attribute bytes | ≤ 4096, valid UTF-8, a prefix of the text written; 4000 whole | example | inner loop | none |
+| `R4.AC16` | `full`; content `factory.thinking` of 3000 and of 2000 bytes; `factory.prompt` of 5000 | attribute bytes | ≤ 2048; whole; whole | example | inner loop | none |
+| `R4.AC17` | `full`; a span with a result of 5000 bytes and arguments of 100; a span with no long text | `factory.attr.truncated_fields`; `truncated` | `arrayValue` of `gen_ai.tool.call.result` only, `true`; neither | example | inner loop | none |
+| `R4.AC18` | the span of `R4.AC17`; an attr `big` of 70000 bytes | `factory.attr.*.original_bytes` | `intValue` `"5000"`, none for the arguments; `"70000"` for `big` | example | inner loop | none |
 | `R5.AC1` | 3 records, `--once`, 3 more, `--once` | span names per request | second request has only the new 3 | example | inner loop | none |
 | `R5.AC2` | span with name, times, typed attrs, `error` | span fields | written values; `status.code` 2 | example | inner loop | none |
 | `R5.AC3` | log of `A`, `WARN` | log fields | written values; 13; `traceId` of `A` from R3.AC4 | example | inner loop | none |
@@ -321,6 +374,11 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R7.AC10` | one failed and one ok `--once`; endpoint with `user:pw@` and `?k=v` | `--status` output | scheme, host, port; `metadata`; not running; `0 bytes`; `ok` with a time; no `pw`, no `k=v` | example | inner loop | none |
 | `R7.AC11` | `state/telemetry` is a regular file | exit; stderr | 1; the line `telemetry: cannot write state/telemetry: …`; no `Traceback`; no absolute path of the scratch factory | example | inner loop | none |
 | `R7.AC12` | no argument; `--once --daemon`; `--bogus` | exit; stderr; requests | 2; usage; none | example | inner loop | none |
+| `R8.AC1` | section 11 of `references/running.md` | its text | names the three token attributes; says the cache counts are included | example | inner loop | none |
+| `R8.AC2` | the same section | its text | names `agent.name` and `gen_ai.agent.name` with `alias` | example | inner loop | none |
+| `R8.AC3` | the same section | its text | names the eight resource attributes | example | inner loop | none |
+| `R8.AC4` | the same section | its text | names `<user>`, `/home/`, `/Users/` | example | inner loop | none |
+| `R8.AC5` | the same section | its text | names 4 KB with the two tool attributes, 2 KB with `factory.thinking`, 64 KB, `truncated`, `factory.attr.truncated_fields`, `original_bytes` | example | inner loop | none |
 
 Gap lines:
 
@@ -338,34 +396,46 @@ Gap lines:
 - `R7.AC7`: the mock collector must listen on a port chosen before it starts. Accepted change: `tests/mock-collector.py` takes an optional port and sets `allow_reuse_address` (Architecture, "Test harness").
 - `R1.AC1` to `R7.AC12`: proxy variables of the person who runs the tests could send loopback requests elsewhere. Accepted change: the test unsets them and sets `no_proxy=127.0.0.1` (Architecture, "Test harness").
 
-No proposed change was rejected. No criterion is unverifiable.
+- `R2.AC12`, `R2.AC13`: a factory has no `SKILL.md` and is not a repository, so the script cannot read its version at run time. Accepted change: the constant `VERSION` in `scripts/telemetry.py`, compared with `SKILL.md` by the proof (Architecture, "OTLP JSON mapping").
+- `R2.AC15`: the operating system and the architecture are those of the machine that runs the test; a proof sees one row of the table of `host.arch` per platform (Linux `x86_64`, macOS `arm64` in CI). Proposed change: a variable that names the machine. Rejected: C2 adds no environment variable; the gap stays open (Failure Modes And Tradeoffs).
+- `R4.AC9`, `R4.AC10`, `R4.AC14`: the real user name is not chosen by the test. Platform control: `USER` and `LOGNAME` for one run, which the script reads first (Architecture, "Cleaning a text", step 2); the real name is checked only for its absence, and only when `id -un` has 3 characters or more. `R4.AC14` uses a home folder with a distinctive name, since a user called `home` is a known edge (Failure Modes And Tradeoffs). Accepted.
+- `R4.AC12`: the expected texts are computed by the test from the definition of a dash-encoded path in the requirements, not by the script. No change.
+- `R8.AC1` to `R8.AC5`: the oracle is the presence of the words that each acceptance check names; it does not judge the prose, which the reviewer reads. No change.
+
+Revision: one proposed change was rejected (`R2.AC15`, a variable to choose the machine). No criterion is unverifiable.
 
 ## Requirement Coverage
 
 | Requirement | Covered By |
 | --- | --- |
 | `R1` | Settings (`settings`, `enabled`) and the early exits of each mode in Command line; checks R1.AC1–AC7 in `tests/telemetry.test.sh` |
-| `R2` | Settings (endpoint, compression, timeout, headers, resource), Transport, OTLP JSON mapping (resource); checks R2.AC1–AC11 |
+| `R2` | Settings (endpoint, compression, timeout, headers, resource), Transport, OTLP JSON mapping (resource, `VERSION`, `state/origin`); checks R2.AC1–AC17 |
 | `R3` | Identifiers (round, trace, derived span id, generation); checks R3.AC1–AC8 |
-| `R4` | Cleaning a text (paths, secrets, size, `truncated`), capture in OTLP JSON mapping; checks R4.AC1–AC8 |
+| `R4` | Cleaning a text (paths and their dash-encoded forms, user name, secrets, size by name, `truncated`, `factory.attr.truncated_fields`, `factory.attr.<name>.original_bytes`), capture in OTLP JSON mapping; checks R4.AC1–AC18 |
 | `R5` | The spool record, version 1; An export cycle (reading, batching, invalid and partial lines); OTLP JSON mapping; checks R5.AC1–AC10 |
 | `R6` | An export cycle (cursor after all 2xx, `.bad`, `export.lock`); checks R6.AC1–AC5 |
 | `R7` | Command line (`--once`, `--daemon`, `--daemon-loop`, `--stop`, `--status`, usage, error handling); checks R7.AC1–AC12 |
+| `R8` | Documentation (section 11 of `references/running.md`); checks R8.AC1–AC5 |
 | `NFR1` | Standard library only, lazy imports, run as `python3 -B`; the test file under both `PATH`s; `tests/lint.sh` |
 | `NFR2` | `enabled` checked before any state or network module is touched; R1 checks |
 | `NFR3` | Cursor only after all 2xx, derived span ids, `export.lock`; R3.AC7, R6, R7.AC7 checks |
-| `NFR4` | `clean` (paths, secrets, header values of 8 characters or more) on exported texts, printed lines and state details; `cannot write state/telemetry` without absolute paths; shown endpoint; R3.AC3, R4, R7.AC10, R7.AC11 checks |
+| `NFR4` | `clean` (paths and their dash-encoded forms, folders of users, the user name, secrets, header values of 8 characters or more) on exported texts, printed lines and state details; `cannot write state/telemetry` without absolute paths; shown endpoint; R3.AC3, R4, R7.AC10, R7.AC11 checks |
 | `NFR5` | `save_cursors` with a temporary file, `fsync` and `os.replace`; R6.AC1, R6.AC4 checks |
 | `NFR6` | `urlopen` timeout per request; `--stop` bounded wait; R2.AC8, R7.AC8 checks |
+| `NFR7` | Step 4 of Cleaning a text (`CAPS`, `MAX_TEXT`) and the report of a cut; R4.AC4, R4.AC5, R4.AC15–AC18 checks |
+| `NFR8` | The resource of OTLP JSON mapping; R2.AC11–AC17 checks |
 | `C1` | One file in `scripts/`, copied by the existing loop of `scripts/factory-init.sh` |
 | `C2` | The eight settings only; `--interval` is an option |
 | `C3` | `tests/telemetry.test.sh` and `tests/mock-collector.py` on `127.0.0.1` |
 | `C4` | The spool record, version 1, and the `cursors.json` format; shared files listed below |
 | `C5` | `tests/lint.sh`, `tests/run.sh` under both `PATH`s |
 | `C6` | No vendor, host, path or private name in the new files; paths in exports replaced by `clean` |
+| `C7` | The revision changes `scripts/telemetry.py`, section 11 of `references/running.md` and `tests/telemetry.test.sh` only; no other specification's criterion is contradicted (Shared files) |
 
 ### Shared files
 
 - `scripts/telemetry.py` and `tests/telemetry.test.sh`: agent session tracing (C) and factory metrics and lifecycle (D) extend them. This feature (A) is merged first; C and D merge A before they design on it.
 - `tests/mock-collector.py`: reused by C, D and the integration tests (E), without change if they can; A is merged first.
 - `state/telemetry/events.jsonl`: script event hooks (B) write it in the format above; A is merged first.
+- Revision `wf-otel-r2` (item C, worktree `exporter-redaction-payload-resource`): `scripts/telemetry.py` is also changed by items A (`agent-session-tracing`: the session parser), B and F (`factory-metrics-and-lifecycle`: the sampler), D (`agent-session-tracing`: tool calls) and E (`script-event-hooks`); this revision touches only `Cleaner`, `any_value`, `attribute_list`, `_record_attributes`, `_truncated`, `to_span`, `to_log`, `Config._build_resource` and the constants at the top. `tests/telemetry.test.sh` is also extended by B and E when they need the exporter. Section 11 of `references/running.md` is also changed by B (the names `review.finding.opened` and `.closed` in the table of what is exported), D, E and F. Integration follows the Queue: A and B are merged before C, and D, E and F after it; each later item merges what is integrated before its ready check.
+- `tests/sessions.test.sh` (`agent-session-tracing` `R6.AC5`): a tool result of 70000 bytes now arrives with at most 4096 bytes, which its check (at most 65536, `truncated` = `true`) still accepts; the file is not changed.
