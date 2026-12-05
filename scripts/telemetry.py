@@ -3433,7 +3433,8 @@ def _git(folder, options, args):
 def _parse_commits(out):
     """[commit] from the log of _read_worktree, newest first; None when a header does not parse."""
     commits = []
-    for chunk in out.split(b"\x1e")[1:]:
+    # A commit starts where the byte comes before an identifier and a unit separator: a subject may hold it too.
+    for chunk in re.split(rb"\x1e(?=[0-9a-f]{40}(?:[0-9a-f]{24})?\x1f)", out)[1:]:
         lines = chunk.split(b"\n")
         header = lines[0].split(b"\x1f", 3)
         if len(header) != 4 or not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", header[0]) or not header[2].isdigit():

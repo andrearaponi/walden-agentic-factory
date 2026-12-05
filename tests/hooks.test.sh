@@ -1800,6 +1800,12 @@ print(i, [int(c) for c in p["bucketCounts"]] == [1 if n == i else 0 for n in ran
   eq "the next point of the series starts at the time of the first, and has its own time after it" "$(q "$M_DIR" '
 a, b = hist("wait")
 print(labels(a) == labels(b), b["startTimeUnixNano"] == a["timeUnixNano"], int(b["startTimeUnixNano"]) < int(b["timeUnixNano"]))')" "True True True"
+  # a value that equals a bound is in the bucket of that bound
+  printf '%s\n' '{"v":1,"kind":"span","name":"lock.run","start":1767225600,"end":1767225601,"attrs":{"lock.resource":"on-bound","wait_ms":1000,"hold_ms":5000}}' >> "$(spool_file)"
+  once
+  eq "a wait of 1 second is in the bucket up to 1, a hold of 5 seconds in the bucket up to 5" "$(q "$M_DIR" '
+p = [[x for x in hist(n) if labels(x)["lock.resource"] == "on-bound"] for n in ("wait", "held")]
+print([len(x) for x in p], [[int(c) for c in x[0]["bucketCounts"]].index(1) for x in p])')" "[1, 1] [1, 2]"
   end_crit
 }
 
@@ -1893,6 +1899,14 @@ c_R11_AC1() {
   eq "and the spool gains two records" "$(spool_count factory.git.commit)" 2
   once
   eq "two logs with event.name factory.git.commit are received" "$(q "$M_DIR" 'print(len(commits()))')" 2
+  # a subject with the byte that starts each commit in the sampler's log of git
+  local odd
+  add_commit "$WT" three.txt $'odd\036subject'; odd=$HEAD_NOW
+  add_commit "$WT" four.txt
+  sample
+  eq "a commit with the byte 0x1e in its subject, and the commit after it, each give a record" "$(spool_count factory.git.commit)" 4
+  once
+  eq "and the log of that commit counts its one file" "$(q "$M_DIR" "print([V(l, 'factory.git.files_changed') for l in commit('$odd')])")" "[1]"
   end_crit
 }
 
