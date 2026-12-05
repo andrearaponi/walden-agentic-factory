@@ -96,7 +96,7 @@ def named(name, only=None): return [s for s in spans(only) if s["name"] == name]
 def points(name): return [p for m in metrics() if m["name"] == name for v in m.values() if isinstance(v, dict) for p in v.get("dataPoints", [])]
 T = "\n".join(r["text"] for r in R)
 SPANS7 = ("lock.run", "walden.approve", "delivery.preflight", "item.phase", "agent.turn", "agent.tool_call", "agent.compaction")
-LOGS4 = ("lock.incident", "operator.question", "operator.decision", "review.finding")
+LOGS4 = ("lock.incident", "operator.question", "operator.decision", "review.finding.opened")
 def number(l): return str(A(l).get("operator.question.number"))
 '
 qm() {

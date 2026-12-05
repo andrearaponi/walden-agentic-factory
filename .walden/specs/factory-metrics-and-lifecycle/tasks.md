@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:30:27Z
+last_modified: 2026-12-05T10:32:13Z
 approved_fingerprint: sha256:71fbef5ccb7e247a7610ec1bba0ea87b73016b1b29f948677badc3d577274836
 source_design_approved_at: 2026-12-05T09:44:13Z
 source_design_fingerprint: sha256:f116b810381943db1b9c6bef443c714c1fa9e1fe4f3fd92d8970cdf9459e9d9a
@@ -517,7 +517,7 @@ Conventions of every task below:
     - `R5.AC15`: the question log of `R5.AC13` has neither `operator.question.blocking` nor `operator.question.by_default`; contrast: a Blocking question line's log has both.
     - `R5.AC8`, added: question 5 asked `2026-12-04 09:00` recorded by a sample; its decision `- 2026-12-04 09:20 — question 5: B` added, a sample: `wait_seconds` `intValue` `"1200"`, check `a decision without (asked …) of a recorded question waited 1200 seconds`; a decision without `(asked …)` of a question never recorded has no `wait_seconds`.
   - Proofs run when written: the three steps of new criteria printed `FAIL  unknown criterion: <id>`; the step of `R5.AC8` printed the closing `ok` line and not the quoted check.
-- [ ] 15. Write an opening and a closing log for each finding, and carry the new names to the catalog and to the checks of `otel-docs-and-integration-tests`
+- [x] 15. Write an opening and a closing log for each finding, and carry the new names to the catalog and to the checks of `otel-docs-and-integration-tests`
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R2.AC7`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `C9`
   - Design: Architecture ("The board logs in the trace of their item": findings, "The records of a sample", "The sampler state": `findings`, `opened`; "What the revision changes for the checks of other features"), Testability Matrix (rows `R2.AC7`, `R6`)
   - Verification:
