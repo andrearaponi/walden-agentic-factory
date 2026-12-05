@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:23:48Z
-last_modified: 2026-12-05T10:30:06Z
+last_modified: 2026-12-05T10:31:52Z
 approved_fingerprint: sha256:6a47ed076466e0b742da824c9c71881388e952b49536b6ef230dde8190ad021f
 source_design_approved_at: 2026-12-05T10:02:55Z
 source_design_fingerprint: sha256:11798d8a88f12f87674ecad7993bcc7e4144da5c11b2e65612545a4081eb677f
@@ -428,7 +428,7 @@ Conventions of every task below:
     - `R4.AC3`, added: `USER` and `LOGNAME` `zqxuser`, the samples `sk-zqxuser-0123456789abcdefABCDEF` and `Bearer zqxuser.abcdefghijklmnop` in `full`: neither sample, no `sk-<user>` and no `Bearer <user>` in any body, `[REDACTED]` present; check `a token that holds the user name is redacted whole`.
     - `R4.AC7`, added: `USER` and `LOGNAME` `zqxuser`, `OTEL_EXPORTER_OTLP_HEADERS=x-k=hdr-zqxuser-secretvalue`, a record that holds that value: the value only in the request headers, no `secretvalue` and no `hdr-<user>` in any body, output or file of `state/telemetry/` but the spool; check `a header value that holds the user name stays out of every body`.
   - Proofs run when written: the six steps of new criteria printed `FAIL  unknown criterion: <id>`; the steps of `R4.AC3` and `R4.AC7` printed their closing `ok` line and not the quoted check.
-- [ ] 11. Cut the tool calls and the thinking to their caps, and say what was cut
+- [x] 11. Cut the tool calls and the thinking to their caps, and say what was cut
   - Requirements: `R4.AC15`, `R4.AC16`, `R4.AC17`, `R4.AC18`, `NFR7`
   - Design: Architecture ("Cleaning a text": step 4 and the report of a cut), Testability Matrix (rows `R4.AC15` to `R4.AC18`)
   - Verification:

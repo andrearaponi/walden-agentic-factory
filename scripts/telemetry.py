@@ -29,7 +29,9 @@ endpoint, or with OTEL_SDK_DISABLED=true, the script does nothing and writes not
 Every text that leaves the machine is cleaned: the path of the factory becomes <factory> (also as
 the CLIs name the folder of a session) and the home becomes ~, secrets become [REDACTED], the folder
 of any user under /home/ or /Users/ and the user name become <user>, and a text over 64 KB is cut
-(truncated=true).
+(truncated=true); the arguments and the result of a tool call are cut at 4 KB, the thinking at 2 KB.
+A record with a cut attribute names it in factory.attr.truncated_fields and gives its size before
+the cut in factory.attr.<name>.original_bytes.
 
 The record of the spool, version 1 (one JSON object per line, ended by a newline; times are
 seconds since the Unix epoch, as JSON numbers):
@@ -71,7 +73,8 @@ REAL = os.path.realpath(ROOT)
 STATE = os.path.join(ROOT, "state", "telemetry")
 SOURCE = "events.jsonl"
 REDACTED = "[REDACTED]"
-MAX_TEXT = 65536
+MAX_TEXT = 65536    # bytes of UTF-8 of every text that is exported, unless CAPS names a smaller cap
+CAPS = {"gen_ai.tool.call.arguments": 4096, "gen_ai.tool.call.result": 4096, "factory.thinking": 2048}
 BATCH_RECORDS = 500
 BATCH_BYTES = 4 * 1024 * 1024
 SETTINGS = ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
@@ -429,13 +432,14 @@ class Cleaner:
             text = self.users.sub(user_word, text)
         return text
 
-    def clean(self, text):
-        """(text, cut): redacted first, then cut to 65536 bytes at a character boundary."""
+    def clean(self, text, limit=MAX_TEXT):
+        """(text, cut, size): redacted first, then cut to limit bytes at a character boundary;
+        size is the bytes of UTF-8 of the redacted text before the cut."""
         text = self.basic(text)
         raw = text.encode("utf-8")
-        if len(raw) > MAX_TEXT:
-            return raw[:MAX_TEXT].decode("utf-8", errors="ignore"), True
-        return text, False
+        if len(raw) > limit:
+            return raw[:limit].decode("utf-8", errors="ignore"), True, len(raw)
+        return text, False, len(raw)
 
 
 # ---------------------------------------------------------------- the record of the spool
@@ -589,43 +593,45 @@ def _json_default(value):
 
 
 def any_value(name, value, cleaner):
-    """(OTLP value, cut) of an attribute value, or None to drop the attribute."""
+    """(OTLP value, size) of an attribute value, or None to drop the attribute. size is the bytes of
+    the text before the cut when the text was cut, else None."""
     import json
     import math
     from decimal import Decimal
     if value is None:
         return None
     if isinstance(value, bool):
-        return {"boolValue": value}, False
+        return {"boolValue": value}, None
     if isinstance(value, int):
         if -2 ** 63 <= value < 2 ** 63:
-            return {"intValue": str(value)}, False
-        return {"stringValue": str(value)}, False
+            return {"intValue": str(value)}, None
+        return {"stringValue": str(value)}, None
     if isinstance(value, Decimal):
         number = float(value)
         if math.isfinite(number):
-            return {"doubleValue": number}, False
-        return {"stringValue": str(value)}, False
+            return {"doubleValue": number}, None
+        return {"stringValue": str(value)}, None
     if isinstance(value, str):
         text = value
     else:
         text = json.dumps(value, default=_json_default, ensure_ascii=False)
     if cleaner.is_secret_name(name):
-        return {"stringValue": REDACTED}, False
-    text, cut = cleaner.clean(text)
-    return {"stringValue": text}, cut
+        return {"stringValue": REDACTED}, None
+    text, cut, size = cleaner.clean(text, CAPS.get(name, MAX_TEXT))
+    return {"stringValue": text}, size if cut else None
 
 
 def attribute_list(mapping, cleaner):
-    """([OTLP attribute], cut) of a dict of attribute values."""
-    attributes, cut = [], False
+    """([OTLP attribute], {name: size before the cut} of the cut ones) of a dict of attribute values."""
+    attributes, sizes = [], {}
     for key, value in mapping.items():
         converted = any_value(key, value, cleaner)
         if converted is None:
             continue
         attributes.append({"key": key, "value": converted[0]})
-        cut = cut or converted[1]
-    return attributes, cut
+        if converted[1] is not None:
+            sizes[key] = converted[1]
+    return attributes, sizes
 
 
 def _record_attributes(rec, cfg):
@@ -635,16 +641,25 @@ def _record_attributes(rec, cfg):
     return attribute_list(merged, cfg.cleaner)
 
 
-def _truncated(attributes, cut):
-    if cut:
-        attributes = [a for a in attributes if a["key"] != "truncated"]
-        attributes.append({"key": "truncated", "value": {"boolValue": True}})
-    return attributes
+def _truncated(attributes, cut, sizes):
+    """The attributes with the report of a cut added last: truncated, and for the cut attributes
+    their names and their sizes. cut tells of another cut text, such as a body."""
+    if not (cut or sizes):
+        return attributes
+    report = [{"key": "truncated", "value": {"boolValue": True}}]
+    if sizes:
+        names = sorted(sizes)
+        report.append({"key": "factory.attr.truncated_fields",
+                       "value": {"arrayValue": {"values": [{"stringValue": name} for name in names]}}})
+        report += [{"key": "factory.attr.%s.original_bytes" % name, "value": {"intValue": str(sizes[name])}}
+                   for name in names]
+    keys = {added["key"] for added in report}
+    return [a for a in attributes if a["key"] not in keys] + report
 
 
 def to_span(rec, offset, generation, cfg):
-    attributes, cut = _record_attributes(rec, cfg)
-    name, name_cut = cfg.cleaner.clean(rec["name"])
+    attributes, sizes = _record_attributes(rec, cfg)
+    name, cut, _ = cfg.cleaner.clean(rec["name"])
     span = {
         "traceId": trace_id(cfg.round_id, rec["item"]),
         "spanId": rec["span_id"] or derived_span_id(SOURCE, generation, offset),
@@ -661,11 +676,11 @@ def to_span(rec, offset, generation, cfg):
     elif rec["status"] == "error":
         status = {"code": 2}
         if rec["status_message"]:
-            message, message_cut = cfg.cleaner.clean(rec["status_message"])
+            message, message_cut, _ = cfg.cleaner.clean(rec["status_message"])
             status["message"] = message
             cut = cut or message_cut
     span["status"] = status
-    span["attributes"] = _truncated(attributes, cut or name_cut)
+    span["attributes"] = _truncated(attributes, cut, sizes)
     links = [{"traceId": link["trace_id"], "spanId": link["span_id"]} for link in _links(rec.get("links"))]
     if links:
         span["links"] = links
@@ -673,8 +688,8 @@ def to_span(rec, offset, generation, cfg):
 
 
 def to_log(rec, cfg):
-    attributes, cut = _record_attributes(rec, cfg)
-    body, body_cut = cfg.cleaner.clean(rec["body"])
+    attributes, sizes = _record_attributes(rec, cfg)
+    body, body_cut, _ = cfg.cleaner.clean(rec["body"])
     severity = "WARN" if rec["severity"] == "WARNING" else rec["severity"]
     log = {
         "timeUnixNano": str(rec["time"]),
@@ -682,7 +697,7 @@ def to_log(rec, cfg):
         "severityText": severity,
         "severityNumber": SEVERITY[severity],
         "body": {"stringValue": body},
-        "attributes": _truncated(attributes, cut or body_cut),
+        "attributes": _truncated(attributes, body_cut, sizes),
         "traceId": trace_id(cfg.round_id, rec["item"]),
     }
     if rec["span_id"]:

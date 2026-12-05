@@ -22,7 +22,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 R2.AC17 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 R4.AC11 R4.AC12 R4.AC13 R4.AC14 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 R4.AC11 R4.AC12 R4.AC13 R4.AC14 R4.AC15 R4.AC16 R4.AC17 R4.AC18 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 "
@@ -990,6 +990,84 @@ $pairs")" OK
   end_crit
 }
 
+# CUT: the records of R4.AC17 and R4.AC18, a tool call whose result is cut, a span with no long text and a
+# log whose attribute is cut; CAPPED_RESULT is a result of 5000 bytes whose every part differs.
+CUT='
+CAPPED_RESULT = "".join("%05d " % i for i in range(1000))[:5000]
+TOOL = {"gen_ai.tool.call.result": CAPPED_RESULT, "gen_ai.tool.call.arguments": "a" * 100}
+'
+put_cut() {
+  pyput "$CUT"'
+put({"kind": "span", "name": "tool", "start": 1, "end": 2, "content": TOOL})
+put({"kind": "span", "name": "short", "start": 1, "end": 2, "attrs": {"v": "a" * 100}})
+put({"kind": "span", "name": "big", "start": 1, "end": 2, "attrs": {"big": "a" * 70000}})
+put({"kind": "log", "time": 3, "body": "the log", "attrs": {"big": "a" * 70000}})'
+}
+
+c_R4_AC15() {
+  begin R4.AC15; start_mock
+  pyput "$CUT"'
+put({"kind": "span", "name": "over", "start": 1, "end": 2, "content": {"gen_ai.tool.call.result": CAPPED_RESULT, "gen_ai.tool.call.arguments": "€" * 2000}})
+put({"kind": "span", "name": "under", "start": 1, "end": 2, "content": {"gen_ai.tool.call.result": CAPPED_RESULT[:4000]}})'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a result of 5000 bytes is its first 4096" "$(q "$M_DIR" "$CUT"'
+v = A(spans()[0])["gen_ai.tool.call.result"]["stringValue"]
+print(len(v.encode("utf-8")), v == CAPPED_RESULT[:4096])')" "4096 True"
+  eq "arguments are cut at a character" "$(q "$M_DIR" 'v = A(spans()[0])["gen_ai.tool.call.arguments"]["stringValue"]; print(len(v.encode("utf-8")), v == "€" * 1365)')" "4095 True"
+  eq "a result of 4000 bytes arrives whole" "$(q "$M_DIR" "$CUT"'
+print(A(spans()[1])["gen_ai.tool.call.result"]["stringValue"] == CAPPED_RESULT[:4000])')" "True"
+  end_crit
+}
+
+c_R4_AC16() {
+  begin R4.AC16; start_mock
+  pyput '
+put({"kind": "span", "name": "long", "start": 1, "end": 2, "content": {"factory.thinking": "t" * 3000, "factory.prompt": "p" * 5000}})
+put({"kind": "span", "name": "short", "start": 1, "end": 2, "content": {"factory.thinking": "t" * 2000}})'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a thinking of 3000 bytes is its first 2048" "$(q "$M_DIR" 'print(A(spans()[0])["factory.thinking"]["stringValue"] == "t" * 2048)')" "True"
+  eq "a thinking of 2000 bytes arrives whole" "$(q "$M_DIR" 'print(A(spans()[1])["factory.thinking"]["stringValue"] == "t" * 2000)')" "True"
+  eq "a prompt of 5000 bytes arrives whole" "$(q "$M_DIR" 'print(A(spans()[0])["factory.prompt"]["stringValue"] == "p" * 5000)')" "True"
+  end_crit
+}
+
+c_R4_AC17() {
+  begin R4.AC17; start_mock
+  put_cut
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  local code='def fields(x): return [v["stringValue"] for v in A(x)["factory.attr.truncated_fields"]["arrayValue"]["values"]] if "factory.attr.truncated_fields" in A(x) else None'
+  eq "the result only is named, and truncated is true" "$(q "$M_DIR" "$code
+print(fields(spans()[0]), A(spans()[0])['truncated'])")" "['gen_ai.tool.call.result'] {'boolValue': True}"
+  eq "a span with no long text has neither" "$(q "$M_DIR" 'a = A(spans()[1]); print("factory.attr.truncated_fields" in a, "truncated" in a)')" "False False"
+  eq "the log names its cut attribute" "$(q "$M_DIR" "$code
+print(fields(logs()[0]), A(logs()[0])['truncated'])")" "['big'] {'boolValue': True}"
+  local n; n=$(nreq "$M_DIR")
+  pyput '
+put({"kind": "span", "name": "two", "start": 1, "end": 2, "attrs": {"zz": "a" * 70000, "factory.thinking": "t" * 3000, "factory.attr.truncated_fields": "mine"}})
+put({"kind": "span", "name": "n" * 70000, "start": 1, "end": 2})
+put({"kind": "log", "time": 3, "body": "b" * 70000})'
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the names are sorted, and an attribute of the record with that name is replaced" "$(FROM=$n q "$M_DIR" "$code
+s = spans()[0]
+print(fields(s), [a['key'] for a in s['attributes']].count('factory.attr.truncated_fields'))")" "['factory.thinking', 'zz'] 1"
+  eq "a cut span name or body sets truncated only" "$(FROM=$n q "$M_DIR" 'print(sorted(A(spans()[1])), sorted(A(logs()[0])))')" "['truncated'] ['truncated']"
+  end_crit
+}
+
+c_R4_AC18() {
+  begin R4.AC18; start_mock
+  put_cut
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "the size of the result before the cut, none for the arguments" "$(q "$M_DIR" 'a = A(spans()[0]); print(a["factory.attr.gen_ai.tool.call.result.original_bytes"], "factory.attr.gen_ai.tool.call.arguments.original_bytes" in a)')" "{'intValue': '5000'} False"
+  eq "an attribute of 70000 bytes has its own" "$(q "$M_DIR" 'print(A(spans()[2])["factory.attr.big.original_bytes"])')" "{'intValue': '70000'}"
+  eq "the log has the size too" "$(q "$M_DIR" 'print(A(logs()[0])["factory.attr.big.original_bytes"])')" "{'intValue': '70000'}"
+  local n; n=$(nreq "$M_DIR")
+  pyput 'put({"kind": "span", "name": "bytes", "start": 1, "end": 2, "attrs": {"factory.thinking": "€" * 2000}})'
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the size is in bytes, not in characters" "$(FROM=$n q "$M_DIR" 'print(A(spans()[0])["factory.attr.factory.thinking.original_bytes"])')" "{'intValue': '6000'}"
+  end_crit
+}
+
 # ================================================================ R5
 
 c_R5_AC1() {
@@ -1425,6 +1503,7 @@ run_criterion() {
     R4.AC5) c_R4_AC5 ;; R4.AC6) c_R4_AC6 ;; R4.AC7) c_R4_AC7 ;; R4.AC8) c_R4_AC8 ;;
     R4.AC9) c_R4_AC9 ;; R4.AC10) c_R4_AC10 ;; R4.AC11) c_R4_AC11 ;;
     R4.AC12) c_R4_AC12 ;; R4.AC13) c_R4_AC13 ;; R4.AC14) c_R4_AC14 ;;
+    R4.AC15) c_R4_AC15 ;; R4.AC16) c_R4_AC16 ;; R4.AC17) c_R4_AC17 ;; R4.AC18) c_R4_AC18 ;;
     R5.AC1) c_R5_AC1 ;; R5.AC2) c_R5_AC2 ;; R5.AC3) c_R5_AC3 ;; R5.AC4) c_R5_AC4 ;;
     R5.AC5) c_R5_AC5 ;; R5.AC6) c_R5_AC6 ;; R5.AC7) c_R5_AC7 ;; R5.AC8) c_R5_AC8 ;;
     R5.AC9) c_R5_AC9 ;; R5.AC10) c_R5_AC10 ;;
@@ -1449,10 +1528,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 73 ] && [ -z "$missing" ]; then
-    pass "every criterion of otel-core-and-exporter holds (73)"
+  if [ "$HELD_N" -eq 77 ] && [ -z "$missing" ]; then
+    pass "every criterion of otel-core-and-exporter holds (77)"
   else
-    fail "every criterion of otel-core-and-exporter holds (73)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of otel-core-and-exporter holds (77)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
