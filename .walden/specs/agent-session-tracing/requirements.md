@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T09:34:34Z
-last_modified: 2026-12-05T09:34:34Z
-approved_fingerprint: sha256:1280ed4313144c4004a03fbac0e3e8c837a31cad25ec9f80c70b78520c9fe779
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T10:20:53Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -31,7 +31,7 @@ factory.item (or factory.round, in the trace of the round)
 
 It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and `bin/telemetry.py --final`, the last export of a round, which `bin/close.py` runs.
 
-**Revision `tool-call-diagnostics` (2026-12-05).** In round `wf-otel-r1` every one of the 33 failed tool call spans had an empty status message and no attribute that said why it failed, a lock that was held, a command that timed out and an edit that did not match all looked the same; a response the model never gave (no tokens, no response identifier) was not marked as an error; `agent.compaction` spans lasted 0 seconds and carried no model, no conversation and no size of the context; a `bash` call could be told from another only by parsing its arguments; and nothing said which skills an agent loaded (audit TEL-03, TEL-05, TEL-08, TEL-09). This revision gives a failed tool call an error type, its exit code and a status message (`R14`), marks a failed call of the model as an error (`R15`), completes `agent.compaction` (`R16`), classifies each shell command (`R17`), records the skills loaded (`R18`), and fills `gen_ai.response.model` from the requested model when the session does not record it (`R2.AC16`).
+**Revision `tool-call-diagnostics` (2026-12-05).** In round `wf-otel-r1` every one of the 33 failed tool call spans had an empty status message and no attribute that said why it failed, a lock that was held, a command that timed out and an edit that did not match all looked the same; a response the model never gave (no tokens, no response identifier) was not marked as an error; `agent.compaction` spans lasted 0 seconds and carried no model, no conversation and no size of the context; a `bash` call could be told from another only by parsing its arguments; and nothing said which skills an agent loaded (audit TEL-03, TEL-05, TEL-08, TEL-09). This revision gives a failed tool call an error type, its exit code and a status message (`R14`), marks a failed call of the model as an error (`R15`), completes `agent.compaction` (`R16`), classifies each shell command (`R17`), records the skills loaded (`R18`), and fills `gen_ai.response.model` from the requested model when the session does not record it (`R2.AC16`). It also reads a prompt that Claude Code takes while the agent is working (a queued prompt), which the first version skipped: such a prompt names its item (`R4.AC10`) and links to the dispatch that sent it (`R13.AC5`) (round 0 of `session-trace-hierarchy`, finding 0.3).
 
 In this document:
 
@@ -42,7 +42,7 @@ In this document:
   - where *the folder* is the path of the factory folder, and also its real path when that differs;
 - *a response* is one answer of a model in a session file: one `message` line whose `message.role` is `assistant` in pi; in Claude Code, the `assistant` lines that carry the same `message.id`, whose `message.model` does not start with `<`;
 - *a tool call* is one `toolCall` part of a pi response, or one `tool_use` part of a Claude Code response; *its result* is the pi `toolResult` message, or the Claude Code `tool_result` part, that carries its identifier;
-- *a prompt* is a pi `message` line whose `message.role` is `user`, or a Claude Code `user` line whose content is text and not a `tool_result`;
+- *a prompt* is a pi `message` line whose `message.role` is `user`, a Claude Code `user` line whose content is text and not a `tool_result`, or a *queued prompt*: a Claude Code `attachment` line whose `attachment.type` is `queued_command`, whose `attachment.commandMode` is `prompt` and whose `attachment.prompt` is a text, which the CLI writes when it takes a prompt while the agent is working, after the tool result it took the prompt with; the text of a queued prompt is its `attachment.prompt`, and its time is the `timestamp` of its line, the time the prompt was sent;
 - *a compaction* is a pi `compaction` line, or a Claude Code `system` line whose `subtype` is `compact_boundary`;
 - *the turn* of a response is that response and the tool calls it holds. A turn is *complete* when a later prompt or a later response follows the response in its session file, when its session file has ended, or when the final export runs;
 - *the items* are the rows of `board/STATUS.md`, "## Items"; *the worktree name* of an item is the first word of its Feature cell, as `bin/approve.sh` reads it; *the holders* of an item are the agent names in its Holder cell; *the phase* of an item is the first word of its Phase cell;
@@ -97,6 +97,7 @@ In this document:
 <!-- assumed (round 0 of the design, third round, STATUS q.54): a dispatch is matched to a prompt by the receiving agent and by time, the prompt arriving while the `herdr agent prompt` call runs, with the text only to choose between two calls that qualify. Rebuilding the text that a worker receives from the orchestrator's command line needs a rule for every shell construct (variables, line breaks, here-documents); on this round's sessions the time rule linked 26 of 29 delivered dispatches, and the best text rule 24. A compaction summary is written by the CLI, not sent, so it is never counted. -->
 <!-- assumed: an item is named explicitly when a prompt starts with `Item <id>:`, as the orchestrator's role writes every dispatch (R4.AC1); no environment variable carries it (C3). -->
 
+<!-- assumed (revision tool-call-diagnostics): a queued prompt is a prompt (finding 0.3 of round 0 of session-trace-hierarchy, STATUS q.55). Claude Code sessions on this machine, 2026-12-05, show the shape: an `attachment` line with `attachment.type` `queued_command`, `commandMode` `prompt`, the text in `attachment.prompt`, placed after the `tool_result` the CLI took it with, and a `timestamp` that is the time the prompt was sent (it matches the `enqueue` `queue-operation` line, and is earlier than the `tool_result` line before it). Its time is that `timestamp`, so a dispatch sent while the worker was busy still falls inside the window of the orchestrator's call. -->
 <!-- assumed (revision tool-call-diagnostics): the status message of a failed span is metadata in `metadata` capture and content in `full` capture. In `metadata` capture it is a fixed text chosen by the error type, so no text that an agent or a tool wrote leaves the machine (NFR4); in `full` capture it is the line of the result that says the most, cleaned like every text. The audit asks that no failed span have an empty status message; it does not ask for the result's text by default. -->
 <!-- assumed: the error type is decided from the result's text and the exit code, as `R4` decides an item from a prompt's text: the text is read, and only the type, the code and a boolean leave the machine. The texts that decide a type are those that pi 1.5.2 writes (its `bash` and `edit` tools, checked in its installed sources on 2026-12-05), those that Claude Code writes, and the line that `bin/with-lock.sh` prints when it gives up. -->
 <!-- assumed: `aborted` and `permission_denied` are added to the audit's list (`command_exit_nonzero`, `command_timeout`, `lock_busy`, `edit_mismatch`, `invalid_input`, `unknown`), because a call stopped by the operator and a call that the CLI refused were among the failures of round wf-otel-r1 and on this machine, and neither is a defect of the command. -->
@@ -216,6 +217,8 @@ In this document:
    - Acceptance check: with `board/STATUS.md` removed, a prompt `Item C: go` and its response give a `gen_ai.chat` span with the `traceId` of the round, and `--once` exits 0.
 9. `R4.AC9` WHEN an export cycle reads a compaction, the system SHALL put its `agent.compaction` span in the trace that `R4.AC1`, `R4.AC2`, `R4.AC3` and `R4.AC5` give at its place in the session, or in the trace of the round.
    - Acceptance check: a compaction after `Item C: start` has the `traceId` of item `C`; a compaction in a session without a naming prompt, whose agent holds no item, has the `traceId` of the round.
+10. `R4.AC10` WHEN a queued prompt starts with `Item <id>:` and `<id>` is one of the items, the system SHALL put the turns of the responses that follow it in the session in the trace of item `<id>`.
+    - Acceptance check: a Claude Code session after `Item A: start` whose response is followed by its `tool_result`, a queued prompt `Item C: also this` and a second response gives a first `agent.turn` span in the trace of item `A`, and the `agent.turn` and `gen_ai.chat` spans of the second response in the trace of item `C`.
 
 ### R5 Link to the round
 
@@ -393,6 +396,8 @@ In this document:
    - Acceptance check: two dispatched prompts `Item C: write the design` and `Item C: correct it` in one session file give its `agent.session` span of item `C` two links, to the two tool calls.
 4. `R13.AC4` IF no tool call sent a prompt of a session, THEN the system SHALL give its `agent.session` span no link for that prompt.
    - Acceptance check: a session whose only prompt was typed, with no matching tool call in any session file, gives an `agent.session` span with no `links`, or an empty list.
+5. `R13.AC5` WHEN a queued prompt of a session was sent by a tool call of another session file of the factory, the system SHALL give the `agent.session` span that holds the turn after it one span link to the `agent.tool_call` span of that tool call, by the time of the queued prompt and not by the time of the line before it.
+   - Acceptance check: a Claude Code `wf-spec` session whose queued prompt `Item C: also this` has a `timestamp` inside the window of an orchestrator's `herdr agent prompt wf-spec "Item C: also this"` call, and follows a `tool_result` line written after that call ended, gives the `agent.session` span of `wf-spec` in the trace of item `C` one link to that call's `agent.tool_call` span.
 
 ### R14 Why a tool call failed
 
@@ -520,6 +525,7 @@ In this document:
 - Resetting the session of an agent between items (`/new`): the role and the templates of the factory (audit TEL-05, operational part).
 - A status for `agent.turn` and `agent.session` from the status of their children.
 - The cache written by a provider that records none, such as `gen_ai.usage.cache_creation.input_tokens` = 0 on every response of a provider that does not report it.
+- A Claude Code `queued_command` whose `commandMode` is not `prompt` (a queued slash command or shell command), and the `queue-operation` lines: they are not prompts.
 - The Claude Code lines of a failed request of the API (`<synthetic>` responses): they are not responses, and get no span.
 - A skill loaded by any other means than those that the definition of loading a skill lists, such as a skill whose text an agent CLI puts in the system prompt.
 - Spans read after the final export of the round, other than the new `agent.session` span of `R9.AC7`: they keep the parent of `R10.AC3` and `R10.AC4`, and may end after it.
