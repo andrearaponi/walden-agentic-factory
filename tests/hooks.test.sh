@@ -32,7 +32,7 @@ R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
-R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC11 R11.AC13 "
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC9 R11.AC10 R11.AC11 R11.AC12 R11.AC13 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
 
@@ -191,10 +191,10 @@ round_trace() { tid "$(rid "$F" "$(round_of)")"; }
 item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
 
 
-# item_row <item> <feature cell>: the Items table of board/STATUS.md with that one row.
+# item_row <item> <feature cell> [<holder cell>]: the Items table of board/STATUS.md with that one row.
 item_row() {
   if [ ! -f "$SCRATCH/STATUS.template" ]; then cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"; fi
-  awk -v row="| 1 | $1 | $2 | spec | t-spec | |" '
+  awk -v row="| 1 | $1 | $2 | spec | ${3:-t-spec} | |" '
     { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
 }
 # hold <resource> <release file> [<command>]: a holder of the resource in the background that keeps it
@@ -1841,6 +1841,101 @@ c_R11_AC8() {
   end_crit
 }
 
+# integration_setup: commits_setup with item B on the row of feat, and the worktree
+# wt/repo/_integration of the same repository in $INT.
+integration_setup() {
+  commits_setup || return 1
+  item_row B feat "${1:-t-spec}"
+  if ! "$F/bin/worktree.sh" integration repo "$SCRATCH/checkout-repo" > "$SCRATCH/integration.out" 2>&1; then
+    fail "$(nm "the integration worktree")" "$(cat "$SCRATCH/integration.out")"; return 1
+  fi
+  INT="$F/wt/repo/_integration"
+}
+
+c_R11_AC9() {
+  begin R11.AC9; start_mock; enable
+  integration_setup || { end_crit; return; }
+  local own merged_in merged merge branch
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  add_commit "$WT" one.txt; own=$HEAD_NOW
+  sample
+  add_commit "$INT" int.txt; merged_in=$HEAD_NOW
+  sample
+  # merged into _integration, whose path comes first, before any sample
+  add_commit "$WT" two.txt; merged=$HEAD_NOW
+  tgit -C "$INT" merge -q --no-ff -m "merge the item" "$branch"
+  merge=$(git -C "$INT" rev-parse HEAD)
+  sample
+  once
+  eq "four commits, one log each" "$(q "$M_DIR" 'print(len(commits()), len(set(V(l, "vcs.ref.head.revision") for l in commits())))')" "4 4"
+  eq "the commit of feat is in the trace of item B" "$(q "$M_DIR" "print(commit('$own')[0]['traceId'])")" "$(item_trace B)"
+  eq "the commit of _integration is in the trace of the round" "$(q "$M_DIR" "print(commit('$merged_in')[0]['traceId'])")" "$(round_trace)"
+  eq "a commit of feat merged before any sample stays with item B" "$(q "$M_DIR" "print(commit('$merged')[0]['traceId'])")" "$(item_trace B)"
+  eq "and with the worktree feat" "$(q "$M_DIR" "print(V(commit('$merged')[0], 'worktree'))")" "<factory>/wt/repo/feat"
+  eq "the merge commit is in the trace of the round" "$(q "$M_DIR" "print(commit('$merge')[0]['traceId'])")" "$(round_trace)"
+  end_crit
+}
+
+c_R11_AC10() {
+  begin R11.AC10; start_mock; enable
+  integration_setup wf-impl || { end_crit; return; }
+  local one two int
+  add_commit "$WT" one.txt; one=$HEAD_NOW
+  sample
+  item_row B feat "wf-impl, wf-spec"
+  add_commit "$WT" two.txt; two=$HEAD_NOW
+  sample
+  item_row B feat wf-impl
+  add_commit "$INT" int.txt; int=$HEAD_NOW
+  sample
+  once
+  eq "agent.name is the one holder of the item" "$(q "$M_DIR" "print(V(commit('$one')[0], 'agent.name'))")" "wf-impl"
+  eq "none with two holders" "$(q "$M_DIR" "l = commit('$two'); print(len(l), 'agent.name' in A(l[0]))")" "1 False"
+  eq "none for the commit of _integration" "$(q "$M_DIR" "l = commit('$int'); print(len(l), 'agent.name' in A(l[0]))")" "1 False"
+  end_crit
+}
+
+# recorded: the commits of commits.txt, sorted, one line each.
+recorded() { sort "$F/state/telemetry/commits.txt" 2> /dev/null; }
+# spool_revisions <n>: the revisions of the factory.git.commit records of the spool after the n first.
+spool_revisions() {
+  python3 -B -c '
+import json, sys
+rs = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+rs = [r["attrs"]["vcs.ref.head.revision"] for r in rs if r.get("attrs", {}).get("event.name") == "factory.git.commit"]
+print(",".join(rs[int(sys.argv[2]):]))' "$(spool_file)" "$1"
+}
+
+c_R11_AC12() {
+  begin R11.AC12; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local one two merge branch late
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  if ! "$F/bin/worktree.sh" add repo "$SCRATCH/checkout-repo" other > "$SCRATCH/other.out" 2>&1; then
+    fail "$(nm "a second worktree of the repository")" "$(cat "$SCRATCH/other.out")"; end_crit; return
+  fi
+  add_commit "$WT" one.txt; one=$HEAD_NOW
+  add_commit "$WT" two.txt; two=$HEAD_NOW
+  sample
+  eq "two commits, two records" "$(spool_count factory.git.commit)" 2
+  eq "commits.txt holds the two identifiers" "$(recorded)" "$(printf '%s\n%s\n' "$one" "$two" | sort)"
+  sample
+  eq "a second sample appends no record" "$RC $(spool_count factory.git.commit)" "0 2"
+  tgit -C "$F/wt/repo/other" merge -q --no-ff -m "merge feat" "$branch"
+  merge=$(git -C "$F/wt/repo/other" rev-parse HEAD)
+  sample
+  eq "feat merged into another worktree: one record, the merge commit" "$(spool_revisions 2)" "$merge"
+  echo "not json" > "$F/state/telemetry/lifecycle.json"
+  sample
+  eq "after lifecycle.json is damaged, no commit is recorded again" "$RC $(spool_count factory.git.commit)" "0 3"
+  expect_exists "$(nm "and the damaged file was set aside")" "$F/state/telemetry/lifecycle.json.bad"
+  echo "not json" > "$F/state/telemetry/lifecycle.json"
+  add_commit "$WT" late.txt; late=$HEAD_NOW
+  sample
+  eq "nor with a new commit, which is the one record" "$(spool_revisions 3)" "$late"
+  end_crit
+}
+
 c_R11_AC11() {
   begin R11.AC11; start_mock; enable
   commits_setup || { end_crit; return; }
@@ -1906,10 +2001,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 81 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (81)"
+  if [ "$HELD_N" -eq 84 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (84)"
   else
-    fail "every criterion of script-event-hooks holds (81)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (84)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
