@@ -37,6 +37,7 @@ R13.AC1 R13.AC2 R13.AC3 \
 R14.AC1 R14.AC2 R14.AC3 R14.AC4 \
 R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
 R16.AC1 R16.AC2 R16.AC3 \
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 \
 R18.AC1 R18.AC2 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
@@ -2201,6 +2202,51 @@ c_R16_AC3() {
     "$(mq "i = next(i for i, b in enumerate($BOUNDS_DUR) if b >= 2.5)
 p = pts(DUR)[0][2]
 print($BOUNDS_DUR[i - 1], $BOUNDS_DUR[i], [j for j, c in enumerate(p['bucketCounts']) if c != '0'] == [i])")" "1.28 2.56 True"
+  end_crit
+}
+
+# ================================================================ R17
+
+# two_costs <item prompt>: a pi session of t-spec of two responses that cost 0.033317 and 0.010000.
+two_costs() { rs "pput('s-cost', *pstart('s-cost', 't-spec'), puser('$1', 1), passt(2, cost=0.033317), passt(10, cost=0.010000), puser('next', 19))"; }
+
+c_R17_AC1() {
+  begin R17.AC1; start_mock
+  two_costs go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "one point of 0.043317" "$(mq "print(costs())")" "[0.043317]"
+  end_crit
+}
+
+c_R17_AC2() {
+  begin R17.AC2; start_mock
+  item_row A implementation
+  two_costs "Item A: start"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "the point has these attributes" "$(mq "print([sorted(at(p).items()) for m, d, p in pts(COST)])")" \
+    "[[('agent.name', 't-spec'), ('factory.item.id', 'A'), ('gen_ai.provider.name', 'pi'), ('gen_ai.request.model', 'm-one')]]"
+  end_crit
+}
+
+c_R17_AC3() {
+  begin R17.AC3; start_mock
+  two_costs go
+  mo; eq "--once exits 0" "$RC" 0
+  eq "a monotonic delta sum in {USD}" \
+    "$(mq "print([('sum' in m, d.get('isMonotonic'), d['aggregationTemporality'], m['unit'], 'asDouble' in p) for m, d, p in pts(COST)])")" \
+    "[(True, True, 1, '{USD}', True)]"
+  end_crit
+}
+
+c_R17_AC4() {
+  begin R17.AC4; start_mock
+  rs "cput('c-open', cname('c-open', 't-impl'), cuser('c-open', 'go', 1), casst('c-open', 'm-1', 2), casst('c-open', 'm-2', 3), cuser('c-open', 'next', 9))"
+  mo; eq "--once exits 0" "$RC" 0
+  eq "token points for the two responses" "$(mq "print(total('output'))")" "(2, 4)"
+  eq "and no point of factory.cost.usd" "$(mq "print(costs())")" "[]"
+  rs "pput('p-cost', *pstart('p-cost', 't-spec'), puser('go', 1), passt(2, cost=0.25), puser('next', 3))"
+  mo; eq "contrast: --once with a response that carries a cost exits 0" "$RC" 0
+  eq "contrast: that one has a point" "$(mq "print(costs())")" "[0.25]"
   end_crit
 }
 
