@@ -50,6 +50,8 @@ seconds since the Unix epoch, as JSON numbers):
   attrs    object of attributes                                  (all)
   content  object of attributes, exported only in full capture   (span, log)
   links    list of {trace_id, span_id} span links                 (span)
+A span record with no parent_span_id field is sent as a child of the root of its trace, factory.item
+or factory.round, and every span record is sent with the attribute factory.scope.
 
 The session files of the factory's agents are a second kind of source of the same pass: the pi
 and Claude Code files of the folders named after the factory folder. Each response of a model
