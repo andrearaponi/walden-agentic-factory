@@ -17,7 +17,7 @@
 
 # What the person who runs the tests has in the environment must not reach the scripts.
 for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE \
-  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  HERDR_PANE_ID http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
   unset "$v"
 done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
@@ -25,7 +25,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 # Every criterion but R1.AC3, as requirements.md numbers them.
 CRITERIA=" R1.AC1 R1.AC2 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
-R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 R3.AC15 R3.AC16 R3.AC21 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 R3.AC15 R3.AC16 R3.AC17 R3.AC18 R3.AC19 R3.AC20 R3.AC21 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
@@ -221,6 +221,27 @@ waiter() {
 }
 # ended <pid>: waits for a process of the test; $RC is its status.
 ended() { RC=0; wait "$1" 2> /dev/null || RC=$?; }
+# panes: state/panes.tsv with the pane p-7 of wf-impl and p-8 of wf-rev.
+panes() { mkdir -p "$F/state"; printf 'wf-impl\tp-7\tt-1\nwf-rev\tp-8\tt-1\n' > "$F/state/panes.tsv"; }
+# hold_in <folder> <release file>: as hold, a holder of plain started in the folder; its journal is
+# complete when this returns.
+hold_in() {
+  rm -f "$SCRATCH/held"
+  ( cd "$1" && exec "$F/bin/with-lock.sh" plain -- sh -c ": > '$SCRATCH/held'; while [ ! -e '$2' ]; do sleep 0.05; done" ) > /dev/null 2>&1 &
+  HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
+  if ! wait_for "$SCRATCH/held"; then fail "$(nm "a holder of plain starts")"; fi
+}
+# behind <folder> <word>: a holder of plain started in the folder, a waiter of wf-rev behind it, and
+# both ended. HERDR_PANE_ID in front of the call is the pane of the holder.
+behind() {
+  rm -f "$SCRATCH/release"
+  hold_in "$1" "$SCRATCH/release"
+  HERDR_PANE_ID=p-8 waiter plain "$2"
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call $2, which waited, exits 0" "$RC" 0
+  ended "$HOLDER"
+}
 # dead_pid: the number of a process that has ended.
 dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
 # spool_exits <command>: the exit_code of each lock.run line of the spool that has that command.
@@ -594,6 +615,100 @@ s += [by("echo waiter"), by("sh -c exit 75")]
 print(",".join(str(V(x[0], "lock.outcome")) if len(x) == 1 else "spans:%d" % len(x) for x in s))')" \
     "completed,failed,wait_timeout,dirty,run_timeout,failed,interrupted,interrupted,failed"
   eq "it is a string" "$(q "$M_DIR" 'print(A(by("true ok-1")[0])["lock.outcome"])')" "{'stringValue': 'completed'}"
+  end_crit
+}
+
+c_R3_AC17() {
+  begin R3.AC17; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  HERDR_PANE_ID=p-7 lock plain -- echo seven
+  HERDR_PANE_ID=p-9 lock plain -- echo nine
+  lock plain -- echo none
+  once
+  eq "the three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+  eq "agent.name of the call from the pane of wf-impl" "$(q "$M_DIR" 'print(V(by("echo seven")[0], "agent.name"))')" "wf-impl"
+  eq "none for a pane no row names, and none without a pane" \
+    "$(q "$M_DIR" 'print(["agent.name" in A(by(c)[0]) for c in ("echo nine", "echo none")])')" "[False, False]"
+  end_crit
+}
+
+c_R3_AC18() {
+  begin R3.AC18; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree")"; end_crit; return; fi
+  local head
+  head=$(git -C "$WT" rev-parse HEAD)
+  HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  eq "while it holds, the journal has the pane of the holder" "$(cat "$LOCKS/plain.lock/pane" 2> /dev/null)" "p-7"
+  eq "and owner as before" "$(cut -d' ' -f1 "$LOCKS/plain.lock/owner")" "$HOLDER"
+  eq "root as before" "$(cat "$LOCKS/plain.lock/root")" "$F"
+  eq "and head as before" "$(cat "$LOCKS/plain.lock/head")" "$WT
+$head"
+  HERDR_PANE_ID=p-8 waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  # contrast: a holder whose telemetry is disabled writes no pane
+  rm -f "$SCRATCH/release"
+  OTEL_EXPORTER_OTLP_ENDPOINT='' HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  expect_exists "$(nm "a disabled holder has its journal")" "$LOCKS/plain.lock/owner"
+  expect_gone "$(nm "and no pane file")" "$LOCKS/plain.lock/pane"
+  HERDR_PANE_ID=p-8 waiter plain behind-disabled
+  touch "$SCRATCH/release"
+  ended "$WAITER"; ended "$HOLDER"
+  once
+  eq "lock.holder.agent of the waiter" "$(q "$M_DIR" 'print(V(by("echo behind")[0], "lock.holder.agent"))')" "wf-impl"
+  eq "the span of the holder, which found the resource free, has none" \
+    "$(q "$M_DIR" 'h = [s for s in sp("lock.run") if V(s, "lock.contended") is False]; print(len(h), "lock.holder.agent" in A(h[0]), V(h[0], "agent.name"))')" "1 False wf-impl"
+  eq "no lock.holder.agent behind a holder with no pane" \
+    "$(q "$M_DIR" 's = by("echo behind-disabled")[0]; print(V(s, "lock.contended"), "lock.holder.agent" in A(s))')" "True False"
+  end_crit
+}
+
+c_R3_AC19() {
+  begin R3.AC19; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  mkdir "$SCRATCH/outside"
+  HERDR_PANE_ID=p-7 behind "$WT" in-item
+  HERDR_PANE_ID=p-7 behind "$SCRATCH/outside" out-of-git
+  once
+  eq "lock.holder.item of a holder in the worktree of B" "$(q "$M_DIR" 'print(V(by("echo in-item")[0], "lock.holder.item"))')" "B"
+  eq "none for a holder outside git, which still has its agent" \
+    "$(q "$M_DIR" 's = by("echo out-of-git")[0]; print("lock.holder.item" in A(s), V(s, "lock.holder.agent"))')" "False wf-impl"
+  end_crit
+}
+
+c_R3_AC20() {
+  begin R3.AC20; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  mkdir "$SCRATCH/outside"
+  local first=$F second="$SCRATCH/factory2"
+  if ! "$SKILL/scripts/factory-init.sh" "$second" --name "other round" --prefix u > "$SCRATCH/init2.out" 2>&1; then
+    fail "$(nm "a second factory")" "$(cat "$SCRATCH/init2.out")"; end_crit; return
+  fi
+  cp "$first/bin/notify.sh" "$second/bin/notify.sh"
+  F=$second
+  grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"; mv "$F/factory.env.new" "$F/factory.env"
+  settings "LOCK_DIR=\"$LOCKS\""; enable; panes
+  if ! new_repo elsewhere feat; then fail "$(nm "a worktree of the second factory")"; F=$first; end_crit; return; fi
+  item_row B feat
+  HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  F=$first
+  eq "the holder is of the second factory" "$(cat "$LOCKS/plain.lock/root")" "$second"
+  HERDR_PANE_ID=p-8 waiter plain behind-other
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  HERDR_PANE_ID=p-7 behind "$SCRATCH/outside" behind-own
+  once
+  eq "lock.holder.other_factory, a boolean, and no agent or item of the holder" \
+    "$(q "$M_DIR" 's = by("echo behind-other")[0]; print(A(s).get("lock.holder.other_factory"), "lock.holder.agent" in A(s), "lock.holder.item" in A(s))')" "{'boolValue': True} False False"
+  eq "contrast: behind a holder of the same factory, its agent and no other_factory" \
+    "$(q "$M_DIR" 's = by("echo behind-own")[0]; print(V(s, "lock.holder.agent"), "lock.holder.other_factory" in A(s))')" "wf-impl False"
   end_crit
 }
 
@@ -1598,10 +1713,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 67 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (67)"
+  if [ "$HELD_N" -eq 71 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (71)"
   else
-    fail "every criterion of script-event-hooks holds (67)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (71)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T10:26:16Z
+last_modified: 2026-12-05T10:30:36Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -423,7 +423,7 @@ Conventions of every task below:
     - `R3.AC12`, added: a holder keeps `plain`; a waiter `with-lock.sh plain --poll 1 -- echo waiter` in the background; once it waits, `kill -TERM <its pid>`: the waiter exits 143 (the status `wait` gives), and its span, the only one with that `command`, has `exit_code` 143 and no `hold_ms`. The check's name is `a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms`. The existing check of the two spans with `exit_code` 75 and 76 selects them by their `command`, so the span of the waiter does not change it.
     - `R3.AC12`, added (finding 0.7): `$F/bin/telemetry.py` moved to `$F/bin/telemetry-real.py` and replaced by a shell script that runs the real one with its arguments and keeps its status, and, after an `--emit span lock.run`, creates `$S/emitted` and sleeps 2 seconds before it exits. A holder keeps `plain` (its own span goes through the stand-in too; the check creates the holder's release file only at the end); `with-lock.sh plain --timeout 1 --poll 1 -- echo gave-up` in the background; once `$S/emitted` exists, `kill -TERM <the call's pid>`, which reaches `bin/with-lock.sh` while its `EXIT` trap waits for `--emit`. The call exits 75, and the spool has exactly one `lock.run` line whose `content.command` is `echo gave-up`. Contrast in the same check: a call `--poll 1 -- echo waiter` sent `SIGTERM` while it waits writes one line with `exit_code` 143 through the same stand-in, so the stand-in passes records on. The check's name is `a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75`.
 
-- [ ] 12. Name the agent of a call of `bin/with-lock.sh` and the holder it found
+- [x] 12. Name the agent of a call of `bin/with-lock.sh` and the holder it found
   - Requirements: `R3.AC17`, `R3.AC18`, `R3.AC19`, `R3.AC20`, `NFR7`, `C7`
   - Design: Architecture ("The agent, the holder and the outcome of a lock call": items 3 and 4, the fields `pane=` and `holder-root=`, `holder-pane=`, `holder-worktree=`, "`--emit` resolves them"; "The writer", the table of fields), Failure Modes And Tradeoffs ("A holder not yet signed", "A holder whose telemetry is disabled", "A factory reached through two paths"), Testability Matrix (rows `R3.AC17` to `R3.AC20`, gap line `R3.AC18`, `R3.AC19`)
   - Verification:

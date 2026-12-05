@@ -1924,12 +1924,42 @@ def _emit_time(text):
     return value
 
 
+def _pane_agent(panes, pane):
+    """The agent that state/panes.tsv gives that pane, or None."""
+    return next((name for name, at in panes.items() if pane and at == pane), None)
+
+
+def _lock_parties(plain, attrs):
+    """The agent of a call of bin/with-lock.sh and of the holder it found, from pane= and holder-*=.
+    Of a holder of another factory only that fact is said."""
+    pane, holder_root = plain.get("pane"), plain.get("holder-root")
+    if not pane and not holder_root:
+        return
+    panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
+    agent = _pane_agent(panes, pane)
+    if agent:
+        attrs["agent.name"] = agent
+    if not holder_root:
+        return
+    if os.path.realpath(holder_root) != REAL:
+        attrs["lock.holder.other_factory"] = True
+        return
+    holder = _pane_agent(panes, plain.get("holder-pane"))
+    if holder:
+        attrs["lock.holder.agent"] = holder
+    worktree = plain.get("holder-worktree")
+    item = item_of(worktree) if worktree else None
+    if item:
+        attrs["lock.holder.item"] = item
+
+
 def build_record(argv):
     """The spool record of `--emit span|log <name> field...`."""
     kind, name, fields = argv[0], argv[1], argv[2:]
     if kind not in ("span", "log") or not name:
         raise BadField(" ".join(argv[:2]))
-    allowed = ("start", "end", "id", "status", "item-of") if kind == "span" else ("id", "severity", "body", "item-of")
+    allowed = (("start", "end", "id", "status", "item-of", "pane", "holder-root", "holder-pane", "holder-worktree")
+               if kind == "span" else ("id", "severity", "body", "item-of"))
     plain, attrs, content, times = {}, {}, {}, []
     if kind == "log":
         attrs["event.name"] = name
@@ -1997,6 +2027,7 @@ def build_record(argv):
         item = item_of(plain["item-of"])
         if item:
             record["item"] = item
+    _lock_parties(plain, attrs)
     record["attrs"] = attrs
     if content:
         record["content"] = content
