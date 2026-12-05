@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T10:15:49Z
-last_modified: 2026-12-05T10:15:49Z
-approved_fingerprint: sha256:83b11c7bebe9a79c7e4489e2866dacf67ebdce88ba681b404589c865ffb7a02a
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T12:04:05Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -54,7 +54,7 @@ In this document:
 - *a finding opens* when a sample finds a finding row that no earlier sample recorded for that item, or finds it in the state `open` while the last state recorded for it is another; it *closes* when a sample finds it in a state other than `open` while the last state recorded for it is `open` or none. A finding that the first sample to see it finds closed opens and closes in that sample;
 - *the round* of a finding is the number written before the first `.` of its Finding cell, when it is written in digits: `0.3` is of round 0;
 - *a response* is a `gen_ai.chat` span that `agent-session-tracing` makes from a session file; *the metrics of the responses* are `gen_ai.client.token.usage`, `gen_ai.client.operation.duration` and `factory.cost.usd`;
-- *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file, the running total that the CLI writes for the whole session; *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
+- *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file, the total that the CLI writes for the whole session when the session ends (`/clear` or exit); *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
 - *the disk limit* is the number of free gigabytes under which `bin/status.py` lists the disk under Attention: the value of `FACTORY_LOW_DISK_GB` in its environment, or 20 when it is unset or empty.
 
 <!-- assumed: the times of the boards (YYYY-MM-DD HH:MM) are local times of the machine, as `date "+%Y-%m-%d %H:%M"` writes them for every agent of the factory (source: references/running.md and the Rules of a factory's PLAN.md). -->
@@ -74,7 +74,7 @@ In this document:
 <!-- assumed (revision of item F): the metrics of the responses are made by the export cycle from the `gen_ai.chat` spans it sends, with delta temporality, as `script-event-hooks` (item E, its R10 and R12) makes its histograms and sums from the `lock.run` spans; a sample does not read the sessions. The names, units, attributes and bucket bounds of the two histograms are those of the OpenTelemetry semantic conventions for generative AI client metrics; `factory.cost.usd` is a name of the factory, since the conventions define no cost. -->
 <!-- assumed (revision of item F): `gen_ai.client.token.usage` has an observation for each of the four token counts of a response, with `gen_ai.token.type` = `input`, `output`, `cache_read` and `cache_creation`. The conventions name `input` and `output`; the two cache types are added because the audit asks for them. `input` counts every input token, the cache read and written included, as `gen_ai.usage.input_tokens` does (`agent-session-tracing` R2.AC4), so the two cache types are parts of `input` and are never added to it. -->
 <!-- assumed (revision of item F): `factory.cost.usd` adds the `factory.cost.estimated_usd` of the responses that carry it. pi records a cost with each response; Claude Code records one for a whole session when it ends, which no response carries (`agent-session-tracing` R2.AC6), so the cost of a Claude Code session is added once, from its recorded cost, when its session file has ended as `agent-session-tracing` defines it (another session file of the same agent starts after its last line, or the final export runs). Its unit is `{USD}`, an annotation in the form of the conventions' units. -->
-<!-- assumed (revision of item F, operator's decision 70): the cost of a Claude Code session is one point for the whole session, with `agent.name`, `gen_ai.provider.name` and the item of the session, and no `gen_ai.request.model`: the CLI records one total for every model of the session, and splitting it by model, by turn or by item would be a cost computed from a table of prices or from tokens. A session that worked on two items gives its whole cost to the item of its last response. The running total is read from the last `cost-state` line, so a session whose file grows after its cost was counted, and ends again, adds the difference (`R17.AC7`). The point is in the export cycle that finds the session ended, so a session still open at the end of the round is counted by the final export. -->
+<!-- assumed (revision of item F, operator's decision 70): the cost of a Claude Code session is one point for the whole session, with `agent.name`, `gen_ai.provider.name` and the item of the session, and no `gen_ai.request.model`: the CLI records one total for every model of the session, and splitting it by model, by turn or by item would be a cost computed from a table of prices or from tokens. A session that worked on two items gives its whole cost to the item of its last response. The last `cost-state` line counts, so a session whose file grows after its cost was counted, and ends again with a higher total, adds the difference (`R17.AC7`); a lower total adds nothing, so a resumed session whose total restarts lower is under-counted. The point is in the export cycle that finds the session ended. The CLI writes the `cost-state` line only when the session ends (`/clear` or exit): a session still running when the final export runs has none, adds no cost (`R17.AC8`), and the cost of the sessions alive at the close of a round is not in the sum (round 0 of the design, finding 0.1; operator's question 81, option A, provisional). Ending the sessions at the close so that they write that line first is a follow-up for the close. -->
 <!-- assumed (revision of item F): the disk limit is read from the environment, as `bin/status.py` reads it, and not from `factory.env`: the sample runs `bin/status.py` with its own environment, so both read the same value. A value that `bin/status.py` cannot read as an integer makes it fail, and the sample then writes no gauge (`R2.AC6`). -->
 
 ## Requirements
@@ -128,7 +128,7 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 | Metric | Unit | One point for each | Attributes of a point | Value |
 | --- | --- | --- | --- | --- |
 | `factory.items` | `{item}` | phase that has at least one item | `factory.item.phase` | the number of items in that phase |
-| `factory.agents` | `{agent}` | agent of `team.tsv` | `agent.name`, `agent.role`, `agent.status` | 1 |
+| `factory.agents` | `{agent}` | agent of `team.tsv` | `agent.name`, `agent.role` (when its row has a role), `agent.status` | 1 |
 | `factory.questions.blocking` | `{question}` | sample | none | the number of blocking questions |
 | `factory.questions.non_blocking` | `{question}` | sample | none | the number of non-blocking questions |
 | `factory.lock.held_seconds` | `s` | resource held | `lock.resource`, `lock.held_by` | the seconds since the holder took the resource |
@@ -140,7 +140,7 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 1. `R3.AC1` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.items` point for each phase that at least one item is in, with that phase as `factory.item.phase` and the number of items in it as value.
    - Acceptance check: with the Phase cells `spec (requirements)`, `Spec`, `round 0 (design)` and `waiting`, the exported points are `spec` 2, `round_0` 1 and `other` 1, and no other.
-2. `R3.AC2` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.agents` point for each agent of that answer, with its name as `agent.name`, its role as `agent.role`, its status as `agent.status`, and the value 1.
+2. `R3.AC2` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.agents` point for each agent of that answer, with its name as `agent.name`, its role as `agent.role` when it has one, its status as `agent.status`, and the value 1.
    - Acceptance check: with a team `t-spec` (role `spec`), `t-impl` (role `implementer`) and `t-rev` (role `reviewer`), and a stand-in Herdr that reports `t-spec` `working` and `t-impl` `idle`, the points are (`t-spec`, `spec`, `working`, 1), (`t-impl`, `implementer`, `idle`, 1) and (`t-rev`, `reviewer`, `not running`, 1), and no other; after `t-spec` turns `idle`, the next sample writes (`t-spec`, `spec`, `working`, 0) once, by `R3.AC11`, and (`t-spec`, `spec`, `idle`, 1).
 3. `R3.AC3` WHEN a sample has the answer of `bin/status.py --json`, the system SHALL write one `factory.questions.blocking` point whose value is the number of question lines under `### Blocking`.
    - Acceptance check: with two lines under Blocking and one under Non-blocking, the point is 2; with none, it is 0.
@@ -472,6 +472,7 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - Starting the daemon from `bin/agents.py add`, and stopping it from `remove`; `bin/close.py` stops it, in `script-event-hooks`.
 - Metric kinds other than a gauge, a histogram and a monotonic sum; metrics of tool calls, of compactions and of the tokens before and after a compaction.
 - The gauge `factory.ai.credits_remaining_pct`: the CLIs give no machine-readable usage (PLAN.md, Out of scope).
+- The cost of a Claude Code session still running when the final export runs, which has no `cost-state` line yet; ending the sessions at the close so that they write it is a follow-up for the close (operator's question 81).
 - A cost computed from a table of prices or from tokens; a cost of a Claude Code session per model, per turn or split between items; a cost from the subagent files of a Claude Code session: only the `cost-state` lines of the session's own file are read.
 - An agent status `waiting_lock`, and a status other than those of `bin/status.py --json`; a sample interval other than 60 seconds by default.
 - Dashboards and alerts in a backend.
