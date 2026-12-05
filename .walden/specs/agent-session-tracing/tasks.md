@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:32:28Z
+last_modified: 2026-12-05T13:34:37Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -855,7 +855,7 @@ Conventions of every task below:
     - `R16.AC6`: a `compact_boundary` at `2026-01-01T00:01:00.000Z` with `durationMs` 41000 arrives with `"1767225619000000000"`/`"1767225660000000000"`.
     - `R16.AC7`: a pi compaction at `2026-01-01T00:00:30.000Z` after a line at `2026-01-01T00:00:10.000Z` arrives with `"1767225610000000000"`/`"1767225630000000000"`; one on the first line of its file at `T2` starts and ends at `T2`.
 
-- [ ] 22. Record the skills each tool call, turn and session loaded
+- [x] 22. Record the skills each tool call, turn and session loaded
   - Requirements: `R18.AC1`, `R18.AC2`, `R18.AC3`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "Skills"), Testability Matrix (rows `R18.AC1` to `R18.AC3`)
   - Verification:
