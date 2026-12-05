@@ -19,6 +19,8 @@ gauges of bin/status.py --json, a span for each phase an item left, and a log fo
 decision, finding, signal and Attention line of the boards. It sends nothing; the export does. The
 daemon takes a sample when it starts and every --sample-interval seconds (default 60). The sampler
 state is state/telemetry/lifecycle.json, and state/telemetry/sample.lock lets one sample run at a time.
+The samples append each change of phase to state/telemetry/phases.jsonl; a span of a session of an
+item gets factory.item.phase from it, the phase of the item when the span started.
 
 Settings are the standard OpenTelemetry variables, read from the environment, or else from
 factory.env: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS,
@@ -1198,6 +1200,30 @@ class Context:
         self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
         self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
         self.dispatches = []        # those of the tool_call records this cycle made
+        self.read_phases()
+
+    def read_phases(self):
+        """The transition log and the time of this read, both taken under the shared phases.lock.
+        A log that cannot be read is an empty one."""
+        import fcntl
+        lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            self.read_ns = ns_of(time.time())
+            try:
+                self.phases = read_transitions()
+            except OSError:
+                self.phases = {}
+        finally:
+            os.close(lock)
+
+    def phase_at(self, item, start):
+        """The phase of the item at the time, in nanoseconds, or None. The log is read again for a
+        time after the last read: a sample may have added a line since."""
+        if start > self.read_ns:
+            self.read_phases()
+        line = phase_line_at(self.phases, item, start)
+        return line[2] if line else None
 
 
 # ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
@@ -1531,6 +1557,11 @@ class Reader:
         return times
 
     def add_nanos(self, name, span_id, parent, item, times, status, attrs, content, links):
+        """Every span of a session goes through here. One of an item gets the phase the item was
+        in when the span started."""
+        phase = self.ctx.phase_at(item, times[0]) if item else None
+        if phase:
+            attrs["factory.item.phase"] = phase
         content = {k: v for k, v in content.items() if v}
         for text in content.values():
             self.content += min(len(text.encode("utf-8", "replace")), MAX_TEXT)
@@ -2299,7 +2330,7 @@ def daemon_loop(cfg, interval, sample_interval):
             if time.monotonic() >= next_sample:
                 began = time.monotonic()
                 try:
-                    ok, detail, _count = sample()
+                    ok, detail, _count = sample(cfg)
                     detail = "bin/status.py --json failed (%s)" % detail
                 except Exception as error:  # noqa: BLE001 - never BaseException: SIGTERM must end the daemon
                     ok, detail = False, str(error)
@@ -2796,6 +2827,112 @@ def board_files(item):
             if name.endswith(".md") and (name.startswith(item + "-") or name.startswith(item + "."))]
 
 
+# ---------------------------------------------------------------- the transition log
+
+def ns_of(seconds):
+    return int(round(seconds * 10 ** 6)) * 1000
+
+
+def read_transitions():
+    """{item: [(ns, from, to, time text)]} of state/telemetry/phases.jsonl, each list in time order.
+    A line that is not a transition is skipped. A missing file is an empty log; any other OSError
+    is raised."""
+    import json
+    try:
+        with open(state_path("phases.jsonl"), "rb") as handle:
+            data = handle.read()
+    except FileNotFoundError:
+        return {}
+    log = {}
+    for raw in data.split(b"\n"):
+        try:
+            line = json.loads(raw.decode("utf-8"))
+            when, item, left, entered = line["time"], line["item"], line.get("from"), line["to"]
+            if isinstance(when, bool) or not isinstance(when, (int, float)):
+                continue
+            entry = (ns_of(when), left, entered, "%.6f" % when)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            continue
+        if not (isinstance(item, str) and item and isinstance(entered, str) and entered
+                and (left is None or isinstance(left, str))):
+            continue
+        log.setdefault(item, []).append(entry)
+    for lines in log.values():
+        lines.sort(key=lambda entry: entry[0])      # stable: equal times keep the order of the file
+    return log
+
+
+def phase_line_at(log, item, ns):
+    """The last line of the item that is not after the time, or None."""
+    import bisect
+    lines = log.get(item, [])
+    at = bisect.bisect_right([line[0] for line in lines], ns)
+    return lines[at - 1] if at else None
+
+
+def phase_span_id(rid, item, line):
+    """The identifier of the item.phase span of the phase that the item entered by this line."""
+    return sha("item.phase\0" + rid + "\0" + item + "\0" + line[3] + "\0" + line[2], 16)
+
+
+def append_lines(name, records):
+    """Appends the records to a file of state/telemetry, one line in one write each."""
+    import json
+    if not records:
+        return
+    fd = os.open(state_path(name), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        for record in records:
+            write_line(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def record_transitions(rid):
+    """The time of a sample, taken under phases.lock; a line of the transition log for each item
+    whose phase is not the last one the log holds, and the item.phase span of each phase left.
+    (time, the log with the lines appended here, number of spans)."""
+    import fcntl
+    lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        moment = time.time()
+        rows = read_item_rows(read_lines(os.path.join(ROOT, "board", "STATUS.md")) or [])
+        try:
+            log = read_transitions()
+        except OSError:
+            say("telemetry: cannot read state/telemetry/phases.jsonl", sys.stderr)
+            return moment, {}, 0
+        lines, spans, seen = [], [], set()
+        for item, phase in rows:
+            if item in seen:
+                continue
+            seen.add(item)
+            last = log[item][-1] if item in log else None
+            if last is not None and last[2] == phase:
+                continue
+            when = round(moment, 6)
+            if last is not None:
+                entered = float(last[3])
+                when = max(when, entered)       # a clock set back never makes a time go back
+                spans.append({"v": 1, "kind": "span", "name": "item.phase",
+                              "span_id": phase_span_id(rid, item, last), "item": item,
+                              "start": entered, "end": when,
+                              "attrs": {"factory.item.phase": last[2], "factory.item.next_phase": phase,
+                                        "factory.item.phase.entry_seen": last[1] is not None}})
+            left = last[2] if last else None
+            lines.append({"v": 1, "time": when, "item": item, "from": left, "to": phase})
+            log.setdefault(item, []).append((ns_of(when), left, phase, "%.6f" % when))
+        # the log first: a sample killed between the two loses the span and never sends it twice
+        append_lines("phases.jsonl", lines)
+        append_lines(SOURCE, spans)
+    finally:
+        os.close(lock)
+    return moment, log, len(spans)
+
+
+# ---------------------------------------------------------------- the sampler state
+
 def valid_lifecycle(data):
     """Whether the sampler state has the shape of the design, field by field."""
     def number(value):
@@ -2817,6 +2954,14 @@ def valid_lifecycle(data):
                 and isinstance(entry.get("entry_seen"), bool)):
             return False
     if not text_map(data.get("questions", {})):
+        return False
+
+    def number_map(value):
+        return isinstance(value, dict) and all(number(v) for v in value.values())
+    if not number_map(data.get("asked", {})):
+        return False
+    opened = data.get("opened", {})
+    if not isinstance(opened, dict) or not all(number_map(v) for v in opened.values()):
         return False
     for key in ("decisions", "signals", "attention"):
         if not texts(data.get(key, [])):
@@ -2852,7 +2997,8 @@ def load_lifecycle():
         os.replace(path, path + ".bad")
         data = None
     data = data if isinstance(data, dict) else {}
-    return {"version": 1, "items": dict(data.get("items", {})), "questions": dict(data.get("questions", {})),
+    return {"version": 1, "questions": dict(data.get("questions", {})),
+            "asked": dict(data.get("asked", {})), "opened": dict(data.get("opened", {})),
             "decisions": list(data.get("decisions", [])), "findings": dict(data.get("findings", {})),
             "signals": list(data.get("signals", [])), "points": list(data.get("points", [])),
             "attention": list(data.get("attention", []))}
@@ -2970,10 +3116,24 @@ def _log(moment, event, body, item, attrs, content, severity="INFO"):
     return record
 
 
-def sample():
+def _item_log(rid, phases, moment, event, body, item, attrs, content, severity="INFO"):
+    """A log of a board. One that names an item carries the item, its phase at the time of the log
+    and the identifier of the item.phase span of that phase."""
+    record = _log(moment, event, body, item, attrs, content, severity)
+    if item:
+        record["attrs"]["factory.item.id"] = item
+        line = phase_line_at(phases, item, ns_of(record["time"]))
+        if line is not None:
+            record["attrs"]["factory.item.phase"] = line[2]
+            record["span_id"] = phase_span_id(rid, item, line)
+    return record
+
+
+def sample(cfg):
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
     count): not ok when bin/status.py --json failed, with the reason."""
     import fcntl
+    import functools
     import json
     ensure_state()
     try:
@@ -2982,23 +3142,18 @@ def sample():
         raise Fatal("cannot write state/telemetry: %s" % (error.strerror or "error"))
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        moment = time.time()
+        moment, phases, spans = record_transitions(cfg.round_id)    # before bin/status.py, which can take long
         state = load_lifecycle()
         answer, why = run_status()
         records = []
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
-        records.extend(_board_records(state, moment))
-        fd = os.open(state_path(SOURCE), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-        try:
-            for record in records:
-                write_line(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-        finally:
-            os.close(fd)
+        records.extend(_board_records(state, moment, functools.partial(_item_log, cfg.round_id, phases)))
+        append_lines(SOURCE, records)
         write_whole("lifecycle.json", json.dumps(state, sort_keys=True) + "\n")
     finally:
         os.close(lock)
-    return answer is not None, why, len(records)
+    return answer is not None, why, spans + len(records)
 
 
 def _gauge_records(answer, state, moment):
@@ -3026,7 +3181,42 @@ def _gauge_records(answer, state, moment):
     return records
 
 
-def _board_records(state, moment):
+def _finding_records(moment, item, finding, seen, opened, item_log):
+    """The logs of a finding row: one when the finding opens, one when it closes. seen and opened
+    are the last state and the time of the last opening log of each finding of the item."""
+    ident, severity, owner, state, what = finding
+    previous = seen.get(ident)
+    if previous == state:
+        return []
+    seen[ident] = state
+    if previous is None:
+        events = ["opened"] if state == "open" else ["opened", "closed"]
+    elif state == "open":
+        events = ["opened"]
+    elif previous == "open":
+        events = ["closed"]
+    else:
+        events = []         # from one state that is not open to another
+    attrs = {"review.finding.id": ident, "review.finding.severity": severity,
+             "review.finding.owner": owner, "review.finding.state": state}
+    number = re.match(r"^(\d+)\.", ident)
+    if number:
+        attrs["review.round"] = int(number.group(1))
+    records = []
+    now = round(moment, 6)
+    for event in events:
+        extra = {}
+        if event == "opened":
+            opened[ident] = now
+        elif previous == "open" and ident in opened:
+            extra["review.finding.resolution_seconds"] = (ns_of(now) - ns_of(opened[ident])) // 10 ** 9
+        warn = event == "opened" and state == "open" and severity in ("blocker", "major")
+        records.append(item_log(moment, "review.finding." + event, "finding %s %s" % (ident, event), item,
+                                dict(attrs, **extra), {"review.finding.text": what}, "WARN" if warn else "INFO"))
+    return records
+
+
+def _board_records(state, moment, item_log):
     records = []
     status = read_lines(os.path.join(ROOT, "board", "STATUS.md"))
     rows = []
@@ -3034,37 +3224,37 @@ def _board_records(state, moment):
         parts = board_sections(status)
         rows = read_item_rows(status)
         known = set(item for item, _ in rows)
-        for item, phase in rows:
-            entry = state["items"].get(item)
-            if entry is None:
-                state["items"][item] = {"phase": phase, "since": moment, "entry_seen": False}
-            elif entry["phase"] != phase:
-                records.append({"v": 1, "kind": "span", "name": "item.phase", "start": round(entry["since"], 6),
-                                "end": round(max(moment, entry["since"]), 6), "item": item,
-                                "attrs": {"factory.item.phase": entry["phase"], "factory.item.next_phase": phase,
-                                          "factory.item.phase.entry_seen": entry["entry_seen"]}})
-                state["items"][item] = {"phase": phase, "since": moment, "entry_seen": True}
         for number, blocking, asked, item, text, _line in read_questions(parts):
             if number in state["questions"]:
                 continue
             owner = item if item in known else ""
             state["questions"][number] = owner
             when = board_time(asked) if asked else None
-            records.append(_log(moment if when is None else when, "operator.question", "question " + number, owner,
+            if when is not None:
+                state["asked"][number] = when
+            records.append(item_log(moment if when is None else when, "operator.question", "question " + number, owner,
                                 {"operator.question.number": number, "operator.question.blocking": blocking,
                                  "operator.question.by_default": "decided by default:" in text.lower()},
                                 {"operator.question.text": text}))
         for key, decided, number, asked, mark, text in read_decisions(parts):
+            when, then = board_time(decided), board_time(asked) if asked else None
+            if number and number not in state["questions"]:
+                # answered before any sample saw the question: the decision is what is left of it
+                state["questions"][number] = ""
+                found = then if then is not None else when
+                records.append(item_log(moment if found is None else found, "operator.question",
+                                        "question " + number, "", {"operator.question.number": number}, {}))
             if key in state["decisions"]:
                 continue
             state["decisions"].append(key)
-            when, then = board_time(decided), board_time(asked) if asked else None
+            if then is None and number:
+                then = state["asked"].get(number)
             attrs = {"operator.question.number": number or ""}
             if when is not None and then is not None:
                 attrs["wait_seconds"] = int(when - then)
             if mark:
                 attrs["operator.decision.outcome"] = mark
-            records.append(_log(moment if when is None else when, "operator.decision",
+            records.append(item_log(moment if when is None else when, "operator.decision",
                                 "decision of question " + number if number else "decision",
                                 state["questions"].get(number, "") if number else "", attrs,
                                 {"operator.decision.text": text}))
@@ -3075,17 +3265,12 @@ def _board_records(state, moment):
                 if found is not None:
                     lines.extend(found)
             seen = state["findings"].setdefault(item, {})
-            for ident, severity, owner, finding_state, what in read_findings(lines):
-                if ident in seen and seen[ident] == finding_state:
-                    continue
-                seen[ident] = finding_state
-                warn = finding_state == "open" and severity in ("blocker", "major")
-                records.append(_log(moment, "review.finding", "finding %s %s" % (ident, finding_state), item,
-                                    {"review.finding.id": ident, "review.finding.severity": severity,
-                                     "review.finding.owner": owner, "review.finding.state": finding_state},
-                                    {"review.finding.text": what}, "WARN" if warn else "INFO"))
-            if not seen:
-                del state["findings"][item]
+            opened = state["opened"].setdefault(item, {})
+            for finding in read_findings(lines):
+                records.extend(_finding_records(moment, item, finding, seen, opened, item_log))
+            for table, kept in ((state["findings"], seen), (state["opened"], opened)):
+                if not kept:
+                    del table[item]
     retro = read_lines(os.path.join(ROOT, "RETRO.md"))
     if retro is not None:
         for key, stamp, who, fact, source in read_signals(retro):
@@ -3136,8 +3321,8 @@ def parse_args(argv):
     return mode, (interval if interval is not None else 5.0), (sample_interval if sample_interval is not None else 60.0)
 
 
-def run_sample():
-    ok, why, count = sample()
+def run_sample(cfg):
+    ok, why, count = sample(cfg)
     if not ok:
         say("telemetry: bin/status.py --json failed (%s)" % why, sys.stderr)
         return 1
@@ -3161,7 +3346,7 @@ def run(mode, interval, sample_interval):
     if mode == "--final":
         return run_once(cfg, final=True)
     if mode == "--sample":
-        return run_sample()
+        return run_sample(cfg)
     if mode == "--daemon":
         return start_daemon(interval, sample_interval)
     if mode == "--daemon-loop":
