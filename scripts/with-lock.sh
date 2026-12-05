@@ -59,6 +59,7 @@ fi
 _telemetry_id=""; _telemetry_t0=""; _telemetry_t1=""; _telemetry_worktree=""
 _telemetry_commit=""; _telemetry_command=""; _telemetry_timed_out=""
 _telemetry_contended=""; _telemetry_signal=""; _telemetry_sleep=""; _telemetry_status=""
+_telemetry_holder_root=""; _telemetry_holder_head=""; _telemetry_holder_pane=""
 if [ -f "$ROOT/factory.env" ]; then
   # shellcheck disable=SC1091
   if declare -F telemetry_source_env > /dev/null; then telemetry_source_env "$ROOT/factory.env"; else . "$ROOT/factory.env"; fi
@@ -120,6 +121,14 @@ with_lock_span() {
   elif [ "$1" = 0 ]; then outcome=completed
   fi
   fields+=("s:lock.outcome=$outcome")
+  # The panes and the folders go to bin/telemetry.py, which names the agents and the item: no
+  # path of a holder is written in the record.
+  if [ -n "${HERDR_PANE_ID:-}" ]; then fields+=("pane=$HERDR_PANE_ID"); fi
+  if [ -n "$_telemetry_holder_root" ]; then
+    fields+=("holder-root=$_telemetry_holder_root")
+    if [ -n "$_telemetry_holder_pane" ]; then fields+=("holder-pane=$_telemetry_holder_pane"); fi
+    if [ -n "$_telemetry_holder_head" ]; then fields+=("holder-worktree=$_telemetry_holder_head"); fi
+  fi
   if [ -n "$_telemetry_timed_out" ]; then fields+=("b:timed_out=true"); else fields+=("b:timed_out=false"); fi
   if [ -e "$DIRTY" ]; then fields+=("b:dirty=true"); else fields+=("b:dirty=false"); fi
   fields+=("c:command=$_telemetry_command")
@@ -282,7 +291,13 @@ while ! mkdir "$LOCK" 2> /dev/null; do
     continue
   fi
   # The call waits behind a holder that is running or has not signed yet.
-  if [ "$_telemetry_on" = 1 ]; then _telemetry_contended=1; fi
+  # The journal of the first holder found, read once. A file it does not have is left empty.
+  if [ "$_telemetry_on" = 1 ] && [ -z "$_telemetry_contended" ]; then
+    _telemetry_contended=1
+    { IFS= read -r _telemetry_holder_root < "$LOCK/root"; } 2> /dev/null || true
+    { IFS= read -r _telemetry_holder_head < "$LOCK/head"; } 2> /dev/null || true
+    { IFS= read -r _telemetry_holder_pane < "$LOCK/pane"; } 2> /dev/null || true
+  fi
   if [ "$TIMEOUT" -gt 0 ] && [ "$waited" -ge "$TIMEOUT" ]; then
     echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
     exit 75
@@ -302,6 +317,9 @@ done
 # The journal of this holder: who it is, which factory it belongs to, and a folder for
 # what its hooks save. A later call reads it when this process is gone.
 if [ -n "$_telemetry_id" ]; then telemetry_now _telemetry_t1; fi
+# While telemetry is enabled the journal also says the pane of the holder, for a call that
+# waits behind it. It is written before the owner, so a signed journal has it.
+if [ "$_telemetry_on" = 1 ] && [ -n "${HERDR_PANE_ID:-}" ]; then printf '%s\n' "$HERDR_PANE_ID" > "$LOCK/pane"; fi
 echo "$$ $(now) $PWD $*" > "$LOCK/owner"
 echo "$ROOT" > "$LOCK/root"
 mkdir "$LOCK/state"
@@ -321,6 +339,7 @@ export LOCK_STATE="$LOCK/state"
 # what release() removes: the assignment fails, with a message, and the hook goes on.
 readonly ROOT LOCKS RES LOCK DIRTY PRE POST LOCK_STATE
 readonly _telemetry_on _telemetry_id _telemetry_t0 _telemetry_t1 _telemetry_worktree _telemetry_commit _telemetry_command _telemetry_contended
+readonly _telemetry_holder_root _telemetry_holder_head _telemetry_holder_pane
 
 _with_lock_cmd_pid=""
 _with_lock_timer_pid=""
