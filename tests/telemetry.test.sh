@@ -771,7 +771,8 @@ c_R5_AC2() {
   put '{"kind":"span","name":"fine","start":1,"end":2,"status":"ok"}'
   tel "$(ep "$M_PORT")" -- --once
   eq "name, times, status" "$(q "$M_DIR" 's = spans()[0]; print(s["name"], s["startTimeUnixNano"], s["endTimeUnixNano"], s["status"])')" "deploy 1764843000500000000 1764843001250000000 {'code': 2, 'message': 'boom'}"
-  eq "attributes" "$(q "$M_DIR" 'print(sorted(A(spans()[0]).items()))')" "[('b', {'boolValue': True}), ('d', {'doubleValue': 1.5}), ('i', {'intValue': '42'}), ('s', {'stringValue': 'text'})]"
+  # agent-session-tracing gives every span a factory.scope: the record's attributes, and that one
+  eq "a spool span carries the record's attributes and factory.scope round" "$(q "$M_DIR" 'a = A(spans()[0]); print(sorted(i for i in a.items() if i[0] != "factory.scope"), a.get("factory.scope"))')" "[('b', {'boolValue': True}), ('d', {'doubleValue': 1.5}), ('i', {'intValue': '42'}), ('s', {'stringValue': 'text'})] {'stringValue': 'round'}"
   eq "a time with nine decimals is exact" "$(q "$M_DIR" 'print(spans()[1]["startTimeUnixNano"])')" "1764843000123456789"
   eq "status ok is code 1" "$(q "$M_DIR" 'print(spans()[2]["status"])')" "{'code': 1}"
   end_crit
@@ -808,7 +809,7 @@ c_R5_AC5() {
   put '{"kind":"log","time":3,"body":"typed","attrs":{"t":"text","n":42,"f":1.5,"b":true}}'
   tel "$(ep "$M_PORT")" -- --once
   local want="[('b', {'boolValue': True}), ('f', {'doubleValue': 1.5}), ('n', {'intValue': '42'}), ('t', {'stringValue': 'text'})]"
-  eq "span attribute types" "$(q "$M_DIR" 'print(sorted(A(spans()[0]).items()))')" "$want"
+  eq "span attribute types beside factory.scope" "$(q "$M_DIR" 'a = A(spans()[0]); print(sorted(i for i in a.items() if i[0] != "factory.scope"), a.get("factory.scope"))')" "$want {'stringValue': 'round'}"
   eq "log attribute types" "$(q "$M_DIR" 'print(sorted(A(logs()[0]).items()))')" "$want"
   end_crit
 }
