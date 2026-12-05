@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-04T14:45:50Z
-last_modified: 2026-12-04T14:45:50Z
-approved_fingerprint: sha256:2a1798ed9a14dae7dd024ceb911dd9056dd2c4a313f59485b5b2879ba1893e2e
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T09:30:18Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -146,8 +146,9 @@ In this document:
    - Acceptance check: the line taken from the template and filled in gives a log with `operator.question.by_default` = `true`.
 4. `R5.AC4` WHEN `board/STATUS.md` holds a decision line written from the line that its template gives for a decision, a sample SHALL export one `operator.decision` log with the seconds between its two times as `wait_seconds`.
    - Acceptance check: the line filled in with the times `2026-11-20 10:00` (asked) and `2026-11-20 16:00` (decided) gives a log with `wait_seconds` = 21600 and `operator.decision.outcome` = `as recommended`.
-5. `R5.AC5` WHEN the board of an item holds a finding row written from the row that `board/_ITEM.md` gives, a sample SHALL export one `review.finding` log with the finding, its severity, its owner and its state.
+5. `R5.AC5` WHEN the board of an item holds a finding row written from the row that `board/_ITEM.md` gives, a sample SHALL export one `review.finding.opened` log with the finding, its severity, its owner and its state.
    - Acceptance check: the row filled in as `1.2`, `minor`, `t-implementer`, `open` gives a log with those four values in `review.finding.id`, `review.finding.severity`, `review.finding.owner` and `review.finding.state`.
+   <!-- assumed: the name follows the revision of factory-metrics-and-lifecycle in round wf-otel-r2 (its R6), which splits review.finding into review.finding.opened and review.finding.closed; the four attributes are unchanged -->
 6. `R5.AC6` WHEN `RETRO.md` holds a signal line written from the line that its template gives under "Signals", a sample SHALL export one `retro.signal` log with its who and its source.
    - Acceptance check: the line filled in with `t-spec` and `board/A1` gives a log with `retro.who` = `t-spec` and `retro.source` = `board/A1`.
 7. `R5.AC7` WHEN the Phase cell of an item holds one of the phases that the template of `board/STATUS.md` lists, a sample SHALL export its `factory.items` point with a phase other than `other`.
@@ -161,7 +162,7 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHILE telemetry is enabled, WHEN the round of the end-to-end check runs, the system SHALL export the `lock.run`, `walden.approve`, `delivery.preflight`, `item.phase`, `agent.turn`, `agent.tool_call` and `agent.compaction` spans and the `lock.incident`, `operator.question`, `operator.decision` and `review.finding` logs of item `A` in the trace of item `A`.
+1. `R6.AC1` WHILE telemetry is enabled, WHEN the round of the end-to-end check runs, the system SHALL export the `lock.run`, `walden.approve`, `delivery.preflight`, `item.phase`, `agent.turn`, `agent.tool_call` and `agent.compaction` spans and the `lock.incident`, `operator.question`, `operator.decision` and `review.finding.opened` logs of item `A` in the trace of item `A`.
    - Acceptance check: each of those received records has the `traceId` of item `A`, computed by the test from the formula of `otel-core-and-exporter`, and at least one record of each of those names was received.
 2. `R6.AC2` WHEN a response of the Claude Code session of that round is given its item by the path of its tool call, the system SHALL export it in the trace of item `A`.
    - Acceptance check: the `agent.turn` span of that session has the `traceId` of item `A` and `factory.item.source` = `path`.

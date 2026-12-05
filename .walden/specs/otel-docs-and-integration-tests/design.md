@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-04T14:54:33Z
-last_modified: 2026-12-04T14:54:33Z
-approved_fingerprint: sha256:054959122ebb8bbcc276c8d5f4e33add15685efc3e9db10503325afbbf09ecde
-source_requirements_approved_at: 2026-12-04T14:45:50Z
-source_requirements_fingerprint: sha256:2a1798ed9a14dae7dd024ceb911dd9056dd2c4a313f59485b5b2879ba1893e2e
+status: draft
+approved_at: 
+last_modified: 2026-12-05T09:30:05Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -211,7 +211,7 @@ A section "The lines that the telemetry reads", before the section of the Reposi
 | `R5.AC2` | one `operator.question` log with `operator.question.number` = `8` and the `traceId` of `A1` |
 | `R5.AC3` | the `operator.question` log of number `9` has `operator.question.by_default` = `true` |
 | `R5.AC4` | one `operator.decision` log with `wait_seconds` = `21600` and `operator.decision.outcome` = `as recommended` |
-| `R5.AC5` | one `review.finding` log with `review.finding.id` `1.2`, `.severity` `minor`, `.owner` `t-implementer`, `.state` `open` |
+| `R5.AC5` | one `review.finding.opened` log with `review.finding.id` `1.2`, `.severity` `minor`, `.owner` `t-implementer`, `.state` `open` |
 | `R5.AC6` | one `retro.signal` log with `retro.who` = `t-spec` and `retro.source` = `board/A1` |
 | `R5.AC7` | for each phase of the template's list, a `factory.items` point whose `factory.item.phase` is that phase with `_` for a space |
 | `R5.AC8` | the `lock.run` span has the `traceId` of `A1` |
@@ -362,7 +362,7 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R5.AC2` | template question line; `--sample`, `--once` | mock: `operator.question` | number 8; trace of `A1` | contract | inner loop | none |
 | `R5.AC3` | template default line | mock: `operator.question` | `true` | contract | inner loop | none |
 | `R5.AC4` | template decision line, 10:00/16:00 | mock: `operator.decision` | 21600; `as recommended` | contract | inner loop | controllability (time zone): `TZ=UTC` |
-| `R5.AC5` | template finding row | mock: `review.finding` | four literals | contract | inner loop | none |
+| `R5.AC5` | template finding row | mock: `review.finding.opened` | four literals | contract | inner loop | none |
 | `R5.AC6` | template signal line | mock: `retro.signal` | two literals | contract | inner loop | none |
 | `R5.AC7` | one item per template phase | mock: `factory.items` points | the template's list, `_` for space | contract | inner loop | none |
 | `R5.AC8` | template Feature cell; `with-lock.sh` in `wt/app/feat-a` | mock: `lock.run` | `hashlib` trace of `A1` | contract | inner loop | none |
