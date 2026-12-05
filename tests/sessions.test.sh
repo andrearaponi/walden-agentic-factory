@@ -33,7 +33,8 @@ R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
 R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
-R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 "
+R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 \
+R17.AC1 R17.AC2 R17.AC3 R17.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -1697,6 +1698,75 @@ put(ccp("w2"), cc("w2", "agent-name", agentName="wf-spec"), cc_user("w2", "later
   end_crit
 }
 
+# ================================================================ R17
+
+# KPRE: pi bash calls with these commands, and factory.cmd.kind of each of their spans.
+KPRE='
+def run(c, *commands):
+    parts = [pi_call("k-%d" % i, "bash", {"command": cmd}) for i, cmd in enumerate(commands)]
+    put(pip(c), *(pi_head(c) + [pi_asst("p-1", parts=parts)] + [pi_res("k-%d" % i) for i in range(len(commands))] + [pi_user("next")]))
+'
+KQ='
+def kinds(c, n): return [V(call(PS(c), "k-%d" % i), "factory.cmd.kind") for i in range(n)]
+'
+
+c_R17_AC1() {
+  begin R17.AC1; start_mock
+  # shellcheck disable=SC2016  # the $ are those of the commands the session ran
+  sess "$KPRE"'
+run("k", "bin/wait.py --timeout 300", "cd wt/r/x && ../../../bin/with-lock.sh suite -- tests/run.sh",
+    "for i in $(seq 1 5); do test -e f && break; sleep 10; done", "python3 run-proofs.py feat",
+    "bash tests/sessions.test.sh R1.AC1", "walden status feat", "herdr agent prompt wf-spec \"go\"",
+    "git -C wt/r/x log -1", "ls -la")'
+  once
+  ok "the nine commands give the nine kinds" "$KQ"'chk(kinds("k", 9), ["wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git", "other"])'
+  second_factory two "second round"; start_mock
+  # shellcheck disable=SC2016
+  sess "$KPRE"'
+run("w", "env -i A=1 timeout --kill-after=5 30 git log", "X=1 command exec nohup time -p walden status", "env bash -e tests/run.sh",
+    "python3 -B -m pytest -q", "python3 -c \"import x\" tests/run.sh", "bash -lc \"git status\"", "make -j4 test", "go build ./...",
+    "if git diff; then echo; fi", "echo a > git", "ls tests/run.sh", "npm run build", "{ lint.sh; }", "(cd x; tests/lint.sh)",
+    "cat <<EOF\ngit status\nEOF", "for git in a b; do echo; done", "! pnpm --silent test")'
+  once
+  ok "wrappers, assignments, scripts of an interpreter, redirections, loop lists and here-documents" "$KQ"'chk(kinds("w", 17), ["git", "walden", "test", "test", "other", "other", "test", "other", "git", "other", "other", "other", "other", "test", "other", "other", "test"])'
+  second_factory three "third round"; start_mock
+  sess 'put(ccp("c-k"), cc_asst("c-k", "m-1", [cc_use("tu-1", "Bash", {"command": "git status"})], T(1)), cc_res("c-k", "tu-1", ts=T(2)))'
+  sess 'put(pip("later"), *(pi_head("later") + [pi_asst("p-1", parts=[pi_call("tc-w", "bash", {"command": "sleep 5"})])]))'
+  once
+  sess 'put(pip("later"), pi_res("tc-w"))'
+  final
+  ok "a Claude Code Bash call" 'chk(V(call(CS("c-k"), "tu-1"), "factory.cmd.kind"), "git")'
+  ok "a result read in a later cycle keeps the kind of its call" 'chk(V(call(PS("later"), "tc-w"), "factory.cmd.kind"), "poll")'
+  end_crit
+}
+
+c_R17_AC2() {
+  begin R17.AC2; start_mock
+  sess "$KPRE"'
+run("k", "git status; sleep 5; bin/wait.py", "while ! git fetch; do sleep 30; done")'
+  once
+  ok "the first kind in the order of the kinds" "$KQ"'chk(kinds("k", 2), ["wait", "poll"])'
+  end_crit
+}
+
+c_R17_AC3() {
+  begin R17.AC3; start_mock
+  sess "$KPRE"'
+run("k", "echo \"unclosed", 7)'
+  once
+  ok "an unclosed quote, and a command that is a number" "$KQ"'chk(kinds("k", 2), ["other", "other"])'
+  end_crit
+}
+
+c_R17_AC4() {
+  begin R17.AC4; start_mock
+  sess 'put(pip("s"), *(pi_head("s") + [pi_asst("p-1", parts=[pi_call("tc-r", "read", {"path": "/x/git", "command": "git log"})]), pi_res("tc-r"), pi_user("next")]))
+put(ccp("c"), cc_asst("c", "m-1", [cc_use("tu-e", "Edit", {"file_path": "/x/f"})], T(1)), cc_res("c", "tu-e", ts=T(2)), cc_user("c", "next", T(3)))'
+  once
+  ok "a read and an Edit call carry no factory.cmd.kind" 'x = [call(PS("s"), "tc-r"), call(CS("c"), "tu-e")]; chk([[s is not None, "factory.cmd.kind" in A(s)] for s in x], [[True, False]] * 2)'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1730,6 +1800,7 @@ run_criterion() {
     R12.AC5) c_R12_AC5 ;;
     R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
     R13.AC5) c_R13_AC5 ;;
+    R17.AC1) c_R17_AC1 ;; R17.AC2) c_R17_AC2 ;; R17.AC3) c_R17_AC3 ;; R17.AC4) c_R17_AC4 ;;
   esac
 }
 
