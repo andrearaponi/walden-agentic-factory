@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:32:13Z
+last_modified: 2026-12-05T13:25:55Z
 approved_fingerprint: sha256:71fbef5ccb7e247a7610ec1bba0ea87b73016b1b29f948677badc3d577274836
 source_design_approved_at: 2026-12-05T09:44:13Z
 source_design_fingerprint: sha256:f116b810381943db1b9c6bef443c714c1fa9e1fe4f3fd92d8970cdf9459e9d9a
@@ -591,7 +591,7 @@ Conventions of every task below:
     - `R2.AC7`, added: the stand-in `bin/status.py` that exits 1 and a new open finding: one `review.finding.opened` record; check `the failing answer still gives one review.finding.opened log`. Its existing count `[1, 1, 1, 1]` counts `review.finding.opened`, and its decision names question `1`, the question line of its board (`- 2026-12-04 10:15 — question 1 (asked 2026-12-04 09:30): A (as recommended)`), so no question is found in a decision and the count stays.
     - `R9.AC2` to `R9.AC5`, changed: `kinds_counts` counts `review.finding.opened` in place of `review.finding`; the two decisions of `boards_for_r9` name questions `1` and `2`, the question lines of that board, in place of `3` and `4`, so the boards still hold two questions and the expected counts (`[2, 2, 3, 2]`, `[2, 2, 3, 0]`, `[2, 2, 0, 2]`) stay as the acceptance checks state them. Their names do not change: the four steps above, and those of task 7, match their closing lines.
   - Proofs run when written: the four steps of `R9.AC2` to `R9.AC5` held, as guards must: on the code with the rename and without these changes of the checks they fail (round 0 of the tasks ran it: `actual: [2, 2, 0, 2]`, 11 passed, 9 failed). The four steps of new criteria printed `FAIL  unknown criterion: <id>`; the six steps of rewritten criteria printed their closing `ok` line and not the quoted check; `tests/formats.test.sh` printed the check with `review.finding` and not the quoted line (68 passed); the catalog step printed nothing and exited 1. The two steps of `tests/telemetry-round.test.sh` held, as guards must: they keep the round of `otel-docs-and-integration-tests` green across the rename, and fail when the code says `review.finding.opened` while `LOGS4` or the catalog says `review.finding` (round 0 of the design ran that case: `not in the catalog: ['review.finding.opened']`).
-- [ ] 16. Give each span of a session the phase of its item at its start, and make the `item.phase` spans children of the item's root
+- [x] 16. Give each span of a session the phase of its item at its start, and make the `item.phase` spans children of the item's root
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `R4.AC7`, `R12.AC4`, `NFR8`, `C8`
   - Design: Architecture ("The phase of a span of a session", "The transition log": the span record without a parent; "What the revision changes for the checks of other features": `agent-session-tracing`), Testability Matrix (rows `R4.AC7`, `R13`)
   - Verification:
