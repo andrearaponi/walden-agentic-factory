@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:37:23Z
-last_modified: 2026-12-05T13:08:48Z
+last_modified: 2026-12-05T13:09:37Z
 approved_fingerprint: sha256:ac8e5cdad480ef8ddaf0ee6ad79ce8ad706b1c35325ff64f52c89df76cbc64eb
 source_design_approved_at: 2026-12-05T12:35:20Z
 source_design_fingerprint: sha256:bfa280e05d6a838cb6016a62a05e495f3a7dafdebefe623d590b2af6115d6004
@@ -697,7 +697,7 @@ Conventions of every task below:
     - `R13.AC3`: two dispatched prompts `Item C: write the design` and `Item C: correct it` in one `wf-spec` file, each inside the window of its own call: its `agent.session` span of `C` has two links, to the two calls; one orchestrator call whose command is `herdr agent prompt wf-spec "Item C: a"; herdr agent prompt wf-impl "Item C: b"`, with a `wf-spec` prompt and a `wf-impl` prompt inside its window: the `wf-spec` session and the `wf-impl` session each have one link, both to that one call.
     - `R13.AC4`: a session whose only prompt was typed, with no call in any file around it: its `agent.session` span has no `links`, or an empty list.
 
-- [ ] 16. Name the new spans and `--final` in the running guide, and keep the checks of the other features that read changed spans
+- [x] 16. Name the new spans and `--final` in the running guide, and keep the checks of the other features that read changed spans
   - Requirements: `C8`
   - Design: Architecture (Files: `references/running.md`, `tests/telemetry-round.test.sh`, `tests/formats.test.sh`), Test harness, Shared files
   - Verification:
