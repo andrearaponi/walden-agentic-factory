@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T13:05:45Z
-last_modified: 2026-12-05T13:05:45Z
+last_modified: 2026-12-05T14:09:12Z
 approved_fingerprint: sha256:154f5ad2587fc26aa8130f1f15344e68ba9c509344fcc8a66ba6ca95e8b815f9
 source_design_approved_at: 2026-12-05T13:03:04Z
 source_design_fingerprint: sha256:917e431fcddff9087c43d1912a179a2fe1b4d0e4bd1d464d5c72838aa46cc2aa
@@ -632,7 +632,7 @@ Conventions of every task below:
     - `R12.AC4`, added: the log of `R13.AC1` with a line `not json` between its two lines: `--once` gives the spans of the first turn `spec` and those of the second `implementation`, and the line is still in the file; check `an export reads the phases from the valid lines around a line that is not json`.
   - Proofs run when written: the five steps of `tests/lifecycle.test.sh` printed `FAIL  unknown criterion: <id>` and exited 1. The step of `tests/sessions.test.sh` held, as a guard must, on the code of round `wf-otel-r1`: it fails when the board phase leaves the spans of a session while `c_R4_AC7` still expects it (round 0 of the design ran that case: `2 passed, 4 failed`).
 
-- [ ] 17. Write one `factory.agents` point per agent and the point of the disk limit
+- [x] 17. Write one `factory.agents` point per agent and the point of the disk limit
   - Requirements: `R3.AC2`, `R3.AC12`, `R2.AC1`, `R3.AC6`, `R3.AC9`, `NFR9`, `C11`
   - Design: Architecture ("The gauges", revision of item F), Testability Matrix (rows `R2.AC1`, `R3.AC2`, `R3.AC6`, `R3.AC9`, `R3.AC12`)
   - Verification:
