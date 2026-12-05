@@ -34,7 +34,7 @@ with-lock.sh ── reads HERDR_PANE_ID; writes "pane" in the journal of its loc
                          b:lock.contended  s:lock.outcome            ─► telemetry.py resolves
                                                                          agent.name, lock.holder.*
 sample ── for each wt/<repo>/<name> but _main: git rev-parse; git log HEAD --not --remotes
-       ── factory.git.commit logs, one per commit never recorded (lifecycle.json "commits")
+       ── factory.git.commit logs, one per commit never recorded (state/telemetry/commits.txt)
 export cycle ── for each batch of the spool: lock.run spans ─► histograms factory.lock.*.duration
                                              factory.git.commit logs ─► sums factory.code.*
                                              posted with the batch, delta temporality
@@ -54,7 +54,7 @@ Files:
 | `scripts/agents.py`, `scripts/close.py` | an enabled check and a call of `bin/telemetry.py` |
 | `tests/lib.sh` | unsets every `OTEL_*` variable and `FACTORY_OTEL_CAPTURE` when it loads |
 | `tests/hooks.test.sh` | new: the checks of this feature |
-| `references/running.md` | section 11, "What is exported": rows for `factory.git.commit`, the two histograms and the three counters (`C9`) |
+| `references/running.md` | section 11, "What is exported": rows for `factory.git.commit`, the two histograms and the three counters (`C9`), and a sentence that their points are deltas, to be summed per series; "Files on the machine": a row for `commits.txt` |
 
 `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*` into `bin/`, so the new file reaches a factory with no change to the installer. `tests/mock-collector.py` of `otel-core-and-exporter` is reused as it is.
 
@@ -157,8 +157,8 @@ The log of an incident:
 Changes to `scripts/with-lock.sh`, all inside the branches that run only while `_telemetry_on` is `1`, but the signal traps:
 
 1. Step 1 also sets, empty, `_telemetry_contended`, `_telemetry_signal`, `_telemetry_holder_root`, `_telemetry_holder_head` and `_telemetry_holder_pane`.
-2. The traps `trap 'exit 129' HUP` and `trap 'exit 143' INT TERM` become `trap '_telemetry_signal=1; exit 129' HUP` and `trap '_telemetry_signal=1; exit 143' INT TERM`. An assignment in a trap changes no status and no output, so it is kept whether telemetry is enabled or not. `_telemetry_signal` is not made `readonly`.
-3. **The holder found.** In the wait loop, after the checks that remove a stale lock and before the check of `--timeout`, that is at the first try that finds the lock held by a live or not yet signed holder: when `_telemetry_on` is `1` and `_telemetry_contended` is empty, `_telemetry_contended=1`, and the journal of the holder is read with `read -r … < file` (builtins, `2> /dev/null || true`): the first line of `$LOCK/root` into `_telemetry_holder_root`, the first line of `$LOCK/head` (the holder's worktree) into `_telemetry_holder_head`, the first line of `$LOCK/pane` into `_telemetry_holder_pane`. They are read once: the holder is the first one found, also when the call waits behind others after it. A lock removed as stale does not make a call contended: the call never waited behind a running holder.
+2. **Signals.** After the lock is taken, the traps `trap 'exit 129' HUP` and `trap 'exit 143' INT TERM` become `trap '_telemetry_signal=1; exit 129' HUP` and `trap '_telemetry_signal=1; exit 143' INT TERM`. An assignment in a trap changes no status and no output, so it is kept whether telemetry is enabled or not. `_telemetry_signal` is not made `readonly`. **Before** the lock is taken, in run mode and only while `_telemetry_on` is `1`, step 2 of the first version also installs, after `trap 'with_lock_span $?' EXIT`, `trap '_telemetry_die 1 HUP' HUP`, `trap '_telemetry_die 2 INT' INT` and `trap '_telemetry_die 15 TERM' TERM`. `_telemetry_die <number> <name>` sets `_telemetry_signal=1`, removes the traps on `EXIT`, `HUP`, `INT` and `TERM` (`trap - EXIT HUP INT TERM`), kills the sleep of the wait loop when one runs, calls `with_lock_span $((128 + <number>))`, and sends the same signal to its own shell (`kill -s <name> $$`), whose action is the default again: the call dies of the signal, as it does without telemetry, so a caller sees the same end (a shell sees 129, 130 or 143; Python sees a negative return code) (`NFR3`). Bash runs a trap only after its foreground command ends, so while `_telemetry_on` is `1` the wait loop runs `sleep "$POLL" & _telemetry_sleep=$!; wait "$_telemetry_sleep"` in place of `sleep "$POLL"`: `wait` returns at once when a trapped signal arrives, so the call ends as fast as it does today. While telemetry is disabled the loop and the signals are as in the first version. On bash 5.3 the `EXIT` trap of the first version also runs when an untrapped signal ends the shell, with `$?` = 0 (round 0, reproduced): the traps above end that case, so a waiter killed by a signal writes one span with `exit_code` 128 + its signal (`R3.AC3`, `R3.AC12`) and `lock.outcome` = `interrupted` (`R3.AC16`).
+3. **The holder found.** In the wait loop, after the checks that remove a stale lock and before the check of `--timeout`, that is at the first try that finds the lock held by a live or not yet signed holder: when `_telemetry_on` is `1` and `_telemetry_contended` is empty, `_telemetry_contended=1`, and the journal of the holder is read with `read -r … < file` (builtins, `2> /dev/null || true`): the first line of `$LOCK/root` into `_telemetry_holder_root`, the first line of `$LOCK/head` (the holder's worktree) into `_telemetry_holder_head`, the first line of `$LOCK/pane` into `_telemetry_holder_pane`. They are read once: the holder is the first one found, also when the call waits behind others after it. A lock removed as left by a dead holder does not make a call contended: the call never waited behind a running holder (`R3.AC15`).
 4. **The journal of this call.** After `mkdir "$LOCK"` succeeds, when `_telemetry_on` is `1` and `HERDR_PANE_ID` is set and not empty: `printf '%s\n' "$HERDR_PANE_ID" > "$LOCK/pane"`, before `owner` is written. The journal gains one file, which holds a pane identifier and no path; `owner`, `root` and `head`, which `bin/status.py` reads, are unchanged (`C7`). While telemetry is disabled the file is not written, so a disabled call leaves the lock folder as today.
 5. `_telemetry_contended` and the three holder variables join the `readonly` line of step 3 of the first version.
 
@@ -180,14 +180,14 @@ ms:wait_ms=T0,end                                     (when it was not)
 | Condition | `lock.outcome` |
 | --- | --- |
 | `_telemetry_timed_out` is set | `run_timeout` |
-| `_telemetry_signal` is set | `interrupted` |
+| `_telemetry_signal` is set (a signal in the wait or in the hold) | `interrupted` |
 | the lock was not taken (`_telemetry_t1` empty) and the status is 75 | `wait_timeout` |
 | the lock was not taken and the status is 76 | `dirty` |
 | the status is 0 | `completed` |
 | any other status (a command that failed, a pre hook that failed: 70) | `failed` |
 
-<!-- assumed: `wait_timeout` and `dirty` name the two ways a call ends without the lock (exit 75 after `--timeout`, exit 76 at a dirty resource); a command that itself exits 75 or 76 after the call took the lock ran and failed, so its outcome is `failed`. R3.AC16 names the statuses that bin/with-lock.sh gives for those two cases; its check uses calls that end that way. -->
-<!-- assumed: the wait of a call that did not take the lock runs from its start to its end, the time it waited before it gave up or was refused. R10.AC1 asks for one observation per lock.run span, and a call that gave up after --timeout is the longest wait of a contended resource; R3.AC5 names the moment the lock was taken, which such a call does not have, and R3.AC21 applies only to a call that took the lock. -->
+`wait_timeout` and `dirty` apply only to a call that did not take the lock, and a command that itself exits 75 or 76 under the lock is `failed` (`R3.AC16`, as amended after round 0).
+The wait of a call that did not take the lock runs from its start to its end (`R3.AC5`, as amended after round 0), so every `lock.run` span is one observation of the wait histogram (`R10.AC1`).
 
 **`--emit` resolves them** (`scripts/telemetry.py#build_record`), only for a span:
 
@@ -279,27 +279,30 @@ The attributes of an observation (`R10.AC3`, `R12.AC2`, `NFR8`): for the histogr
 
 Two functions build the OTLP JSON, so that a later feature can reuse them (`continuous-agent-metrics` exports histograms and sums of its own):
 
-- `histogram_metric(name, unit, bounds, observations)`: `{"name", "unit", "histogram": {"aggregationTemporality": 1, "dataPoints": [...]}}`; a point has `startTimeUnixNano` the earliest and `timeUnixNano` the latest time of its observations, `count` and `bucketCounts` as decimal strings, `sum`, `min` and `max` as numbers, `explicitBounds` the bounds, and its attributes. A value `v` falls in the first bucket `i` with `v <= bounds[i]`, and in the last bucket when it is above every bound, as OTLP defines the buckets (`R10.AC4`). The bounds of both histograms: `[0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]`.
-- `sum_metric(name, unit, observations)`: `{"name", "unit", "sum": {"aggregationTemporality": 1, "isMonotonic": true, "dataPoints": [...]}}`, each point with `asInt` as a decimal string and the same times (`R12.AC3`).
+- `histogram_metric(name, unit, bounds, observations)`: `{"name", "unit", "histogram": {"aggregationTemporality": 1, "dataPoints": [...]}}`; a point has the times of "Times of a point" below, `count` and `bucketCounts` as decimal strings, `sum`, `min` and `max` as numbers, `explicitBounds` the bounds, and its attributes. A value `v` falls in the first bucket `i` with `v <= bounds[i]`, and in the last bucket when it is above every bound, as OTLP defines the buckets (`R10.AC4`). The bounds of both histograms: `[0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]`.
+- `sum_metric(name, unit, observations)`: `{"name", "unit", "sum": {"aggregationTemporality": 1, "isMonotonic": true, "dataPoints": [...]}}`, each point with `asInt` as a decimal string and the same times rule (`R12.AC3`).
 
-The time of an observation is the end of its span, or the time of its log (the commit's time). Taking the times from the records, not from the clock of the cycle, gives a batch sent again the same points.
+**Times of a point.** An observation has a start and an end: the start and the end of its span, or the time of its log (the commit's time) as both. The points of one series (one metric and one set of attributes) follow each other without overlap: `cursors.json` of `otel-core-and-exporter` gets a top-level key `series`, `{"<metric> <attributes as sorted JSON>": <time of its last point in nanoseconds>}`, written in the same `write_whole` as the cursor of the batch, after every request of the batch got a 2xx. A point starts at the time of the last point of its series, or, for the first point of a series, at the earliest start of its observations; its `timeUnixNano` is the latest end of its observations, or one millisecond after its start when that is later. So a point never has its start equal to its time, and two points of a series never overlap. The times come from the records and from the saved `series`, not from the clock of the cycle, so a batch sent again after a failure carries the same points. A `series` that is not an object of non-negative integers is replaced by an empty one; the cursors of the sources are kept.
 
-<!-- assumed: a delta point's interval is the span of its own observations, not the time since the previous cycle; the cycle keeps no state for the points, so a batch sent again after a failure carries the same points and a backend can drop the copy. -->
+<!-- assumed: delta points of one series are made contiguous by keeping, per series, the time of its last point, so a collector that turns deltas into cumulative sums receives them in order (round 0, finding 0.5). The series are few (NFR8): resources, outcomes, items and agents. -->
 
 ### Commits in the sampler (`R11`)
 
-`sample()` of `factory-metrics-and-lifecycle` appends, after the records of the board, the records of `_commit_records(state)`, before it writes the spool and `lifecycle.json`. The sampler runs only while telemetry is enabled (`run` returns before `--sample` and `--daemon` while it is disabled), so the scan does too (`R11.AC1`).
+`sample()` of `factory-metrics-and-lifecycle` appends, after the records of the board, the records of `_commit_records()`, before it writes the spool. The sampler runs only while telemetry is enabled (`run` returns before `--sample` and `--daemon` while it is disabled), so the scan does too (`R11.AC1`).
 
 **The worktrees.** `os.listdir(ROOT/wt)` gives the repositories, and `os.listdir` of each the names, both sorted; `_main` and every name that starts with `.` are skipped, and an entry that is not a folder is skipped. A missing `wt/` gives none.
 
-**For each worktree,** two runs of `git`, each with `stdin` and `stderr` to `/dev/null`, a timeout of 30 seconds, and an environment without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY`, with `GIT_OPTIONAL_LOCKS=0` so that no run takes the index lock:
+**For each worktree,** three runs of `git`, each with `stdin` and `stderr` to `/dev/null`, a timeout of 30 seconds, and an environment without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY`, with `GIT_OPTIONAL_LOCKS=0` so that no run takes the index lock:
 
 1. `git -C <folder> rev-parse --show-toplevel --symbolic-full-name HEAD`: the top folder and the ref of `HEAD`. The folder is a worktree of the factory only when `os.path.realpath(top)` equals `os.path.realpath(<folder>)`; the branch is the ref without `refs/heads/` when it starts with it, and none when `HEAD` is detached (git prints `HEAD`) (`R11.AC4`).
-2. `git -c log.showSignature=false -C <folder> log --no-color --no-renames --max-count=1000 --format=%x1e%H%x1f%P%x1f%ct%x1f%s --numstat HEAD --not --remotes`: the commits that `HEAD` reaches and no remote-tracking branch reaches, newest first, each a header line after the byte 0x1e, then its numstat lines. `git log` shows no difference for a merge commit unless asked, so a merge has no numstat line.
+2. `git -C <folder> rev-list --first-parent --max-count=1000 HEAD --not --remotes`: the new commits that `HEAD` reaches by first parents only, the worktree's own line of work.
+3. `git -c log.showSignature=false -C <folder> log --no-color --no-renames --max-count=1000 --format=%x1e%H%x1f%P%x1f%ct%x1f%s --numstat HEAD --not --remotes`: the commits that `HEAD` reaches and no remote-tracking branch reaches, newest first, each a header line after the byte 0x1e, then its numstat lines. `git log` shows no difference for a merge commit unless asked, so a merge has no numstat line.
 
 A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.TimeoutExpired`, or prints a header that does not parse, skips that worktree for this sample; the others and the other records of the sample are written, and the sample's exit status is the one it gives without the worktree (`R11.AC13`). Nothing is printed for it.
 
-**A record per commit** not in `state["commits"]`, oldest first, through `_log` of the sampler:
+**The worktree of a commit** (`R11.AC4`, `R11.AC5`, `R11.AC9`), once every worktree is read: the first worktree, in the order above, whose run 2 lists the commit; when none does, the first whose run 3 lists it. So the commits of an item merged into `_integration`, or into the branch of another item, before any sample stay with the item's worktree. The branch, the top folder, the item and the agent of the record are those of that worktree.
+
+**A record per commit** not in `commits.txt`, oldest first within each worktree, through `_log` of the sampler:
 
 | Field | Value |
 | --- | --- |
@@ -315,9 +318,9 @@ A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.Timeou
 | `agent.name` | the one holder of that item in `read_items()`, when it has exactly one (`R11.AC10`) |
 | content `factory.git.subject` | `%s`, decoded as UTF-8 with `errors="replace"` (`R11.AC11`) |
 
-`--no-renames` makes the counts independent of the `diff.renames` setting of the person's git: a renamed file counts as one removed and one added. The identifier is added to `state["commits"]`, so a commit that another worktree reaches later, after a merge, is not recorded again (`R11.AC12`). The list keeps at most 50000 identifiers, the oldest dropped first. `valid_lifecycle` accepts a `commits` list of 40 or 64 lowercase hex characters each, and `load_lifecycle` gives `[]` when the key is missing, so a state written before this revision stays valid.
+`--no-renames` makes the counts independent of the `diff.renames` setting of the person's git: a renamed file counts as one removed and one added. **The commits recorded** live in a file of their own, `state/telemetry/commits.txt`: one identifier and `\n` per recorded commit, appended with one `os.write` on a descriptor opened with `O_APPEND`, under the `sample.lock` the sampler already holds. A sample reads it whole into a set, keeping the lines of 40 or 64 lowercase hex characters and ignoring any other line, and a missing file is an empty set. A commit in it is never recorded again, from this worktree or another, after a merge (`R11.AC12`). It is not `lifecycle.json`: the sampler renames a damaged `lifecycle.json` to `lifecycle.json.bad` and starts again, and the commits recorded must survive that, or `factory.code.*` would count them twice (`R12.AC4`). `lifecycle.json` is unchanged by this revision.
 
-`lifecycle.json` is written after the spool, as today: a sample that cannot write the spool does not record its commits, and the next sample finds them again.
+`commits.txt` is appended after the spool is written: a sample that cannot write the spool does not record its commits, and the next sample finds them again. The file grows by some 41 bytes per commit for the life of the factory, as the spool does.
 
 <!-- assumed: `--max-count=1000` bounds one worktree's scan; a worktree of a repository with no remote-tracking branch would otherwise list its whole history at the first sample. The newest 1000 are taken, and the older ones are never recorded. -->
 
@@ -366,13 +369,13 @@ A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.Timeou
 - **A holder not yet signed** (between its `mkdir` and its journal) gives a contended call with no holder attributes, or with a root and no worktree or pane: the journal is read once, at the first wait.
 - **A holder whose telemetry is disabled** writes no `pane`: the waiting call names no `lock.holder.agent`.
 - **A factory reached through two paths** (a link): `holder-root=` is compared after `realpath`, so it is the same factory.
-- **A signal while a call waits** for the lock ends bash without its `EXIT` trap, as in the first version: no span. `interrupted` is the outcome of a call that held the lock.
-- **The cost of the sample** grows by two runs of `git` per worktree of `wt/`, every sample interval (60 seconds by default): some milliseconds each.
+- **A signal while a call waits** for the lock: with telemetry enabled, the call writes its span as `interrupted` and then dies of the same signal; with telemetry disabled, nothing changes. A `SIGKILL` writes nothing.
+- **The cost of the sample** grows by three runs of `git` per worktree of `wt/`, every sample interval (60 seconds by default): `git log --numstat` over the 152 commits of this repository took 0.04 s in round 0.
 - **Commits made after the last sample** of the round are not recorded (requirements, Out Of Scope). `bin/close.py` runs no sample.
-- **A `lifecycle.json` set aside** (renamed `.bad`) forgets the commits recorded: the next sample records again every commit no remote-tracking branch has. The same happens for the other records of the sampler.
+- **`commits.txt` removed** by hand: the next sample records again every commit that no remote-tracking branch has, and `factory.code.*` counts them again. A `lifecycle.json` set aside does not touch it.
 - **A commit pushed before any sample** is never recorded: a remote-tracking branch reaches it.
 - **More than 1000 new commits in one worktree**: only the newest 1000 are recorded.
-- **Delta points of one series may overlap in time** when the spool is not in time order, since a point spans its own observations; a backend that adds deltas still counts each observation once.
+- **`cursors.json` lost or set aside**: the `series` start again, so the next point of a series starts at its own observations; a collector sees a new start of the series, which delta temporality allows.
 
 ## Verification Plan
 
@@ -408,18 +411,18 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R3.AC2` | same | `lock.resource` | `plain` | example | inner loop | none |
 | `R3.AC3` | commands exiting 0 and 7; one stopped by `--run-timeout 1` | `exit_code` | 0, 7, 124 | example | inner loop | none |
 | `R3.AC4` | same | `status.code` | 1, 2, 2 | example | inner loop | none |
-| `R3.AC5` | a holder keeps `plain` 2 s after the call starts (`--poll 1`); a call on a free resource | `wait_ms`; duration by the test's clock | ≥ 1500 and ≤ duration; lower than duration | example | inner loop | none |
+| `R3.AC5` | a holder keeps `plain` 2 s after the call starts (`--poll 1`); a call on a free resource; a call that gives up after `--timeout 1` | `wait_ms`; duration by the test's clock | ≥ 1500 and ≤ duration; lower than duration; ≥ 1000 and ≤ duration | example | inner loop | none |
 | `R3.AC6` | command `sleep 0.5` | `hold_ms`; duration | ≥ 500 and ≤ duration | example | inner loop | none |
 | `R3.AC7` | the calls of `R3.AC3` | `timed_out` | `true` for the stopped one, `false` for the others | example | inner loop | none |
 | `R3.AC8` | a post hook that fails; one that succeeds | `dirty`; `.dirty` file | `true` and present; `false` | example | inner loop | none |
 | `R3.AC9` | call in a subfolder of `wt/repo/feat`; call outside git | `worktree` | `<factory>/wt/repo/feat`; absent | example | inner loop | none |
 | `R3.AC10` | call in that worktree | `commit_sha` | `git rev-parse HEAD` read by the test before | example | inner loop | none |
 | `R3.AC11` | command holding a marker; `full`, then `metadata` | `command`; every received body | holds the marker; no body holds it | example | inner loop | none |
-| `R3.AC12` | `--timeout 1 --poll 1` behind a holder; a call on a dirty resource | `exit_code`; `hold_ms` | 75 and 76; absent | example | inner loop | none |
+| `R3.AC12` | `--timeout 1 --poll 1` behind a holder; a call on a dirty resource; a waiter sent `SIGTERM` | `exit_code`; `hold_ms` | 75, 76 and 143; absent | example | inner loop | none |
 | `R3.AC13` | wrapper and command sent `SIGTERM` while the command sleeps | `exit_code` | 143 | example | inner loop | none |
 | `R3.AC14` | `--recover`, `--clear`, a refused argument | spool | no `lock.run` line | example | inner loop | none |
-| `R3.AC15` | a call behind a holder; one that gives up after `--timeout 1`; one on a free resource; one on a dirty resource | `lock.contended` | `true`, `true`, `false`, `false` | example | inner loop | none |
-| `R3.AC16` | calls exiting 0, 7, 75, 76, 124 by `--run-timeout`; a failing pre hook; `SIGTERM` while holding | `lock.outcome` | `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed`, `interrupted` | example | inner loop | none |
+| `R3.AC15` | a call behind a holder; one that gives up after `--timeout 1`; one on a free resource; one on a dirty resource; one that finds a lock whose `owner` names a dead process | `lock.contended` | `true`, `true`, `false`, `false`, `false` | example | inner loop | none |
+| `R3.AC16` | calls exiting 0, 7, 75, 76, 124 by `--run-timeout`; a failing pre hook; `SIGTERM` while holding; `SIGTERM` while waiting; `sh -c 'exit 75'` under the lock | `lock.outcome` | `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed`, `interrupted`, `interrupted`, `failed` | example | inner loop | none: the traps before the lock ("The agent, the holder and the outcome", item 2) |
 | `R3.AC17` | `state/panes.tsv` row `wf-impl`/`p-7`; calls with `HERDR_PANE_ID=p-7`, `p-9`, unset | `agent.name` | `wf-impl`; absent; absent | example | inner loop | none |
 | `R3.AC18` | holder with `p-7` keeps the resource 2 s; waiter with `p-8` (`wf-rev`) starts during it | `lock.holder.agent` on each span | `wf-impl` on the waiter's; absent on the holder's | example | inner loop | none: the `pane` file of the journal |
 | `R3.AC19` | the same, holder started in `wt/repo/feat` of item `B`; again with the holder outside git | `lock.holder.item` | `B`; absent | example | inner loop | none |
@@ -465,7 +468,7 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R10.AC1` | a call behind a holder, a free call, a call that gives up after `--timeout 1`; `--once` | `factory.lock.wait.duration` points | counts add to 3; sums equal the three received `wait_ms` / 1000 ± 0.003 | example | inner loop | none |
 | `R10.AC2` | two calls that take the lock, one that gives up; `--once` | `factory.lock.held.duration` points | counts add to 2; sums equal the two `hold_ms` / 1000 ± 0.002 | example | inner loop | none |
 | `R10.AC3` | `res-a` by `p-7` (`wf-impl`) in `wt/repo/feat` of `B`; `res-b` with no pane outside git | point attributes | `res-a`, `completed`, `B`, `wf-impl`; `res-b`, `completed` alone | example | inner loop | none |
-| `R10.AC4` | a call that waits about 2 s behind a holder | `aggregationTemporality`, `explicitBounds`, `bucketCounts` | 1; the list of the requirements; the bucket the test computes from the received `wait_ms` and that list | example | inner loop | none |
+| `R10.AC4` | a call that waits about 2 s behind a holder; `--once`; a second call, `--once` | `aggregationTemporality`, `explicitBounds`, `bucketCounts`; point times | 1; the list of the requirements; the bucket the test computes from the received `wait_ms` and that list; start < time, and the second point of the series starts at the first one's time | example | inner loop | none |
 | `R10.AC5` | two calls, `--once`, one call, `--once`; then a call with the mock at 503, `--once`, mock at 200, `--once` | wait counts per cycle | 3 over the first two; with 200, the calls of that run | example | inner loop | none |
 | `R10.AC6` | only a `walden.approve` record in the spool; `--once` | metric names received | neither histogram | example | inner loop | none |
 | `R11.AC1` | worktree `wt/repo/feat` with two commits not on `origin`; `--sample`; `--once` | spool; received logs | 2 `factory.git.commit` records; 2 logs | example | inner loop | none |
@@ -476,14 +479,14 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R11.AC6` | a `git merge --no-ff` commit; an ordinary one | `factory.git.merge` | `true`; `false` | example | inner loop | none |
 | `R11.AC7` | a commit adding a 3-line file and a binary file, removing 2 lines of another | the three counts | 3, 3, 2 | example | inner loop | none |
 | `R11.AC8` | the merge commit of `R11.AC6` | the three counts | absent | example | inner loop | none |
-| `R11.AC9` | a commit of `wt/repo/feat` (item `B`); a commit of `wt/repo/_integration` | `traceId` | the test's hashes of item `B` and of the round | example | inner loop | none |
+| `R11.AC9` | a commit of `wt/repo/feat` (item `B`); a commit of `wt/repo/_integration`; a commit of `feat` merged with `--no-ff` into `_integration` before any sample | `traceId` | the test's hashes of item `B`, of the round, and of item `B` | example | inner loop | none |
 | `R11.AC10` | `wf-impl` the only holder of `B`; Holder cell `wf-impl, wf-spec`; the `_integration` commit | `agent.name` | `wf-impl`; absent; absent | example | inner loop | none |
 | `R11.AC11` | a commit whose subject is a marker; `full`, then `metadata` | `factory.git.subject`; every body | holds the marker; no body holds it | example | inner loop | none |
 | `R11.AC12` | a second `--sample`; then `feat` merged into `wt/repo/other`, `--sample` | records appended | none; one, the merge commit | example | inner loop | none |
 | `R11.AC13` | a worktree whose `.git` names a missing folder beside one with a new commit; again with the broken one removed | exit statuses; records; stderr | equal; the commit's record; no `Traceback` | example | inner loop | none |
 | `R12.AC1` | two commits with 3 and 5 added, 2 and 0 deleted, 1 and 2 files; `--sample`, `--once` | sums of the three counters | 8, 2, 3 | example | inner loop | none |
 | `R12.AC2` | commits of item `B` by `wf-impl`; a commit of `_integration` | point attributes | `B` with `wf-impl`; none | example | inner loop | none |
-| `R12.AC3` | the commits of `R12.AC1` | `isMonotonic`, `aggregationTemporality` | `true`, 1 | example | inner loop | none |
+| `R12.AC3` | the commits of `R12.AC1` | `isMonotonic`, `aggregationTemporality`; point times | `true`, 1; start < time | example | inner loop | none |
 | `R12.AC4` | one commit, `--sample`, `--once`; a second commit, `--sample`, `--once` | `factory.code.lines_added` over both cycles | the lines the test added in both commits | example | inner loop | none |
 
 Gap lines:
@@ -499,7 +502,11 @@ Gap lines:
 
 - `R3.AC18`, `R3.AC19`: the holder's agent must reach a call that only sees the lock folder. Accepted change: the holder writes its pane in the journal, and `--emit` resolves it (Architecture, "The agent, the holder and the outcome of a lock call").
 - `R3.AC16`: `interrupted` cannot be told from a command's own exit 143 by the status alone. Accepted change: the signal traps set `_telemetry_signal` ("The agent, the holder and the outcome of a lock call", item 2).
-- `R10.AC1`: a call that gave up has no `wait_ms` in the first version, so "one observation per span" could not hold. Accepted change: its `wait_ms` runs to the end of the call (same section).
+- `R10.AC1`: a call that gave up has no `wait_ms` in the first version, so "one observation per span" could not hold. Accepted change: its `wait_ms` runs to the end of the call, now stated by `R3.AC5` as amended after round 0.
+- `R3.AC16`, `R3.AC12` (round 0, finding 0.1): a waiter killed by a signal wrote `exit_code` 0 and would read `completed`. Accepted change: the traps before the lock and the backgrounded sleep ("The agent, the holder and the outcome of a lock call", item 2); the rows check a waiter sent `SIGTERM`.
+- `R11.AC9` (finding 0.3): a commit reached from several worktrees went to the first in sorted order. Accepted change: the worktree whose first parents reach it ("Commits in the sampler"), now in the definition of the requirements; the row checks a commit merged before any sample.
+- `R11.AC12`, `R12.AC4` (finding 0.4): a `lifecycle.json` set aside would count commits twice. Accepted change: `commits.txt` ("Commits in the sampler").
+- `R10.AC4`, `R12.AC3` (finding 0.5): a point with start equal to its time, and points of one series that overlap. Accepted change: "Times of a point"; the rows check start < time and contiguous points.
 - `R10.AC5`, `R12.AC4`: a cycle that fails and is sent again must give the same points. Accepted change: points take their times from their records, not from the clock of the cycle ("Histograms and counters in the export").
 - `R11.AC1` to `R11.AC13`: the stimulus is a commit in a worktree. Platform control: scratch repositories with a bare `origin` (`tests/lib.sh#new_repo`), `GIT_COMMITTER_DATE` for `R11.AC2`, and a `.git` file naming a missing folder for `R11.AC13`; no seam.
 - `R11.AC12`: "none again" could pass if the sample never ran. The same check requires the merge commit's record in that sample.
@@ -520,7 +527,7 @@ No criterion is unverifiable.
 | `R8` | `telemetry_log` in `start_agent` and `cmd_remove`; checks R8.AC1–AC5 |
 | `R9` | `bin/close.py` steps 1–4, none of which lets an exception out; checks R9.AC1–AC8 |
 | `R10` | `derived_metrics` and `histogram_metric` in `_export_spool`, per batch; checks R10.AC1–AC6 |
-| `R11` | `_commit_records` in `sample()`, `state["commits"]`; checks R11.AC1–AC13 |
+| `R11` | `_commit_records` in `sample()`, the worktree of a commit by first parents, `commits.txt`; checks R11.AC1–AC13 |
 | `R12` | `derived_metrics` and `sum_metric` in `_export_spool`, per batch; checks R12.AC1–AC4 |
 | `NFR1` | bash builtins, Python standard library, scripts run by path with no import; both `PATH`s; `tests/lint.sh` |
 | `NFR2` | `telemetry_on` with builtins only; no `--now`, `--emit`, `git` or `--once` while disabled; R1 checks |
@@ -536,7 +543,7 @@ No criterion is unverifiable.
 | `C4` | `tests/hooks.test.sh` on `new_factory`, stand-ins, `tests/mock-collector.py` on `127.0.0.1` |
 | `C5` | `tests/lint.sh`, `tests/run.sh` under both `PATH`s |
 | `C6` | no vendor, host, path or private name in the changed files |
-| `C7` | the sampler and its `lifecycle.json`, the export cycle and its cursor reused; spool record version 1 and the journal files that `bin/status.py` reads unchanged |
+| `C7` | the sampler and the export cycle reused; `lifecycle.json`, spool record version 1 and the journal files that `bin/status.py` reads unchanged; `cursors.json` gains the key `series` |
 | `C8` | scratch repositories with a bare `origin` made by `tests/lib.sh#new_repo` |
 | `C9` | `references/running.md` section 11, rows for the six new names; `tests/telemetry-round.test.sh` R6.AC9 run by the task that adds them |
 
@@ -547,7 +554,8 @@ Files that other items of this round change too (Queue of round `wf-otel-r2`):
 - `scripts/telemetry.py`:
   - `_export_spool`: `agent-session-tracing` (revision `session-trace-hierarchy`) gives spool spans without a parent the root of their trace and a `factory.scope`, in the same loop where this revision keeps the records of a batch. That revision comes first in the Queue and is merged first; this branch merges it before the tasks of this revision are carried out, and keeps both changes.
   - The mapping of metrics: `exporter-redaction-payload-resource` changes `to_metric`, the payload and the resource; `continuous-agent-metrics` exports histograms and sums of its own, and reuses `histogram_metric` and `sum_metric` of this revision. Whichever of the two is merged after this one builds on these functions.
-  - `sample()` and `lifecycle.json`: `phase-history-and-board-events` (`factory-metrics-and-lifecycle`) and `continuous-agent-metrics` change the sampler and its state too. This revision adds one key, `commits`, and one call in `sample()`; a merge keeps every key in `valid_lifecycle` and `load_lifecycle`.
+  - `sample()`: `phase-history-and-board-events` (`factory-metrics-and-lifecycle`) and `continuous-agent-metrics` change the sampler too. This revision adds one call in `sample()` and the file `commits.txt`; `lifecycle.json` is unchanged.
+  - `cursors.json`: `session-trace-hierarchy` adds the top-level key `tree`, this revision the key `series`; both are kept by `load_cursors` and written whole by `save_cursors`.
   - `build_record` of `--emit`: no other item of the Queue changes it.
 - `scripts/with-lock.sh`: no other item of the Queue changes it.
 - `references/running.md` section 11 and `tests/telemetry-round.test.sh`: `session-trace-hierarchy`, `phase-history-and-board-events`, `exporter-redaction-payload-resource` and `continuous-agent-metrics` add rows to the same table; each adds its own, and the merge keeps them all. This revision adds no check to `tests/telemetry-round.test.sh`; its R6.AC9 reads the table.

@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T08:59:34Z
-last_modified: 2026-12-05T08:59:34Z
-approved_fingerprint: sha256:6060848629d276b5cbaebaf1b3b40a0a4ee152a620797a156408717fd0e3caf1
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T09:34:19Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -42,6 +42,7 @@ In this document:
 - *a worktree of the factory* is a folder `wt/<repo>/<name>` of the factory folder that is the top folder of a git worktree, other than `wt/<repo>/_main`;
 - *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier sample of the factory recorded, from that worktree or from another;
 - *a merge commit* is a commit with more than one parent;
+- *the worktree of a new commit* is the worktree of the factory whose `HEAD` reaches the commit by first parents only, or, when no worktree does, the first worktree in the order of their paths whose `HEAD` reaches it; when several reach it by first parents, the first of those in the order of their paths;
 - *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them.
 
 <!-- assumed: the "<1 ms" of PLAN.md, Queue row B, is the cost of the append itself: one write of one line to a local file, with no network, no lock and no fsync. Bash 3.2 has no clock finer than a second without starting a process, so building a record with times finer than a second can start one process while telemetry is enabled. While it is disabled a hook adds no process. The requirements state these properties (NFR2, NFR4) and prove that a hook sends nothing to a collector that does not answer (R2.AC6); they state no measured time for the append. -->
@@ -49,6 +50,7 @@ In this document:
 <!-- assumed: the text of an incident and the body of a notification can hold a command line or a message written by an agent, so they are content, exported only in `full` capture. -->
 <!-- assumed (revision lock-and-git-telemetry): the audit's names `factory.lock.name`, `factory.lock.wait_ms` and `factory.lock.held_ms` already exist as `lock.resource`, `wait_ms` and `hold_ms` (R3.AC2, R3.AC5, R3.AC6), and `exit_code` as the exit status. Their names stay, so the records that a running factory already writes keep their meaning; the new names take the prefix `lock.`, as the first version decided. The audit read "no distinction between wait and hold" from round wf-otel-r1, whose hooks were not installed while it ran: its data holds no `lock.run` span at all (source: audit, section 1, "3.237 spans": agent spans only; `scripts/with-lock.sh`, `with_lock_span`). -->
 <!-- assumed: Herdr gives every pane the variable `HERDR_PANE_ID`, and `bin/agents.py` records the pane of each agent in `state/panes.tsv` (checked in a pane of this factory on 2026-12-05); reading that variable adds no environment variable to the factory (C3). -->
+<!-- assumed (round 0 of the design): a call that did not take the lock waited until its end, so every `lock.run` span counts in the wait histogram (R10.AC1); a lock left by a dead holder is removed without a wait, so it does not make a call contended; `wait_timeout` and `dirty` name the two ways a call ends without the lock, and a command's own 75 or 76 is a failure of the command; a signal ends a call as `interrupted` whether it came during the wait or the hold. A commit merged elsewhere belongs to the worktree whose own line of work holds it (its first parents), so an item's commits stay in its trace after they are merged into `_integration` or into another item's branch. -->
 <!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
 <!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
 <!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
@@ -112,8 +114,8 @@ In this document:
    - Acceptance check: calls whose command exits 0 and 7, and one stopped by `--run-timeout`, are exported with `exit_code` 0, 7 and 124.
 4. `R3.AC4` The system SHALL give a `lock.run` span the status `error` when its `exit_code` is not 0, and the status `ok` when it is 0.
    - Acceptance check: the spans of the calls of `R3.AC3` have `status.code` 1, 2 and 2.
-5. `R3.AC5` The system SHALL give each `lock.run` span the integer attribute `wait_ms`, the milliseconds from the start of the call to the moment it took the lock.
-   - Acceptance check: a call that waits behind a holder that keeps the resource for 2 seconds after the call started has `wait_ms` of at least 1500 and at most the call's own duration measured by the test; a call on a free resource has `wait_ms` lower than its duration.
+5. `R3.AC5` The system SHALL give each `lock.run` span the integer attribute `wait_ms`, the milliseconds from the start of the call to the moment it took the lock, or, for a call that did not take the lock, to the end of the call.
+   - Acceptance check: a call that waits behind a holder that keeps the resource for 2 seconds after the call started has `wait_ms` of at least 1500 and at most the call's own duration measured by the test; a call on a free resource has `wait_ms` lower than its duration; a call that gives up after `--timeout 1` behind a holder has `wait_ms` of at least 1000 and at most its duration.
 6. `R3.AC6` The system SHALL give each `lock.run` span the integer attribute `hold_ms`, the milliseconds from the moment the call took the lock to the moment it released it.
    - Acceptance check: a call whose command sleeps 0.5 seconds has `hold_ms` of at least 500 and at most the call's own duration measured by the test.
 7. `R3.AC7` The system SHALL give each `lock.run` span the boolean attribute `timed_out`, true when `--run-timeout` stopped the command and false otherwise.
@@ -127,15 +129,15 @@ In this document:
 11. `R3.AC11` The system SHALL put the command line of a call of `bin/with-lock.sh` in the content of its `lock.run` span, under the name `command`.
     - Acceptance check: a call whose command holds a marker text is exported in `full` capture with an attribute `command` that holds the marker; in `metadata` capture no received body holds the marker.
 12. `R3.AC12` WHEN a call of `bin/with-lock.sh` in run mode ends without taking the lock, the system SHALL write one `lock.run` span with its `exit_code` and without `hold_ms`.
-    - Acceptance check: a call that gives up after `--timeout` behind a holder, and a call on a dirty resource, are exported as `lock.run` spans with `exit_code` 75 and 76 and no `hold_ms` attribute.
+    - Acceptance check: a call that gives up after `--timeout` behind a holder, a call on a dirty resource, and a call sent `SIGTERM` while it waits behind a holder, are exported as `lock.run` spans with `exit_code` 75, 76 and 143 and no `hold_ms` attribute.
 13. `R3.AC13` WHEN a call of `bin/with-lock.sh` that holds the lock is ended by `SIGTERM`, `SIGINT` or `SIGHUP`, the system SHALL write its `lock.run` span with the exit status the call ends with.
     - Acceptance check: a call whose wrapper and command are both sent `SIGTERM` while the command sleeps is exported as a `lock.run` span with `exit_code` 143.
 14. `R3.AC14` WHEN `bin/with-lock.sh` runs with `--recover`, with `--clear`, or with arguments it refuses, the system SHALL write no `lock.run` span.
     - Acceptance check: after one call of each, the spool has no `lock.run` record.
-15. `R3.AC15` The system SHALL give each `lock.run` span the boolean attribute `lock.contended`, true when the call's first try to take the lock found it held and false otherwise.
-    - Acceptance check: a call that waits behind a holder and a call that gives up after `--timeout` behind a holder have `lock.contended` = `true`; a call on a free resource, and a call on a dirty resource, have `false`.
-16. `R3.AC16` The system SHALL give each `lock.run` span the attribute `lock.outcome`: `completed` when the command ran and the call exits 0, `wait_timeout` for exit status 75, `dirty` for 76, `run_timeout` when `--run-timeout` stopped the command, `interrupted` when a signal ended the call, and `failed` for any other exit status.
-    - Acceptance check: calls that exit 0, 7, 75, 76 and 124 (by `--run-timeout`), a call whose pre hook fails, and a call sent `SIGTERM` carry `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed` and `interrupted`.
+15. `R3.AC15` The system SHALL give each `lock.run` span the boolean attribute `lock.contended`, true when the call found the lock held by a holder that is running or has not signed its journal yet, and false otherwise; a lock that the call removes as left by a dead holder does not count.
+    - Acceptance check: a call that waits behind a holder and a call that gives up after `--timeout` behind a holder have `lock.contended` = `true`; a call on a free resource, a call on a dirty resource, and a call that finds the lock of a dead process and removes it, have `false`.
+16. `R3.AC16` The system SHALL give each `lock.run` span the attribute `lock.outcome`: `run_timeout` when `--run-timeout` stopped the command; `interrupted` when a signal ended the call, in its wait or in its hold; `wait_timeout` when the call gave up waiting without taking the lock (exit status 75); `dirty` when the call was refused at a dirty resource without taking the lock (exit status 76); `completed` when the command ran and the call exits 0; and `failed` for any other end, a command that itself exits 75 or 76 under the lock included.
+    - Acceptance check: calls that exit 0, 7, 75, 76 and 124 (by `--run-timeout`), a call whose pre hook fails, a call sent `SIGTERM` while it holds the lock, a call sent `SIGTERM` while it waits, and a call whose command is `sh -c 'exit 75'` under the lock carry `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed`, `interrupted`, `interrupted` and `failed`.
 17. `R3.AC17` WHEN a call of `bin/with-lock.sh` has an agent, the system SHALL give its `lock.run` span the attribute `agent.name` with that agent.
     - Acceptance check: with `state/panes.tsv` giving `wf-impl` the pane `p-7`, a call with `HERDR_PANE_ID=p-7` carries `agent.name` = `wf-impl`; a call with `HERDR_PANE_ID=p-9`, and a call without `HERDR_PANE_ID`, carry no `agent.name`.
 18. `R3.AC18` WHEN the holder found by a call is a call of the same factory folder that has an agent, the system SHALL give the `lock.run` span the attribute `lock.holder.agent` with the agent of the holder.
@@ -296,7 +298,7 @@ In this document:
    - Acceptance check: the log of a commit carries the value that `git rev-parse` gives for it in the test.
 4. `R11.AC4` WHEN the worktree of a new commit has a branch checked out, the system SHALL give its log the attribute `vcs.ref.head.name` with the name of that branch.
    - Acceptance check: a commit found in a worktree on the branch `feat` carries `vcs.ref.head.name` = `feat`; a commit found in a worktree whose `HEAD` is detached carries no such attribute.
-5. `R11.AC5` The system SHALL give each `factory.git.commit` log the attribute `worktree`, the top folder of the worktree in which the sample found it.
+5. `R11.AC5` The system SHALL give each `factory.git.commit` log the attribute `worktree`, the top folder of the worktree of the commit.
    - Acceptance check: the log of a commit of `wt/repo/feat` carries `worktree` = `<factory>/wt/repo/feat`.
 6. `R11.AC6` The system SHALL give each `factory.git.commit` log the boolean attribute `factory.git.merge`, true for a merge commit and false otherwise.
    - Acceptance check: a commit made by `git merge --no-ff` carries `true`, and an ordinary commit carries `false`.
@@ -304,8 +306,8 @@ In this document:
    - Acceptance check: a commit that adds a file of 3 lines, removes 2 lines of another file and adds a binary file carries 3, 3 and 2.
 8. `R11.AC8` WHEN a new commit is a merge commit, the system SHALL give its log none of the attributes of `R11.AC7`.
    - Acceptance check: the log of the merge commit of `R11.AC6` carries no `factory.git.files_changed`, `factory.git.lines_added` or `factory.git.lines_deleted`.
-9. `R11.AC9` The system SHALL name in each `factory.git.commit` log the item of the worktree in which the sample found it, and no item for a worktree that has none.
-   - Acceptance check: a commit of `wt/repo/feat`, which `board/STATUS.md` gives to item `B`, is exported with the `traceId` of item `B`; a commit of `wt/repo/_integration` is exported with the `traceId` of the round.
+9. `R11.AC9` The system SHALL name in each `factory.git.commit` log the item of the worktree of the commit, and no item for a worktree that has none.
+   - Acceptance check: a commit of `wt/repo/feat`, which `board/STATUS.md` gives to item `B`, is exported with the `traceId` of item `B`; a commit of `wt/repo/_integration` is exported with the `traceId` of the round; a commit of `wt/repo/feat` that is merged into `wt/repo/_integration` before any sample is exported with the `traceId` of item `B`.
 10. `R11.AC10` WHEN the item of a new commit has exactly one holder at the sample that finds it, the system SHALL give its log the attribute `agent.name` with that holder.
     - Acceptance check: with `wf-impl` the only holder of item `B`, the log of `R11.AC9` carries `agent.name` = `wf-impl`; with the Holder cell `wf-impl, wf-spec`, or for the commit of `_integration`, it carries no `agent.name`.
 11. `R11.AC11` The system SHALL put the first line of the message of a commit in the content of its log, under the name `factory.git.subject`.
