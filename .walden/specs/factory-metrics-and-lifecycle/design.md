@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-05T08:41:05Z
+last_modified: 2026-12-05T09:10:07Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -40,6 +40,8 @@ bin/status.py (text) ──► reads events.jsonl, cursors.json, last.json, daem
 
 A sample only appends records to the spool. It never talks to the collector: the export cycle of `otel-core-and-exporter` sends its records as it sends any record (`R2.AC2`, `NFR6`). `--once` is not changed, and takes no sample (`R2.AC3`).
 
+**Revision `wf-otel-r2` (item B, worktree `phase-history-and-board-events`).** One more file of `state/telemetry`, the transition log `phases.jsonl`, with its lock `phases.lock`; no new script and no new test file. The sampler appends a line to the log each time it finds an item in another phase, before it runs `bin/status.py`, and derives the `item.phase` spans from the log instead of from `items` of the sampler state. The export cycle reads the log once, under the same lock, and gives each span of a session the phase of its item at the span's start. The logs of the boards name their item, its phase and the span identifier of the `item.phase` span they happened in; a finding has an opening and a closing log; a decision whose question no sample saw writes that question. The functions touched are `sample`, `_board_records`, `valid_lifecycle` and `Context.__init__`, the place where `agent-session-tracing` gives a span of a session its `factory.item.id` (today `Reader.item_attrs`), and the new `read_transitions`, `phase_line_at` and `phase_span_id`. `agent-session-tracing` is merged here at its approved requirements (8cc87b2, merged as b25827a): its design is not written yet, so the names of its functions in this design are those of today's code and are read again when its design is merged.
+
 ### The command line (`R2.AC1`, `R2.AC5`)
 
 ```
@@ -57,10 +59,10 @@ A daemon that already runs keeps its intervals: `--daemon --sample-interval 5` a
 
 1. **Enabled.** `--sample` reads the settings and returns 0 when telemetry is disabled, before it opens any file under `state/telemetry` and before it runs `bin/status.py` (`R1.AC1`, `R1.AC4`, `NFR2`).
 2. **One sample at a time.** `ensure_state()`, then an exclusive, blocking `fcntl.flock` on `state/telemetry/sample.lock` (created when missing), held to the end of the sample. A second sample waits there, and reads the sampler state only after the first has written it (`R9.AC4`).
-3. **The time of the sample** is `T = time.time()`, read once the lock is held. Samples therefore get their times in the order in which they read and write the sampler state, so the start of an `item.phase` span is never after its end.
-4. **The sampler state** is read from `state/telemetry/lifecycle.json` (format below). A file that is not JSON, or not of that format, is renamed to `lifecycle.json.bad` (`os.replace`) and the sample starts from an empty state (`R9.AC3`). *Of that format* is checked field by field, not only as JSON: an object with `version` 1; `items` an object whose values are objects with `phase` a text, `since` a finite number (an `int` or a `float`, not a `bool`) and `entry_seen` a `bool`; `questions` an object of texts; `decisions`, `signals` and `attention` lists of texts; `findings` an object of objects of texts; `points` a list of pairs `[<text>, <object of texts>]`. A missing key counts as empty; any other type renames the file. A missing file is an empty state.
+3. **The time of the sample and the transitions** (`R12`, `R4`). With `sample.lock` held, the sample takes an exclusive `fcntl.flock` on `state/telemetry/phases.lock` (created when missing), then reads `T = time.time()`, reads the Items table of `board/STATUS.md`, reads the transition log, appends one line for each item whose phase is not the last one the log holds for it (or that the log does not hold), appends the `item.phase` span of each phase left to the spool, and releases `phases.lock`; all of this before `bin/status.py` runs. Samples therefore get their times in the order in which they write the log, so the start of an `item.phase` span is never after its end; and an export cycle, which reads the log under the same lock, either reads before `T` was taken, when every span it can see started before `T`, or reads the lines of this sample (see "The phase of a span of a session"). A `board/STATUS.md` that is missing or cannot be read gives no line (`R9.AC5`).
+4. **The sampler state** is read from `state/telemetry/lifecycle.json` (format below). A file that is not JSON, or not of that format, is renamed to `lifecycle.json.bad` (`os.replace`) and the sample starts from an empty state (`R9.AC3`); the transition log is not touched, so no phase is lost (`R4.AC8`). *Of that format* is checked field by field, not only as JSON: an object with `version` 1; `items` an object whose values are objects with `phase` a text, `since` a finite number (an `int` or a `float`, not a `bool`) and `entry_seen` a `bool` (a key that the revision no longer writes, still accepted in a file written before it); `questions` an object of texts; `asked` an object of finite numbers; `decisions`, `signals` and `attention` lists of texts; `findings` an object of objects of texts; `opened` an object of objects of finite numbers; `points` a list of pairs `[<text>, <object of texts>]`. A missing key counts as empty; any other type renames the file. A missing file is an empty state.
 5. **The answer of `bin/status.py --json`** ("Running `bin/status.py`" below). When it succeeds, the sample builds the gauges of R3 and the Attention logs of R8 from it. When it fails, it builds neither, and keeps the gauge points and the Attention lines of the sampler state as they were (`R2.AC6`).
-6. **The boards**, read whatever the answer was (`R2.AC7`): `board/STATUS.md` gives the items (`R4`), the questions and the decisions (`R5`); the board of each item gives its findings (`R6`); `RETRO.md` gives the signals (`R7`). A file that is missing, or whose `open` or read raises `OSError`, gives no records, and the part of the sampler state that it feeds is kept as it was (`R9.AC5`). Files are read as UTF-8 with `errors="replace"`, so a byte that is not UTF-8 does not make a board unreadable.
+6. **The boards**, read whatever the answer was (`R2.AC7`): `board/STATUS.md` gives the questions and the decisions (`R5`), its items having given the transitions in step 3; the board of each item gives its findings (`R6`); `RETRO.md` gives the signals (`R7`). A file that is missing, or whose `open` or read raises `OSError`, gives no records, and the part of the sampler state that it feeds is kept as it was (`R9.AC5`). Files are read as UTF-8 with `errors="replace"`, so a byte that is not UTF-8 does not make a board unreadable.
 7. **The records are appended** to `state/telemetry/events.jsonl`, each as one line of spool record version 1, `json.dumps(record, ensure_ascii=False, separators=(",", ":"))` and `\n`, with `"v": 1` and times as JSON numbers with 6 decimals. The writer is the one of `script-event-hooks`: one `os.write` per line on a descriptor opened with `O_WRONLY | O_APPEND | O_CREAT` and mode `0o644`. When that feature's code has the append as a function, the sample calls it; it does not write a second writer.
 8. **The sampler state is written** with `write_whole("lifecycle.json", …)` of `otel-core-and-exporter`, after the records. A sample that dies between the two writes its records again next time: at least once, as the export is.
 9. **The result.** When the answer of `bin/status.py` failed: one line on standard error, `telemetry: bin/status.py --json failed (<why>)`, where `<why>` is `exit <n>`, `no JSON object`, `no answer in 60 s` or `cannot be run: <strerror>`, and exit 1 (`R2.AC8`). An `OSError` on a file of `state/telemetry` is the line `telemetry: cannot write state/telemetry: <strerror>` and exit 1, as everywhere in the script. Otherwise one line on standard output, `telemetry: sample taken (<n> records)`, and exit 0. No exception leaves `main` (it already turns any exception into one line).
@@ -80,6 +82,67 @@ The 60 seconds are a constant of the script, `STATUS_SECONDS = 60`, with no opti
 ### The phase of an item (`R3.AC1`, `R4`)
 
 `phase_of(cell)`: the cell without `*`, `` ` `` and `_`, runs of blanks made one space, stripped and in lowercase; the first of `queued`, `preparation`, `reproduction`, `spec`, `round 0`, `implementation`, `review`, `delta`, `ready`, `integrated`, `delivered`, `merged`, `done`, `dropped` that it starts with, else `other`; then a space becomes `_`. `Spec`, `spec (requirements)` and `**spec**` are `spec`; `round 0 (design)` is `round_0`; `waiting` is `other`. The same function reads the Phase cells of `board/STATUS.md` for R4 and the `phase` of each item of the answer of `bin/status.py --json` for R3, so the two never disagree. `phase` in that answer is the cell without `*` and `` ` ``, which `phase_of` reads as it reads the cell.
+
+### The transition log (`R12`, `R4`)
+
+`state/telemetry/phases.jsonl`: one JSON object per line, UTF-8, ended by `\n`, appended with `write_line` on a descriptor opened `O_WRONLY | O_APPEND | O_CREAT`, mode `0o644`, one `os.write` per line:
+
+```
+{"v":1,"time":1764920000.123456,"item":"A","from":null,"to":"spec"}
+{"v":1,"time":1764921800.654321,"item":"A","from":"spec","to":"round_0"}
+```
+
+`time` is `round(T, 6)` of the sample that found the change, `item` the item of `## Items`, `from` the phase it left (`null` for the first line of an item), `to` the phase it entered, both written by `phase_of`. The file is only ever appended to: no code of the script opens it for writing otherwise, renames it or truncates it (`R12.AC3`).
+
+`read_transitions()` returns `{item: [(ns, from, to, time_text)]}` in the order of the file, where `ns = int(round(time * 10**6)) * 1000` and `time_text = "%.6f" % time`. A line that is not a JSON object, whose `item` or `to` is not a non-empty text, whose `from` is neither `null` nor a text, or whose `time` is not a finite number (not a `bool`), is skipped and stays in the file (`R12.AC4`). A missing file is an empty log; an `OSError` other than a missing file counts as an empty log for the reader and is the error line `telemetry: cannot read state/telemetry/phases.jsonl` for a sample, which then writes no line and no `item.phase` span. The last phase the log holds for an item is the `to` of its last valid line.
+
+`phase_line_at(log, item, ns)` returns the last line of `item` whose `ns` is not after the given time (`bisect` on the times, which the lock keeps in order), or `None`: *the phase of an item at a time* of the requirements.
+
+`phase_span_id(round_id, item, line) = sha("item.phase\0" + round_id + "\0" + item + "\0" + time_text + "\0" + to, 16)`, with `sha` of `otel-core-and-exporter` (all zeros replaced as there). It depends only on the round and on the line by which the item entered the phase, so the sampler can name the span of a phase while the item is still in it, and every run names it alike.
+
+In the sample (step 3 of "Taking a sample"), for each item `i` of `## Items` with phase `p`, and `last` the last line of `i` (or `None`):
+
+- `last` is `None`: append `{time: T, item: i, from: null, to: p}`; no span.
+- `last.to == p`: nothing (`R12.AC2`: a sample that changes no phase does not open the file for writing).
+- otherwise: append `{time: T, item: i, from: last.to, to: p}`, then the span record `{"v":1, "kind":"span", "name":"item.phase", "span_id": phase_span_id(round_id, i, last), "item": i, "start": last.time, "end": max(T, last.time), "attrs": {"factory.item.phase": last.to, "factory.item.next_phase": p, "factory.item.phase.entry_seen": last.from is not None}}` (`R4.AC1` to `R4.AC6`). It has no `parent_span_id`: `agent-session-tracing` (`agent-session-tracing#R10.AC4`) exports a spool span without a parent as a child of the `factory.item` span of its item (`R4.AC7`).
+
+The `item.phase` records are appended to the spool right after the lines of the log, still under `phases.lock`. The log line comes first: a sample killed between the two loses that one span (the next sample finds the phase already in the log); the other order would send the span twice with two different ends under one identifier.
+
+`items` of the sampler state is no longer read or written: the log is the one record of phases. A factory whose `lifecycle.json` holds `items` from before the revision starts the log at its first sample after it, as a factory with no state does.
+
+### The phase of a span of a session (`R13`)
+
+`Context.__init__` of the export cycle reads the log once: it takes a shared `fcntl.flock` on `state/telemetry/phases.lock` (created when missing; the export cycle has already made `state/telemetry`), calls `read_transitions()`, and releases the lock. The log itself is opened read-only and never created (`R12.AC5`).
+
+Where `agent-session-tracing` gives a span of a session `factory.item.id` (today `Reader.item_attrs(item, source)`; in its revision the `agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call` and `agent.compaction` spans), it now passes the span's start in nanoseconds, and the attributes get `factory.item.phase` = `phase_line_at(ctx.phases, item, start).to` when that line exists, and no `factory.item.phase` otherwise (`R13.AC1`, `R13.AC2`). The Phase cell of `board/STATUS.md` is no longer read for a span: `read_items()` keeps the worktree and the holders of each item and drops `phase`.
+
+Why a span gets the same phase in every export (`R13.AC3`): a line is appended with the time `T` its sample read under the exclusive lock, and the export reads the log under the shared lock. A span that the export can read started before the export read the file. If the export read the log before a sample took `T`, that span started before `T`, so the later line does not change the line that holds at its start; if after, the export saw the line. Lines are never changed. So a later export, with the cursors removed, finds the same line for the same start.
+
+### The board logs in the trace of their item (`R14`, `R5`, `R6`)
+
+The sample keeps the log it read in step 3, with the lines it appended. Every log of `operator.question`, `operator.decision`, `review.finding.opened` and `review.finding.closed` that names an item gets, with `t` the time of the log in nanoseconds and `line = phase_line_at(log, item, t)`:
+
+- `factory.item.id` = the item (`R14.AC1`);
+- when `line` is not `None`: `factory.item.phase` = `line.to` (`R14.AC2`), and the field `span_id` of the spool record = `phase_span_id(round_id, item, line)`, which `otel-core-and-exporter` sends as the `spanId` of the log (`R14.AC3`);
+- when `line` is `None`: neither (`R14.AC4`).
+
+A log of the round (a question of `all`, a decision whose question no sample recorded with an item) has none of the three.
+
+**Questions found in decisions** (`R5.AC13` to `R5.AC15`). Questions are read before decisions, as today. For a decision line that names a question `n` not in `questions` of the sampler state, the sample first writes an `operator.question` log: time = the decision's asked time, else its decided time, else `T`; attributes `event.name` and `operator.question.number` only, no item, no content; body `question <n>`. Then `questions[n] = ""`, so a question line `- **n** …` found later is not recorded again (`R5.AC1`).
+
+**The asked time of a decision** (`R5.AC8`). When a question line is recorded with an asked time that parses, `asked[n]` = that time. A decision line without `(asked …)` uses `asked[n]` when it has one; `wait_seconds` = `int(decided − asked)`.
+
+**Findings** (`R6`). With `prev = findings[item].get(id)` and `state` the row's state:
+
+| Case | Logs, in this order | Then |
+| --- | --- | --- |
+| `prev` is `None` | `review.finding.opened`; and when `state != "open"`, `review.finding.closed` with no `review.finding.resolution_seconds` | `opened[item][id] = T` |
+| `prev == state` | none | — |
+| `state == "open"` (`prev` another) | `review.finding.opened` | `opened[item][id] = T` |
+| `prev == "open"` (`state` another) | `review.finding.closed`, with `review.finding.resolution_seconds` = `int(round(T, 6) − round(opened[item][id], 6))` when `opened[item][id]` exists | — |
+| both other than `open` | none (`R6.AC9`) | — |
+
+Then `findings[item][id] = state`. Both logs have time `T` (`R6.AC6`), the attributes of `R6.AC2`, `review.round` = `int(m.group(1))` when the id matches `^(\d+)\.` (`R6.AC8`), the What cell as `review.finding.text` in `content`, and the body `finding <id> opened` or `finding <id> closed`. Severity: `WARN` for an opening log whose state is `open` and whose severity is `blocker` or `major`, else `INFO` (`R6.AC4`). An `opened` entry written before the revision is missing, so a finding opened then and closed after it has no `resolution_seconds`.
 
 ### Reading `board/STATUS.md` (`R4`, `R5`)
 
@@ -109,15 +172,17 @@ Every log has `event.name` among its attributes and a body made of metadata only
 
 | Record | Kind, name, time | `item` | Attributes | Content | Body, severity |
 | --- | --- | --- | --- | --- | --- |
-| phase left | span `item.phase`, start = `since` of the state, end = `max(T, since)`, so a wall clock set back never gives an end before the start | the item | `factory.item.phase` (left), `factory.item.next_phase` (entered), `factory.item.phase.entry_seen` (bool) | — | — |
-| question | log, time = asked time, else `T` | the bracket item when it is an item of `## Items`, else none | `event.name` = `operator.question`, `operator.question.number` (text), `operator.question.blocking`, `operator.question.by_default` (bools) | `operator.question.text` | `question <number>`, `INFO` |
-| decision | log, time = decided time | the item recorded with its question, else none | `event.name` = `operator.decision`; `operator.question.number` when named; `wait_seconds` (int) when both its times parsed; `operator.decision.outcome` when marked | `operator.decision.text` | `decision of question <number>` or `decision`, `INFO` |
-| finding | log, time = `T` | the item of the board | `event.name` = `review.finding`, `review.finding.id`, `.severity`, `.owner`, `.state` | `review.finding.text` (the What cell) | `finding <id> <state>`; `WARN` when the state is `open` and the severity `blocker` or `major`, else `INFO` |
+| phase left | span `item.phase`, start = the time of the log line by which the item entered the phase, end = `max(T, start)`, so a wall clock set back never gives an end before the start; `span_id` = `phase_span_id` of that line | the item | `factory.item.phase` (left), `factory.item.next_phase` (entered), `factory.item.phase.entry_seen` (bool: the line had a `from`) | — | — |
+| question | log, time = asked time, else `T` | the bracket item when it is an item of `## Items`, else none | `event.name` = `operator.question`, `operator.question.number` (text), `operator.question.blocking`, `operator.question.by_default` (bools); with an item, those of "The board logs in the trace of their item" | `operator.question.text` | `question <number>`, `INFO` |
+| question found in a decision | log, time = the decision's asked time, else its decided time, else `T` | none | `event.name` = `operator.question`, `operator.question.number` | — | `question <number>`, `INFO` |
+| decision | log, time = decided time | the item recorded with its question, else none | `event.name` = `operator.decision`; `operator.question.number` when named; `wait_seconds` (int) when its decided time and an asked time (its own, else the recorded one) parsed; `operator.decision.outcome` when marked; with an item, those of "The board logs in the trace of their item" | `operator.decision.text` | `decision of question <number>` or `decision`, `INFO` |
+| finding opened | log, time = `T` | the item of the board | `event.name` = `review.finding.opened`, `review.finding.id`, `.severity`, `.owner`, `.state`, `review.round` when the id has one; those of "The board logs in the trace of their item" | `review.finding.text` (the What cell) | `finding <id> opened`; `WARN` when the state is `open` and the severity `blocker` or `major`, else `INFO` |
+| finding closed | log, time = `T` | the item of the board | as an opening log, with `event.name` = `review.finding.closed` and `review.finding.resolution_seconds` (int) when an earlier sample opened it | `review.finding.text` | `finding <id> closed`, `INFO` |
 | signal | log, time = the line's time | none | `event.name` = `retro.signal`, `retro.who`, `retro.source` | `retro.fact` | `signal from <who>`, `INFO` |
 | Attention | log, time = `T` | none | `event.name` = `factory.attention` | `factory.attention.text` | `attention`, `WARN` |
 | gauge | metric, time = `T`, `unit` of the table of R3 | — | as the table of R3 | — | — |
 
-An empty attribute text (an owner cell that is empty) drops the attribute. No record carries a `span_id`: the exporter derives the span identifier of an `item.phase` span from its place in the spool.
+An empty attribute text (an owner cell that is empty) drops the attribute. An `item.phase` span carries the `span_id` of `phase_span_id`, and a board log of an item the `span_id` of the `item.phase` span it happened in ("The board logs in the trace of their item"); the other records carry none, and the exporter derives the identifier of a span from its place in the spool.
 
 ### The gauges (`R3`)
 
@@ -140,21 +205,24 @@ A value that is not a list or a dict where one is expected (an answer of another
 
 ```
 {"version": 1,
- "items":     {"<item>": {"phase": "spec", "since": <T of the first sample in it>, "entry_seen": false}},
  "questions": {"<number>": "<item>" | ""},
+ "asked":     {"<number>": <asked time of its question line>},
  "decisions": ["<key>", ...],
  "findings":  {"<item>": {"<finding id>": "<state>"}},
+ "opened":    {"<item>": {"<finding id>": <T of its last opening log>}},
  "signals":   ["<key>", ...],
  "points":    [["<metric>", {<attributes>}], ...],
  "attention": ["<key>", ...]}
 ```
 
+A file written before the revision may also hold `items`, which is accepted and no longer read or written.
+
 A key is `sha256` of the line (or Attention text), without its line end, cut to 32 hex characters: the state keeps no text of a board. How a sample uses it:
 
-- **Items (`R4`).** For each item of `## Items`: not in the state → `{phase, since: T, entry_seen: false}`, no record; in it with the same phase → nothing; in it with another phase → one `item.phase` span for the old phase (start `since`, end `T`, `entry_seen` of the old entry), then `{new phase, since: T, entry_seen: true}`. An item that left the table keeps its entry.
-- **Questions (`R5.AC1` to `R5.AC6`).** A number not in `questions` → one record, and `questions[number]` = its item when it is an item of `## Items`, else `""`. A number that moves from Blocking to Non-blocking is the same question.
+- **Items (`R4`, `R12`).** Not in the sampler state: in the transition log ("The transition log").
+- **Questions (`R5.AC1` to `R5.AC6`, `R5.AC13`).** A number not in `questions` → one record, and `questions[number]` = its item when it is an item of `## Items`, else `""`; `asked[number]` = its asked time when it parsed. A number that moves from Blocking to Non-blocking is the same question. A number first found in a decision line is recorded with `""` ("The board logs in the trace of their item").
 - **Decisions (`R5.AC7` to `R5.AC12`).** A key not in `decisions` → one record, and the key is added. Questions are handled before decisions, so a question and its decision found by the same sample share the item.
-- **Findings (`R6`).** `findings[item][id]` absent or different from the row's state → one record, and the state is stored.
+- **Findings (`R6`).** The table of "The board logs in the trace of their item"; `findings[item][id]` holds the last state, `opened[item][id]` the time of the last opening log.
 - **Signals (`R7`).** As decisions.
 - **Attention (`R8`).** A key not in the `attention` of the last successful sample → one record. Then `attention` becomes the keys of this answer: a line that went away and comes back is new again (`R8.AC2`).
 - **Points (`R3.AC11`).** Replaced by the points of this answer.
@@ -236,6 +304,7 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 - `tests/telemetry.test.sh`: A's; this feature changes the waits of `c_R7_AC4` and `c_R4_AC7` and adds `HERDR_ENV` to the unset list. A first (merged here).
 - `tests/hooks.test.sh`: B's; this feature changes its checks that run `bin/agents.py up` while enabled (`c_R8_AC1` to `c_R8_AC4`: the daemon tracked and stopped, logs filtered by `event.name`). B first: its code is merged here before this feature's code.
 - `tests/mock-collector.py`: A's, reused unchanged. `tests/lib.sh`: not changed (B changes it). `tests/lifecycle.test.sh`: new, this feature only.
+- Revision `wf-otel-r2` (item B): `scripts/telemetry.py` is also changed by A (`agent-session-tracing`: the session parser, `Context`, `Reader.item_attrs`, the `factory.item` span), C (`otel-core-and-exporter`: `Cleaner`, `any_value`, `_truncated`, the resource), D (`agent-session-tracing`: tool calls), E (`script-event-hooks`) and F (`factory-metrics-and-lifecycle`: the gauges and the daemon's metrics). B changes `sample`, `_board_records`, `valid_lifecycle`, `read_items`, `Context.__init__` and the attributes of a span of a session, and adds `read_transitions`, `phase_line_at` and `phase_span_id`. A's branch is merged here (8cc87b2, its approved requirements); A is merged at integration before B, and B merges A's branch again when A's design is approved, revising the anchors in `Context` and `Reader.item_attrs` to A's names. C, D, E and F come after B. `tests/lifecycle.test.sh` is also changed by F, after B.
 - For `otel-docs-and-integration-tests` (E): `--sample`, `--sample-interval`, the `telemetry:` line of `bin/status.py`, `state/telemetry/lifecycle.json` and `sample.lock`, and the daemon that `bin/agents.py up` starts are to be documented.
 
 ## Options Considered
@@ -246,6 +315,11 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 4. **Hooks in the scripts that edit the boards.** Rejected: agents and the operator edit the boards with their editors, not through a script, so there is nothing to hook.
 5. **Daemon sampling only with `--sample-interval`.** It would leave the tests of `otel-core-and-exporter` untouched. Rejected: `R2.AC4` asks for a sample when the daemon starts without that option, and `bin/agents.py up` starts it with none.
 6. **A separate sampling daemon.** Rejected: a second pid, lock and log for the same factory, and `bin/close.py` stops only one.
+7. **Revision: the samples write the transition log, against a script that changes a phase** (`bin/phase.sh <item> <phase>`, writing the cell and the log at once). The orchestrator edits the Phase cell by hand: a script would change the factory's process and still miss the edits made by hand. The price is a time up to one sample interval late, the same for the `item.phase` spans and for the phase of every span.
+8. **Revision: the log as the one record of phases, against keeping `items` in `lifecycle.json` beside it.** Two records can disagree after a crash or a reset; the log survives a reset of the sampler state (`R4.AC8`).
+9. **Revision: the transitions written before `bin/status.py` runs, under a lock that the export reads with, against at the end of the sample.** At the end, an export during the up to 60 seconds of `bin/status.py` could send a span that starts after `T` with the old phase, and a later export the new one (`R13.AC3`).
+10. **Revision: a span identifier derived from the log line, against the one the exporter derives from the place of the record in the spool.** A board log is written while the item is still in the phase, before the `item.phase` span exists; only an identifier known from the line by which the phase was entered can be named then.
+11. **Revision: sessions not children of `item.phase`.** A conversation crosses phases, and a child would end after its parent (requirements, Introduction); the phase is an attribute of each span.
 
 ## Simplicity And Elegance Review
 
@@ -254,6 +328,7 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 - The sampler state keeps hashes, not texts: what the boards say stays in the boards and, in `full` capture only, in the backend.
 - `bin/status.py` gains one function and one line, and `bin/agents.py` one function and one call.
 - Not added: an environment variable (`C2`), a key of `--json` (`C5`), a span for the phase an item is in, a record for a line that went away, spool or state rotation.
+- Revision: one file and its lock, three small functions, and a table of five cases for findings. The phase of an item at a time is one function, used by the sampler for the board logs and by the export for the spans of sessions.
 
 ## Failure Modes And Tradeoffs
 
@@ -268,6 +343,13 @@ The daemon now takes a sample when it starts, so a daemon of `tests/telemetry.te
 - **`bin/status.py` testing `daemon.lock`** holds it for a moment. If `bin/telemetry.py --daemon` starts in that moment, its child finds the lock held and ends, and the launcher reports `daemon did not start`. The window is a few microseconds; `--status` of `otel-core-and-exporter` has the same one. Accepted.
 - **A daemon started by `bin/agents.py up` in a shell without the endpoint**: `up` reads the same settings as the daemon, so it starts none; the operator starts it later with `bin/telemetry.py --daemon`.
 - **The cost of a sample** is one run of `bin/status.py --json`, measured at 0.07 to 0.10 seconds (3 runs) on a factory of five items with Herdr reachable, plus the reading of the boards; a factory with checks of its own pays them too, at most 10 seconds each. Once a minute by default.
+- **Revision: the time of a change of phase** is the time of the sample that found it, up to one sample interval after the edit of the cell (60 seconds with the daemon; never, for a phase that lasted less than one interval). The phase of every span agrees with the `item.phase` spans, since both read the same lines. Accepted by the requirements.
+- **Revision: no daemon running for a while** (telemetry turned on late, the daemon stopped): the log has no line for that time, and the spans of those minutes get the phase of the line before, or none. Accepted: `R13.AC2` gives no phase rather than a guessed one.
+- **Revision: a sample killed between a log line and its `item.phase` record** loses that span, once (see "The transition log").
+- **Revision: a board log in the phase an item is still in at the end of the round** names the `spanId` of an `item.phase` span that is never exported. Out of scope by the requirements.
+- **Revision: `phases.lock` is created by the export cycle too**, so `--once` in an enabled factory leaves `state/telemetry/phases.lock` beside `export.lock`. No criterion asks for less: `R2.AC3` names the spool, `lifecycle.json` and `phases.jsonl`.
+- **Revision: a factory that upgrades in the middle of a round** loses the `since` of each item kept in `lifecycle.json`: the log starts at the first sample after the upgrade, with `entry_seen` false for the phase each item is in. Accepted: the round of this revision starts with an empty log.
+- **Revision: `references/running.md`** still names `review.finding` in its catalog table and does not list `phases.jsonl` in its files table. Documentation is out of scope for this feature (requirements, Out Of Scope); the round writes it at integration with the rest of its documentation (PLAN.md, "Integration and delivery").
 
 ## Verification Plan
 
@@ -279,9 +361,11 @@ Times. `R2.AC4`, `R2.AC6`, `R3.AC5`, `R3.AC10` and `R4.AC4` state bounds, each d
 
 Cost: about 68 scratch factories at 0.5 to 1 second, the 60-second run of `R2.AC6`, the daemon checks (`R2.AC4` up to 10 s, `R2.AC9` about 5 s, `R10.AC1`, `R11.AC1`, `R11.AC3` a few seconds each), and `R9.AC4` about 2 seconds. The file is expected to take about three minutes.
 
+Revision `wf-otel-r2`. The new and changed criteria are proven in `tests/lifecycle.test.sh`, one function per criterion as before: the checks of `R4`, `R5.AC1`, `R5.AC8`, `R6` and `R2.AC3`, `R2.AC7` are rewritten for the new names and sources, `R5.AC13` to `R5.AC15`, `R12`, `R13` and `R14` are new, and the count of the closing line becomes the number of criteria of the requirements. The transition log is a file of this design with a stated format, so a check may write it directly, with times it chose, as it writes the boards; `R12` reads it back with `cat` and `stat`. `R13` writes a pi session file of item `A` in the session folder of the scratch factory under a scratch `HOME`, in the line shapes of `agent-session-tracing`, a transition log with times `t0` and `t1` around its turns, and a Phase cell `integrated`, then reads the spans that `--once` (or `--final`, for spans that wait for it) delivers. `R14.AC3` computes the expected span identifier with `hashlib` from the formula of "The transition log" and the line it reads back from `phases.jsonl`. `R4.AC7` runs `--final`, which exports the `factory.item` span of `agent-session-tracing`: its proof needs that feature's code, merged before B's code is written. Cost: about 25 more scratch factories at 0.5 to 1 second each; no new wait.
+
 ### Testability Matrix
 
-Mode: review of the drafted design. Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (`parse_args`, `run`, `start_daemon`, `daemon_loop`, `write_whole`, `ensure_state`, `read_settings`, `disabled_reason`; new `sample`), `scripts/status.py` (`sections`, `items`, `QUESTION`, `board_of`, `findings_without_owner`, `held_too_long`, `setting`, `main`), `scripts/metrics.py#ASKED`, `scripts/agents.py` (`cmd_up`, `start_agent`, `main`), `scripts/with-lock.sh` (owner line), `tests/lib.sh` (`new_factory`, `wait_for`, `json_of`), `tests/mock-collector.py`, `tests/telemetry.test.sh` (frame, `c_R7_AC4`, `c_R4_AC7`), `tests/hooks.test.sh` of `script-event-hooks` (its checks that run `bin/agents.py up`, as its approved tasks describe them), the stand-in Herdr of `tests/agents.test.sh`, the templates `assets/factory/board/STATUS.md`, `assets/factory/board/_ITEM.md`, `assets/factory/RETRO.md`.
+Mode: review of the drafted design (the revision of round `wf-otel-r2` replaces the rows of `R2.AC3`, `R2.AC7`, `R4.AC1`, `R4.AC4`, `R5.AC8` and `R6`, and adds those of `R4.AC7`, `R4.AC8`, `R5.AC13` to `R5.AC15`, `R12`, `R13` and `R14`). Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (`parse_args`, `run`, `start_daemon`, `daemon_loop`, `write_whole`, `ensure_state`, `read_settings`, `disabled_reason`; new `sample`; in the revision `_board_records`, `valid_lifecycle`, `read_items`, `Context`, `Reader.item_attrs`, `sha`, `round_id`, `write_line`), the requirements of `agent-session-tracing` at 8cc87b2 (`agent-session-tracing#R7.AC5`, its R9 and R10), `scripts/status.py` (`sections`, `items`, `QUESTION`, `board_of`, `findings_without_owner`, `held_too_long`, `setting`, `main`), `scripts/metrics.py#ASKED`, `scripts/agents.py` (`cmd_up`, `start_agent`, `main`), `scripts/with-lock.sh` (owner line), `tests/lib.sh` (`new_factory`, `wait_for`, `json_of`), `tests/mock-collector.py`, `tests/telemetry.test.sh` (frame, `c_R7_AC4`, `c_R4_AC7`), `tests/hooks.test.sh` of `script-event-hooks` (its checks that run `bin/agents.py up`, as its approved tasks describe them), the stand-in Herdr of `tests/agents.test.sh`, the templates `assets/factory/board/STATUS.md`, `assets/factory/board/_ITEM.md`, `assets/factory/RETRO.md`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -291,11 +375,11 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R1.AC4` | the runs of `R1.AC1`, both ways disabled | exit status | 0 | example | inner loop | none |
 | `R2.AC1` | two items, one question, a dirty resource; enabled `--sample`; `--once` | spool lines; metrics received | the seven metrics of R3 with one time; the same at the mock | example | inner loop | none |
 | `R2.AC2` | mock listening; enabled `--sample` | spool; mock log | records appended; no request | example | inner loop | none |
-| `R2.AC3` | items and questions, no spool; enabled `--once` | exit; mock log; files | 0; no request; no `events.jsonl`, no `lifecycle.json` | example | inner loop | none: a guard, holds today |
+| `R2.AC3` | items and questions, no spool; enabled `--once` | exit; mock log; files | 0; no request; no `events.jsonl`, no `lifecycle.json`, no `phases.jsonl` | example | inner loop | none: a guard |
 | `R2.AC4` | item in `## Items`; `--daemon --interval 0.2 --sample-interval 1`; poll; `--stop`; then `--daemon --interval 0.2`, first point, 3 s, `--stop` | distinct `timeUnixNano` of `factory.items` at the mock | ≥ 3, gaps ≥ 0.9 s, count ≤ whole seconds elapsed + 1; then exactly 1 | example | checkpoint | none |
 | `R2.AC5` | `--once --sample-interval 1`; `--daemon --sample-interval 0`; `--daemon --sample-interval nan` | exit; stderr; `ps -Aww` | 2; the usage; no `--daemon-loop` process | example | inner loop | none |
 | `R2.AC6` | stand-in `bin/status.py`: exits 1; prints `not json`; writes its pid and `exec sleep 300` | spool (metric records, `factory.attention` logs); elapsed; `kill -0` of the stand-in's pid | none of either; 60 ≤ elapsed ≤ 75 s; not running | example | checkpoint | none: the bound is the constant of `NFR7` (seam rejected, see gap lines) |
-| `R2.AC7` | stand-in exits 1; a new question, decision, finding, signal | spool | one `operator.question`, `operator.decision`, `review.finding`, `retro.signal` | example | inner loop | none |
+| `R2.AC7` | stand-in exits 1; a new question, decision, finding, signal | spool | one `operator.question`, `operator.decision`, `review.finding.opened`, `retro.signal` | example | inner loop | none |
 | `R2.AC8` | the three runs of `R2.AC6` (shared) | exit; stderr lines | 1; one line naming `bin/status.py`; no `Traceback` | example | checkpoint | none |
 | `R2.AC9` | stand-in exits 1; `--daemon --interval 0.2 --sample-interval 1`; 2.5 s; real `bin/status.py` put back | `kill -0` of the daemon; `factory.items` at the mock | alive; points arrive within 10 s | example | checkpoint | none |
 | `R3.AC1` | Phase cells `spec (requirements)`, `Spec`, `round 0 (design)`, `waiting` | `factory.items` points at the mock | `spec` 2, `round_0` 1, `other` 1, nothing else | example | inner loop | none |
@@ -312,9 +396,11 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R4.AC1` | item `A` in `spec`; sample; cell to `round 0 (design)`; sample; sample | `item.phase` lines added per sample | 0, 1, 0 | example | inner loop | none |
 | `R4.AC2` | then cell to `implementation`; sample | `factory.item.phase` of the two spans | `spec`; `round_0` | example | inner loop | none |
 | `R4.AC3` | the span of `R4.AC1` | `factory.item.next_phase` | `round_0` | example | inner loop | none |
-| `R4.AC4` | clock read around each sample | span start and end at the mock | start within the readings of sample 1, end within those of sample 2 | example | inner loop | none |
+| `R4.AC4` | clock read around each sample | span start and end at the mock; `time` of the two lines of `A` in `phases.jsonl` | start within the readings of sample 1, end within those of sample 2; equal to the two line times | example | inner loop | none |
 | `R4.AC5` | the span of `R4.AC1`, exported | `traceId` | the test's `trace_id` of item `A` | example | inner loop | none |
 | `R4.AC6` | the spans of `R4.AC2` | `factory.item.phase.entry_seen` | `false`; `true` | example | inner loop | none |
+| `R4.AC7` | the samples of `R4.AC2`; `--final` | `parentSpanId` of each `item.phase`; `spanId` of the `factory.item` span of `A` | equal | example | inner loop | none: needs the code of `agent-session-tracing` (`agent-session-tracing#R10.AC4`) |
+| `R4.AC8` | sample with `A` in `spec`; `lifecycle.json` = `not json`; sample; cell to `implementation`; sample | `item.phase` lines per sample; lines of `A` in `phases.jsonl`; span attributes | 0 then 1; one line, then two; `spec`, `entry_seen` `false`, start = first sample's line time | example | inner loop | none |
 | `R5.AC1` | one Blocking, one Non-blocking question; two samples | `operator.question` lines per sample | 2; 0 | example | inner loop | none |
 | `R5.AC2` | the same | `operator.question.number`, `.blocking` at the mock | their numbers; `true`, `false` | example | inner loop | none |
 | `R5.AC3` | a Non-blocking line with `Decided by default: A` | `operator.question.by_default` | `true` for it; `false` for the Blocking one | example | inner loop | none |
@@ -322,16 +408,23 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R5.AC5` | a question of item `A`, one of `all` | `traceId` | item `A`'s; the round's | example | inner loop | none |
 | `R5.AC6` | a question text with a marker; `full`, then `metadata` | log attributes; all bodies | `operator.question.text` holds it; marker absent | example | inner loop | none |
 | `R5.AC7` | `- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)`; `- 2026-12-04 10:20 — decided without question number`; two samples | `operator.decision` lines; `operator.question.number` | 2 then 0; `3`; absent on the second | example | inner loop | none |
-| `R5.AC8` | that line; a line without `(asked …)`; a line `- 2026-13-40 10:00 — question 4 (asked 2026-12-04 09:30): B` | `wait_seconds` | `intValue` `"2700"`; absent; absent | example | inner loop | none |
+| `R5.AC8` | the line of `R5.AC7`; question 5 asked `2026-12-04 09:00` recorded by a sample, then its decision `2026-12-04 09:20` without `(asked …)`; a decision without `(asked …)` of a question never recorded; `- 2026-13-40 10:00 — question 4 (asked 2026-12-04 09:30): B` | `wait_seconds` | `"2700"`; `"1200"`; absent; absent | example | inner loop | none |
 | `R5.AC9` | that line; one ending `(changed)`; one without a mark | `operator.decision.outcome` | `as recommended`; `changed`; absent | example | inner loop | none |
 | `R5.AC10` | `TZ=XYZ-2`; that line | `timeUnixNano` | `timegm(2026-12-04 10:15) − 7200` | example | inner loop | none: platform control (`TZ`) |
 | `R5.AC11` | sample with question 3 of item `A`; question removed, its decision added; sample; a decision of question 9 never asked | `traceId` | item `A`'s; the round's | example | inner loop | none |
 | `R5.AC12` | a decision text with a marker; `full`, then `metadata` | attributes; bodies | `operator.decision.text` holds it; absent | example | inner loop | none |
-| `R6.AC1` | board of `A` with the template row and `0.1`, `0.2`; two samples | `review.finding` lines; `traceId` | 2 then 0; item `A`'s | example | inner loop | none |
-| `R6.AC2` | row `\| 1.2 \| major \| … \| wf-impl \| open \|` | the four attributes | `1.2`, `major`, `wf-impl`, `open` | example | inner loop | none |
-| `R6.AC3` | State of `0.1` to `closed @ abc1234`; sample | `review.finding` lines | one, for `0.1`, state `closed` | example | inner loop | none |
-| `R6.AC4` | open major; same major closed; open minor | `severityText` | `WARN`, `INFO`, `INFO` | example | inner loop | none |
-| `R6.AC5` | a What with a marker; `full`, then `metadata` | attributes; bodies | `review.finding.text` holds it; absent | example | inner loop | none |
+| `R5.AC13` | first sample of a board with the decision line of `R5.AC7` and no question line; then a line `- **3** …`; sample | `operator.question` and `operator.decision` lines per sample | 1 and 1; then 0 | example | inner loop | none |
+| `R5.AC14` | `TZ=XYZ-2`; the board of `R5.AC13`; a decision of question 6 without `(asked …)` | `timeUnixNano` of the question logs | `timegm(2026-12-04 09:30) − 7200`; the decision's time | example | inner loop | none: platform control (`TZ`) |
+| `R5.AC15` | the question log of `R5.AC13`; those of `R5.AC2` and `R5.AC3` | attributes | neither `blocking` nor `by_default`; both present on the others | example | inner loop | none |
+| `R6.AC1` | board of `A` with the template row and open `0.1`, `0.2`; two samples | `review.finding.opened` lines; `traceId` | 2 then 0; item `A`'s | example | inner loop | none |
+| `R6.AC2` | row `\| 1.2 \| major \| … \| wf-impl \| open \|`; then its State to `closed @ abc1234` | the four attributes of each log | `1.2`, `major`, `wf-impl`, `open`; `closed` on the closing log | example | inner loop | none |
+| `R6.AC3` | State of `0.1` to `closed @ abc1234`; sample; a new row first seen as `left: out of scope` | `review.finding.closed` lines per id | one for `0.1`, none for `0.2`; one opened and one closed for the new row | example | inner loop | none |
+| `R6.AC4` | open major; the same closed; open minor | `severityText` | `WARN`, `INFO`, `INFO` | example | inner loop | none |
+| `R6.AC5` | a What with a marker; `full`, then `metadata` | attributes; bodies | `review.finding.text` holds it on both logs; absent | example | inner loop | none |
+| `R6.AC6` | clock read around each sample | `timeUnixNano` of the opening and closing logs of `0.1` | within the readings of the sample that wrote each | example | inner loop | none |
+| `R6.AC7` | the logs of `0.1`; the row first seen as `left` | `review.finding.resolution_seconds` | `floor((closed − opened) / 10⁹)` of the two exported times; absent | example | inner loop | none: an invariant between two exported times, as the criterion states it |
+| `R6.AC8` | findings `0.1`, `1.2`, `x1` | `review.round` | `intValue` `"0"`, `"1"`; absent | example | inner loop | none |
+| `R6.AC9` | `0.1` closed; State to `left: duplicate`; sample; State to `open`; sample | finding logs per sample | 0; one `review.finding.opened` | example | inner loop | none |
 | `R7.AC1` | `RETRO.md` with the template line and two signals; two samples | `retro.signal` lines; `traceId` | 2 then 0; the round's | example | inner loop | none |
 | `R7.AC2` | `- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D` | `retro.who`, `retro.source` | `wf-spec`, `board/D` | example | inner loop | none |
 | `R7.AC3` | `TZ=XYZ-2`; that line | `timeUnixNano` | `timegm(2026-12-04 11:00) − 7200` | example | inner loop | none: platform control (`TZ`) |
@@ -353,6 +446,18 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R11.AC2` | `bin/status.py --json` with the endpoint set and unset | key sets of the object and its entries; `format` | equal; 1 | example | inner loop | none |
 | `R11.AC3` | `state/telemetry` absent; then a daemon at rest (`--interval 3600 --sample-interval 3600`, after its first cycle); `bin/status.py` and `--json` | listing of `state/telemetry` before and after | identical; absent stays absent | example | checkpoint | none: a daemon at rest writes nothing between the two listings |
 | `R11.AC4` | no `state/telemetry`; `cursors.json` and `last.json` = `not json` | exit; output | 0; a `telemetry:` line; no `Traceback` | example | inner loop | none |
+| `R12.AC1` | Phase cells of `A`: `spec (requirements)`, `spec (design)`, `round 0 (design)`; a sample after each; clock around each | lines of `A` in `phases.jsonl` | two: `null`→`spec` at a time within sample 1's readings, `spec`→`round_0` within sample 3's | example | inner loop | none |
+| `R12.AC2` | unchanged board; second sample | bytes and `st_mtime_ns` of `phases.jsonl` (`python3 -c os.stat`) | unchanged | example | inner loop | none |
+| `R12.AC3` | the samples of `R12.AC1`, `R4.AC8`, `R9.AC3` | content of `phases.jsonl` before and after each | the old content is a prefix of the new | property | inner loop | none |
+| `R12.AC4` | a line `not json` written between the two lines of `A`; sample of an unchanged board; the session of `R13.AC1`; `--once` | exit; `phases.jsonl`; phases of the spans | 0, no line added, `not json` still there; `spec`, `implementation` | example | inner loop | none |
+| `R12.AC5` | board phases that differ from the last lines; `--once`; then no `phases.jsonl`, `--once` | bytes of `phases.jsonl`; its existence | unchanged; still absent | example | inner loop | none |
+| `R13.AC1` | `HOME` scratch; pi session of item `A` with turns at `t0`+10 s and `t1`+10 s; log `→spec` at `t0`, `spec→implementation` at `t1`; cell `integrated`; `--once`/`--final` | `factory.item.phase` of every span of the session at the mock | `spec` for the first turn's spans, `implementation` for the second's; no `integrated` | example | inner loop | none: platform control (`HOME`); the test writes the log |
+| `R13.AC2` | the session of `R13.AC1` with no `phases.jsonl`; then the log of `R13.AC1` and a turn before `t0` | `factory.item.phase` | absent on every span; absent on the early turn | example | inner loop | none |
+| `R13.AC3` | `--once` with the cell at `implementation`; `cursors.json` removed; cell `integrated`; `--once` | `factory.item.phase` per `spanId` in both exports | equal | example | inner loop | none |
+| `R14.AC1` | finding `0.1` on the board of `A`; a question of `A` and its decision; a question of `all` | `factory.item.id` | `A` on the three; absent on the last | example | inner loop | none |
+| `R14.AC2` | log with `A` in `round_0`; finding opened; cell to `implementation`; sample; finding closed; sample | `factory.item.phase` of the two logs | `round_0`; `implementation` | example | inner loop | none |
+| `R14.AC3` | the logs of `R14.AC2`; `--once` | `spanId` of the opening log; `spanId` of the `round_0` and `spec` `item.phase` spans | equal to the `round_0` span's and to the test's `sha256` of the formula over the line read from `phases.jsonl`; not the `spec` span's | example | inner loop | none |
+| `R14.AC4` | a question of `A` asked `2026-12-04 09:30`, before the first line of `A` | `factory.item.phase`; `spanId` | both absent | example | inner loop | none |
 
 Gap lines:
 
@@ -373,6 +478,12 @@ Changes after round 0 (findings 0.1 to 0.4), all accepted:
 - `R5.AC7`, `R5.AC8` (0.3): the question number is read only at the start of a decision's text, and `wait_seconds` only when both times parsed.
 - `R2.AC9`, `R4.AC4`, `R3.AC5`, `R3.AC11`, `R9.AC3` (0.4): the daemon catches `Exception` and not `BaseException`; `item.phase` ends at `max(T, since)` and `held_seconds` is at least 0; zero points carry their unit; `lifecycle.json` is checked field by field.
 
+- Revision, `R12`, `R13`, `R14`: a phase interval made only by samples has the times of the samples, which a check controls only through when it runs them. Accepted change: the transition log is a file with a stated format ("The transition log"), so `R12.AC4`, `R13` and `R14.AC4` write its lines with chosen times, and the other checks read the lines back.
+- Revision, `R13.AC3`: an export that reads the log during a sample could give a span the old phase, and a later export the new one. Accepted change: the transitions are appended at the start of the sample under `phases.lock`, which the export reads with ("Taking a sample", step 3; "The phase of a span of a session"). The check replays with the cursors removed, as `agent-session-tracing#R7.AC5` does.
+- Revision, `R14.AC3`: the equality of two exported identifiers could be met by two wrong values. Accepted: the check also computes the identifier from the formula of the design and the line of `phases.jsonl`, and checks it differs from the `spec` span's.
+- Revision, `R4.AC7`: the parent of an `item.phase` span is the `factory.item` span of `agent-session-tracing`, exported only by `--final`. No change: the proof runs `--final`, and needs that feature's code merged first (Shared files).
+- Revision, `R6.AC7`: the times of a sample are not chosen by the test. The oracle is the relation the criterion states, computed from the two exported times; no change.
+
 No criterion is unverifiable.
 
 ## Requirement Coverage
@@ -382,21 +493,25 @@ No criterion is unverifiable.
 | `R1` | `--sample` returns before any file or process when disabled; `start_telemetry_daemon` returns when disabled; `telemetry_line` returns `None` when disabled; checks R1.AC1–AC4 and `tests/status.test.sh` |
 | `R2` | Command line (`--sample`, `--sample-interval`); Taking a sample; Running `bin/status.py`; The daemon; checks R2.AC1–AC9 |
 | `R3` | The gauges; `phase_of`; points in the sampler state; checks R3.AC1–AC11 |
-| `R4` | Reading `board/STATUS.md` (items); `phase_of`; the `items` of the sampler state; checks R4.AC1–AC6 |
-| `R5` | Reading `board/STATUS.md` (questions, decisions); Times of the boards; `questions` and `decisions` of the state; checks R5.AC1–AC12 |
-| `R6` | Reading the board of an item; `findings` of the state; checks R6.AC1–AC5 |
+| `R4` | The transition log (lines, `item.phase` records, `phase_span_id`); `phase_of`; checks R4.AC1–AC8 |
+| `R5` | Reading `board/STATUS.md` (questions, decisions); Times of the boards; questions found in decisions and the asked time of a decision (The board logs in the trace of their item); `questions`, `asked` and `decisions` of the state; checks R5.AC1–AC15 |
+| `R6` | Reading the board of an item; the table of findings (The board logs in the trace of their item); `findings` and `opened` of the state; checks R6.AC1–AC9 |
 | `R7` | Reading `RETRO.md`; Times of the boards; `signals` of the state; checks R7.AC1–AC4 |
 | `R8` | Attention lines of the answer; `attention` of the state; checks R8.AC1–AC3 |
 | `R9` | The sampler state (keys, `.bad`), `sample.lock`, per-file reading in step 6; checks R9.AC1–AC5 |
 | `R10` | `start_telemetry_daemon` at the end of `cmd_up`; checks R10.AC1–AC5 |
 | `R11` | `telemetry_line` in `scripts/status.py`, said in the text only; checks R11.AC1–AC4 |
+| `R12` | The transition log (`phases.jsonl`, `phases.lock`, `read_transitions`), step 3 of Taking a sample; checks R12.AC1–AC5 |
+| `R13` | The phase of a span of a session (`Context`, `phase_line_at`, the attributes of a span of a session); checks R13.AC1–AC3 |
+| `R14` | The board logs in the trace of their item (`factory.item.id`, `factory.item.phase`, `span_id`); checks R14.AC1–AC4 |
 | `NFR1` | Standard library only; `bin/status.py` run as a program, never imported; the test file under both `PATH`s; `tests/lint.sh` |
 | `NFR2` | The enabled check first in `--sample`, `start_telemetry_daemon` and `telemetry_line`; R1 checks |
 | `NFR3` | `start_telemetry_daemon` catches every failure and prints one line; `telemetry_line` catches every read; `--json` untouched; R10.AC3, R10.AC4, R11.AC2, R11.AC4 checks |
-| `NFR4` | Board and Attention texts only in `content`; bodies of metadata; hashes in the sampler state; R5.AC6, R5.AC12, R6.AC5, R7.AC4, R8.AC3 checks |
-| `NFR5` | One point per metric and attribute set; a record per new line or state; zero points once; one sample per interval; R2.AC4, R3.AC11, R9.AC1 checks |
+| `NFR4` | Board and Attention texts only in `content`; bodies of metadata; hashes in the sampler state; the transition log holds items, phases and times; R5.AC6, R5.AC12, R6.AC5, R7.AC4, R8.AC3, R12.AC1 checks |
+| `NFR5` | One point per metric and attribute set; a record per new line or state; zero points once; one sample per interval; one log line per change of phase; R2.AC4, R3.AC11, R9.AC1, R12.AC1, R12.AC2 checks |
 | `NFR6` | Records of spool record version 1 through the writer of `script-event-hooks`; the export unchanged; R2.AC1 check |
 | `NFR7` | `STATUS_SECONDS = 60` and the process-group kill; R2.AC6 check |
+| `NFR8` | The phase of every record read from the log at the record's time, never from the board; R4.AC4, R6.AC6, R12.AC3, R13.AC1, R13.AC3, R14.AC2 checks |
 | `C1` | A and B merged into this worktree before this design; their spool, settings, identifiers, writer, enabled check, daemon and mock used as they are |
 | `C2` | No variable; `--sample-interval` is an option of `--daemon` |
 | `C3` | Changes in `scripts/telemetry.py`, `scripts/agents.py`, `scripts/status.py`; readers follow `bin/status.py` and `bin/metrics.py` |
@@ -404,3 +519,5 @@ No criterion is unverifiable.
 | `C5` | `--json` unchanged; R11.AC2 check |
 | `C6` | `tests/lint.sh`, `tests/run.sh` under both `PATH`s |
 | `C7` | No vendor, host, path or private name in the changed files; texts cleaned by the exporter |
+| `C8` | `agent-session-tracing` merged at 8cc87b2; its `factory.item` span parents `item.phase`; `factory.item.phase` of a span of a session set here, `agent-session-tracing#R4.AC7` no longer setting it; merged again when its design is approved |
+| `C9` | The revision changes `scripts/telemetry.py` and `tests/lifecycle.test.sh` only |
