@@ -107,7 +107,8 @@ and under "Decisions reserved to the operator", before the item of the operator'
     | `round.closed` | log | `bin/close.py` | the round |
     | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
     | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
-    | `review.finding` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+    | `review.finding.opened` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+    | `review.finding.closed` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
     | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
     | `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
     | `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
