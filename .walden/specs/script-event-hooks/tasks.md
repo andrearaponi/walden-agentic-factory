@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T10:18:23Z
+last_modified: 2026-12-05T13:36:32Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -393,7 +393,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (revision `lock-and-git-telemetry`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The first step reads `tests/lib.sh` itself: with the eight variables set, sourcing it leaves none of them set. The second runs, through the selector of `tests/run.sh`, only the existing test files of the five hooked scripts that have one (`tests/with-lock.test.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, `tests/agents.test.sh`, `tests/close.test.sh`; `bin/notify.sh` has none), unchanged, with an endpoint in the environment of the run: `tests/lib.sh` unsets it, so they run with telemetry disabled and must pass as before (`R1.AC3`); the signal handling that task 11 changes in `bin/with-lock.sh` is covered there too. The third runs `tests/hooks.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS); its closing line is printed only when all 94 criteria held in that run, while the steps of tasks 1 to 9 and 11 to 15 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, and the shape of section 11 of `references/running.md`), and the files of the other features that read `scripts/telemetry.py`: `tests/telemetry.test.sh` (the export and `cursors.json`), `tests/lifecycle.test.sh` (the sampler), `tests/sessions.test.sh` (the shared `_export_spool` and `cursors.json`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires that every name received in its end-to-end round, `factory.git.commit` and the new metrics included, is in the catalog that task 16 writes (`C9`). The steps of the other files match the start of their closing line without its count, which the revisions of those features change; a file prints that line only when every one of its criteria held, and `tests/lint.sh` prints `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it. That guard searches `$HOME/`, with the slash, so it finds a path under the home folder and not a word that ends a path, such as `$LOCK/root` of `scripts/with-lock.sh` when the tests run as root (`HOME=/root`); it fails when `HOME` is empty or `/`, where the search would match every line.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
-- [ ] 11. Say whether a call of `bin/with-lock.sh` was contended and how it ended, and end a waiter killed by a signal with one span
+- [x] 11. Say whether a call of `bin/with-lock.sh` was contended and how it ended, and end a waiter killed by a signal with one span
   - Requirements: `R3.AC5`, `R3.AC12`, `R3.AC15`, `R3.AC16`, `R3.AC21`, `NFR3`
   - Design: Architecture ("The agent, the holder and the outcome of a lock call": items 1, 2, 3 for `_telemetry_contended`, and 5; the fields `b:lock.contended`, `s:lock.outcome` and `ms:wait_ms=T0,end` of `with_lock_span`; the table of `<outcome>`; "The duration"), Failure Modes And Tradeoffs ("A signal while a call waits", "A hook killed with `SIGKILL`"), Testability Matrix (rows `R3.AC5`, `R3.AC12`, `R3.AC15`, `R3.AC16`, `R3.AC21`)
   - Verification:
@@ -423,7 +423,7 @@ Conventions of every task below:
     - `R3.AC12`, added: a holder keeps `plain`; a waiter `with-lock.sh plain --poll 1 -- echo waiter` in the background; once it waits, `kill -TERM <its pid>`: the waiter exits 143 (the status `wait` gives), and its span, the only one with that `command`, has `exit_code` 143 and no `hold_ms`. The check's name is `a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms`. The existing check of the two spans with `exit_code` 75 and 76 selects them by their `command`, so the span of the waiter does not change it.
     - `R3.AC12`, added (finding 0.7): `$F/bin/telemetry.py` moved to `$F/bin/telemetry-real.py` and replaced by a shell script that runs the real one with its arguments and keeps its status, and, after an `--emit span lock.run`, creates `$S/emitted` and sleeps 2 seconds before it exits. A holder keeps `plain` (its own span goes through the stand-in too; the check creates the holder's release file only at the end); `with-lock.sh plain --timeout 1 --poll 1 -- echo gave-up` in the background; once `$S/emitted` exists, `kill -TERM <the call's pid>`, which reaches `bin/with-lock.sh` while its `EXIT` trap waits for `--emit`. The call exits 75, and the spool has exactly one `lock.run` line whose `content.command` is `echo gave-up`. Contrast in the same check: a call `--poll 1 -- echo waiter` sent `SIGTERM` while it waits writes one line with `exit_code` 143 through the same stand-in, so the stand-in passes records on. The check's name is `a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75`.
 
-- [ ] 12. Name the agent of a call of `bin/with-lock.sh` and the holder it found
+- [x] 12. Name the agent of a call of `bin/with-lock.sh` and the holder it found
   - Requirements: `R3.AC17`, `R3.AC18`, `R3.AC19`, `R3.AC20`, `NFR7`, `C7`
   - Design: Architecture ("The agent, the holder and the outcome of a lock call": items 3 and 4, the fields `pane=` and `holder-root=`, `holder-pane=`, `holder-worktree=`, "`--emit` resolves them"; "The writer", the table of fields), Failure Modes And Tradeoffs ("A holder not yet signed", "A holder whose telemetry is disabled", "A factory reached through two paths"), Testability Matrix (rows `R3.AC17` to `R3.AC20`, gap line `R3.AC18`, `R3.AC19`)
   - Verification:
@@ -445,7 +445,7 @@ Conventions of every task below:
     - `R3.AC19`: `new_repo repo feat` and the row of item `B` (`item_row B feat`); the holder of `R3.AC18` started in `$WT`: the waiter's span has `lock.holder.item` = `B`; the same with the holder started in `$SCRATCH/outside`, not in git: no `lock.holder.item`.
     - `R3.AC20`: a second factory made by `scripts/factory-init.sh` in `$SCRATCH/factory2`, with the same `LOCK_DIR`, its own `state/panes.tsv` giving `wf-impl` the pane `p-7`, a worktree of item `B` on its board, and telemetry enabled; a holder of `plain` started from that factory's `bin/with-lock.sh` in that worktree with `HERDR_PANE_ID=p-7`; a waiter of the first factory with `HERDR_PANE_ID=p-8`: the waiter's span has `lock.holder.other_factory` `{"boolValue": true}`, and neither `lock.holder.agent` nor `lock.holder.item`. Contrast: the waiter of `R3.AC18`, run again in this check, has `lock.holder.agent` and no `lock.holder.other_factory`.
 
-- [ ] 13. Write a `factory.git.commit` log for each new commit of a worktree of the factory
+- [x] 13. Write a `factory.git.commit` log for each new commit of a worktree of the factory
   - Requirements: `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `R11.AC8`, `R11.AC11`, `R11.AC13`, `NFR6`, `NFR7`, `C8`
   - Design: Architecture ("Commits in the sampler": the worktrees, the three runs of `git`, the record of a commit), Failure Modes And Tradeoffs ("The cost of the sample", "A commit pushed before any sample", "More than 1000 new commits"), Testability Matrix (rows `R11.AC1` to `R11.AC8`, `R11.AC11`, `R11.AC13`)
   - Verification:
@@ -491,7 +491,7 @@ Conventions of every task below:
     - `R11.AC11`: a commit whose subject is `subject-marker-8d2e`: with `FACTORY_OTEL_CAPTURE=full` its log has `factory.git.subject` holding the marker; again in a new factory with the capture unset: the log is received and no received request text holds the marker.
     - `R11.AC13`: a second worktree `wt/repo/broken` whose `.git` file names a folder that does not exist, beside `$WT` with one new commit: `--sample` appends the record of that commit and its standard error has no line `Traceback`; the same sample, from the same state saved with `cp -Rp`, run after `wt/repo/broken` is removed, exits with the same status.
 
-- [ ] 14. Give each commit to the worktree whose own line of work holds it, with its item and its agent, and record it once
+- [x] 14. Give each commit to the worktree whose own line of work holds it, with its item and its agent, and record it once
   - Requirements: `R11.AC9`, `R11.AC10`, `R11.AC12`
   - Design: Architecture ("Commits in the sampler": "The worktree of a commit", the fields `item` and `agent.name` of the record, "The commits recorded"), Failure Modes And Tradeoffs ("`commits.txt` removed"), Testability Matrix (rows `R11.AC9`, `R11.AC10`, `R11.AC12`, gap lines `R11.AC9`, `R11.AC12`)
   - Verification:
@@ -509,7 +509,7 @@ Conventions of every task below:
     - `R11.AC10`: the row of item `B` with the Holder cell `wf-impl`: the log of the commit of `feat` has `agent.name` = `wf-impl`; the Holder cell `wf-impl, wf-spec` and a new commit: no `agent.name`; the commit of `_integration`: no `agent.name`.
     - `R11.AC12`: after the sample of `R11.AC1`, a second `--sample` with no new commit appends no `factory.git.commit` record, and `commits.txt` holds the two identifiers the test read; `feat` merged into a worktree `wt/repo/other` with `tgit merge --no-ff`, then a sample: one record, whose `vcs.ref.head.revision` is the merge commit, and none for the two commits of `feat`. Then `lifecycle.json` replaced by `not json` and a sample: no record is appended (the commits survive a damaged `lifecycle.json`, finding 0.4).
 
-- [ ] 15. Export the histograms of the waits and holds of a lock and the counters of the code produced, per batch
+- [x] 15. Export the histograms of the waits and holds of a lock and the counters of the code produced, per batch
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R10.AC6`, `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `NFR8`
   - Design: Architecture ("Histograms and counters in the export": the observations, their attributes, `histogram_metric`, `sum_metric`, "Times of a point"), Failure Modes And Tradeoffs ("`cursors.json` lost or set aside"), Shared files (`_export_spool`, `cursors.json`), Testability Matrix (rows `R10`, `R12`, gap lines `R10.AC4`, `R12.AC3`, `R10.AC5`, `R12.AC4`)
   - Verification:
@@ -555,7 +555,7 @@ Conventions of every task below:
     - `R12.AC3`: the points of `R12.AC1` are in a `sum` with `isMonotonic` true and `aggregationTemporality` 1, each with `startTimeUnixNano` before `timeUnixNano`.
     - `R12.AC4`: one commit, `--sample`, `--once`; a second commit, `--sample`, `--once`: the points of `factory.code.lines_added` over both cycles add up to the lines the test added in the two commits.
 
-- [ ] 16. Name the new records and metrics, and `commits.txt`, in the telemetry section of the running guide
+- [x] 16. Name the new records and metrics, and `commits.txt`, in the telemetry section of the running guide
   - Requirements: `C9`
   - Design: Architecture (Files: `references/running.md`), Shared files (`references/running.md` section 11)
   - Verification:
