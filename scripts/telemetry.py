@@ -457,6 +457,7 @@ def _check_record(obj):
         rec["start"], rec["end"] = start, end
         rec["span_id"] = _hex16(obj.get("span_id"))
         rec["parent_span_id"] = _hex16(obj.get("parent_span_id"))
+        rec["names_parent"] = obj.get("parent_span_id") is not None
         status = obj.get("status")
         rec["status"] = status if status in ("ok", "error") else None
         ok, message = _opt_text(obj, "status_message")
@@ -1363,6 +1364,7 @@ class Reader:
             if key:
                 attrs["factory.item.id"] = key
             attrs.update(self.agent_attrs())
+            attrs["factory.scope"] = self.scope(key or None)
             parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
             self.add_nanos("agent.session", self.session_span(key), parent, key or None,
                            (entry["start"], entry["end"]), None, attrs, {}, [])
@@ -1426,6 +1428,7 @@ class Reader:
         turn = self.span_id("agent.turn", rid)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
+        attrs["factory.scope"] = scope
         times = self.add("gen_ai.chat", self.span_id("gen_ai.chat", rid), turn, item, start, end, None,
                          attrs, content, [])
         self.s["turn"] = {"id": rid, "span": turn, "item": item, "source": source, "scope": scope,
@@ -1456,6 +1459,7 @@ class Reader:
             attrs["gen_ai.conversation.id"] = self.s["conversation"]
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(turn["item"], turn["source"]))
+        attrs["factory.scope"] = turn["scope"]
         links = [{"trace_id": self.ctx.round_trace, "span_id": self.ctx.round_span}] if turn["item"] else []
         times = (turn["start"], turn["end"])
         self.add_nanos("agent.turn", turn["span"], self.in_session(turn["item"], times), turn["item"], times,
@@ -1470,6 +1474,7 @@ class Reader:
             self.pi_cost(attrs, usage)
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
+        attrs["factory.scope"] = self.scope(item)
         times = self.times(moment, moment)
         if times is not None:
             self.add_nanos("agent.compaction", self.span_id("agent.compaction", entry_id),
@@ -1555,6 +1560,7 @@ class Reader:
             attrs["gen_ai.tool.name"] = call["name"]
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(call["item"], call["source"]))
+        attrs["factory.scope"] = call["scope"]
         content = {}
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
@@ -1933,10 +1939,11 @@ def export_roots(cfg, cursors):
     rid = cfg.round_id
     link = {"trace_id": trace_id(rid, None), "span_id": round_span_id(rid)}
     records = [root_record("factory.item", item_span_id(rid, key), key, tree["extents"][key],
-                           {"factory.item.id": key}, [link])
+                           {"factory.item.id": key, "factory.scope": "item"}, [link])
                for key in sorted(tree["extents"]) if key]
     now = time.time_ns()
-    records.append(root_record("factory.round", round_span_id(rid), None, tree["round"] or [now, now], {}, []))
+    records.append(root_record("factory.round", round_span_id(rid), None, tree["round"] or [now, now],
+                               {"factory.scope": "round"}, []))
     failure = post_records(cfg, records, 0)
     if failure:
         return False, failure
@@ -1998,6 +2005,15 @@ def _export_locked(cfg, final):
     return True, "ok"
 
 
+def place_spool_span(rec, rid):
+    """Gives a span record of the spool its scope, and the root of its trace as parent when the
+    record has no parent_span_id field. One whose field holds no span identifier keeps none."""
+    item = rec["item"]
+    rec["attrs"] = dict(rec["attrs"], **{"factory.scope": "item" if item else "round"})
+    if not rec["names_parent"]:
+        rec["parent_span_id"] = item_span_id(rid, item) if item else round_span_id(rid)
+
+
 def _export_spool(cfg, cursors):
     spool = state_path(SOURCE)
     entry = cursors["sources"].setdefault(SOURCE, {"offset": 0, "generation": 0})
@@ -2024,6 +2040,7 @@ def _export_spool(cfg, cursors):
             if rec is None:
                 continue
             if rec["kind"] == "span":
+                place_spool_span(rec, cfg.round_id)
                 grouped["traces"].append(to_span(rec, offset, entry["generation"], cfg))
                 times.append((rec["item"], rec["start"], rec["end"]))
             elif rec["kind"] == "log":

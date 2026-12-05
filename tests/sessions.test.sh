@@ -30,8 +30,9 @@ R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
-R10.AC1 R10.AC2 R10.AC3 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC11 \
-R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 "
+R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -1389,6 +1390,128 @@ c_R11_AC5() {
   end_crit
 }
 
+c_R10_AC4() {
+  begin R10.AC4; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-a","item":"A","start":1767225600,"end":1767225601}' \
+    '{"kind":"span","name":"sp-r","start":1767225600,"end":1767225601}' \
+    '{"kind":"span","name":"sp-p","item":"A","start":1767225600,"end":1767225601,"parent_span_id":"53995c3f42cd8ad8"}' >> "$F/state/telemetry/events.jsonl"
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "a span of item A without a parent: the child of the factory.item of A" 'p = {s["name"]: s for s in spans()}; chk(p["sp-a"]["parentSpanId"], by()[item_root("A")]["spanId"])'
+  ok "one without an item: the child of factory.round" 'p = {s["name"]: s for s in spans()}; chk(p["sp-r"]["parentSpanId"], by()[RSPAN]["spanId"])'
+  ok "one with a parent keeps it" 'p = {s["name"]: s for s in spans()}; chk(p["sp-p"]["parentSpanId"], "53995c3f42cd8ad8")'
+  end_crit
+}
+
+# tree_round: a pi and a Claude Code session with prompts for items A and C, tool calls and a
+# compaction, and spool spans of A and of the round written by bin/with-lock.sh, then --final.
+tree_round() {
+  start_mock; write_status
+  mkdir -p "$F/wt/repo/core"
+  # the lock takes its item from the git worktree it runs in
+  { git init -q -b main "$F/wt/repo/core" && tgit -C "$F/wt/repo/core" commit -q --allow-empty -m first; } || fail "$(nm "the worktree of item A")"
+  ( cd "$F/wt/repo/core" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of item A")" "$(cat "$SCRATCH/lock.out")"
+  ( cd "$F" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of the round")" "$(cat "$SCRATCH/lock.out")"
+  sess 'put(pip("s-t"), *pi_head("s-t"), pi_user("Item A: go", ms=MS(1)),
+    pi_asst("p-1", ms=MS(2), dur=1000, parts=[pi_call("tc-1")]), pi_res("tc-1", ms=MS(5), dur=2000),
+    pi_compaction("cp-1", ts=T(6)), pi_user("Item C: now", ms=MS(7)), pi_asst("p-2", ms=MS(8), dur=3000))
+put(ccp("c-t"), cc_user("c-t", "Item C: go", T(20)), cc_asst("c-t", "m-1", [cc_use("tu-1")], T(22)), cc_res("c-t", "tu-1", ts=T(30)),
+    cc("c-t", "system", T(31), subtype="compact_boundary"), cc_user("c-t", "Item A: now", T(40)), cc_asst("c-t", "m-2", [cc_text("a")], T(41)),
+    cc_user("c-t", "hello board/", T(50)))'
+  final
+}
+
+# outside_py <spans expression>: how many spans of the list have times outside their parent.
+OUTSIDE_PY='
+def outside(x):
+    p = {s["spanId"]: s for s in x}
+    n = 0
+    for s in x:
+        up = p.get(s.get("parentSpanId"))
+        if up and (int(s["startTimeUnixNano"]) < int(up["startTimeUnixNano"]) or int(s["endTimeUnixNano"]) > int(up["endTimeUnixNano"])):
+            n += 1
+    return n
+'
+
+c_R10_AC9() {
+  begin R10.AC9; tree_round
+  eq "--final exits 0" "$RC" 0
+  ok "the round has every kind of span" 'chk(sorted({s["name"] for s in spans()}), sorted({"factory.item", "factory.round", "agent.session", "agent.turn", "gen_ai.chat", "agent.tool_call", "agent.compaction", "lock.run"}))'
+  ok "every received parent is there for its children, and none of them is outside it" "$OUTSIDE_PY
+children = [s for s in spans() if s.get('parentSpanId')]
+chk([len(children) > 8, outside(spans())], [True, 0])"
+  ok "contrast: a child moved 1 second past its parent is counted" "$OUTSIDE_PY
+x = json.loads(json.dumps(spans())); p = {s['spanId']: s for s in x}
+child = [s for s in x if s['name'] == 'gen_ai.chat'][0]
+child['endTimeUnixNano'] = str(int(p[child['parentSpanId']]['endTimeUnixNano']) + 10 ** 9)
+chk(outside(x), 1)"
+  end_crit
+}
+
+c_R10_AC10() {
+  begin R10.AC10; tree_round
+  ok "the spool spans of the round: one in the trace of A, one in that of the round" 'chk(sorted(s["traceId"] for s in spans() if s["name"] == "lock.run"), sorted([tid("A"), tid()]))'
+  ok "each item trace has one span without a parent, factory.item, which every span of the trace reaches" '
+def reaches(s, p, root):
+    seen = set()
+    while s.get("parentSpanId") in p and s["spanId"] not in seen:
+        seen.add(s["spanId"]); s = p[s["parentSpanId"]]
+    return s["spanId"] == root
+out = []
+for item in ("A", "C"):
+    x = [s for s in spans() if s["traceId"] == tid(item)]
+    p = {s["spanId"]: s for s in x}
+    roots = [s for s in x if not s.get("parentSpanId")]
+    out.append([[s["name"] for s in roots], len(x) > 4, all(reaches(s, p, roots[0]["spanId"]) for s in x)])
+chk(out, [[["factory.item"], True, True]] * 2)'
+  end_crit
+}
+
+c_R12_AC1() {
+  begin R12.AC1; tree_round
+  ok "every span, of a session or of the spool, has a factory.scope of the three values" 'x = [V(s, "factory.scope") for s in spans()]; chk([len(x) > 10, [v for v in x if v not in ("item", "round", "integration")]], [True, []])'
+  end_crit
+}
+
+c_R12_AC2() {
+  begin R12.AC2; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-a","item":"A","start":1767225600,"end":1767225601}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_compaction("cp-1"))'
+  final
+  ok "the factory.item, agent.session, agent.turn, gen_ai.chat and agent.tool_call spans of C, and a spool span of A, carry item" 'x = [by()[item_root("C")], by()[session(PS("s-c"), "C")], turn(PS("s-c"), "p-1"), chat(PS("s-c"), "p-1"), call(PS("s-c"), "tc-1"), by()[sid("agent.compaction", PS("s-c"), "cp-1")]] + [s for s in spans() if s["name"] == "sp-a"]; chk([V(s, "factory.scope") for s in x], ["item"] * 7)'
+  end_crit
+}
+
+c_R12_AC3() {
+  begin R12.AC3; start_mock
+  printf 'wf-tester\ttester\tpi\tall\t--x\n' > "$F/team.tsv"
+  sess 'put(pip("s-t"), *pi_head("s-t", name="wf-tester"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_compaction("cp-1"))'
+  final
+  ok "the spans of a tester session in the trace of the round carry integration" 'x = [by()[session(PS("s-t"), "")], turn(PS("s-t"), "p-1"), chat(PS("s-t"), "p-1"), call(PS("s-t"), "tc-1"), by()[sid("agent.compaction", PS("s-t"), "cp-1")]]; chk([V(s, "factory.scope") for s in x], ["integration"] * 5)'
+  end_crit
+}
+
+c_R12_AC4() {
+  begin R12.AC4; start_mock; write_status
+  sess 'put(pip("s-o"), *pi_head("s-o", name="wf-orchestrator"), pi_asst("p-1", parts=[pi_call("tc-1", "bash", {"command": "cd wt/repo/_integration && ls"})]), pi_res("tc-1"), pi_asst("p-2", parts=[pi_call("tc-2", "bash", {"command": "ls"})]), pi_res("tc-2"))'
+  final
+  ok "the turn that names wt/repo/_integration: integration" 'x = [turn(PS("s-o"), "p-1"), chat(PS("s-o"), "p-1"), call(PS("s-o"), "tc-1")]; chk([V(s, "factory.scope") for s in x], ["integration"] * 3)'
+  ok "the next turn: round" 'x = [turn(PS("s-o"), "p-2"), chat(PS("s-o"), "p-2"), call(PS("s-o"), "tc-2")]; chk([V(s, "factory.scope") for s in x], ["round"] * 3)'
+  end_crit
+}
+
+c_R12_AC5() {
+  begin R12.AC5; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-r","start":1767225600,"end":1767225601}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-o"), *pi_head("s-o", name="wf-orchestrator"), pi_asst("p-1"))'
+  final
+  ok "factory.round, a spool span without an item and the agent.session of the round carry round" 'x = [by()[RSPAN]] + [s for s in spans() if s["name"] == "sp-r"] + [by()[session(PS("s-o"), "")]]; chk([V(s, "factory.scope") for s in x], ["round"] * 3)'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1417,6 +1540,9 @@ run_criterion() {
     R11.AC5) c_R11_AC5 ;; R11.AC6) c_R11_AC6 ;;
     R10.AC1) c_R10_AC1 ;; R10.AC2) c_R10_AC2 ;; R10.AC3) c_R10_AC3 ;; R10.AC5) c_R10_AC5 ;;
     R10.AC6) c_R10_AC6 ;; R10.AC7) c_R10_AC7 ;; R10.AC8) c_R10_AC8 ;; R10.AC11) c_R10_AC11 ;;
+    R10.AC4) c_R10_AC4 ;; R10.AC9) c_R10_AC9 ;; R10.AC10) c_R10_AC10 ;;
+    R12.AC1) c_R12_AC1 ;; R12.AC2) c_R12_AC2 ;; R12.AC3) c_R12_AC3 ;; R12.AC4) c_R12_AC4 ;;
+    R12.AC5) c_R12_AC5 ;;
   esac
 }
 
@@ -1433,10 +1559,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 84 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (84)"
+  if [ "$HELD_N" -eq 92 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (92)"
   else
-    fail "every criterion of agent-session-tracing holds (84)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (92)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
