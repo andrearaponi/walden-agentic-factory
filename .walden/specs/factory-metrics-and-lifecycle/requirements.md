@@ -1,14 +1,15 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-04T11:57:20Z
-last_modified: 2026-12-04T11:57:20Z
-approved_fingerprint: sha256:c9ce07fcd84b366f29e9268d05549f5a668420d7a3e495b8f6d75aa9b17162b2
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T08:41:33Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05 -->
 
 ## Introduction
 
@@ -19,12 +20,14 @@ This feature makes `bin/telemetry.py` read that state at intervals, a *sample*, 
 | Source | Records |
 | --- | --- |
 | `bin/status.py --json` | the gauges of the factory (`factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.attention.count`), and a log for each new line under Attention |
-| the Items table of `board/STATUS.md` | a span `item.phase` for each phase an item leaves |
-| the questions and decisions of `board/STATUS.md` | a log `operator.question` for each question, a log `operator.decision` for each answer, with the time it waited |
-| the Findings table of each item's board | a log `review.finding` for each finding, and for each change of its state |
+| the Items table of `board/STATUS.md` | a line of the transition log for each phase an item enters, and a span `item.phase` for each phase an item leaves |
+| the questions and decisions of `board/STATUS.md` | a log `operator.question` for each question, also one answered before a sample saw it, a log `operator.decision` for each answer, with the time it waited |
+| the Findings table of each item's board | a log `review.finding.opened` when a finding opens, and a log `review.finding.closed`, with the time it stayed open, when it closes |
 | the Signals of `RETRO.md` | a log `retro.signal` for each signal |
 
 The daemon samples by itself. `bin/agents.py up` starts the daemon when telemetry is enabled, so a round that starts its team exports without another command. `bin/status.py` says, in its text, how far the export is behind.
+
+The revision of round `wf-otel-r2` fixes what the data of the round before showed. Every span of an item carried the phase that the board showed when the span was exported, so a replay at the end of the round gave `integrated` to the spans written while the specification was drafted. The logs of the findings had the time of the export, and no way to tell when a finding was closed. A question answered before any sample saw it left a decision and no question. Now each sample appends the phases it finds to an append-only *transition log*; the phase of a span of a session is read from that log at the time of the span, and never from the board; the logs of the board name the item and the `item.phase` span they happened in; and a finding has an opening and a closing event.
 
 In this document:
 
@@ -39,13 +42,25 @@ In this document:
 - *a finding row* is a row of the table under `### Findings` of the board of an item, with the columns `Finding`, `Severity`, `What`, `Owner` and `State`; a row whose Finding cell holds `<` is the template's and is not a finding. Its *state* is the first word of its State cell, in lowercase;
 - *a signal line* is a line under `## Signals` of `RETRO.md` written as `- YYYY-MM-DD HH:MM · <who> · <fact> · <source>`;
 - *an Attention line* is one text of the list `attention` of `bin/status.py --json`;
-- *the sampler state* is what samples remember between runs, in `state/telemetry/lifecycle.json`.
+- *the sampler state* is what samples remember between runs, in `state/telemetry/lifecycle.json`;
+- *the transition log* is the file `state/telemetry/phases.jsonl`: one line for each time a sample found an item in a phase other than the last one the log holds for it, with the time of that sample, the item, the phase it left (none for the first line of an item) and the phase it entered;
+- *the phase of an item at a time* `t` is the phase entered by the last line of the transition log for that item whose time is not after `t`; an item has no phase at `t` when no such line exists;
+- *the root span of an item* is the span that `agent-session-tracing` makes the one root of the item's trace;
+- *a span of a session* is a span that `bin/telemetry.py` makes from the session file of an agent, as `agent-session-tracing` defines them; *a board log of an item* is an `operator.question`, `operator.decision`, `review.finding.opened` or `review.finding.closed` log that names an item;
+- *a finding opens* when a sample finds a finding row that no earlier sample recorded for that item, or finds it in the state `open` while the last state recorded for it is another; it *closes* when a sample finds it in a state other than `open` while the last state recorded for it is `open` or none. A finding that the first sample to see it finds closed opens and closes in that sample;
+- *the round* of a finding is the number written before the first `.` of its Finding cell, when it is written in digits: `0.3` is of round 0.
 
 <!-- assumed: the times of the boards (YYYY-MM-DD HH:MM) are local times of the machine, as `date "+%Y-%m-%d %H:%M"` writes them for every agent of the factory (source: references/running.md and the Rules of a factory's PLAN.md). -->
 <!-- assumed: `delta` is a phase of this feature although the template of STATUS.md does not list it: PLAN.md, Queue row D, names it among the phases of an item, and an orchestrator that writes a delta pass in the Phase cell starts the cell with that word. Any other text is `other`. -->
 <!-- assumed: the texts that agents and the operator write in the boards (a question, a decision, the What of a finding, the fact of a signal) and the texts of Attention, which quote owners, paths and the output of a factory's own checks, are content: exported only in `full` capture, as the command lines and notification bodies of `script-event-hooks` are (source: constitution, hard invariant 5). -->
 <!-- assumed: `incidents.log` is not read by this feature. It is the lock folder's file, shared by every factory of the machine, and its lines do not name the factory that wrote them; each line that this factory's `bin/with-lock.sh` writes is already a log of `script-event-hooks` (R4 there), and a resource that another factory left dirty is a line under Attention, which R8 records. -->
 <!-- assumed: `bin/status.py --json` keeps its keys and its format 1 unchanged, enabled or disabled; the lag of the export is a line of the text only. A new key is allowed by the format's own rule, but the format is a contract that PLAN.md reserves to the operator, and nothing here needs one. -->
+<!-- assumed (revision wf-otel-r2): the samples are the only writer of the transition log. The Phase cell is edited by hand, by the orchestrator, so no script runs when a phase changes; a script that agents would call to change a phase would change the process of the factory and still miss the edits made by hand. The time of a transition is the time of the sample that found it, which is up to one sample interval late (60 seconds with the daemon), and the same time bounds the `item.phase` spans, so the phase of a span always agrees with the `item.phase` span that contains it (source: audit TEL-02, which proposes an append-only log; PLAN.md, "Goal": the daemon runs live through the round). -->
+<!-- assumed (revision wf-otel-r2): the transition log lives in `state/telemetry/`, not in `board/` as the audit proposes: it is written only while telemetry is enabled (NFR2), and `board/` holds what people write. Its lines carry no actor and no commit: a change of a Phase cell does not say who made it, and an item has a commit per repository. -->
+<!-- assumed (revision wf-otel-r2): the phases keep the vocabulary of this document (`spec`, `round_0`, `implementation`, `review`, …), not the names of the audit (`spec_review`, `implement`, `code_review`, `verify`), so that `factory.items`, the `item.phase` spans and every span of an item use one set of values. A span of a session used the first word of the Phase cell as it was written (`round` for `round 0 (design)`); it now uses the phase as defined here. -->
+<!-- assumed (revision wf-otel-r2): `factory.item.phase` on the spans of sessions moves from `agent-session-tracing` (its R4.AC7, "its phase when the span is exported") to this document, which owns the transition log; that clause of `agent-session-tracing` is removed by its own revision (item A of round wf-otel-r2), or else revised after it. See C8. -->
+<!-- assumed (revision wf-otel-r2): a board log carries the span id of the `item.phase` span it happened in, not of the agent turn that wrote the line, as the audit TEL-11 proposes. A sample sees a line of a board, not the edit that made it: an edit can come from a tool call, from a shell command or from the operator's editor, and no part of the factory ties a line to a turn. -->
+<!-- assumed (revision wf-otel-r2): `item.phase` spans are children of the root span of their item, and the spans of sessions are not their children. A conversation can go on across a change of phase, and a child would then end after its parent, which the round asks never to happen (PLAN.md, "Goal"). The phase of each span of a session is its attribute `factory.item.phase` (R13). -->
 
 ## Requirements
 
@@ -75,7 +90,7 @@ In this document:
 2. `R2.AC2` WHEN `bin/telemetry.py --sample` runs, the system SHALL send no request to the endpoint.
    - Acceptance check: with the endpoint at a listening mock collector, `--sample` appends records and the mock collector has received no request.
 3. `R2.AC3` WHEN `bin/telemetry.py --once` runs, the system SHALL take no sample.
-   - Acceptance check: in a scratch factory with items and questions and no spool, `--once` exits 0, sends no request, and leaves no `events.jsonl` and no `lifecycle.json`.
+   - Acceptance check: in a scratch factory with items and questions and no spool, `--once` exits 0, sends no request, and leaves no `events.jsonl`, no `lifecycle.json` and no `phases.jsonl`.
 4. `R2.AC4` WHILE the daemon runs, the system SHALL take a sample when the daemon starts, and another each time the sample interval has passed since the last one began: 60 seconds, or the seconds that the option `--sample-interval` of `--daemon` gives.
    - Acceptance check: with `--daemon --interval 0.2 --sample-interval 1`, after 3.5 seconds the mock collector has received `factory.items` points with 3 or 4 distinct times, each at least 0.9 seconds after the one before; with `--daemon --interval 0.2` alone, after 3 seconds it has received them with one time.
 5. `R2.AC5` IF `--sample-interval` is given without `--daemon`, or with a value that is not a finite number greater than 0, THEN the system SHALL exit with status 2 and print its usage on standard error.
@@ -83,7 +98,7 @@ In this document:
 6. `R2.AC6` IF `bin/status.py --json` exits with a status other than 0, prints no JSON object, or has not ended after 60 seconds, THEN the system SHALL write no record of R3 and R8 for that sample.
    - Acceptance check: with `bin/status.py` replaced by a stand-in that exits 1, then by one that prints `not json`, then by one that sleeps past the limit, each `--sample` appends no metric record and no `factory.attention` log, and the stand-in that sleeps is no longer running when `--sample` returns.
 7. `R2.AC7` IF `bin/status.py --json` fails as in `R2.AC6`, THEN the system SHALL still write the records of R4 to R7 for that sample.
-   - Acceptance check: with the stand-in that exits 1 and a board with a new question, a new decision, a new finding and a new signal, `--sample` appends one `operator.question`, one `operator.decision`, one `review.finding` and one `retro.signal` record.
+   - Acceptance check: with the stand-in that exits 1 and a board with a new question, a new decision, a new finding and a new signal, `--sample` appends one `operator.question`, one `operator.decision`, one `review.finding.opened` and one `retro.signal` record.
 8. `R2.AC8` IF `bin/status.py --json` fails as in `R2.AC6`, THEN `bin/telemetry.py --sample` SHALL exit with status 1 and print on standard error one line that names `bin/status.py`, with no Python traceback.
    - Acceptance check: the three runs of `R2.AC6` each exit 1 with one error line naming `bin/status.py` and no line `Traceback`.
 9. `R2.AC9` WHILE the daemon runs, IF a sample fails, THEN the daemon SHALL keep running and take the next sample at its interval.
@@ -136,18 +151,22 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R4.AC1` WHEN a sample finds an item in a phase other than the one the sampler state holds for it, the system SHALL write one span named `item.phase` for the phase the item left.
+1. `R4.AC1` WHEN a sample finds an item in a phase other than the last one the transition log holds for it, the system SHALL write one span named `item.phase` for the phase the item left.
    - Acceptance check: after a sample with item `A` in `spec`, a second sample with the Phase cell of `A` changed to `round 0 (design)` appends exactly one `item.phase` record; a third sample with nothing changed appends none.
 2. `R4.AC2` The system SHALL give each `item.phase` span the attribute `factory.item.phase`, the phase that the item left.
    - Acceptance check: the span of `R4.AC1` has `factory.item.phase` = `spec`; after the cell becomes `implementation`, the next span has `round_0`.
 3. `R4.AC3` The system SHALL give each `item.phase` span the attribute `factory.item.next_phase`, the phase that the item entered.
    - Acceptance check: the span of `R4.AC1` has `factory.item.next_phase` = `round_0`.
-4. `R4.AC4` The system SHALL give each `item.phase` span as start the time of the first sample that found the item in that phase, and as end the time of the sample that found it in another.
-   - Acceptance check: the test reads the clock just before and after each `--sample`, each a separate run; the exported start lies between the readings around the first sample, and the end between those around the sample that found the change.
+4. `R4.AC4` The system SHALL give each `item.phase` span as start the time of the line of the transition log by which the item entered that phase, and as end the time of the line by which it left it.
+   - Acceptance check: the test reads the clock just before and after each `--sample`, each a separate run; the exported start lies between the readings around the first sample, the end between those around the sample that found the change, and both are the times of the two lines that the transition log holds for `A`.
 5. `R4.AC5` The system SHALL name in each `item.phase` record the item it is about.
    - Acceptance check: the span of `R4.AC1` is exported with the `traceId` of item `A` that `otel-core-and-exporter` defines.
 6. `R4.AC6` The system SHALL give each `item.phase` span the boolean attribute `factory.item.phase.entry_seen`: true for a phase whose entry a sample saw, false for the phase in which the first sample that found the item found it.
    - Acceptance check: in `R4.AC2`, the `spec` span has `false` and the `round_0` span has `true`.
+7. `R4.AC7` The system SHALL make each `item.phase` span a child of the root span of its item.
+   - Acceptance check: after the export of the spans of `R4.AC2` and of the root span of item `A`, the `parentSpanId` of each `item.phase` span is the `spanId` of that root span.
+8. `R4.AC8` IF the sampler state is reset as `R9.AC3` says, THEN the system SHALL write no `item.phase` span and no line of the transition log for an item whose phase is the last one the transition log holds for it.
+   - Acceptance check: after a sample with `A` in `spec`, `lifecycle.json` replaced by `not json` and a second sample with nothing changed, the second sample appends no `item.phase` record and the transition log still has one line for `A`; a third sample with `A` in `implementation` gives an `item.phase` span for `spec` with `factory.item.phase.entry_seen` = `false` and the start of the first sample.
 
 ### R5 Questions to the operator and their answers
 
@@ -155,22 +174,22 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R5.AC1` WHEN a sample finds a question line whose number no earlier sample recorded, the system SHALL write one log with the attribute `event.name` = `operator.question`.
+1. `R5.AC1` WHEN a sample finds a question line whose number no earlier sample recorded, from a question line or from a decision line, the system SHALL write one log with the attribute `event.name` = `operator.question`.
    - Acceptance check: a board with one question under Blocking and one under Non-blocking gives two `operator.question` logs after one sample, and none after a second sample.
-2. `R5.AC2` The system SHALL give each `operator.question` log the attributes `operator.question.number`, the number of its line, and the boolean `operator.question.blocking`, true for a line under `### Blocking`.
+2. `R5.AC2` The system SHALL give each `operator.question` log of a question line the attributes `operator.question.number`, the number of its line, and the boolean `operator.question.blocking`, true for a line under `### Blocking`.
    - Acceptance check: the logs of `R5.AC1` carry their numbers, and `true` and `false`.
-3. `R5.AC3` The system SHALL give each `operator.question` log the boolean attribute `operator.question.by_default`, true for a line that says `Decided by default:` and false for any other.
+3. `R5.AC3` The system SHALL give each `operator.question` log of a question line the boolean attribute `operator.question.by_default`, true for a line that says `Decided by default:` and false for any other.
    - Acceptance check: a non-blocking line with `Decided by default: A` has `true`; the blocking line of `R5.AC1` has `false`.
-4. `R5.AC4` The system SHALL give each `operator.question` log the asked time of its line as its time, or the time of the sample for a line that has no asked time.
+4. `R5.AC4` The system SHALL give each `operator.question` log of a question line the asked time of its line as its time, or the time of the sample for a line that has no asked time.
    - Acceptance check: a question asked `2026-12-04 09:30` is exported with the `timeUnixNano` of that local time; a line `- **7** — text` is exported with the time of its sample.
-5. `R5.AC5` The system SHALL name in each `operator.question` log the item of its line that is an item of `## Items`, and no item for any other line.
+5. `R5.AC5` The system SHALL name in each `operator.question` log of a question line the item of its line that is an item of `## Items`, and no item for any other line.
    - Acceptance check: a question of item `A` is exported with the `traceId` of item `A`; one of `all` with the `traceId` of the round.
 6. `R5.AC6` The system SHALL put the text of a question line in the content of its log, under the name `operator.question.text`.
    - Acceptance check: a question whose text holds a marker is exported in `full` capture with `operator.question.text` holding the marker; in `metadata` capture no received body holds the marker.
 7. `R5.AC7` WHEN a sample finds a decision line that no earlier sample recorded, the system SHALL write one log with `event.name` = `operator.decision` and, when the line names its question, `operator.question.number`.
    - Acceptance check: a decision line `- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)` gives one `operator.decision` log with `operator.question.number` = `3` after one sample, and none after a second sample.
-8. `R5.AC8` WHEN a decision line has an asked time, the system SHALL give its log the integer attribute `wait_seconds`, the seconds from the asked time to the decided time.
-   - Acceptance check: the log of `R5.AC7` has `wait_seconds` = 2700; a decision line without `(asked …)` has no `wait_seconds`.
+8. `R5.AC8` WHEN the asked time of a decision is known, from its decision line or else from the question line with its number that an earlier sample recorded, the system SHALL give its log the integer attribute `wait_seconds`, the seconds from the asked time to the decided time.
+   - Acceptance check: the log of `R5.AC7` has `wait_seconds` = 2700; a decision line of question 5 without `(asked …)`, after a sample that recorded question 5 asked `2026-12-04 09:00` and decided `2026-12-04 09:20`, has `wait_seconds` = 1200; a decision line without `(asked …)` of a question that no sample recorded has no `wait_seconds`.
 9. `R5.AC9` WHEN a decision line has a mark, the system SHALL give its log the attribute `operator.decision.outcome`: `as recommended` or `changed`.
    - Acceptance check: the log of `R5.AC7` has `as recommended`; a line ending `(changed)` has `changed`; a line without a mark has no such attribute.
 10. `R5.AC10` The system SHALL give each `operator.decision` log the decided time of its line as its time.
@@ -179,23 +198,37 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
     - Acceptance check: after a sample that recorded question 3 of item `A`, a decision of question 3 is exported with the `traceId` of item `A`; a decision of a question that no sample recorded has the `traceId` of the round.
 12. `R5.AC12` The system SHALL put the text of a decision line in the content of its log, under the name `operator.decision.text`.
     - Acceptance check: a decision whose text holds a marker is exported in `full` capture with `operator.decision.text` holding the marker; in `metadata` capture no received body holds the marker.
+13. `R5.AC13` WHEN a sample finds a decision line that names a question whose number no sample recorded, from a question line or from a decision line, the system SHALL write one `operator.question` log with that number.
+    - Acceptance check: a first sample of a board with the decision line of `R5.AC7` and no question line gives one `operator.question` log with `operator.question.number` = `3` and one `operator.decision` log; a question line `- **3** …` that appears afterwards gives no other `operator.question` log.
+14. `R5.AC14` The system SHALL give the `operator.question` log of `R5.AC13` the asked time of the decision line as its time, or its decided time when the line has no asked time.
+    - Acceptance check: the question log of `R5.AC13` has the `timeUnixNano` of `2026-12-04 09:30`, local time; with a decision line without `(asked …)`, it has the time of the decision.
+15. `R5.AC15` The system SHALL give the `operator.question` log of `R5.AC13` neither `operator.question.blocking` nor `operator.question.by_default`.
+    - Acceptance check: the question log of `R5.AC13` has neither attribute; the logs of `R5.AC2` and `R5.AC3` still have both.
 
 ### R6 Findings of the reviews
 
-**User Story:** As an operator, I want each finding of a review in the trace of its item, and each change of its state, so that I can see what the reviews found and how long a finding stayed open.
+**User Story:** As an operator, I want each finding of a review in the trace of its item, with the time it opened and the time it closed, so that I can see what the reviews found and how long each finding stayed open.
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHEN a sample finds a finding row that no earlier sample recorded for that item, the system SHALL write one log with `event.name` = `review.finding`, naming the item of the board.
-   - Acceptance check: the board of item `A` with the template's row and two findings, `0.1` and `0.2`, gives two `review.finding` logs with the `traceId` of item `A` after one sample, and none after a second sample.
-2. `R6.AC2` The system SHALL give each `review.finding` log the attributes `review.finding.id`, `review.finding.severity`, `review.finding.owner` and `review.finding.state`, from the cells Finding, Severity and Owner and the state of its row.
-   - Acceptance check: a row `| 1.2 | major | … | wf-impl | open |` is exported with `1.2`, `major`, `wf-impl` and `open`.
-3. `R6.AC3` WHEN a sample finds a finding row whose state differs from the state that the sampler state holds for it, the system SHALL write one more `review.finding` log, with the new state.
-   - Acceptance check: after the State cell of `0.1` changes from `open` to `closed @ abc1234`, the next sample writes one log for `0.1` with `review.finding.state` = `closed`, and none for `0.2`.
-4. `R6.AC4` The system SHALL give each `review.finding` log the severity `WARN` for an open finding that is a `blocker` or a `major`, and `INFO` for any other.
-   - Acceptance check: the logs of an open major, of the same major once closed, and of an open minor arrive with `severityText` `WARN`, `INFO` and `INFO`.
-5. `R6.AC5` The system SHALL put the What cell of a finding row in the content of its log, under the name `review.finding.text`.
+1. `R6.AC1` WHEN a finding opens, the system SHALL write one log with `event.name` = `review.finding.opened`, naming the item of the board.
+   - Acceptance check: the board of item `A` with the template's row and two open findings, `0.1` and `0.2`, gives two `review.finding.opened` logs with the `traceId` of item `A` after one sample, and none after a second sample.
+2. `R6.AC2` The system SHALL give each `review.finding.opened` and `review.finding.closed` log the attributes `review.finding.id`, `review.finding.severity`, `review.finding.owner` and `review.finding.state`, from the cells Finding, Severity and Owner and the state of its row.
+   - Acceptance check: a row `| 1.2 | major | … | wf-impl | open |` is exported with `1.2`, `major`, `wf-impl` and `open`; once its State cell reads `closed @ abc1234`, its closing log has `closed`.
+3. `R6.AC3` WHEN a finding closes, the system SHALL write one log with `event.name` = `review.finding.closed`, naming the item of the board.
+   - Acceptance check: after the State cell of `0.1` changes from `open` to `closed @ abc1234`, the next sample writes one `review.finding.closed` log for `0.1` and none for `0.2`; a row first seen as `left: out of scope` gives one `review.finding.opened` and one `review.finding.closed` log in that sample.
+4. `R6.AC4` The system SHALL give the severity `WARN` to a `review.finding.opened` log of a `blocker` or a `major` whose state is `open`, and `INFO` to any other log of a finding.
+   - Acceptance check: the opening log of an open major, the closing log of the same major, and the opening log of an open minor arrive with `severityText` `WARN`, `INFO` and `INFO`.
+5. `R6.AC5` The system SHALL put the What cell of a finding row in the content of its logs, under the name `review.finding.text`.
    - Acceptance check: a finding whose What holds a marker is exported in `full` capture with `review.finding.text` holding the marker; in `metadata` capture no received body holds the marker.
+6. `R6.AC6` The system SHALL give each log of a finding the time of the sample that wrote it.
+   - Acceptance check: the test reads the clock just before and after each `--sample`; the `timeUnixNano` of the opening log of `0.1` lies between the readings around the first sample, and that of its closing log between those around the sample that found it closed.
+7. `R6.AC7` WHEN a finding closes and an earlier sample wrote its last `review.finding.opened` log, the system SHALL give its `review.finding.closed` log the integer attribute `review.finding.resolution_seconds`, the seconds from the time of that opening log to the time of the closing log.
+   - Acceptance check: the closing log of `0.1` has `review.finding.resolution_seconds` equal to its time minus the time of its opening log, in whole seconds; the closing log of the row first seen as `left: out of scope` has no such attribute.
+8. `R6.AC8` WHEN the Finding cell of a finding row has a round, the system SHALL give each log of that finding the integer attribute `review.round`, its round.
+   - Acceptance check: the logs of `0.1` have `review.round` = 0 and those of `1.2` have 1; a finding `x1` has no `review.round`.
+9. `R6.AC9` WHEN a sample finds a finding row in a state other than `open` while the last state recorded for it is another state other than `open`, the system SHALL write no log for it.
+   - Acceptance check: after `0.1` was closed, a State cell changed from `closed @ abc1234` to `left: duplicate` gives no log in the next sample; a change back to `open` gives one `review.finding.opened` log.
 
 ### R7 Signals of the retrospective
 
@@ -274,15 +307,61 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 4. `R11.AC4` IF the files of `state/telemetry/` that the line of `R11.AC1` reads are missing or cannot be parsed, THEN `bin/status.py` SHALL print that line with what it could read, and exit with status 0, with no Python traceback.
    - Acceptance check: with no `state/telemetry/`, and with its cursor and result files holding `not json`, `bin/status.py` exits 0, prints a `telemetry:` line, and has no line `Traceback`.
 
+### R12 The transition log
+
+**User Story:** As an operator, I want each change of phase of each item kept as it was found, in a file that only grows, so that the phase of anything that happened in the round can be read later, whatever the board says by then.
+
+#### Acceptance Criteria
+
+1. `R12.AC1` WHEN a sample finds an item in a phase other than the last one the transition log holds for it, or an item that the transition log does not hold, the system SHALL append one line to the transition log with the time of the sample, the item, the phase it left (none for an item that the log does not hold) and the phase it entered.
+   - Acceptance check: three samples with the Phase cell of `A` at `spec (requirements)`, `spec (design)` and `round 0 (design)` leave two lines for `A`: none to `spec` with the time of the first sample, and `spec` to `round_0` with the time of the third.
+2. `R12.AC2` WHEN a sample finds every item in the last phase the transition log holds for it, the system SHALL leave the transition log as it was.
+   - Acceptance check: a second sample of an unchanged board leaves the bytes and the modification time of `phases.jsonl` as they were.
+3. `R12.AC3` The system SHALL change and remove no line of the transition log once written.
+   - Acceptance check: across the samples of `R12.AC1`, `R4.AC8` and `R9.AC3`, the content of `phases.jsonl` after each sample starts with its whole content before it.
+4. `R12.AC4` IF a line of the transition log cannot be parsed, THEN the system SHALL read the other lines as if that line were not there, and leave it in place.
+   - Acceptance check: with a line `not json` between the two lines of `A`, a sample of an unchanged board exits 0 and appends no line, an export resolves the phases of `R13.AC1` from the two valid lines, and the line `not json` is still in the file.
+5. `R12.AC5` WHEN an export cycle runs, the system SHALL create, change and remove no transition log.
+   - Acceptance check: `--once` with a board whose phases differ from the last lines of `phases.jsonl` leaves its bytes as they were; without `phases.jsonl`, it creates none.
+
+### R13 The phase of a span of a session, at the time of the span
+
+**User Story:** As an operator, I want each span of an agent's session to carry the phase its item was in when the span happened, so that I can measure the cost and the time of each phase, also from an export run after the round.
+
+#### Acceptance Criteria
+
+1. `R13.AC1` WHEN the system exports a span of a session in the trace of an item, it SHALL give it the attribute `factory.item.phase`, the phase of that item at the start of the span.
+   - Acceptance check: with a transition log that takes `A` to `spec` at `t0` and to `implementation` at `t1`, a Phase cell of `A` that reads `integrated`, and a session of item `A` with one turn that starts at `t0` plus 10 seconds and one at `t1` plus 10 seconds, `--once` exports the spans of the first turn with `spec` and those of the second with `implementation`, and no span with `integrated`.
+2. `R13.AC2` IF the item of a span of a session has no phase at the start of the span, THEN the system SHALL export the span without `factory.item.phase`.
+   - Acceptance check: with no `phases.jsonl` and the Phase cell of `A` at `integrated`, the spans of the session of `R13.AC1` have no `factory.item.phase`; with the log of `R13.AC1`, a turn that starts before `t0` has none either.
+3. `R13.AC3` The system SHALL give a span of a session the same `factory.item.phase` in an export cycle after the round as in the first export cycle that sent it.
+   - Acceptance check: the spans of `R13.AC1` exported by a first `--once` while the Phase cell reads `implementation`, then again by a `--once` with the cursors of `state/telemetry/` removed after the cell reads `integrated`, carry the same `factory.item.phase` in both exports.
+
+### R14 The board logs in the trace of their item
+
+**User Story:** As an operator, I want each question, decision and finding of an item placed in the item's trace, in the phase it happened in, so that I can query them by item and by phase and see them next to the work of that phase.
+
+#### Acceptance Criteria
+
+1. `R14.AC1` The system SHALL give each board log of an item the attribute `factory.item.id`, its item.
+   - Acceptance check: the `review.finding.opened` log of `0.1` on the board of `A`, an `operator.question` of item `A` and the `operator.decision` of that question each carry `factory.item.id` = `A`; a question of `all` has no `factory.item.id`.
+2. `R14.AC2` WHEN the item of a board log has a phase at the time of the log, the system SHALL give the log the attribute `factory.item.phase`, that phase.
+   - Acceptance check: a finding opened while the transition log holds `A` in `round_0` has `factory.item.phase` = `round_0`, and its closing log, written after `A` moved to `implementation`, has `implementation`.
+3. `R14.AC3` WHEN the item of a board log has a phase at the time of the log, the system SHALL give the log the `spanId` of the `item.phase` span of that phase of that item.
+   - Acceptance check: after `A` moves from `round_0` to `implementation`, the `spanId` of the opening log of the finding of `R14.AC2` is the `spanId` of the exported `round_0` `item.phase` span of `A`, and differs from that of the `spec` span.
+4. `R14.AC4` IF the item of a board log has no phase at the time of the log, THEN the system SHALL export the log without `factory.item.phase` and without a `spanId`.
+   - Acceptance check: a question of item `A` asked `2026-12-04 09:30`, before the first line of `A` in the transition log, has neither.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: Bash 3.2 and the standard library of Python 3.9 or later, no GNU-only option, and no `__pycache__` or `.pyc` left in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
 - `NFR2` No cost when off: while telemetry is disabled no sample is taken, no daemon is started and no file of `state/telemetry/` is written. Bridged by `R1.AC1`, `R1.AC2`, `R1.AC3` and `R1.AC4`.
 - `NFR3` Never break a factory command: `bin/agents.py up` and `bin/status.py` keep their exit status, and `bin/status.py --json` its output format, whatever the state of the telemetry. Bridged by `R10.AC3`, `R10.AC4`, `R11.AC2` and `R11.AC4`.
-- `NFR4` Privacy: every text written by an agent or the operator in a board, and every Attention line, is content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R5.AC6`, `R5.AC12`, `R6.AC5`, `R7.AC4` and `R8.AC3`.
-- `NFR5` Bounded growth of the spool: a sample writes at most one point per metric and attribute set, plus a record per line or state that changed since the last sample, and the daemon samples once per sample interval. Bridged by `R2.AC4`, `R3.AC11` and `R9.AC1`.
+- `NFR4` Privacy: every text written by an agent or the operator in a board, and every Attention line, is content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. The transition log holds item names, phases and times only. Bridged by `R5.AC6`, `R5.AC12`, `R6.AC5`, `R7.AC4`, `R8.AC3` and `R12.AC1`.
+- `NFR5` Bounded growth of the spool: a sample writes at most one point per metric and attribute set, plus a record per line or state that changed since the last sample, and the daemon samples once per sample interval. The transition log grows by one line per change of phase. Bridged by `R2.AC4`, `R3.AC11`, `R9.AC1`, `R12.AC1` and `R12.AC2`.
 - `NFR6` One format: every record that a sample writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to its reading of the spool. Bridged by `R2.AC1`.
 - `NFR7` Bounded waiting: a sample waits at most 60 seconds for `bin/status.py --json`. Bridged by `R2.AC6`.
+- `NFR8` History over current state: what a record says about the past of an item (its phase, the times of its findings and questions) does not depend on when the record is exported, nor on what the board shows at that moment. Bridged by `R4.AC4`, `R6.AC6`, `R12.AC3`, `R13.AC1`, `R13.AC3` and `R14.AC2`.
 
 ## Constraints And Dependencies
 
@@ -293,13 +372,20 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 - `C5` `bin/status.py --json` keeps format 1 and its keys: changing it is a decision of the operator.
 - `C6` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
 - `C7` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
+- `C8` Revision of round `wf-otel-r2`: this document depends on the revision of `agent-session-tracing` made by item A of that round, for the root span of an item (`R4.AC7`) and for the spans of sessions it defines (`R13`). That revision is merged into this worktree before the design of this revision is written. `factory.item.phase` on a span of a session is defined here (`R13`), and no longer by `agent-session-tracing` `R4.AC7`, whose words "its phase when the span is exported" contradict `R13.AC1`: they are removed by item A's revision, or by a revision of `agent-session-tracing` made with this one.
+- `C9` The scripts changed by the revision are `scripts/telemetry.py` and the test files that check it; `scripts/agents.py` and `scripts/status.py` are not changed by it.
 
 ## Out Of Scope
 
 - Reading `incidents.log`: see the note in the Introduction.
 - A key for the telemetry in `bin/status.py --json`, and a line under Attention when the export is behind.
-- A span for the phase an item is still in, for an item removed from `## Items`, or for the item as a whole; links between an `item.phase` span and the spans of `script-event-hooks` or of agent sessions.
-- A record for a change of the Owner or the What of a finding, for an edit of a question, decision or signal line already recorded (an edited line is a new line), or for an Attention line that went away.
+- A span for the phase an item is still in, or for an item removed from `## Items`; the span of the item as a whole is the root span of `agent-session-tracing`. A board log written in the phase an item is still in at the end of the round names the `spanId` of an `item.phase` span that is never exported.
+- Spans of sessions as children of `item.phase` spans, and links between them: see the note in the Introduction.
+- `factory.item.phase` on the spans and logs that scripts write to the spool (`script-event-hooks`): they are exported with the attributes of their record (`otel-core-and-exporter` `R5.AC2`); a phase there is a follow-up for the scripts that write them.
+- A time of a change of phase closer than the sample interval, and who made the change or at which commit: see the notes in the Introduction.
+- The span id of the agent turn that wrote a line of a board: see the note in the Introduction.
+- Rewriting or compacting the transition log, and rebuilding it from the boards or from the history of a repository.
+- A record for a change of the Owner or the What of a finding, for a change between two states of a finding that are not `open` (`R6.AC9`), for an edit of a question, decision or signal line already recorded (an edited line is a new line), for a question removed from the board without a decision, or for an Attention line that went away.
 - Starting the daemon from `bin/agents.py add`, and stopping it from `remove`; `bin/close.py` stops it, in `script-event-hooks`.
 - Metric kinds other than a gauge; metrics of agent sessions, tokens or costs (`agent-session-tracing`).
 - Rotating or compacting the spool and the sampler state.
