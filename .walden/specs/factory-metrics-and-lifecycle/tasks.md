@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:21:39Z
+last_modified: 2026-12-05T10:28:28Z
 approved_fingerprint: sha256:71fbef5ccb7e247a7610ec1bba0ea87b73016b1b29f948677badc3d577274836
 source_design_approved_at: 2026-12-05T09:44:13Z
 source_design_fingerprint: sha256:f116b810381943db1b9c6bef443c714c1fa9e1fe4f3fd92d8970cdf9459e9d9a
@@ -428,7 +428,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C6` (the factory's plan, "Integration and delivery"; revision of round `wf-otel-r2`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run the files that this feature's code touches, each once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS), whose closing line is printed only when all 89 criteria held in that run, while the steps of tasks 1 to 16 run its criteria under the default `PATH` (`NFR1`); `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, and the shape of the catalog of `references/running.md`); and the files of the other features that read `scripts/telemetry.py`: `tests/telemetry.test.sh`, `tests/hooks.test.sh` (with the changes of task 9), `tests/sessions.test.sh` and `tests/telemetry-round.test.sh` (the changes of tasks 15 and 16). `tests/formats.test.sh` is run whole by task 15. The steps of the other files match the start of their closing line without its count, which the revisions of those features change; a file prints that line only when every one of its criteria held, and `tests/lint.sh` prints `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it (the search fails when `HOME` is empty or `/`, where it would match every line).
   - Proofs run when the revision's tasks were written: see the board of the item.
 
-- [ ] 12. Keep the phases of the items in the transition log, and make the `item.phase` spans from it
+- [x] 12. Keep the phases of the items in the transition log, and make the `item.phase` spans from it
   - Requirements: `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `R12.AC5`, `R4.AC1`, `R4.AC4`, `R4.AC8`, `R2.AC3`, `NFR4`, `NFR8`
   - Design: Architecture ("Taking a sample" steps 3 and 4, "The transition log", "The records of a sample": phase left, "The sampler state"), Verification Plan, Testability Matrix (rows `R2.AC3`, `R4.AC1`, `R4.AC4`, `R4.AC8`, `R12`)
   - Verification:
