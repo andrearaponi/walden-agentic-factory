@@ -2421,6 +2421,98 @@ def _log(moment, event, body, item, attrs, content, severity="INFO"):
     return record
 
 
+COMMIT_LIMIT = 1000
+GIT_SECONDS = 30
+
+
+def _worktree_folders():
+    """The folders wt/<repo>/<name> of this factory in the order of their paths, but _main and the
+    names that start with a dot."""
+    def inside(folder):
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return []
+        paths = [os.path.join(folder, n) for n in names if n != "_main" and not n.startswith(".")]
+        return [p for p in paths if os.path.isdir(p)]
+    return [worktree for repo in inside(os.path.join(ROOT, "wt")) for worktree in inside(repo)]
+
+
+def _git(folder, options, args):
+    """The output of git in the folder, as bytes; None when it cannot be run or fails."""
+    import subprocess
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        env.pop(name, None)
+    try:
+        done = subprocess.run(["git"] + options + ["-C", folder] + args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, timeout=GIT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _parse_commits(out):
+    """[commit] from the log of _read_worktree, newest first; None when a header does not parse."""
+    commits = []
+    for chunk in out.split(b"\x1e")[1:]:
+        lines = chunk.split(b"\n")
+        header = lines[0].split(b"\x1f", 3)
+        if len(header) != 4 or not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", header[0]) or not header[2].isdigit():
+            return None
+        files = added = deleted = 0
+        for line in lines[1:]:
+            parts = line.split(b"\t", 2)
+            if len(parts) != 3:
+                continue
+            files += 1
+            added += int(parts[0]) if parts[0].isdigit() else 0         # "-": a binary file
+            deleted += int(parts[1]) if parts[1].isdigit() else 0
+        commits.append({"id": header[0].decode("ascii"), "merge": len(header[1].split()) > 1,
+                        "time": int(header[2]), "subject": header[3].decode("utf-8", "replace"),
+                        "files": files, "added": added, "deleted": deleted})
+    return commits
+
+
+def _read_worktree(folder):
+    """The worktree of the factory in that folder: its top folder, its branch ("" for a detached
+    HEAD) and the commits of HEAD that no remote-tracking branch reaches; None when git fails."""
+    out = _git(folder, [], ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"])
+    lines = os.fsdecode(out).split("\n") if out is not None else []
+    if len(lines) < 2 or os.path.realpath(lines[0]) != os.path.realpath(folder):
+        return None
+    log = _git(folder, ["-c", "log.showSignature=false"],
+               ["log", "--no-color", "--no-renames", "--max-count=%d" % COMMIT_LIMIT,
+                "--format=%x1e%H%x1f%P%x1f%ct%x1f%s", "--numstat", "HEAD", "--not", "--remotes"])
+    commits = _parse_commits(log) if log is not None else None
+    if commits is None:
+        return None
+    ref = lines[1]
+    return {"folder": folder, "top": lines[0], "commits": commits,
+            "branch": ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""}
+
+
+def _commit_record(commit, worktree):
+    attrs = {"vcs.ref.head.revision": commit["id"], "vcs.ref.head.name": worktree["branch"],
+             "worktree": worktree["top"], "factory.git.merge": commit["merge"]}
+    if not commit["merge"]:
+        attrs.update({"factory.git.files_changed": commit["files"], "factory.git.lines_added": commit["added"],
+                      "factory.git.lines_deleted": commit["deleted"]})
+    return _log(commit["time"], "factory.git.commit", "commit " + commit["id"][:12], None, attrs,
+                {"factory.git.subject": commit["subject"]})
+
+
+def _commit_records():
+    """One factory.git.commit record per new commit of the worktrees, oldest first within each."""
+    records = []
+    for folder in _worktree_folders():
+        worktree = _read_worktree(folder)
+        if worktree is None:
+            continue
+        records.extend(_commit_record(commit, worktree) for commit in reversed(worktree["commits"]))
+    return records
+
+
 def sample():
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
     count): not ok when bin/status.py --json failed, with the reason."""
@@ -2440,6 +2532,7 @@ def sample():
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
         records.extend(_board_records(state, moment))
+        records.extend(_commit_records())
         fd = os.open(state_path(SOURCE), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             for record in records:
