@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T12:02:17Z
-last_modified: 2026-12-05T12:02:17Z
-approved_fingerprint: sha256:1748dc95007e2d3fd60d944a2934e54baeab468169ada919a52a9e8a269cb9e5
+status: in-review
+approved_at: 
+last_modified: 2026-12-05T12:15:28Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -82,7 +82,7 @@ In this document:
   | `git` | is named `git` |
   | `other` | any command that matches none of the above, or that cannot be read as words |
 
-- *loading a skill* is one of: a Claude Code tool call of the tool `Skill`, which loads the skill its `skill` argument names; a tool call of the read tool (pi `read`, Claude Code `Read`) of a file named `SKILL.md`, or a shell tool call with a simple command whose program is `cat`, `head`, `sed`, `less`, `more` or `nl` and one of whose words names a file `SKILL.md`, which loads the skill named after the folder of that file; a pi prompt whose text starts with `<skill name="<name>"`, the text pi writes for a skill command, which loads the skill `<name>`;
+- *loading a skill* is one of: a Claude Code tool call of the tool `Skill`, which loads the skill its `skill` argument names; a tool call of the read tool (pi `read`, Claude Code `Read`) of a file named `SKILL.md` whose folder is in a folder named `skills`, or a shell tool call with a simple command whose program is `cat`, `head`, `sed`, `less`, `more` or `nl` and one of whose words names such a file, which loads the skill named after the folder of that file (`skills/<name>/SKILL.md` loads `<name>`); a `SKILL.md` anywhere else, such as the one at the root of a repository, loads nothing; a pi prompt whose text starts with `<skill name="<name>"`, the text pi writes for a skill command, which loads the skill `<name>`;
 
 <!-- assumed: span names are those of PLAN.md, Queue row C of round wf-otel-r1, for `agent.turn` and `agent.tool_call`; a compaction gets a span of its own, `agent.compaction`, because pi records the tokens that a compaction spent and they belong with the tokens of the session. -->
 <!-- assumed: the attribute names `agent.name`, `agent.role`, `agent.kind` and `agent.pane` are the ones that `script-event-hooks` gives to `agent.lifecycle`, so that a backend joins both features on them; the `gen_ai.*` names are those of the OpenTelemetry semantic conventions for generative AI; names that this feature adds take the prefix `factory.`. -->
@@ -105,6 +105,7 @@ In this document:
 <!-- assumed: `gen_ai.operation.name` = `compaction` on `agent.compaction`, as the audit names it; the semantic conventions have no value for it, and `chat` would add the compaction to every sum over the calls of the model. -->
 <!-- assumed: a compaction runs from the line before it to its own line when its CLI records no duration: pi writes the compaction line when the summary is done, after the line it compacts at. Claude Code records `compactMetadata.durationMs`, `preTokens` and `postTokens`; pi records `tokensBefore` and no size after (pi 1.5.2, `CompactionEntry`). -->
 <!-- assumed: the kinds of a command are the audit's list (TEL-08); `factory.cmd.is_wait` is left out, since it is the kinds `wait` and `poll`. The kind is decided from the words of the command, as `R13` reads `herdr agent prompt`, and no word of it is exported. -->
+<!-- assumed (round 0, finding 0.2): only a `SKILL.md` in a folder of a `skills` folder is a skill (`~/.agents/skills/<name>/`, `<factory>/skills/<name>/`, `.claude/skills/<name>/`, the folders the skill tools of both CLIs read). The factory's agents read the `SKILL.md` at the root of their worktree, the product's own guide; naming it after its folder would export the worktree's name as a skill, and in `metadata` capture the name of any folder that holds a `SKILL.md`. -->
 <!-- assumed: `factory.skills.loaded` is one text, the names joined with `,`, which the audit allows ("array/CSV"): `otel-core-and-exporter` maps a list to a JSON text, and a list would change the mapping of every record. A skill is named after the folder of its `SKILL.md`, the name the skill tools of both CLIs use; the path is not exported (`R6.AC6`). -->
 <!-- assumed: when the session records no response model, the requested model fills `gen_ai.response.model`, with `factory.model.inferred` = `true`, as the audit asks for the provider that never records one (TEL-05: 230 of 230 responses without it). -->
 
@@ -434,7 +435,7 @@ In this document:
    - Acceptance check: a pi response with `stopReason` `stop`, `output` 0 and no `responseId` gives `status.code` 2 and `empty_model_response`; a pi response with `output` 0 and a `responseId` gives no `status.code` 2 and no `error.type`.
 4. `R15.AC4` WHILE `FACTORY_OTEL_CAPTURE` is not `full`, the system SHALL give a `gen_ai.chat` span with status error the fixed message of its error type as its status message.
    - Acceptance check: in `metadata` capture, the spans of `R15.AC1`, `R15.AC2` and `R15.AC3` arrive with `model error`, `aborted` and `empty model response`, and no body holds the marker of an `errorMessage`.
-5. `R15.AC5` WHILE `FACTORY_OTEL_CAPTURE` is `full`, WHEN a failed pi response records an `errorMessage`, the system SHALL give its `gen_ai.chat` span the first line of that message, cut to 256 characters and cleaned like a text of `R6.AC4`, as its status message.
+5. `R15.AC5` WHILE `FACTORY_OTEL_CAPTURE` is `full`, WHEN a failed pi response records an `errorMessage`, the system SHALL give its `gen_ai.chat` span the first line of that message, cleaned like a text of `R6.AC4` and then cut to 256 characters, as its status message.
    - Acceptance check: in `full` capture, a pi response with `stopReason` `error` and `errorMessage` `marker-e: overloaded` arrives with `status.message` `marker-e: overloaded`.
 6. `R15.AC6` WHEN a response has output tokens or a response identifier and did not end with `stopReason` `error` or `aborted`, the system SHALL export its `gen_ai.chat` span without status error and without `error.type`.
    - Acceptance check: the responses of `R2.AC1` arrive with no `status.code` 2 and no `error.type`.
@@ -482,7 +483,7 @@ In this document:
 #### Acceptance Criteria
 
 1. `R18.AC1` WHEN a tool call loads a skill, the system SHALL give its `agent.tool_call` span the attribute `factory.skill.name` with the name of the skill.
-   - Acceptance check: a Claude Code `Skill` call with `skill` = `walden`, a pi `read` of `/x/skills/walden-testability/SKILL.md`, a Claude Code `Read` of `/x/other/SKILL.md` and a pi `bash` call `cat /x/skills/walden/SKILL.md` give `walden`, `walden-testability`, `other` and `walden`; a pi `read` of `/x/README.md` gives no `factory.skill.name`.
+   - Acceptance check: a Claude Code `Skill` call with `skill` = `walden`, a pi `read` of `/x/skills/walden-testability/SKILL.md`, a Claude Code `Read` of `/x/.claude/skills/other/SKILL.md` and a pi `bash` call `cat /x/skills/walden/SKILL.md` give `walden`, `walden-testability`, `other` and `walden`; a pi `read` of `/x/README.md` and a Claude Code `Read` of `/x/wt/repo/feat/SKILL.md` give no `factory.skill.name`.
 2. `R18.AC2` WHEN the tool calls of a turn, or the prompt just before its response, load at least one skill, the system SHALL give its `agent.turn` span the attribute `factory.skills.loaded`: the names of those skills, each once, in the order they were first loaded, joined with `,`.
    - Acceptance check: a pi turn whose prompt starts with `<skill name="walden"` and whose tool calls read the `SKILL.md` of `walden-testability` and again that of `walden` carries `walden,walden-testability`; a turn that loads no skill carries no `factory.skills.loaded`.
 3. `R18.AC3` WHEN the turns of an `agent.session` span load at least one skill, the system SHALL give that span the attribute `factory.skills.loaded`: the names of those skills, each once, in the order they were first loaded, joined with `,`.
