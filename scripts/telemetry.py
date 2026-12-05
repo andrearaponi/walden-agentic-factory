@@ -63,7 +63,8 @@ its children, with the identifier its children already named: a turn when the ne
 response comes, a session when its file has ended, and the roots of the traces, factory.item and
 factory.round, only by --final, which also ends every open turn and session. With the spans of each
 batch of a session file go the metrics of its responses, the gen_ai.chat records: their tokens and
-durations as histograms, and the cost that the CLI recorded with each, factory.cost.usd. The records of a
+durations as histograms, and the cost that the CLI recorded with each, factory.cost.usd, which also
+gets the total cost that Claude Code recorded for a session whose file has ended. The records of a
 session are built in memory and never go through the spool; the cursor of a session file, with the state of its reader, is
 saved in cursors.json under the real path of the file, after the collector answered 2xx.
 Standard library only, Python 3.9 or later.
@@ -746,9 +747,21 @@ TOKEN_TYPES = (("input", "gen_ai.usage.input_tokens"), ("output", "gen_ai.usage.
                ("cache_creation", "gen_ai.usage.cache_creation.input_tokens"))
 
 
-def response_metrics(records, cfg, series):
-    """The metrics of the responses of a batch of session records; series gets the times of their
-    points."""
+def cost_record(state):
+    """The observation of factory.cost.usd for the recorded cost of an ended Claude Code session
+    that it does not have yet, in the shape of a record; None when there is none."""
+    amount = cost_to_add(state)
+    when = None if amount is None else _time_ns(_dec(state["time"]))
+    if when is None:
+        return None
+    return {"name": "cost-state", "item": (state["last"] or {}).get("item"), "start": when, "end": when,
+            "attrs": {"gen_ai.provider.name": "anthropic", "agent.name": state["agent"],
+                      "factory.cost.estimated_usd": amount}}
+
+
+def response_metrics(records, cost, cfg, series):
+    """The metrics of the responses of a batch of session records, and of cost, a cost_record or
+    None; series gets the times of their points."""
     from decimal import Decimal
     tokens, durations, costs = [], [], []
     for rec in records:
@@ -764,11 +777,11 @@ def response_metrics(records, cfg, series):
                 typed = attributes + [{"key": "gen_ai.token.type", "value": {"stringValue": kind}}]
                 tokens.append((typed, rec["start"], rec["end"], amount))
         durations.append((attributes, rec["start"], rec["end"], max(rec["end"] - rec["start"], 0) / 1e9))
-    for rec in records:
-        cost = rec["attrs"].get("factory.cost.estimated_usd")
-        if rec["name"] == "gen_ai.chat" and isinstance(cost, (int, Decimal)):
+    for rec in [r for r in records if r["name"] == "gen_ai.chat"] + ([cost] if cost else []):
+        amount = rec["attrs"].get("factory.cost.estimated_usd")
+        if isinstance(amount, (int, Decimal)):
             attributes = _point_attributes(rec, cfg, ("gen_ai.provider.name", "gen_ai.request.model"))
-            costs.append((attributes, rec["start"], rec["end"], max(cost, 0)))     # the sum is monotonic
+            costs.append((attributes, rec["start"], rec["end"], max(amount, 0)))     # the sum is monotonic
     metrics = [histogram_metric("gen_ai.client.token.usage", "{token}", TOKEN_BOUNDS, tokens, series),
                histogram_metric("gen_ai.client.operation.duration", "s", DURATION_BOUNDS, durations, series),
                sum_metric("factory.cost.usd", "{USD}", costs, series, "asDouble")]
@@ -968,6 +981,9 @@ FIRST_CALL_FIELDS = ("id", "parent", "item", "source", "name", "start", "line")
 CALL_FIELDS = FIRST_CALL_FIELDS + ("scope", "dispatch")
 TURN_FIELDS = ("id", "span", "item", "source", "scope", "start", "end")
 SCOPES = ("item", "round", "integration")
+# Two fields of the session object of a Claude Code file, absent from the entries written before them:
+# the total cost of its last cost-state line, and the cost that factory.cost.usd already has.
+COST_FIELDS = ("cost", "cost_added")
 MAX_ASKS = 64
 MAX_RUNS = 16
 MAX_DISPATCHES = 1024
@@ -1092,9 +1108,12 @@ def _text_parts(content):
 
 
 def _new_session(kind):
-    return {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
-            "item": None, "prompt": None, "time": None, "calls": [], "last": None, "first": None,
-            "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None}
+    state = {"kind": kind, "conversation": None, "agent": None, "model": None, "provider": None,
+             "item": None, "prompt": None, "time": None, "calls": [], "last": None, "first": None,
+             "asked": None, "turn": None, "traces": {}, "stretch": {}, "cwd": None}
+    if kind == "claude":
+        state.update({"cost": None, "cost_added": "0"})
+    return state
 
 
 def _copy_session(state):
@@ -1115,6 +1134,27 @@ def _is_offset(value, below):
 
 def _is_decimal_text(value):
     return isinstance(value, str) and DECIMAL_TEXT.fullmatch(value) is not None
+
+
+def _is_cost_text(value):
+    """The text of a finite Decimal, which str() may write with an exponent."""
+    from decimal import Decimal, InvalidOperation
+    if not isinstance(value, str):
+        return False
+    try:
+        return Decimal(value).is_finite()
+    except InvalidOperation:
+        return False
+
+
+def cost_to_add(state):
+    """The recorded cost of a Claude Code session that factory.cost.usd does not have yet, as a
+    Decimal above 0; else None. A total that did not grow, or that is lower, adds nothing."""
+    cost = _dec(state.get("cost"))
+    if cost is None:
+        return None
+    more = cost - _dec(state.get("cost_added", "0"))
+    return more if more > 0 else None
 
 
 def _is_nanos(value):
@@ -1182,7 +1222,12 @@ def _valid_session(state, kind, offset, first_version=False):
     """True when a session object read from cursors.json is in the shape the reader writes, or,
     with first_version, in the ten fields that the first version wrote."""
     fields = FIRST_FIELDS if first_version else SESSION_FIELDS
-    if not isinstance(state, dict) or set(state) != set(fields) or state["kind"] != kind:
+    optional = set(COST_FIELDS) if kind == "claude" and not first_version else set()
+    if not isinstance(state, dict) or set(state) - optional != set(fields) or state["kind"] != kind:
+        return False
+    if state.get("cost") is not None and not _is_cost_text(state["cost"]):
+        return False
+    if "cost_added" in state and not _is_cost_text(state["cost_added"]):
         return False
     if not _texts_or_none(state, ("conversation", "agent", "model", "provider", "item")):
         return False
@@ -1564,6 +1609,9 @@ class Reader:
                             summary=obj.get("isCompactSummary") is True)
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
             self.compaction(start, _name(obj.get("uuid")), None, moment)
+        elif kind == "cost-state":      # the running total of the session; the last line counts
+            total = _number(obj.get("totalCostUSD"))
+            s["cost"] = None if total is None else str(total)
 
     # ------------------------------------------------------------ prompts and items
 
@@ -2157,11 +2205,11 @@ def post_records(cfg, records, generation):
     return None
 
 
-def post_responses(cfg, cursors, records):
+def post_responses(cfg, cursors, records, cost=None):
     """None when the metrics of the responses of a batch were delivered, or it has none, else why
     not. The times of their points are kept only when the collector took them."""
     series = dict(cursors.get("series", {}))
-    metrics = response_metrics(records, cfg, series)
+    metrics = response_metrics(records, cost, cfg, series)
     if not metrics:
         return None
     failure = post("metrics", payload("metrics", metrics, cfg), cfg)
@@ -2267,7 +2315,8 @@ def _closing_pass(cfg, ctx, cursors, files, final):
             continue
         try:
             size = os.stat(path).st_size
-            if size < entry["offset"] or not (state["turn"] or state["traces"] or entry["offset"] < size):
+            if size < entry["offset"] or not (state["turn"] or state["traces"] or entry["offset"] < size
+                                              or cost_to_add(state) is not None):
                 continue
             reader, end = read_to_close(ctx, path, kind, entry["generation"], entry["offset"],
                                         _copy_session(state))
@@ -2276,10 +2325,13 @@ def _closing_pass(cfg, ctx, cursors, files, final):
         reads.append((reader, end))
     for reader, end in reads:      # every file is read first: a session may link to a call of another
         reader.close_sessions(ctx.dispatches + cursors["tree"]["dispatches"])
+        cost = cost_record(reader.s)       # the file has ended, or the export is final
         failure = (post_records(cfg, reader.records, reader.generation)
-                   or post_responses(cfg, cursors, reader.records))
+                   or post_responses(cfg, cursors, reader.records, cost))
         if failure:
             return False, failure
+        if cost:
+            reader.s["cost_added"] = reader.s["cost"]
         save_entry(cursors, reader.path, end, reader.generation, reader.s, reader.records)
     return True, "ok"
 
