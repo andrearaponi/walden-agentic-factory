@@ -1051,7 +1051,8 @@ put({"kind": "log", "time": 3, "body": "b" * 70000})'
   eq "the names are sorted, and an attribute of the record with that name is replaced" "$(FROM=$n q "$M_DIR" "$code
 s = spans()[0]
 print(fields(s), [a['key'] for a in s['attributes']].count('factory.attr.truncated_fields'))")" "['factory.thinking', 'zz'] 1"
-  eq "a cut span name or body sets truncated only" "$(FROM=$n q "$M_DIR" 'print(sorted(A(spans()[1])), sorted(A(logs()[0])))')" "['truncated'] ['truncated']"
+  # factory.scope is left out: agent-session-tracing adds it to a spool span, whether a text is cut or not
+  eq "a cut span name or body sets truncated only" "$(FROM=$n q "$M_DIR" 'print(sorted(set(A(spans()[1])) - {"factory.scope"}), sorted(set(A(logs()[0])) - {"factory.scope"}))')" "['truncated'] ['truncated']"
   end_crit
 }
 
