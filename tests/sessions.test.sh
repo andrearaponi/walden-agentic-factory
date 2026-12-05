@@ -27,7 +27,13 @@ R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 \
 R5.AC1 R5.AC2 R5.AC3 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 \
-R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 "
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 \
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 \
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
+R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
+R13.AC1 R13.AC2 R13.AC3 R13.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -140,9 +146,13 @@ def ids(name): return sorted(s["spanId"] for s in spans() if s["name"] == name)
 def exp(kind, session, *i): return sorted(sid(kind, session, x) for x in i)
 def by(): return {s["spanId"]: s for s in spans()}
 def turn(session, i): return by().get(sid("agent.turn", session, i))
+def chat(session, i): return by().get(sid("gen_ai.chat", session, i))
 def call(session, i): return by().get(sid("agent.tool_call", session, i))
 def chk(got, want): print("ok" if got == want else "got %r, want %r" % (got, want))
 def code(x): return x.get("status", {}).get("code")
+def named(name): return [s for s in spans() if s["name"] == name]
+def session(s, key, stretch=0): return sha("agent.session\0%s\0%s\0%d" % (s, key, stretch), 16)
+def item_root(item): return sha("factory.item\0%s\0%s" % (RID, item), 16)
 T = "\n".join(r["text"] for r in R)
 '
 # q <mock folder> <python code>: runs the code with the requests of the mock loaded.
@@ -245,6 +255,7 @@ tel() {
   cat "$SCRATCH/out" "$SCRATCH/err" >> "$SCRATCH/allout"
 }
 once() { tel "$(ep "$M_PORT")" "$@" -- --once; }      # [VAR=value ...]
+final() { tel "$(ep "$M_PORT")" "$@" -- --final; }    # [VAR=value ...]
 track_daemon() { local pid; pid=$(cat "${TF:-$F}/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $pid"; }
 # wait_spans <mock folder> <python expression>: until the expression is true of the requests that
 # arrived (FROM applies), at most 10 seconds.
@@ -286,10 +297,11 @@ fsig() { local f; for f in "$@"; do printf '%s %s\n' "$(cksum < "$f")" "$(python
 
 c_R1_AC1() {
   begin R1.AC1; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"))'
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"), pi_user("next"))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "two agent.turn spans, with the computed span identifiers" 'chk(sorted(s["name"] for s in spans()), ["agent.turn"] * 2); chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2"))'
+  ok "two agent.turn spans, with the computed span identifiers" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2"))'
+  ok "the pi response arrives as a gen_ai.chat span" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1", "p-2"))'
   end_crit
 }
 
@@ -299,13 +311,14 @@ c_R1_AC2() {
   once
   eq "--once exits 0" "$RC" 0
   ok "under ~/.claude: two turns" 'chk(ids("agent.turn"), exp("agent.turn", CS("c-sess"), "msg-1", "msg-2"))'
+  ok "the Claude Code responses arrive as gen_ai.chat spans" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", CS("c-sess"), "msg-1", "msg-2"))'
   second_factory two "second round"
   start_mock
   sess 'put(ccp("c-home"), cc_asst("c-home", "home-1", [cc_text("a")], T(1)), cc_user("c-home", "next", T(2)))'
   CC_DIR="$SCRATCH/cc/projects/$(basename "$CC_DIR")" sess 'put(ccp("c-conf"), cc_asst("c-conf", "conf-1", [cc_text("a")], T(1)), cc_asst("c-conf", "conf-2", [cc_text("b")], T(2)), cc_user("c-conf", "next", T(3)))'
   once CLAUDE_CONFIG_DIR="$SCRATCH/cc"
   eq "--once with CLAUDE_CONFIG_DIR exits 0" "$RC" 0
-  ok "under \$CLAUDE_CONFIG_DIR: its two turns, not the one under ~/.claude" 'chk(ids("agent.turn"), exp("agent.turn", CS("c-conf"), "conf-1", "conf-2"))'
+  ok "under \$CLAUDE_CONFIG_DIR: its two responses, not the one under ~/.claude" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", CS("c-conf"), "conf-1", "conf-2"))'
   end_crit
 }
 
@@ -317,7 +330,7 @@ c_R1_AC3() {
   TF="$SCRATCH/l[1]"
   once
   eq "--once through the link exits 0" "$RC" 0
-  ok "the turns of both folders, and no others" 'chk(ids("agent.turn"), sorted(exp("agent.turn", PS("link"), "link-1") + exp("agent.turn", PS("real"), "real-1")))'
+  ok "the responses of both folders, and no others" 'chk(ids("gen_ai.chat"), sorted(exp("gen_ai.chat", PS("link"), "link-1") + exp("gen_ai.chat", PS("real"), "real-1")))'
   end_crit
 }
 
@@ -331,7 +344,7 @@ side = cc_asst("mixed", "side-c", [cc_text("a")], T(1)); side["isSidechain"] = T
 put(ccp("mixed"), cc_asst("mixed", "main-c", [cc_text("a")], T(2)), side, cc_user("mixed", "next", T(3)))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "only the session file of the factory is exported, and no sidechain line of it" 'chk(ids("agent.turn"), sorted(exp("agent.turn", PS("mine"), "p-1") + exp("agent.turn", CS("mixed"), "main-c")))'
+  ok "only the session file of the factory is exported, and no sidechain line of it" 'chk(ids("gen_ai.chat"), sorted(exp("gen_ai.chat", PS("mine"), "p-1") + exp("gen_ai.chat", CS("mixed"), "main-c")))'
   end_crit
 }
 
@@ -359,7 +372,7 @@ c_R1_AC6() {
   once
   chmod -R u+rwx "$SCRATCH/home" 2> /dev/null
   eq "--once exits 0" "$RC" 0
-  ok "the turns of the readable file" 'chk(ids("agent.turn"), exp("agent.turn", PS("good"), "p-1", "p-2"))'
+  ok "the gen_ai.chat spans of the readable session files arrive" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("good"), "p-1", "p-2"))'
   eq "last.json says ok" "$(json_of "$F/state/telemetry/last.json" 'd["ok"]')" true
   end_crit
 }
@@ -372,7 +385,7 @@ c_R1_AC7() {
   eq "disabled --once sends no request" "$(nreq "$M_DIR")" 0
   eq "state/telemetry is not created" "$(ls -d "$F/state/telemetry" 2> /dev/null)" ""
   once
-  ok "contrast: the same files are sent when enabled" 'chk(len(ids("agent.turn")), 3)'
+  ok "contrast: the same files are sent when enabled" 'chk(len(ids("gen_ai.chat")), 3)'
   end_crit
 }
 
@@ -385,12 +398,15 @@ c_R1_AC8() {
   once
   eq "--once exits 0" "$RC" 0
   after=$(fsig "$pi_file" "$cc_file"); eq "after --once: bytes and modification time as before" "$after" "$before"
+  final
+  eq "--final exits 0" "$RC" 0
+  after=$(fsig "$pi_file" "$cc_file"); eq "every session file is unchanged after --final" "$after" "$before"
   rm -f "$F/state/telemetry/cursors.json"
   n=$(nreq "$M_DIR")
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
   track_daemon
-  FROM=$n wait_spans "$M_DIR" 'len(ids("agent.turn")) == 2'
-  eq "the daemon sent the two turns again" "$(FROM=$n q "$M_DIR" 'print(ids("agent.turn") == exp("agent.turn", PS("s-one"), "p-1", "p-2"))')" True
+  FROM=$n wait_spans "$M_DIR" 'len(ids("gen_ai.chat")) == 2'
+  eq "the daemon sent the two responses again" "$(FROM=$n q "$M_DIR" 'print(ids("gen_ai.chat") == exp("gen_ai.chat", PS("s-one"), "p-1", "p-2"))')" True
   tel -- --stop
   after=$(fsig "$pi_file" "$cc_file"); eq "after the daemon's cycle: bytes and modification time as before" "$after" "$before"
   end_crit
@@ -400,16 +416,17 @@ c_R1_AC8() {
 
 c_R2_AC1() {
   begin R2.AC1; start_mock
-  sess 'put(pip("s3"), *pi_head("s3"), pi_asst("p-1"), pi_asst("p-2"), pi_asst("p-3"))
+  sess 'put(pip("s3"), *pi_head("s3"), pi_asst("p-1"), pi_asst("p-2"), pi_asst("p-3"), pi_user("next"))
 put(ccp("cc-a"), cc_asst("cc-a", "msg-a", [cc_think("t")], T(1)), cc_asst("cc-a", "msg-a", [cc_text("x")], T(2)), cc_asst("cc-a", "msg-a", [cc_text("y")], T(3)), cc_user("cc-a", "next", T(4)))
 put(ccp("cc-b"), cc_asst("cc-b", "msg-b", [cc_use("tu-1")], T(1)), cc_res("cc-b", "tu-1", "r1", ts=T(2)), cc_asst("cc-b", "msg-b", [cc_use("tu-2")], T(3)), cc_res("cc-b", "tu-2", "r2", ts=T(4)), cc_user("cc-b", "next", T(5)))
 put(ccp("cc-n"), cc_asst("cc-n", None, [cc_text("x")], T(1)), cc_asst("cc-n", None, [cc_text("y")], T(2)), cc_user("cc-n", "next", T(3)))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "pi: three responses, three spans" 'chk(sorted(s for s in ids("agent.turn") if s in exp("agent.turn", PS("s3"), "p-1", "p-2", "p-3")), exp("agent.turn", PS("s3"), "p-1", "p-2", "p-3"))'
-  ok "Claude Code: three part lines, one span" 'chk(len([s for s in ids("agent.turn") if s == sid("agent.turn", CS("cc-a"), "msg-a")]), 1)'
+  ok "pi: three responses, three spans" 'want = exp("gen_ai.chat", PS("s3"), "p-1", "p-2", "p-3"); chk(sorted(s for s in ids("gen_ai.chat") if s in want), want)'
+  ok "Claude Code: three part lines, one span" 'chk(len([s for s in ids("gen_ai.chat") if s == sid("gen_ai.chat", CS("cc-a"), "msg-a")]), 1)'
   ok "Claude Code: parts around two tool results: one turn, two tool calls as its children" 'p = sid("agent.turn", CS("cc-b"), "msg-b"); chk(sorted((s["parentSpanId"], s["spanId"]) for s in spans() if s["name"] == "agent.tool_call"), sorted((p, sid("agent.tool_call", CS("cc-b"), t)) for t in ("tu-1", "tu-2"))); chk(len([s for s in ids("agent.turn") if s == p]), 1)'
-  ok "two lines without message.id stay two responses: seven turns in all" 'chk(len(ids("agent.turn")), 7)'
+  ok "two lines without message.id stay two responses" 'chk(len([s for s in spans() if s["name"] == "gen_ai.chat" and V(s, "gen_ai.conversation.id") == "cc-n"]), 2)'
+  ok "one gen_ai.chat span per complete response" 'chk(len(ids("gen_ai.chat")), 7); chk(len(set(ids("gen_ai.chat"))), 7)'
   end_crit
 }
 
@@ -418,9 +435,10 @@ c_R2_AC2() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", model="m-one", provider="p-one"), {"type": "model_change", "id": "mc-9", "timestamp": Z, "provider": "p-two", "modelId": "m-three"}, pi_asst("p-2", model=None, provider=None))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_user("c-sess", "next", T(2)))'
   once
-  ok "pi: operation, provider, model, conversation" 'a = A(turn(PS("s-one"), "p-1")); chk([V(turn(PS("s-one"), "p-1"), k) for k in ("gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.conversation.id")], ["chat", "p-one", "m-one", "s-one"])'
-  ok "pi: provider and model of the last model_change when the response has none" 'x = turn(PS("s-one"), "p-2"); chk([V(x, "gen_ai.provider.name"), V(x, "gen_ai.request.model")], ["p-two", "m-three"])'
-  ok "Claude Code: operation, provider, model, conversation" 'x = turn(CS("c-sess"), "msg-1"); chk([V(x, k) for k in ("gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.conversation.id")], ["chat", "anthropic", "c-model", "c-sess"])'
+  keys='["gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.conversation.id"]'
+  ok "pi: operation, provider, model, conversation" "chk([V(chat(PS(\"s-one\"), \"p-1\"), k) for k in $keys], [\"chat\", \"p-one\", \"m-one\", \"s-one\"])"
+  ok "pi: provider and model of the last model_change when the response has none" 'x = chat(PS("s-one"), "p-2"); chk([V(x, "gen_ai.provider.name"), V(x, "gen_ai.request.model")], ["p-two", "m-three"])'
+  ok "the gen_ai.chat span carries the four gen_ai attributes" "chk([V(chat(CS(\"c-sess\"), \"msg-1\"), k) for k in $keys], [\"chat\", \"anthropic\", \"c-model\", \"c-sess\"])"
   end_crit
 }
 
@@ -429,9 +447,9 @@ c_R2_AC3() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", responseModel="m-two"), pi_asst("p-2"))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), model="c-model"), cc_asst("c-sess", "msg-1", [cc_text("b")], T(2), model=None), cc_user("c-sess", "next", T(3)))'
   once
-  ok "pi responseModel is gen_ai.response.model" 'chk(V(turn(PS("s-one"), "p-1"), "gen_ai.response.model"), "m-two")'
-  ok "a pi response without it has no such attribute" 'chk("gen_ai.response.model" in A(turn(PS("s-one"), "p-2")), False)'
-  ok "Claude Code: the message model, kept when a later part omits it" 'x = turn(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model")], ["c-model", "c-model"])'
+  ok "the gen_ai.chat span carries gen_ai.response.model" 'chk(V(chat(PS("s-one"), "p-1"), "gen_ai.response.model"), "m-two")'
+  ok "a pi response without it has no such attribute" 'chk("gen_ai.response.model" in A(chat(PS("s-one"), "p-2")), False)'
+  ok "Claude Code: the message model, kept when a later part omits it" 'x = chat(CS("c-sess"), "msg-1"); chk([V(x, "gen_ai.response.model"), V(x, "gen_ai.request.model")], ["c-model", "c-model"])'
   end_crit
 }
 
@@ -441,9 +459,9 @@ c_R2_AC4() {
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1), usage={"input_tokens": 4, "output_tokens": 196, "cache_read_input_tokens": 1305, "cache_creation_input_tokens": 5824}), cc_user("c-sess", "next", T(2)))'
   once
   keys='["gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.input_tokens"]'
-  ok "pi: 196, 1305, 5824 and 7133, as intValue" "x = turn(PS(\"s-one\"), \"p-1\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": v} for v in (\"196\", \"1305\", \"5824\", \"7133\")])"
-  ok "Claude Code: the same four values" "x = turn(CS(\"c-sess\"), \"msg-1\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": v} for v in (\"196\", \"1305\", \"5824\", \"7133\")])"
-  ok "pi without usage: the four at 0" "x = turn(PS(\"s-one\"), \"p-2\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": \"0\"}] * 4)"
+  ok "pi: 196, 1305, 5824 and 7133, as intValue" "x = chat(PS(\"s-one\"), \"p-1\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": v} for v in (\"196\", \"1305\", \"5824\", \"7133\")])"
+  ok "the four token attributes of the gen_ai.chat span are integers" "x = chat(CS(\"c-sess\"), \"msg-1\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": v} for v in (\"196\", \"1305\", \"5824\", \"7133\")])"
+  ok "pi without usage: the four at 0" "x = chat(PS(\"s-one\"), \"p-2\"); chk([A(x).get(k) for k in $keys], [{\"intValue\": \"0\"}] * 4)"
   end_crit
 }
 
@@ -456,13 +474,13 @@ old = time.time() - 61
 os.utime(ccp("c-late"), (old, old))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "three parts of 50: output tokens once" 'chk(A(turn(CS("c-t"), "msg-t")).get("gen_ai.usage.output_tokens"), {"intValue": "50"})'
-  ok "the response idle for 61 seconds is sent, with 7" 'chk(A(turn(CS("c-late"), "msg-late")).get("gen_ai.usage.output_tokens"), {"intValue": "7"})'
+  ok "three parts of 50: output tokens once" 'chk(A(chat(CS("c-t"), "msg-t")).get("gen_ai.usage.output_tokens"), {"intValue": "50"})'
+  ok "the response idle for 61 seconds is sent, with 7" 'chk(A(chat(CS("c-late"), "msg-late")).get("gen_ai.usage.output_tokens"), {"intValue": "7"})'
   local n; n=$(nreq "$M_DIR")
   sess 'put(ccp("c-late"), cc_asst("c-late", "msg-late", [cc_use("tu-late")], T(11), usage={"input_tokens": 1, "output_tokens": 9, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}), cc_res("c-late", "tu-late", "r", ts=T(12)), cc_user("c-late", "next", T(13)))'
   once
   eq "the second --once exits 0" "$RC" 0
-  ok "a late part: no new turn, one tool call whose parent is the delivered turn" "x = [s for s in spans() if s[\"name\"] == \"agent.tool_call\"]; chk([s[\"parentSpanId\"] for s in x], [sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")]); chk(ids(\"agent.turn\").count(sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")), 1)"
+  ok "a late part: no new response, one tool call whose parent is the turn of the delivered one" "x = [s for s in spans() if s[\"name\"] == \"agent.tool_call\"]; chk([s[\"parentSpanId\"] for s in x], [sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")]); chk(ids(\"gen_ai.chat\").count(sid(\"gen_ai.chat\", CS(\"c-late\"), \"msg-late\")), 1); chk(ids(\"agent.turn\").count(sid(\"agent.turn\", CS(\"c-late\"), \"msg-late\")), 1)"
   eq "no request was lost: the second run sent a request" "$([ "$(nreq "$M_DIR")" -gt "$n" ] && echo yes)" yes
   end_crit
 }
@@ -472,31 +490,31 @@ c_R2_AC6() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", usage={"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": 0.033317}}), pi_asst("p-2", usage={"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": 2}}))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1)), cc_user("c-sess", "next", T(2)))'
   once
-  ok "0.033317 as doubleValue" 'chk(A(turn(PS("s-one"), "p-1")).get("factory.cost.estimated_usd"), {"doubleValue": 0.033317})'
-  ok "the integer 2 as doubleValue, not intValue" 'x = A(turn(PS("s-one"), "p-2")).get("factory.cost.estimated_usd"); chk(list(x or {}), ["doubleValue"]); chk(x["doubleValue"], 2)'
-  ok "Claude Code: no cost" 'chk("factory.cost.estimated_usd" in A(turn(CS("c-sess"), "msg-1")), False)'
+  ok "the gen_ai.chat span carries the cost as a double" 'chk(A(chat(PS("s-one"), "p-1")).get("factory.cost.estimated_usd"), {"doubleValue": 0.033317})'
+  ok "the integer 2 as doubleValue, not intValue" 'x = A(chat(PS("s-one"), "p-2")).get("factory.cost.estimated_usd"); chk(list(x or {}), ["doubleValue"]); chk(x["doubleValue"], 2)'
+  ok "Claude Code: no cost" 'chk("factory.cost.estimated_usd" in A(chat(CS("c-sess"), "msg-1")), False)'
   end_crit
 }
 
 c_R2_AC7() {
   begin R2.AC7; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))
-put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1)), cc_user("c-sess", "next", T(2)))'
-  once
-  ok "pi: agent.kind pi" 'chk(V(turn(PS("s-one"), "p-1"), "agent.kind"), "pi")'
-  ok "Claude Code: agent.kind claude" 'chk(V(turn(CS("c-sess"), "msg-1"), "agent.kind"), "claude")'
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"))
+put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], T(1)), cc_res("c-sess", "tu-1", ts=T(2)), cc_user("c-sess", "next", T(3)))'
+  final
+  ok "agent.kind is on the agent.session, agent.turn, gen_ai.chat and agent.tool_call spans" 'x = {(s["name"], V(s, "agent.kind")) for s in spans() if V(s, "gen_ai.conversation.id") == "s-one" or s["spanId"] == sid("agent.tool_call", PS("s-one"), "tc-1")}; chk(sorted(x), sorted((n, "pi") for n in ("agent.session", "agent.turn", "gen_ai.chat", "agent.tool_call")))'
+  ok "Claude Code: claude on the same four" 'x = {(s["name"], V(s, "agent.kind")) for s in spans() if V(s, "gen_ai.conversation.id") == "c-sess" or s["spanId"] == sid("agent.tool_call", CS("c-sess"), "tu-1")}; chk(sorted(x), sorted((n, "claude") for n in ("agent.session", "agent.turn", "gen_ai.chat", "agent.tool_call")))'
   end_crit
 }
 
 c_R2_AC8() {
   begin R2.AC8; start_mock
-  sess 'put(pip("named"), *pi_head("named", name="wf-spec"), pi_asst("p-1"))
+  sess 'put(pip("named"), *pi_head("named", name="wf-spec"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"))
 put(pip("plain"), *pi_head("plain"), pi_asst("p-2"))
 put(ccp("c-sess"), cc("c-sess", "agent-name", agentName="wf-impl"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1)), cc_user("c-sess", "next", T(2)))'
-  once
-  ok "pi: agent.name and gen_ai.agent.name" 'x = turn(PS("named"), "p-1"); chk([V(x, "agent.name"), V(x, "gen_ai.agent.name")], ["wf-spec", "wf-spec"])'
-  ok "Claude Code: both names from agentName" 'x = turn(CS("c-sess"), "msg-1"); chk([V(x, "agent.name"), V(x, "gen_ai.agent.name")], ["wf-impl", "wf-impl"])'
-  ok "an unnamed pi session carries neither" 'x = A(turn(PS("plain"), "p-2")); chk(["agent.name" in x, "gen_ai.agent.name" in x], [False, False])'
+  final
+  ok "agent.name and gen_ai.agent.name are on the agent.session, agent.turn, gen_ai.chat and agent.tool_call spans" 'x = [by()[session(PS("named"), "")], turn(PS("named"), "p-1"), chat(PS("named"), "p-1"), call(PS("named"), "tc-1")]; chk([(V(s, "agent.name"), V(s, "gen_ai.agent.name")) for s in x], [("wf-spec", "wf-spec")] * 4)'
+  ok "Claude Code: both names from agentName" 'x = [by()[session(CS("c-sess"), "")], turn(CS("c-sess"), "msg-1"), chat(CS("c-sess"), "msg-1")]; chk([(V(s, "agent.name"), V(s, "gen_ai.agent.name")) for s in x], [("wf-impl", "wf-impl")] * 3)'
+  ok "an unnamed pi session carries neither" 'x = [A(s) for s in (by()[session(PS("plain"), "")], turn(PS("plain"), "p-2"), chat(PS("plain"), "p-2"))]; chk([("agent.name" in a, "gen_ai.agent.name" in a) for a in x], [(False, False)] * 3)'
   end_crit
 }
 
@@ -505,9 +523,9 @@ c_R2_AC9() {
   printf 'wf-spec\tspec\tpi\tall\t--x\n' > "$F/team.tsv"
   sess 'put(pip("a"), *pi_head("a", name="wf-spec"), pi_asst("p-1"))
 put(pip("b"), *pi_head("b", name="wf-none"), pi_asst("p-2"))'
-  once
-  ok "a row of team.tsv gives agent.role" 'chk(V(turn(PS("a"), "p-1"), "agent.role"), "spec")'
-  ok "an agent without a row has no agent.role" 'chk("agent.role" in A(turn(PS("b"), "p-2")), False)'
+  final
+  ok "agent.role is on the agent.session, agent.turn and gen_ai.chat spans" 'x = [by()[session(PS("a"), "")], turn(PS("a"), "p-1"), chat(PS("a"), "p-1")]; chk([V(s, "agent.role") for s in x], ["spec"] * 3)'
+  ok "an agent without a row has no agent.role" 'x = [by()[session(PS("b"), "")], turn(PS("b"), "p-2"), chat(PS("b"), "p-2")]; chk(["agent.role" in A(s) for s in x], [False] * 3)'
   end_crit
 }
 
@@ -517,9 +535,9 @@ c_R2_AC10() {
   printf 'wf-spec\tp-7\tt-1\n' > "$F/state/panes.tsv"
   sess 'put(pip("a"), *pi_head("a", name="wf-spec"), pi_asst("p-1"))
 put(pip("b"), *pi_head("b", name="wf-none"), pi_asst("p-2"))'
-  once
-  ok "a row of panes.tsv gives agent.pane" 'chk(V(turn(PS("a"), "p-1"), "agent.pane"), "p-7")'
-  ok "an agent without a row has no agent.pane" 'chk("agent.pane" in A(turn(PS("b"), "p-2")), False)'
+  final
+  ok "agent.pane is on the agent.session, agent.turn and gen_ai.chat spans" 'x = [by()[session(PS("a"), "")], turn(PS("a"), "p-1"), chat(PS("a"), "p-1")]; chk([V(s, "agent.pane") for s in x], ["p-7"] * 3)'
+  ok "an agent without a row has no agent.pane" 'x = [by()[session(PS("b"), "")], turn(PS("b"), "p-2"), chat(PS("b"), "p-2")]; chk(["agent.pane" in A(s) for s in x], [False] * 3)'
   end_crit
 }
 
@@ -528,9 +546,9 @@ c_R2_AC11() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", ms=1767225600000, dur=6758), pi_asst("p-2", ms=1767225620000, dur=None), pi_asst("p-3", ms=1767225630000, dur=-5))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "T and T + 6758 ms, as nanoseconds" 'x = turn(PS("s-one"), "p-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225606758000000"])'
-  ok "no durationMs: end = start" 'x = turn(PS("s-one"), "p-2"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225620000000000"] * 2)'
-  ok "negative durationMs: end = start" 'x = turn(PS("s-one"), "p-3"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225630000000000"] * 2)'
+  ok "the pi gen_ai.chat span ends durationMs after its start" 'x = chat(PS("s-one"), "p-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225606758000000"])'
+  ok "no durationMs: end = start" 'x = chat(PS("s-one"), "p-2"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225620000000000"] * 2)'
+  ok "negative durationMs: end = start" 'x = chat(PS("s-one"), "p-3"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225630000000000"] * 2)'
   end_crit
 }
 
@@ -540,8 +558,8 @@ c_R2_AC12() {
 put(ccp("c-two"), cc_asst("c-two", "msg-2", [cc_text("a")], "2026-01-01T00:00:05.250Z"), cc_user("c-two", "next", "2026-01-01T00:00:06.000Z"))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "start = the time of the line before, end = the last part" 'x = turn(CS("c-one"), "msg-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225601250000000", "1767225603123456789"])'
-  ok "a response on the first line starts at its own time" 'x = turn(CS("c-two"), "msg-2"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225605250000000"] * 2)'
+  ok "the Claude Code gen_ai.chat span starts at the line before its first line and ends at its last line" 'x = chat(CS("c-one"), "msg-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225601250000000", "1767225603123456789"])'
+  ok "a response on the first line starts at its own time" 'x = chat(CS("c-two"), "msg-2"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225605250000000"] * 2)'
   end_crit
 }
 
@@ -549,22 +567,22 @@ c_R2_AC13() {
   begin R2.AC13; start_mock
   sess 'put(ccp("c-held"), cc_asst("c-held", "msg-h", [cc_think("a")], "2026-01-01T00:00:01.000Z"))'
   once
-  ok "the first part alone: no agent.turn" 'chk(ids("agent.turn"), [])'
+  ok "the first part alone: no gen_ai.chat" 'chk(ids("gen_ai.chat"), [])'
   sess 'put(ccp("c-held"), cc_asst("c-held", "msg-h", [cc_text("b")], "2026-01-01T00:00:02.500Z"), cc("c-held", "system", "2026-01-01T00:00:03.000Z", subtype="turn_duration"))'
   once
-  ok "a second part and a system line: still none" 'chk(ids("agent.turn"), [])'
+  ok "a second part and a system line: still none" 'chk(ids("gen_ai.chat"), [])'
   sess 'put(ccp("c-held"), cc_user("c-held", "next", "2026-01-01T00:00:04.000Z"))'
   once
-  ok "a prompt: one span, end = the second part" 'x = by()[sid("agent.turn", CS("c-held"), "msg-h")]; chk([len(ids("agent.turn")), x["endTimeUnixNano"]], [1, "1767225602500000000"])'
+  ok "the held Claude Code response sends no gen_ai.chat span until it is released" 'x = by()[sid("gen_ai.chat", CS("c-held"), "msg-h")]; chk([len(ids("gen_ai.chat")), x["endTimeUnixNano"]], [1, "1767225602500000000"])'
   second_factory two "second round"
   start_mock
   sess 'put(ccp("c-idle"), cc_asst("c-idle", "msg-i", [cc_think("a")], "2026-01-01T00:00:01.000Z"), cc_asst("c-idle", "msg-i", [cc_text("b")], "2026-01-01T00:00:02.000Z"))'
   once
-  ok "a second file ending the same way: none" 'chk(ids("agent.turn"), [])'
+  ok "a second file ending the same way: none" 'chk(ids("gen_ai.chat"), [])'
   sess 'old = time.time() - 61
 os.utime(ccp("c-idle"), (old, old))'
   once
-  ok "the file idle for 61 seconds: its turn" 'chk(ids("agent.turn"), exp("agent.turn", CS("c-idle"), "msg-i"))'
+  ok "the file idle for 61 seconds: its response" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", CS("c-idle"), "msg-i"))'
   end_crit
 }
 
@@ -584,9 +602,9 @@ c_R2_AC15() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", responseId="r-one"), pi_asst("p-2"))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-one", [cc_text("a")], T(1)), cc_user("c-sess", "next", T(2)))'
   once
-  ok "pi responseId" 'chk(V(turn(PS("s-one"), "p-1"), "gen_ai.response.id"), "r-one")'
-  ok "a pi response without it has none" 'chk("gen_ai.response.id" in A(turn(PS("s-one"), "p-2")), False)'
-  ok "Claude Code message.id" 'chk(V(turn(CS("c-sess"), "msg-one"), "gen_ai.response.id"), "msg-one")'
+  ok "the gen_ai.chat span carries gen_ai.response.id" 'chk(V(chat(PS("s-one"), "p-1"), "gen_ai.response.id"), "r-one")'
+  ok "a pi response without it has none" 'chk("gen_ai.response.id" in A(chat(PS("s-one"), "p-2")), False)'
+  ok "Claude Code message.id" 'chk(V(chat(CS("c-sess"), "msg-one"), "gen_ai.response.id"), "msg-one")'
   end_crit
 }
 
@@ -604,11 +622,12 @@ put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1"), cc_use("tu-2")], 
 
 c_R3_AC2() {
   begin R3.AC2; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1"), pi_call("tc-2")]), pi_res("tc-1"), pi_res("tc-2"))
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1"), pi_call("tc-2")]), pi_res("tc-1"), pi_res("tc-2"), pi_user("next"))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1"), cc_use("tu-2")], T(1)), cc_res("c-sess", "tu-1", ts=T(2)), cc_res("c-sess", "tu-2", ts=T(3)), cc_user("c-sess", "next", T(4)))'
   once
   ok "pi: parent and trace of each call are the turn's" 'p = turn(PS("s-one"), "p-1"); chk([(call(PS("s-one"), c)["parentSpanId"], call(PS("s-one"), c)["traceId"]) for c in ("tc-1", "tc-2")], [(p["spanId"], p["traceId"])] * 2)'
   ok "Claude Code: the same" 'p = turn(CS("c-sess"), "msg-1"); chk([(call(CS("c-sess"), c)["parentSpanId"], call(CS("c-sess"), c)["traceId"]) for c in ("tu-1", "tu-2")], [(p["spanId"], p["traceId"])] * 2)'
+  ok "the agent.tool_call span and the gen_ai.chat span of a response have its agent.turn span as parent" 'p = sid("agent.turn", PS("s-one"), "p-1"); chk([call(PS("s-one"), "tc-1")["parentSpanId"], chat(PS("s-one"), "p-1")["parentSpanId"], turn(PS("s-one"), "p-1")["spanId"]], [p, p, p])'
   end_crit
 }
 
@@ -621,6 +640,7 @@ c_R3_AC3() {
   once
   ok "operation, tool name, call id" 'x = call(PS("s-one"), "toolu_x"); chk([V(x, "gen_ai.operation.name"), V(x, "gen_ai.tool.name"), V(x, "gen_ai.tool.call.id")], ["execute_tool", "bash", "toolu_x"])'
   ok "the agent attributes of the session" 'x = call(PS("s-one"), "toolu_x"); chk([V(x, k) for k in ("agent.name", "agent.kind", "agent.role", "agent.pane")], ["wf-spec", "pi", "spec", "p-7"])'
+  ok "the agent.tool_call span carries execute_tool, the tool name and the call id, beside a gen_ai.chat span" 'x = call(PS("s-one"), "toolu_x"); chk([V(x, "gen_ai.operation.name"), V(x, "gen_ai.tool.name"), V(x, "gen_ai.tool.call.id"), chat(PS("s-one"), "p-1")["parentSpanId"]], ["execute_tool", "bash", "toolu_x", x["parentSpanId"]])'
   end_crit
 }
 
@@ -656,7 +676,7 @@ c_R3_AC7() {
   begin R3.AC7; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("call-9")]))'
   once
-  ok "the turn, and no tool call" 'chk([ids("agent.turn"), ids("agent.tool_call")], [exp("agent.turn", PS("s-one"), "p-1"), []])'
+  ok "the gen_ai.chat span arrives and no agent.tool_call span while the result is missing" 'chk([ids("gen_ai.chat"), ids("agent.tool_call")], [exp("gen_ai.chat", PS("s-one"), "p-1"), []])'
   local n; n=$(nreq "$M_DIR")
   sess 'put(pip("s-one"), pi_res("call-9"))'
   once
@@ -673,9 +693,9 @@ c_R4_AC1() {
   begin R4.AC1; start_mock; write_status
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: read the board"), pi_asst("p-1"), pi_asst("p-2"))
 put(ccp("c-sess"), cc_user("c-sess", "Item C: read the board", T(1)), cc_asst("c-sess", "msg-1", [cc_text("a")], T(2)), cc_user("c-sess", "next", T(3)))'
-  once
-  ok "pi: both turns in the trace of item C" 'chk([turn(PS("s-one"), r)["traceId"] for r in ("p-1", "p-2")], [tid("C")] * 2)'
-  ok "Claude Code: the turn in the trace of item C" 'chk(turn(CS("c-sess"), "msg-1")["traceId"], tid("C"))'
+  final
+  ok "the agent.turn and gen_ai.chat spans after the prompt are in the trace of item C" 'chk([f(PS("s-one"), r)["traceId"] for r in ("p-1", "p-2") for f in (turn, chat)], [tid("C")] * 4)'
+  ok "Claude Code: the same" 'chk([f(CS("c-sess"), "msg-1")["traceId"] for f in (turn, chat)], [tid("C")] * 2)'
   end_crit
 }
 
@@ -683,19 +703,21 @@ c_R4_AC2() {
   begin R4.AC2; start_mock; write_status
   sess 'put(pip("a"), *pi_head("a"), pi_user("go on with board/A-core.md"), pi_asst("p-a"))
 put(pip("b"), *pi_head("b"), pi_user("read board/A-otel-core-and-exporter.md"), pi_asst("p-b"))
-put(pip("c"), *pi_head("c"), pi_user("compare board/A-x.md and board/C-y.md"), pi_asst("p-c"))'
-  once
-  ok "one board file: item A" 'chk(turn(PS("a"), "p-a")["traceId"], tid("A"))'
-  ok "a board file whose name holds dashes: item A, not a longer id" 'chk(turn(PS("b"), "p-b")["traceId"], tid("A"))'
-  ok "two board files: the trace of the round" 'chk(turn(PS("c"), "p-c")["traceId"], tid())'
+put(pip("c"), *pi_head("c"), pi_user("compare board/A-x.md and board/C-y.md"), pi_asst("p-c"))
+put(pip("d"), *pi_head("d"), pi_user("go on with board/C-session-tracing.md"), pi_asst("p-d"))'
+  final
+  ok "one board file: item A" 'chk(chat(PS("a"), "p-a")["traceId"], tid("A"))'
+  ok "a board file whose name holds dashes: item A, not a longer id" 'chk(chat(PS("b"), "p-b")["traceId"], tid("A"))'
+  ok "two board files: the trace of the round" 'chk(chat(PS("c"), "p-c")["traceId"], tid())'
+  ok "the agent.turn and gen_ai.chat spans after the prompt that names board/C- are in the trace of item C" 'chk([f(PS("d"), "p-d")["traceId"] for f in (turn, chat)], [tid("C")] * 2)'
   end_crit
 }
 
 c_R4_AC3() {
   begin R4.AC3; start_mock; write_status
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: start"), pi_asst("p-1"), pi_user("continue"), pi_asst("p-2"), pi_user("Item A: start"), pi_asst("p-3"))'
-  once
-  ok "C, C, then A" 'chk([turn(PS("s-one"), r)["traceId"] for r in ("p-1", "p-2", "p-3")], [tid("C"), tid("C"), tid("A")])'
+  final
+  ok "the agent.turn and gen_ai.chat spans keep the item of the last prompt that named one" 'chk([f(PS("s-one"), r)["traceId"] for r in ("p-1", "p-2", "p-3") for f in (turn, chat)], [tid("C")] * 4 + [tid("A")] * 2)'
   end_crit
 }
 
@@ -704,29 +726,29 @@ c_R4_AC4() {
   sess 'put(pip("s-one"), *pi_head("s-one"),
   pi_asst("p-1", parts=[pi_call("tc-1", "read", {"path": "wt/repo/core/x.py"})]), pi_res("tc-1"),
   pi_asst("p-2", parts=[pi_call("tc-2", "read", {"path": "wt/repo/core/y.py"}), pi_call("tc-3", "read", {"path": "wt/repo/session-tracing/z.py"})]), pi_res("tc-2"), pi_res("tc-3"))'
-  once
-  ok "a path of the worktree of item A: its trace" 'chk(turn(PS("s-one"), "p-1")["traceId"], tid("A"))'
-  ok "paths of the worktrees of two items: the round" 'chk(turn(PS("s-one"), "p-2")["traceId"], tid())'
+  final
+  ok "the agent.turn and gen_ai.chat spans of the response are in the trace of the item of its worktree" 'chk([f(PS("s-one"), "p-1")["traceId"] for f in (turn, chat)], [tid("A")] * 2)'
+  ok "paths of the worktrees of two items: the round" 'chk([f(PS("s-one"), "p-2")["traceId"] for f in (turn, chat)], [tid()] * 2)'
   end_crit
 }
 
 c_R4_AC5() {
   begin R4.AC5; start_mock; write_status
   sess 'put(pip("s-one"), *pi_head("s-one", name="wf-impl"), pi_asst("p-1"))'
-  once
-  ok "the holder of item A only: its trace" 'chk(turn(PS("s-one"), "p-1")["traceId"], tid("A"))'
+  final
+  ok "the agent.turn and gen_ai.chat spans of the response are in the trace of the item its agent holds" 'chk([f(PS("s-one"), "p-1")["traceId"] for f in (turn, chat)], [tid("A")] * 2)'
   write_status '| 1 | A | core | implementation | wf-impl | |' '| 2 | C | session-tracing | spec | wf-impl, wf-spec | |'
   sess 'put(pip("s-two"), *pi_head("s-two", name="wf-impl"), pi_asst("p-2"))'
-  once
-  ok "the holder of A and C: the round" 'chk(turn(PS("s-two"), "p-2")["traceId"], tid())'
+  final
+  ok "the holder of A and C: the round" 'chk(chat(PS("s-two"), "p-2")["traceId"], tid())'
   end_crit
 }
 
 c_R4_AC6() {
   begin R4.AC6; start_mock; write_status
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("hello"), pi_asst("p-1", parts=[pi_call("tc-1", "bash", {"command": "ls"})]), pi_res("tc-1"))'
-  once
-  ok "no item at all: the trace of the round" 'chk(turn(PS("s-one"), "p-1")["traceId"], tid())'
+  final
+  ok "the agent.turn and gen_ai.chat spans of the response are in the trace of the round" 'chk([f(PS("s-one"), "p-1")["traceId"] for f in (turn, chat)], [tid()] * 2)'
   end_crit
 }
 
@@ -736,32 +758,32 @@ c_R4_AC7() {
 put(pip("s2"), *pi_head("s2"), pi_asst("p-2", parts=[pi_call("tc-2", "read", {"path": "wt/repo/core/x.py"})]), pi_res("tc-2"))
 put(pip("s3"), *pi_head("s3", name="wf-impl"), pi_asst("p-3"))
 put(pip("s4"), *pi_head("s4"), pi_user("hello"), pi_asst("p-4"))'
-  once
-  keys='["factory.item.id", "factory.item.phase", "factory.item.source"]'
-  ok "prompt: C, spec, prompt" "chk([V(turn(PS(\"s1\"), \"p-1\"), k) for k in $keys], [\"C\", \"spec\", \"prompt\"])"
-  ok "path: A, implementation, path" "chk([V(turn(PS(\"s2\"), \"p-2\"), k) for k in $keys], [\"A\", \"implementation\", \"path\"])"
-  ok "holder: A, implementation, holder" "chk([V(turn(PS(\"s3\"), \"p-3\"), k) for k in $keys], [\"A\", \"implementation\", \"holder\"])"
-  ok "the round: none of the three" "chk([k in A(turn(PS(\"s4\"), \"p-4\")) for k in $keys], [False] * 3)"
-  ok "the tool call of the path response carries the item and the source" 'x = call(PS("s2"), "tc-2"); chk([V(x, "factory.item.id"), V(x, "factory.item.source")], ["A", "path"])'
+  final
+  keys='["factory.item.id", "factory.item.source", "factory.item.phase"]'
+  ok "prompt: C, prompt" "chk([V(chat(PS(\"s1\"), \"p-1\"), k) for k in $keys], [\"C\", \"prompt\", None])"
+  ok "path: A, path" "chk([V(chat(PS(\"s2\"), \"p-2\"), k) for k in $keys], [\"A\", \"path\", None])"
+  ok "holder: A, holder" "chk([V(chat(PS(\"s3\"), \"p-3\"), k) for k in $keys], [\"A\", \"holder\", None])"
+  ok "the round: none of them" "chk([k in A(f(PS(\"s4\"), \"p-4\")) for k in $keys for f in (turn, chat)], [False] * 6)"
+  ok "the agent.turn, gen_ai.chat and agent.tool_call spans carry factory.item.id and factory.item.source and no factory.item.phase" "x = [turn(PS(\"s2\"), \"p-2\"), chat(PS(\"s2\"), \"p-2\"), call(PS(\"s2\"), \"tc-2\")]; chk([[V(s, k) for k in $keys] for s in x], [[\"A\", \"path\", None]] * 3)"
   end_crit
 }
 
 c_R4_AC8() {
   begin R4.AC8; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1"))'
-  once
-  eq "no STATUS.md: --once exits 0" "$RC" 0
-  ok "the trace of the round" 'chk(turn(PS("s-one"), "p-1")["traceId"], tid())'
+  final
+  eq "no STATUS.md: --final exits 0" "$RC" 0
+  ok "without the Items table the agent.turn and gen_ai.chat spans are in the trace of the round" 'chk([f(PS("s-one"), "p-1")["traceId"] for f in (turn, chat)], [tid()] * 2)'
   second_factory two "second round"; write_status
   start_mock
   sess 'put(pip("s-two"), *pi_head("s-two"), pi_user("Item C: go"), pi_asst("p-1"))'
   once
-  ok "with the table: item C" 'chk(turn(PS("s-two"), "p-1")["traceId"], tid("C"))'
+  ok "with the table: item C" 'chk(chat(PS("s-two"), "p-1")["traceId"], tid("C"))'
   rm -f "$F2/board/STATUS.md"
   sess 'put(pip("s-two"), pi_asst("p-2"))'
   once
   eq "STATUS.md removed between cycles: --once exits 0" "$RC" 0
-  ok "the new turn is in the trace of the round" 'chk(turn(PS("s-two"), "p-2")["traceId"], tid())'
+  ok "the new response is in the trace of the round" 'chk(chat(PS("s-two"), "p-2")["traceId"], tid())'
   end_crit
 }
 
@@ -780,14 +802,14 @@ put(pip("s-two"), *pi_head("s-two"), pi_compaction("cp-2"))'
 c_R5_AC1() {
   begin R5.AC1; start_mock; write_status
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: read the board"), pi_asst("p-1"), pi_asst("p-2"))'
-  once
-  ok "one link: the trace of the round and the span of the round" 'x = [turn(PS("s-one"), r) for r in ("p-1", "p-2")]; chk([s["links"] for s in x], [[{"traceId": tid(), "spanId": RSPAN}]] * 2); import re; chk(bool(re.fullmatch("[0-9a-f]{16}", RSPAN)) and set(RSPAN) != {"0"}, True)'
+  final
+  ok "the agent.turn span in the trace of the item has one link to the round, and its gen_ai.chat span none" 'x = [turn(PS("s-one"), r) for r in ("p-1", "p-2")]; chk([[s["links"] for s in x], [chat(PS("s-one"), r).get("links", []) for r in ("p-1", "p-2")]], [[[{"traceId": tid(), "spanId": RSPAN}]] * 2, [[]] * 2]); import re; chk(bool(re.fullmatch("[0-9a-f]{16}", RSPAN)) and set(RSPAN) != {"0"}, True)'
   end_crit
 }
 
 c_R5_AC2() {
   begin R5.AC2; start_mock; write_status
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: one"), pi_asst("p-1"))'
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: one"), pi_asst("p-1"), pi_user("next"))'
   once
   local n; n=$(nreq "$M_DIR")
   sess 'put(ccp("c-sess"), cc_user("c-sess", "Item A: two", T(1)), cc_asst("c-sess", "msg-1", [cc_text("a")], T(2)), cc_user("c-sess", "next", T(3)))'
@@ -801,8 +823,8 @@ c_R5_AC3() {
   mkdir -p "$F/state/telemetry"
   printf '%s\n' '{"kind":"span","name":"spool-1","start":1764843000,"end":1764843001}' >> "$F/state/telemetry/events.jsonl"
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("hello"), pi_asst("p-1"))'
-  once
-  ok "a span of the trace of the round has no links" 'chk(turn(PS("s-one"), "p-1").get("links", []), [])'
+  final
+  ok "the agent.turn span in the trace of the round has no link, and its gen_ai.chat span none" 'chk([turn(PS("s-one"), "p-1").get("links", []), chat(PS("s-one"), "p-1").get("links", [])], [[], []])'
   ok "contrast: a span of the spool without links has none" 'chk([s.get("links", []) for s in spans() if s["name"] == "spool-1"], [[]])'
   end_crit
 }
@@ -813,14 +835,16 @@ c_R6_AC1() {
   begin R6.AC1; start_mock; write_status
   sess 'marker_pi("m-pi"); marker_cc("m-cc")'
   once
-  ok "capture unset: the spans arrive" 'chk(len(ids("agent.turn")), 4)'
+  ok "capture unset: the spans arrive" 'chk(len(ids("gen_ai.chat")), 4)'
   ok "capture unset: no body holds a marker" 'chk([m for m in ("prompt-marker-11", "thinking-marker-12", "text-marker-13", "args-marker-14", "result-marker-15") if m in T], [])'
   second_factory two "second round"
   start_mock
   sess 'marker_pi("m-pi"); marker_cc("m-cc")'
   once FACTORY_OTEL_CAPTURE=metadata
-  ok "metadata: the spans arrive" 'chk(len(ids("agent.turn")), 4); chk(len(ids("agent.tool_call")), 2)'
-  ok "metadata: no body holds a marker" 'chk([m for m in ("prompt-marker-11", "thinking-marker-12", "text-marker-13", "args-marker-14", "result-marker-15") if m in T], [])'
+  ok "metadata: the spans arrive" 'chk(len(ids("gen_ai.chat")), 4); chk(len(ids("agent.tool_call")), 2)'
+  final FACTORY_OTEL_CAPTURE=metadata
+  eq "--final exits 0" "$RC" 0
+  ok "after --final no received span holds a text of the session in metadata capture" 'chk([bool(named("agent.session")), [m for m in ("prompt-marker-11", "thinking-marker-12", "text-marker-13", "args-marker-14", "result-marker-15") if m in T]], [True, []])'
   end_crit
 }
 
@@ -830,12 +854,14 @@ c_R6_AC2() {
 put(pip("late"), *pi_head("late"), pi_user("prompt-marker-21"))
 put(ccp("split"), cc_user("split", "go", T(1)), cc_asst("split", "msg-s", [cc_think("thinking-marker-31")], T(2)), cc_asst("split", "msg-s", [cc_text("text-marker-32")], T(3)), cc_user("split", "next", T(4)))'
   tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
-  ok "the first turn of each file: prompt, thinking and text, each in an attribute" 'chk([[V(turn(s, i), k) for k in ("factory.prompt", "factory.thinking", "factory.completion")] for s, i in ((PS("m-pi"), "pm-1"), (CS("m-cc"), "cm-1"))], [["prompt-marker-11", "thinking-marker-12", "text-marker-13"]] * 2)'
-  ok "the second turn, after a tool result: no prompt" 'chk([[k for k, v in A(turn(s, i)).items() if "prompt-marker-11" in str(v)] + ["factory.prompt"] * ("factory.prompt" in A(turn(s, i))) for s, i in ((PS("m-pi"), "pm-2"), (CS("m-cc"), "cm-2"))], [[], []])'
-  ok "Claude Code: thinking and text from two part lines" 'x = turn(CS("split"), "msg-s"); chk([V(x, "factory.thinking"), V(x, "factory.completion")], ["thinking-marker-31", "text-marker-32"])'
+  ok "the first response of each file: prompt, thinking and text, each in an attribute" 'chk([[V(chat(s, i), k) for k in ("factory.prompt", "factory.thinking", "factory.completion")] for s, i in ((PS("m-pi"), "pm-1"), (CS("m-cc"), "cm-1"))], [["prompt-marker-11", "thinking-marker-12", "text-marker-13"]] * 2)'
+  ok "the second response, after a tool result: no prompt" 'chk([[k for k, v in A(chat(s, i)).items() if "prompt-marker-11" in str(v)] + ["factory.prompt"] * ("factory.prompt" in A(chat(s, i))) for s, i in ((PS("m-pi"), "pm-2"), (CS("m-cc"), "cm-2"))], [[], []])'
+  ok "Claude Code: thinking and text from two part lines" 'x = chat(CS("split"), "msg-s"); chk([V(x, "factory.thinking"), V(x, "factory.completion")], ["thinking-marker-31", "text-marker-32"])'
   sess 'put(pip("late"), pi_asst("late-1", parts=[pi_text("answer")]))'
   tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
-  ok "a prompt exported by an earlier cycle is read again for its response" 'chk(V(turn(PS("late"), "late-1"), "factory.prompt"), "prompt-marker-21")'
+  ok "a prompt exported by an earlier cycle is read again for its response" 'chk(V(chat(PS("late"), "late-1"), "factory.prompt"), "prompt-marker-21")'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --final
+  ok "the prompt, the thinking and the completion are on the gen_ai.chat span and on no agent.turn or agent.session span" 'x = [s for s in spans() if s["name"] in ("agent.turn", "agent.session")]; chk([bool(named("agent.turn")), bool(named("agent.session")), [s["name"] for s in x if any(k in A(s) for k in ("factory.prompt", "factory.thinking", "factory.completion")) or "marker" in json.dumps(s)]], [True, True, []])'
   end_crit
 }
 
@@ -864,11 +890,12 @@ put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1", "bash
 
 c_R6_AC5() {
   begin R6.AC5; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1", text="r" * 70000))'
-  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_text("t" * 70000), pi_call("tc-1")]), pi_res("tc-1", text="r" * 70000))'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --final
   ok "the result arrives with at most 65536 bytes" 'chk(len(V(call(PS("s-one"), "tc-1"), "gen_ai.tool.call.result").encode()) <= 65536, True)'
   ok "its span has truncated = true" 'chk(A(call(PS("s-one"), "tc-1")).get("truncated"), {"boolValue": True})'
-  ok "the span of its response has no truncated attribute" 'chk("truncated" in A(turn(PS("s-one"), "p-1")), False)'
+  ok "the cut text and truncated are on the gen_ai.chat span" 'x = chat(PS("s-one"), "p-1"); chk([len(V(x, "factory.completion").encode()) <= 65536, A(x).get("truncated")], [True, {"boolValue": True}])'
+  ok "the agent.turn span has no truncated attribute" 'chk("truncated" in A(turn(PS("s-one"), "p-1")), False)'
   end_crit
 }
 
@@ -877,7 +904,9 @@ c_R6_AC6() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1", "read", {"path": "wt/repo/core/marker-file.py"})]), pi_res("tc-1"))'
   tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=metadata -- --once
   ok "no body holds the file name" 'chk("marker-file" in T, False)'
-  ok "the turn is in the trace of the item of worktree core" 'chk(turn(PS("s-one"), "p-1")["traceId"], tid("A"))'
+  ok "the response is in the trace of the item of worktree core" 'chk(chat(PS("s-one"), "p-1")["traceId"], tid("A"))'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=metadata -- --final
+  ok "after --final no attribute of the spans of the turn holds the path" 'chk([bool(turn(PS("s-one"), "p-1")), bool(named("agent.session")), [s["name"] for s in spans() if "marker-file" in json.dumps(s)]], [True, True, []])'
   end_crit
 }
 
@@ -890,7 +919,10 @@ c_R7_AC1() {
   local n; n=$(nreq "$M_DIR")
   sess 'put(pip("s-one"), pi_asst("p-3"))'
   once
-  FROM=$n ok "the second --once sends only the new response" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-3\"))"
+  FROM=$n ok "the second --once sends only the new response" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-3\"))"
+  final
+  ok "over both runs and --final spans arrive and each spanId arrives once" 'x = [s["spanId"] for s in spans()]; chk([len(x) > 0, len(x) == len(set(x))], [True, True])'
+  ok "--final completed the turn of the last response" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2", "p-3"))'
   second_factory two "second round"
   start_mock
   sess 'lines = []
@@ -900,11 +932,31 @@ for i in range(300):
 put(ccp("c-big"), *lines, cc_user("c-big", "next", T(700)))'
   once
   eq "--once on 300 responses exits 0" "$RC" 0
-  ok "300 turns and 300 tool calls, each span identifier once" 'want_t = exp("agent.turn", CS("c-big"), *["msg-%03d" % i for i in range(300)]); want_c = exp("agent.tool_call", CS("c-big"), *["tu-%03d" % i for i in range(300)]); chk([ids("agent.turn"), ids("agent.tool_call")], [want_t, want_c])'
+  ok "300 turns, 300 responses and 300 tool calls, each span identifier once" 'ms = ["msg-%03d" % i for i in range(300)]; want_t = exp("agent.turn", CS("c-big"), *ms); want_r = exp("gen_ai.chat", CS("c-big"), *ms); want_c = exp("agent.tool_call", CS("c-big"), *["tu-%03d" % i for i in range(300)]); chk([ids("agent.turn"), ids("gen_ai.chat"), ids("agent.tool_call")], [want_t, want_r, want_c])'
   ok "in two or more requests, none with more than 500 spans" 'sizes = [len(s["scopeSpans"][0]["spans"]) for r in reqs("/v1/traces") for s in r["body"]["resourceSpans"]]; chk([len(sizes) >= 2, max(sizes) <= 500], [True, True])'
   n=$(nreq "$M_DIR")
   once
   eq "a second --once sends nothing" "$(nreq "$M_DIR")" "$n"
+  # a factory updated while a round runs: the entry the first version wrote, ten fields
+  second_factory three "third round"
+  start_mock
+  sess 'put(pip("old"), *pi_head("old"), pi_asst("p-1"), pi_asst("p-2", parts=[pi_call("tc-old")]))'
+  local file size
+  file=$(PI_DIR="$PI_DIR" sess 'print(os.path.realpath(pip("old")))')
+  size=$(wc -c < "$file" | tr -d ' ')
+  mkdir -p "$F2/state/telemetry"
+  python3 -B -c '
+import json, sys
+entry = {"offset": int(sys.argv[3]), "generation": 0, "session": {"kind": "pi", "conversation": "old",
+         "agent": None, "model": None, "provider": None, "item": None, "prompt": None, "time": "1767225600",
+         "calls": [{"id": "tc-old", "parent": "0123456789abcdef", "item": None, "source": None, "name": "bash",
+                    "start": None, "line": 0}], "last": None}}
+open(sys.argv[1], "w").write(json.dumps({"version": 1, "sources": {sys.argv[2]: entry}}))' \
+    "$F2/state/telemetry/cursors.json" "$file" "$size"
+  sess 'put(pip("old"), pi_asst("p-3"), pi_res("tc-old"))'
+  once
+  eq "--once on a first-version cursor entry exits 0" "$RC" 0
+  ok "a cursor entry of the first version goes on from its offset and sends only the appended response" 'old = exp("agent.turn", PS("old"), "p-1", "p-2"); chk([ids("gen_ai.chat"), [s for s in ids("agent.turn") if s in old], [s["parentSpanId"] for s in named("agent.tool_call")]], [exp("gen_ai.chat", PS("old"), "p-3"), [], ["0123456789abcdef"]])'
   end_crit
 }
 
@@ -913,15 +965,17 @@ c_R7_AC2() {
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"))'
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
   track_daemon
-  wait_spans "$M_DIR" 'len(set(ids("agent.turn"))) == 2'
-  eq "the first daemon sent both turns" "$(q "$M_DIR" 'print(len(set(ids("agent.turn"))))')" 2
+  wait_spans "$M_DIR" 'len(set(ids("gen_ai.chat"))) == 2'
+  eq "the first daemon sent both responses" "$(q "$M_DIR" 'print(len(set(ids("gen_ai.chat"))))')" 2
   tel -- --stop
   sess 'put(pip("s-one"), pi_asst("p-3"))'
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2
   track_daemon
-  wait_spans "$M_DIR" 'len(set(ids("agent.turn"))) == 3'
+  wait_spans "$M_DIR" 'len(set(ids("gen_ai.chat"))) == 3'
   tel -- --stop
-  ok "over all requests: three turns, each once" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2", "p-3"))'
+  ok "over all requests: three responses, each once" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1", "p-2", "p-3"))'
+  final
+  ok "after the restart and --final each spanId arrives once, with three gen_ai.chat and three agent.turn spans" 'x = [s["spanId"] for s in spans()]; chk([len(x) == len(set(x)), ids("gen_ai.chat"), ids("agent.turn")], [True, exp("gen_ai.chat", PS("s-one"), "p-1", "p-2", "p-3"), exp("agent.turn", PS("s-one"), "p-1", "p-2", "p-3")])'
   end_crit
 }
 
@@ -932,14 +986,14 @@ c_R7_AC3() {
   local n; n=$(nreq "$M_DIR")
   sess 'put(pip("s-one"), pi_res("call-9"))'
   once
-  FROM=$n ok "the second run: one tool call and no turn" "chk([ids(\"agent.turn\"), ids(\"agent.tool_call\")], [[], exp(\"agent.tool_call\", PS(\"s-one\"), \"call-9\")])"
-  ok "over the runs the turn arrived once" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1"))'
+  FROM=$n ok "the later cycle sends the agent.tool_call span and not the gen_ai.chat span again" "chk([ids(\"gen_ai.chat\"), ids(\"agent.tool_call\")], [[], exp(\"agent.tool_call\", PS(\"s-one\"), \"call-9\")])"
+  ok "over the runs the response arrived once" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1"))'
   end_crit
 }
 
 c_R7_AC4() {
   begin R7.AC4; start_mock
-  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_asst("p-2", parts=[pi_call("tc-2")]), pi_res("tc-2"))
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_asst("p-2", parts=[pi_call("tc-2")]), pi_res("tc-2"), pi_user("next"))
 put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], T(1)), cc_res("c-sess", "tu-1", ts=T(2)), cc_user("c-sess", "next", T(3)))'
   answer "$M_DIR" 503
   once
@@ -948,21 +1002,22 @@ put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], T(1)), cc_res("c
   answer "$M_DIR" 200
   once
   eq "against one that answers 200: --once exits 0" "$RC" 0
-  local want='sorted(exp("agent.turn", PS("s-one"), "p-1", "p-2") + exp("agent.turn", CS("c-sess"), "msg-1") + exp("agent.tool_call", PS("s-one"), "tc-1", "tc-2") + exp("agent.tool_call", CS("c-sess"), "tu-1"))'
-  FROM=$n ok "the second run sends every turn and tool call, with the computed identifiers" "chk(sorted(ids(\"agent.turn\") + ids(\"agent.tool_call\")), $want)"
-  UPTO=$n ok "what the first attempt delivered is in that set: the same identifiers" "x = set(ids(\"agent.turn\") + ids(\"agent.tool_call\")); chk([len(x) > 0, x <= set($want)], [True, True])"
+  local want='sorted(exp("gen_ai.chat", PS("s-one"), "p-1", "p-2") + exp("gen_ai.chat", CS("c-sess"), "msg-1") + exp("agent.tool_call", PS("s-one"), "tc-1", "tc-2") + exp("agent.tool_call", CS("c-sess"), "tu-1"))'
+  FROM=$n ok "the gen_ai.chat and agent.tool_call spans sent again after the failure keep their spanId" "chk(sorted(ids(\"gen_ai.chat\") + ids(\"agent.tool_call\")), $want)"
+  UPTO=$n ok "what the first attempt delivered is in that set: the same identifiers" "x = set(ids(\"gen_ai.chat\") + ids(\"agent.tool_call\")); chk([len(x) > 0, x <= set($want)], [True, True])"
   end_crit
 }
 
 c_R7_AC5() {
   begin R7.AC5; start_mock
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_asst("p-2"))'
-  once
+  final
   local n; n=$(nreq "$M_DIR")
-  ok "the first run: the computed identifiers" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2"))'
+  ok "the first run: the computed identifiers" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1", "p-2"))'
   rm -f "$F/state/telemetry/cursors.json"
-  once
-  FROM=$n ok "after cursors.json is removed: the same identifiers again" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-1\", \"p-2\"))"
+  final
+  FROM=$n ok "the agent.turn and gen_ai.chat spanIds equal the test's formula in both runs through --final" "chk([ids(\"gen_ai.chat\"), ids(\"agent.turn\")], [exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-1\", \"p-2\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-1\", \"p-2\")])"
+  UPTO=$n ok "and in the first run" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1", "p-2"))'
   n=$(nreq "$M_DIR")
   python3 -B -c '
 import json, sys
@@ -974,7 +1029,7 @@ open(p, "w").write(json.dumps(d))' "$F/state/telemetry/cursors.json"
   sess 'put(pip("s-one"), pi_asst("p-3"))'
   once
   eq "a damaged session object: --once exits 0" "$RC" 0
-  FROM=$n ok "the file is read again: p-1, p-2 and p-3 with their identifiers" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-1\", \"p-2\", \"p-3\"))"
+  FROM=$n ok "the file is read again: p-1, p-2 and p-3 with their identifiers" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-1\", \"p-2\", \"p-3\"))"
   end_crit
 }
 
@@ -984,11 +1039,11 @@ c_R7_AC6() {
 putn(pip("s-one"), pi_asst("p-2"))'
   once
   eq "--once exits 0" "$RC" 0
-  ok "the response before the bad lines: one span" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1"))'
+  ok "the response before the bad lines: one span" 'chk(ids("gen_ai.chat"), exp("gen_ai.chat", PS("s-one"), "p-1"))'
   local n; n=$(nreq "$M_DIR")
   sess 'putn(pip("s-one"), "\n")'
   once
-  FROM=$n ok "the newline appended: the second response, once" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-2\"))"
+  FROM=$n ok "the gen_ai.chat spans around the invalid and the incomplete lines arrive" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-2\"))"
   n=$(nreq "$M_DIR")
   once
   eq "a third --once sends nothing" "$(nreq "$M_DIR")" "$n"
@@ -1003,7 +1058,572 @@ c_R7_AC7() {
   sess 'path = pip("s-one"); new = path + ".new"; put(new, *pi_head("s-one"), pi_asst("p-new")); os.replace(new, path)'
   once
   eq "--once exits 0" "$RC" 0
-  FROM=$n ok "the shorter file is read again: the new response" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-new\"))"
+  FROM=$n ok "the gen_ai.chat span of the shortened file is sent again" "chk(ids(\"gen_ai.chat\"), exp(\"gen_ai.chat\", PS(\"s-one\"), \"p-new\"))"
+  end_crit
+}
+
+c_R8_AC1() {
+  begin R8.AC1; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("go"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_asst("p-2"), pi_user("next"))
+put(ccp("c-sess"), cc_user("c-sess", "go", T(1)), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], T(2)), cc_res("c-sess", "tu-1", ts=T(3)), cc_asst("c-sess", "msg-2", [cc_text("a")], T(4)), cc_user("c-sess", "next", T(5)))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "pi: two agent.turn spans with the computed identifiers" 'want = exp("agent.turn", PS("s-one"), "p-1", "p-2"); chk(sorted(s for s in ids("agent.turn") if s in want), want)'
+  ok "Claude Code: two" 'want = exp("agent.turn", CS("c-sess"), "msg-1", "msg-2"); chk(sorted(s for s in ids("agent.turn") if s in want), want)'
+  ok "and no other" 'chk(len(ids("agent.turn")), 4)'
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"))'
+  once
+  ok "the response and its tool call are sent, and no agent.turn" 'chk([ids("gen_ai.chat"), ids("agent.tool_call"), ids("agent.turn")], [exp("gen_ai.chat", PS("s-one"), "p-1"), exp("agent.tool_call", PS("s-one"), "tc-1"), []])'
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-one"), pi_user("next"))'
+  once
+  FROM=$n ok "after a prompt, the next --once sends that agent.turn span" "chk(ids(\"agent.turn\"), exp(\"agent.turn\", PS(\"s-one\"), \"p-1\"))"
+  once
+  ok "once only" 'chk(ids("agent.turn"), exp("agent.turn", PS("s-one"), "p-1"))'
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_asst("p-2"), pi_user("next"))
+put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_text("a")], T(1)), cc_user("c-sess", "next", T(2)))'
+  once
+  ok "each gen_ai.chat span: the child of the agent.turn span of its response, in the same trace" 'pairs = [(PS("s-one"), "p-1"), (PS("s-one"), "p-2"), (CS("c-sess"), "msg-1")]; chk([(chat(s, i)["parentSpanId"], chat(s, i)["traceId"]) for s, i in pairs], [(sid("agent.turn", s, i), turn(s, i)["traceId"]) for s, i in pairs])'
+  end_crit
+}
+
+c_R8_AC4() {
+  begin R8.AC4; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", ms=1767225600000, dur=1000, parts=[pi_call("tc-1")]), pi_res("tc-1", ms=1767225605000, dur=3000), pi_user("next"))
+put(ccp("c-sess"), cc_asst("c-sess", "msg-1", [cc_use("tu-1")], "2026-01-01T00:00:00.000Z"), cc_res("c-sess", "tu-1", ts="2026-01-01T00:00:40.000Z"), cc_user("c-sess", "next", "2026-01-01T00:00:50.000Z"))'
+  once
+  ok "pi: from the start of the response to the end of its tool call" 'x = turn(PS("s-one"), "p-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225605000000000"])'
+  ok "Claude Code: the turn ends at the time of the last tool_result line" 'x = turn(CS("c-sess"), "msg-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225640000000000"])'
+  end_crit
+}
+
+c_R8_AC5() {
+  begin R8.AC5; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", ms=1767225600000, dur=1000, parts=[pi_call("tc-1")]), pi_user("next"))'
+  once
+  ok "the turn has the times of its gen_ai.chat span, and no tool call is sent" 'x = turn(PS("s-one"), "p-1"); c = chat(PS("s-one"), "p-1"); chk([x["startTimeUnixNano"], x["endTimeUnixNano"], ids("agent.tool_call")], [c["startTimeUnixNano"], c["endTimeUnixNano"], []])'
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-one"), pi_res("tc-1", ms=1767225609000))'
+  once
+  ok "a result read later sends no tool call either" 'chk(ids("agent.tool_call"), [])'
+  eq "--once exits 0" "$RC" 0
+  end_crit
+}
+
+c_R8_AC6() {
+  begin R8.AC6; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"), pi_user("next"))'
+  once
+  ok "the agent.turn span carries the conversation" 'chk(V(turn(PS("s-one"), "p-1"), "gen_ai.conversation.id"), "s-one")'
+  end_crit
+}
+
+c_R8_AC7() {
+  begin R8.AC7; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", usage={"input": 4, "output": 5, "cacheRead": 0, "cacheWrite": 0, "cost": {"total": 0.25}}), pi_user("next"))'
+  once
+  ok "the agent.turn span has no token and no cost attribute" 'chk([k for k in A(turn(PS("s-one"), "p-1")) if k.startswith("gen_ai.usage.") or k == "factory.cost.estimated_usd"], [])'
+  ok "its gen_ai.chat span has them" 'x = A(chat(PS("s-one"), "p-1")); chk([x.get("gen_ai.usage.output_tokens"), x.get("factory.cost.estimated_usd")], [{"intValue": "5"}, {"doubleValue": 0.25}])'
+  end_crit
+}
+
+c_R9_AC1() {
+  begin R9.AC1; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"), pi_asst("p-2"))
+put(ccp("c-two"), cc_user("c-two", "Item C: go", T(1)), cc_asst("c-two", "m-1", [cc_text("a")], T(2)), cc_user("c-two", "Item A: now", T(3)), cc_asst("c-two", "m-2", [cc_text("b")], T(4)))'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "pi: one agent.session, in the trace of item C" 'chk([(s["spanId"], s["traceId"]) for s in named("agent.session") if s["spanId"] == session(PS("s-c"), "C")], [(session(PS("s-c"), "C"), tid("C"))])'
+  ok "Claude Code: two, one in each trace" 'got = sorted((s["spanId"], s["traceId"]) for s in named("agent.session") if s["spanId"] != session(PS("s-c"), "C")); chk(got, sorted([(session(CS("c-two"), "C"), tid("C")), (session(CS("c-two"), "A"), tid("A"))]))'
+  ok "three agent.session spans in all" 'chk(len(named("agent.session")), 3)'
+  end_crit
+}
+
+c_R9_AC2() {
+  begin R9.AC2; start_mock
+  sess 'put(ccp("one"), cc("one", "agent-name", agentName="wf-spec"), cc_user("one", "go", T(1)), cc_asst("one", "m-1", [cc_text("a")], T(2)), cc_user("one", "next", T(3)))'
+  once
+  eq "--once exits 0" "$RC" 0
+  ok "the only file of its agent: no agent.session span" 'chk([ids("gen_ai.chat") != [], named("agent.session")], [True, []])'
+  sess 'put(ccp("two"), cc("two", "agent-name", agentName="wf-spec"), cc_user("two", "go", T(10)), cc_asst("two", "m-2", [cc_text("a")], T(11)), cc_user("two", "next", T(12)))'
+  once
+  ok "a later file of the same agent: the agent.session of the first file, and none of the second" 'chk([s["spanId"] for s in named("agent.session")], [session(CS("one"), "")])'
+  once
+  ok "sent once" 'chk(len(named("agent.session")), 1)'
+  end_crit
+}
+
+c_R9_AC3() {
+  begin R9.AC3; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"), pi_compaction("cp-1"), pi_asst("p-2"))
+put(ccp("c-two"), cc_user("c-two", "Item C: go", T(1)), cc_asst("c-two", "m-1", [cc_text("a")], T(2)), cc_user("c-two", "Item A: now", T(3)), cc("c-two", "system", T(4), subtype="compact_boundary"), cc_asst("c-two", "m-2", [cc_text("b")], T(5)))'
+  final
+  ok "every agent.turn and agent.compaction: the child of the agent.session of its file and trace" 'x = [s for s in spans() if s["name"] in ("agent.turn", "agent.compaction")]; want = {tid("C"): {session(PS("s-c"), "C"), session(CS("c-two"), "C")}, tid("A"): {session(CS("c-two"), "A")}}; chk([len(x), all(s["parentSpanId"] in want[s["traceId"]] for s in x)], [6, True])'
+  ok "pi: both turns and the compaction have its session as parent" 'p = session(PS("s-c"), "C"); comp = by()[sid("agent.compaction", PS("s-c"), "cp-1")]; chk([comp["parentSpanId"], turn(PS("s-c"), "p-1")["parentSpanId"], turn(PS("s-c"), "p-2")["parentSpanId"]], [p] * 3)'
+  end_crit
+}
+
+c_R9_AC4() {
+  begin R9.AC4; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1", ms=1767225600000, dur=1000), pi_asst("p-2", ms=1767225700000, dur=5000))'
+  final
+  ok "from the start of the first turn to the end of the last" 'x = named("agent.session")[0]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225600000000000", "1767225705000000000"])'
+  end_crit
+}
+
+c_R9_AC5() {
+  begin R9.AC5; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))
+put(ccp("c-sess"), cc_asst("c-sess", "m-1", [cc_text("a")], T(1)))'
+  final
+  ok "pi and Claude Code: the conversation of each session" 'chk(sorted((s["spanId"], V(s, "gen_ai.conversation.id")) for s in named("agent.session")), sorted([(session(PS("s-one"), ""), "s-one"), (session(CS("c-sess"), ""), "c-sess")]))'
+  end_crit
+}
+
+c_R9_AC6() {
+  begin R9.AC6; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))
+put(pip("s-r"), *pi_head("s-r"), pi_user("hello"), pi_asst("p-2"))'
+  final
+  ok "the session of item C carries factory.item.id, the one of the round carries none" 'chk([V(by()[session(PS("s-c"), "C")], "factory.item.id"), "factory.item.id" in A(by()[session(PS("s-r"), "")])], ["C", False])'
+  end_crit
+}
+
+c_R9_AC7() {
+  begin R9.AC7; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  final
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-one"), pi_user("more"), pi_asst("p-2"))'
+  final
+  eq "the second --final exits 0" "$RC" 0
+  FROM=$n ok "one new agent.session, of stretch 1, parent of the new turn" "chk([[s['spanId'] for s in named('agent.session')], turn(PS('s-one'), 'p-2')['parentSpanId']], [[session(PS('s-one'), '', 1)], session(PS('s-one'), '', 1)])"
+  ok "the first agent.session was sent once" 'chk([s["spanId"] for s in named("agent.session")].count(session(PS("s-one"), "")), 1)'
+  end_crit
+}
+
+c_R9_AC8() {
+  begin R9.AC8; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1"), pi_asst("p-2"))'
+  final
+  local n; n=$(nreq "$M_DIR")
+  rm -f "$F/state/telemetry/cursors.json"
+  final
+  UPTO=$n ok "the first run: the identifier of the formula" 'chk([s["spanId"] for s in named("agent.session")], [session(PS("s-one"), "C")])'
+  FROM=$n ok "the second run, without cursors.json: the same identifier" "chk([s['spanId'] for s in named('agent.session')], [session(PS('s-one'), 'C')])"
+  end_crit
+}
+
+c_R11_AC1() {
+  begin R11.AC1; start_mock
+  sess 'put(ccp("c-held"), cc_asst("c-held", "msg-h", [cc_text("a")], T(1)))'
+  once
+  ok "--once: the response is held, no turn and no session" 'chk([ids("agent.turn"), named("agent.session")], [[], []])'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "it sends that agent.turn and that agent.session" 'chk([ids("agent.turn"), [s["spanId"] for s in named("agent.session")]], [exp("agent.turn", CS("c-held"), "msg-h"), [session(CS("c-held"), "")]])'
+  end_crit
+}
+
+c_R11_AC2() {
+  begin R11.AC2; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  local before after
+  mkdir -p "$F/state/telemetry"
+  printf 'keep\n' > "$F/state/telemetry/other"
+  before=$(find "$F/state/telemetry" -type f | sort | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+  tel -- --final
+  eq "disabled --final exits 0" "$RC" 0
+  eq "no request" "$(nreq "$M_DIR")" 0
+  after=$(find "$F/state/telemetry" -type f | sort | while IFS= read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
+  eq "state/telemetry as before" "$after" "$before"
+  rm -rf "$F/state/telemetry"
+  tel -- --final
+  eq "state/telemetry is not created" "$(ls -d "$F/state/telemetry" 2> /dev/null)" ""
+  final
+  ok "contrast: with the endpoint, --final sends spans" 'chk(len(ids("gen_ai.chat")), 1)'
+  end_crit
+}
+
+c_R11_AC3() {
+  begin R11.AC3; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: go"), pi_asst("p-1"))'
+  answer "$M_DIR" 503
+  final
+  eq "--final against 503 exits 1" "$RC" 1
+  local n; n=$(nreq "$M_DIR")
+  answer "$M_DIR" 200
+  once
+  eq "the following --once exits 0" "$RC" 0
+  FROM=$n ok "it sends the agent.turn and the agent.session, with the computed identifiers" "chk([ids('agent.turn'), [s['spanId'] for s in named('agent.session')]], [exp('agent.turn', PS('s-one'), 'p-1'), [session(PS('s-one'), 'C')]])"
+  FROM=$n ok "the factory.item and factory.round spans of the failed final export arrive with the next --once, each once" "chk([[s['spanId'] for s in named('factory.item')], [s['spanId'] for s in named('factory.round')]], [[item_root('C')], [RSPAN]])"
+  n=$(nreq "$M_DIR")
+  once
+  eq "and the next --once sends nothing" "$(nreq "$M_DIR")" "$n"
+  end_crit
+}
+
+c_R11_AC4() {
+  begin R11.AC4; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  local other
+  for other in --daemon --once --stop --status --sample; do
+    tel "$(ep "$M_PORT")" -- --final "$other"
+    eq "--final $other exits 2" "$RC" 2
+    has "--final $other prints the usage on standard error" "$(cat "$SCRATCH/err")" "usage: bin/telemetry.py"
+  done
+  eq "none of them sends a request" "$(nreq "$M_DIR")" 0
+  end_crit
+}
+
+c_R11_AC6() {
+  begin R11.AC6; start_mock
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  answer "$M_DIR" 503
+  final
+  eq "--final against 503 exits with a status other than 0" "$([ "$RC" -ne 0 ] && echo yes)" yes
+  end_crit
+}
+
+c_R10_AC1() {
+  begin R10.AC1; start_mock; write_status '| 1 | A | core | implementation | wf-impl | |' '| 2 | B | other | spec | wf-b | |' '| 3 | C | session-tracing | spec | wf-spec | |'
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"spool-a","item":"A","start":1764843000,"end":1764843001}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))'
+  once
+  ok "--once sends no factory.item" 'chk(named("factory.item"), [])'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "one factory.item in the trace of A and one in the trace of C, none in B's" 'chk(sorted((s["spanId"], s["traceId"]) for s in named("factory.item")), sorted((item_root(i), tid(i)) for i in ("A", "C")))'
+  end_crit
+}
+
+c_R10_AC2() {
+  begin R10.AC2; start_mock; write_status
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_user("Item C: read the board"), pi_asst("p-1"), pi_user("next"))'
+  once
+  ok "--once sends no factory.round" 'chk(named("factory.round"), [])'
+  final
+  ok "one factory.round, with the trace and span of the link of the agent.turn span" 'link = turn(PS("s-one"), "p-1")["links"][0]; chk([(s["traceId"], s["spanId"]) for s in named("factory.round")], [(link["traceId"], link["spanId"])])'
+  end_crit
+}
+
+c_R10_AC3() {
+  begin R10.AC3; start_mock; write_status
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1"))
+put(pip("s-r"), *pi_head("s-r"), pi_user("hello"), pi_asst("p-2"))'
+  final
+  ok "the session of C: the child of the factory.item of C" 'chk(by()[session(PS("s-c"), "C")]["parentSpanId"], by()[item_root("C")]["spanId"])'
+  ok "the session of the round: the child of factory.round" 'chk(by()[session(PS("s-r"), "")]["parentSpanId"], by()[RSPAN]["spanId"])'
+  end_crit
+}
+
+# roots_setup: a pi session of item A (a turn that ends at T1), and spool spans of A and of the round.
+roots_setup() {
+  start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"spool-a","item":"A","start":1767225500,"end":1767225501}' \
+    '{"kind":"span","name":"spool-r","start":1767225400,"end":1767225402}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-a"), *pi_head("s-a"), pi_user("Item A: go"), pi_asst("p-1", ms=1767225600000, dur=7000))'
+}
+
+c_R10_AC5() {
+  begin R10.AC5; roots_setup
+  final
+  ok "from the start of the spool span to the end of the turn" 'x = by()[item_root("A")]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], ["1767225500000000000", "1767225607000000000"])'
+  end_crit
+}
+
+c_R10_AC6() {
+  begin R10.AC6; roots_setup
+  final
+  ok "factory.round covers every span: the earliest start and the latest end" 'x = by()[RSPAN]; rest = [s for s in spans() if s["spanId"] != x["spanId"]]; chk([x["startTimeUnixNano"], x["endTimeUnixNano"]], [str(min(int(s["startTimeUnixNano"]) for s in rest)), str(max(int(s["endTimeUnixNano"]) for s in rest))])'
+  ok "the earliest is that of the spool span of the round" 'chk(by()[RSPAN]["startTimeUnixNano"], "1767225400000000000")'
+  end_crit
+}
+
+c_R10_AC7() {
+  begin R10.AC7; roots_setup
+  final
+  ok "the factory.item span carries factory.item.id" 'chk(V(by()[item_root("A")], "factory.item.id"), "A")'
+  end_crit
+}
+
+c_R10_AC8() {
+  begin R10.AC8; roots_setup
+  final
+  eq "the first --final exits 0" "$RC" 0
+  ok "it sends both roots" 'chk([len(named("factory.item")), len(named("factory.round"))], [1, 1])'
+  local n; n=$(nreq "$M_DIR")
+  sess 'put(pip("s-a"), pi_user("more"), pi_asst("p-2"))'
+  final
+  eq "the second --final exits 0" "$RC" 0
+  FROM=$n ok "it sends neither again" "chk([named('factory.item'), named('factory.round'), len(named('agent.turn'))], [[], [], 1])"
+  end_crit
+}
+
+c_R10_AC11() {
+  begin R10.AC11; roots_setup
+  final
+  ok "one link, to the received factory.round" 'x = by()[item_root("A")]; r = named("factory.round")[0]; chk(x["links"], [{"traceId": r["traceId"], "spanId": r["spanId"]}])'
+  end_crit
+}
+
+c_R11_AC5() {
+  begin R11.AC5; start_mock
+  P="$SCRATCH/product"
+  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+  sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
+  RC=0
+  env -u HERDR_ENV HOME="$SCRATCH/home" "$(ep "$M_PORT")" "$F/bin/close.py" --product "$P" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/close.py returns" "$RC" 0
+  ok "the collector received factory.round and the agent.session of the session" 'chk([[s["spanId"] for s in named("factory.round")], [s["spanId"] for s in named("agent.session")]], [[RSPAN], [session(PS("s-one"), "")]])'
+  end_crit
+}
+
+c_R10_AC4() {
+  begin R10.AC4; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-a","item":"A","start":1767225600,"end":1767225601}' \
+    '{"kind":"span","name":"sp-r","start":1767225600,"end":1767225601}' \
+    '{"kind":"span","name":"sp-p","item":"A","start":1767225600,"end":1767225601,"parent_span_id":"53995c3f42cd8ad8"}' >> "$F/state/telemetry/events.jsonl"
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "a span of item A without a parent: the child of the factory.item of A" 'p = {s["name"]: s for s in spans()}; chk(p["sp-a"]["parentSpanId"], by()[item_root("A")]["spanId"])'
+  ok "one without an item: the child of factory.round" 'p = {s["name"]: s for s in spans()}; chk(p["sp-r"]["parentSpanId"], by()[RSPAN]["spanId"])'
+  ok "one with a parent keeps it" 'p = {s["name"]: s for s in spans()}; chk(p["sp-p"]["parentSpanId"], "53995c3f42cd8ad8")'
+  end_crit
+}
+
+# tree_round: a pi and a Claude Code session with prompts for items A and C, tool calls and a
+# compaction, and spool spans of A and of the round written by bin/with-lock.sh, then --final.
+tree_round() {
+  start_mock; write_status
+  mkdir -p "$F/wt/repo/core"
+  # the lock takes its item from the git worktree it runs in
+  { git init -q -b main "$F/wt/repo/core" && tgit -C "$F/wt/repo/core" commit -q --allow-empty -m first; } || fail "$(nm "the worktree of item A")"
+  ( cd "$F/wt/repo/core" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of item A")" "$(cat "$SCRATCH/lock.out")"
+  ( cd "$F" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of the round")" "$(cat "$SCRATCH/lock.out")"
+  sess 'put(pip("s-t"), *pi_head("s-t"), pi_user("Item A: go", ms=MS(1)),
+    pi_asst("p-1", ms=MS(2), dur=1000, parts=[pi_call("tc-1")]), pi_res("tc-1", ms=MS(5), dur=2000),
+    pi_compaction("cp-1", ts=T(6)), pi_user("Item C: now", ms=MS(7)), pi_asst("p-2", ms=MS(8), dur=3000))
+put(ccp("c-t"), cc_user("c-t", "Item C: go", T(20)), cc_asst("c-t", "m-1", [cc_use("tu-1")], T(22)), cc_res("c-t", "tu-1", ts=T(30)),
+    cc("c-t", "system", T(31), subtype="compact_boundary"), cc_user("c-t", "Item A: now", T(40)), cc_asst("c-t", "m-2", [cc_text("a")], T(41)),
+    cc_user("c-t", "hello board/", T(50)))'
+  final
+}
+
+# outside_py <spans expression>: how many spans of the list have times outside their parent.
+OUTSIDE_PY='
+def outside(x):
+    p = {s["spanId"]: s for s in x}
+    n = 0
+    for s in x:
+        up = p.get(s.get("parentSpanId"))
+        if up and (int(s["startTimeUnixNano"]) < int(up["startTimeUnixNano"]) or int(s["endTimeUnixNano"]) > int(up["endTimeUnixNano"])):
+            n += 1
+    return n
+'
+
+c_R10_AC9() {
+  begin R10.AC9; tree_round
+  eq "--final exits 0" "$RC" 0
+  ok "the round has every kind of span" 'chk(sorted({s["name"] for s in spans()}), sorted({"factory.item", "factory.round", "agent.session", "agent.turn", "gen_ai.chat", "agent.tool_call", "agent.compaction", "lock.run"}))'
+  ok "every received parent is there for its children, and none of them is outside it" "$OUTSIDE_PY
+children = [s for s in spans() if s.get('parentSpanId')]
+chk([len(children) > 8, outside(spans())], [True, 0])"
+  ok "contrast: a child moved 1 second past its parent is counted" "$OUTSIDE_PY
+x = json.loads(json.dumps(spans())); p = {s['spanId']: s for s in x}
+child = [s for s in x if s['name'] == 'gen_ai.chat'][0]
+child['endTimeUnixNano'] = str(int(p[child['parentSpanId']]['endTimeUnixNano']) + 10 ** 9)
+chk(outside(x), 1)"
+  end_crit
+}
+
+c_R10_AC10() {
+  begin R10.AC10; tree_round
+  ok "the spool spans of the round: one in the trace of A, one in that of the round" 'chk(sorted(s["traceId"] for s in spans() if s["name"] == "lock.run"), sorted([tid("A"), tid()]))'
+  ok "each item trace has one span without a parent, factory.item, which every span of the trace reaches" '
+def reaches(s, p, root):
+    seen = set()
+    while s.get("parentSpanId") in p and s["spanId"] not in seen:
+        seen.add(s["spanId"]); s = p[s["parentSpanId"]]
+    return s["spanId"] == root
+out = []
+for item in ("A", "C"):
+    x = [s for s in spans() if s["traceId"] == tid(item)]
+    p = {s["spanId"]: s for s in x}
+    roots = [s for s in x if not s.get("parentSpanId")]
+    out.append([[s["name"] for s in roots], len(x) > 4, all(reaches(s, p, roots[0]["spanId"]) for s in x)])
+chk(out, [[["factory.item"], True, True]] * 2)'
+  end_crit
+}
+
+c_R12_AC1() {
+  begin R12.AC1; tree_round
+  ok "every span, of a session or of the spool, has a factory.scope of the three values" 'x = [V(s, "factory.scope") for s in spans()]; chk([len(x) > 10, [v for v in x if v not in ("item", "round", "integration")]], [True, []])'
+  end_crit
+}
+
+c_R12_AC2() {
+  begin R12.AC2; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-a","item":"A","start":1767225600,"end":1767225601}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-c"), *pi_head("s-c"), pi_user("Item C: go"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_compaction("cp-1"))'
+  final
+  ok "the factory.item, agent.session, agent.turn, gen_ai.chat and agent.tool_call spans of C, and a spool span of A, carry item" 'x = [by()[item_root("C")], by()[session(PS("s-c"), "C")], turn(PS("s-c"), "p-1"), chat(PS("s-c"), "p-1"), call(PS("s-c"), "tc-1"), by()[sid("agent.compaction", PS("s-c"), "cp-1")]] + [s for s in spans() if s["name"] == "sp-a"]; chk([V(s, "factory.scope") for s in x], ["item"] * 7)'
+  end_crit
+}
+
+c_R12_AC3() {
+  begin R12.AC3; start_mock
+  printf 'wf-tester\ttester\tpi\tall\t--x\n' > "$F/team.tsv"
+  sess 'put(pip("s-t"), *pi_head("s-t", name="wf-tester"), pi_asst("p-1", parts=[pi_call("tc-1")]), pi_res("tc-1"), pi_compaction("cp-1"))'
+  final
+  ok "the spans of a tester session in the trace of the round carry integration" 'x = [by()[session(PS("s-t"), "")], turn(PS("s-t"), "p-1"), chat(PS("s-t"), "p-1"), call(PS("s-t"), "tc-1"), by()[sid("agent.compaction", PS("s-t"), "cp-1")]]; chk([V(s, "factory.scope") for s in x], ["integration"] * 5)'
+  end_crit
+}
+
+c_R12_AC4() {
+  begin R12.AC4; start_mock; write_status
+  sess 'put(pip("s-o"), *pi_head("s-o", name="wf-orchestrator"), pi_asst("p-1", parts=[pi_call("tc-1", "bash", {"command": "cd wt/repo/_integration && ls"})]), pi_res("tc-1"), pi_asst("p-2", parts=[pi_call("tc-2", "bash", {"command": "ls"})]), pi_res("tc-2"))'
+  final
+  ok "the turn that names wt/repo/_integration: integration" 'x = [turn(PS("s-o"), "p-1"), chat(PS("s-o"), "p-1"), call(PS("s-o"), "tc-1")]; chk([V(s, "factory.scope") for s in x], ["integration"] * 3)'
+  ok "the next turn: round" 'x = [turn(PS("s-o"), "p-2"), chat(PS("s-o"), "p-2"), call(PS("s-o"), "tc-2")]; chk([V(s, "factory.scope") for s in x], ["round"] * 3)'
+  end_crit
+}
+
+c_R12_AC5() {
+  begin R12.AC5; start_mock; write_status
+  mkdir -p "$F/state/telemetry"
+  printf '%s\n' '{"kind":"span","name":"sp-r","start":1767225600,"end":1767225601}' >> "$F/state/telemetry/events.jsonl"
+  sess 'put(pip("s-o"), *pi_head("s-o", name="wf-orchestrator"), pi_asst("p-1"))'
+  final
+  ok "factory.round, a spool span without an item and the agent.session of the round carry round" 'x = [by()[RSPAN]] + [s for s in spans() if s["name"] == "sp-r"] + [by()[session(PS("s-o"), "")]]; chk([V(s, "factory.scope") for s in x], ["round"] * 3)'
+  end_crit
+}
+
+# LPRE: session lines of an orchestrator that dispatches, and of the workers it prompts.
+LPRE='
+def W(line, cwd): return dict(line, cwd=cwd)
+def orch(c, cmd, t0, t1, cwd="/f", res_cwd=None, tu="tu-1"):
+    put(ccp(c), cc(c, "agent-name", agentName="wf-orchestrator"), W(cc_user(c, "go", T(0)), cwd),
+        W(cc_asst(c, "m-" + tu, [cc_use(tu, "bash", {"command": cmd})], T(t0)), cwd),
+        W(cc_res(c, tu, ts=T(t1)), res_cwd or cwd))
+def worker(c, name, text, t, rid="p-1"):
+    put(pip(c), *(pi_head(c, name=name) + [pi_user(text, ms=MS(t)), pi_asst(rid, ms=MS(t), dur=100)]))
+'
+# LQ: what the checks of the links read.
+LQ='
+def links(s, key="C"): return by()[session(PS(s), key)].get("links", [])
+def to(c, tu="tu-1", trace=None): return {"traceId": trace or tid(), "spanId": sid("agent.tool_call", CS(c), tu)}
+'
+
+# link_case <name>: another factory and another mock, for a case of its own.
+link_case() { second_factory "$1" "case $1"; write_status; start_mock; }
+
+c_R13_AC1() {
+  begin R13.AC1; start_mock; write_status
+  # shellcheck disable=SC2016  # the $ are those of the command the session ran, never of this shell
+  sess "$LPRE"'
+orch("c-orch", "B=$PWD\nherdr agent prompt wf-spec \"Item C: read $B/board\"", 0, 2)
+worker("w", "wf-spec", "Item C: read /f/board", 1)'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "the agent.session span of wf-spec in the trace of item C has one link, to that call" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, [to("c-orch")]])'
+  link_case pi
+  sess 'put(pip("o"), *(pi_head("o", name="wf-orchestrator") + [pi_asst("p-o", ms=MS(0), dur=100, parts=[pi_call("tc-d", "bash", {"command": "/usr/local/bin/herdr agent prompt --wait wf-spec \"Item C: go\""})]), pi_res("tc-d", ms=MS(4), dur=4000)]))
+put(pip("w"), *(pi_head("w", name="wf-spec") + [pi_user("Item C: go", ms=MS(2)), pi_asst("p-1", ms=MS(3), dur=100)]))'
+  final
+  ok "a pi orchestrator, an option before the agent and the path of herdr: the same" 'chk(by()[session(PS("w"), "C")].get("links", []), [{"traceId": tid(), "spanId": sid("agent.tool_call", PS("o"), "tc-d")}])'
+  end_crit
+}
+
+c_R13_AC2() {
+  begin R13.AC2; start_mock; write_status
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-impl \"Item C: go\"", 0, 2)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a call to wf-impl around the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case before
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 1)
+worker("w", "wf-spec", "Item C: go", 5)'
+  final
+  ok "a call whose result is before the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case after
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 3, 4)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a call that starts after the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case summary
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 4)
+put(ccp("w"), cc("w", "agent-name", agentName="wf-spec"), cc("w", "user", T(2), isCompactSummary=True, message={"role": "user", "content": "Item C: go"}),
+    cc_asst("w", "m-w", [cc_text("a")], T(3)))'
+  final
+  ok "a compaction summary inside the window, followed by a response: no link" "$LQ"'s = by()[session(CS("w"), "C")]; chk([bool(call(CS("c-orch"), "tu-1")), s.get("links", [])], [True, []])'
+  link_case text
+  # shellcheck disable=SC2016  # the $ are those of the command the session ran, never of this shell
+  sess "$LPRE"'
+orch("c-one", "B=$PWD\nherdr agent prompt wf-spec \"Item C: read $B/board\"", 0, 6, res_cwd="/other")
+orch("c-two", "herdr agent prompt wf-spec \"Item C: something else\"", 1, 5)
+worker("w", "wf-spec", "Item C: read /f/board", 2)'
+  final
+  ok "two calls around the prompt, the earlier with its text: the link names the earlier" "$LQ"'chk(links("w"), [to("c-one")])'
+  link_case latest
+  sess "$LPRE"'
+orch("c-one", "herdr agent prompt wf-spec \"Item C: one\"", 0, 6)
+orch("c-two", "herdr agent prompt wf-spec \"Item C: two\"", 1, 5)
+worker("w", "wf-spec", "Item C: three", 2)'
+  final
+  ok "two calls around it whose texts both differ: the later" "$LQ"'chk(links("w"), [to("c-two")])'
+  link_case heredoc
+  sess "$LPRE"'
+orch("c-orch", "cat > note <<\x27EOF\x27\nit\x27s a note: herdr agent prompt wf-spec \"no\nEOF\nherdr agent prompt wf-spec \"Item C: go\"", 0, 2)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a here-document written before the herdr line: one link, to that call" "$LQ"'chk(links("w"), [to("c-orch")])'
+  end_crit
+}
+
+c_R13_AC3() {
+  begin R13.AC3; start_mock; write_status
+  sess "$LPRE"'
+put(ccp("c-orch"), cc("c-orch", "agent-name", agentName="wf-orchestrator"), cc_user("c-orch", "go", T(0)),
+    cc_asst("c-orch", "m-1", [cc_use("tu-1", "bash", {"command": "herdr agent prompt wf-spec \"Item C: write the design\""})], T(0)), cc_res("c-orch", "tu-1", ts=T(2)),
+    cc_asst("c-orch", "m-2", [cc_use("tu-2", "bash", {"command": "herdr agent prompt wf-spec \"Item C: correct it\""})], T(10)), cc_res("c-orch", "tu-2", ts=T(12)))
+put(pip("w"), *(pi_head("w", name="wf-spec") + [pi_user("Item C: write the design", ms=MS(1)), pi_asst("p-1", ms=MS(3), dur=100),
+    pi_user("Item C: correct it", ms=MS(11)), pi_asst("p-2", ms=MS(13), dur=100)]))'
+  final
+  ok "its agent.session span of C has two links, to the two calls" "$LQ"'chk(links("w"), [to("c-orch", "tu-1"), to("c-orch", "tu-2")])'
+  link_case both
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: a\"; herdr agent prompt wf-impl \"Item C: b\"", 0, 4)
+worker("ws", "wf-spec", "Item C: a", 1)
+worker("wi", "wf-impl", "Item C: b", 2)'
+  final
+  ok "one call that prompts two agents: each session has one link, both to that call" "$LQ"'chk([links("ws"), links("wi")], [[to("c-orch")]] * 2)'
+  end_crit
+}
+
+c_R13_AC4() {
+  begin R13.AC4; start_mock; write_status
+  sess 'worker = pi_head("w", name="wf-spec") + [pi_user("Item C: typed", ms=MS(1)), pi_asst("p-1", ms=MS(2), dur=100)]; put(pip("w"), *worker)'
+  final
+  ok "a prompt that was typed, with no call in any file around it: no links" 'chk([bool(chat(PS("w"), "p-1")), by()[session(PS("w"), "C")].get("links", [])], [True, []])'
   end_crit
 }
 
@@ -1027,6 +1647,18 @@ run_criterion() {
     R6.AC5) c_R6_AC5 ;; R6.AC6) c_R6_AC6 ;;
     R7.AC1) c_R7_AC1 ;; R7.AC2) c_R7_AC2 ;; R7.AC3) c_R7_AC3 ;; R7.AC4) c_R7_AC4 ;;
     R7.AC5) c_R7_AC5 ;; R7.AC6) c_R7_AC6 ;; R7.AC7) c_R7_AC7 ;;
+    R8.AC1) c_R8_AC1 ;; R8.AC2) c_R8_AC2 ;; R8.AC3) c_R8_AC3 ;; R8.AC4) c_R8_AC4 ;;
+    R8.AC5) c_R8_AC5 ;; R8.AC6) c_R8_AC6 ;; R8.AC7) c_R8_AC7 ;;
+    R9.AC1) c_R9_AC1 ;; R9.AC2) c_R9_AC2 ;; R9.AC3) c_R9_AC3 ;; R9.AC4) c_R9_AC4 ;;
+    R9.AC5) c_R9_AC5 ;; R9.AC6) c_R9_AC6 ;; R9.AC7) c_R9_AC7 ;; R9.AC8) c_R9_AC8 ;;
+    R11.AC1) c_R11_AC1 ;; R11.AC2) c_R11_AC2 ;; R11.AC3) c_R11_AC3 ;; R11.AC4) c_R11_AC4 ;;
+    R11.AC5) c_R11_AC5 ;; R11.AC6) c_R11_AC6 ;;
+    R10.AC1) c_R10_AC1 ;; R10.AC2) c_R10_AC2 ;; R10.AC3) c_R10_AC3 ;; R10.AC5) c_R10_AC5 ;;
+    R10.AC6) c_R10_AC6 ;; R10.AC7) c_R10_AC7 ;; R10.AC8) c_R10_AC8 ;; R10.AC11) c_R10_AC11 ;;
+    R10.AC4) c_R10_AC4 ;; R10.AC9) c_R10_AC9 ;; R10.AC10) c_R10_AC10 ;;
+    R12.AC1) c_R12_AC1 ;; R12.AC2) c_R12_AC2 ;; R12.AC3) c_R12_AC3 ;; R12.AC4) c_R12_AC4 ;;
+    R12.AC5) c_R12_AC5 ;;
+    R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
   esac
 }
 
@@ -1043,10 +1675,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 55 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (55)"
+  if [ "$HELD_N" -eq 96 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (96)"
   else
-    fail "every criterion of agent-session-tracing holds (55)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (96)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
