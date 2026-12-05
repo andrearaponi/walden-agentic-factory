@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T10:23:48Z
-last_modified: 2026-12-05T10:33:08Z
-approved_fingerprint: sha256:6a47ed076466e0b742da824c9c71881388e952b49536b6ef230dde8190ad021f
-source_design_approved_at: 2026-12-05T10:02:55Z
-source_design_fingerprint: sha256:11798d8a88f12f87674ecad7993bcc7e4144da5c11b2e65612545a4081eb677f
+status: draft
+approved_at: 
+last_modified: 2026-12-05T12:39:43Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -24,6 +24,7 @@ Conventions of every task below:
 - **Secret samples.** The test builds each secret sample at run time from pieces (`"gh""p_"` and 36 letters and digits, `"-----BEGIN "` and `"PRIVATE KEY-----"`), so no tracked line looks like a real token to a secret scanner.
 - **Read-only.** Every check works in the scratch folder of `tests/lib.sh` under `$TMPDIR` and writes nothing in the repository, so `walden verify` can run every proof again.
 - **Timing.** `R2.AC8` decides a time bound in one run, with a margin of ten (a 500 ms timeout against an answer held 5 seconds; the run must end in under 4 seconds). It and the daemon checks of task 7 are sensitive to a loaded machine: run them where the full suites are serialised. The proofs carry no lock.
+- **Task 13 (code review, finding 1.1).** Added after tasks 9 to 12 were completed: it narrows the exception of step 3 of the user name, and its proof matches the line of one added check of `R4.AC9`.
 - **Test-first (round `wf-otel-r1`, tasks 1 to 8).** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree: each failed because `tests/telemetry.test.sh` and `scripts/telemetry.py` do not exist yet (`bash: tests/telemetry.test.sh: No such file or directory`, exit 127), and the end-to-end proofs failed because `tests/run.sh` printed no line of the telemetry test. The third step of task 8 holds today: it is a guard on the tree after the two runs, and its task fails through the first two. The form of every proof was checked too, on a copy of the tree with a frame of `tests/telemetry.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
 - **Revision `wf-otel-r2` (tasks 9 to 12, and the changed steps of task 8).** Tasks 1 to 8 were completed in round `wf-otel-r1`. The revision adds tasks 9 to 12 and changes the steps of task 8: the whole `tests/run.sh` runs once per round, at integration, so task 8 runs the test files that read `scripts/telemetry.py`, each once, and the count of criteria of the closing line becomes 82.
   - **Files of the revision.** `scripts/telemetry.py` (`Cleaner.__init__`, `Cleaner.basic`, `Cleaner.clean`, `any_value`, `attribute_list`, `_record_attributes`, `_truncated`, `to_span`, `to_log`, `Config._build_resource`, the constants `VERSION` and `CAPS`), `tests/telemetry.test.sh` (the 21 new criteria in `CRITERIA`, the added checks of `R4.AC3` and `R4.AC7`, the closing count `82`), section 11 of `references/running.md`, and the sentence of `CONTRIBUTING.md` that says where a version is. No other file (`C7`).
@@ -418,7 +419,7 @@ Conventions of every task below:
     - command: ["bash", "tests/telemetry.test.sh", "R4.AC7"]
       expect_output: "ok    a header value that holds the user name stays out of every body (otel-core-and-exporter R4.AC7)"
       covers: ["R4.AC7", "NFR4"]
-  - Notes: the order paths, secrets, user names, size; the pi and Claude Code forms of `ROOT` and `REAL`; the folder after `/home/` or `/Users/` and after `home-` or `Users-` of a dash-encoded path; the left boundary of steps 1.1, 1.3 and 1.4; the user names of `USER`, `LOGNAME` and the password database, 3 characters or more, whole words in any case, never inside `<…>` or `[…]`. Checks:
+  - Notes: the order paths, secrets, user names, size; the pi and Claude Code forms of `ROOT` and `REAL`; the folder after `/home/` or `/Users/` and after `home-` or `Users-` of a dash-encoded path; the left boundary of steps 1.1, 1.3 and 1.4; the user names of `USER`, `LOGNAME` and the password database, 3 characters or more, whole words in any case, except the placeholders as written (`<user>`, `<factory>`, `[REDACTED]`). Checks:
     - `R4.AC9`: `USER` and `LOGNAME` `zqxuser`: `drwx 2 zqxuser staff` → `drwx 2 <user> staff`, `ZqxUser wrote` → `<user> wrote`, `zqxusers` unchanged; `owner <id -un> here` → `owner <user> here`; no body holds `id -un` as a whole word.
     - `R4.AC10`: `USER` and `LOGNAME` `qz`: `qz said` unchanged, `/home/qz/x` → `/home/<user>/x`.
     - `R4.AC11`: the texts of the acceptance check, and `-I/home/someone/include` → `-I/home/<user>/include`.
@@ -428,6 +429,7 @@ Conventions of every task below:
     - `R4.AC3`, added: `USER` and `LOGNAME` `zqxuser`, the samples `sk-zqxuser-0123456789abcdefABCDEF` and `Bearer zqxuser.abcdefghijklmnop` in `full`: neither sample, no `sk-<user>` and no `Bearer <user>` in any body, `[REDACTED]` present; check `a token that holds the user name is redacted whole`.
     - `R4.AC7`, added: `USER` and `LOGNAME` `zqxuser`, `OTEL_EXPORTER_OTLP_HEADERS=x-k=hdr-zqxuser-secretvalue`, a record that holds that value: the value only in the request headers, no `secretvalue` and no `hdr-<user>` in any body, output or file of `state/telemetry/` but the spool; check `a header value that holds the user name stays out of every body`.
   - Proofs run when written: the six steps of new criteria printed `FAIL  unknown criterion: <id>`; the steps of `R4.AC3` and `R4.AC7` printed their closing `ok` line and not the quoted check.
+  - Revised after the code review (finding 1.1): the exception of step 3 is narrowed to the placeholders as written; task 13 carries the change.
 - [x] 11. Cut the tool calls and the thinking to their caps, and say what was cut
   - Requirements: `R4.AC15`, `R4.AC16`, `R4.AC17`, `R4.AC18`, `NFR7`
   - Design: Architecture ("Cleaning a text": step 4 and the report of a cut), Testability Matrix (rows `R4.AC15` to `R4.AC18`)
@@ -469,10 +471,25 @@ Conventions of every task below:
     - command: ["bash", "tests/telemetry.test.sh", "R8.AC5"]
       expect_output: "ok    criterion holds (otel-core-and-exporter R8.AC5)"
       covers: ["R8.AC5"]
-  - Notes: the two places of section 11 of `references/running.md` that the design names, in the style of the section and under the factory's writing skills; `tests/lint.sh` keeps checking the words `full`, `[REDACTED]`, `64 KB` and `truncated`. Each check reads section 11 with a short inline Python and looks for the words of the acceptance check:
+  - Notes: the two places of section 11 of `references/running.md` that the design names, in the style of the section and under the factory's writing skills; `tests/lint.sh` keeps checking the words `full`, `[REDACTED]`, `64 KB` and `truncated`. Each check reads section 11 with a short inline Python and looks for the words of the acceptance check; a *sentence*, in `R8.AC1` and `R8.AC5`, is the text between two of `.`, `!`, `?` followed by a blank, or a blank line:
     - `R8.AC1`: the three token attributes named, and one sentence that names `gen_ai.usage.input_tokens` and both cache attributes and holds `included` or `part of` (`parts of`).
     - `R8.AC2`: `agent.name` and `gen_ai.agent.name` named with the word `alias`.
     - `R8.AC3`: the eight resource attributes of `R2.AC12` to `R2.AC16` named.
     - `R8.AC4`: `<user>`, `/home/` and `/Users/` named.
-    - `R8.AC5`: `4 KB` with no digit before it (`(?<![0-9])4 KB`, since section 11 already says `64 KB`) in a sentence that names `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`; `2 KB` with no digit before it in a sentence that names `factory.thinking`; `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`. A sentence is the text between two of `.`, `!`, `?` followed by a blank, or a blank line.
+    - `R8.AC5`: `4 KB` with no digit before it (`(?<![0-9])4 KB`, since section 11 already says `64 KB`) in a sentence that names `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`; `2 KB` with no digit before it in a sentence that names `factory.thinking`; `64 KB`, `truncated`, `factory.attr.truncated_fields` and `original_bytes`.
   - Proofs run when written: the five steps printed `FAIL  unknown criterion: <id>`.
+- [ ] 13. Replace a user name between brackets unless it is a placeholder as written
+  - Requirements: `R4.AC9`, `NFR4`
+  - Design: Architecture ("Cleaning a text": step 3, user name), Testability Matrix (row `R4.AC9`)
+  - Verification:
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC9"]
+      expect_output: "ok    a user name between brackets is replaced unless it is a placeholder (otel-core-and-exporter R4.AC9)"
+      covers: ["R4.AC9", "NFR4"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC3"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC3)"
+      covers: ["R4.AC3"]
+    - command: ["bash", "tests/telemetry.test.sh", "R4.AC14"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R4.AC14)"
+      covers: ["R4.AC14"]
+  - Notes: in `user_word`, the refusal of a match applies only when the matched word with the character before and after it equals `<user>`, `<factory>` or `[REDACTED]`, compared exactly. The added check of `R4.AC9`, in the function of that criterion: `USER` and `LOGNAME` `zqxuser`: `[zqxuser] said` → `[<user>] said`, `<zqxuser>` → `<<user>>`; then `USER` and `LOGNAME` `user`: `a <user> b` unchanged and `<User>` → `<<user>>`; check `a user name between brackets is replaced unless it is a placeholder`. The steps of `R4.AC3` (its `[REDACTED]` guard with a user called `redacted`, review finding 1.2) and of `R4.AC14` (`LOGNAME=factory`, `<factory>` kept) are guards that must still hold.
+  - Proofs run when written: the step of `R4.AC9` printed its closing `ok` line and not the quoted check; the steps of `R4.AC3` and `R4.AC14` held.
