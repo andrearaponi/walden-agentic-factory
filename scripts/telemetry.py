@@ -2,6 +2,7 @@
 """telemetry.py — export the events of a factory as OpenTelemetry traces, logs and metrics.
 
   bin/telemetry.py --once
+  bin/telemetry.py --final
   bin/telemetry.py --daemon [--interval SECONDS] [--sample-interval SECONDS]
   bin/telemetry.py --sample
   bin/telemetry.py --stop
@@ -48,10 +49,14 @@ seconds since the Unix epoch, as JSON numbers):
 
 The session files of the factory's agents are a second kind of source of the same pass: the pi
 and Claude Code files of the folders named after the factory folder. Each response of a model
-becomes an agent.turn span, each tool call an agent.tool_call span, each compaction an
-agent.compaction span, with the gen_ai.* attributes. A response is in the trace of the item it
-worked on, with a link to the trace of the round. The records of a session are built in memory
-and never go through the spool; the cursor of a session file, with the state of its reader, is
+becomes a gen_ai.chat span, with the gen_ai.* attributes, under an agent.turn span that also holds
+the agent.tool_call spans of its tool calls; the turns, and each agent.compaction, are under an
+agent.session span of their file. A response is in the trace of the item it worked on, and the turn
+of an item has a link to the round. A span is sent once and never updated, so a parent is sent after
+its children, with the identifier its children already named: a turn when the next prompt or
+response comes, a session when its file has ended, and the roots of the traces, factory.item and
+factory.round, only by --final, which also ends every open turn and session. The records of a
+session are built in memory and never go through the spool; the cursor of a session file, with the state of its reader, is
 saved in cursors.json under the real path of the file, after the collector answered 2xx.
 Standard library only, Python 3.9 or later.
 """
