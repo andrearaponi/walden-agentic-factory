@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:24:32Z
+last_modified: 2026-12-05T13:26:11Z
 approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
 source_design_approved_at: 2026-12-05T12:48:10Z
 source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
@@ -731,7 +731,7 @@ Conventions of every task below:
     - `R13.AC5`: an orchestrator `bash` call `herdr agent prompt wf-spec "Item C: also this"` with its `tool_use` at `T0` and its result at `T2`; a Claude Code `wf-spec` file whose queued prompt `Item C: also this` has `timestamp` `T1` and follows a `tool_result` at `T3` later than `T2`, then a response; later files of both agents; `--once`: the `agent.session` span of `wf-spec` in the trace of `C` has one link, the orchestrator call's `traceId` and computed `spanId`.
     - `R7.AC1`, added: a cursor entry written by the check in the sixteen-field shape of `session-trace-hierarchy` (a pending call without `kind` and `skills`, `turn` and `traces` without `skills`) at the offset after two responses of a pi file, a third response appended, `--once`: the `gen_ai.chat` of the appended response arrives and none of the first two; the check's name is `a cursor entry of session-trace-hierarchy goes on from its offset and sends only the appended response`.
 
-- [ ] 18. Give each shell tool call the kind of its command
+- [x] 18. Give each shell tool call the kind of its command
   - Requirements: `R17.AC1`, `R17.AC2`, `R17.AC3`, `R17.AC4`
   - Design: Architecture ("Revision `tool-call-diagnostics`": "Reading a shell command"), Testability Matrix (rows `R17.AC1` to `R17.AC4`)
   - Verification:

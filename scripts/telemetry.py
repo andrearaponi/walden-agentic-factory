@@ -819,6 +819,7 @@ MAX_ASKS = 64
 MAX_RUNS = 16
 MAX_DISPATCHES = 1024
 MAX_QUEUED = 16
+SHELL_TOOLS = {"pi": "bash", "claude": "Bash"}
 MAX_CALL_SKILLS = 4
 MAX_SKILLS = 32
 
@@ -1246,7 +1247,7 @@ class Context:
         self.dispatches = []        # those of the tool_call records this cycle made
 
 
-# ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
+# ---- the command of a tool call: its words, its `herdr agent prompt` runs, its kind
 
 HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"\\]+))""")
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
@@ -1307,21 +1308,133 @@ def _shell_step(words, table):
             table[match.group(1)] = text
 
 
-def dispatch_runs(command, pwd):
-    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs of a shell command
-    that ran in pwd, in their order, at most MAX_RUNS. Only the command and pwd are read."""
-    if "herdr" not in command:
-        return []
+def command_tokens(command):
+    """The words and punctuation of a shell command, without its here-documents; None when it is
+    not a text or cannot be read as words."""
+    if not isinstance(command, str):
+        return None
     lexer = shlex.shlex(_without_heredocs(command), posix=True, punctuation_chars=PUNCTUATION)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
-        tokens = list(lexer)
+        return list(lexer)
     except ValueError:
-        return []
-    commands, words = [], []
+        return None
+
+
+def _is_punctuation(token):
+    return token != "" and all(c in PUNCTUATION for c in token)
+
+
+def simple_commands(tokens):
+    """The words of each simple command, without its redirections."""
+    commands, words, target = [], [], False
     for token in tokens:
-        if token and all(c in PUNCTUATION for c in token):
+        if _is_punctuation(token):
+            target = token[0] in "<>"
+            if not target:
+                commands.append(words)
+                words = []
+        elif target:
+            target = False
+        else:
+            words.append(token)
+    commands.append(words)
+    return [words for words in commands if words]
+
+
+KEYWORDS = ("!", "if", "then", "elif", "else", "while", "until", "do", "{")
+INTERPRETERS = ("bash", "sh", "python", "python3")
+
+
+def _program_name(word):
+    return word.rsplit("/", 1)[-1]
+
+
+def program(words):
+    """The index of the program word of a simple command, or None when it has no program."""
+    index, count = 0, len(words)
+
+    def skip(test):
+        nonlocal index
+        while index < count and test(words[index]):
+            index += 1
+
+    while index < count:
+        word = words[index]
+        if word == "for":
+            return None
+        if word in KEYWORDS or word in ("command", "exec", "nohup") or ASSIGNMENT.match(word):
+            index += 1
+        elif word == "env":
+            index += 1
+            skip(lambda w: w.startswith("-") or ASSIGNMENT.match(w))
+        elif word == "time":
+            index += 1
+            skip(lambda w: w == "-p")
+        elif word == "timeout":
+            index += 1
+            skip(lambda w: w.startswith("-"))
+            index += 1      # the duration
+        else:
+            break
+    if index >= count:
+        return None
+    name = _program_name(words[index])
+    if name not in INTERPRETERS:
+        return index
+    python = name.startswith("python")
+    for at in range(index + 1, count):
+        option = words[at]
+        if not option.startswith("-"):
+            return at       # the script
+        if python and option == "-m":
+            return at + 1 if at + 1 < count else index
+        if option == "-c" if python else not option.startswith("--") and "c" in option:
+            return index    # its code is a text, not a script
+    return index
+
+
+# The kinds of a command, the first one winning.
+KINDS = ("wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git")
+
+
+def _simple_kind(words):
+    at = program(words)
+    if at is None:
+        return None
+    parts = words[at].split("/")
+    name = parts[-1]
+    follows = next((w for w in words[at + 1:] if not w.startswith("-")), None)
+    if name in ("walden", "herdr", "git"):
+        return name
+    if name == "wait.py":
+        return "wait"
+    if name == "with-lock.sh":
+        return "lock"
+    if name == "sleep":
+        return "poll"
+    if name == "run-proofs.py":
+        return "proofs"
+    if (name.endswith(".test.sh") or name in ("pytest", "bats")
+            or (name in ("run.sh", "lint.sh") and parts[-2:-1] == ["tests"])
+            or (name in ("go", "cargo", "npm", "pnpm", "yarn", "make") and follows == "test")):
+        return "test"
+    return None
+
+
+def command_kind(tokens):
+    """The kind of a command from its tokens; "other" when it matches none, or has none."""
+    found = set(_simple_kind(words) for words in simple_commands(tokens or []))
+    return next((kind for kind in KINDS if kind in found), "other")
+
+
+def dispatch_runs(tokens, pwd):
+    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs among the tokens of a
+    command that ran in pwd, in their order, at most MAX_RUNS. Only the tokens and pwd are read."""
+    commands, words = [], []
+    for token in tokens or []:
+        if _is_punctuation(token):
             commands.append(words)
             words = []
         else:
@@ -1706,15 +1819,20 @@ class Reader:
 
     # ------------------------------------------------------------ tool calls
 
-    def command_runs(self, arguments):
-        """The dispatches of a tool call, from the folder the line that holds it ran in."""
+    def read_call(self, name, arguments):
+        """What the cursor keeps of the arguments of a tool call: the dispatches of its command,
+        from the folder the line that holds it ran in, and the kind of a shell tool call."""
         command = arguments.get("command") if isinstance(arguments, dict) else None
-        return dispatch_runs(command, self.s["cwd"]) if isinstance(command, str) else []
+        shell = name == SHELL_TOOLS[self.kind]
+        # one reading of the command serves everything; a command that nothing asks about is not read
+        tokens = command_tokens(command) if shell or (isinstance(command, str) and "herdr" in command) else None
+        return {"dispatch": dispatch_runs(tokens, self.s["cwd"]),
+                "kind": command_kind(tokens) if shell else None, "skills": []}
 
-    def pending(self, call_id, name, parent, item, source, scope, when, line, runs):
+    def pending(self, call_id, name, parent, item, source, scope, when, line, reading):
         """A tool call whose result is not read yet, as the cursor keeps it."""
-        return {"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
-                "name": name, "start": _fmt(when), "line": line, "dispatch": runs, "kind": None, "skills": []}
+        return dict(reading, id=call_id, parent=parent, item=item, source=source, scope=scope,
+                    name=name, start=_fmt(when), line=line)
 
     def pend(self, call):
         calls = self.s["calls"]
@@ -1796,6 +1914,8 @@ class Reader:
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(call["item"], call["source"]))
         attrs["factory.scope"] = call["scope"]
+        if call["name"] == SHELL_TOOLS[self.kind]:
+            attrs["factory.cmd.kind"] = call["kind"] or "other"     # None: saved by an earlier version
         content = {}
         if self.ctx.full:
             content["gen_ai.tool.call.arguments"] = self.call_arguments(call)
@@ -1828,7 +1948,7 @@ class Reader:
                     if self.ctx.full:
                         self.args[part["id"]] = text[:MAX_KEPT]
                 calls.append((part["id"], _name(part.get("name")), moment,
-                              self.command_runs(part.get("arguments"))))
+                              self.read_call(part.get("name"), part.get("arguments"))))
             elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
                 thinking.append(part["thinking"])
             elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
@@ -1861,9 +1981,9 @@ class Reader:
         s["skill"] = None
         scope = self.scope(item, names)
         span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
-        for call_id, name, when, runs in calls:
+        for call_id, name, when, reading in calls:
             self.pend(self.pending(call_id, name, span_id, item, source, scope,
-                                   when if when is not None else _dec(s["time"]), start, runs))
+                                   when if when is not None else _dec(s["time"]), start, reading))
 
     def turn_content(self, prompt, thinking, texts):
         if not self.ctx.full:
@@ -1918,7 +2038,7 @@ class Reader:
                 if all(c[0] != part["id"] for c in held["calls"]):
                     held["calls"].append((part["id"], _name(part.get("name")),
                                           moment if moment is not None else _dec(s["time"]), start,
-                                          self.command_runs(part.get("input"))))
+                                          self.read_call(part.get("name"), part.get("input"))))
                 text = _dumps(part["input"]) if "input" in part else None
                 if text:
                     held["names"].update(WORKTREE_PATH.findall(text))
@@ -1946,7 +2066,7 @@ class Reader:
                 self.pend(self.pending(part["id"], _name(part.get("name")), last["span"], last["item"],
                                        last["source"], s["turn"]["scope"],
                                        moment if moment is not None else _dec(s["time"]), start,
-                                       self.command_runs(part.get("input"))))
+                                       self.read_call(part.get("name"), part.get("input"))))
 
     def claude_result(self, part, moment):
         call_id = part.get("tool_use_id")
@@ -1986,8 +2106,8 @@ class Reader:
         end = held["end"] if held["end"] is not None else held["begin"]
         scope = self.scope(item, held["names"])
         span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
-        for call_id, name, when, line, runs in held["calls"]:
-            call = self.pending(call_id, name, span_id, item, source, scope, when, line, runs)
+        for call_id, name, when, line, reading in held["calls"]:
+            call = self.pending(call_id, name, span_id, item, source, scope, when, line, reading)
             if call_id in held["results"]:
                 result = held["results"][call_id]
                 self.emit_call(call, result[0], result[1], result[2], 0)
