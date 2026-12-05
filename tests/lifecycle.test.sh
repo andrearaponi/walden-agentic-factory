@@ -25,6 +25,7 @@ R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC8 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
+R5.AC13 R5.AC14 R5.AC15 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 \
 R8.AC1 R8.AC2 R8.AC3 \
@@ -770,6 +771,18 @@ c_R5_AC8() {
   eq "the first line has wait_seconds 2700, the others have none" \
     "$(q "$M_DIR" "print(sorted((l['body']['stringValue'], str(A(l).get('wait_seconds'))) for l in ev('operator.decision')))")" \
     "[('decision of question 3', \"{'intValue': '2700'}\"), ('decision of question 4', 'None'), ('decision of question 5', 'None')]"
+  # a question that a sample recorded gives its asked time to a decision line without one
+  blocking "- **8** (2026-12-04 09:00, A) — eight?"
+  sm
+  decision "- 2026-12-04 09:20 — question 8: B"
+  decision "- 2026-12-04 09:25 — question 9: C"
+  start_mock
+  sm; xp
+  eq "a decision without (asked …) of a recorded question waited 1200 seconds" \
+    "$(q "$M_DIR" "print([A(l).get('wait_seconds') for l in ev('operator.decision') if A(l).get('operator.question.number') == '8'])")" \
+    "[{'intValue': '1200'}]"
+  eq "one of a question that no sample recorded has no wait_seconds" \
+    "$(q "$M_DIR" "print([A(l).get('wait_seconds') for l in ev('operator.decision') if A(l).get('operator.question.number') == '9'])")" "[None]"
   end_crit
 }
 
@@ -812,6 +825,48 @@ c_R5_AC12() {
   decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): DMARK-$$-7c1e (as recommended)"
   sm
   capture_check operator.decision operator.decision.text "DMARK-$$-7c1e"
+  end_crit
+}
+
+# the decision line of R5.AC7, of a question that has no question line on the board
+ANSWERED="- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+
+c_R5_AC13() {
+  begin R5.AC13; start_mock
+  decision "$ANSWERED"
+  local n
+  n=$(nlines); sm
+  eq "a first sample: one operator.question and one operator.decision" "$(added "$n" operator.question) $(added "$n" operator.decision)" "1 1"
+  eq "the question log has the number 3" "$(SKIP=$n spl "print([r['attrs']['operator.question.number'] for r in ev('operator.question')])")" "['3']"
+  blocking "- **3** (2026-12-04 09:30, A) — which one?"
+  n=$(nlines); sm
+  eq "the question line that appears afterwards gives no other operator.question" "$(added "$n" operator.question)" 0
+  end_crit
+}
+
+c_R5_AC14() {
+  begin R5.AC14; start_mock
+  decision "$ANSWERED"
+  decision "- 2026-12-04 10:40 — question 6: B"
+  sm "$(EAST)"; xp
+  eq "the question log has the asked time of the decision line, local" \
+    "$(q "$M_DIR" "print([int(l['timeUnixNano']) == ($(stamp "2026-12-04 09:30") - 7200) * 10**9 for l in ev('operator.question') if A(l)['operator.question.number'] == '3'])")" "[True]"
+  eq "without an asked time it has the decided time" \
+    "$(q "$M_DIR" "print([int(l['timeUnixNano']) == ($(stamp "2026-12-04 10:40") - 7200) * 10**9 for l in ev('operator.question') if A(l)['operator.question.number'] == '6'])")" "[True]"
+  end_crit
+}
+
+c_R5_AC15() {
+  begin R5.AC15; start_mock
+  decision "$ANSWERED"
+  blocking "- **1** (2026-12-04 09:30, A) — one?"
+  sm; xp
+  eq "the question found in a decision has neither blocking nor by_default" \
+    "$(q "$M_DIR" "print([sorted(k for k in A(l) if k.startswith('operator.question.')) for l in ev('operator.question') if A(l)['operator.question.number'] == '3'])")" \
+    "[['operator.question.number']]"
+  eq "contrast: the log of a Blocking line has both" \
+    "$(q "$M_DIR" "print([(A(l).get('operator.question.blocking'), A(l).get('operator.question.by_default')) for l in ev('operator.question') if A(l)['operator.question.number'] == '1'])")" \
+    "[(True, False)]"
   end_crit
 }
 
@@ -989,7 +1044,7 @@ c_R2_AC7() {
   item_row A spec; item_board A
   finding A 0.1 major "first" wf-spec open
   blocking "- **1** (2026-12-04 09:30, A) — one?"
-  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:15 — question 1 (asked 2026-12-04 09:30): A (as recommended)"
   signal "- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D"
   stub_status exit1
   sm
@@ -1019,8 +1074,8 @@ c_R2_AC8() {
 boards_for_r9() {
   item_row A spec; item_board A
   blocking "- **1** (2026-12-04 09:30, A) — one?"; nonblocking "- **2** (2026-12-04 09:40, A) — two. Decided by default: A"
-  decision "- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)"
-  decision "- 2026-12-04 10:16 — question 4 (asked 2026-12-04 09:30): B (changed)"
+  decision "- 2026-12-04 10:15 — question 1 (asked 2026-12-04 09:30): A (as recommended)"
+  decision "- 2026-12-04 10:16 — question 2 (asked 2026-12-04 09:30): B (changed)"
   finding A 0.1 major "first" wf-spec open; finding A 0.2 minor "second" wf-spec open; finding A 0.3 nit "third" wf-spec open
   signal "- 2026-12-04 11:00 · wf-spec · one · board/D"; signal "- 2026-12-04 11:05 · wf-reviewer · two · board/A"
 }
@@ -1687,10 +1742,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 78 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (78)"
+  if [ "$HELD_N" -eq 81 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (81)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (78)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (81)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
