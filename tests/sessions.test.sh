@@ -32,7 +32,8 @@ R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 R8.AC6 R8.AC7 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 R10.AC7 R10.AC8 R10.AC9 R10.AC10 R10.AC11 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 \
-R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 "
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 R12.AC5 \
+R13.AC1 R13.AC2 R13.AC3 R13.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""; PI_DIR=""; CC_DIR=""; RNAME=""; QF=""
 
@@ -1512,6 +1513,120 @@ c_R12_AC5() {
   end_crit
 }
 
+# LPRE: session lines of an orchestrator that dispatches, and of the workers it prompts.
+LPRE='
+def W(line, cwd): return dict(line, cwd=cwd)
+def orch(c, cmd, t0, t1, cwd="/f", res_cwd=None, tu="tu-1"):
+    put(ccp(c), cc(c, "agent-name", agentName="wf-orchestrator"), W(cc_user(c, "go", T(0)), cwd),
+        W(cc_asst(c, "m-" + tu, [cc_use(tu, "bash", {"command": cmd})], T(t0)), cwd),
+        W(cc_res(c, tu, ts=T(t1)), res_cwd or cwd))
+def worker(c, name, text, t, rid="p-1"):
+    put(pip(c), *(pi_head(c, name=name) + [pi_user(text, ms=MS(t)), pi_asst(rid, ms=MS(t), dur=100)]))
+'
+# LQ: what the checks of the links read.
+LQ='
+def links(s, key="C"): return by()[session(PS(s), key)].get("links", [])
+def to(c, tu="tu-1", trace=None): return {"traceId": trace or tid(), "spanId": sid("agent.tool_call", CS(c), tu)}
+'
+
+# link_case <name>: another factory and another mock, for a case of its own.
+link_case() { second_factory "$1" "case $1"; write_status; start_mock; }
+
+c_R13_AC1() {
+  begin R13.AC1; start_mock; write_status
+  # shellcheck disable=SC2016  # the $ are those of the command the session ran, never of this shell
+  sess "$LPRE"'
+orch("c-orch", "B=$PWD\nherdr agent prompt wf-spec \"Item C: read $B/board\"", 0, 2)
+worker("w", "wf-spec", "Item C: read /f/board", 1)'
+  final
+  eq "--final exits 0" "$RC" 0
+  ok "the agent.session span of wf-spec in the trace of item C has one link, to that call" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, [to("c-orch")]])'
+  link_case pi
+  sess 'put(pip("o"), *(pi_head("o", name="wf-orchestrator") + [pi_asst("p-o", ms=MS(0), dur=100, parts=[pi_call("tc-d", "bash", {"command": "/usr/local/bin/herdr agent prompt --wait wf-spec \"Item C: go\""})]), pi_res("tc-d", ms=MS(4), dur=4000)]))
+put(pip("w"), *(pi_head("w", name="wf-spec") + [pi_user("Item C: go", ms=MS(2)), pi_asst("p-1", ms=MS(3), dur=100)]))'
+  final
+  ok "a pi orchestrator, an option before the agent and the path of herdr: the same" 'chk(by()[session(PS("w"), "C")].get("links", []), [{"traceId": tid(), "spanId": sid("agent.tool_call", PS("o"), "tc-d")}])'
+  end_crit
+}
+
+c_R13_AC2() {
+  begin R13.AC2; start_mock; write_status
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-impl \"Item C: go\"", 0, 2)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a call to wf-impl around the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case before
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 1)
+worker("w", "wf-spec", "Item C: go", 5)'
+  final
+  ok "a call whose result is before the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case after
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 3, 4)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a call that starts after the prompt: no link" "$LQ"'chk([bool(call(CS("c-orch"), "tu-1")), links("w")], [True, []])'
+  link_case summary
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: go\"", 0, 4)
+put(ccp("w"), cc("w", "agent-name", agentName="wf-spec"), cc("w", "user", T(2), isCompactSummary=True, message={"role": "user", "content": "Item C: go"}),
+    cc_asst("w", "m-w", [cc_text("a")], T(3)))'
+  final
+  ok "a compaction summary inside the window, followed by a response: no link" "$LQ"'s = by()[session(CS("w"), "C")]; chk([bool(call(CS("c-orch"), "tu-1")), s.get("links", [])], [True, []])'
+  link_case text
+  # shellcheck disable=SC2016  # the $ are those of the command the session ran, never of this shell
+  sess "$LPRE"'
+orch("c-one", "B=$PWD\nherdr agent prompt wf-spec \"Item C: read $B/board\"", 0, 6, res_cwd="/other")
+orch("c-two", "herdr agent prompt wf-spec \"Item C: something else\"", 1, 5)
+worker("w", "wf-spec", "Item C: read /f/board", 2)'
+  final
+  ok "two calls around the prompt, the earlier with its text: the link names the earlier" "$LQ"'chk(links("w"), [to("c-one")])'
+  link_case latest
+  sess "$LPRE"'
+orch("c-one", "herdr agent prompt wf-spec \"Item C: one\"", 0, 6)
+orch("c-two", "herdr agent prompt wf-spec \"Item C: two\"", 1, 5)
+worker("w", "wf-spec", "Item C: three", 2)'
+  final
+  ok "two calls around it whose texts both differ: the later" "$LQ"'chk(links("w"), [to("c-two")])'
+  link_case heredoc
+  sess "$LPRE"'
+orch("c-orch", "cat > note <<\x27EOF\x27\nit\x27s a note: herdr agent prompt wf-spec \"no\nEOF\nherdr agent prompt wf-spec \"Item C: go\"", 0, 2)
+worker("w", "wf-spec", "Item C: go", 1)'
+  final
+  ok "a here-document written before the herdr line: one link, to that call" "$LQ"'chk(links("w"), [to("c-orch")])'
+  end_crit
+}
+
+c_R13_AC3() {
+  begin R13.AC3; start_mock; write_status
+  sess "$LPRE"'
+put(ccp("c-orch"), cc("c-orch", "agent-name", agentName="wf-orchestrator"), cc_user("c-orch", "go", T(0)),
+    cc_asst("c-orch", "m-1", [cc_use("tu-1", "bash", {"command": "herdr agent prompt wf-spec \"Item C: write the design\""})], T(0)), cc_res("c-orch", "tu-1", ts=T(2)),
+    cc_asst("c-orch", "m-2", [cc_use("tu-2", "bash", {"command": "herdr agent prompt wf-spec \"Item C: correct it\""})], T(10)), cc_res("c-orch", "tu-2", ts=T(12)))
+put(pip("w"), *(pi_head("w", name="wf-spec") + [pi_user("Item C: write the design", ms=MS(1)), pi_asst("p-1", ms=MS(3), dur=100),
+    pi_user("Item C: correct it", ms=MS(11)), pi_asst("p-2", ms=MS(13), dur=100)]))'
+  final
+  ok "its agent.session span of C has two links, to the two calls" "$LQ"'chk(links("w"), [to("c-orch", "tu-1"), to("c-orch", "tu-2")])'
+  link_case both
+  sess "$LPRE"'
+orch("c-orch", "herdr agent prompt wf-spec \"Item C: a\"; herdr agent prompt wf-impl \"Item C: b\"", 0, 4)
+worker("ws", "wf-spec", "Item C: a", 1)
+worker("wi", "wf-impl", "Item C: b", 2)'
+  final
+  ok "one call that prompts two agents: each session has one link, both to that call" "$LQ"'chk([links("ws"), links("wi")], [[to("c-orch")]] * 2)'
+  end_crit
+}
+
+c_R13_AC4() {
+  begin R13.AC4; start_mock; write_status
+  sess 'worker = pi_head("w", name="wf-spec") + [pi_user("Item C: typed", ms=MS(1)), pi_asst("p-1", ms=MS(2), dur=100)]; put(pip("w"), *worker)'
+  final
+  ok "a prompt that was typed, with no call in any file around it: no links" 'chk([bool(chat(PS("w"), "p-1")), by()[session(PS("w"), "C")].get("links", [])], [True, []])'
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1543,6 +1658,7 @@ run_criterion() {
     R10.AC4) c_R10_AC4 ;; R10.AC9) c_R10_AC9 ;; R10.AC10) c_R10_AC10 ;;
     R12.AC1) c_R12_AC1 ;; R12.AC2) c_R12_AC2 ;; R12.AC3) c_R12_AC3 ;; R12.AC4) c_R12_AC4 ;;
     R12.AC5) c_R12_AC5 ;;
+    R13.AC1) c_R13_AC1 ;; R13.AC2) c_R13_AC2 ;; R13.AC3) c_R13_AC3 ;; R13.AC4) c_R13_AC4 ;;
   esac
 }
 
@@ -1559,10 +1675,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 92 ] && [ -z "$missing" ]; then
-    pass "every criterion of agent-session-tracing holds (92)"
+  if [ "$HELD_N" -eq 96 ] && [ -z "$missing" ]; then
+    pass "every criterion of agent-session-tracing holds (96)"
   else
-    fail "every criterion of agent-session-tracing holds (92)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of agent-session-tracing holds (96)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

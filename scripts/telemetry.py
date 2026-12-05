@@ -1190,6 +1190,105 @@ class Context:
         self.items = read_items()
         self.roles = _read_table(os.path.join(ROOT, "team.tsv"), True)
         self.panes = _read_table(os.path.join(ROOT, "state", "panes.tsv"), False)
+        self.dispatches = []        # those of the tool_call records this cycle made
+
+
+# ---- dispatches: the `herdr agent prompt` runs of a command a tool call ran
+
+HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"\\]+))""")
+VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.S)
+PUNCTUATION = "();<>|&\n"
+
+
+def _without_heredocs(command):
+    """The command without the bodies of its here-documents and their closing lines."""
+    kept, closing = [], []
+    for line in command.split("\n"):
+        if closing:
+            dash, word = closing[0]
+            if (line.lstrip("\t") if dash else line) == word:
+                closing.pop(0)
+            continue
+        kept.append(line)
+        for match in HEREDOC.finditer(line):
+            word = next(group for group in match.groups()[1:] if group is not None)
+            closing.append((match.group(1), word))
+    return "\n".join(kept)
+
+
+def _expand(word, table):
+    """word with each $NAME and ${NAME} replaced from table; None when it cannot be."""
+    unknown = []
+
+    def value(match):
+        name = match.group(1) or match.group(2)
+        if name not in table:
+            unknown.append(name)
+            return ""
+        return table[name]
+
+    out = VARIABLE.sub(value, word)
+    return None if unknown or "$" in out or "`" in out else out
+
+
+def _shell_step(words, table):
+    """Takes into table what a simple command changes: cd, or assignments."""
+    if words[0] == "cd":
+        target = _expand(words[1], table) if len(words) == 2 and words[1] != "-" else None
+        if target and (os.path.isabs(target) or "PWD" in table):
+            table["PWD"] = os.path.normpath(os.path.join(table.get("PWD", "/"), target))
+        else:
+            table.pop("PWD", None)
+        return
+    if words[0] == "export":
+        words = words[1:]
+    matches = [ASSIGNMENT.match(word) for word in words]
+    if not all(matches):
+        return
+    for match in matches:
+        text = _expand(match.group(2), table)
+        if text is None:
+            table.pop(match.group(1), None)
+        else:
+            table[match.group(1)] = text
+
+
+def dispatch_runs(command, pwd):
+    """[[agent, hash of the text or None]] of the `herdr agent prompt` runs of a shell command
+    that ran in pwd, in their order, at most MAX_RUNS. Only the command and pwd are read."""
+    if "herdr" not in command:
+        return []
+    lexer = shlex.shlex(_without_heredocs(command), posix=True, punctuation_chars=PUNCTUATION)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    commands, words = [], []
+    for token in tokens:
+        if token and all(c in PUNCTUATION for c in token):
+            commands.append(words)
+            words = []
+        else:
+            words.append(token)
+    commands.append(words)
+    table = {"PWD": pwd} if pwd else {}
+    runs = []
+    for words in commands:
+        if not words:
+            continue
+        for index in range(len(words) - 2):
+            if ((words[index] == "herdr" or words[index].endswith("/herdr"))
+                    and words[index + 1:index + 3] == ["agent", "prompt"]):
+                given = [word for word in words[index + 3:] if not word.startswith("-")]
+                agent = _expand(given[0], table) if given else None
+                if agent:
+                    text = _expand(given[1], table) if len(given) > 1 else None
+                    runs.append([agent, None if text is None else sha(text.strip(), 16)])
+        _shell_step(words, table)
+    return runs[:MAX_RUNS]
 
 
 class Reader:
@@ -1244,7 +1343,9 @@ class Reader:
             role = message.get("role")
             if role == "user":
                 self.complete_turn()
-                self.prompt(start, _text_parts(message.get("content")) or "")
+                when = _ms_seconds(message.get("timestamp"))
+                self.prompt(start, _text_parts(message.get("content")) or "",
+                            when if when is not None else moment)
             elif role == "assistant":
                 self.complete_turn()
                 self.pi_response(start, obj, message, moment)
@@ -1272,14 +1373,20 @@ class Reader:
                     isinstance(p, dict) and p.get("type") == "text" for p in content)):
                 self.finalize_held()
                 self.complete_turn()
-                self.prompt(start, _text_parts(content) or "")
+                self.prompt(start, _text_parts(content) or "", moment,
+                            summary=obj.get("isCompactSummary") is True)
         elif kind == "system" and obj.get("subtype") == "compact_boundary":
             self.compaction(start, _name(obj.get("uuid")), None, moment)
 
     # ------------------------------------------------------------ prompts and items
 
-    def prompt(self, start, text):
+    def prompt(self, start, text, when, summary=False):
+        """A prompt line. when is its time in seconds; a compaction summary was not sent to the agent."""
         s = self.s
+        if not summary:
+            moment = when if when is not None else _dec(s["time"])
+            nanos = None if moment is None else _time_ns(moment)
+            s["asked"] = None if nanos is None else [sha(text.strip(), 16), nanos]
         item = self.prompt_item(text)
         if item:
             s["item"] = item
@@ -1341,17 +1448,36 @@ class Reader:
         """The span identifier of the open agent.session of a trace of this file."""
         return self.span_id("agent.session", "%s\0%d" % (key, self.s["stretch"].get(key, 0)))
 
+    def open_session(self, item):
+        """The open session of the trace of item."""
+        return self.s["traces"].setdefault(item or "", {"start": None, "end": None, "asks": []})
+
     def in_session(self, item, times):
         """Takes a child into the open session of its trace; the span identifier of that session."""
         key = item or ""
-        entry = self.s["traces"].setdefault(key, {"start": None, "end": None, "asks": []})
+        entry = self.open_session(item)
         if entry["start"] is None or times[0] < entry["start"]:
             entry["start"] = times[0]
         if entry["end"] is None or times[1] > entry["end"]:
             entry["end"] = times[1]
         return self.session_span(key)
 
-    def close_sessions(self):
+    def session_links(self, asks, dispatches):
+        """The links of a session to the tool calls that sent its prompts: the dispatch to its agent
+        that ran at the time of a prompt; of several, the one with its text, else the latest."""
+        links, seen = [], set()
+        for digest, when in asks:
+            ran = [d for d in dispatches if d[0] == self.s["agent"] and d[2] <= when <= d[3]]
+            if not ran:
+                continue
+            same = {d[5]: d for d in ran if d[1] == digest}
+            chosen = next(iter(same.values())) if len(same) == 1 else max(ran, key=lambda d: d[2])
+            if chosen[5] not in seen:
+                seen.add(chosen[5])
+                links.append({"trace_id": chosen[4], "span_id": chosen[5]})
+        return links
+
+    def close_sessions(self, dispatches):
         """One agent.session record per open trace; what the next turn opens has another stretch."""
         s = self.s
         for key in sorted(s["traces"]):
@@ -1367,7 +1493,8 @@ class Reader:
             attrs["factory.scope"] = self.scope(key or None)
             parent = item_span_id(self.ctx.round_id, key) if key else self.ctx.round_span
             self.add_nanos("agent.session", self.session_span(key), parent, key or None,
-                           (entry["start"], entry["end"]), None, attrs, {}, [])
+                           (entry["start"], entry["end"]), None, attrs, {},
+                           self.session_links(entry["asks"], dispatches))
             s["stretch"][key] = s["stretch"].get(key, 0) + 1
         s["traces"] = {}
 
@@ -1426,6 +1553,11 @@ class Reader:
         """A complete response: its gen_ai.chat record, and its turn, which opens. The span
         identifier of the agent.turn span that the turn will become."""
         turn = self.span_id("agent.turn", rid)
+        asked, self.s["asked"] = self.s["asked"], None
+        if asked:       # the prompt this response answers goes into the open session of its trace
+            asks = self.open_session(item)["asks"]
+            asks.append(asked)
+            del asks[:-MAX_ASKS]
         attrs.update(self.agent_attrs())
         attrs.update(self.item_attrs(item, source))
         attrs["factory.scope"] = scope
@@ -1482,11 +1614,16 @@ class Reader:
 
     # ------------------------------------------------------------ tool calls
 
-    def pend(self, call_id, name, parent, item, source, scope, when, line):
+    def command_runs(self, arguments):
+        """The dispatches of a tool call, from the folder the line that holds it ran in."""
+        command = arguments.get("command") if isinstance(arguments, dict) else None
+        return dispatch_runs(command, self.s["cwd"]) if isinstance(command, str) else []
+
+    def pend(self, call_id, name, parent, item, source, scope, when, line, runs):
         calls = self.s["calls"]
         calls[:] = [c for c in calls if c["id"] != call_id]
         calls.append({"id": call_id, "parent": parent, "item": item, "source": source, "scope": scope,
-                      "name": name, "start": _fmt(when), "line": line, "dispatch": []})
+                      "name": name, "start": _fmt(when), "line": line, "dispatch": runs})
         del calls[:-MAX_CALLS]
 
     def pop_call(self, call_id):
@@ -1568,6 +1705,12 @@ class Reader:
         times = self.add("agent.tool_call", self.span_id("agent.tool_call", call["id"]), call["parent"],
                          call["item"], start, end, "error" if error else None, attrs, content, [])
         self.widen_turn(call["parent"], times)
+        if times is not None and call["dispatch"]:
+            record = self.records[-1]
+            trace = trace_id(self.ctx.round_id, call["item"])
+            record["dispatches"] = [[agent, digest, times[0], times[1], trace, record["span_id"]]
+                                    for agent, digest in call["dispatch"]]
+            self.ctx.dispatches.extend(record["dispatches"])
 
     # ------------------------------------------------------------ pi
 
@@ -1586,7 +1729,8 @@ class Reader:
                     names.update(WORKTREE_PATH.findall(text))
                     if self.ctx.full:
                         self.args[part["id"]] = text[:MAX_KEPT]
-                calls.append((part["id"], _name(part.get("name")), moment))
+                calls.append((part["id"], _name(part.get("name")), moment,
+                              self.command_runs(part.get("arguments"))))
             elif self.ctx.full and kind == "thinking" and isinstance(part.get("thinking"), str):
                 thinking.append(part["thinking"])
             elif self.ctx.full and kind == "text" and isinstance(part.get("text"), str):
@@ -1618,9 +1762,9 @@ class Reader:
         s["prompt"] = None
         scope = self.scope(item, names)
         span_id = self.emit_response(rid, attrs, begin, end, item, source, scope, content_texts)
-        for call_id, name, when in calls:
+        for call_id, name, when, runs in calls:
             self.pend(call_id, name, span_id, item, source, scope,
-                      when if when is not None else _dec(s["time"]), start)
+                      when if when is not None else _dec(s["time"]), start, runs)
 
     def turn_content(self, prompt, thinking, texts):
         if not self.ctx.full:
@@ -1672,7 +1816,8 @@ class Reader:
             if kind == "tool_use" and _name(part.get("id")):
                 if all(c[0] != part["id"] for c in held["calls"]):
                     held["calls"].append((part["id"], _name(part.get("name")),
-                                          moment if moment is not None else _dec(s["time"]), start))
+                                          moment if moment is not None else _dec(s["time"]), start,
+                                          self.command_runs(part.get("input"))))
                 text = _dumps(part["input"]) if "input" in part else None
                 if text:
                     held["names"].update(WORKTREE_PATH.findall(text))
@@ -1698,7 +1843,8 @@ class Reader:
                 if text and self.ctx.full:
                     self.args[part["id"]] = text[:MAX_KEPT]
                 self.pend(part["id"], _name(part.get("name")), last["span"], last["item"], last["source"],
-                          s["turn"]["scope"], moment if moment is not None else _dec(s["time"]), start)
+                          s["turn"]["scope"], moment if moment is not None else _dec(s["time"]), start,
+                          self.command_runs(part.get("input")))
 
     def claude_result(self, part, moment):
         call_id = part.get("tool_use_id")
@@ -1738,14 +1884,14 @@ class Reader:
         end = held["end"] if held["end"] is not None else held["begin"]
         scope = self.scope(item, held["names"])
         span_id = self.emit_response(rid, attrs, held["begin"], end, item, source, scope, texts)
-        for call_id, name, when, line in held["calls"]:
+        for call_id, name, when, line, runs in held["calls"]:
             if call_id in held["results"]:
                 result = held["results"][call_id]
                 call = {"id": call_id, "parent": span_id, "item": item, "source": source, "scope": scope,
-                        "name": name, "start": _fmt(when), "line": line, "dispatch": []}
+                        "name": name, "start": _fmt(when), "line": line, "dispatch": runs}
                 self.emit_call(call, result[0], result[1], result[2], 0)
             else:
-                self.pend(call_id, name, span_id, item, source, scope, when, line)
+                self.pend(call_id, name, span_id, item, source, scope, when, line, runs)
         s["last"] = {"id": held["id"], "span": span_id, "item": item, "source": source} if held["id"] else None
 
 
@@ -1791,6 +1937,15 @@ def widen_tree(tree, spans):
         tree["round"] = widened(tree["round"], start, end)
 
 
+def keep_dispatches(tree, dispatches):
+    """Adds the dispatches of delivered records, each once; the oldest go first."""
+    kept = tree["dispatches"]
+    for dispatch in dispatches:
+        if dispatch not in kept:
+            kept.append(dispatch)
+    del kept[:-MAX_DISPATCHES]
+
+
 def post_records(cfg, records, generation):
     """None when every record of a session was delivered, else why not. A request holds at most
     BATCH_RECORDS spans, and one more span ends it when its texts would take it past BATCH_BYTES:
@@ -1813,6 +1968,7 @@ def post_records(cfg, records, generation):
 def save_entry(cursors, path, offset, generation, state, records=()):
     """The entry of a session file, with what its delivered records add to the tree, in one write."""
     widen_tree(cursors["tree"], [(rec["item"], rec["start"], rec["end"]) for rec in records])
+    keep_dispatches(cursors["tree"], [d for rec in records for d in rec.get("dispatches", ())])
     entry = {"offset": offset, "generation": generation, "session": state}
     if records or cursors["sources"].get(path) != entry:
         cursors["sources"][path] = entry
@@ -1914,7 +2070,7 @@ def _closing_pass(cfg, ctx, cursors, files, final):
             continue
         reads.append((reader, end))
     for reader, end in reads:      # every file is read first: a session may link to a call of another
-        reader.close_sessions()
+        reader.close_sessions(ctx.dispatches + cursors["tree"]["dispatches"])
         failure = post_records(cfg, reader.records, reader.generation)
         if failure:
             return False, failure
