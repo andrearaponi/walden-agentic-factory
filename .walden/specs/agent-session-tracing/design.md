@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: draft
 approved_at: 
-last_modified: 2026-12-05T12:38:38Z
+last_modified: 2026-12-05T12:45:01Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -656,7 +656,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R4.AC7` | sessions of `R4.AC1`, `R4.AC4`, `R4.AC5`, `R4.AC6`; `--final` | `factory.item.id`, `factory.item.source` on turn, chat, tool call | item and `prompt`/`path`/`holder`; neither | example | inner loop | none |
 | `R4.AC8` | `STATUS.md` removed; `Item C: go`, a response; second session with the row removed between runs | `traceId`; exit | round's; 0 | example | inner loop | none |
 | `R4.AC9` | compaction after `Item C: start`; compaction in an unnamed session | `traceId` | C's; round's | example | inner loop | none |
-| `R4.AC10` | Claude session: `Item A: start`; a response with two `tool_use` parts; the first `tool_result`; a queued prompt `Item C: also this`; the second `tool_result`; a second response | `traceId` of turns, chats and tool calls | first turn and both tool calls in A's trace; the second turn and chat in C's | example | inner loop | none |
+| `R4.AC10` | Claude session: `Item A: start`; a response with two `tool_use` parts at T0; the first `tool_result` at T1; a queued prompt `Item C: also this` with `timestamp` Tq < T1; the second `tool_result` at T2; a second response at T3 | `traceId` of turns, chats and tool calls; start of the second `gen_ai.chat` | first turn and both tool calls in A's trace; the second turn and chat in C's; start T2 (literal), not Tq | example | inner loop | none |
 | `R5.AC1` | the session of `R4.AC1` | `links` of `agent.turn` | one: round `traceId`, `round_span_id` of the test | example | inner loop | none |
 | `R5.AC2` | two sessions, two runs | link `spanId`s | equal | example | inner loop | none |
 | `R5.AC3` | the session of `R4.AC6` | `links` of `agent.turn` | absent or empty | example | inner loop | none |
@@ -720,13 +720,13 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R14.AC3` | the timeout and the exit 2 of `R14.AC1` | `factory.tool.timed_out` | `true`; `false` | example | inner loop | none |
 | `R14.AC4` | the results of `R14.AC1` with marker texts in their outputs; `metadata` | `status.message`; every body | the nine fixed messages; no marker | example | inner loop | none |
 | `R14.AC5` | `full`; `building\nFAIL: marker-x\n\nCommand exited with code 1`; a lone timeout line; a last line of 300 characters | `status.message` | `FAIL: marker-x`; the line; its first 256, sliced by the test | example | inner loop | none |
-| `R14.AC6` | `full`; a last line with a `ghp_` token built from pieces | `status.message`; every body | `[REDACTED]`; no token | example | inner loop | none |
+| `R14.AC6` | `full`; a last line with a `ghp_` token built from pieces; a line of 240 characters `a` followed by a `ghp_` token of 36 characters built from pieces | `status.message`; every body | `[REDACTED]`; the 240 characters then `[REDACTED]`; no body holds `ghp_` with the token's first 12 characters | example | inner loop | none |
 | `R14.AC7` | pi `bash` result not an error ending `Command exited with code 0` | its tool call span | no `error.type`, `process.exit_code`, `factory.tool.timed_out`, `status.message` | example | inner loop | none |
 | `R15.AC1` | pi response `stopReason` `error` | `status.code`, `error.type` of its chat | 2, `model_error` | example | inner loop | none |
 | `R15.AC2` | pi `stopReason` `aborted`, `output` 0, no `responseId` | same | 2, `aborted` | example | inner loop | none |
 | `R15.AC3` | pi `stop`, `output` 0, no `responseId`; one with a `responseId` | same | 2, `empty_model_response`; neither | example | inner loop | none |
 | `R15.AC4` | the three of `R15.AC1` to `R15.AC3`, `errorMessage` holding a marker; `metadata` | `status.message`; every body | `model error`, `aborted`, `empty model response`; no marker | example | inner loop | none |
-| `R15.AC5` | `full`; `stopReason` `error`, `errorMessage` `marker-e: overloaded` | `status.message` | `marker-e: overloaded` | example | inner loop | none |
+| `R15.AC5` | `full`; `stopReason` `error`, `errorMessage` `marker-e: overloaded`; an `errorMessage` whose first line is 240 characters `a` followed by a `ghp_` token of 36 characters built from pieces | `status.message`; every body | `marker-e: overloaded`; the 240 characters then `[REDACTED]`, and no body holds `ghp_` with the token's first 12 characters | example | inner loop | none |
 | `R15.AC6` | the responses of `R2.AC1` | `status.code`, `error.type` | not 2; absent | example | inner loop | none |
 | `R16.AC1` | pi `compaction`; Claude `compact_boundary` | `gen_ai.operation.name` of `agent.compaction` | `compaction` | example | inner loop | none |
 | `R16.AC2` | the same in `s-one` and in a Claude `sessionId` | `gen_ai.conversation.id` | `s-one`; the `sessionId` | example | inner loop | none |
@@ -739,7 +739,7 @@ Mode: review of the drafted design. Language: Python 3.9 standard library and ba
 | `R17.AC2` | `git status; sleep 5; bin/wait.py`; `while ! git fetch; do sleep 30; done` | `factory.cmd.kind` | `wait`; `poll` | example | inner loop | none |
 | `R17.AC3` | `echo "unclosed`; a `command` that is a number | `factory.cmd.kind` | `other` | example | inner loop | none |
 | `R17.AC4` | pi `read`; Claude `Edit` | attributes of their tool calls | no `factory.cmd.kind` | example | inner loop | none |
-| `R18.AC1` | Claude `Skill` `walden`; pi `read` of `/x/skills/walden-testability/SKILL.md`, Claude `Read` of `/x/.claude/skills/other/SKILL.md`; pi `bash` `cat /x/skills/walden/SKILL.md`; pi `read` of `README.md`; Claude `Read` of `/x/wt/repo/feat/SKILL.md`; pi `bash` `cat /x/wt/repo/feat/SKILL.md` | `factory.skill.name` | `walden`, `walden-testability`, `other`, `walden`; absent; absent; absent | example | inner loop | none |
+| `R18.AC1` | Claude `Skill` `walden`; pi `read` of `/x/skills/walden-testability/SKILL.md`, Claude `Read` of `/x/.claude/skills/other/SKILL.md`; pi `bash` `cat /x/skills/walden/SKILL.md`; pi `read` of `README.md`; Claude `Read` of `/x/wt/repo/feat/SKILL.md`; pi `bash` `cat /x/wt/repo/feat/SKILL.md`; Claude `Skill` `x/y z` | `factory.skill.name` | `walden`, `walden-testability`, `other`, `walden`; absent; absent; absent; absent | example | inner loop | none |
 | `R18.AC2` | pi prompt `<skill name="walden">…`, then reads of the `SKILL.md` of `walden-testability` and `walden`; a turn without a skill; `--final` | `factory.skills.loaded` of `agent.turn` | `walden,walden-testability`; absent | example | inner loop | none |
 | `R18.AC3` | a session whose first turn loads `walden`, second `walden-testability` and `walden`; one loading none; `--final` | `factory.skills.loaded` of `agent.session` | `walden,walden-testability`; absent | example | inner loop | none |
 
@@ -761,13 +761,14 @@ Gap lines:
 - `R7.AC1` (round 0, finding 0.2): a factory updated while a round runs would read its session files again from 0. Accepted change: an entry of the first version is completed ("The cursor of a session file"), and the row checks it.
 
 - `R14.AC1`, `R14.AC4` (revision `tool-call-diagnostics`): the oracle is the requirements' list of texts and types; the results are made up by the test with the texts of pi, Claude Code and `bin/with-lock.sh`, never recorded from the implementation. Each marker of `R14.AC4` sits in a line that the fixed message replaces, so a message taken from the result would show it.
-- `R4.AC10` and `R13.AC5`: a queued prompt handled at its own line would drop the second `tool_result` and move `time` back. Accepted change: queued prompts take effect at the next response ("Queued prompts"); the `R4.AC10` row checks the second tool call in A's trace, and the `R13.AC5` row writes the attachment after a `tool_result` later than the end of the call.
-- `R14.AC6`: a cut at 256 characters could split a token that the cleaner would no longer see. Accepted change: the message is cleaned before it is cut ("Why a tool call failed"); the check puts the token at the start of the line, and the 300-character line of `R14.AC5` holds no secret.
+- `R4.AC10` and `R13.AC5`: a queued prompt handled at its own line would drop the second `tool_result` and move `time` back. Accepted change: queued prompts take effect at the next response ("Queued prompts"); the `R4.AC10` row checks the second tool call in A's trace and that the second response starts at the second `tool_result`, not at the earlier `timestamp` of the queued prompt (round 0 of the tasks, finding 0.12), and the `R13.AC5` row writes the attachment after a `tool_result` later than the end of the call.
+- `R14.AC6`: a cut at 256 characters could split a token that the cleaner would no longer see. Accepted change: the message is cleaned before it is cut ("Why a tool call failed"). The rows of `R14.AC6` and `R15.AC5` put a token across the cut (240 characters, then 36), so a cut before the cleaning exports part of it and fails them (round 0 of the tasks, finding 0.9); the 300-character line of `R14.AC5` holds no secret.
 - `R7.AC1`: a factory updated while a round runs would set aside every cursor entry of `session-trace-hierarchy`, since the revision adds fields. Accepted change: such an entry is completed ("The cursor entry"), and the row checks it.
 - `R16.AC3`: a compaction that comes while a Claude Code response is held would not know that response's model. Accepted change: `cmodel` is set at the first line of a response ("Compactions"), and the row holds a response at the boundary.
 - `R16.AC6`, `R16.AC7`, `R14.AC5`: the expected times and the 256 characters are literals of the test, or slices of its own text.
 - `R14.AC1` (round 0, finding 0.1): the check's nine texts left out denials and edit texts the CLIs write. Accepted change: the table matches them, and the row adds a result for each family the round found, so a narrower rule fails it.
 - `R18.AC1` (round 0, finding 0.2): a `SKILL.md` outside a `skills` folder named a worktree as a skill. Accepted change, with the requirements: only a skill path loads a skill; the row reads a worktree's `SKILL.md` with the read tool and with `cat`, and expects no `factory.skill.name` for either (round 0, finding 0.8).
+- `R18.AC1` (round 0 of the tasks, finding 0.11): the name filter is the only guard on a model-written name exported in `metadata` capture. The row adds a `Skill` call whose `skill` is `x/y z`, which gives no `factory.skill.name`. The caps (4, 32, 16) bound memory and the cursor; they are left without a check.
 - `R17.AC1` to `R17.AC3`: an example proof over the commands the requirements list. A property proof is not needed: the kinds are a fixed table and the commands of the checks enumerate its rows and its order.
 
 No proposed change was rejected. No criterion is unverifiable.
