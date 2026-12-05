@@ -12,7 +12,9 @@ The scripts of a factory append one JSON line per event to the spool, state/tele
 This script reads the spool from its cursor and sends what it read to an OTLP/HTTP collector, as
 JSON, to <endpoint>/v1/traces, /v1/logs and /v1/metrics. The cursor, in state/telemetry/cursors.json,
 moves only when the collector answered 2xx to every request of the pass, so a record that was
-refused is sent again, with the same identifiers.
+refused is sent again, with the same identifiers. From the lock.run spans and the factory.git.commit
+logs of each batch the export also makes histograms of the waits and holds of the locks and counters of
+the lines and files of the commits, as delta points.
 
 --sample reads the state of the factory once, a sample, and appends its records to the spool: the
 gauges of bin/status.py --json, a span for each phase an item left, and a log for each new question,
@@ -620,6 +622,109 @@ def to_metric(rec, cfg):
     return metric
 
 
+# ---------------------------------------------------------------- histograms and counters
+
+# The export makes them from the lock.run spans and the factory.git.commit logs of each batch of the
+# spool, so a batch sent again carries the same points. They are deltas. The times of the points of one
+# series follow each other: series holds, for each, the time of its last point.
+
+LOCK_BOUNDS = [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+LOCK_HISTOGRAMS = (("factory.lock.wait.duration", "wait_ms"), ("factory.lock.held.duration", "hold_ms"))
+CODE_COUNTERS = (("factory.code.lines_added", "factory.git.lines_added", "{line}"),
+                 ("factory.code.lines_deleted", "factory.git.lines_deleted", "{line}"),
+                 ("factory.code.files_changed", "factory.git.files_changed", "{file}"))
+
+
+def _by_attributes(observations):
+    """[(attributes, [(start, end, value)])] of the observations (attributes, start, end, value)."""
+    import json
+    groups = {}
+    for attributes, start, end, value in observations:
+        key = json.dumps(attributes, sort_keys=True)
+        groups.setdefault(key, (attributes, []))[1].append((start, end, value))
+    return [groups[key] for key in sorted(groups)]
+
+
+def _point_times(series, name, attributes, group):
+    """The times of the next point of a series, which it records in series. The point starts where the
+    last one ended, or, for the first, at the earliest start of its observations; its time is their
+    latest end, and never its start."""
+    import json
+    key = name + " " + json.dumps(dict((a["key"], a["value"]) for a in attributes), sort_keys=True)
+    start = series[key] if key in series else min(observation[0] for observation in group)
+    series[key] = max(max(observation[1] for observation in group), start + 1000000)
+    return {"startTimeUnixNano": str(start), "timeUnixNano": str(series[key])}
+
+
+def histogram_metric(name, unit, bounds, observations, series):
+    """A delta histogram of the observations, one point per set of attributes; None with none. A value
+    is in the first bucket whose bound is not below it."""
+    import bisect
+    points = []
+    for attributes, group in _by_attributes(observations):
+        values = [observation[2] for observation in group]
+        counts = [0] * (len(bounds) + 1)
+        for value in values:
+            counts[bisect.bisect_left(bounds, value)] += 1
+        point = _point_times(series, name, attributes, group)
+        point.update({"count": str(len(values)), "sum": sum(values), "min": min(values), "max": max(values),
+                      "bucketCounts": [str(c) for c in counts], "explicitBounds": bounds, "attributes": attributes})
+        points.append(point)
+    if not points:
+        return None
+    return {"name": name, "unit": unit, "histogram": {"aggregationTemporality": 1, "dataPoints": points}}
+
+
+def sum_metric(name, unit, observations, series):
+    """A monotonic delta sum of the observations, one point per set of attributes; None with none."""
+    points = []
+    for attributes, group in _by_attributes(observations):
+        point = _point_times(series, name, attributes, group)
+        point.update({"asInt": str(sum(observation[2] for observation in group)), "attributes": attributes})
+        points.append(point)
+    if not points:
+        return None
+    return {"name": name, "unit": unit,
+            "sum": {"aggregationTemporality": 1, "isMonotonic": True, "dataPoints": points}}
+
+
+def _amount(value):
+    """An attribute that can be observed: an integer below 2^63, never below 0; else None."""
+    if isinstance(value, bool) or not isinstance(value, int) or value >= 2 ** 63:
+        return None
+    return max(value, 0)
+
+
+def _point_attributes(rec, cfg, names):
+    """The attributes of the points of a record: the named ones, its item and its agent, when it has them."""
+    values = dict((name, rec["attrs"].get(name)) for name in names)
+    values["factory.item.id"] = rec["item"]
+    values["agent.name"] = rec["attrs"].get("agent.name")
+    return attribute_list(dict((k, v) for k, v in values.items() if v != ""), cfg.cleaner)[0]
+
+
+def derived_metrics(records, cfg, series):
+    """The metrics made from the records of a batch; series gets the times of their points."""
+    observed = dict((name, []) for name, _ in LOCK_HISTOGRAMS)
+    observed.update((name, []) for name, _, _ in CODE_COUNTERS)
+    for rec in records:
+        if rec["kind"] == "span" and rec["name"] == "lock.run":
+            attributes = _point_attributes(rec, cfg, ("lock.resource", "lock.outcome"))
+            for name, field in LOCK_HISTOGRAMS:
+                milliseconds = _amount(rec["attrs"].get(field))
+                if milliseconds is not None:
+                    observed[name].append((attributes, rec["start"], rec["end"], milliseconds / 1000))
+        elif rec["kind"] == "log" and rec["attrs"].get("event.name") == "factory.git.commit":
+            attributes = _point_attributes(rec, cfg, ())
+            for name, field, _ in CODE_COUNTERS:
+                amount = _amount(rec["attrs"].get(field))
+                if amount is not None:
+                    observed[name].append((attributes, rec["time"], rec["time"], amount))
+    metrics = [histogram_metric(name, "s", LOCK_BOUNDS, observed[name], series) for name, _ in LOCK_HISTOGRAMS]
+    metrics += [sum_metric(name, unit, observed[name], series) for name, _, unit in CODE_COUNTERS]
+    return [metric for metric in metrics if metric is not None]
+
+
 def payload(signal, items, cfg):
     resource = {"attributes": cfg.resource}
     scope = {"name": NAME}
@@ -764,6 +869,9 @@ def load_cursors(set_aside):
         if set_aside:
             os.replace(path, path + ".bad")
         return fresh
+    series = data.get("series", {})
+    if not (isinstance(series, dict) and all(_is_nanos(v) for v in series.values())):
+        data["series"] = {}      # the series start again; the cursors of the sources are kept
     return data
 
 
@@ -2195,11 +2303,12 @@ def _export_spool(cfg, cursors):
                 save_cursors(cursors)
             return True, "ok"
         grouped = {"traces": [], "logs": [], "metrics": []}
-        times = []
+        records, times = [], []
         for offset, line in lines:
             rec = parse_line(line)
             if rec is None:
                 continue
+            records.append(rec)
             if rec["kind"] == "span":
                 place_spool_span(rec, cfg.round_id)
                 grouped["traces"].append(to_span(rec, offset, entry["generation"], cfg))
@@ -2208,12 +2317,17 @@ def _export_spool(cfg, cursors):
                 grouped["logs"].append(to_log(rec, cfg))
             else:
                 grouped["metrics"].append(to_metric(rec, cfg))
+        series = dict(cursors.get("series", {}))      # kept only when the collector took the batch
+        derived = derived_metrics(records, cfg, series)
+        grouped["metrics"].extend(derived)
         for signal in ("traces", "logs", "metrics"):
             if grouped[signal]:
                 failure = post(signal, payload(signal, grouped[signal], cfg), cfg)
                 if failure:
                     return False, failure
         widen_tree(cursors["tree"], times)
+        if derived:
+            cursors["series"] = series
         entry["offset"] = end
         save_cursors(cursors)
 

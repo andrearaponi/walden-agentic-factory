@@ -674,6 +674,162 @@
       "result": "passed",
       "verified_at": "2026-12-05T12:06:18Z"
     },
+    "15": {
+      "task_fingerprint": "sha256:d4e0c1eef8182457ecc85ffaf65cffcb7e42ede05b2d5468b26fb021b7c2b1f2",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:85e4a4bf357ff9271608a3ede65784e36d8ba8ce8b6f60aec3a6926a21876330"
+      },
+      "requirements_fingerprint": "sha256:6afab29f0dc0b7f5496a78d6207a7115884456ba7f7746ccbf2e06552d458bd2",
+      "design_fingerprint": "sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5",
+      "tasks_fingerprint": "sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6",
+      "code_identity": "sha256:85e4a4bf357ff9271608a3ede65784e36d8ba8ce8b6f60aec3a6926a21876330",
+      "tree": {
+        "commit": "8a67530fe87762aa2b7565ab55e189c4ce8a255b",
+        "paths": {
+          "scripts/telemetry.py": "100755:e20fb36be982c836e89debaeb6d3f237863c6ad6",
+          "tests/hooks.test.sh": "100755:28fb9ab084078af010301fc1fa757a8ff11532d8"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR8": "sha256:6db35a5e2c18bda23b199a7893f6d6214ced814fac0b5612e409e815b874f58f",
+          "R10.AC1": "sha256:787a186ce85d3c3dc5e2b25dc903ee2a2e4fb0422b2e86b0e7683dba50a6e974",
+          "R10.AC2": "sha256:d60705a82104bb01fd72a370dc40c082cc0c47e18c2e9c5ace84ceb7f9499a2e",
+          "R10.AC3": "sha256:2e5afd7f0d2e1fc79d89040f97a2b58263971a5e656585912cfc58808b35b866",
+          "R10.AC4": "sha256:b66ddf21a44cbe0de4b94731fb5773b823dee6349118a53f8a835e164694c4b6",
+          "R10.AC5": "sha256:37ead834beb2354d38564d55e8f44a880deed60a10338b22618974a66a805312",
+          "R10.AC6": "sha256:c39112bda8a246b706b0b9d0dcfb0db48767ddb1d415c3458b180e003aad40ca",
+          "R12.AC1": "sha256:61b7579401a9b7b0d9f500e3d6fec0c476715f364e2f9b8276052dd84b02816a",
+          "R12.AC2": "sha256:8b3ed3321f01b931ff1569c7b7db8e8c7087a746392371175c301af55e83cd30",
+          "R12.AC3": "sha256:13bf431cb9d5c86f91bf3fe0ecb664b01559d8bf76b4dcbb947d7af86195c7fd",
+          "R12.AC4": "sha256:81b5e1707d68a4f7ce277cfb7ef7860a56b8998aa56686266fa2c338dbf7374d"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:757344e0352939c2f6055e042d6be5828a7afb0f3ee6a5de7fe4e63d296af0d4",
+          "duration_ms": 2980
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:aa838afd0253071d2eb70ed49f167f137bfc3bebd8f5180dee21f6bd4ad17cfd",
+          "duration_ms": 3257
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:688ee5d69dcaa05b0ac9d20ca611994a1b4e92c661fcf1a88b934f3acc2d6a58",
+          "duration_ms": 834
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:21ba782a57f80f64e39953a46a5315557879e3f6dd8621d6e5e67b3744bc8c70",
+          "duration_ms": 3949
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8c5d0da224df0cb96f7ee553170056d3260def36b966761987fa1740472dd90a",
+          "duration_ms": 1624
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R10.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b790c8813faa7cfd02f5ca353d52fe0209ad6aab37da1685559855b7d616e35c",
+          "duration_ms": 868
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R12.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fa5d57baac0e51db06039739772e391eba5063069cdc5632f43c81b72609d5c6",
+          "duration_ms": 606
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R12.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c1dec2b55a1d078cfffa66a4177f11a37fc63473c734f2e3319a1760ab1e3a4a",
+          "duration_ms": 631
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R12.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e76033d45454686b4c7c442b8d1fb1772fb334cb23616d012cd00f4e60cd3e53",
+          "duration_ms": 595
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R12.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5b7daa6b12829d132659bca13f57b2c3334343111ab2d293a445681d6aa7da43",
+          "duration_ms": 738
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-05T13:35:47Z"
+    },
     "2": {
       "task_fingerprint": "sha256:bba5a8e75a87b7d978de3c3ed6f4de59e2c46fd69a54a19cd27fdd7b2d681a23",
       "task_fingerprint_scheme": "walden/task-definition/v2",

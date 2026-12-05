@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:18:23Z
-last_modified: 2026-12-05T12:06:18Z
+last_modified: 2026-12-05T13:35:47Z
 approved_fingerprint: sha256:6f151d6cfd6c6b1d50bbaea8dfe4704d701553b2c4c21593c667b8e55c58dec6
 source_design_approved_at: 2026-12-05T10:17:03Z
 source_design_fingerprint: sha256:f2b1a5c62a4725f2543e01ab1591ad943a04b6b36393caa9f0f223e7520d5db5
@@ -509,7 +509,7 @@ Conventions of every task below:
     - `R11.AC10`: the row of item `B` with the Holder cell `wf-impl`: the log of the commit of `feat` has `agent.name` = `wf-impl`; the Holder cell `wf-impl, wf-spec` and a new commit: no `agent.name`; the commit of `_integration`: no `agent.name`.
     - `R11.AC12`: after the sample of `R11.AC1`, a second `--sample` with no new commit appends no `factory.git.commit` record, and `commits.txt` holds the two identifiers the test read; `feat` merged into a worktree `wt/repo/other` with `tgit merge --no-ff`, then a sample: one record, whose `vcs.ref.head.revision` is the merge commit, and none for the two commits of `feat`. Then `lifecycle.json` replaced by `not json` and a sample: no record is appended (the commits survive a damaged `lifecycle.json`, finding 0.4).
 
-- [ ] 15. Export the histograms of the waits and holds of a lock and the counters of the code produced, per batch
+- [x] 15. Export the histograms of the waits and holds of a lock and the counters of the code produced, per batch
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R10.AC6`, `R12.AC1`, `R12.AC2`, `R12.AC3`, `R12.AC4`, `NFR8`
   - Design: Architecture ("Histograms and counters in the export": the observations, their attributes, `histogram_metric`, `sum_metric`, "Times of a point"), Failure Modes And Tradeoffs ("`cursors.json` lost or set aside"), Shared files (`_export_spool`, `cursors.json`), Testability Matrix (rows `R10`, `R12`, gap lines `R10.AC4`, `R12.AC3`, `R10.AC5`, `R12.AC4`)
   - Verification:

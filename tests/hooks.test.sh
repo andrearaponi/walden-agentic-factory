@@ -32,7 +32,9 @@ R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
-R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC9 R11.AC10 R11.AC11 R11.AC12 R11.AC13 "
+R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC9 R11.AC10 R11.AC11 R11.AC12 R11.AC13 \
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
 
@@ -138,6 +140,17 @@ def inc(): return [l for l in logs() if "lock.incident" in A(l)]
 def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
 def agent_logs(): return [l for l in logs() if V(l, "event.name") == "agent.lifecycle"]
 def code(s): return s.get("status", {}).get("code")
+# the points of the histograms and sums; ok=True: only those of requests answered 200
+def received(ok=False):
+    return [m for r in reqs("/v1/metrics") if not ok or r["status"] == 200
+            for x in (r["body"] or {}).get("resourceMetrics", [])
+            for s in x.get("scopeMetrics", []) for m in s.get("metrics", [])]
+def points(name, kind, ok=False): return [p for m in received(ok) if m["name"] == name and kind in m for p in m[kind]["dataPoints"]]
+def hist(name, ok=False): return points("factory.lock.%s.duration" % name, "histogram", ok)
+def adds(name): return points("factory.code." + name, "sum")
+def count(ps): return sum(int(p["count"]) for p in ps)
+def total(ps): return sum(int(p["asInt"]) for p in ps)
+def labels(p): return {a["key"]: a["value"].get("stringValue") for a in p["attributes"]}
 def ms(ns): return int(ns) / 1e6
 T = "\n".join(r["text"] for r in R)
 '
@@ -278,11 +291,12 @@ print(r["kind"], r["name"])' "$(spool_file)")" "span lock.run"
 c_R3_AC1() {
   begin R3.AC1; start_mock; enable
   lock plain -- true
+  eq "no request is sent by the call itself" "$(nreq "$M_DIR")" 0
   once
   eq "the export succeeds" "$RC" 0
   eq "exactly one span is received" "$(q "$M_DIR" 'print(len(spans()))')" 1
   eq "named lock.run" "$(q "$M_DIR" 'print(spans()[0]["name"])')" "lock.run"
-  eq "no request was sent by the call itself: the export is the only one" "$(nreq "$M_DIR")" 1
+  eq "in the one traces request of the export" "$(q "$M_DIR" 'print(len(reqs("/v1/traces")))')" 1
   end_crit
 }
 
@@ -1692,6 +1706,150 @@ print(out)')" "[True, True, True]"
   end_crit
 }
 
+# ================================================================ R10
+
+# silent_hold <release file> [<command>]: a holder of plain whose telemetry is disabled, so that
+# it writes no span of its own.
+silent_hold() { OTEL_EXPORTER_OTLP_ENDPOINT='' hold plain "$@"; }
+# waited_and_gave_up: a call that gives up behind a silent holder, and one that waits and then
+# takes the lock.
+waited_and_gave_up() {
+  rm -f "$SCRATCH/release"
+  silent_hold "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "the call that gives up exits 75" "$RC" 75
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited exits 0" "$RC" 0
+  ended "$HOLDER"
+}
+
+c_R10_AC1() {
+  begin R10.AC1; start_mock; enable
+  waited_and_gave_up
+  lock plain -- echo free
+  once
+  eq "the export succeeds, with three lock.run spans" "$RC $(q "$M_DIR" 'print(len(sp("lock.run")))')" "0 3"
+  eq "the counts of factory.lock.wait.duration add up to 3" "$(q "$M_DIR" 'print(count(hist("wait")))')" 3
+  eq "its sums are the three wait_ms in seconds" "$(q "$M_DIR" '
+waits = [V(s, "wait_ms") for s in sp("lock.run")]
+print(len(waits), abs(sum(p["sum"] for p in hist("wait")) - sum(waits) / 1000) <= 0.003, sum(waits) >= 1000)')" "3 True True"
+  eq "in the unit s" "$(q "$M_DIR" 'print(sorted(set(m["unit"] for m in received() if m["name"] == "factory.lock.wait.duration")))')" "['s']"
+  end_crit
+}
+
+c_R10_AC2() {
+  begin R10.AC2; start_mock; enable
+  waited_and_gave_up
+  lock plain -- sleep 0.3
+  once
+  eq "the export succeeds, with three lock.run spans" "$RC $(q "$M_DIR" 'print(len(sp("lock.run")))')" "0 3"
+  eq "the counts of factory.lock.held.duration add up to the two calls that took the lock" "$(q "$M_DIR" 'print(count(hist("held")))')" 2
+  eq "its sums are the two hold_ms in seconds" "$(q "$M_DIR" '
+holds = [V(s, "hold_ms") for s in sp("lock.run") if "hold_ms" in A(s)]
+print(len(holds), abs(sum(p["sum"] for p in hist("held")) - sum(holds) / 1000) <= 0.002, sum(holds) >= 300)')" "2 True True"
+  eq "in the unit s" "$(q "$M_DIR" 'print(sorted(set(m["unit"] for m in received() if m["name"] == "factory.lock.held.duration")))')" "['s']"
+  end_crit
+}
+
+c_R10_AC3() {
+  begin R10.AC3; start_mock; enable
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  mkdir "$SCRATCH/outside"
+  ( cd "$WT" && HERDR_PANE_ID=p-7 "$F/bin/with-lock.sh" res-a -- true ) > /dev/null 2>&1
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" res-b -- true ) > /dev/null 2>&1
+  once
+  local want="[[('agent.name', 'wf-impl'), ('factory.item.id', 'B'), ('lock.outcome', 'completed'), ('lock.resource', 'res-a')], [('lock.outcome', 'completed'), ('lock.resource', 'res-b')]]"
+  local name
+  for name in wait held; do
+    eq "the points of factory.lock.$name.duration have the attributes of their spans and no other" \
+      "$(q "$M_DIR" "print(sorted((sorted(labels(p).items()) for p in hist('$name')), key=lambda a: dict(a)['lock.resource']))")" "$want"
+  done
+  eq "no value of an attribute of a point holds a path" \
+    "$(q "$M_DIR" 'v = [x for n in ("wait", "held") for p in hist(n) for x in labels(p).values()]; print(len(v), any("/" in x for x in v))')" "12 False"
+  end_crit
+}
+
+c_R10_AC4() {
+  begin R10.AC4; start_mock; enable
+  silent_hold "$SCRATCH/release" "sleep 2"
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited about 2 seconds exits 0" "$RC" 0
+  ended "$HOLDER"
+  once
+  eq "every point of both histograms has delta temporality and the bounds" "$(q "$M_DIR" '
+ms = [m for m in received() if "histogram" in m]
+print(sorted(m["name"] for m in ms), set(m["histogram"]["aggregationTemporality"] for m in ms),
+      all(p["explicitBounds"] == [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600] for m in ms for p in m["histogram"]["dataPoints"]))')" \
+    "['factory.lock.held.duration', 'factory.lock.wait.duration'] {1} True"
+  eq "the wait of about 2 seconds is in the bucket between 1 and 5" "$(q "$M_DIR" '
+bounds = [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+wait = V(sp("lock.run")[0], "wait_ms") / 1000
+i = min([n for n, b in enumerate(bounds) if wait <= b] + [len(bounds)])
+p = hist("wait")[0]
+print(i, [int(c) for c in p["bucketCounts"]] == [1 if n == i else 0 for n in range(13)], p["min"] == p["max"] == p["sum"])')" "2 True True"
+  eq "each point starts before its time" \
+    "$(q "$M_DIR" 'ps = hist("wait") + hist("held"); print(len(ps), all(int(p["startTimeUnixNano"]) < int(p["timeUnixNano"]) for p in ps))')" "2 True"
+  lock plain -- true
+  once
+  eq "the next point of the series starts at the time of the first, and has its own time after it" "$(q "$M_DIR" '
+a, b = hist("wait")
+print(labels(a) == labels(b), b["startTimeUnixNano"] == a["timeUnixNano"], int(b["startTimeUnixNano"]) < int(b["timeUnixNano"]))')" "True True True"
+  end_crit
+}
+
+c_R10_AC5() {
+  begin R10.AC5; start_mock; enable
+  lock plain -- true
+  lock plain -- true
+  once
+  lock plain -- true
+  once
+  eq "over two cycles the counts add up to the three calls" "$(q "$M_DIR" 'print(count(hist("wait")), count(hist("held")))')" "3 3"
+  local before seen
+  seen=$(nreq "$M_DIR")
+  before=$(cat "$F/state/telemetry/cursors.json")
+  lock plain -- true
+  answer "$M_DIR" 503
+  once
+  eq "a cycle answered 503 fails" "$RC" 1
+  eq "and leaves cursors.json as it was" "$(cat "$F/state/telemetry/cursors.json")" "$before"
+  answer "$M_DIR" 200
+  once
+  eq "the next cycle succeeds" "$RC" 0
+  eq "the counts received with 200 add up to the one call" "$(FROM=$seen q "$M_DIR" 'print(count(hist("wait", True)))')" 1
+  # a series that is not an object of non-negative integers is replaced; the cursors are kept
+  seen=$(nreq "$M_DIR")
+  python3 -B -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["series"] = {"factory.lock.wait.duration {}": -1}
+json.dump(c, open(sys.argv[1], "w"))' "$F/state/telemetry/cursors.json"
+  lock plain -- true
+  once
+  eq "with a damaged series the export succeeds and sends only the new call" "$RC $(FROM=$seen q "$M_DIR" 'print(count(hist("wait")), len(sp("lock.run")))')" "0 1 1"
+  end_crit
+}
+
+c_R10_AC6() {
+  begin R10.AC6; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  approve feat requirements "$WT"
+  eq "the approve.sh call exits 0" "$RC" 0
+  once
+  eq "its span is exported" "$RC $(q "$M_DIR" 'print([s["name"] for s in sp()])')" "0 ['walden.approve']"
+  eq "and no histogram" "$(q "$M_DIR" 'print([m["name"] for m in received() if "histogram" in m or "sum" in m])')" "[]"
+  lock plain -- true
+  once
+  eq "contrast: after a call of with-lock.sh the wait histogram is sent" "$(q "$M_DIR" 'print(count(hist("wait")))')" 1
+  end_crit
+}
+
 # ================================================================ R11
 
 # commits_setup: the stand-in Herdr, and a worktree of the factory for the repository repo.
@@ -1976,6 +2134,82 @@ c_R11_AC13() {
   end_crit
 }
 
+# ================================================================ R12
+
+# two_commits: a file of two lines that origin has, then two new commits: one file with 3 lines
+# added and 2 deleted, and two files with 5 lines added.
+two_commits() {
+  commits_setup || return 1
+  printf 'one\ntwo\n' > "$WT/base.txt"
+  tgit -C "$WT" add base.txt && tgit -C "$WT" commit -q -m "a file of two lines" || return 1
+  tgit -C "$WT" push -q origin HEAD:main || return 1
+  printf 'a\nb\nc\n' > "$WT/base.txt"
+  tgit -C "$WT" commit -q -a -m "rewrite it" || return 1
+  printf 'a\nb\nc\n' > "$WT/three.txt"
+  printf 'a\nb\n' > "$WT/two.txt"
+  tgit -C "$WT" add three.txt two.txt && tgit -C "$WT" commit -q -m "two new files"
+}
+
+c_R12_AC1() {
+  begin R12.AC1; start_mock; enable
+  two_commits || { fail "$(nm "two commits")"; end_crit; return; }
+  sample
+  once
+  eq "the export succeeds, with the two commits" "$RC $(q "$M_DIR" 'print(len(commits()))')" "0 2"
+  eq "the counters add up to 8 lines added, 2 deleted and 3 files" \
+    "$(q "$M_DIR" 'print([total(adds(n)) for n in ("lines_added", "lines_deleted", "files_changed")])')" "[8, 2, 3]"
+  end_crit
+}
+
+c_R12_AC2() {
+  begin R12.AC2; start_mock; enable
+  integration_setup wf-impl || { end_crit; return; }
+  add_commit "$WT" one.txt
+  add_commit "$INT" int.txt
+  sample
+  once
+  local name
+  for name in lines_added lines_deleted files_changed; do
+    eq "the points of factory.code.$name are those of item B by wf-impl, and one with no attribute" \
+      "$(q "$M_DIR" "print(sorted(sorted(labels(p).items()) for p in adds('$name')))")" \
+      "[[], [('agent.name', 'wf-impl'), ('factory.item.id', 'B')]]"
+  done
+  end_crit
+}
+
+c_R12_AC3() {
+  begin R12.AC3; start_mock; enable
+  two_commits || { fail "$(nm "two commits")"; end_crit; return; }
+  sample
+  once
+  eq "the three counters are monotonic sums with delta temporality, in their units" "$(q "$M_DIR" '
+print(sorted((m["name"], m["unit"], m["sum"]["isMonotonic"], m["sum"]["aggregationTemporality"]) for m in received() if "sum" in m))')" \
+    "[('factory.code.files_changed', '{file}', True, 1), ('factory.code.lines_added', '{line}', True, 1), ('factory.code.lines_deleted', '{line}', True, 1)]"
+  eq "each point starts before its time" "$(q "$M_DIR" '
+ps = [p for n in ("lines_added", "lines_deleted", "files_changed") for p in adds(n)]
+print(len(ps), all(int(p["startTimeUnixNano"]) < int(p["timeUnixNano"]) for p in ps))')" "3 True"
+  end_crit
+}
+
+c_R12_AC4() {
+  begin R12.AC4; start_mock; enable
+  commits_setup || { end_crit; return; }
+  printf 'a\nb\n' > "$WT/first.txt"
+  tgit -C "$WT" add first.txt && tgit -C "$WT" commit -q -m "two lines"
+  sample
+  once
+  printf 'a\nb\nc\n' > "$WT/second.txt"
+  tgit -C "$WT" add second.txt && tgit -C "$WT" commit -q -m "three lines"
+  sample
+  once
+  eq "over both cycles the points of factory.code.lines_added add up to the lines of both commits" \
+    "$(q "$M_DIR" 'print(len(adds("lines_added")), total(adds("lines_added")))')" "2 5"
+  eq "and the second point of the series does not overlap the first" "$(q "$M_DIR" '
+a, b = adds("lines_added")
+print(int(a["timeUnixNano"]) <= int(b["startTimeUnixNano"]) < int(b["timeUnixNano"]))')" "True"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -2002,10 +2236,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 84 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (84)"
+  if [ "$HELD_N" -eq 94 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (94)"
   else
-    fail "every criterion of script-event-hooks holds (84)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (94)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
