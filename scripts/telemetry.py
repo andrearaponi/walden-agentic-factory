@@ -2280,7 +2280,7 @@ def append_lines(name, records):
 def record_transitions(rid):
     """The time of a sample, taken under phases.lock; a line of the transition log for each item
     whose phase is not the last one the log holds, and the item.phase span of each phase left.
-    (time, number of spans)."""
+    (time, the log with the lines appended here, number of spans)."""
     import fcntl
     lock = os.open(state_path("phases.lock"), os.O_RDWR | os.O_CREAT, 0o644)
     try:
@@ -2291,7 +2291,7 @@ def record_transitions(rid):
             log = read_transitions()
         except OSError:
             say("telemetry: cannot read state/telemetry/phases.jsonl", sys.stderr)
-            return moment, 0
+            return moment, {}, 0
         lines, spans, seen = [], [], set()
         for item, phase in rows:
             if item in seen:
@@ -2309,13 +2309,15 @@ def record_transitions(rid):
                               "start": entered, "end": when,
                               "attrs": {"factory.item.phase": last[2], "factory.item.next_phase": phase,
                                         "factory.item.phase.entry_seen": last[1] is not None}})
-            lines.append({"v": 1, "time": when, "item": item, "from": last[2] if last else None, "to": phase})
+            left = last[2] if last else None
+            lines.append({"v": 1, "time": when, "item": item, "from": left, "to": phase})
+            log.setdefault(item, []).append((ns_of(when), left, phase, "%.6f" % when))
         # the log first: a sample killed between the two loses the span and never sends it twice
         append_lines("phases.jsonl", lines)
         append_lines(SOURCE, spans)
     finally:
         os.close(lock)
-    return moment, len(spans)
+    return moment, log, len(spans)
 
 
 # ---------------------------------------------------------------- the sampler state
@@ -2494,10 +2496,24 @@ def _log(moment, event, body, item, attrs, content, severity="INFO"):
     return record
 
 
+def _item_log(rid, phases, moment, event, body, item, attrs, content, severity="INFO"):
+    """A log of a board. One that names an item carries the item, its phase at the time of the log
+    and the identifier of the item.phase span of that phase."""
+    record = _log(moment, event, body, item, attrs, content, severity)
+    if item:
+        record["attrs"]["factory.item.id"] = item
+        line = phase_line_at(phases, item, ns_of(record["time"]))
+        if line is not None:
+            record["attrs"]["factory.item.phase"] = line[2]
+            record["span_id"] = phase_span_id(rid, item, line)
+    return record
+
+
 def sample(cfg):
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
     count): not ok when bin/status.py --json failed, with the reason."""
     import fcntl
+    import functools
     import json
     ensure_state()
     try:
@@ -2506,13 +2522,13 @@ def sample(cfg):
         raise Fatal("cannot write state/telemetry: %s" % (error.strerror or "error"))
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        moment, spans = record_transitions(cfg.round_id)    # before bin/status.py, which can take long
+        moment, phases, spans = record_transitions(cfg.round_id)    # before bin/status.py, which can take long
         state = load_lifecycle()
         answer, why = run_status()
         records = []
         if answer is not None:
             records.extend(_gauge_records(answer, state, moment))
-        records.extend(_board_records(state, moment))
+        records.extend(_board_records(state, moment, functools.partial(_item_log, cfg.round_id, phases)))
         append_lines(SOURCE, records)
         write_whole("lifecycle.json", json.dumps(state, sort_keys=True) + "\n")
     finally:
@@ -2545,7 +2561,7 @@ def _gauge_records(answer, state, moment):
     return records
 
 
-def _board_records(state, moment):
+def _board_records(state, moment, item_log):
     records = []
     status = read_lines(os.path.join(ROOT, "board", "STATUS.md"))
     rows = []
@@ -2559,7 +2575,7 @@ def _board_records(state, moment):
             owner = item if item in known else ""
             state["questions"][number] = owner
             when = board_time(asked) if asked else None
-            records.append(_log(moment if when is None else when, "operator.question", "question " + number, owner,
+            records.append(item_log(moment if when is None else when, "operator.question", "question " + number, owner,
                                 {"operator.question.number": number, "operator.question.blocking": blocking,
                                  "operator.question.by_default": "decided by default:" in text.lower()},
                                 {"operator.question.text": text}))
@@ -2573,7 +2589,7 @@ def _board_records(state, moment):
                 attrs["wait_seconds"] = int(when - then)
             if mark:
                 attrs["operator.decision.outcome"] = mark
-            records.append(_log(moment if when is None else when, "operator.decision",
+            records.append(item_log(moment if when is None else when, "operator.decision",
                                 "decision of question " + number if number else "decision",
                                 state["questions"].get(number, "") if number else "", attrs,
                                 {"operator.decision.text": text}))
@@ -2589,7 +2605,7 @@ def _board_records(state, moment):
                     continue
                 seen[ident] = finding_state
                 warn = finding_state == "open" and severity in ("blocker", "major")
-                records.append(_log(moment, "review.finding", "finding %s %s" % (ident, finding_state), item,
+                records.append(item_log(moment, "review.finding", "finding %s %s" % (ident, finding_state), item,
                                     {"review.finding.id": ident, "review.finding.severity": severity,
                                      "review.finding.owner": owner, "review.finding.state": finding_state},
                                     {"review.finding.text": what}, "WARN" if warn else "INFO"))

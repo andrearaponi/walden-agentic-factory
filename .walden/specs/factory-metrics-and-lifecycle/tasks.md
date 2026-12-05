@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:28:28Z
+last_modified: 2026-12-05T10:29:26Z
 approved_fingerprint: sha256:71fbef5ccb7e247a7610ec1bba0ea87b73016b1b29f948677badc3d577274836
 source_design_approved_at: 2026-12-05T09:44:13Z
 source_design_fingerprint: sha256:f116b810381943db1b9c6bef443c714c1fa9e1fe4f3fd92d8970cdf9459e9d9a
@@ -473,7 +473,7 @@ Conventions of every task below:
     - `R4.AC4`, added: the exported start and end equal the `time` of the two lines of `A` read back from `phases.jsonl` (to the microsecond), check `start and end are the times of the two lines of A in phases.jsonl`; then a log written by the check whose last line of `B` (`to` = `spec`) has a time 60 seconds after the test's clock, the cell of `B` changed, a sample: the new line of `B` and the end of its `item.phase` span both have that future time and the start is not after the end, check `a last line in the future: the new line and the end of the span take its time`.
     - `R2.AC3`, added: after `--once` with items and questions on the board, `phases.jsonl` does not exist, check `--once writes no phases.jsonl`; contrast: a `--sample` writes it.
   - Proofs run when written: the six steps of new criteria printed `FAIL  unknown criterion: <id>` and exited 1; the four steps of rewritten criteria printed their closing `ok` line and not the quoted check, so they fail for the reason of this task.
-- [ ] 13. Put the board logs of an item in its trace and in the span of its phase
+- [x] 13. Put the board logs of an item in its trace and in the span of its phase
   - Requirements: `R14.AC1`, `R14.AC2`, `R14.AC3`, `R14.AC4`, `NFR8`
   - Design: Architecture ("The board logs in the trace of their item", "The records of a sample"), Testability Matrix (rows `R14`)
   - Verification:
