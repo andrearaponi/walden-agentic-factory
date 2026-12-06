@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T10:18:13Z
-last_modified: 2026-12-06T10:18:13Z
+last_modified: 2026-12-06T10:28:00Z
 approved_fingerprint: sha256:c0fe31819eb869fffe90d421d0bc5f88f97029da19aba4959a0b684370ae66a5
 source_design_approved_at: 2026-12-06T10:16:03Z
 source_design_fingerprint: sha256:5c78cab76a958ae0b8611e528df7176d0f9f71ac580066427987e4776058d859
@@ -655,7 +655,7 @@ Conventions of every task below:
       timeout: 5m
   - Notes: the usage comment at the top of `scripts/with-lock.sh` says that `--timeout` and `--poll` take whole seconds, that a call gives up within one try of its limit whatever `--poll` is, and that `--run-timeout` ends the whole process group of the command. The second step is the feature's own end-to-end proof: the whole file, the checks of before and the eleven functions, which prints the line of `R13.AC11` last and exits 0 only when every check passed; it is not the whole suite (`tests/run.sh` runs at integration, on the merged tree). Bash 3.2: the CI job `tests (macos-latest)` runs this file; the premise of `set -m` on bash 3.2.57 was measured before these tasks (operator's question 5).
 
-- [ ] 22. Keep the lock while the process group of a holder that is gone still runs
+- [x] 22. Keep the lock while the process group of a holder that is gone still runs
   - Requirements: `R13.AC12`, `R13.AC13`, `R13.AC14`, `R13.AC15`, `R13.AC16`, `NFR9`, `C10`
   - Design: Architecture ("The limits of a call": the start of the job, "The group of a holder that is gone", the usage comment), Options Considered (13), Failure Modes And Tradeoffs (code review 1.1), Verification Plan (revision `lock-timeouts`, code review 1.1), Testability Matrix (rows `R13.AC12` to `R13.AC15`)
   - Verification:
