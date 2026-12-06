@@ -38,6 +38,11 @@ that cannot be known: outside Herdr, with agents recorded in state/panes.tsv. A 
 with a folder that this user cannot empty is not removed either: git would take it off its
 list first, and then leave its files behind.
 
+While telemetry is enabled, the first run of bin/close.py names on standard error each
+Claude Code agent whose session is still open: the cost of the sessions still open is
+written when their agents stop, and reaches the export of the second run, after
+bin/agents.py remove.
+
 It commits nothing in the product: the operator reads what changed there, and commits.
 It can be run again: the copies are made anew.
 Exit status: 0 closed, 1 it could not, 2 a wrong argument.
@@ -152,9 +157,99 @@ def last_line(text):
     return lines[-1] if lines else ""
 
 
-def close_telemetry(conf, needed, unneeded, removed):
-    """What closing the round does for its telemetry: a log of the close, the daemon stopped, and one
-    final export, bounded. It never changes the exit status and lets no exception out."""
+def claude_agents():
+    """The names of the Claude Code agents of team.tsv: a row that is not empty, does not start
+    with #, has three TAB-separated columns at least, and `claude` in the third."""
+    names = []
+    for line in (read(os.path.join(ROOT, "team.tsv")) or "").splitlines():
+        cells = line.split("\t")
+        if line.strip() and not line.lstrip().startswith("#") and len(cells) >= 3 \
+                and cells[2].strip() == "claude" and cells[0].strip():
+            names.append(cells[0].strip())
+    return names
+
+
+def claude_folders():
+    """The folders of the Claude Code session files of this factory, by the rule of
+    scripts/telemetry_session.py#session_folders (copied, as scripts/session-costs.py copies it)."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    config = os.path.expanduser(config) if config else os.path.join(os.path.expanduser("~"), ".claude")
+    projects = os.path.join(config, "projects")
+    real = os.path.realpath(ROOT)
+    folders = []
+    for path in ([ROOT] if ROOT == real else [ROOT, real]):
+        encoded = re.sub(r"[^A-Za-z0-9-]", "-", path)
+        if len(encoded) <= 200:
+            folders.append(os.path.join(projects, encoded))
+            continue
+        try:
+            found = sorted(n for n in os.listdir(projects) if n.startswith(encoded[:200]))
+        except OSError:
+            found = []
+        folders.extend(os.path.join(projects, n) for n in found)
+    return folders
+
+
+def open_sessions(names):
+    """The agents among `names` whose newest session file has no cost-state line. The agent of a
+    file is the last agentName of its lines; a file with none is nobody's. The newest file is the
+    latest modified, the larger path first on a tie. Only a line that holds `"agentName"` or
+    `"cost-state"` is parsed."""
+    newest = {}
+    for folder in claude_folders():
+        try:
+            files = [n for n in os.listdir(folder) if n.endswith(".jsonl")]
+        except OSError:
+            continue
+        for file_name in files:
+            path = os.path.join(folder, file_name)
+            agent, ended = "", False
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    for line in handle:
+                        if '"agentName"' not in line and '"cost-state"' not in line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        if not isinstance(entry, dict):
+                            continue
+                        if isinstance(entry.get("agentName"), str) and entry["agentName"]:
+                            agent = entry["agentName"]
+                        if entry.get("type") == "cost-state":
+                            ended = True
+                modified = os.stat(path).st_mtime
+            except OSError:
+                continue
+            if agent in names:
+                key = (modified, path)
+                if agent not in newest or key > newest[agent][0]:
+                    newest[agent] = (key, ended)
+    return [name for name in names if name in newest and not newest[name][1]]
+
+
+def name_open_sessions(known, running, recorded):
+    """Before the final export, one line on standard error for each Claude Code agent of the
+    factory that runs and has a session still open: its cost is written when the agent stops, and
+    reaches the export of the run after that. Nothing is sent to an agent, and Herdr is not asked
+    again: `known`, `running` and `recorded` are what agents() answered."""
+    claude = claude_agents()
+    if not known:
+        if any(name in recorded for name in claude):
+            print("close: Herdr could not be asked which agents run: the cost of sessions still running "
+                  "may be missing from the export", file=sys.stderr)
+        return
+    for name in open_sessions([name for name in claude if name in running]):
+        print("close: %s has a Claude Code session still open: its cost reaches the export after the agent "
+              "is stopped (bin/agents.py remove %s) and bin/close.py runs again with --remove-merged"
+              % (name, name), file=sys.stderr)
+
+
+def close_telemetry(conf, needed, unneeded, removed, agents_state=(True, [], [])):
+    """What closing the round does for its telemetry: a log of the close, the daemon stopped, the
+    sessions still open named, and one final export, bounded. It never changes the exit status and
+    lets no exception out. `agents_state` is the (known, running, recorded) of agents()."""
     program = os.path.join(ROOT, "bin", "telemetry.py")
     enabled = telemetry_enabled(conf)
     raw = telemetry_setting("OTEL_EXPORTER_OTLP_TIMEOUT", conf).strip()
@@ -182,6 +277,10 @@ def close_telemetry(conf, needed, unneeded, removed):
             print("close: the telemetry daemon did not stop (%s)" % why, file=sys.stderr)
     if not enabled:
         return
+    try:
+        name_open_sessions(*agents_state)
+    except Exception as error:  # noqa: BLE001 - the export below still runs
+        print("close: the open sessions of the agents could not be read (%s)" % error, file=sys.stderr)
     why = ""
     try:
         done = subprocess.run([program, "--final"], capture_output=True, text=True, errors="replace",
@@ -678,7 +777,7 @@ def main():
             die("%s could not be written (%s): the product still has this round as open" % (rounds, error))
     print("The factory of the product has changes that are not committed: read them in %s, and commit with the operator's OK." % product)
     try:
-        close_telemetry(env, left, unneeded - removed, removed)
+        close_telemetry(env, left, unneeded - removed, removed, (known, running, recorded))
     except Exception as error:  # noqa: BLE001 - the round is closed; telemetry never changes that
         print("close: the telemetry of the round was not all exported (%s)" % error, file=sys.stderr)
     return 0
