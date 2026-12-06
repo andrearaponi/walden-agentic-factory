@@ -121,6 +121,8 @@ def build_record(argv):
         prefix, colon, attr = key.partition(":")
         if not colon or not attr or prefix not in ("s", "i", "b", "ms", "c"):
             raise BadField(field)
+        if attr == "factory.item.id":       # only item-of gives it, so that no field contradicts it
+            raise BadField(field)
         if prefix == "c":
             if value != "":
                 content[attr] = value
@@ -173,6 +175,7 @@ def build_record(argv):
         item = item_of(plain["item-of"])
         if item:
             record["item"] = item
+            attrs["factory.item.id"] = item
     _lock_parties(plain, attrs)
     record["attrs"] = attrs
     if content:

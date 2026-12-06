@@ -296,6 +296,8 @@ def _commit_record(commit, worktree, item, agent):
     if not commit["merge"]:
         attrs.update({"factory.git.files_changed": commit["files"], "factory.git.lines_added": commit["added"],
                       "factory.git.lines_deleted": commit["deleted"]})
+    if item:
+        attrs["factory.item.id"] = item
     return _log(commit["time"], "factory.git.commit", "commit " + commit["id"][:12], item, attrs,
                 {"factory.git.subject": commit["subject"]})
 

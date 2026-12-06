@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T10:13:22Z
-last_modified: 2026-12-06T10:13:22Z
-approved_fingerprint: sha256:3d2df65c059d3725008c8d74b83a96f459642fe2eabdc326d4ac6e27c574be35
+approved_at: 2026-12-06T10:50:52Z
+last_modified: 2026-12-06T10:50:52Z
+approved_fingerprint: sha256:01297c48287862081146ff07668b5da532713fa02902dbdf6b43419b9dee017e
 ---
 
 # Requirements Document
@@ -30,6 +30,8 @@ The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the 
 **Revision `lock-timeouts` (2026-12-06).** Two limits of `bin/with-lock.sh` do not hold, and a third option can break the lock itself. A call checks `--timeout` only after each sleep of `--poll` seconds, 30 by default: with `--timeout 1` it waits 30 seconds, and when the holder has gone by then, it takes the lock and runs its command (round `wf-otel-r2`, manual test E.2). `--run-timeout` sends its signals to the command's own process only: a child of that process keeps running after the call has run its post hook and released the lock (round `wf-otel-r1`: a `walden verify` ran for 24 minutes outside the lock, its parent being 1). And a `--poll` or `--timeout` that is not a whole number is not refused: `--poll 0.5` makes the arithmetic of the wait fail, the call leaves its wait loop, runs its command while the holder still runs, and removes the holder's lock when it ends (checked on `origin/main` 383afed); `--timeout 1.5` and `--timeout nope` wait without limit. This revision adds `R13`: a call gives up after `--timeout` seconds of waiting whatever `--poll` is, `--run-timeout` and a signal end every process of the command's process group before the post hook runs, and `--poll` and `--timeout` take whole seconds only. The records of the earlier versions do not change.
 
 The code review of the revision found one more path to the same defect (round `wf-r3`, finding 1.1). With `--run-timeout`, the command has a process group of its own, so a `SIGKILL` to the group of the call (`kill -KILL -- -<group>`, GNU `timeout -s KILL`) ends the call and its timer, and the command keeps running. The next call then finds the holder's pid gone, removes the lock as stale, and runs its command beside it. A resource with a post hook is refused as dirty, but a resource without hooks, such as the factory's `wf-suite`, is not. Before the revision the same kill ended the command, which was in the group of the call. `R13.AC12` to `R13.AC15` keep the lock while a process of that group runs.
+
+**Revision `item-id-records` (2026-12-06).** A record of this feature that names an item goes into the trace of that item, but it does not carry the attribute `factory.item.id`, which the spans of sessions, the board logs and the points of the metrics carry. A backend that filters on that attribute finds the sessions of an item and not its runs under a lock, its approvals, its preflights, the incidents of its locks or its commits (round `wf-otel-r2`, manual test, "observations that no step asked for"). This revision adds `R14`: each of those records carries `factory.item.id` with its item, and a record of no item carries none.
 
 A script that writes a record only appends one line to a local file. It never talks to the collector and never changes its own exit status or output for telemetry. `bin/close.py` is the one script that runs the exporter: it sends what is left in the spool when the round closes, and stops the exporter's daemon.
 
@@ -62,6 +64,7 @@ In this document:
 <!-- assumed (revision lock-timeouts, finding 1.1): the guard is the lock itself (decision 26 of round `wf-r3`, option (c)): the lock records the process group of the command, and a holder counts as gone only when its pid and every process of that group are gone. A watcher process inside the group, which would end it when the call is gone (option (b)), was weighed and not taken: it costs one process per call, and it would still need this rule for the seconds it takes to end the group. Checked on a prototype, under bash 3.2.57 too. -->
 <!-- assumed (revision lock-timeouts, finding 1.1): a group whose processes are left by a holder that is gone keeps the lock until they end, with no time limit: its timer died with the call. The waiting call names the group, so that the person who runs it can end it. A group number that the system gives again to an unrelated group, after the first has ended, makes the lock look held: the cost is a wait, never two holders. -->
 <!-- assumed (revision lock-timeouts): the command gets a process group only with `--run-timeout`, the one mode in which the call stops it. Without `--run-timeout` the command runs in the foreground, in the process group of the call, as today: a Ctrl-C in a terminal reaches it, and nothing changes for the calls that do not ask for a limit. -->
+<!-- assumed (revision item-id-records): `factory.item.id` holds the same item that gives the record its trace (`R2.AC9`, `R11.AC9`), so the attribute and the trace never disagree; the PLAN of the round names `lock.run` and `factory.git.commit`, and the other records of this feature that name an item (`walden.approve`, `delivery.preflight`, the logs of incidents) get it too, because the goal of the round is the attribute on every record of an item (source: `scripts/telemetry.py`, `emit_record`, which sets the item of every hooked record from `item-of` and adds no attribute). -->
 <!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
 <!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
 <!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
@@ -384,6 +387,19 @@ In this document:
 
 <!-- assumed (revision lock-timeouts): `SIGINT` shares the trap of `SIGTERM` in the hold, so the checks of `R13.AC9` send `SIGTERM` and `SIGHUP`; a test script cannot send `SIGINT` to a call that it started in the background, because bash starts such a call with `SIGINT` ignored, and a trap cannot catch a signal ignored at entry. -->
 
+### R14 The item of a record as an attribute
+
+**User Story:** As an operator who filters a backend by item, I want each record of an item to carry the attribute `factory.item.id`, so that a filter on that attribute finds every record that the trace of the item holds.
+
+#### Acceptance Criteria
+
+1. `R14.AC1` WHEN a hooked script writes a record that names an item, the system SHALL give its exported span or log the attribute `factory.item.id` with that item.
+   - Acceptance check: in a scratch factory whose `board/STATUS.md` gives `feat` the item `B`, a call of `bin/with-lock.sh` started in `wt/repo/feat`, a call there stopped by `--run-timeout`, and a call of `bin/approve.sh` and one of `bin/preflight-delivery.sh` given that worktree are exported as `lock.run`, incident log, `walden.approve` and `delivery.preflight` records that each carry `factory.item.id` = `B` and the `traceId` of item `B`.
+2. `R14.AC2` WHEN a sample writes a `factory.git.commit` log for a commit whose worktree has an item, the system SHALL give the log the attribute `factory.item.id` with that item.
+   - Acceptance check: the log of a commit of `wt/repo/feat`, which `board/STATUS.md` gives to item `B`, carries `factory.item.id` = `B`; so does the log of a commit of `feat` merged into `wt/repo/_integration` before any sample.
+3. `R14.AC3` WHEN the system writes a record of this feature that names no item, the system SHALL export the record without the attribute `factory.item.id`.
+   - Acceptance check: a call of `bin/with-lock.sh` started outside any git worktree, one started in a worktree that no row of `board/STATUS.md` names, a call of `bin/notify.sh`, the `agent.lifecycle` log of `bin/agents.py add`, the `round.closed` log, and the log of a commit of `wt/repo/_integration` carry no `factory.item.id`.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
@@ -409,6 +425,7 @@ In this document:
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
 - `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
 - `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/status.py` and `bin/close.py` do not read it. `references/running.md` gains one row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5). Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
+- `C11` For the revision `item-id-records`, the attribute is added where the records of this feature are written or exported in `scripts/telemetry.py`; the spool record version 1 does not change, and the bash hooks do not change. The checks go in `tests/hooks.test.sh`.
 
 ## Out Of Scope
 
