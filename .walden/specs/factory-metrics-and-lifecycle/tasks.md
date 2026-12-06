@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-06T06:10:38Z
+last_modified: 2026-12-06T07:07:00Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -48,6 +48,7 @@ Conventions of every task below:
   - **Expected values.** The literals of the requirements: the token counts, the durations, the costs, the bounds. The bucket an observation falls in is computed by the test from the literal list of bounds (the first bound not below it), never read from the code. Costs are compared to 6 decimal places.
   - **Proofs run when the revision's tasks were written.** Run once on this worktree at its approved design (`0f56e1b`), with B's branch at bc71f26 and E's at dfc1814 merged and no code of A, E or F: what each printed is summarised under each task and in the board of the item.
 
+- **Revision `item-id-records` (round `wf-r3`, task 22).** `R4.AC9` joins `CRITERIA` of `tests/lifecycle.test.sh` after `R4.AC8`, and the count of its closing line goes from 107 to 108 (item C of the round, revision `close-session-costs`, adds its own criteria after this one, on a branch that merges this one first). Until it is in the list, its selector prints `FAIL  unknown criterion: R4.AC9` and the file exits 1. The code is `record_transitions`, in `scripts/telemetry.py` on `origin/main`; once item 0 of the round (which moves the functions of that file into modules beside it) is merged into this worktree, in the module that then holds the function (`scripts/telemetry_emit.py`, `scripts/telemetry_sampler.py` and `scripts/telemetry_phases.py` in its work in progress). B's code starts after 0 is merged (Queue order). The proof of task 22 was run once on this worktree at `56462c4` (approved design, no code of the revision): it printed `FAIL  unknown criterion: R4.AC9` and exited 1.
 - [x] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
   - Requirements: `R1.AC1`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC8`, `R3.AC10`, `NFR2`, `NFR6`
   - Design: Architecture ("The command line", "Taking a sample" steps 1 to 5, 7 to 9, "Running `bin/status.py`" without the failures, "The phase of an item", "The gauges" without `factory.lock.held_seconds` and the zero points, "The records of a sample": gauge, "Tests"), Verification Plan
@@ -762,3 +763,13 @@ Conventions of every task below:
       timeout: 10m
   - Notes: no new code is expected. The other files whose checks read what the export cycle sends are the steps of task 11, which `walden verify` runs again after this task, so they run once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (count 107), `tests/lint.sh`, `tests/telemetry.test.sh`, `tests/hooks.test.sh` (the `sum_metric` of `script-event-hooks` keeps its old default), `tests/sessions.test.sh` (its checks select requests by path and count them only to say that a run sent nothing or something more) and `tests/telemetry-round.test.sh` (its `R6.AC7` asks for a subset of the gauges, its `R6.AC9` for a catalog row of every name a round receives). This task adds `tests/formats.test.sh`, which prints `<n> passed, 0 failed` only when no check failed. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration.
   - Proofs run when written: see the board of the item.
+
+- [ ] 22. Give each `item.phase` span the attribute `factory.item.id`
+  - Requirements: `R4.AC9`
+  - Design: Architecture ("The transition log", revision `item-id-records`), Verification Plan (revision `item-id-records`), Testability Matrix (row `R4.AC9`, its gap line), Shared files
+  - Verification:
+    - command: ["bash", "tests/lifecycle.test.sh", "R4.AC9"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R4.AC9)"
+      covers: ["R4.AC9"]
+      timeout: 2m
+  - Notes: in `record_transitions`, `"factory.item.id": i` in the `attrs` of the span record, beside `factory.item.phase`, `factory.item.next_phase` and `factory.item.phase.entry_seen`. Check `c_R4_AC9`, built like `c_R4_AC2`: item `A` in `spec (requirements)`; a sample; the Phase cell of `A` changed to `round 0 (design)`; a sample; `--once`. The one received `item.phase` span has the attribute `factory.item.id` = `A`, and its `traceId` is the trace of item `A` that the test computes with `hashlib` from the formulas of `otel-core-and-exporter` ("Identifiers"). The check's names end with `(factory-metrics-and-lifecycle R4.AC9)`.
