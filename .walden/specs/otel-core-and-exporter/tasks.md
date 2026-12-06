@@ -380,10 +380,10 @@ Conventions of every task below:
     - command: ["bash", "tests/telemetry.test.sh", "R2.AC17"]
       expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC17)"
       covers: ["R2.AC17"]
-    - command: ["sh", "-c", "grep -n 'scripts/telemetry.py' CONTRIBUTING.md | grep -q VERSION && echo contributing-names-the-version-constant"]
+    - command: ["sh", "-c", "grep -n 'scripts/telemetry_core.py' CONTRIBUTING.md | grep -q VERSION && echo contributing-names-the-version-constant"]
       expect_output: "contributing-names-the-version-constant"
       covers: ["C7"]
-  - Notes: the five steps of the resource in order (`service.name`, the computed attributes, the pairs of `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`, the round), `VERSION` next to `NAME` equal to the `version:` of `SKILL.md`, `factory.base_commit` from the first hexadecimal word of the `product-commit:` line of `state/origin` read with `errors="replace"`, `deployment.environment.name` = `local` unless a pair gives it or `deployment.environment`. In `CONTRIBUTING.md`, the sentence on where a version is names `VERSION` in `scripts/telemetry.py` and the check that keeps it equal to `SKILL.md`. Checks:
+  - Notes: revision `telemetry-modules` (round `wf-r3`): the step of `C7` greps `scripts/telemetry_core.py`, the module that holds `VERSION`, which `CONTRIBUTING.md` names since that revision; run once at `d223632`, the old step exited 1 and the new one printed its line. The five steps of the resource in order (`service.name`, the computed attributes, the pairs of `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`, the round), `VERSION` next to `NAME` equal to the `version:` of `SKILL.md`, `factory.base_commit` from the first hexadecimal word of the `product-commit:` line of `state/origin` read with `errors="replace"`, `deployment.environment.name` = `local` unless a pair gives it or `deployment.environment`. In `CONTRIBUTING.md`, the sentence on where a version is names `VERSION` in `scripts/telemetry.py` and the check that keeps it equal to `SKILL.md`. Checks:
     - `R2.AC12`: any export: `service.version` is the version the test read from `SKILL.md`.
     - `R2.AC13`: `telemetry.sdk.name` `walden-agentic-factory`, `telemetry.sdk.language` `python`, `telemetry.sdk.version` that version.
     - `R2.AC14`: no pairs: `deployment.environment.name` `local`; `deployment.environment.name=staging`: `staging`; `deployment.environment=test`: `test` under that key and no `deployment.environment.name`.
