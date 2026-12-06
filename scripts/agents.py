@@ -103,7 +103,8 @@ def telemetry_enabled():
 
 def telemetry_log(action, name, severity="INFO", row=None, pane=None):
     """One log of the team for the spool, when telemetry is enabled. It never changes what the
-    command does: a failure is one line on standard error."""
+    command does: a failure is one line on standard error, and a missing bin/telemetry.py none
+    (start_telemetry_daemon names it)."""
     if not telemetry_enabled():
         return
     command = [os.path.join(ROOT, "bin", "telemetry.py"), "--emit", "log", "agent.lifecycle",
@@ -114,8 +115,10 @@ def telemetry_log(action, name, severity="INFO", row=None, pane=None):
         command.append("s:agent.pane=" + pane)
     try:
         subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return  # no bin/telemetry.py: `up` says so once, with the daemon; the log is best effort
     except OSError as error:
-        print("agents: telemetry: %s" % error, file=sys.stderr)
+        print("agents: telemetry: %s" % " ".join((error.strerror or "error").split()), file=sys.stderr)
 
 
 def tab_label():

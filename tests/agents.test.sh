@@ -284,4 +284,15 @@ agents up
 agents add implementer2 --like implementer
 expect_grep "add --like copies the skills with the row" '^t-implementer2	implementer	pi	walden	' "$F/team.tsv"
 
+# Telemetry is on and bin/telemetry.py is gone: up says so once, in its own words, and starts the
+# team. No line of it is a raw "[Errno 2] ..." from the log of an agent that started.
+herdr test restart > /dev/null
+rm -f "$F/bin/telemetry.py"
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 agents up
+expect_eq "up with telemetry on and no bin/telemetry.py exits 0" "$?" "0"
+expect_eq "and starts the two agents of team.tsv" "$(running)" "t-implementer t-implementer2 "
+expect_no_grep "no raw Errno line" 'Errno' "$SCRATCH/agents.out"
+expect_eq "one line says that the daemon did not start" "$(grep -c 'the telemetry daemon did not start (no bin/telemetry.py)' "$SCRATCH/agents.out")" "1"
+expect_no_grep "no line of the log of an agent complains of the missing file" '^agents: telemetry: ' "$SCRATCH/agents.out"
+
 finish

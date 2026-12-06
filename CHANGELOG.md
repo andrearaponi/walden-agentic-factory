@@ -29,6 +29,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Fixed
 
+- `bin/agents.py up` prints no raw `[Errno 2] ...` line when telemetry is on and `bin/telemetry.py` is missing: it prints the one line that says the daemon did not start, and the team starts.
 - `bin/view.py` serves as soon as it listens: it no longer asks a resolver for the name of `127.0.0.1`, which took 35 seconds on the macOS runners of CI. The mock collector of the tests does the same, so its checks no longer give up on macOS.
 - `bin/preflight-delivery.sh` passes on the repository of the skill: where a repository tracks `scripts/factory-init.sh`, `bin/<name>` is its own name for `scripts/<name>`. Home folders and the path of the factory are refused as before.
 - The `tests` workflow gives a job 60 minutes instead of 30: the suite takes about 10 on Ubuntu, and more on macOS.
