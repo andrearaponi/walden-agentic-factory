@@ -570,7 +570,7 @@ Conventions of every task below:
       covers: ["C9"]
   - Notes: in section 11 of `references/running.md`: rows of the table "What is exported" for `factory.git.commit` (kind `log`, written by a sample of `bin/telemetry.py`, from the worktrees of the factory, in the trace of the item of its worktree, else the round), `factory.lock.wait.duration` and `factory.lock.held.duration` (kind `metric`, made by the export from the `lock.run` spans) and the three `factory.code.*` counters (kind `metric`, made by the export from the `factory.git.commit` logs); a sentence that the points of these five metrics are deltas, to be summed per series; and a row of the table "Files on the machine" for `commits.txt`. The rows that other revisions of the round add to the same tables are kept at each merge. The step reads the two tables of section 11 for the six names, the kind of each, and `commits.txt`; `tests/lint.sh` and `tests/telemetry-round.test.sh` (task 10) read the same section.
 
-- [ ] 17. Read `--timeout`, `--poll` and `--run-timeout` as whole seconds, and refuse any other value with exit 2
+- [x] 17. Read `--timeout`, `--poll` and `--run-timeout` as whole seconds, and refuse any other value with exit 2
   - Requirements: `R13.AC4`, `R13.AC5`
   - Design: Architecture ("The limits of a call": "Whole seconds"), Failure Modes And Tradeoffs ("The messages change"), Testability Matrix (rows `R13.AC4`, `R13.AC5`)
   - Verification:
@@ -586,7 +586,7 @@ Conventions of every task below:
     - `R13.AC4`: a holder keeps `r4`; six calls through `within 5`, each `-- touch <marker>`: `--timeout nope`, `--timeout 1.5`, `--timeout ""`, `--poll 0.5`, `--poll 0`, `--poll -1`. Each exits 2 in under 1 second by the test's clock, the marker is absent, and the holder's `owner` file is the one the test read before the calls. Contrast in the same function, once the holder of `r4` is stopped: `--timeout 08 --poll 1 -- touch <marker>` exits 0 and creates the marker (round 0 of the tasks, finding 0.12).
     - `R13.AC5`: the error files of the six calls: each has exactly one line that starts with `with-lock:` and holds the option given (`--timeout` or `--poll`).
 
-- [ ] 18. Give up a wait within one second of `--timeout`, whatever `--poll` is
+- [x] 18. Give up a wait within one second of `--timeout`, whatever `--poll` is
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `NFR9`
   - Design: Architecture ("The limits of a call": "The wait"), Testability Matrix (rows `R13.AC1` to `R13.AC3`, gap lines `R13.AC1`, `R13.AC2`, `R13.AC4` and `R13.AC3`, `R13.AC10`, `R13.AC11`)
   - Verification:
@@ -607,7 +607,7 @@ Conventions of every task below:
     - `R13.AC2`: a holder that releases `r2` 3 seconds after it starts; `within 10 … with-lock.sh r2 --timeout 1 --poll 30 -- touch <marker>` exits 75; the test then waits for the holder to end, and the marker is absent.
     - `R13.AC3`: a holder of `r3` that ends when the test creates `go`; `with-lock.sh r3 --timeout 3 --poll 1 -- touch <marker>` in the background, with its errors in a file; `go` once that file says it waits: the call exits 0 and the marker exists. This holds on today's code (gap line); the step fails today only because its line is not printed.
 
-- [ ] 19. Run the command of `--run-timeout` in a process group of its own, and end the whole group at the limit and on a signal
+- [x] 19. Run the command of `--run-timeout` in a process group of its own, and end the whole group at the limit and on a signal
   - Requirements: `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC10`, `R13.AC11`, `NFR9`
   - Design: Architecture ("The limits of a call": "The process group of the command", `end_group`, the timer, the call, `release`), Options Considered (10 to 13), Failure Modes And Tradeoffs ("a command that reads the terminal", "A process that leaves the group", "The identifier of a group used again", "Bash 3.2"), Testability Matrix (rows `R13.AC6` to `R13.AC11`, gap lines `R13.AC6`, `R13.AC7`, `R13.AC9`, `R13.AC6` to `R13.AC9`, `R13.AC8`)
   - Verification:
@@ -643,7 +643,7 @@ Conventions of every task below:
     - `R13.AC10`: `--run-timeout 10 -- sh -c 'exit 7'` exits 7; `--run-timeout 10 -- true` exits 0.
     - `R13.AC11`: `printf 'line\n' | with-lock.sh r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` prints `[]`.
 
-- [ ] 20. Say the limits in the usage comment, and run the whole file of `bin/with-lock.sh`
+- [x] 20. Say the limits in the usage comment, and run the whole file of `bin/with-lock.sh`
   - Requirements: `C10`
   - Design: Architecture ("The limits of a call": the usage comment), Verification Plan (revision `lock-timeouts`)
   - Verification:

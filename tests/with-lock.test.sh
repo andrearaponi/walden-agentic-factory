@@ -48,7 +48,281 @@ stop() { kill "-$1" "$C" "$W" 2> /dev/null; wait "$W" 2> /dev/null; }
 dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
 lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 
+# --- The frame of the checks of R13 (script-event-hooks, revision lock-timeouts) ---------
+# `bash tests/with-lock.test.sh R13.AC1 R13.AC6` runs only those criteria, and skips the checks
+# of before. A criterion is one function, r13_ac<n>. While it runs, CRIT names it, and the name
+# of each check ends with the marker `(script-event-hooks <criterion>)`; the function ends with
+# `ok    criterion holds (...)` only when a check ran and none failed.
+CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11"
+CRIT=""; CRIT_P0=0; CRIT_F0=0
+pass() { PASSED=$((PASSED + 1)); printf 'ok    %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; }
+fail() {
+  FAILED=$((FAILED + 1)); printf 'FAIL  %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; shift
+  local detail
+  for detail in "$@"; do
+    if [ -n "$detail" ]; then printf '%s\n' "$detail" | sed 's/^/        /'; fi
+  done
+}
+begin_crit() { CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED; mkdir -p "$SCRATCH/r${1#R13.AC}"; }
+end_crit() {
+  local id=$CRIT
+  CRIT=""
+  if [ "$PASSED" -gt "$CRIT_P0" ] && [ "$FAILED" -eq "$CRIT_F0" ]; then pass "criterion holds (script-event-hooks $id)"
+  else fail "criterion holds (script-event-hooks $id)"; fi
+}
+# clock: the time in seconds, with decimals. Bash 3.2 has no clock finer than a second.
+clock() { python3 -B -c 'import time; print(time.time())'; }
+# between <t0> <t1> <low> <high>: true when low <= t1 - t0 < high.
+between() { python3 -B -c 'import sys; a, b, lo, hi = map(float, sys.argv[1:]); sys.exit(0 if lo <= b - a < hi else 1)' "$@"; }
+# start_bg <out file> <err file> <command...>: starts the command in the background, in a
+# process group of its own (job control on for that one line), with its output in the two files
+# and its input from /dev/null. Its pid, which is also its group, is BGPID.
+start_bg() {
+  local out=$1 err=$2
+  shift 2
+  set -m
+  "$@" < /dev/null > "$out" 2> "$err" &
+  BGPID=$!
+  set +m
+  BG_PIDS="$BG_PIDS $BGPID"
+}
+# await_end <pid> <seconds>: waits for a process started by start_bg and returns its status.
+# After the seconds it sends SIGKILL to its whole group, waits for it, and returns 124: a call
+# that does not end in time fails its check in seconds, and what it started goes with it.
+await_end() {
+  local pid=$1 max=$(($2 * 10)) n=0
+  while kill -0 "$pid" 2> /dev/null; do
+    n=$((n + 1))
+    if [ "$n" -gt "$max" ]; then
+      kill -KILL -- "-$pid" 2> /dev/null
+      { wait "$pid"; } 2> /dev/null
+      return 124
+    fi
+    sleep 0.1
+  done
+  { wait "$pid"; } 2> /dev/null
+}
+# within <seconds> <out file> <err file> <command...>: start_bg, then await_end.
+within() {
+  local limit=$1
+  shift
+  start_bg "$@"
+  await_end "$BGPID" "$limit"
+}
+
+# --- R13.AC1 to R13.AC3: the wait gives up within one second of --timeout ----------------
+r13_ac1() {
+  begin_crit R13.AC1
+  local d="$SCRATCH/r1" t0 rc port
+  hold r1
+  port=$(python3 -B -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  # Telemetry disabled, then enabled with an endpoint where nothing listens: the wait sleeps on
+  # another path when telemetry is enabled.
+  t0=$(clock)
+  within 10 "$d/off.out" "$d/off.err" "$WITH_LOCK" r1 --timeout 1 -- true
+  rc=$?
+  expect_eq "telemetry disabled: exits 75" "$rc" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "telemetry disabled: gives up after at least 1 and under 2 seconds"
+  else fail "telemetry disabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  t0=$(clock)
+  within 10 "$d/on.out" "$d/on.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" r1 --timeout 1 -- true
+  rc=$?
+  expect_eq "telemetry enabled: exits 75" "$rc" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "telemetry enabled: gives up after at least 1 and under 2 seconds"
+  else fail "telemetry enabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  stop TERM
+  end_crit
+}
+r13_ac2() {
+  begin_crit R13.AC2
+  local d="$SCRATCH/r2" holder
+  # A holder that keeps r2 for 3 seconds, then releases it.
+  "$WITH_LOCK" r2 -- sh -c "touch '$d/started'; sleep 3" > "$d/holder.out" 2> "$d/holder.err" &
+  holder=$!; BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r2 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  within 10 "$d/call.out" "$d/call.err" "$WITH_LOCK" r2 --timeout 1 --poll 30 -- touch "$d/marker"
+  expect_eq "--timeout 1 behind --poll 30: exits 75" "$?" "75"
+  wait "$holder" 2> /dev/null
+  expect_gone "and the command did not run" "$d/marker"
+  end_crit
+}
+r13_ac3() {
+  begin_crit R13.AC3
+  local d="$SCRATCH/r3" holder n=0
+  # A holder that ends when the test creates `go`. The call waits for it, with room to spare.
+  "$WITH_LOCK" r3 -- sh -c "touch '$d/started'; while [ ! -e '$d/go' ]; do sleep 0.1; done" > "$d/holder.out" 2> "$d/holder.err" &
+  holder=$!; BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r3 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  start_bg "$d/call.out" "$d/call.err" "$WITH_LOCK" r3 --timeout 3 --poll 1 -- touch "$d/marker"
+  while ! grep -q 'waiting' "$d/call.err" 2> /dev/null && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.1; done
+  : > "$d/go"
+  await_end "$BGPID" 15
+  expect_eq "--timeout 3 --poll 1 behind a holder that ends: exits 0" "$?" "0"
+  expect_exists "and the command ran" "$d/marker"
+  wait "$holder" 2> /dev/null
+  end_crit
+}
+
+# --- R13.AC4, R13.AC5: the limits are whole seconds ---------------------------------------
+# refused_calls <resource>: a holder keeps the resource; six calls whose value is not whole
+# seconds (or is a --poll under 1), each through `within 5`. Call <n> leaves its files in
+# $SCRATCH/<resource>: <n>.rc, <n>.err, <n>.time (the clock before and after), <n>.marker.
+REFUSED="--timeout|nope --timeout|1.5 --timeout| --poll|0.5 --poll|0 --poll|-1"
+refused_calls() {
+  local res=$1 d="$SCRATCH/$1" n=0 call opt val t0 rc
+  mkdir -p "$d"
+  hold "$res"
+  cat "$LOCKS/$res.lock/owner" > "$d/owner.before"
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    t0=$(clock)
+    within 5 "$d/$n.out" "$d/$n.err" "$WITH_LOCK" "$res" "$opt" "$val" -- touch "$d/$n.marker"
+    rc=$?
+    echo "$rc" > "$d/$n.rc"
+    echo "$t0 $(clock)" > "$d/$n.time"
+  done
+}
+r13_ac4() {
+  begin_crit R13.AC4
+  local d="$SCRATCH/r4" n=0 call opt val
+  refused_calls r4
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    expect_eq "$opt '$val' exits 2" "$(cat "$d/$n.rc")" "2"
+    # shellcheck disable=SC2046
+    if between $(cat "$d/$n.time") 0 1; then pass "$opt '$val' ends in under a second"
+    else fail "$opt '$val' ends in under a second" "clock before and after: $(cat "$d/$n.time")"; fi
+    expect_gone "$opt '$val' does not run its command" "$d/$n.marker"
+    expect_eq "$opt '$val' leaves the lock of the holder alone" "$(cat "$LOCKS/r4.lock/owner" 2> /dev/null)" "$(cat "$d/owner.before")"
+  done
+  # The same call with a whole number, once the holder is gone: leading zeros are not octal.
+  stop TERM
+  within 5 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- touch "$d/c.marker"
+  expect_eq "--timeout 08 --poll 1 exits 0" "$?" "0"
+  expect_exists "and runs its command" "$d/c.marker"
+  end_crit
+}
+r13_ac5() {
+  begin_crit R13.AC5
+  local d="$SCRATCH/r5" n=0 call opt val
+  refused_calls r5
+  stop TERM
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    expect_eq "$opt '$val' prints one line" "$(grep -c '' "$d/$n.err")" "1"
+    expect_grep "$opt '$val': the line starts with with-lock: and names the option" "^with-lock: .*$opt" "$d/$n.err"
+  done
+  end_crit
+}
+
+# --- R13.AC6 to R13.AC11: the command has a process group of its own ---------------------
+# The processes of a command are seen through the pid that its child writes to a file.
+# child_of <pid file>: CHILD is that pid, and the run's cleanup ends it if a check fails.
+child_of() { CHILD=$(cat "$1" 2> /dev/null); BG_PIDS="$BG_PIDS $CHILD"; }
+# child_gone <name>: CHILD has ended.
+child_gone() {
+  if [ -n "$CHILD" ] && ! kill -0 "$CHILD" 2> /dev/null; then pass "$1"; else fail "$1" "pid: ${CHILD:-none}"; fi
+}
+# post_hook <resource> <pid file> <out file>: a post hook that writes `running` or `gone`, for
+# the process of the pid file, at the moment it runs.
+post_hook() {
+  cat > "$F/hooks/$1.post.sh" <<EOF
+if kill -0 "\$(cat '$2')" 2> /dev/null; then echo running > '$3'; else echo gone > '$3'; fi
+EOF
+}
+r13_ac6() {
+  begin_crit R13.AC6
+  local d="$SCRATCH/r6" t0 rc
+  t0=$(clock)
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r6 --run-timeout 1 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+  rc=$?
+  expect_eq "--run-timeout 1: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 6; then pass "the call ends in under 6 seconds"
+  else fail "the call ends in under 6 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+r13_ac7() {
+  begin_crit R13.AC7
+  local d="$SCRATCH/r7"
+  post_hook r7 "$d/pid" "$d/post"
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r7 --run-timeout 1 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+  expect_eq "--run-timeout 1: exits 124" "$?" "124"
+  expect_eq "the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+r13_ac8() {
+  begin_crit R13.AC8
+  local d="$SCRATCH/r8" t0 rc
+  # A command and a child that ignore SIGTERM: the group gets SIGKILL after the grace of 5 seconds.
+  t0=$(clock)
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r8 --run-timeout 1 -- sh -c "trap '' TERM; sleep 30 & echo \$! > '$d/pid'; wait"
+  rc=$?
+  expect_eq "a command that ignores SIGTERM: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 10; then pass "the call ends in under 10 seconds"
+  else fail "the call ends in under 10 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+# Each call of r9 runs in the background and must end within 15 seconds of its signal.
+r13_ac9() {
+  begin_crit R13.AC9
+  local d="$SCRATCH/r9" rc sig
+  post_hook r9 "$d/pid" "$d/post"
+  # The signals of a pane being closed, while the command runs.
+  for sig in TERM:143 HUP:129; do
+    rm -f "$d/pid" "$d/post"
+    start_bg "$d/out" "$d/err" "$WITH_LOCK" r9 --run-timeout 60 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+    if ! wait_for "$d/pid"; then fail "SIG${sig%%:*}: the command starts" "$(cat "$d/err")"; fi
+    kill "-${sig%%:*}" "$BGPID" 2> /dev/null
+    await_end "$BGPID" 15
+    rc=$?
+    expect_eq "SIG${sig%%:*}: exits ${sig##*:}" "$rc" "${sig##*:}"
+    expect_eq "SIG${sig%%:*}: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+    child_of "$d/pid"
+    child_gone "SIG${sig%%:*}: the child of the command has ended"
+  done
+  # The window between the limit and the end of the group: the leader dies of SIGTERM, its child
+  # ignores it, and the signal reaches the call once the timer has written timed-out.
+  rm -f "$d/pid" "$d/post"
+  start_bg "$d/out" "$d/err" "$WITH_LOCK" r9 --run-timeout 1 -- sh -c "sh -c 'trap \"\" TERM; exec sleep 300' & echo \$! > '$d/pid'; wait"
+  if ! wait_for "$LOCKS/r9.lock/timed-out" 15; then fail "the limit is reached" "$(cat "$d/err")"; fi
+  kill -TERM "$BGPID" 2> /dev/null
+  await_end "$BGPID" 15
+  rc=$?
+  expect_eq "SIGTERM after the limit: exits 143" "$rc" "143"
+  expect_eq "SIGTERM after the limit: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "SIGTERM after the limit: the child of the command has ended"
+  end_crit
+}
+r13_ac10() {
+  begin_crit R13.AC10
+  local d="$SCRATCH/r10"
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r10 --run-timeout 10 -- sh -c 'exit 7'
+  expect_eq "a command that ends before the limit keeps its status 7" "$?" "7"
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r10 --run-timeout 10 -- true
+  expect_eq "and 0" "$?" "0"
+  end_crit
+}
+r13_ac11() {
+  begin_crit R13.AC11
+  local d="$SCRATCH/r11"
+  cat > "$d/call.sh" <<'EOF'
+#!/bin/sh
+printf 'line\n' | "$1" r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'
+EOF
+  within 15 "$d/out" "$d/err" sh "$d/call.sh" "$WITH_LOCK"
+  expect_eq "the command's input is empty, as without --run-timeout" "$(cat "$d/out")" "[]"
+  end_crit
+}
+
 # --- What holds today -------------------------------------------------------------------
+before_checks() {
 
 "$WITH_LOCK" plain -- sh -c 'echo out; exit 7' > "$SCRATCH/out" 2> "$SCRATCH/err"
 expect_eq "the exit status is the command's" "$?" "7"
@@ -285,5 +559,19 @@ wait "$W" 2> /dev/null
 expect_eq "signal during release(): the shared state is put back" "$(cat "$SHARED")" "operator"
 expect_gone "signal during release(): the lock is still removed" "$LOCKS/slowpost.lock"
 expect_gone "signal during release(): the resource is not left dirty" "$LOCKS/slowpost.dirty"
+}
+
+# With no argument: the checks of before, then the eleven criteria of R13.
+if [ $# -eq 0 ]; then
+  before_checks
+  # shellcheck disable=SC2086
+  set -- $CRITERIA
+fi
+for id in "$@"; do
+  case " $CRITERIA " in
+    *" $id "*) "r13_ac${id#R13.AC}" ;;
+    *) fail "unknown criterion: $id" ;;
+  esac
+done
 
 finish

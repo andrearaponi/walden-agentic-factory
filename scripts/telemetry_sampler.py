@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_sampler.py — the sampler: the gauges, the item.phase spans and the logs of the boards.
 
 A module of bin/telemetry.py: it is imported, never run.
