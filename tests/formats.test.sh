@@ -250,7 +250,7 @@ awk -v question="$question" -v chosen="$default" '
 data
 expect_eq "status.py --json reads the number, the time and the item of a question written as the template says" \
   "$(json '[d["waiting"]["blocking"][0][key] for key in ("number", "asked", "item")]')" '["8", "2026-11-20 17:00", "A1"]'
-expect_eq "and its text starts where the question does" "$(json 'd["waiting"]["blocking"][0]["text"][:15]')" "Which contract?"
+expect_eq "and its text is whole, with the field of the audience in it" "$(json 'd["waiting"]["blocking"][0]["text"][:29]')" "for operator: Which contract?"
 expect_eq "with the audience that the template's field names, for a question and for a choice taken by default" \
   "$(json '[d["waiting"]["blocking"][0]["audience"], d["waiting"]["non_blocking"][0]["audience"]]')" '["operator", "assistant"]'
 expect_eq "it reads those of a choice taken by default too" \

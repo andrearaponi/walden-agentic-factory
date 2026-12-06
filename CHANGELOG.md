@@ -21,7 +21,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
-- Questions on the board say who they are for. The template of `board/STATUS.md` and the orchestrator's role put `for operator:` or `for assistant:` after the bracket of each question line. `bin/status.py --json` gives each question an `audience` key (`null` when the line has no field, and the text no longer starts with the field), and `bin/status.py --for operator|assistant` shows only the questions for that audience. The `--json` format stays 1.
+- Questions on the board say who they are for. The template of `board/STATUS.md` and the orchestrator's role put `for operator:` or `for assistant:` after the bracket of each question line. `bin/status.py --json` gives each question an `audience` key (`null` when the line has no field), and `text` stays whole, and `bin/status.py --for operator|assistant` shows only the questions for that audience. The `--json` format stays 1.
 - The reviewer gets a fresh context per item. The orchestrator's role and the plan template say to reset it before a step of another item than its last one.
 - A pull request merges only when every CI job has finished, as step 6 of `SKILL.md` and `references/integration-and-delivery.md` now say.
 - When features ship together, the whole suite runs at integration and not in the tasks of each feature. The spec writer's role and `references/integration-and-delivery.md` say so.
