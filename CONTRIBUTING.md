@@ -26,7 +26,7 @@ The documents are in English, in plain sentences that are understood at the firs
 
 ## A release
 
-A version is the `version` in the front matter of `SKILL.md`, the first numbered entry of [CHANGELOG.md](CHANGELOG.md), a tag `v<version>`, and the constant `VERSION` in `scripts/telemetry.py`. `tests/lint.sh` checks that the first two agree, and the check `R2.AC12` of `tests/telemetry.test.sh` that the constant equals the version of `SKILL.md`.
+A version is the `version` in the front matter of `SKILL.md`, the first numbered entry of [CHANGELOG.md](CHANGELOG.md), a tag `v<version>`, and the constant `VERSION` in `scripts/telemetry_core.py`. `tests/lint.sh` checks that the first two agree, and the check `R2.AC12` of `tests/telemetry.test.sh` that the constant equals the version of `SKILL.md`.
 
 ## Licence
 

@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T12:55:43Z
-last_modified: 2026-12-05T12:58:25Z
-approved_fingerprint: sha256:c85836d2dd8981ec7400baf4b7bcdc0c2e7cab5d4e436d71fa8bf79c8819c3d0
-source_design_approved_at: 2026-12-05T12:50:21Z
-source_design_fingerprint: sha256:0417465a1208bada2eb9e22ae00ad39662ad6eecc356aa03074583bc32b5a018
+approved_at: 2026-12-06T09:39:36Z
+last_modified: 2026-12-06T09:39:36Z
+approved_fingerprint: sha256:3e845ac9b28f6e968b30f0099fd5a811209281517ecbf466708f5ea6bfe3b324
+source_design_approved_at: 2026-12-06T09:36:13Z
+source_design_fingerprint: sha256:4ee19b0c0406d70768f43fb6647168ae24cde4e0ca9f1444ec54aeb99aaaeef4
 ---
 
 # Implementation Plan
@@ -380,10 +380,10 @@ Conventions of every task below:
     - command: ["bash", "tests/telemetry.test.sh", "R2.AC17"]
       expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC17)"
       covers: ["R2.AC17"]
-    - command: ["sh", "-c", "grep -n 'scripts/telemetry.py' CONTRIBUTING.md | grep -q VERSION && echo contributing-names-the-version-constant"]
+    - command: ["sh", "-c", "grep -n 'scripts/telemetry_core.py' CONTRIBUTING.md | grep -q VERSION && echo contributing-names-the-version-constant"]
       expect_output: "contributing-names-the-version-constant"
       covers: ["C7"]
-  - Notes: the five steps of the resource in order (`service.name`, the computed attributes, the pairs of `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`, the round), `VERSION` next to `NAME` equal to the `version:` of `SKILL.md`, `factory.base_commit` from the first hexadecimal word of the `product-commit:` line of `state/origin` read with `errors="replace"`, `deployment.environment.name` = `local` unless a pair gives it or `deployment.environment`. In `CONTRIBUTING.md`, the sentence on where a version is names `VERSION` in `scripts/telemetry.py` and the check that keeps it equal to `SKILL.md`. Checks:
+  - Notes: revision `telemetry-modules` (round `wf-r3`): the step of `C7` greps `scripts/telemetry_core.py`, the module that holds `VERSION`, which `CONTRIBUTING.md` names since that revision; run once at `d223632`, the old step exited 1 and the new one printed its line. The five steps of the resource in order (`service.name`, the computed attributes, the pairs of `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME`, the round), `VERSION` next to `NAME` equal to the `version:` of `SKILL.md`, `factory.base_commit` from the first hexadecimal word of the `product-commit:` line of `state/origin` read with `errors="replace"`, `deployment.environment.name` = `local` unless a pair gives it or `deployment.environment`. In `CONTRIBUTING.md`, the sentence on where a version is names `VERSION` in `scripts/telemetry_core.py` and the check that keeps it equal to `SKILL.md`. Checks:
     - `R2.AC12`: any export: `service.version` is the version the test read from `SKILL.md`.
     - `R2.AC13`: `telemetry.sdk.name` `walden-agentic-factory`, `telemetry.sdk.language` `python`, `telemetry.sdk.version` that version.
     - `R2.AC14`: no pairs: `deployment.environment.name` `local`; `deployment.environment.name=staging`: `staging`; `deployment.environment=test`: `test` under that key and no `deployment.environment.name`.
