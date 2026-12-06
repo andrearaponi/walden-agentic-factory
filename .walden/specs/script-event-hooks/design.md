@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at: 
-last_modified: 2026-12-06T06:07:48Z
-approved_fingerprint: 
-source_requirements_approved_at: 
-source_requirements_fingerprint: 
+status: approved
+approved_at: 2026-12-06T06:59:01Z
+last_modified: 2026-12-06T06:59:01Z
+approved_fingerprint: sha256:5ada7935228c5214731229b2fb82710abfba199df42c6212a57ae23a18b1fc14
+source_requirements_approved_at: 2026-12-06T06:11:59Z
+source_requirements_fingerprint: sha256:26c39746c0591e5dd756f6e96e6b5f0abbf990335f61429b00b11ed4bb084328
 ---
 
 # Feature Design
@@ -54,6 +54,9 @@ Files:
 | `scripts/agents.py`, `scripts/close.py` | an enabled check and a call of `bin/telemetry.py` |
 | `tests/lib.sh` | unsets every `OTEL_*` variable and `FACTORY_OTEL_CAPTURE` when it loads |
 | `tests/hooks.test.sh` | new: the checks of this feature |
+| `scripts/with-lock.sh`, revision `lock-timeouts` | the parse of `--poll`, `--timeout` and `--run-timeout`; the sleep of the wait capped at the time left; the command of `--run-timeout` in a process group of its own, which the limit and the signals end whole; the usage comment |
+| `tests/with-lock.test.sh`, revision `lock-timeouts` | the checks of `R13`, one function per criterion, which the file runs alone when it is given their names |
+| `scripts/telemetry.py`, `tests/hooks.test.sh`, revision `item-id-records` | `build_record` of `--emit` and `_commit_record` of the sampler give a record that has an item the attribute `factory.item.id`; the checks of `R14`, `c_R14_AC1` to `c_R14_AC3` |
 | `references/running.md` | section 11, "What is exported": rows for `factory.git.commit`, the two histograms and the three counters (`C9`), and a sentence that their points are deltas, to be summed per series; "Files on the machine": a row for `commits.txt` |
 
 `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*` into `bin/`, so the new file reaches a factory with no change to the installer. `tests/mock-collector.py` of `otel-core-and-exporter` is reused as it is.
@@ -115,6 +118,13 @@ The record is one JSON object, `json.dumps(record, ensure_ascii=False, separator
 ### The item of a worktree (`R2.AC9`, `R2.AC10`)
 
 `item-of=<path>`: when `os.path.realpath(path)` is `<real ROOT>/wt/<repo>/<name>`, exactly two folders under `wt/`, the item is the one `bin/approve.sh` finds: in `board/STATUS.md`, the section `## Items`, the first table row whose third cell, without `` ` `` and `*`, starts with a run of `[A-Za-z0-9._-]` equal to `<name>`; its item is the second cell, without `` ` ``, `*` and blanks, kept only when it is made of `[A-Za-z0-9._-]`. Any other path, a missing board, or no row gives no `item`, so the record belongs to the trace of the round.
+
+**Revision `item-id-records` (round `wf-r3`, `R14`, `C11`).** The item that gives a record its trace becomes an attribute of the same record, where the record is built, in `scripts/telemetry.py`:
+
+- `build_record` (`--emit`, every record of the four bash hooks): when `item_of(plain["item-of"])` gives an item, it sets `record["item"]` as now and `attrs["factory.item.id"] = item`. The attribute comes only from `item-of`: a field of the call named `factory.item.id`, of any kind (`s:`, `i:`, `b:`, `ms:`, `c:`), is refused with `BadField`, so `--emit` exits 2 and appends nothing, as for any other bad field (`R2`). Without that, a `c:` field would replace the attribute in `full` capture (`_record_attributes` merges `content` over `attrs`), and an `s:` field would put it on a record of no item (round 0, finding 0.1). No hook passes such a field (`grep -n telemetry_emit scripts/*.sh`). This covers `lock.run`, the incident logs of `bin/with-lock.sh`, `walden.approve` and `delivery.preflight` (`R14.AC1`), which pass `item-of` today. `bin/notify.sh`, `bin/agents.py` and `bin/close.py` pass no `item-of`, so their records get no attribute (`R14.AC3`).
+- `_commit_record` (the sampler, `R11`): when `item` is set, `attrs` gets `"factory.item.id": item`, beside `vcs.ref.head.revision`. `item` is `item_of` of the worktree that owns the commit, so a commit of `feat` merged into `_integration` before any sample keeps item `B` (`R14.AC2`). A commit of `_integration` or of a worktree that no row names has `item` `None`, and gets no attribute (`R14.AC3`).
+
+The spool record stays version 1, the bash hooks do not change (`C11`), and neither does the export: `otel-core-and-exporter` `R5.AC2` exports a spool record with its own attributes, so the attribute reaches a backend as the other attributes do. The same rule is followed by `factory-metrics-and-lifecycle` (`item.phase`, its revision `item-id-records`) and was already followed by `_item_log` (the board logs).
 
 ### `bin/with-lock.sh` (`R3`, `R4`)
 
@@ -198,6 +208,39 @@ The wait of a call that did not take the lock runs from its start to its end (`R
 So the agent of a holder is the agent of the pane the holder recorded when it took the lock, looked up in the table of the factory when the waiting call ends; panes change only when `bin/agents.py` starts or removes an agent (`NFR7`).
 
 **The duration.** `wait_ms` = round((T1 − T0) × 1000) and `hold_ms` = round((end − T1) × 1000), where `end` is the record's end after its clamp, and the span runs from T0 to that end, both with 6 decimals: the sum differs from the duration by at most 1 ms of rounding (`R3.AC21`). The first version already writes them this way; the revision adds the proof.
+
+### The limits of a call (`R13`, revision `lock-timeouts`)
+
+All of it is in `scripts/with-lock.sh`, and none of it starts a process or writes a record that the script did not start or write before.
+
+**Whole seconds** (`R13.AC4`, `R13.AC5`). The three options read their value with one helper, `seconds <option> <value>`, in the loop that reads the arguments. The value must be one or more digits (`case "$v" in ''|*[!0-9]*)`); its leading zeros are dropped (an empty rest is 0), so `08` is 8 and not an octal error in the arithmetic of the wait. A rest of more than 9 digits is taken as 999999999 seconds (about 31 years), because bash arithmetic wraps above 2⁶³ − 1 and a wrapped value would be negative, which the script reads as no limit (round 0, finding 0.6). `--poll` must also be at least 1. A value that fails, or an option given as the last argument with no value, prints `with-lock: <option> needs whole seconds` (with `, at least 1` for `--poll`) on standard error and exits 2. The `${2:?…}` expansions go: bash exits 1 when they fail, and prints a line that does not start with `with-lock:`. The check runs before "The call is accepted", so a refused value writes no `lock.run` span (`R3.AC14`) and takes no lock.
+
+**The wait** (`R13.AC1` to `R13.AC3`). The loop keeps `waited`, the seconds it has slept. Before each sleep it takes `nap=$POLL`, and when `TIMEOUT` is greater than 0 and `TIMEOUT - waited` is smaller, `nap` becomes that difference. It prints `waiting ${nap}s`, sleeps `nap` (with telemetry, the backgrounded `sleep` and `wait` that are there now, given `nap`), and adds `nap` to `waited`. The test of the limit, `waited -ge TIMEOUT`, stays where it is, after the try to take the lock. So with `--timeout 1` and the default poll, the call tries, sleeps 1 second, tries once more and exits 75. A call never gives up before it has slept its limit, and gives up one try after it. A holder that releases the lock before the limit is found by the next try, at most `--poll` seconds later.
+
+**The process group of the command** (`R13.AC6` to `R13.AC11`). Under `--run-timeout` the command is started with job control on for that one line:
+
+```
+set -m
+"$@" < /dev/null &
+_with_lock_cmd_pid=$!
+_with_lock_cmd_group=$_with_lock_cmd_pid
+set +m
+```
+
+With job control on, bash puts a background job in a process group of its own, whose identifier is the pid of the job; `set +m` right after it turns job control off again for the rest of the script, so the timer subshell and the hooks stay in the group of the call. Job control would leave the standard input of the job as it is: `< /dev/null` keeps what bash gives a background command without job control, an empty input (`R13.AC11`). Checked on bash 5.3 under a pseudo-terminal (`pty.fork`): the job's group is its pid, the call keeps the group of its caller, and the terminal keeps its foreground group. Bash 3.2 is checked by the `tests (macos-latest)` job of CI, which runs `tests/with-lock.test.sh`.
+
+`end_group <pgid>` ends a group: `kill -TERM -- -<pgid>`, then `kill -CONT -- -<pgid>`, so a process stopped by a read from the terminal gets the signal at once. It then checks, once a second for up to 5 seconds, `kill -0 -- -<pgid>`; when the group is still there, `kill -KILL -- -<pgid>`, and up to 5 more checks. A group still there after them (a process stuck in the kernel) gets one line on standard error, `with-lock: processes of the command still run after SIGKILL (group <pgid>)`, and the call goes on. Every `kill` has `2> /dev/null || true`.
+
+`_with_lock_cmd_group` holds the group of the command apart from `_with_lock_cmd_pid`. The pid is cleared once the call has waited for the command's process, as now; the group is cleared only once nothing is left of it to end (round 0, finding 0.1).
+
+- The timer subshell keeps its sleep of `--run-timeout` seconds, with its trap that ends it on `SIGTERM` or `SIGINT` during that sleep. Once the sleep is over it ignores both (`trap '' TERM INT`), so whoever kills it from then on waits for it instead of stopping it halfway. Then, as now, it tests that the command's process still runs, writes `$LOCK/timed-out` and its message, and calls `end_group "$_with_lock_cmd_group"` in place of its signals to that one pid (`R13.AC6`, `R13.AC8`).
+- The call waits for the command's process, clears the pid, then kills the timer and waits for it, as now. A timer still in its sleep ends at once; a timer ending the group ignores the kill, and the wait lasts until `end_group` has returned. Then the group is cleared when `$LOCK/timed-out` does not exist (the command ended before the limit: what it left in its group stays, as today), or when `kill -0 -- -<group>` fails. With `$LOCK/timed-out` the call exits 124, so `release` and the post hook run once no process of the group is left (`R13.AC7`). Otherwise it exits with the command's status (`R13.AC10`).
+- `release` first stops the timer and waits for it, as now; by the rule above, this lets a timer that is ending the group finish. Then, when `_with_lock_cmd_group` is set and `kill -0 -- -<group>` succeeds, it calls `end_group` on it. It clears the group, and waits for the pid when the pid is set. This replaces its `kill -TERM` of the pid. It is the path of a `SIGTERM`, `SIGINT` or `SIGHUP` that comes during the run, and also of one that comes while the call waits for the timer after the limit (`R13.AC9`). In that second case the pid is already empty, and the group is not. A `SIGINT` typed in a terminal no longer reaches the command directly, since the command is not in the foreground group; it reaches the call, whose trap exits 143, and `release` ends the group.
+- Without `--run-timeout`, the command runs in the foreground, in the group of the call, as now.
+
+The usage comment at the top of the script says that `--timeout` and `--poll` take whole seconds, that a call gives up within one try of its limit whatever `--poll` is, and that `--run-timeout` ends the whole process group of the command (`C10`).
+
+<!-- assumed (revision lock-timeouts): the 5 seconds of grace after `SIGTERM` and the `SIGKILL` that follows are the ones the script already gives the command's process (`R13.AC8`), now applied to its group. -->
 
 ### `bin/approve.sh` (`R5`)
 
@@ -345,6 +388,12 @@ A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.Timeou
 7. **Revision: histograms written to the spool by the hooks.** Rejected: spool record version 1 has gauges only (`C7`, `NFR5`), and a histogram point per call is a histogram of one; the export cycle already reads every record of a batch.
 8. **Revision: the holder found read by the waiting call from `bin/status.py --json`.** Rejected: a process per try, and status reads the lock of the factory, not the journal of a holder of another factory; the journal is already read by the wait loop.
 9. **Revision: the agent of a call resolved in bash.** Rejected: `bin/telemetry.py` already reads `state/panes.tsv` for the sessions; bash would carry a second reader of the table. The journal keeps the pane, which needs no lookup at the time the lock is taken.
+10. **Revision `lock-timeouts`, chosen: the process group of the command by `set -m`.** Bash builtins only, no process more, and one `kill` reaches every process that has not left the group.
+11. **`setsid` for the command.** Rejected: macOS does not ship it (`C10`).
+12. **A Python wrapper that calls `os.setpgid(0, 0)` and execs the command.** It works on every platform the repository supports. Rejected for now: one more Python start for every run under a limit, where a builtin does the same. It is the fallback if the macOS job of CI shows that bash 3.2 does not give the job a group of its own.
+13. **Ending the tree of descendants with `pgrep -P`, from the command down.** Rejected: a child that forks while the tree is read is missed, and an orphan, the very case of `R13.AC6`, has already left the tree for pid 1.
+14. **The wait counted with the `SECONDS` variable of bash.** Rejected: it counts whole seconds since the shell started, so a wait of 1 second could end at once.
+15. **Revision `item-id-records`, chosen: the attribute written by the builders of the records, against added by the exporter to every record that has an `item`.** The exporter would cover every writer in one place, but it would change what `otel-core-and-exporter` `R5.AC2` states, a requirement outside this revision, and it would give `factory.item.id` to records of other features that do not ask for it. Two builders and one line each are enough for the records of this feature.
 
 ## Simplicity And Elegance Review
 
@@ -353,6 +402,8 @@ A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.Timeou
 - No randomness or clock in bash: `--now` gives both, so the bash hooks stay builtins plus one call per time they read.
 - Not added: a span for `--recover` and `--clear`, a time per hook step, a retry of a failed append, a link from `lock.run` to the agent's tool call (`agent-session-tracing`).
 
+- Revision `item-id-records`: one line in `build_record` and one in `_commit_record`; no new field of `--emit`, no change to a hook, to the spool or to the export.
+- Revision `lock-timeouts`: one helper that reads seconds, one cap on a sleep, two lines of job control and one function that ends a group. No new option, file, record or exit status.
 - Revision: one file more in the journal of a lock (`pane`), four fields more in `--emit`, one scan in the sampler and two builders in the export. The spool, its format and the hooks' one line per event do not change.
 
 ## Failure Modes And Tradeoffs
@@ -371,6 +422,12 @@ A run that exits other than 0, raises `OSError` (no `git`) or `subprocess.Timeou
 - **A factory reached through two paths** (a link): `holder-root=` is compared after `realpath`, so it is the same factory.
 - **A signal while a call waits** for the lock: with telemetry enabled, the call writes its span as `interrupted` and then dies of the same signal; with telemetry disabled, nothing changes. A `SIGKILL` writes nothing. A `SIGINT` sent to the waiting process alone ends the call only while telemetry is enabled (`NFR3`, item 2). Accepted: no script of the factory sends one, and a Ctrl-C reaches the whole process group, whose end is the same either way.
 - **The cost of the sample** grows by three runs of `git` per worktree of `wt/`, every sample interval (60 seconds by default): `git log --numstat` over the 152 commits of this repository took 0.04 s in round 0.
+- **Revision `item-id-records`: records written before the revision.** A record appended to the spool before the change and exported after it has its trace and no `factory.item.id`; a filter on the attribute misses it, as it misses every record of earlier rounds.
+- **Revision `lock-timeouts`, a command that reads the terminal.** Under `--run-timeout` the command is no longer in the foreground group of a terminal. A process that opens `/dev/tty` to read, or changes its modes, is stopped by `SIGTTIN` or `SIGTTOU` until the limit, which then ends it (`end_group` sends `SIGCONT` after `SIGTERM`). Accepted: commands under a lock are tests and builds, their standard input is already empty, and a prompt there would hang today too.
+- **A process that leaves the group** (a daemon that calls `setsid`) is not ended by the limit (requirements, Out Of Scope).
+- **The identifier of a group used again.** Once the command's process is reaped and its group is empty, the system can give that number to a new group, and a check of `end_group` could see it. Accepted: a pid is reused only after the whole range of pids has been used, and the checks last at most 10 seconds.
+- **The messages change.** `waiting <n>s` gives the sleep that the call takes, which can be shorter than `--poll`; `--poll`, `--timeout` or `--run-timeout` given an empty or a missing value now exit 2 with a `with-lock:` line, where bash exited 1. No script or test of the repository reads either (checked with `grep -rn "waiting" tests scripts`).
+- **Bash 3.2 not checked on this machine** (round 0, finding 0.4). The job control of `R13` is checked here on bash 5.3, with and without a pseudo-terminal. On the bash 3.2 of macOS it is checked only by CI, which has no terminal. If bash 3.2 gives the job no group of its own, `R13.AC8` fails by its duration and `R13.AC6` by its bound (Verification Plan), and option 12 replaces the four lines that start the command. Whether to check it earlier, under a bash 3.2 container, is a question for the operator (item board): it would pull a public image.
 - **Commits made after the last sample** of the round are not recorded (requirements, Out Of Scope). `bin/close.py` runs no sample.
 - **`commits.txt` removed** by hand: the next sample records again every commit that no remote-tracking branch has, and `factory.code.*` counts them again. A `lifecycle.json` set aside does not touch it.
 - **A commit pushed before any sample** is never recorded: a remote-tracking branch reaches it.
@@ -384,6 +441,27 @@ Every criterion but `R1.AC3` is proven by `tests/hooks.test.sh`, through the scr
 The file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and `tests/lint.sh` runs `bash -n` and `shellcheck` on it and on `scripts/telemetry-hook.sh`. No proof imports a script, and every Python run of the tests uses `-B`.
 
 Times. `R2.AC11`, `R3.AC5`, `R3.AC6` and `R9.AC8` state bounds, and each is decided by one run. The first three compare a span with readings of the test's own clock taken around the call, so a loaded machine makes both sides longer and cannot make a correct run fail. `R9.AC8` has a margin of ten: a 500 ms export timeout, so a 5.5-second bound, against a collector that holds its answer 20 seconds; the run must end in under 6 seconds where the same run disabled takes under 1. The factory serialises full suites; the proofs carry no lock.
+
+Revision `item-id-records` (round `wf-r3`). `R14.AC1` to `R14.AC3` are proven in `tests/hooks.test.sh` by the new functions `c_R14_AC1` to `c_R14_AC3`, in its frame. Each check ends its name with `(script-event-hooks R14.ACn)`, and each function ends with `ok    criterion holds (script-event-hooks R14.ACn)`. The three join `CRITERIA`, and the count of the closing line goes from 94 to 97.
+
+- `c_R14_AC1`: `worktree_setup` (item `B` for `feat`); in `$WT`, a call of `bin/with-lock.sh` and a call stopped by `--run-timeout 1`; `approve feat requirements "$WT"`; `pf "$WT"`; `--once`. Expected: two `lock.run` spans, the incident log, `walden.approve` and `delivery.preflight` received, each with `factory.item.id` = `B` and the `traceId` of item `B` computed by the test (`item_trace B`).
+- `c_R14_AC2`: `integration_setup` and the commits of `c_R11_AC9` (one of `feat`, one of `feat` merged into `_integration` before any sample); samples; `--once`. Expected: both logs carry `factory.item.id` = `B`.
+- `c_R14_AC3`: a call of `bin/with-lock.sh` from a folder outside any worktree, and one from a worktree that no row names (the row of `feat` removed); `bin/notify.sh`; `bin/agents.py add` with the stand-in Herdr; `close_py`; a commit of `_integration` and a sample; `--once`. `integration_setup` runs first and `agents_setup` last: both write `$SCRATCH/fake/herdr` (the first through `tests/lib.sh#fake_herdr`), and the stand-in of `agents_setup`, kept, answers both `agent add` and the `agent list` of the sample; the check asserts that `bin/agents.py add` and the sample each exit 0 (round 0, finding 0.4). Expected: each of these records is received (so the check cannot pass on a record that was never sent), and none carries `factory.item.id`. Then `bin/telemetry.py --emit span probe start=1 s:factory.item.id=Y` and the same with `c:factory.item.id=Y` each exit 2 and add no line to the spool.
+
+Expected values are the item the test wrote in the board and the identifiers it computes with `hashlib`; none is read from the script. Cost: about 10 seconds (two scratch repositories, three samples, a run of 1 second under `--run-timeout`, `bin/close.py` once).
+
+The design of `otel-core-and-exporter` was reopened by this revision for its matrix row `R4.AC3`, which leaves all of its tasks unattested until its design and tasks are approved again (`walden release check otel-core-and-exporter` exits 1 meanwhile). The task plan of this revision ends with `walden verify otel-core-and-exporter` after that approval, which reruns its proofs (`tests/telemetry.test.sh`, by criterion), and its release check is part of this revision's readiness (round 0, finding 0.5).
+
+Revision `lock-timeouts`. The criteria of `R13` are proven by `tests/with-lock.test.sh`, where the other checks of `bin/with-lock.sh` are. The file gains a function per criterion, `r13_ac1` to `r13_ac11`, each on a resource of its own in the file's scratch factory. Each check ends its name with `(script-event-hooks <criterion>)`, and each function ends with `ok    criterion holds (script-event-hooks <criterion>)` only when at least one of its checks ran and none failed. `bash tests/with-lock.test.sh R13.AC1 R13.AC6` runs only the named functions and fails on an unknown name. Run with no argument, the file runs its checks as today and then the eleven functions. The checks:
+
+- read the time with `python3 -B -c 'import time; print(time.time())'` before and after a call (bash 3.2 has no clock finer than a second), and decide a bound with Python arithmetic on the two readings;
+- run each call that today's code makes wait 30 seconds or without limit through a helper of the file, `within <seconds> <out file> <err file> <command…>`. The helper starts the call in the background under `set -m`, so the call has a process group of its own, with its output in the two files and its input from `/dev/null`. It checks every 0.1 seconds that the call still runs. After the given seconds it sends `SIGKILL` to the call's whole group (`kill -KILL -- -<pid>`), waits for it and returns 124. The checks read the two files, never a `$(…)` of the call, so a process the call left behind cannot hold a pipe of the test open. On today's code, a call that does not end in time therefore fails its check in seconds, and its foreground `sleep`, in the call's group, goes with it (round 0, finding 0.3: the helper as first written returned after 30 s and left the `sleep`; the new one returned 124 after 5.1 s with no process left, on today's `--timeout nope`);
+- see the processes of a command through the pid that its child writes to a file, and `kill -0` on that pid, by the test after the call and by the post hook of the criterion's resource, which writes `running` or `gone` to a file;
+- take every expected value from the requirements (exit statuses 75, 2, 124, 143, 129, 7 and 0, the option names, the bounds 1 and 2 seconds and 10 seconds) or from what the test itself wrote (a marker file, the holder's `owner` file read before the call).
+
+`R13.AC6` (and so `R13.AC7`, which reads the same run) also bounds the call: it must return in under 6 seconds, the limit of 1 and the grace of 5. Its child is `sleep 300`. A design whose command got no group of its own would send no signal to the command, and the call would return only when its child ended (round 0, finding 0.2: a mutant without `set -m` passed both checks in 30 seconds). `R13.AC9` gains a third run for the window between the limit and the end of the group. Its leader dies on `SIGTERM`, and its child ignores `SIGTERM` (`sh -c 'trap "" TERM; exec sleep 300' &`). The run has `--run-timeout 1`, and `SIGTERM` is sent to the call 2.5 seconds after it started, while the timer is in its grace. Expected: 143, the post hook's `gone`, and no child (round 0, finding 0.1).
+
+`R13.AC1` runs twice, with telemetry disabled and enabled (`OTEL_EXPORTER_OTLP_ENDPOINT` set to a port of `127.0.0.1` where nothing listens: a hook sends nothing, `R2.AC4`), because the wait sleeps on another path while telemetry is enabled. Times: `R13.AC1` and `R13.AC8` state bounds, each decided by one run. `R13.AC1` asks for a call between 1 and 2 seconds where today's call takes 30. `R13.AC8` asks for under 10 seconds, against the 5 of the grace and the up to 2 of the polling. The factory runs the file through the lock of its heavy runs; the proofs name no lock. Cost: about 32 seconds for the eleven functions, of which 6 for `R13.AC8`, about 7 for the window run of `R13.AC9`, and 4 for `R13.AC2`.
 
 Cost: about 94 scratch factories at 0.7 seconds, about 20 scratch repositories for `R11` and `R12`, `R8.AC4`'s 12 seconds, `R2.AC3`'s 200 calls in 8 parallel loops, and the waits of `R3.AC5`, `R9.AC4` and `R9.AC8`. The file is expected to take about three minutes.
 
@@ -488,6 +566,20 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R12.AC2` | commits of item `B` by `wf-impl`; a commit of `_integration` | point attributes | `B` with `wf-impl`; none | example | inner loop | none |
 | `R12.AC3` | the commits of `R12.AC1` | `isMonotonic`, `aggregationTemporality`; point times | `true`, 1; start < time | example | inner loop | none |
 | `R12.AC4` | one commit, `--sample`, `--once`; a second commit, `--sample`, `--once` | `factory.code.lines_added` over both cycles | the lines the test added in both commits | example | inner loop | none |
+| `R13.AC1` | a holder keeps `r1`; `within 10 with-lock.sh r1 --timeout 1 -- true`, telemetry disabled, then enabled | exit status; the test's clock before and after | 75; 1 ≤ duration < 2 seconds | example | inner loop | controllability: today's call waits 30 s; accepted: `within` |
+| `R13.AC2` | a holder that releases `r2` 3 s after it starts; `within 10 with-lock.sh r2 --timeout 1 --poll 30 -- touch <marker>`; the test waits for the holder to end | exit status; the marker file | 75; absent | example | inner loop | none: `within` bounds today's 30 s |
+| `R13.AC3` | a holder of `r3` that ends when the test creates `go`; `with-lock.sh r3 --timeout 3 --poll 1 -- touch <marker>` in the background; `go` once its error output says it waits | exit status; the marker file | 0; present | example | inner loop | none |
+| `R13.AC4` | a holder keeps `r4`; six calls through `within 5`: `--timeout nope`, `1.5`, `""`, `--poll 0.5`, `0`, `-1`, each `-- touch <marker>` | exit status; duration; marker; `owner` of the holder | 2 each, under 1 s; absent; the same `owner` as before | example | inner loop | controllability: `--timeout nope` waits without limit today; accepted: `within` |
+| `R13.AC5` | the six calls of `R13.AC4` | standard error | one line that starts with `with-lock:` and holds the option given | example | inner loop | none |
+| `R13.AC6` | `within 10 with-lock.sh r6 --run-timeout 1 -- sh -c 'sleep 300 & echo $! > <pid file>; wait'` | exit status; the test's clock; `kill -0 <pid>` after the call | 124; duration < 6 s; no such process | example | inner loop | none: the child writes its pid; the bound fails a command left in the call's group (finding 0.2) |
+| `R13.AC7` | the call of `R13.AC6`, `r6` with a post hook that writes `running` or `gone` for that pid | the file of the post hook | `gone` | example | inner loop | observability: the moment of the post hook; accepted: a post hook of the test |
+| `R13.AC8` | `--run-timeout 1 -- sh -c 'trap "" TERM; sleep 30 & echo $! > <pid file>; wait'` | exit status; the test's clock; `kill -0 <pid>` | 124; duration < 10 s; no such process | example | inner loop | none |
+| `R13.AC9` | `with-lock.sh r9 --run-timeout 60 -- sh -c 'sleep 300 & echo $! > <pid file>; wait'` in the background; `SIGTERM` to the call once the pid file exists; again with `SIGHUP`; then `--run-timeout 1` with a leader that dies on `SIGTERM` and a child that ignores it, `SIGTERM` at 2.5 s | exit status; the post hook's file; `kill -0 <pid>` | 143, then 129, then 143; `gone` each; no such process | example | inner loop | none: `SIGINT` not sent (requirements note); the third run is the window of finding 0.1 |
+| `R13.AC10` | `--run-timeout 10 -- sh -c 'exit 7'`; `--run-timeout 10 -- true` | exit status | 7; 0 | example | inner loop | none |
+| `R13.AC11` | `printf 'line\n' \| with-lock.sh r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` | standard output | `[]` | example | inner loop | none |
+| `R14.AC1` | `worktree_setup` (item `B`); `with-lock.sh` in `$WT`, plain and stopped by `--run-timeout 1`; `approve`; `pf`; `--once` | the received `lock.run` spans, incident log, `walden.approve`, `delivery.preflight`: attribute `factory.item.id`, `traceId` | `B`; `item_trace B`, computed by the test | example | inner loop | none |
+| `R14.AC2` | `integration_setup`; a commit of `feat`, one of `feat` merged into `_integration` before any sample; samples; `--once` | the `factory.git.commit` logs of the two commits: attribute `factory.item.id` | `B` | example | inner loop | none |
+| `R14.AC3` | `with-lock.sh` outside any worktree and in a worktree no row names; `notify.sh`; `agents.py add` (stand-in Herdr of `agents_setup`, set up last); `close_py`; a commit of `_integration`; `--once`; `--emit` with a field named `factory.item.id` | each record received; its attributes; the exit status and the spool of `--emit` | present; no `factory.item.id`; 2 and no new line | example | inner loop | none: each record counted first, so absence is not vacuous; holds today but for the refusal (finding 0.3) |
 
 Gap lines:
 
@@ -511,6 +603,15 @@ Gap lines:
 - `R11.AC1` to `R11.AC13`: the stimulus is a commit in a worktree. Platform control: scratch repositories with a bare `origin` (`tests/lib.sh#new_repo`), `GIT_COMMITTER_DATE` for `R11.AC2`, and a `.git` file naming a missing folder for `R11.AC13`; no seam.
 - `R11.AC12`: "none again" could pass if the sample never ran. The same check requires the merge commit's record in that sample.
 - `R10.AC4`: the bucket of the wait is computed by the test from the received `wait_ms` and the bounds of the requirements, never from the script's buckets.
+- `R13.AC1`, `R13.AC2`, `R13.AC4` (revision `lock-timeouts`): on today's code these calls wait 30 seconds or without limit, so a failing proof would hang the loop. Accepted change: the test helper `within`, which ends the call's whole process group after a few seconds and fails the check, with the call's output in files (Verification Plan; round 0, finding 0.3). No change to the script.
+- `R13.AC7`: the post hook runs inside the call, and nothing outside sees the moment it runs. Platform control: the resource of the check has a post hook, written by the test, that records whether the child runs. No seam in the script.
+- `R13.AC6` to `R13.AC9`: "no process of the group" is decided on the one child that each command starts and that writes its own pid; the oracle is that pid, never read from the script. A command with several levels of children is not needed: one level is the case of the orphan `walden verify` (requirements, Introduction).
+- `R13.AC6`, `R13.AC7` (round 0, finding 0.2): the absence of the child after the call held even when the command had no group of its own, because the call then waited for the child. Accepted change: a bound of 6 seconds on the call, with a child of 300 seconds; no change to the script.
+- `R13.AC9` (round 0, finding 0.1): a signal between the limit and the end of the group was not provoked by any check, and the design lost the group there. Accepted change: a third run in that window, and the group kept in `_with_lock_cmd_group` until it is empty ("The limits of a call"). Checked on the reviewer's prototype with the change: `exit=143 child=gone post=gone`, and AC6–AC9 as before; `tests/with-lock.test.sh` 79 passed.
+- `R13.AC3`, `R13.AC10`, `R13.AC11`: they hold on today's code (for `R13.AC3`, today's loop sleeps 1 second and takes the lock once the holder ends; round 0, finding 0.5). Their checks are new, so a proof fails today only because their names are not printed; they guard the capped sleep, what `set -m` would change (the standard input), and the exit status through the new wait for the timer.
+- `R13.AC8`: no gap; the check costs 6 seconds, the grace of the requirements.
+- `R14` (revision `item-id-records`): no gap. The stimuli are the calls the factory makes; the observation is what the mock receives; the oracle is the item the test wrote and the trace it computes. `R14.AC3` counts each record before it looks for the attribute. `R14.AC3` holds on today's code, where no record carries the attribute: its check is new, so its proof fails today only because its name is not printed, and it guards the change against an attribute on a record of no item (round 0, finding 0.3). The refusal of a field named `factory.item.id` is the part of that check that fails on today's code.
+- `NFR9`: bridged by the checks of `R13.AC1`, `R13.AC2` and `R13.AC6` to `R13.AC9`.
 No criterion is unverifiable.
 
 ## Requirement Coverage
@@ -529,6 +630,8 @@ No criterion is unverifiable.
 | `R10` | `derived_metrics` and `histogram_metric` in `_export_spool`, per batch; checks R10.AC1–AC6 |
 | `R11` | `_commit_records` in `sample()`, the worktree of a commit by first parents, `commits.txt`; checks R11.AC1–AC13 |
 | `R12` | `derived_metrics` and `sum_metric` in `_export_spool`, per batch; checks R12.AC1–AC4 |
+| `R13` | "The limits of a call": `seconds`, the capped `nap` of the wait, the command in its own group under `--run-timeout`, `end_group`; checks R13.AC1–AC11 in `tests/with-lock.test.sh` |
+| `R14` | Revision `item-id-records`: `build_record` and `_commit_record` set `factory.item.id` with the record's item; checks R14.AC1–AC3 in `tests/hooks.test.sh` |
 | `NFR1` | bash builtins, Python standard library, scripts run by path with no import; both `PATH`s; `tests/lint.sh` |
 | `NFR2` | `telemetry_on` with builtins only; no `--now`, `--emit`, `git` or `--once` while disabled; R1 checks |
 | `NFR3` | `telemetry_emit … || true`, `--emit` prints only on standard error, `close.py` keeps 0; R1.AC3, R2.AC5–AC7, R9.AC6–AC7 checks |
@@ -537,6 +640,7 @@ No criterion is unverifiable.
 | `NFR6` | command line, incident detail and notification body as `content`; R3.AC11, R4.AC4, R7.AC3 checks |
 | `NFR7` | the holder read at the first wait and its pane recorded when it took the lock; the commit's own time; R3.AC18, R3.AC19, R11.AC2 checks |
 | `NFR8` | point attributes limited to resource, outcome, item and agent; R10.AC3, R12.AC2 checks |
+| `NFR9` | the capped wait, `end_group` from the timer and from `release`, the timer that finishes `end_group` once its sleep is over, `_with_lock_cmd_group` kept until the group is empty; R13.AC1, R13.AC2, R13.AC6–AC9 checks |
 | `C1` | `otel-core-and-exporter` merged into this worktree; its spool format, settings rule, identifiers, `--once`, `--stop`, `--status` and mock collector used as they are |
 | `C2` | the six scripts; the shared helper in `scripts/telemetry-hook.sh` and two modes of `scripts/telemetry.py`, both copied to `bin/` |
 | `C3` | no new variable; hooks read the endpoint and `OTEL_SDK_DISABLED` only, and `close.py` the timeout |
@@ -546,6 +650,8 @@ No criterion is unverifiable.
 | `C7` | the sampler and the export cycle reused; `lifecycle.json`, spool record version 1 and the journal files that `bin/status.py` reads unchanged; `cursors.json` gains the key `series` |
 | `C8` | scratch repositories with a bare `origin` made by `tests/lib.sh#new_repo` |
 | `C9` | `references/running.md` section 11, rows for the six new names; `tests/telemetry-round.test.sh` R6.AC9 run by the task that adds them |
+| `C10` | only `scripts/with-lock.sh` and `tests/with-lock.test.sh` change; exit statuses, records and journal unchanged; `set -m` and `kill -- -<pgid>`, no `setsid` |
+| `C11` | Revision `item-id-records`: the attribute added in `scripts/telemetry.py` only; spool record version 1, the bash hooks and the export unchanged; checks in `tests/hooks.test.sh` |
 
 ### Shared files
 
@@ -558,5 +664,7 @@ Files that other items of this round change too (Queue of round `wf-otel-r2`):
   - `cursors.json`: `session-trace-hierarchy` adds the top-level key `tree`, this revision the key `series`; both are kept by `load_cursors` and written whole by `save_cursors`.
   - `build_record` of `--emit`: no other item of the Queue changes it.
 - `scripts/with-lock.sh`: no other item of the Queue changes it.
+- Revision `lock-timeouts` (round `wf-r3`): `scripts/with-lock.sh` and `tests/with-lock.test.sh` are changed by no other item of that Queue. The three documents of this feature are changed by item B of the round too (revision `item-id-records`); this revision is merged first, and B merges its branch before B's design.
 - `references/running.md` section 11 and `tests/telemetry-round.test.sh`: `session-trace-hierarchy`, `phase-history-and-board-events`, `exporter-redaction-payload-resource` and `continuous-agent-metrics` add rows to the same table; each adds its own, and the merge keeps them all. This revision adds no check to `tests/telemetry-round.test.sh`; its R6.AC9 reads the table.
 - `tests/lib.sh`, `tests/mock-collector.py`: reused unchanged by this revision.
+- Revision `item-id-records` (round `wf-r3`): the three documents of this feature are also changed by item A (revision `lock-timeouts`), merged first and merged here (`9841ead`, then at `1fadd2a`). `scripts/telemetry.py` is split into modules by item 0, merged first: the tasks name the modules where `build_record` and `_commit_record` then are. `tests/hooks.test.sh` (its `CRITERIA` and the count 94 of its closing line) is changed by no other item of the round. The documentation step of the round (PLAN, "Integration and delivery") extends the sentence of `references/running.md` section 11, "The phase of an item", that lists what an `item.phase` span carries and names `factory.item.id` only for the board logs: after this revision `factory.item.id` is also on `item.phase`, `lock.run`, the incident logs of `bin/with-lock.sh`, `walden.approve`, `delivery.preflight` and `factory.git.commit` (round 0, finding 0.2). No test reads that text.
