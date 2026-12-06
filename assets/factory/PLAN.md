@@ -132,7 +132,7 @@ An item can need what another item of the round builds: the Notes of the Queue s
 
 ## Exclusive resources
 
-These exist once on this machine. Whoever needs one runs its command through `bin/with-lock.sh <resource> -- <command>` (pass `--run-timeout <seconds>` for commands that can hang, so the post hook still runs and releases the lock cleanly on expiry). The hooks `hooks/<resource>.pre.sh` and `hooks/<resource>.post.sh` save and restore what the command overwrites.
+These exist once on this machine. Whoever needs one runs its command through `bin/with-lock.sh <resource> -- <command>` (pass `--run-timeout <seconds>` for commands that can hang, so the whole process group of the command ends at the limit, the post hook still runs and the lock is released cleanly). The hooks `hooks/<resource>.pre.sh` and `hooks/<resource>.post.sh` save and restore what the command overwrites.
 
 The lock belongs to the machine, not to this factory: every factory on the machine that names the same resource waits for the same lock. Give each resource a name that says what it is.
 

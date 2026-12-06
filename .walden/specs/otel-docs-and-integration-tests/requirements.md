@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T09:34:35Z
-last_modified: 2026-12-05T09:34:35Z
-approved_fingerprint: sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3
+approved_at: 2026-12-06T13:09:52Z
+last_modified: 2026-12-06T13:09:52Z
+approved_fingerprint: sha256:8140b4d1e47697aa583cb0d28f1929a230e86f3f895d783639b6ea9ccf856a46
 ---
 
 # Requirements Document
@@ -20,12 +20,17 @@ None of them documents what it added, and each one checks its own source alone. 
 - it makes the checks of the repository hold the documents and the templates to the code: `tests/lint.sh`, `tests/init.test.sh` and `tests/formats.test.sh`;
 - it adds one end-to-end check of a whole round, in which every source writes at once and one mock collector receives everything, so that the correlation across sources is proven where a backend sees it.
 
+**Revision `telemetry-modules` (round `wf-r3`, 2026-12-06).** The code of `bin/telemetry.py` moved into modules next to it, `scripts/telemetry_*.py`, which `scripts/telemetry.py` imports and nobody runs. `SKILL.md` names them in the row of `bin/telemetry.py` of its Scripts table, not one row each. `tests/lint.sh` exempts them from `R4.AC5`, but it exempts every name of `scripts/` that starts with `telemetry_`, whatever its extension, so a script such as `scripts/telemetry_extra.sh`, which a user could run, passes unlisted. The revision states which files are exempt (`R4.AC5`) and adds that case to `tests/lint.test.sh`.
+
+**Revision `changelog-release` (round `wf-r3`, 2026-12-06).** The round releases the skill as `0.3.0` (decision 44 of round `wf-r3`): `SKILL.md` gets that version, and the entries under `## [Unreleased]` of `CHANGELOG.md` move under `## [0.3.0] - 2026-12-06`. Two criteria of this feature did not allow it. `R3.AC13` wanted the telemetry under `## [Unreleased]`, which a release leaves empty, so `tests/lint.sh` fails after it. The acceptance check of `R3.AC14` wanted the version to stay `0.2.1`, and so did the step of its proof. This revision lets the telemetry be described under `## [Unreleased]` or under a numbered entry, and checks that the two versions are equal without naming one (decision 45 of round `wf-r3`).
+
 In this document:
 
 - *telemetry is enabled* and *telemetry is disabled*, *a setting*, *the spool*, *a record*, *the content* of a record, *the daemon*, *a sample*, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that the requirements and the designs of `otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing` and `factory-metrics-and-lifecycle` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; a setting is read from the environment, or else from `factory.env`, and the environment wins; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`;
 - *the settings of telemetry* are the variables that `bin/telemetry.py` reads to configure itself: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` and `FACTORY_OTEL_CAPTURE`;
 - *the documents* are `SKILL.md`, the files of `references/`, the Markdown files of `assets/factory/`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md` when they exist, as `tests/lint.sh` reads them today; *the templates* are the files of `assets/factory/`;
 - *the telemetry section* is the section of `references/running.md` whose heading names telemetry;
+- *a module of `bin/telemetry.py`* is a file of `scripts/` whose name is `telemetry_`, then one or more lowercase letters, digits or `_`, then `.py`, such as `scripts/telemetry_core.py`;
 - *a loopback address* is `127.0.0.1`, `localhost` or `[::1]`;
 - *the round of the end-to-end check* is one scratch factory, made by `tests/lib.sh#new_factory`, with item `A` whose worktree is `wt/app/feat`, item `B`, a stand-in Herdr, a scratch `HOME` and `CLAUDE_CONFIG_DIR`, and the mock collector, in which these happen in order:
   1. `bin/agents.py up` starts a team of two agents;
@@ -44,7 +49,9 @@ In this document:
 <!-- assumed: references/interview.md is changed too, although Queue row E does not name it: the assistant writes PLAN.md from the interview, so a line of the template that the interview never asks about stays a placeholder. -->
 <!-- assumed: sending telemetry to a collector that is not on the machine, and choosing `full` capture, are decisions of the operator: rule 8 of SKILL.md ("Nothing leaves the machine without the operator's OK") and hard invariant 5 of the constitution. The documents say so; no script enforces it. -->
 <!-- assumed: tests/init.test.sh already compares bin/ with every file of scripts/ but factory-*, so it passes with the two new scripts unchanged (source: tests/init.test.sh, first check; otel-core-and-exporter design, "Simplicity And Elegance Review"). The "updated script count/list" of Queue row E becomes a check that names the two telemetry scripts, so that a change of the copy rule cannot drop them unseen. -->
-<!-- assumed: the version stays 0.2.1 and the changes go under [Unreleased] of CHANGELOG.md: a release number is chosen when the operator releases (source: PLAN.md, Repositories notes). -->
+<!-- assumed (revision telemetry-modules): the modules are exempt from the Scripts table by their name, and are named together in the row of `bin/telemetry.py`, rather than one row each, so that the table lists what a user runs (decision 15 of round `wf-r3`, option (b), taken by default on the reviewer's recommendation). A file named like a module that is in fact run by hand is not caught by this check; the review of a change that adds a file to `scripts/` sees it. -->
+<!-- assumed (revision changelog-release): the version number is the operator's choice, made when the skill is released (round wf-r3: 0.3.0, decision 44); this feature does not choose it, and its checks hold before and after a release (source: PLAN.md, Goal; decision 45 of round wf-r3). -->
+<!-- assumed (revision changelog-release): the telemetry may be described under any numbered entry, not only the newest. Decision 45 named the newest one, but the entry of 0.3.0 stops being the newest at the next release, and the lint would fail again there for the same reason. The criterion still fails when no entry describes the telemetry. -->
 
 ## Requirements
 
@@ -108,10 +115,10 @@ In this document:
     - Acceptance check: the section of pi names `bin/telemetry.py` and `~/.pi/agent/sessions/`.
 12. `R3.AC12` `references/agent-clis.md` SHALL say, in the section of Claude Code, from which folder `bin/telemetry.py` reads the sessions of Claude Code, and that `CLAUDE_CONFIG_DIR` moves it.
     - Acceptance check: the section of Claude Code names `bin/telemetry.py`, `~/.claude/projects/` and `CLAUDE_CONFIG_DIR`.
-13. `R3.AC13` `CHANGELOG.md` SHALL describe the telemetry under `## [Unreleased]`.
-    - Acceptance check: the text between `## [Unreleased]` and the next `## [` heading names `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`.
+13. `R3.AC13` `CHANGELOG.md` SHALL describe the telemetry under `## [Unreleased]` or under a numbered entry.
+    - Acceptance check: the text of one entry, from its `## [` heading to the next `## [` heading, names `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`: the entry `## [Unreleased]` before a release, a numbered entry after it, also once a later release has added a newer entry above it; a `CHANGELOG.md` in which no entry names both fails the check.
 14. `R3.AC14` The system SHALL keep the version of `SKILL.md` equal to the first numbered entry of `CHANGELOG.md`.
-    - Acceptance check: `tests/lint.sh` passes its check of the version, and the version is still `0.2.1`.
+    - Acceptance check: `tests/lint.sh` passes its check of the version, which names no fixed number, on the tree before and after the release; a copy of the tree whose `SKILL.md` gives another version than the first numbered entry fails it.
 
 ### R4 The lint holds the documents to the code
 
@@ -127,8 +134,8 @@ In this document:
    - Acceptance check: a copy of the tree in which `references/running.md` writes `bin/telemetry.py --flush` makes the lint fail with a line naming `--flush`.
 4. `R4.AC4` IF a document or a template gives `OTEL_EXPORTER_OTLP_ENDPOINT` a value that is not empty, not a placeholder between `<` and `>`, and not a URL whose host is a loopback address, THEN `tests/lint.sh` SHALL fail with a line that names the file.
    - Acceptance check: a copy of the tree in which `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range, makes the lint fail with a line naming `README.md`; values `http://127.0.0.1:4318`, `http://localhost:4318` and `<collector>` pass.
-5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
-   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes the lint fail with a line naming `extra.sh`; the tree as it is passes, `bin/telemetry-hook.sh` included.
+5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` and that is not a module of `bin/telemetry.py` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
+   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes the lint fail with a line naming `extra.sh`, and a copy with an extra executable `scripts/telemetry_extra.sh` makes it fail with a line naming `telemetry_extra.sh`; a copy with an extra `scripts/telemetry_extra.py` that no row names passes that check; the tree as it is passes, `bin/telemetry-hook.sh` and the modules included.
 6. `R4.AC6` The system SHALL show each failure of `R4.AC1` to `R4.AC5` in `tests/lint.test.sh`, on a copy of the tree broken in that one way.
    - Acceptance check: `tests/lint.test.sh` has one case per criterion, and each passes only when the lint fails on the check that the criterion names.
 
@@ -213,18 +220,20 @@ In this document:
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing` and `factory-metrics-and-lifecycle`: their scripts, their record names, their usage of `bin/telemetry.py`, and their test helpers (`tests/mock-collector.py`, the stand-ins of `tests/lib.sh`). All four are merged into this worktree, in that order, before the design of this feature is written.
-- `C2` The files changed are the documents and templates named in the Introduction, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh`, `tests/formats.test.sh`, and one new test file for the end-to-end check. No file of `scripts/` changes: a defect that the checks find in a script goes back to the item that owns it.
+- `C2` The files changed are the documents and templates named in the Introduction, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh`, `tests/formats.test.sh`, and one new test file for the end-to-end check. No file of `scripts/` changes: a defect that the checks find in a script goes back to the item that owns it. The one exception is the constant `VERSION` of `scripts/telemetry_core.py`, which the release of revision `changelog-release` sets to the new version (`C8`).
 - `C3` The roles of `assets/factory/roles/` do not change, so their limits of lines in `tests/lint.sh` hold as they are. The rules under "What holds a factory together" of `SKILL.md` do not change, so `references/lessons.md` needs no new row.
 - `C4` No environment variable is added, and the meaning of none changes. The public contract (`OTEL_EXPORTER_OTLP_*`, `FACTORY_OTEL_CAPTURE`, format 1 of `bin/status.py --json`) is the operator's.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
+- `C7` The revision `telemetry-modules` changes `tests/lint.sh` and `tests/lint.test.sh` only. The settings of telemetry, which `R4.AC1`, `R4.AC2` and `R1.AC2` compare with the documents, are the same tuple `SETTINGS`, now read from the file of `scripts/telemetry.py` or of its modules that assigns it.
+- `C8` The revision `changelog-release` changes `tests/lint.sh` and `tests/lint.test.sh` only: the check of `R3.AC13`, and the entry of `CHANGELOG.md` that the check of `NFR5` reads, which is the entry that describes the telemetry. The check of the version (`R3.AC14`) does not change. The release itself (the version of `SKILL.md`, the heading `## [0.3.0]`, the constant `VERSION` of `otel-core-and-exporter`) is a change of the documents and of that constant, not of this feature's checks.
 
 ## Out Of Scope
 
 - Any change to the behaviour of `bin/telemetry.py`, the hooked scripts, `bin/agents.py` or `bin/status.py`.
 - A check against a real collector or backend, dashboards, queries or alerts of any backend, and the manual test of the round (`board/checklist.md` of the factory).
 - Changes to the roles, to the rules of `SKILL.md`, and to `references/lessons.md`.
-- A new version number, a tag, or a release; the `## [Unreleased]` entry waits for the operator's release.
+- Choosing a version number, a tag, or a GitHub release: they are the operator's. The checks of this feature hold with the telemetry under `## [Unreleased]` and after it moves under a numbered entry.
 - Changes to `.github/workflows/`: the CI runs `tests/run.sh`, which picks up the new test file by its name.
 - A document in another language than English.
 - Measured times or sizes of the end-to-end check: it states no number to meet.

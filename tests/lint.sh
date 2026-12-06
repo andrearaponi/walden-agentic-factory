@@ -144,10 +144,12 @@ DOCS = documents()
 TEXT = {path: read(path) for path in DOCS}
 
 def settings_of_source():
-    tree = ast.parse(read("scripts/telemetry.py"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
-            return list(ast.literal_eval(node.value))
+    # bin/telemetry.py and its modules, scripts/telemetry_*.py: SETTINGS is in one of them.
+    for path in ["scripts/telemetry.py"] + sorted(glob.glob("scripts/telemetry_*.py")):
+        tree = ast.parse(read(path))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
+                return list(ast.literal_eval(node.value))
     return None
 
 def usage_options():
@@ -161,9 +163,9 @@ def usage_options():
 SETTINGS = settings_of_source()
 OPTIONS = usage_options()
 if SETTINGS is None:
-    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py has no SETTINGS"])
-    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py has no SETTINGS"])
-    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py has no SETTINGS"])
+    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
+    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
+    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
 else:
     NAME = re.compile(r"(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])")
     bad = []
@@ -225,7 +227,10 @@ check("R4.AC4", "the endpoints the documents give are loopback or a placeholder"
 table = section(TEXT["SKILL.md"], ["Scripts"], 2) or ""
 named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
-      [name for name in sorted(os.listdir("scripts")) if not name.startswith("factory-") and name not in named])
+      [name for name in sorted(os.listdir("scripts"))
+       if not name.startswith("factory-") and not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name) and name not in named])
+# Exactly the files that match telemetry_[a-z0-9_]+.py are the modules of bin/telemetry.py: imported by it,
+# never run, and named in its row. Any other name, such as telemetry_extra.sh, needs a row of its own.
 
 # ---- Block 2: what the documents say ----
 def has(text, *words):
@@ -379,11 +384,16 @@ check("R3.AC12", "the section of Claude Code in agent-clis.md says where the ses
 
 CHANGES = None
 if "CHANGELOG.md" in TEXT:
-    CHANGES = re.search(r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## \[|\Z)", TEXT["CHANGELOG.md"], re.M | re.S)
-    CHANGES = CHANGES.group(1) if CHANGES else ""
+    # The telemetry is described in an entry: under Unreleased before a release, under a
+    # numbered one after it, also with later releases above. The first entry, in the order of
+    # the file, that names both words is the one that the checks below read.
+    entries = [e for e in re.split(r"(?m)^(?=## \[)", TEXT["CHANGELOG.md"]) if e.startswith("## [")]
+    CHANGES = next((e for e in entries
+                    if "bin/telemetry.py" in e and "OTEL_EXPORTER_OTLP_ENDPOINT" in e), "")
     bad = []
-    missing_text(bad, ["bin/telemetry.py", "OTEL_EXPORTER_OTLP_ENDPOINT"], CHANGES)
-    check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased", bad)
+    if not CHANGES:
+        bad.append("no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT")
+    check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased or a numbered entry", bad)
 
 # NFR5, the part of it that words show: the telemetry texts have no dash, no curly quote and none
 # of the words that unslop names. The rest is for the reader of the review.

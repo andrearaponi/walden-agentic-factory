@@ -101,9 +101,11 @@ def telemetry_enabled():
     return setting("OTEL_EXPORTER_OTLP_ENDPOINT").strip() != ""
 
 
-def telemetry_log(action, name, severity="INFO", row=None, pane=None):
+def telemetry_log(action, name, severity="INFO", row=None, pane=None, say_missing=True):
     """One log of the team for the spool, when telemetry is enabled. It never changes what the
-    command does: a failure is one line on standard error."""
+    command does: a failure is one line on standard error. A missing bin/telemetry.py prints
+    `agents: telemetry: no bin/telemetry.py`, except from `up` (say_missing=False), whose line
+    about the daemon names it once for the whole team."""
     if not telemetry_enabled():
         return
     command = [os.path.join(ROOT, "bin", "telemetry.py"), "--emit", "log", "agent.lifecycle",
@@ -114,8 +116,11 @@ def telemetry_log(action, name, severity="INFO", row=None, pane=None):
         command.append("s:agent.pane=" + pane)
     try:
         subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except FileNotFoundError:
+        if say_missing:
+            print("agents: telemetry: no bin/telemetry.py", file=sys.stderr)
     except OSError as error:
-        print("agents: telemetry: %s" % error, file=sys.stderr)
+        print("agents: telemetry: %s" % " ".join((error.strerror or "error").split()), file=sys.stderr)
 
 
 def tab_label():
@@ -391,7 +396,7 @@ def agent_command(row, pane, write=False):
     return command, role_file, "{role_file}" in raw
 
 
-def start_agent(row, pane):
+def start_agent(row, pane, say_missing=True):
     command, role_file, has_role = agent_command(row, pane, write=True)
     proc = None
     for _ in range(4):  # a pane that was just created may not be at its prompt yet
@@ -400,7 +405,7 @@ def start_agent(row, pane):
             break
         time.sleep(3)
     else:
-        telemetry_log("start-failed", row["name"], "ERROR", row, pane)
+        telemetry_log("start-failed", row["name"], "ERROR", row, pane, say_missing)
         die("could not start %s in %s: %s" % (row["name"], pane, (proc.stderr or proc.stdout).strip()[:400]))
     if proc.returncode != 0:
         print("agents: %s started but is not ready yet: read its pane (%s)" % (row["name"], pane), file=sys.stderr)
@@ -408,7 +413,7 @@ def start_agent(row, pane):
         herdr("agent", "prompt", row["name"],
               "Read %s now: it is your role in this factory. Then wait for work." % role_file, check=False)
     print("started  %-26s %-13s %s" % (row["name"], row["role"], pane))
-    telemetry_log("start", row["name"], row=row, pane=pane)
+    telemetry_log("start", row["name"], row=row, pane=pane, say_missing=say_missing)
 
 
 def split_direction(width, height):
@@ -510,7 +515,7 @@ def cmd_up(dry):
             pane, tab = new_pane(panes)
         panes[row["name"]] = {"pane": pane, "tab": tab}
         save_panes(panes)
-        start_agent(row, pane)
+        start_agent(row, pane, say_missing=False)
     cmd_list()
     start_telemetry_daemon()
 

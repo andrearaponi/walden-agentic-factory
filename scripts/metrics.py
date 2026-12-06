@@ -4,7 +4,10 @@
   bin/metrics.py                 a Markdown report on stdout
 
 From board/STATUS.md and the item boards it measures, for every item of the Items table:
-  - hours from its first log line to the log line that says it is ready;
+  - hours from its first log line to the first log line that says it is ready, which is the
+    line the template of STATUS.md asks for, "<item> ready": the item, then the word. A line
+    that only names the item and the word elsewhere ("A10 starts once A1 is ready", "A1 not
+    ready") is not one. An item logged ready again after a fix keeps its first time;
   - how many times a worker ended a turn with DONE or BLOCKED;
   - review rounds and findings by severity, from the reviewer's closing lines
     ("DONE <item> review: <n> blocker, <n> major, <n> minor", with or without the commits
@@ -137,8 +140,11 @@ def main():
                for line in lines]
         times = [stamp(l) for l in log if mentions(item, l)] + [stamp(l) for l in own if stamp(l)]
         first = min(times) if times else None
-        ready = [stamp(l) for l in log if mentions(item, l) and re.search(r"\bready\b", l, re.I)]
-        last_ready = max(ready) if ready else None
+        ready_line = re.compile(r"(?<![\w.:-])" + re.escape(item) + r"\s+ready\b", re.I)
+        ready = [stamp(l) for l in log if ready_line.search(STAMP.sub("", l))]
+        # An item that fails a check goes back to review and is logged ready again:
+        # the time to ready is the time to the first one.
+        first_ready = min(ready) if ready else None
         tail = re.escape(item) + r"(?![\w.-])"
         done = sum(1 for l in every_line if re.search(r"\bDONE\s+" + tail, l))
         blocked = sum(1 for l in every_line if re.search(r"\bBLOCKED\s+" + tail, l))
@@ -151,8 +157,8 @@ def main():
         print("| %s | %s | %s | %s | %s | %d | %d | %d | %d | %d | %d | %d |" % (
             item, feature,
             first.strftime("%m-%d %H:%M") if first else "—",
-            last_ready.strftime("%m-%d %H:%M") if last_ready else "—",
-            hours(last_ready - first) if first and last_ready else "—",
+            first_ready.strftime("%m-%d %H:%M") if first_ready else "—",
+            hours(first_ready - first) if first and first_ready else "—",
             done, blocked, len(reviews), delta, sums[0], sums[1], sums[2]))
     print("\nFindings in all reviews: %d blocker, %d major, %d minor." % tuple(totals))
     print("Delta passes that found nothing: %d. One that finds something ends as a review round." % deltas)
