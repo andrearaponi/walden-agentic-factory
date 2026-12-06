@@ -39,6 +39,7 @@ import http.server
 import json
 import os
 import signal
+import socketserver
 import subprocess
 import sys
 import threading
@@ -603,6 +604,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = refuse
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Not HTTPServer.server_bind: it asks a resolver for the name of the address, which takes
+        # half a minute on some machines, before the page answers. Nothing here uses that name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def die(message, status=1):
     print("view: " + message, file=sys.stderr)
     sys.exit(status)
@@ -642,7 +651,7 @@ def main():
     if not os.path.isfile(STATUS_PY):
         die("%s is not there: this page shows what it reads" % STATUS_PY)
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = Server(("127.0.0.1", port), Handler)
     except OSError as error:
         die("it cannot listen on port %d of 127.0.0.1 (%s): another view may be there. Give another with --port, "
             "or 0 for any that is free" % (port, error))

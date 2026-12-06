@@ -8,9 +8,11 @@
 #
 #   - a local path in a tracked file: the home folder of whoever runs this, their user
 #     name under /Users or /home, the path of this factory folder, its name followed by a
-#     slash, and the scripts of its bin/ (bin/with-lock.sh and the others) unless the
-#     repository tracks a file of that name. A specification that says how its proofs
-#     were run on one machine puts that machine in the repository;
+#     slash, and the scripts of its bin/ (bin/with-lock.sh and the others). A name of bin/
+#     is the repository's own, and passes, when the repository tracks a file of that name,
+#     or when it is the skill that factories are made from (it tracks
+#     scripts/factory-init.sh) and tracks scripts/<name>. A specification that says how its
+#     proofs were run on one machine puts that machine in the repository;
 #   - Walden evidence that is stale: `walden release check <feature>` for each feature
 #     named, or for the whole repository with --all. Walden binds the evidence to the
 #     tree: any commit after it makes it stale, also one that changes only a document,
@@ -113,12 +115,17 @@ done
 patterns=(-e "(^|[^$NAME])$(ere "$(basename "$ROOT")")/")
 user=${USER:-$(id -un 2>/dev/null || true)}
 if [ -n "$user" ]; then patterns+=(-e "/(Users|home)/$(ere "$user")([^$NAME]|\$)"); fi
+# The skill that factories are made from tracks scripts/factory-init.sh, which copies scripts/
+# into the bin/ of a factory. Its documents call each of them bin/<name>, as a factory does.
+is_skill=0
+if git ls-files --error-unmatch scripts/factory-init.sh > /dev/null 2>&1; then is_skill=1; fi
 scripts=""
 for file in "$ROOT"/bin/*; do
   if [ ! -f "$file" ]; then continue; fi
   base=$(basename "$file")
   # A repository can have a bin/ of its own: a name it tracks is its own, not the factory's.
   if git ls-files --error-unmatch "bin/$base" > /dev/null 2>&1; then continue; fi
+  if [ "$is_skill" = 1 ] && git ls-files --error-unmatch "scripts/$base" > /dev/null 2>&1; then continue; fi
   scripts="${scripts:+$scripts|}$(ere "$base")"
 done
 if [ -n "$scripts" ]; then patterns+=(-e "(^|[^$NAME])bin/($scripts)([^$NAME]|\$)"); fi

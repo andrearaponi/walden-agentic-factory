@@ -20,12 +20,13 @@ done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 R1.AC5 R1.AC6 R1.AC7 \
-R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
+R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 R2.AC12 R2.AC13 R2.AC14 R2.AC15 R2.AC16 R2.AC17 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 R4.AC10 R4.AC11 R4.AC12 R4.AC13 R4.AC14 R4.AC15 R4.AC16 R4.AC17 R4.AC18 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 \
-R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 "
+R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 R7.AC6 R7.AC7 R7.AC8 R7.AC9 R7.AC10 R7.AC11 R7.AC12 \
+R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; TF=""; RC=0; F2=""
 
@@ -138,8 +139,8 @@ T = "\n".join(r["text"] for r in R)
 '
 # q <mock folder> <python code>: runs the code with the requests of the mock loaded.
 # FROM=<n> q ... looks only at the requests after the n first.
-q() { python3 -B -c "$PRE
-$2" "$1" 2>&1; }
+q() { local d=$1 code=$2; shift 2; python3 -B -c "$PRE
+$code" "$d" "$@" 2>&1; }
 
 # ---------------------------------------------------------------- the factory and its spool
 
@@ -432,6 +433,120 @@ c_R2_AC11() {
   end_crit
 }
 
+# skill_version: the version that SKILL.md declares.
+skill_version() { sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$SKILL/SKILL.md" | head -n 1; }
+# res <key> [...]: key=value of the resource of the first request of $M_DIR (FROM applies), "absent" for none.
+res() {
+  q "$M_DIR" "d = A({'attributes': resources()[0]})
+print(' '.join(k + '=' + d.get(k, {}).get('stringValue', 'absent') for k in sys.argv[2:]))" "$@"
+}
+# origin <product-commit text>: a state/origin as scripts/factory-init.sh writes it.
+origin() {
+  mkdir -p "$F/state"
+  printf '%s\n' "skill: $(skill_version)" "product: $SCRATCH/the-product" "product-commit: $1" "made: 2026-12-05 11:00" > "$F/state/origin"
+}
+
+c_R2_AC12() {
+  begin R2.AC12; start_mock
+  local v; v=$(skill_version)
+  eq "SKILL.md declares a version" "$([ -n "$v" ] && echo yes || echo no)" yes
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "service.version is the version of SKILL.md" "$(res service.version)" "service.version=$v"
+  end_crit
+}
+
+c_R2_AC13() {
+  begin R2.AC13; start_mock
+  local v; v=$(skill_version)
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the three attributes of the SDK" "$(res telemetry.sdk.name telemetry.sdk.language telemetry.sdk.version)" \
+    "telemetry.sdk.name=walden-agentic-factory telemetry.sdk.language=python telemetry.sdk.version=$v"
+  end_crit
+}
+
+c_R2_AC14() {
+  begin R2.AC14; start_mock
+  local n
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "no pairs: local" "$(res deployment.environment.name)" "deployment.environment.name=local"
+  n=$(nreq "$M_DIR"); spans r2
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging -- --once
+  eq "a pair names the environment" "$(FROM=$n res deployment.environment.name)" "deployment.environment.name=staging"
+  n=$(nreq "$M_DIR"); spans r3
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test -- --once
+  eq "the old key is kept, and no .name is added" "$(FROM=$n res deployment.environment deployment.environment.name)" \
+    "deployment.environment=test deployment.environment.name=absent"
+  end_crit
+}
+
+# expected_os, expected_arch: os.type and host.arch of this machine, by the design's table.
+expected_os() { uname -s | tr '[:upper:]' '[:lower:]'; }
+expected_arch() {
+  local m; m=$(uname -m)
+  case $m in
+    x86_64 | amd64) echo amd64 ;;
+    aarch64 | arm64) echo arm64 ;;
+    i386 | i686 | x86) echo x86 ;;
+    armv7l) echo arm32 ;;
+    ppc64 | ppc64le) echo ppc64 ;;
+    *) printf '%s\n' "$m" | tr '[:upper:]' '[:lower:]' ;;
+  esac
+}
+
+c_R2_AC15() {
+  begin R2.AC15; start_mock
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "os.type and host.arch of this machine" "$(res os.type host.arch)" "os.type=$(expected_os) host.arch=$(expected_arch)"
+  end_crit
+}
+
+c_R2_AC16() {
+  begin R2.AC16; start_mock
+  local n
+  origin "e2e6cd9, with changes that are not committed"
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  eq "a comma after the word: the word only" "$(res factory.base_commit)" "factory.base_commit=e2e6cd9"
+  n=$(nreq "$M_DIR"); spans r2
+  origin "e2e6cd9 of $SCRATCH/outer, the repository that it is in"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "a repository that it is in: the word only" "$(FROM=$n res factory.base_commit)" "factory.base_commit=e2e6cd9"
+  eq "its path is in no body" "$(FROM=$n q "$M_DIR" 'print(sys.argv[2] in T)' "$SCRATCH/outer")" "False"
+  n=$(nreq "$M_DIR"); spans r3
+  origin "not a repository"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "not a repository: exit 0" "$RC" 0
+  eq "not a repository: no factory.base_commit" "$(FROM=$n res factory.base_commit)" "factory.base_commit=absent"
+  n=$(nreq "$M_DIR"); spans r4
+  rm -f "$F/state/origin"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "no state/origin: exit 0" "$RC" 0
+  eq "no state/origin: no factory.base_commit" "$(FROM=$n res factory.base_commit)" "factory.base_commit=absent"
+  end_crit
+}
+
+c_R2_AC17() {
+  begin R2.AC17; start_mock
+  local n without
+  local code='d = A({"attributes": resources()[0]})
+print(" ".join(k + "=" + d.get(k, {}).get("stringValue", "absent") for k in
+  ("telemetry.sdk.name", "telemetry.sdk.language", "telemetry.sdk.version", "deployment.environment.name", "host.arch", "factory.base_commit")))'
+  origin "e2e6cd9"
+  spans r1
+  tel "$(ep "$M_PORT")" -- --once
+  without=$(q "$M_DIR" "$code")
+  has "without pairs the others are there" "$without" "factory.base_commit=e2e6cd9"
+  n=$(nreq "$M_DIR"); spans r2
+  tel "$(ep "$M_PORT")" OTEL_RESOURCE_ATTRIBUTES=service.version=9.9.9,os.type=plan9 -- --once
+  eq "the pairs replace the computed attributes" "$(FROM=$n res service.version os.type)" "service.version=9.9.9 os.type=plan9"
+  eq "the others are as without them" "$(FROM=$n q "$M_DIR" "$code")" "$without"
+  end_crit
+}
+
 # ================================================================ R3
 
 c_R3_AC1() {
@@ -646,6 +761,18 @@ print("OK" if not bad else bad)')" OK
   eq "the text input_tokens=1500 is kept" "$(q "$M_DIR" 'print(A(spans()[0])["usage"]["stringValue"])')" 'gen_ai.usage.input_tokens=1500'
   eq "the integer token count is kept" "$(q "$M_DIR" 'print(A(spans()[0])["gen_ai.usage.input_tokens"])')" "{'intValue': '1500'}"
   eq "the log body is redacted too" "$(q "$M_DIR" 'print(logs()[0]["body"]["stringValue"])')" "logbody Bearer [REDACTED]"
+  local n; n=$(nreq "$M_DIR")
+  pyput '
+sk, bearer = "sk" + "-zqxuser-0123456789abcdefABCDEF", "Bear" + "er zqxuser.abcdefghijklmnop"
+put({"kind": "span", "name": "named", "start": 1, "end": 2, "attrs": {"a": "key " + sk + " here", "b": "header " + bearer}, "content": {"c": sk, "d": bearer}})'
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a token that holds the user name is redacted whole" "$(FROM=$n q "$M_DIR" '
+found = [w for w in ("sk" + "-zqxuser-0123456789abcdefABCDEF", "zqxuser.abcdefghijklmnop", "sk-<user>", "Bearer <user>", "0123456789abcdefABCDEF", "abcdefghijklmnop") if w in T]
+print(len(spans()), found, "[REDACTED]" in T)')" "1 [] True"
+  n=$(nreq "$M_DIR")
+  pyput 'put({"kind": "span", "name": "own-word", "start": 1, "end": 2, "attrs": {"a": "Bear" + "er zX9y8w7v6u5t4s3r2q1p", "b": "redacted wrote"}})'
+  tel "$(ep "$M_PORT")" USER=redacted LOGNAME=redacted -- --once
+  eq "a user called redacted leaves [REDACTED] as it is" "$(FROM=$n q "$M_DIR" 'a = A(spans()[0]); print(a["a"]["stringValue"], "|", a["b"]["stringValue"])')" "Bearer [REDACTED] | <user> wrote"
   end_crit
 }
 
@@ -733,6 +860,15 @@ c_R4_AC7() {
   span noted ',"attrs":{"note":"x hdrmark-7f3a9c y"}'
   tel "$(ep "$M_PORT")" "$hdr" -- --once
   eq "a record text that holds the marker is exported without it" "$(FROM=$n q "$M_DIR" 'print("hdrmark-7f3a9c" in T, A(spans()[0])["note"]["stringValue"])')" "False x [REDACTED] y"
+  local named=hdr-zqxuser-secretvalue
+  n=$(nreq "$M_DIR")
+  span noted-user ",\"attrs\":{\"note\":\"x $named y\"}"
+  : > "$SCRATCH/allout"
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser OTEL_EXPORTER_OTLP_HEADERS=x-k=$named -- --once
+  tel "$(ep "$M_PORT")" USER=zqxuser LOGNAME=zqxuser OTEL_EXPORTER_OTLP_HEADERS=x-k=$named -- --status
+  found=$( { grep -rlF secretvalue "$F/state/telemetry"; grep -rlF 'hdr-<user>' "$F/state/telemetry"; } 2> /dev/null | grep -v '/events.jsonl$' || true)
+  eq "a header value that holds the user name stays out of every body" "$(FROM=$n q "$M_DIR" '
+print(len(spans()), all(r["headers"].get("x-k") == "hdr-zqxuser-secretvalue" for r in R), "secretvalue" in T, "hdr-<user>" in T)')|$(grep -c -e secretvalue -e 'hdr-<user>' "$SCRATCH/allout")|$found" "1 True False False|0|"
   end_crit
 }
 
@@ -747,6 +883,208 @@ put({'kind': 'span', 'name': 'paths', 'start': 1, 'end': 2, 'attrs': {'a': '$F/w
   local text; text=$(q "$M_DIR" 'print(T)')
   lacks "no body holds the factory path" "$text" "$F"
   lacks "no body holds the home" "$text" "$home"
+  end_crit
+}
+
+# put_pairs <python that sets P = [(text written, text expected), ...]>: a span whose attributes t0, t1, ... hold the texts written.
+put_pairs() {
+  pyput "import os
+$1"'
+put({"kind": "span", "name": "pairs", "start": 1, "end": 2, "attrs": {"t%d" % i: a for i, (a, b) in enumerate(P)}})'
+}
+# got_pairs <the same python>: OK when each attribute arrived as expected, else what arrived instead.
+got_pairs() {
+  q "$M_DIR" "$1"'
+a = A(spans()[0])
+bad = [(w, a["t%d" % i]["stringValue"]) for i, (w, e) in enumerate(P) if a["t%d" % i]["stringValue"] != e]
+print("OK" if not bad else bad)'
+}
+USERS="USER=zqxuser LOGNAME=zqxuser"
+
+c_R4_AC9() {
+  begin R4.AC9; start_mock
+  local me; me=$(id -un)
+  local pairs='P = [("drwx 2 zqxuser staff", "drwx 2 <user> staff"), ("ZqxUser wrote", "<user> wrote"), ("zqxusers", "zqxusers"),
+     ("a_zqxuser", "a_zqxuser"), ("(zqxuser)", "(<user>)")]'
+  if [ "${#me}" -ge 3 ]; then
+    pairs="$pairs
+P.append((\"owner $me here\", \"owner <user> here\"))"
+  else
+    printf 'skip  the name of id -un has fewer than 3 characters (otel-core-and-exporter R4.AC9)\n'
+  fi
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086  # USERS is two words
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  eq "whole words in any case become <user>" "$(got_pairs "$pairs")" OK
+  if [ "${#me}" -ge 3 ]; then
+    eq "no body holds the name of id -un as a word" "$(q "$M_DIR" 'import re
+print(re.search(r"(?<!\w)" + re.escape(sys.argv[2]) + r"(?!\w)", T, re.I) is None)' "$me")" "True"
+  fi
+  local named='P = [("[zqxuser] said", "[<user>] said"), ("<zqxuser>", "<<user>>")]'
+  local own='P = [("a <user> b", "a <user> b"), ("<User>", "<<user>>")]'
+  local n first second
+  n=$(nreq "$M_DIR")
+  put_pairs "$named"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  first=$(FROM=$n got_pairs "$named")
+  n=$(nreq "$M_DIR")
+  put_pairs "$own"
+  tel "$(ep "$M_PORT")" USER=user LOGNAME=user -- --once
+  second=$(FROM=$n got_pairs "$own")
+  eq "a user name between brackets is replaced unless it is a placeholder" "$first $second" "OK OK"
+  end_crit
+}
+
+c_R4_AC10() {
+  begin R4.AC10; start_mock
+  local pairs='P = [("qz said", "qz said"), ("/home/qz/x", "/home/<user>/x")]'
+  put_pairs "$pairs"
+  tel "$(ep "$M_PORT")" USER=qz LOGNAME=qz -- --once
+  eq "a short name is replaced inside a path only" "$(got_pairs "$pairs")" OK
+  end_crit
+}
+
+c_R4_AC11() {
+  begin R4.AC11; start_mock
+  local home="$SCRATCH/home-of-test"
+  local pairs='H = os.environ["TEST_HOME"]
+P = [("/home/someone/x", "/home/<user>/x"), ("/Users/Some.One/y", "/Users/<user>/y"), ("\"/Users/bob\"", "\"/Users/<user>\""),
+     ("/srv/home/x", "/srv/home/x"), ("/home/", "/home/"), (H + "/z", "~/z"), ("-I/home/someone/include", "-I/home/<user>/include"),
+     ("PATH=/usr/bin:/home/bob/bin", "PATH=/usr/bin:/home/<user>/bin"), ("file:///home/bob/x", "file:///home/<user>/x"),
+     ("/home/<user>/x", "/home/<user>/x"), ("/srv" + H + "/z", "/srv" + H + "/z"),
+     ("/srv" + os.environ["TEST_F"] + "/x", "/srv" + os.environ["TEST_F"] + "/x")]'
+  export TEST_HOME="$home" TEST_F="$F"
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS HOME="$home" -- --once
+  eq "the folder of a user under /home/ or /Users/ becomes <user>" "$(got_pairs "import os
+$pairs")" OK
+  unset TEST_HOME TEST_F
+  end_crit
+}
+
+c_R4_AC12() {
+  begin R4.AC12; start_mock
+  # the two forms of the factory's real path, from the definition of the requirements
+  local forms='import re
+F = os.environ["TEST_F"]
+pi = "--" + F[1:].replace("/", "-") + "--"
+cc = re.sub(r"[^A-Za-z0-9-]", "-", F)
+P = [(pi, "--<factory>--"), (cc + "-wt-repo-x", "<factory>-wt-repo-x"), ("/s/" + pi + "/f.jsonl", "/s/--<factory>--/f.jsonl"),
+     ("projects/" + cc + "-wt-repo-x/a", "projects/<factory>-wt-repo-x/a")]'
+  export TEST_F="$F"
+  put_pairs "$forms"
+  tel "$(ep "$M_PORT")" -- --once
+  eq "both dash-encoded forms become <factory>" "$(got_pairs "import os
+$forms")" OK
+  eq "neither form is in any body" "$(q "$M_DIR" "import os
+$forms"'
+print(pi[2:-2] in T, cc in T)')" "False False"
+  unset TEST_F
+  end_crit
+}
+
+c_R4_AC13() {
+  begin R4.AC13; start_mock
+  local pairs='P = [("/s/--Users-alice-dev-x--/f.jsonl", "/s/--Users-<user>-dev-x--/f.jsonl"),
+     ("projects/-home-bob-dev-x", "projects/-home-<user>-dev-x"), ("make-home-page", "make-home-page")]'
+  put_pairs "$pairs"
+  # shellcheck disable=SC2086
+  tel "$(ep "$M_PORT")" $USERS -- --once
+  eq "the folder after home- or Users- becomes <user>" "$(got_pairs "$pairs")" OK
+  end_crit
+}
+
+c_R4_AC14() {
+  begin R4.AC14; start_mock
+  local home="$SCRATCH/zqhome"
+  local pairs='P = [(os.environ["TEST_HOME"] + "/x", "~/x"), (os.environ["TEST_F"], "<factory>")]'
+  export TEST_HOME="$home" TEST_F="$F"
+  put_pairs "$pairs"
+  tel "$(ep "$M_PORT")" HOME="$home" USER=zqhome LOGNAME=factory -- --once
+  eq "the paths are replaced before the user name" "$(got_pairs "import os
+$pairs")" OK
+  unset TEST_HOME TEST_F
+  end_crit
+}
+
+# CUT: the records of R4.AC17 and R4.AC18, a tool call whose result is cut, a span with no long text and a
+# log whose attribute is cut; CAPPED_RESULT is a result of 5000 bytes whose every part differs.
+CUT='
+CAPPED_RESULT = "".join("%05d " % i for i in range(1000))[:5000]
+TOOL = {"gen_ai.tool.call.result": CAPPED_RESULT, "gen_ai.tool.call.arguments": "a" * 100}
+'
+put_cut() {
+  pyput "$CUT"'
+put({"kind": "span", "name": "tool", "start": 1, "end": 2, "content": TOOL})
+put({"kind": "span", "name": "short", "start": 1, "end": 2, "attrs": {"v": "a" * 100}})
+put({"kind": "span", "name": "big", "start": 1, "end": 2, "attrs": {"big": "a" * 70000}})
+put({"kind": "log", "time": 3, "body": "the log", "attrs": {"big": "a" * 70000}})'
+}
+
+c_R4_AC15() {
+  begin R4.AC15; start_mock
+  pyput "$CUT"'
+put({"kind": "span", "name": "over", "start": 1, "end": 2, "content": {"gen_ai.tool.call.result": CAPPED_RESULT, "gen_ai.tool.call.arguments": "€" * 2000}})
+put({"kind": "span", "name": "under", "start": 1, "end": 2, "content": {"gen_ai.tool.call.result": CAPPED_RESULT[:4000]}})'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a result of 5000 bytes is its first 4096" "$(q "$M_DIR" "$CUT"'
+v = A(spans()[0])["gen_ai.tool.call.result"]["stringValue"]
+print(len(v.encode("utf-8")), v == CAPPED_RESULT[:4096])')" "4096 True"
+  eq "arguments are cut at a character" "$(q "$M_DIR" 'v = A(spans()[0])["gen_ai.tool.call.arguments"]["stringValue"]; print(len(v.encode("utf-8")), v == "€" * 1365)')" "4095 True"
+  eq "a result of 4000 bytes arrives whole" "$(q "$M_DIR" "$CUT"'
+print(A(spans()[1])["gen_ai.tool.call.result"]["stringValue"] == CAPPED_RESULT[:4000])')" "True"
+  end_crit
+}
+
+c_R4_AC16() {
+  begin R4.AC16; start_mock
+  pyput '
+put({"kind": "span", "name": "long", "start": 1, "end": 2, "content": {"factory.thinking": "t" * 3000, "factory.prompt": "p" * 5000}})
+put({"kind": "span", "name": "short", "start": 1, "end": 2, "content": {"factory.thinking": "t" * 2000}})'
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "a thinking of 3000 bytes is its first 2048" "$(q "$M_DIR" 'print(A(spans()[0])["factory.thinking"]["stringValue"] == "t" * 2048)')" "True"
+  eq "a thinking of 2000 bytes arrives whole" "$(q "$M_DIR" 'print(A(spans()[1])["factory.thinking"]["stringValue"] == "t" * 2000)')" "True"
+  eq "a prompt of 5000 bytes arrives whole" "$(q "$M_DIR" 'print(A(spans()[0])["factory.prompt"]["stringValue"] == "p" * 5000)')" "True"
+  end_crit
+}
+
+c_R4_AC17() {
+  begin R4.AC17; start_mock
+  put_cut
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  local code='def fields(x): return [v["stringValue"] for v in A(x)["factory.attr.truncated_fields"]["arrayValue"]["values"]] if "factory.attr.truncated_fields" in A(x) else None'
+  eq "the result only is named, and truncated is true" "$(q "$M_DIR" "$code
+print(fields(spans()[0]), A(spans()[0])['truncated'])")" "['gen_ai.tool.call.result'] {'boolValue': True}"
+  eq "a span with no long text has neither" "$(q "$M_DIR" 'a = A(spans()[1]); print("factory.attr.truncated_fields" in a, "truncated" in a)')" "False False"
+  eq "the log names its cut attribute" "$(q "$M_DIR" "$code
+print(fields(logs()[0]), A(logs()[0])['truncated'])")" "['big'] {'boolValue': True}"
+  local n; n=$(nreq "$M_DIR")
+  pyput '
+put({"kind": "span", "name": "two", "start": 1, "end": 2, "attrs": {"zz": "a" * 70000, "factory.thinking": "t" * 3000, "factory.attr.truncated_fields": "mine"}})
+put({"kind": "span", "name": "n" * 70000, "start": 1, "end": 2})
+put({"kind": "log", "time": 3, "body": "b" * 70000})'
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the names are sorted, and an attribute of the record with that name is replaced" "$(FROM=$n q "$M_DIR" "$code
+s = spans()[0]
+print(fields(s), [a['key'] for a in s['attributes']].count('factory.attr.truncated_fields'))")" "['factory.thinking', 'zz'] 1"
+  # factory.scope is left out: agent-session-tracing adds it to a spool span, whether a text is cut or not
+  eq "a cut span name or body sets truncated only" "$(FROM=$n q "$M_DIR" 'print(sorted(set(A(spans()[1])) - {"factory.scope"}), sorted(set(A(logs()[0])) - {"factory.scope"}))')" "['truncated'] ['truncated']"
+  end_crit
+}
+
+c_R4_AC18() {
+  begin R4.AC18; start_mock
+  put_cut
+  tel "$(ep "$M_PORT")" FACTORY_OTEL_CAPTURE=full -- --once
+  eq "the size of the result before the cut, none for the arguments" "$(q "$M_DIR" 'a = A(spans()[0]); print(a["factory.attr.gen_ai.tool.call.result.original_bytes"], "factory.attr.gen_ai.tool.call.arguments.original_bytes" in a)')" "{'intValue': '5000'} False"
+  eq "an attribute of 70000 bytes has its own" "$(q "$M_DIR" 'print(A(spans()[2])["factory.attr.big.original_bytes"])')" "{'intValue': '70000'}"
+  eq "the log has the size too" "$(q "$M_DIR" 'print(A(logs()[0])["factory.attr.big.original_bytes"])')" "{'intValue': '70000'}"
+  local n; n=$(nreq "$M_DIR")
+  pyput 'put({"kind": "span", "name": "bytes", "start": 1, "end": 2, "attrs": {"factory.thinking": "€" * 2000}})'
+  tel "$(ep "$M_PORT")" -- --once
+  eq "the size is in bytes, not in characters" "$(FROM=$n q "$M_DIR" 'print(A(spans()[0])["factory.attr.factory.thinking.original_bytes"])')" "{'intValue': '6000'}"
   end_crit
 }
 
@@ -771,7 +1109,8 @@ c_R5_AC2() {
   put '{"kind":"span","name":"fine","start":1,"end":2,"status":"ok"}'
   tel "$(ep "$M_PORT")" -- --once
   eq "name, times, status" "$(q "$M_DIR" 's = spans()[0]; print(s["name"], s["startTimeUnixNano"], s["endTimeUnixNano"], s["status"])')" "deploy 1764843000500000000 1764843001250000000 {'code': 2, 'message': 'boom'}"
-  eq "attributes" "$(q "$M_DIR" 'print(sorted(A(spans()[0]).items()))')" "[('b', {'boolValue': True}), ('d', {'doubleValue': 1.5}), ('i', {'intValue': '42'}), ('s', {'stringValue': 'text'})]"
+  # agent-session-tracing gives every span a factory.scope: the record's attributes, and that one
+  eq "a spool span carries the record's attributes and factory.scope round" "$(q "$M_DIR" 'a = A(spans()[0]); print(sorted(i for i in a.items() if i[0] != "factory.scope"), a.get("factory.scope"))')" "[('b', {'boolValue': True}), ('d', {'doubleValue': 1.5}), ('i', {'intValue': '42'}), ('s', {'stringValue': 'text'})] {'stringValue': 'round'}"
   eq "a time with nine decimals is exact" "$(q "$M_DIR" 'print(spans()[1]["startTimeUnixNano"])')" "1764843000123456789"
   eq "status ok is code 1" "$(q "$M_DIR" 'print(spans()[2]["status"])')" "{'code': 1}"
   end_crit
@@ -808,7 +1147,7 @@ c_R5_AC5() {
   put '{"kind":"log","time":3,"body":"typed","attrs":{"t":"text","n":42,"f":1.5,"b":true}}'
   tel "$(ep "$M_PORT")" -- --once
   local want="[('b', {'boolValue': True}), ('f', {'doubleValue': 1.5}), ('n', {'intValue': '42'}), ('t', {'stringValue': 'text'})]"
-  eq "span attribute types" "$(q "$M_DIR" 'print(sorted(A(spans()[0]).items()))')" "$want"
+  eq "span attribute types beside factory.scope" "$(q "$M_DIR" 'a = A(spans()[0]); print(sorted(i for i in a.items() if i[0] != "factory.scope"), a.get("factory.scope"))')" "$want {'stringValue': 'round'}"
   eq "log attribute types" "$(q "$M_DIR" 'print(sorted(A(logs()[0]).items()))')" "$want"
   end_crit
 }
@@ -1168,6 +1507,55 @@ c_R7_AC12() {
   end_crit
 }
 
+# ================================================================ R8
+
+# doc <python code>: the code runs with S, section 11 of references/running.md, and its sentences.
+# shellcheck disable=SC2016  # the backticks are of the document, in python
+doc() {
+  python3 -B -c 'import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+S = re.search(r"^## 11\. .*?(?=^## |\Z)", text, re.M | re.S).group(0)
+sentences = re.split(r"(?<=[.!?])\s+|\n[ \t]*\n", S)
+def named(*words): return [s for s in sentences if all("`%s`" % w in s for w in words)]
+def missing(*words): return [w for w in words if "`%s`" % w not in S]
+'"$1" "$SKILL/references/running.md" 2>&1
+}
+TOKEN_NAMES='"gen_ai.usage.input_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens"'
+
+c_R8_AC1() {
+  begin R8.AC1
+  eq "the three token attributes are named" "$(doc "print(missing($TOKEN_NAMES))")" "[]"
+  eq "a sentence says the cache counts are included" "$(doc "print(any(re.search(r'included|parts? of', s) for s in named($TOKEN_NAMES)))")" "True"
+  end_crit
+}
+
+c_R8_AC2() {
+  begin R8.AC2
+  eq "a sentence calls one name the alias of the other" "$(doc 'print(any("alias" in s for s in named("agent.name", "gen_ai.agent.name")))')" "True"
+  end_crit
+}
+
+c_R8_AC3() {
+  begin R8.AC3
+  eq "the eight resource attributes are named" "$(doc 'print(missing("service.version", "telemetry.sdk.name", "telemetry.sdk.language",
+    "telemetry.sdk.version", "deployment.environment.name", "os.type", "host.arch", "factory.base_commit"))')" "[]"
+  end_crit
+}
+
+c_R8_AC4() {
+  begin R8.AC4
+  eq "<user>, /home/ and /Users/ are named" "$(doc 'print(missing("<user>", "/home/", "/Users/"))')" "[]"
+  end_crit
+}
+
+c_R8_AC5() {
+  begin R8.AC5
+  eq "4 KB with the arguments and the result of a tool call" "$(doc 'print(any(re.search(r"(?<![0-9])4 KB", s) for s in named("gen_ai.tool.call.arguments", "gen_ai.tool.call.result")))')" "True"
+  eq "2 KB with the thinking" "$(doc 'print(any(re.search(r"(?<![0-9])2 KB", s) for s in named("factory.thinking")))')" "True"
+  eq "64 KB, truncated and the report of a cut" "$(doc 'print("64 KB" in S, missing("truncated", "factory.attr.truncated_fields", "factory.attr.<name>.original_bytes"))')" "True []"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1177,10 +1565,15 @@ run_criterion() {
     R2.AC1) c_R2_AC1 ;; R2.AC2) c_R2_AC2 ;; R2.AC3) c_R2_AC3 ;; R2.AC4) c_R2_AC4 ;;
     R2.AC5) c_R2_AC5 ;; R2.AC6) c_R2_AC6 ;; R2.AC7) c_R2_AC7 ;; R2.AC8) c_R2_AC8 ;;
     R2.AC9) c_R2_AC9 ;; R2.AC10) c_R2_AC10 ;; R2.AC11) c_R2_AC11 ;;
+    R2.AC12) c_R2_AC12 ;; R2.AC13) c_R2_AC13 ;; R2.AC14) c_R2_AC14 ;;
+    R2.AC15) c_R2_AC15 ;; R2.AC16) c_R2_AC16 ;; R2.AC17) c_R2_AC17 ;;
     R3.AC1) c_R3_AC1 ;; R3.AC2) c_R3_AC2 ;; R3.AC3) c_R3_AC3 ;; R3.AC4) c_R3_AC4 ;;
     R3.AC5) c_R3_AC5 ;; R3.AC6) c_R3_AC6 ;; R3.AC7) c_R3_AC7 ;; R3.AC8) c_R3_AC8 ;;
     R4.AC1) c_R4_AC1 ;; R4.AC2) c_R4_AC2 ;; R4.AC3) c_R4_AC3 ;; R4.AC4) c_R4_AC4 ;;
     R4.AC5) c_R4_AC5 ;; R4.AC6) c_R4_AC6 ;; R4.AC7) c_R4_AC7 ;; R4.AC8) c_R4_AC8 ;;
+    R4.AC9) c_R4_AC9 ;; R4.AC10) c_R4_AC10 ;; R4.AC11) c_R4_AC11 ;;
+    R4.AC12) c_R4_AC12 ;; R4.AC13) c_R4_AC13 ;; R4.AC14) c_R4_AC14 ;;
+    R4.AC15) c_R4_AC15 ;; R4.AC16) c_R4_AC16 ;; R4.AC17) c_R4_AC17 ;; R4.AC18) c_R4_AC18 ;;
     R5.AC1) c_R5_AC1 ;; R5.AC2) c_R5_AC2 ;; R5.AC3) c_R5_AC3 ;; R5.AC4) c_R5_AC4 ;;
     R5.AC5) c_R5_AC5 ;; R5.AC6) c_R5_AC6 ;; R5.AC7) c_R5_AC7 ;; R5.AC8) c_R5_AC8 ;;
     R5.AC9) c_R5_AC9 ;; R5.AC10) c_R5_AC10 ;;
@@ -1189,6 +1582,7 @@ run_criterion() {
     R7.AC1) c_R7_AC1 ;; R7.AC2) c_R7_AC2 ;; R7.AC3) c_R7_AC3 ;; R7.AC4) c_R7_AC4 ;;
     R7.AC5) c_R7_AC5 ;; R7.AC6) c_R7_AC6 ;; R7.AC7) c_R7_AC7 ;; R7.AC8) c_R7_AC8 ;;
     R7.AC9) c_R7_AC9 ;; R7.AC10) c_R7_AC10 ;; R7.AC11) c_R7_AC11 ;; R7.AC12) c_R7_AC12 ;;
+    R8.AC1) c_R8_AC1 ;; R8.AC2) c_R8_AC2 ;; R8.AC3) c_R8_AC3 ;; R8.AC4) c_R8_AC4 ;; R8.AC5) c_R8_AC5 ;;
   esac
 }
 
@@ -1205,10 +1599,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 61 ] && [ -z "$missing" ]; then
-    pass "every criterion of otel-core-and-exporter holds (61)"
+  if [ "$HELD_N" -eq 82 ] && [ -z "$missing" ]; then
+    pass "every criterion of otel-core-and-exporter holds (82)"
   else
-    fail "every criterion of otel-core-and-exporter holds (61)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of otel-core-and-exporter holds (82)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

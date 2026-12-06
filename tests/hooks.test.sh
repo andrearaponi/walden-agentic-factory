@@ -17,7 +17,7 @@
 
 # What the person who runs the tests has in the environment must not reach the scripts.
 for v in $(env | sed -n 's/^\(OTEL_[A-Za-z0-9_]*\)=.*/\1/p') FACTORY_OTEL_CAPTURE \
-  http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
+  HERDR_PANE_ID http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy; do
   unset "$v"
 done
 export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
@@ -25,13 +25,16 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 # Every criterion but R1.AC3, as requirements.md numbers them.
 CRITERIA=" R1.AC1 R1.AC2 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 R2.AC10 R2.AC11 \
-R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 \
+R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 R3.AC13 R3.AC14 R3.AC15 R3.AC16 R3.AC17 R3.AC18 R3.AC19 R3.AC20 R3.AC21 \
 R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 \
 R7.AC1 R7.AC2 R7.AC3 R7.AC4 R7.AC5 \
 R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
-R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 "
+R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
+R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 \
+R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC9 R11.AC10 R11.AC11 R11.AC12 R11.AC13 \
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
 
@@ -126,12 +129,28 @@ def V(x, k):
         if t in v: return v[t]
     if "intValue" in v: return int(v["intValue"])
     return v
+# commits(): the factory.git.commit logs; commit(h): the ones of the commit h
+def commits(): return lg("factory.git.commit")
+def commit(h): return [l for l in commits() if V(l, "vcs.ref.head.revision") == h]
 def sp(name=None): return [s for s in spans() if name is None or s["name"] == name]
+# by(command): the lock.run spans of that command, in full capture
+def by(c): return [s for s in sp("lock.run") if V(s, "command") == c]
 def lg(event=None): return [l for l in logs() if event is None or V(l, "event.name") == event]
 def inc(): return [l for l in logs() if "lock.incident" in A(l)]
 def notes(): return [l for l in logs() if V(l, "event.name") == "operator.notify"]
 def agent_logs(): return [l for l in logs() if V(l, "event.name") == "agent.lifecycle"]
 def code(s): return s.get("status", {}).get("code")
+# the points of the histograms and sums; ok=True: only those of requests answered 200
+def received(ok=False):
+    return [m for r in reqs("/v1/metrics") if not ok or r["status"] == 200
+            for x in (r["body"] or {}).get("resourceMetrics", [])
+            for s in x.get("scopeMetrics", []) for m in s.get("metrics", [])]
+def points(name, kind, ok=False): return [p for m in received(ok) if m["name"] == name and kind in m for p in m[kind]["dataPoints"]]
+def hist(name, ok=False): return points("factory.lock.%s.duration" % name, "histogram", ok)
+def adds(name): return points("factory.code." + name, "sum")
+def count(ps): return sum(int(p["count"]) for p in ps)
+def total(ps): return sum(int(p["asInt"]) for p in ps)
+def labels(p): return {a["key"]: a["value"].get("stringValue") for a in p["attributes"]}
 def ms(ns): return int(ns) / 1e6
 T = "\n".join(r["text"] for r in R)
 '
@@ -185,10 +204,10 @@ round_trace() { tid "$(rid "$F" "$(round_of)")"; }
 item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
 
 
-# item_row <item> <feature cell>: the Items table of board/STATUS.md with that one row.
+# item_row <item> <feature cell> [<holder cell>]: the Items table of board/STATUS.md with that one row.
 item_row() {
   if [ ! -f "$SCRATCH/STATUS.template" ]; then cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"; fi
-  awk -v row="| 1 | $1 | $2 | spec | t-spec | |" '
+  awk -v row="| 1 | $1 | $2 | spec | ${3:-t-spec} | |" '
     { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
 }
 # hold <resource> <release file> [<command>]: a holder of the resource in the background that keeps it
@@ -199,6 +218,56 @@ hold() {
   "$F/bin/with-lock.sh" "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
   HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
   if ! wait_for "$LOCKS/$1.lock/owner"; then fail "$(nm "a holder of $1 starts")"; fi
+}
+# wait_waiting <pid of a bin/with-lock.sh>: until that call is in its wait loop, that is until its
+# poll sleep runs. It gives up after 10 seconds.
+wait_waiting() {
+  local n=0
+  while ! pgrep -P "$1" sleep > /dev/null 2>&1; do
+    n=$((n + 1))
+    if [ "$n" -gt 200 ]; then return 1; fi
+    sleep 0.05
+  done
+}
+# waiter <resource> <word>: a call in the background that echoes the word; WAITER is its pid, and it
+# waits behind the holder when this returns.
+waiter() {
+  "$F/bin/with-lock.sh" "$1" --poll 1 -- echo "$2" > /dev/null 2>&1 &
+  WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
+  if ! wait_waiting "$WAITER"; then fail "$(nm "a call waits for $1")"; fi
+}
+# ended <pid>: waits for a process of the test; $RC is its status.
+ended() { RC=0; wait "$1" 2> /dev/null || RC=$?; }
+# panes: state/panes.tsv with the pane p-7 of wf-impl and p-8 of wf-rev.
+panes() { mkdir -p "$F/state"; printf 'wf-impl\tp-7\tt-1\nwf-rev\tp-8\tt-1\n' > "$F/state/panes.tsv"; }
+# hold_in <folder> <release file>: as hold, a holder of plain started in the folder; its journal is
+# complete when this returns.
+hold_in() {
+  rm -f "$SCRATCH/held"
+  ( cd "$1" && exec "$F/bin/with-lock.sh" plain -- sh -c ": > '$SCRATCH/held'; while [ ! -e '$2' ]; do sleep 0.05; done" ) > /dev/null 2>&1 &
+  HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
+  if ! wait_for "$SCRATCH/held"; then fail "$(nm "a holder of plain starts")"; fi
+}
+# behind <folder> <word>: a holder of plain started in the folder, a waiter of wf-rev behind it, and
+# both ended. HERDR_PANE_ID in front of the call is the pane of the holder.
+behind() {
+  rm -f "$SCRATCH/release"
+  hold_in "$1" "$SCRATCH/release"
+  HERDR_PANE_ID=p-8 waiter plain "$2"
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call $2, which waited, exits 0" "$RC" 0
+  ended "$HOLDER"
+}
+# dead_pid: the number of a process that has ended.
+dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
+# spool_exits <command>: the exit_code of each lock.run line of the spool that has that command.
+spool_exits() {
+  python3 -B -c '
+import json, sys
+rs = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+print(",".join(str(r["attrs"]["exit_code"]) for r in rs
+               if r.get("name") == "lock.run" and r.get("content", {}).get("command") == sys.argv[2]))' "$(spool_file)" "$1"
 }
 
 # ================================================================ R2
@@ -222,11 +291,12 @@ print(r["kind"], r["name"])' "$(spool_file)")" "span lock.run"
 c_R3_AC1() {
   begin R3.AC1; start_mock; enable
   lock plain -- true
+  eq "no request is sent by the call itself" "$(nreq "$M_DIR")" 0
   once
   eq "the export succeeds" "$RC" 0
   eq "exactly one span is received" "$(q "$M_DIR" 'print(len(spans()))')" 1
   eq "named lock.run" "$(q "$M_DIR" 'print(spans()[0]["name"])')" "lock.run"
-  eq "no request was sent by the call itself: the export is the only one" "$(nreq "$M_DIR")" 1
+  eq "in the one traces request of the export" "$(q "$M_DIR" 'print(len(reqs("/v1/traces")))')" 1
   end_crit
 }
 
@@ -365,6 +435,15 @@ c_R3_AC5() {
     "$(DUR=$waited_dur q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo waited"][0]; w = V(s, "wait_ms"); print(1500 <= w <= int(os.environ["DUR"]))')" "True"
   eq "wait_ms of the call on a free resource is lower than its duration" \
     "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 's = [s for s in sp("lock.run") if V(s, "command") == "echo free"][0]; print(V(s, "wait_ms") < int(os.environ["DUR"]))')" "True"
+  hold plain "$SCRATCH/release"
+  t0=$(now)
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  t1=$(now)
+  eq "the call that gives up after --timeout 1 exits 75" "$RC" 75
+  touch "$SCRATCH/release"; ended "$HOLDER"
+  once
+  eq "wait_ms of the call that gave up after --timeout 1 is at least 1000 and at most its duration" \
+    "$(DUR=$(python3 -B -c 'import sys; print(int(round((float(sys.argv[2]) - float(sys.argv[1])) * 1000)))' "$t0" "$t1") q "$M_DIR" 'w = V(by("echo gave-up")[0], "wait_ms"); print(w is not None and 1000 <= w <= int(os.environ["DUR"]))')" "True"
   end_crit
 }
 
@@ -423,19 +502,52 @@ c_R3_AC10() {
 
 c_R3_AC12() {
   begin R3.AC12; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local waited killed gave_up
   hold plain "$SCRATCH/release"
   lock plain --timeout 1 --poll 1 -- echo gave-up
   eq "a call that gives up behind the holder exits 75" "$RC" 75
-  touch "$SCRATCH/release"; wait "$HOLDER" 2> /dev/null
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"; waited=$RC
+  touch "$SCRATCH/release"; ended "$HOLDER"
   echo "false" > "$F/hooks/dd.post.sh"
   lock dd -- true
   lock dd -- echo refused
   eq "a call on a dirty resource exits 76" "$RC" 76
   once
-  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sorted(sp("lock.run"), key=lambda s: V(s, "exit_code")) if V(s, "exit_code") > 0))')" "75,76"
-  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "2,2"
-  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in sp("lock.run") if V(s, "exit_code") > 0))')" "False,False"
-  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A([s for s in sp("lock.run") if V(s, "command") == "true"][0]))')" "True"
+  eq "the spans of the two calls have exit_code 75 and 76" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in by("echo gave-up") + by("echo refused")))')" "75,76"
+  eq "their status.code is 2" "$(q "$M_DIR" 'print(",".join(str(code(s)) for s in by("echo gave-up") + by("echo refused")))')" "2,2"
+  eq "they have no hold_ms" "$(q "$M_DIR" 'print(",".join(str("hold_ms" in A(s)) for s in by("echo gave-up") + by("echo refused")))')" "False,False"
+  eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A(by("true")[0]))')" "True"
+  eq "a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms" \
+    "$waited $(q "$M_DIR" 's = by("echo waiter"); print(len(s), ",".join("%s %s" % (V(x, "exit_code"), "hold_ms" in A(x)) for x in s))')" "143 1 143 False"
+
+  # A signal that arrives while the span of a call without the lock is written adds no second
+  # span. A stand-in of bin/telemetry.py runs the real one and then keeps the call in its trap.
+  rm -f "$(spool_file)"
+  mv "$F/bin/telemetry.py" "$F/bin/telemetry-real.py"
+  cat > "$F/bin/telemetry.py" <<EOF
+#!/bin/sh
+"$F/bin/telemetry-real.py" "\$@"
+st=\$?
+if [ "\$1 \$2 \$3" = "--emit span lock.run" ]; then : > "$SCRATCH/emitted"; sleep 2; fi
+exit \$st
+EOF
+  chmod +x "$F/bin/telemetry.py"
+  hold plain "$SCRATCH/release2"
+  "$F/bin/with-lock.sh" plain --timeout 1 --poll 1 -- echo gave-up > /dev/null 2>&1 &
+  WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
+  if ! wait_for "$SCRATCH/emitted"; then fail "$(nm "the call that gives up writes its span")"; fi
+  killed=0; kill -TERM "$WAITER" 2> /dev/null || killed=$?
+  ended "$WAITER"
+  gave_up="$killed $RC [$(spool_exits "echo gave-up")]"
+  # contrast: the stand-in passes records on, the one of a waiter ended by SIGTERM too
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"
+  eq "a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75" \
+    "$gave_up $RC [$(spool_exits "echo waiter")]" "0 75 [75] 143 [143]"
+  touch "$SCRATCH/release2"; ended "$HOLDER"
   end_crit
 }
 
@@ -450,6 +562,191 @@ c_R3_AC13() {
   eq "the wrapper exits 143" "$RC" 143
   once
   eq "its span has exit_code 143" "$(q "$M_DIR" 'print(",".join(str(V(s, "exit_code")) for s in sp("lock.run")))')" "143"
+  end_crit
+}
+
+c_R3_AC15() {
+  begin R3.AC15; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "the call that gives up behind the holder exits 75" "$RC" 75
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "released, the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  lock plain -- echo free
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- echo setup
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  mkdir -p "$LOCKS/st.lock"
+  echo "$(dead_pid) 2026-01-01T00:00:00Z /somewhere a command" > "$LOCKS/st.lock/owner"
+  lock st -- echo stale
+  eq "a call on a lock left by a dead process exits 0" "$RC" 0
+  has "and says that it removed the stale lock" "$(ERR)" "removing the stale lock"
+  once
+  eq "lock.contended is true for the two calls behind the holder" \
+    "$(q "$M_DIR" 'print([V(by(c)[0], "lock.contended") for c in ("echo behind", "echo gave-up")])')" "[True, True]"
+  eq "and false on a free resource, on a dirty one and on a stale lock" \
+    "$(q "$M_DIR" 'print([V(by(c)[0], "lock.contended") for c in ("echo free", "echo refused", "echo stale")])')" "[False, False, False]"
+  eq "it is a boolean" "$(q "$M_DIR" 'print(A(by("echo behind")[0])["lock.contended"])')" "{'boolValue': True}"
+  end_crit
+}
+
+c_R3_AC16() {
+  begin R3.AC16; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  local run
+  lock plain -- true ok-1
+  lock plain -- sh -c 'exit 7'
+  eq "a command that fails: its status" "$RC" 7
+  hold plain "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "a call that gives up exits 75" "$RC" 75
+  waiter plain waiter
+  kill -TERM "$WAITER"
+  ended "$WAITER"
+  eq "a call sent SIGTERM while it waits exits 143" "$RC" 143
+  touch "$SCRATCH/release"; ended "$HOLDER"
+  echo "false" > "$F/hooks/dd.post.sh"
+  lock dd -- echo setup
+  lock dd -- echo refused
+  eq "a call on a dirty resource exits 76" "$RC" 76
+  lock plain --run-timeout 1 -- sleep 30
+  eq "a call stopped by --run-timeout exits 124" "$RC" 124
+  echo "false" > "$F/hooks/pf.pre.sh"
+  lock pf -- echo pre
+  eq "a call whose pre hook fails exits 70" "$RC" 70
+  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" in-hold > /dev/null 2>&1 &
+  run=$!; BG_PIDS="$BG_PIDS $run"
+  if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
+  kill -TERM "$run" "$(cat "$SCRATCH/cmd.pid")"
+  ended "$run"
+  eq "a call sent SIGTERM while its command runs exits 143" "$RC" 143
+  lock plain -- sh -c 'exit 75'
+  eq "a command that itself exits 75 under the lock" "$RC" 75
+  once
+  eq "lock.outcome of the nine calls" "$(q "$M_DIR" '
+s = [by(c) for c in ("true ok-1", "sh -c exit 7", "echo gave-up", "echo refused", "sleep 30", "echo pre")]
+s.append([x for x in sp("lock.run") if (V(x, "command") or "").endswith(" in-hold")])
+s += [by("echo waiter"), by("sh -c exit 75")]
+print(",".join(str(V(x[0], "lock.outcome")) if len(x) == 1 else "spans:%d" % len(x) for x in s))')" \
+    "completed,failed,wait_timeout,dirty,run_timeout,failed,interrupted,interrupted,failed"
+  eq "it is a string" "$(q "$M_DIR" 'print(A(by("true ok-1")[0])["lock.outcome"])')" "{'stringValue': 'completed'}"
+  end_crit
+}
+
+c_R3_AC17() {
+  begin R3.AC17; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  HERDR_PANE_ID=p-7 lock plain -- echo seven
+  HERDR_PANE_ID=p-9 lock plain -- echo nine
+  lock plain -- echo none
+  once
+  eq "the three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
+  eq "agent.name of the call from the pane of wf-impl" "$(q "$M_DIR" 'print(V(by("echo seven")[0], "agent.name"))')" "wf-impl"
+  eq "none for a pane no row names, and none without a pane" \
+    "$(q "$M_DIR" 'print(["agent.name" in A(by(c)[0]) for c in ("echo nine", "echo none")])')" "[False, False]"
+  end_crit
+}
+
+c_R3_AC18() {
+  begin R3.AC18; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree")"; end_crit; return; fi
+  local head
+  head=$(git -C "$WT" rev-parse HEAD)
+  HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  eq "while it holds, the journal has the pane of the holder" "$(cat "$LOCKS/plain.lock/pane" 2> /dev/null)" "p-7"
+  eq "and owner as before" "$(cut -d' ' -f1 "$LOCKS/plain.lock/owner")" "$HOLDER"
+  eq "root as before" "$(cat "$LOCKS/plain.lock/root")" "$F"
+  eq "and head as before" "$(cat "$LOCKS/plain.lock/head")" "$WT
+$head"
+  HERDR_PANE_ID=p-8 waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  # contrast: a holder whose telemetry is disabled writes no pane
+  rm -f "$SCRATCH/release"
+  OTEL_EXPORTER_OTLP_ENDPOINT='' HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  expect_exists "$(nm "a disabled holder has its journal")" "$LOCKS/plain.lock/owner"
+  expect_gone "$(nm "and no pane file")" "$LOCKS/plain.lock/pane"
+  HERDR_PANE_ID=p-8 waiter plain behind-disabled
+  touch "$SCRATCH/release"
+  ended "$WAITER"; ended "$HOLDER"
+  once
+  eq "lock.holder.agent of the waiter" "$(q "$M_DIR" 'print(V(by("echo behind")[0], "lock.holder.agent"))')" "wf-impl"
+  eq "the span of the holder, which found the resource free, has none" \
+    "$(q "$M_DIR" 'h = [s for s in sp("lock.run") if V(s, "lock.contended") is False]; print(len(h), "lock.holder.agent" in A(h[0]), V(h[0], "agent.name"))')" "1 False wf-impl"
+  eq "no lock.holder.agent behind a holder with no pane" \
+    "$(q "$M_DIR" 's = by("echo behind-disabled")[0]; print(V(s, "lock.contended"), "lock.holder.agent" in A(s))')" "True False"
+  end_crit
+}
+
+c_R3_AC19() {
+  begin R3.AC19; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  mkdir "$SCRATCH/outside"
+  HERDR_PANE_ID=p-7 behind "$WT" in-item
+  HERDR_PANE_ID=p-7 behind "$SCRATCH/outside" out-of-git
+  once
+  eq "lock.holder.item of a holder in the worktree of B" "$(q "$M_DIR" 'print(V(by("echo in-item")[0], "lock.holder.item"))')" "B"
+  eq "none for a holder outside git, which still has its agent" \
+    "$(q "$M_DIR" 's = by("echo out-of-git")[0]; print("lock.holder.item" in A(s), V(s, "lock.holder.agent"))')" "False wf-impl"
+  end_crit
+}
+
+c_R3_AC20() {
+  begin R3.AC20; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  panes
+  mkdir "$SCRATCH/outside"
+  local first=$F second="$SCRATCH/factory2"
+  if ! "$SKILL/scripts/factory-init.sh" "$second" --name "other round" --prefix u > "$SCRATCH/init2.out" 2>&1; then
+    fail "$(nm "a second factory")" "$(cat "$SCRATCH/init2.out")"; end_crit; return
+  fi
+  cp "$first/bin/notify.sh" "$second/bin/notify.sh"
+  F=$second
+  grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"; mv "$F/factory.env.new" "$F/factory.env"
+  settings "LOCK_DIR=\"$LOCKS\""; enable; panes
+  if ! new_repo elsewhere feat; then fail "$(nm "a worktree of the second factory")"; F=$first; end_crit; return; fi
+  item_row B feat
+  HERDR_PANE_ID=p-7 hold_in "$WT" "$SCRATCH/release"
+  F=$first
+  eq "the holder is of the second factory" "$(cat "$LOCKS/plain.lock/root")" "$second"
+  HERDR_PANE_ID=p-8 waiter plain behind-other
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the waiting call exits 0" "$RC" 0
+  ended "$HOLDER"
+  HERDR_PANE_ID=p-7 behind "$SCRATCH/outside" behind-own
+  once
+  eq "lock.holder.other_factory, a boolean, and no agent or item of the holder" \
+    "$(q "$M_DIR" 's = by("echo behind-other")[0]; print(A(s).get("lock.holder.other_factory"), "lock.holder.agent" in A(s), "lock.holder.item" in A(s))')" "{'boolValue': True} False False"
+  eq "contrast: behind a holder of the same factory, its agent and no other_factory" \
+    "$(q "$M_DIR" 's = by("echo behind-own")[0]; print(V(s, "lock.holder.agent"), "lock.holder.other_factory" in A(s))')" "wf-impl False"
+  end_crit
+}
+
+c_R3_AC21() {
+  begin R3.AC21; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
+  hold plain "$SCRATCH/release"
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited exits 0" "$RC" 0
+  ended "$HOLDER"
+  lock plain -- echo free
+  once
+  eq "wait_ms + hold_ms is the duration of the span, within 2 ms" "$(q "$M_DIR" '
+out = []
+for c in ("echo behind", "echo free"):
+    s = by(c)[0]
+    d = (int(s["endTimeUnixNano"]) - int(s["startTimeUnixNano"])) / 1e6
+    out.append(abs(V(s, "wait_ms") + V(s, "hold_ms") - d) <= 2)
+print(out)')" "[True, True]"
   end_crit
 }
 
@@ -1185,7 +1482,7 @@ c_R9_AC8() {
   cat > "$F/bin/telemetry.py" <<STUB
 #!/bin/sh
 case "\$1" in
-  --once) echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
+  --once|--final) echo "\$1" > "$SCRATCH/option"; echo \$\$ > "$SCRATCH/once.pid"; exec sleep 30 ;;
   *) exit 0 ;;
 esac
 STUB
@@ -1193,7 +1490,7 @@ STUB
   t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
   took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
   eq "with the stand-in, bin/close.py exits 0" "$RC" 0
-  eq "and returns before 10 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" True
+  eq "bin/close.py runs bin/telemetry.py --final within its bound" "$(cat "$SCRATCH/option" 2> /dev/null) $(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" "--final True"
   eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
   end_crit
 }
@@ -1319,8 +1616,9 @@ for line in open(sys.argv[1], encoding="utf-8"):
     assert isinstance(r, dict) and r["v"] == 1
     n += 1
 print(n)' "$(spool_file)" 2>&1)" "$(spool_lines)"
-  eq "as many spans and logs are received as the spool has lines" "$(q "$M_DIR" 'print(len(spans()) + len(logs()))')" "$(spool_lines)"
-  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans())))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
+  # the final export of bin/close.py also sends the roots of the traces: they are no spool record
+  eq "the spans of spool records and the logs are as many as the spool has lines, the roots of --final left out" "$(q "$M_DIR" 'print(len([s for s in spans() if s["name"] not in ("factory.item", "factory.round")]) + len(logs()))')" "$(spool_lines)"
+  eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans() if s["name"] not in ("factory.item", "factory.round"))))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
   eq "and the logs of the three others" "$(q "$M_DIR" 'print(sorted(set(V(l, "event.name") for l in logs())))')" "['agent.lifecycle', 'operator.notify', 'round.closed']"
   end_crit
 }
@@ -1408,6 +1706,539 @@ print(out)')" "[True, True, True]"
   end_crit
 }
 
+# ================================================================ R10
+
+# silent_hold <release file> [<command>]: a holder of plain whose telemetry is disabled, so that
+# it writes no span of its own.
+silent_hold() { OTEL_EXPORTER_OTLP_ENDPOINT='' hold plain "$@"; }
+# waited_and_gave_up: a call that gives up behind a silent holder, and one that waits and then
+# takes the lock.
+waited_and_gave_up() {
+  rm -f "$SCRATCH/release"
+  silent_hold "$SCRATCH/release"
+  lock plain --timeout 1 --poll 1 -- echo gave-up
+  eq "the call that gives up exits 75" "$RC" 75
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited exits 0" "$RC" 0
+  ended "$HOLDER"
+}
+
+c_R10_AC1() {
+  begin R10.AC1; start_mock; enable
+  waited_and_gave_up
+  lock plain -- echo free
+  once
+  eq "the export succeeds, with three lock.run spans" "$RC $(q "$M_DIR" 'print(len(sp("lock.run")))')" "0 3"
+  eq "the counts of factory.lock.wait.duration add up to 3" "$(q "$M_DIR" 'print(count(hist("wait")))')" 3
+  eq "its sums are the three wait_ms in seconds" "$(q "$M_DIR" '
+waits = [V(s, "wait_ms") for s in sp("lock.run")]
+print(len(waits), abs(sum(p["sum"] for p in hist("wait")) - sum(waits) / 1000) <= 0.003, sum(waits) >= 1000)')" "3 True True"
+  eq "in the unit s" "$(q "$M_DIR" 'print(sorted(set(m["unit"] for m in received() if m["name"] == "factory.lock.wait.duration")))')" "['s']"
+  end_crit
+}
+
+c_R10_AC2() {
+  begin R10.AC2; start_mock; enable
+  waited_and_gave_up
+  lock plain -- sleep 0.3
+  once
+  eq "the export succeeds, with three lock.run spans" "$RC $(q "$M_DIR" 'print(len(sp("lock.run")))')" "0 3"
+  eq "the counts of factory.lock.held.duration add up to the two calls that took the lock" "$(q "$M_DIR" 'print(count(hist("held")))')" 2
+  eq "its sums are the two hold_ms in seconds" "$(q "$M_DIR" '
+holds = [V(s, "hold_ms") for s in sp("lock.run") if "hold_ms" in A(s)]
+print(len(holds), abs(sum(p["sum"] for p in hist("held")) - sum(holds) / 1000) <= 0.002, sum(holds) >= 300)')" "2 True True"
+  eq "in the unit s" "$(q "$M_DIR" 'print(sorted(set(m["unit"] for m in received() if m["name"] == "factory.lock.held.duration")))')" "['s']"
+  end_crit
+}
+
+c_R10_AC3() {
+  begin R10.AC3; start_mock; enable
+  panes
+  if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
+  item_row B feat
+  mkdir "$SCRATCH/outside"
+  ( cd "$WT" && HERDR_PANE_ID=p-7 "$F/bin/with-lock.sh" res-a -- true ) > /dev/null 2>&1
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" res-b -- true ) > /dev/null 2>&1
+  once
+  local want="[[('agent.name', 'wf-impl'), ('factory.item.id', 'B'), ('lock.outcome', 'completed'), ('lock.resource', 'res-a')], [('lock.outcome', 'completed'), ('lock.resource', 'res-b')]]"
+  local name
+  for name in wait held; do
+    eq "the points of factory.lock.$name.duration have the attributes of their spans and no other" \
+      "$(q "$M_DIR" "print(sorted((sorted(labels(p).items()) for p in hist('$name')), key=lambda a: dict(a)['lock.resource']))")" "$want"
+  done
+  eq "no value of an attribute of a point holds a path" \
+    "$(q "$M_DIR" 'v = [x for n in ("wait", "held") for p in hist(n) for x in labels(p).values()]; print(len(v), any("/" in x for x in v))')" "12 False"
+  end_crit
+}
+
+c_R10_AC4() {
+  begin R10.AC4; start_mock; enable
+  silent_hold "$SCRATCH/release" "sleep 2"
+  waiter plain behind
+  touch "$SCRATCH/release"
+  ended "$WAITER"
+  eq "the call that waited about 2 seconds exits 0" "$RC" 0
+  ended "$HOLDER"
+  once
+  eq "every point of both histograms has delta temporality and the bounds" "$(q "$M_DIR" '
+ms = [m for m in received() if "histogram" in m]
+print(sorted(m["name"] for m in ms), set(m["histogram"]["aggregationTemporality"] for m in ms),
+      all(p["explicitBounds"] == [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600] for m in ms for p in m["histogram"]["dataPoints"]))')" \
+    "['factory.lock.held.duration', 'factory.lock.wait.duration'] {1} True"
+  eq "the wait of about 2 seconds is in the bucket between 1 and 5" "$(q "$M_DIR" '
+bounds = [0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+wait = V(sp("lock.run")[0], "wait_ms") / 1000
+i = min([n for n, b in enumerate(bounds) if wait <= b] + [len(bounds)])
+p = hist("wait")[0]
+print(i, [int(c) for c in p["bucketCounts"]] == [1 if n == i else 0 for n in range(13)], p["min"] == p["max"] == p["sum"])')" "2 True True"
+  eq "each point starts before its time" \
+    "$(q "$M_DIR" 'ps = hist("wait") + hist("held"); print(len(ps), all(int(p["startTimeUnixNano"]) < int(p["timeUnixNano"]) for p in ps))')" "2 True"
+  lock plain -- true
+  once
+  eq "the next point of the series starts at the time of the first, and has its own time after it" "$(q "$M_DIR" '
+a, b = hist("wait")
+print(labels(a) == labels(b), b["startTimeUnixNano"] == a["timeUnixNano"], int(b["startTimeUnixNano"]) < int(b["timeUnixNano"]))')" "True True True"
+  # a value that equals a bound is in the bucket of that bound
+  printf '%s\n' '{"v":1,"kind":"span","name":"lock.run","start":1767225600,"end":1767225601,"attrs":{"lock.resource":"on-bound","wait_ms":1000,"hold_ms":5000}}' >> "$(spool_file)"
+  once
+  eq "a wait of 1 second is in the bucket up to 1, a hold of 5 seconds in the bucket up to 5" "$(q "$M_DIR" '
+p = [[x for x in hist(n) if labels(x)["lock.resource"] == "on-bound"] for n in ("wait", "held")]
+print([len(x) for x in p], [[int(c) for c in x[0]["bucketCounts"]].index(1) for x in p])')" "[1, 1] [1, 2]"
+  end_crit
+}
+
+c_R10_AC5() {
+  begin R10.AC5; start_mock; enable
+  lock plain -- true
+  lock plain -- true
+  once
+  lock plain -- true
+  once
+  eq "over two cycles the counts add up to the three calls" "$(q "$M_DIR" 'print(count(hist("wait")), count(hist("held")))')" "3 3"
+  local before seen
+  seen=$(nreq "$M_DIR")
+  before=$(cat "$F/state/telemetry/cursors.json")
+  lock plain -- true
+  answer "$M_DIR" 503
+  once
+  eq "a cycle answered 503 fails" "$RC" 1
+  eq "and leaves cursors.json as it was" "$(cat "$F/state/telemetry/cursors.json")" "$before"
+  answer "$M_DIR" 200
+  once
+  eq "the next cycle succeeds" "$RC" 0
+  eq "the counts received with 200 add up to the one call" "$(FROM=$seen q "$M_DIR" 'print(count(hist("wait", True)))')" 1
+  # a series that is not an object of non-negative integers is replaced; the cursors are kept
+  seen=$(nreq "$M_DIR")
+  python3 -B -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["series"] = {"factory.lock.wait.duration {}": -1}
+json.dump(c, open(sys.argv[1], "w"))' "$F/state/telemetry/cursors.json"
+  lock plain -- true
+  once
+  eq "with a damaged series the export succeeds and sends only the new call" "$RC $(FROM=$seen q "$M_DIR" 'print(count(hist("wait")), len(sp("lock.run")))')" "0 1 1"
+  end_crit
+}
+
+c_R10_AC6() {
+  begin R10.AC6; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  approve feat requirements "$WT"
+  eq "the approve.sh call exits 0" "$RC" 0
+  once
+  eq "its span is exported" "$RC $(q "$M_DIR" 'print([s["name"] for s in sp()])')" "0 ['walden.approve']"
+  eq "and no histogram" "$(q "$M_DIR" 'print([m["name"] for m in received() if "histogram" in m or "sum" in m])')" "[]"
+  lock plain -- true
+  once
+  eq "contrast: after a call of with-lock.sh the wait histogram is sent" "$(q "$M_DIR" 'print(count(hist("wait")))')" 1
+  end_crit
+}
+
+# ================================================================ R11
+
+# commits_setup: the stand-in Herdr, and a worktree of the factory for the repository repo.
+commits_setup() {
+  fake_herdr
+  if ! new_repo repo feat; then fail "$(nm "a worktree of the factory")"; return 1; fi
+}
+# sample: one sample of the factory, with the stand-in Herdr; $RC is its status.
+sample() {
+  RC=0
+  HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/telemetry.py" --sample > "$SCRATCH/sample.out" 2> "$SCRATCH/sample.err" || RC=$?
+}
+# add_commit <worktree> <file> [subject]: a line added to the file, committed; HEAD_NOW is the commit.
+add_commit() {
+  echo "line" >> "$1/$2"
+  tgit -C "$1" add -- "$2" && tgit -C "$1" commit -q -m "${3:-add to $2}"
+  HEAD_NOW=$(git -C "$1" rev-parse HEAD)
+}
+# merge_setup: a commit on the branch side of $WT, merged with --no-ff into its branch; SIDE and
+# MERGE are the two commits.
+merge_setup() {
+  local branch
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  tgit -C "$WT" checkout -q -b side
+  add_commit "$WT" side.txt; SIDE=$HEAD_NOW
+  tgit -C "$WT" checkout -q "$branch"
+  tgit -C "$WT" merge -q --no-ff -m "merge side" side
+  MERGE=$(git -C "$WT" rev-parse HEAD)
+}
+
+c_R11_AC1() {
+  begin R11.AC1; start_mock; enable
+  commits_setup || { end_crit; return; }
+  sample
+  eq "the sample before the commits exits 0" "$RC" 0
+  eq "and appends no factory.git.commit record" "$(spool_count factory.git.commit)" 0
+  add_commit "$WT" one.txt
+  add_commit "$WT" two.txt
+  sample
+  eq "the sample after two commits exits 0" "$RC" 0
+  eq "and the spool gains two records" "$(spool_count factory.git.commit)" 2
+  once
+  eq "two logs with event.name factory.git.commit are received" "$(q "$M_DIR" 'print(len(commits()))')" 2
+  # a subject with the byte that starts each commit in the sampler's log of git
+  local odd
+  add_commit "$WT" three.txt $'odd\036subject'; odd=$HEAD_NOW
+  add_commit "$WT" four.txt
+  sample
+  eq "a commit with the byte 0x1e in its subject, and the commit after it, each give a record" "$(spool_count factory.git.commit)" 4
+  once
+  eq "and the log of that commit counts its one file" "$(q "$M_DIR" "print([V(l, 'factory.git.files_changed') for l in commit('$odd')])")" "[1]"
+  end_crit
+}
+
+c_R11_AC2() {
+  begin R11.AC2; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local epoch
+  epoch=$(python3 -B -c 'import time; print(int(time.time()) - 3600)')
+  GIT_COMMITTER_DATE="@$epoch +0000" add_commit "$WT" one.txt
+  sample
+  once
+  eq "the time of the log is the committer's time" "$(q "$M_DIR" 'print([l["timeUnixNano"] for l in commits()])')" "['${epoch}000000000']"
+  end_crit
+}
+
+c_R11_AC3() {
+  begin R11.AC3; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt
+  sample
+  once
+  eq "vcs.ref.head.revision is the identifier of the commit" "$(q "$M_DIR" 'print([V(l, "vcs.ref.head.revision") for l in commits()])')" "['$HEAD_NOW']"
+  eq "of 40 characters" "${#HEAD_NOW}" 40
+  end_crit
+}
+
+c_R11_AC4() {
+  begin R11.AC4; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local on_branch detached renamed
+  tgit -C "$WT" checkout -q -B feat
+  add_commit "$WT" one.txt; on_branch=$HEAD_NOW
+  # a branch whose name is not the one of the folder
+  if ! new_repo third wt3; then fail "$(nm "a third worktree")"; end_crit; return; fi
+  tgit -C "$WT" checkout -q -b topic/renamed
+  add_commit "$WT" three.txt; renamed=$HEAD_NOW
+  if ! new_repo other det; then fail "$(nm "a second worktree")"; end_crit; return; fi
+  git -C "$WT" checkout -q --detach
+  add_commit "$WT" two.txt; detached=$HEAD_NOW
+  sample
+  once
+  eq "vcs.ref.head.name of a commit on the branch feat" "$(q "$M_DIR" "print(V(commit('$on_branch')[0], 'vcs.ref.head.name'))")" "feat"
+  eq "and the name of the branch, not of the folder" "$(q "$M_DIR" "print(V(commit('$renamed')[0], 'vcs.ref.head.name'))")" "topic/renamed"
+  eq "none for a commit of a detached HEAD" "$(q "$M_DIR" "l = commit('$detached'); print(len(l), 'vcs.ref.head.name' in A(l[0]))")" "1 False"
+  end_crit
+}
+
+c_R11_AC5() {
+  begin R11.AC5; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt
+  sample
+  eq "the record of the spool has the top folder of the worktree" "$(python3 -B -c '
+import json, sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(line)
+    if r.get("attrs", {}).get("event.name") == "factory.git.commit":
+        print(r["attrs"].get("worktree"))' "$(spool_file)")" "$(cd "$WT" && pwd -P)"
+  once
+  eq "the received log has it, with <factory> for the factory folder" "$(q "$M_DIR" 'print([V(l, "worktree") for l in commits()])')" "['<factory>/wt/repo/feat']"
+  end_crit
+}
+
+c_R11_AC6() {
+  begin R11.AC6; start_mock; enable
+  commits_setup || { end_crit; return; }
+  merge_setup
+  sample
+  once
+  eq "factory.git.merge is true for the merge commit, a boolean" "$(q "$M_DIR" "print(A(commit('$MERGE')[0])['factory.git.merge'])")" "{'boolValue': True}"
+  eq "and false for the commit of side" "$(q "$M_DIR" "print(A(commit('$SIDE')[0])['factory.git.merge'])")" "{'boolValue': False}"
+  end_crit
+}
+
+c_R11_AC7() {
+  begin R11.AC7; start_mock; enable
+  commits_setup || { end_crit; return; }
+  printf 'one\ntwo\nthree\nfour\n' > "$WT/README"
+  tgit -C "$WT" commit -q -a -m "a README of four lines"
+  tgit -C "$WT" push -q origin HEAD:main
+  printf 'one\ntwo\n' > "$WT/README"
+  printf 'a\nb\nc\n' > "$WT/three.txt"
+  printf 'bin\0ary\n' > "$WT/blob.bin"
+  tgit -C "$WT" add README three.txt blob.bin
+  tgit -C "$WT" commit -q -m "change three files"
+  sample
+  once
+  eq "only the commit that is not on origin is new" "$(q "$M_DIR" 'print(len(commits()))')" 1
+  eq "3 files, 3 lines added and 2 deleted, as integers" \
+    "$(q "$M_DIR" 'a = A(commits()[0]); print([a.get("factory.git." + k) for k in ("files_changed", "lines_added", "lines_deleted")])')" \
+    "[{'intValue': '3'}, {'intValue': '3'}, {'intValue': '2'}]"
+  end_crit
+}
+
+c_R11_AC8() {
+  begin R11.AC8; start_mock; enable
+  commits_setup || { end_crit; return; }
+  merge_setup
+  sample
+  once
+  eq "the log of the merge commit has none of the three counts" \
+    "$(q "$M_DIR" "a = A(commit('$MERGE')[0]); print(sorted(k for k in a if k.startswith('factory.git.')))")" "['factory.git.merge']"
+  eq "contrast: the log of the commit of side has them" \
+    "$(q "$M_DIR" "print(V(commit('$SIDE')[0], 'factory.git.lines_added'))")" "1"
+  end_crit
+}
+
+# integration_setup: commits_setup with item B on the row of feat, and the worktree
+# wt/repo/_integration of the same repository in $INT.
+integration_setup() {
+  commits_setup || return 1
+  item_row B feat "${1:-t-spec}"
+  if ! "$F/bin/worktree.sh" integration repo "$SCRATCH/checkout-repo" > "$SCRATCH/integration.out" 2>&1; then
+    fail "$(nm "the integration worktree")" "$(cat "$SCRATCH/integration.out")"; return 1
+  fi
+  INT="$F/wt/repo/_integration"
+}
+
+c_R11_AC9() {
+  begin R11.AC9; start_mock; enable
+  integration_setup || { end_crit; return; }
+  local own merged_in merged merge branch
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  add_commit "$WT" one.txt; own=$HEAD_NOW
+  sample
+  add_commit "$INT" int.txt; merged_in=$HEAD_NOW
+  sample
+  # merged into _integration, whose path comes first, before any sample
+  add_commit "$WT" two.txt; merged=$HEAD_NOW
+  tgit -C "$INT" merge -q --no-ff -m "merge the item" "$branch"
+  merge=$(git -C "$INT" rev-parse HEAD)
+  sample
+  once
+  eq "four commits, one log each" "$(q "$M_DIR" 'print(len(commits()), len(set(V(l, "vcs.ref.head.revision") for l in commits())))')" "4 4"
+  eq "the commit of feat is in the trace of item B" "$(q "$M_DIR" "print(commit('$own')[0]['traceId'])")" "$(item_trace B)"
+  eq "the commit of _integration is in the trace of the round" "$(q "$M_DIR" "print(commit('$merged_in')[0]['traceId'])")" "$(round_trace)"
+  eq "a commit of feat merged before any sample stays with item B" "$(q "$M_DIR" "print(commit('$merged')[0]['traceId'])")" "$(item_trace B)"
+  eq "and with the worktree feat" "$(q "$M_DIR" "print(V(commit('$merged')[0], 'worktree'))")" "<factory>/wt/repo/feat"
+  eq "the merge commit is in the trace of the round" "$(q "$M_DIR" "print(commit('$merge')[0]['traceId'])")" "$(round_trace)"
+  end_crit
+}
+
+c_R11_AC10() {
+  begin R11.AC10; start_mock; enable
+  integration_setup wf-impl || { end_crit; return; }
+  local one two int
+  add_commit "$WT" one.txt; one=$HEAD_NOW
+  sample
+  item_row B feat "wf-impl, wf-spec"
+  add_commit "$WT" two.txt; two=$HEAD_NOW
+  sample
+  item_row B feat wf-impl
+  add_commit "$INT" int.txt; int=$HEAD_NOW
+  sample
+  once
+  eq "agent.name is the one holder of the item" "$(q "$M_DIR" "print(V(commit('$one')[0], 'agent.name'))")" "wf-impl"
+  eq "none with two holders" "$(q "$M_DIR" "l = commit('$two'); print(len(l), 'agent.name' in A(l[0]))")" "1 False"
+  eq "none for the commit of _integration" "$(q "$M_DIR" "l = commit('$int'); print(len(l), 'agent.name' in A(l[0]))")" "1 False"
+  end_crit
+}
+
+# recorded: the commits of commits.txt, sorted, one line each.
+recorded() { sort "$F/state/telemetry/commits.txt" 2> /dev/null; }
+# spool_revisions <n>: the revisions of the factory.git.commit records of the spool after the n first.
+spool_revisions() {
+  python3 -B -c '
+import json, sys
+rs = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+rs = [r["attrs"]["vcs.ref.head.revision"] for r in rs if r.get("attrs", {}).get("event.name") == "factory.git.commit"]
+print(",".join(rs[int(sys.argv[2]):]))' "$(spool_file)" "$1"
+}
+
+c_R11_AC12() {
+  begin R11.AC12; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local one two merge branch late
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  if ! "$F/bin/worktree.sh" add repo "$SCRATCH/checkout-repo" other > "$SCRATCH/other.out" 2>&1; then
+    fail "$(nm "a second worktree of the repository")" "$(cat "$SCRATCH/other.out")"; end_crit; return
+  fi
+  add_commit "$WT" one.txt; one=$HEAD_NOW
+  add_commit "$WT" two.txt; two=$HEAD_NOW
+  sample
+  eq "two commits, two records" "$(spool_count factory.git.commit)" 2
+  eq "commits.txt holds the two identifiers" "$(recorded)" "$(printf '%s\n%s\n' "$one" "$two" | sort)"
+  sample
+  eq "a second sample appends no record" "$RC $(spool_count factory.git.commit)" "0 2"
+  tgit -C "$F/wt/repo/other" merge -q --no-ff -m "merge feat" "$branch"
+  merge=$(git -C "$F/wt/repo/other" rev-parse HEAD)
+  sample
+  eq "feat merged into another worktree: one record, the merge commit" "$(spool_revisions 2)" "$merge"
+  echo "not json" > "$F/state/telemetry/lifecycle.json"
+  sample
+  eq "after lifecycle.json is damaged, no commit is recorded again" "$RC $(spool_count factory.git.commit)" "0 3"
+  expect_exists "$(nm "and the damaged file was set aside")" "$F/state/telemetry/lifecycle.json.bad"
+  echo "not json" > "$F/state/telemetry/lifecycle.json"
+  add_commit "$WT" late.txt; late=$HEAD_NOW
+  sample
+  eq "nor with a new commit, which is the one record" "$(spool_revisions 3)" "$late"
+  # a sample that cannot write the spool: a folder is where the file was
+  local unsent before
+  add_commit "$WT" unsent.txt; unsent=$HEAD_NOW
+  before=$(recorded)
+  mv "$(spool_file)" "$SCRATCH/spool.saved"; mkdir "$(spool_file)"
+  sample
+  eq "a sample that cannot write the spool fails" "$((RC != 0))" 1
+  eq "and adds no line to commits.txt" "$(recorded)" "$before"
+  rmdir "$(spool_file)"; mv "$SCRATCH/spool.saved" "$(spool_file)"
+  sample
+  eq "the next sample writes the one record of that commit" "$RC $(spool_revisions 4)" "0 $unsent"
+  eq "and then commits.txt holds it" "$(recorded | grep -c "$unsent")" 1
+  end_crit
+}
+
+c_R11_AC11() {
+  begin R11.AC11; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt subject-marker-8d2e
+  sample
+  once FACTORY_OTEL_CAPTURE=full
+  has "in full capture factory.git.subject holds the first line of the message" \
+    "$(q "$M_DIR" 'print([V(l, "factory.git.subject") for l in commits()])')" "['subject-marker-8d2e']"
+  has "and the running guide names that line among what only full sends" \
+    "$(grep -F '**What it sends.**' "$SKILL/references/running.md" | sed 's/.*Only `full` sends the content: //; s/\..*//')" \
+    "the first line of each commit message"
+  # again, in a new factory with the capture unset
+  stop_bg; rm -rf "$SCRATCH"; SCRATCH=""; new_factory; MOCKN=0; start_mock; enable
+  commits_setup || { end_crit; return; }
+  add_commit "$WT" one.txt subject-marker-8d2e
+  sample
+  once
+  eq "in metadata capture the log is received" "$(q "$M_DIR" 'print(len(commits()))')" 1
+  eq "and no request holds the marker" "$(q "$M_DIR" 'print("subject-marker-8d2e" in T)')" "False"
+  end_crit
+}
+
+c_R11_AC13() {
+  begin R11.AC13; start_mock; enable
+  commits_setup || { end_crit; return; }
+  local broken_status broken_records
+  add_commit "$WT" one.txt
+  mkdir -p "$F/wt/repo/broken" "$F/state"
+  echo "gitdir: $SCRATCH/no-such-folder" > "$F/wt/repo/broken/.git"
+  cp -Rp "$F/state" "$SCRATCH/state.saved"
+  sample
+  broken_status=$RC; broken_records=$(spool_count factory.git.commit)
+  eq "with a worktree where git fails, the record of the other commit is written" "$broken_records" 1
+  eq "and no line Traceback" "$(grep -c Traceback "$SCRATCH/sample.err" || true)" 0
+  rm -rf "$F/state" "$F/wt/repo/broken"
+  cp -Rp "$SCRATCH/state.saved" "$F/state"
+  sample
+  eq "the exit status is the one of the sample without that worktree" "$broken_status" "$RC"
+  eq "which writes the same record" "$(spool_count factory.git.commit)" 1
+  end_crit
+}
+
+# ================================================================ R12
+
+# two_commits: a file of two lines that origin has, then two new commits: one file with 3 lines
+# added and 2 deleted, and two files with 5 lines added.
+two_commits() {
+  commits_setup || return 1
+  printf 'one\ntwo\n' > "$WT/base.txt"
+  tgit -C "$WT" add base.txt && tgit -C "$WT" commit -q -m "a file of two lines" || return 1
+  tgit -C "$WT" push -q origin HEAD:main || return 1
+  printf 'a\nb\nc\n' > "$WT/base.txt"
+  tgit -C "$WT" commit -q -a -m "rewrite it" || return 1
+  printf 'a\nb\nc\n' > "$WT/three.txt"
+  printf 'a\nb\n' > "$WT/two.txt"
+  tgit -C "$WT" add three.txt two.txt && tgit -C "$WT" commit -q -m "two new files"
+}
+
+c_R12_AC1() {
+  begin R12.AC1; start_mock; enable
+  two_commits || { fail "$(nm "two commits")"; end_crit; return; }
+  sample
+  once
+  eq "the export succeeds, with the two commits" "$RC $(q "$M_DIR" 'print(len(commits()))')" "0 2"
+  eq "the counters add up to 8 lines added, 2 deleted and 3 files" \
+    "$(q "$M_DIR" 'print([total(adds(n)) for n in ("lines_added", "lines_deleted", "files_changed")])')" "[8, 2, 3]"
+  end_crit
+}
+
+c_R12_AC2() {
+  begin R12.AC2; start_mock; enable
+  integration_setup wf-impl || { end_crit; return; }
+  add_commit "$WT" one.txt
+  add_commit "$INT" int.txt
+  sample
+  once
+  local name
+  for name in lines_added lines_deleted files_changed; do
+    eq "the points of factory.code.$name are those of item B by wf-impl, and one with no attribute" \
+      "$(q "$M_DIR" "print(sorted(sorted(labels(p).items()) for p in adds('$name')))")" \
+      "[[], [('agent.name', 'wf-impl'), ('factory.item.id', 'B')]]"
+  done
+  end_crit
+}
+
+c_R12_AC3() {
+  begin R12.AC3; start_mock; enable
+  two_commits || { fail "$(nm "two commits")"; end_crit; return; }
+  sample
+  once
+  eq "the three counters are monotonic sums with delta temporality, in their units" "$(q "$M_DIR" '
+print(sorted((m["name"], m["unit"], m["sum"]["isMonotonic"], m["sum"]["aggregationTemporality"]) for m in received() if "sum" in m))')" \
+    "[('factory.code.files_changed', '{file}', True, 1), ('factory.code.lines_added', '{line}', True, 1), ('factory.code.lines_deleted', '{line}', True, 1)]"
+  eq "each point starts before its time" "$(q "$M_DIR" '
+ps = [p for n in ("lines_added", "lines_deleted", "files_changed") for p in adds(n)]
+print(len(ps), all(int(p["startTimeUnixNano"]) < int(p["timeUnixNano"]) for p in ps))')" "3 True"
+  end_crit
+}
+
+c_R12_AC4() {
+  begin R12.AC4; start_mock; enable
+  commits_setup || { end_crit; return; }
+  printf 'a\nb\n' > "$WT/first.txt"
+  tgit -C "$WT" add first.txt && tgit -C "$WT" commit -q -m "two lines"
+  sample
+  once
+  printf 'a\nb\nc\n' > "$WT/second.txt"
+  tgit -C "$WT" add second.txt && tgit -C "$WT" commit -q -m "three lines"
+  sample
+  once
+  eq "over both cycles the points of factory.code.lines_added add up to the lines of both commits" \
+    "$(q "$M_DIR" 'print(len(adds("lines_added")), total(adds("lines_added")))')" "2 5"
+  eq "and the second point of the series does not overlap the first" "$(q "$M_DIR" '
+a, b = adds("lines_added")
+print(int(a["timeUnixNano"]) <= int(b["startTimeUnixNano"]) < int(b["timeUnixNano"]))')" "True"
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -1434,10 +2265,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 64 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (64)"
+  if [ "$HELD_N" -eq 94 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (94)"
   else
-    fail "every criterion of script-event-hooks holds (64)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (94)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
