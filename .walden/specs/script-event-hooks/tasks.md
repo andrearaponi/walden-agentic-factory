@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:46:32Z
-last_modified: 2026-12-06T07:53:40Z
+last_modified: 2026-12-06T07:57:45Z
 approved_fingerprint: sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b
 source_design_approved_at: 2026-12-06T06:59:01Z
 source_design_fingerprint: sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a
@@ -606,7 +606,7 @@ Conventions of every task below:
     - `R13.AC2`: a holder that releases `r2` 3 seconds after it starts; `within 10 … with-lock.sh r2 --timeout 1 --poll 30 -- touch <marker>` exits 75; the test then waits for the holder to end, and the marker is absent.
     - `R13.AC3`: a holder of `r3` that ends when the test creates `go`; `with-lock.sh r3 --timeout 3 --poll 1 -- touch <marker>` in the background, with its errors in a file; `go` once that file says it waits: the call exits 0 and the marker exists. This holds on today's code (gap line); the step fails today only because its line is not printed.
 
-- [ ] 19. Run the command of `--run-timeout` in a process group of its own, and end the whole group at the limit and on a signal
+- [x] 19. Run the command of `--run-timeout` in a process group of its own, and end the whole group at the limit and on a signal
   - Requirements: `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC10`, `R13.AC11`, `NFR9`
   - Design: Architecture ("The limits of a call": "The process group of the command", `end_group`, the timer, the call, `release`), Options Considered (10 to 13), Failure Modes And Tradeoffs ("a command that reads the terminal", "A process that leaves the group", "The identifier of a group used again", "Bash 3.2"), Testability Matrix (rows `R13.AC6` to `R13.AC11`, gap lines `R13.AC6`, `R13.AC7`, `R13.AC9`, `R13.AC6` to `R13.AC9`, `R13.AC8`)
   - Verification:

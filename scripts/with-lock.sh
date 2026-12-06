@@ -358,7 +358,27 @@ readonly _telemetry_on _telemetry_id _telemetry_t0 _telemetry_t1 _telemetry_work
 readonly _telemetry_holder_root _telemetry_holder_head _telemetry_holder_pane
 
 _with_lock_cmd_pid=""
+_with_lock_cmd_group=""
 _with_lock_timer_pid=""
+
+# end_group <pgid>: ends every process of a process group. SIGTERM, then SIGCONT so that a
+# process stopped by a read from the terminal gets it at once; after 5 seconds, SIGKILL; after 5
+# more, a line says that something still runs.
+end_group() {
+  local g=$1 n=0
+  if [ -z "$g" ]; then return 0; fi
+  kill -TERM -- "-$g" 2> /dev/null || true
+  kill -CONT -- "-$g" 2> /dev/null || true
+  while [ "$n" -lt 5 ] && kill -0 -- "-$g" 2> /dev/null; do sleep 1; n=$((n + 1)); done
+  if kill -0 -- "-$g" 2> /dev/null; then
+    kill -KILL -- "-$g" 2> /dev/null || true
+    n=0
+    while [ "$n" -lt 5 ] && kill -0 -- "-$g" 2> /dev/null; do sleep 1; n=$((n + 1)); done
+    if kill -0 -- "-$g" 2> /dev/null; then
+      echo "with-lock: processes of the command still run after SIGKILL (group $g)" >&2
+    fi
+  fi
+}
 
 release() {
   local _with_lock_status=$? _with_lock_post=0
@@ -371,8 +391,13 @@ release() {
     wait "$_with_lock_timer_pid" 2> /dev/null || true
     _with_lock_timer_pid=""
   fi
-  if [ -n "$_with_lock_cmd_pid" ] && kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
-    kill -TERM "$_with_lock_cmd_pid" 2> /dev/null || true
+  # What is left of the command's group ends before the post hook runs: a signal to the call
+  # during the run, or after the limit while the timer was ending the group.
+  if [ -n "$_with_lock_cmd_group" ] && kill -0 -- "-$_with_lock_cmd_group" 2> /dev/null; then
+    end_group "$_with_lock_cmd_group"
+  fi
+  _with_lock_cmd_group=""
+  if [ -n "$_with_lock_cmd_pid" ]; then
     wait "$_with_lock_cmd_pid" 2> /dev/null || true
     _with_lock_cmd_pid=""
   fi
@@ -401,25 +426,25 @@ if [ -f "$PRE" ]; then
   . "$PRE" || { echo "with-lock: the pre hook of $RES failed" >&2; exit 70; }
 fi
 if [ "$RUN_TIMEOUT" -gt 0 ]; then
-  "$@" &
+  # Job control for this one command: bash gives a background job a process group of its own,
+  # and its number is the pid of the job. The timer and the hooks stay in the group of the call,
+  # and the input of the command stays empty, as for any background command without job control.
+  set -m
+  "$@" < /dev/null &
   _with_lock_cmd_pid=$!
+  _with_lock_cmd_group=$_with_lock_cmd_pid
+  set +m
   (
     sleep "$RUN_TIMEOUT" &
     spid=$!
     trap 'kill "$spid" 2> /dev/null; exit 0' TERM INT
     wait "$spid" 2> /dev/null || exit 0
+    # From here on, whoever stops the timer waits for it: it is ending the group.
+    trap '' TERM INT
     if kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
       printf '1\n' > "$LOCK/timed-out"
-      echo "with-lock: $RES command exceeded --run-timeout ${RUN_TIMEOUT}s; stopping pid $_with_lock_cmd_pid" >&2
-      kill -TERM "$_with_lock_cmd_pid" 2> /dev/null || true
-      grace=0
-      while [ "$grace" -lt 5 ] && kill -0 "$_with_lock_cmd_pid" 2> /dev/null; do
-        sleep 1
-        grace=$((grace + 1))
-      done
-      if kill -0 "$_with_lock_cmd_pid" 2> /dev/null; then
-        kill -KILL "$_with_lock_cmd_pid" 2> /dev/null || true
-      fi
+      echo "with-lock: $RES command exceeded --run-timeout ${RUN_TIMEOUT}s; stopping its processes (group $_with_lock_cmd_group)" >&2
+      end_group "$_with_lock_cmd_group"
     fi
   ) &
   _with_lock_timer_pid=$!
@@ -429,6 +454,9 @@ if [ "$RUN_TIMEOUT" -gt 0 ]; then
   kill "$_with_lock_timer_pid" 2> /dev/null || true
   wait "$_with_lock_timer_pid" 2> /dev/null || true
   _with_lock_timer_pid=""
+  # The group is let go when the command ended before the limit (what it left stays, as it
+  # always did) or when nothing is left of it; otherwise release ends what is left.
+  if [ ! -e "$LOCK/timed-out" ] || ! kill -0 -- "-$_with_lock_cmd_group" 2> /dev/null; then _with_lock_cmd_group=""; fi
   if [ -e "$LOCK/timed-out" ]; then
     readonly _telemetry_timed_out=1
     incident timed-out "command exceeded --run-timeout ${RUN_TIMEOUT}s ($*)"

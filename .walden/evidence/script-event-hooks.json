@@ -1207,6 +1207,114 @@
       "result": "passed",
       "verified_at": "2026-12-06T07:53:40Z"
     },
+    "19": {
+      "task_fingerprint": "sha256:747f467b434c045daaa32cfd665dbb05f9e102585f44f9a4d19107efc2065bdb",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:63ca24df925f96cddf23306f03199a7cfcd70287cad21022236a01202b3af3d9"
+      },
+      "requirements_fingerprint": "sha256:77999ca2d8e7298e7ee9e271a188a312805fc243783f967a1cfd08ff41e1f92b",
+      "design_fingerprint": "sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a",
+      "tasks_fingerprint": "sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b",
+      "code_identity": "sha256:63ca24df925f96cddf23306f03199a7cfcd70287cad21022236a01202b3af3d9",
+      "tree": {
+        "commit": "236b499dccadf9399151a0d445ed3f60048c57ca",
+        "paths": {
+          "scripts/with-lock.sh": "100755:4fbc192ba527f5857b8afa95999c7e59ed984cff",
+          "tests/with-lock.test.sh": "100755:8afc318183f18d421de9b08cde01b347bec796c4"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR9": "sha256:65dcf26ed7875cd17a8e5adb8505b5330b3d40c0c6095bd860ec627d198f093e",
+          "R13.AC10": "sha256:07089adbbdf16eee5dc23186a1f19aced6807e19efe73cf6af626afe6a1acdac",
+          "R13.AC11": "sha256:fc05f381fa2fd3090d911f752616b4f804ee7faf8063a625a66af90e3070d0d2",
+          "R13.AC6": "sha256:ab3d60f8c17c54b4733cc5a83457d0f4bbb5881e3e6f35488ca332e3e10d49b8",
+          "R13.AC7": "sha256:eab60cc2ad6417fd0173cf5be3ff7b3c42973feba19348226a027b7dde97109f",
+          "R13.AC8": "sha256:dcb6c84aab3beb251d3b450deb0897a0b4a210818d74d5808aaaefc9100a1fc0",
+          "R13.AC9": "sha256:79c2a53055368be4974acece68637ff842ee117fa8d3df20a683b2f312c8d253"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:49a5504f1be8dcb38528c71782f436e6a80971f8754a4e16f15d65baa120a367",
+          "duration_ms": 2345
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:26e9c329df5b1876e95b533c22be0b1f6a9eb85fc17f45336a1d9ec017cc4a2a",
+          "duration_ms": 2415
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0823e43d6722c1fffa9aa8df8a7247f49a67cfdcfc100e675aa1254cdaa3f588",
+          "duration_ms": 7400
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c79a8c7beb6bcc16a659f76ba537dc0ae1827581465e2f7e9ef5a615927ef48c",
+          "duration_ms": 9520
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC10"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:84fd9a47cde11db6ec8437e12d1e454093c0d9bc5835acdaa1b5b98dbeec9c36",
+          "duration_ms": 496
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC11"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:27be5a1b70ec8a633a059576bbbd9fbfdcd155efac96675b61f08506b9e96145",
+          "duration_ms": 387
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T07:57:45Z"
+    },
     "2": {
       "task_fingerprint": "sha256:bba5a8e75a87b7d978de3c3ed6f4de59e2c46fd69a54a19cd27fdd7b2d681a23",
       "task_fingerprint_scheme": "walden/task-definition/v2",

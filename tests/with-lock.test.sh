@@ -215,13 +215,111 @@ r13_ac5() {
   end_crit
 }
 
-# The criteria that their tasks have not reached yet fail until then.
-r13_ac6() { begin_crit R13.AC6; fail "no check yet"; end_crit; }
-r13_ac7() { begin_crit R13.AC7; fail "no check yet"; end_crit; }
-r13_ac8() { begin_crit R13.AC8; fail "no check yet"; end_crit; }
-r13_ac9() { begin_crit R13.AC9; fail "no check yet"; end_crit; }
-r13_ac10() { begin_crit R13.AC10; fail "no check yet"; end_crit; }
-r13_ac11() { begin_crit R13.AC11; fail "no check yet"; end_crit; }
+# --- R13.AC6 to R13.AC11: the command has a process group of its own ---------------------
+# The processes of a command are seen through the pid that its child writes to a file.
+# child_of <pid file>: CHILD is that pid, and the run's cleanup ends it if a check fails.
+child_of() { CHILD=$(cat "$1" 2> /dev/null); BG_PIDS="$BG_PIDS $CHILD"; }
+# child_gone <name>: CHILD has ended.
+child_gone() {
+  if [ -n "$CHILD" ] && ! kill -0 "$CHILD" 2> /dev/null; then pass "$1"; else fail "$1" "pid: ${CHILD:-none}"; fi
+}
+# post_hook <resource> <pid file> <out file>: a post hook that writes `running` or `gone`, for
+# the process of the pid file, at the moment it runs.
+post_hook() {
+  cat > "$F/hooks/$1.post.sh" <<EOF
+if kill -0 "\$(cat '$2')" 2> /dev/null; then echo running > '$3'; else echo gone > '$3'; fi
+EOF
+}
+r13_ac6() {
+  begin_crit R13.AC6
+  local d="$SCRATCH/r6" t0 rc
+  t0=$(clock)
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r6 --run-timeout 1 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+  rc=$?
+  expect_eq "--run-timeout 1: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 6; then pass "the call ends in under 6 seconds"
+  else fail "the call ends in under 6 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+r13_ac7() {
+  begin_crit R13.AC7
+  local d="$SCRATCH/r7"
+  post_hook r7 "$d/pid" "$d/post"
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r7 --run-timeout 1 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+  expect_eq "--run-timeout 1: exits 124" "$?" "124"
+  expect_eq "the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+r13_ac8() {
+  begin_crit R13.AC8
+  local d="$SCRATCH/r8" t0 rc
+  # A command and a child that ignore SIGTERM: the group gets SIGKILL after the grace of 5 seconds.
+  t0=$(clock)
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r8 --run-timeout 1 -- sh -c "trap '' TERM; sleep 30 & echo \$! > '$d/pid'; wait"
+  rc=$?
+  expect_eq "a command that ignores SIGTERM: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 10; then pass "the call ends in under 10 seconds"
+  else fail "the call ends in under 10 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "the child of the command has ended"
+  end_crit
+}
+# Each call of r9 runs in the background and must end within 15 seconds of its signal.
+r13_ac9() {
+  begin_crit R13.AC9
+  local d="$SCRATCH/r9" rc sig
+  post_hook r9 "$d/pid" "$d/post"
+  # The signals of a pane being closed, while the command runs.
+  for sig in TERM:143 HUP:129; do
+    rm -f "$d/pid" "$d/post"
+    start_bg "$d/out" "$d/err" "$WITH_LOCK" r9 --run-timeout 60 -- sh -c "sleep 300 & echo \$! > '$d/pid'; wait"
+    if ! wait_for "$d/pid"; then fail "SIG${sig%%:*}: the command starts" "$(cat "$d/err")"; fi
+    kill "-${sig%%:*}" "$BGPID" 2> /dev/null
+    await_end "$BGPID" 15
+    rc=$?
+    expect_eq "SIG${sig%%:*}: exits ${sig##*:}" "$rc" "${sig##*:}"
+    expect_eq "SIG${sig%%:*}: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+    child_of "$d/pid"
+    child_gone "SIG${sig%%:*}: the child of the command has ended"
+  done
+  # The window between the limit and the end of the group: the leader dies of SIGTERM, its child
+  # ignores it, and the signal reaches the call once the timer has written timed-out.
+  rm -f "$d/pid" "$d/post"
+  start_bg "$d/out" "$d/err" "$WITH_LOCK" r9 --run-timeout 1 -- sh -c "sh -c 'trap \"\" TERM; exec sleep 300' & echo \$! > '$d/pid'; wait"
+  if ! wait_for "$LOCKS/r9.lock/timed-out" 15; then fail "the limit is reached" "$(cat "$d/err")"; fi
+  kill -TERM "$BGPID" 2> /dev/null
+  await_end "$BGPID" 15
+  rc=$?
+  expect_eq "SIGTERM after the limit: exits 143" "$rc" "143"
+  expect_eq "SIGTERM after the limit: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "SIGTERM after the limit: the child of the command has ended"
+  end_crit
+}
+r13_ac10() {
+  begin_crit R13.AC10
+  local d="$SCRATCH/r10"
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r10 --run-timeout 10 -- sh -c 'exit 7'
+  expect_eq "a command that ends before the limit keeps its status 7" "$?" "7"
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r10 --run-timeout 10 -- true
+  expect_eq "and 0" "$?" "0"
+  end_crit
+}
+r13_ac11() {
+  begin_crit R13.AC11
+  local d="$SCRATCH/r11"
+  cat > "$d/call.sh" <<'EOF'
+#!/bin/sh
+printf 'line\n' | "$1" r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'
+EOF
+  within 15 "$d/out" "$d/err" sh "$d/call.sh" "$WITH_LOCK"
+  expect_eq "the command's input is empty, as without --run-timeout" "$(cat "$d/out")" "[]"
+  end_crit
+}
 
 # --- What holds today -------------------------------------------------------------------
 before_checks() {
