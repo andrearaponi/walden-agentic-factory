@@ -47,6 +47,7 @@ cat > "$F/board/STATUS.md" <<'EOF'
 - 2026-11-20 10:00 — A1 preparation: worktrees and board
 - 2026-11-20 12:00 — A10 preparation
 - 2026-11-20 13:00 — A10 starts its code once A1 is ready
+- 2026-11-20 13:15 — BA1 ready
 - 2026-11-20 13:30 — A1 not ready: preflight-delivery names a home folder
 - 2026-11-20 14:30 — A1 ready
 - 2026-11-20 16:45 — A1 ready again after a fix
@@ -76,7 +77,7 @@ EOF
 "$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
 expect_eq "metrics.py runs" "$?" "0"
 expect_eq "hours from the first log line to ready" "$(cell A1 Hours)" "4.5"
-expect_eq "a line that names the item and says ready elsewhere, or says it is not ready, is not its ready line" "$(cell A1 Ready)" "11-20 14:30"
+expect_eq "a line that names the item inside a longer id, names it elsewhere than before ready, or says it is not ready, is not its ready line" "$(cell A1 Ready)" "11-20 14:30"
 expect_eq "and an item that is only waited for is not ready" "$(cell A10 Ready)" "—"
 expect_eq "an item logged ready twice keeps the first time" "$(cell A1 Ready)" "11-20 14:30"
 expect_eq "turns that ended with DONE" "$(cell A1 DONE)" "10"
