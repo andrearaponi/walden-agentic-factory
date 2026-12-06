@@ -51,6 +51,8 @@ On the integration worktrees, with nothing real involved:
 
 Green here, at the first attempt, is what makes one pull request per repository safe.
 
+**When features ship together, the whole suite runs here, and not in each feature's last task.** In one pull request from the integration branch, no task of a feature has the whole suite as its proof, the last one included: each proof runs the tests of its change. The whole suite runs on the merged tree, which is the one that ships, and again when that tree changes, with a fix or with a base that moved. A whole run in the tasks of a feature proves a branch that nobody delivers, and the final verify runs it again for every feature that has one. In one round five features each ran the whole suite twice, and the final verify took about 2 hours. With one pull request per item, the branch of the item is what ships, and its proofs may run the whole suite.
+
 An integration worktree is shared: you merge into it, an implementer checks it, and the tester's instance runs from it. A build writes the one output folder of that worktree. In one round a build outside the lock rebuilt that folder under the tester's running instance, and the tester saw a page that was half built. So the build waits for the lock like the suite, and the plan's command has both.
 
 ## 4. The manual test
@@ -128,7 +130,7 @@ Have the reviewer check the facts of every description. Search the texts for wor
   - **ask:** novel, ambiguous or high-risk (security, data or public contract). Ask the operator instead of guessing.
 - never build a shell command by interpolating comment text: pass any reply body through a file (`--body-file` or `gh api ... --input <file>`).
 
-The operator merges.
+**The merge waits for the whole CI.** The operator merges, and only when every CI job of the pull request has finished: `gh pr checks <n>` shows none pending. A job that still runs has proven nothing, however many others are green. A job that was cancelled or that timed out did not pass. Explain every red job, as above: a failure of the round goes back to its item, and one that the base already had is the operator's to accept. When you tell the operator that the pull request is theirs to merge, say where each job stands. In one round the pull request was merged while the macOS job still ran, and that job then hit its time limit.
 
 ## 7. After the merge
 

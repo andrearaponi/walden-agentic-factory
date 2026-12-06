@@ -216,11 +216,17 @@ A factory can send what a round does to an OpenTelemetry collector: traces of ea
 
 A setting in the environment wins over its line in `factory.env`, even an empty one. So an endpoint exported in the operator's shell turns telemetry on for every script started from it, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command. Check with `bin/telemetry.py --status` before you tell the operator that it is off.
 
-**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` sends what is left, and stops it. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` sends the spool once. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
+**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` stops it, and sends what is left with `bin/telemetry.py --final`. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` exports once: the spool and the sessions. `bin/telemetry.py --final` is the last export of a round: it also closes every open session, and sends the root span of each trace, once. When it fails, the next export, of `--once`, `--final` or the daemon, does what it left. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
 
-**What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. Each text is cut at 64 KB and its record gets `truncated` set to `true`. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
+**What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. The folder of any user under `/home/` or `/Users/` becomes `<user>`. The user name also becomes `<user>` where it is a whole word, if it has 3 characters or more. The names of session folders, which write a path with `-`, get the same replacements for the factory and the users. The arguments of a tool call, `gen_ai.tool.call.arguments`, and its result, `gen_ai.tool.call.result`, are cut at 4 KB. The thinking, `factory.thinking`, is cut at 2 KB. Every other text is cut at 64 KB. A span or a log with a cut text gets `truncated` set to `true`. When a cut text is an attribute, `factory.attr.truncated_fields` lists its name, and `factory.attr.<name>.original_bytes` gives its size in bytes before the cut. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, the first line of each commit message, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
 
-**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. Each response span of an item has a link to the trace of the round. Every record carries `factory.round.id`, which tells two rounds apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
+**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. The root of the trace of an item is `factory.item`, with a link to `factory.round`, the root of the trace of the round. Under a root are one `agent.session` for each session file that worked on it, under that its `agent.turn` spans, and under each turn the `gen_ai.chat` of the model and its `agent.tool_call` spans. The spans of the scripts and the `item.phase` spans are children of the root too. A span is sent once and never changed, so the parents arrive after their children, the roots last. Each `agent.turn` of an item has a link to `factory.round`. An `agent.session` has a link to the `agent.tool_call` that sent it a prompt with `herdr agent prompt`. Every span carries `factory.scope`: `item`, `round`, or `integration` for the work of the tester and of the `_integration` worktrees. Every record carries `factory.round.id`, which tells two rounds apart. A script finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item.
+
+**The phase of an item.** A sample reads the Phase cell of each item and appends each change of phase to `state/telemetry/phases.jsonl`. The phase is not the text of the cell. It is the one of `queued`, `preparation`, `reproduction`, `spec`, `round_0`, `implementation`, `review`, `delta`, `ready`, `integrated`, `delivered`, `merged`, `done` and `dropped` that the cell starts with, in any case and without Markdown marks, or `other`. A cell that starts with `round 0` gives `round_0`. An edit inside one phase, such as from `spec (requirements)` to `spec (design)`, appends nothing. The phase on a record comes from that file at the time of the record, never from what the board says when the record is exported. A change has the time of the sample that found it, which can be one sample interval after the edit. A span of a session of an item carries `factory.item.phase`, the phase of the item when the span started. The logs from a board are `operator.question`, `operator.decision`, `review.finding.opened` and `review.finding.closed`. One that names an item carries `factory.item.id` and `factory.item.phase`, the phase at the time of the log. Its `spanId` is that of the `item.phase` span of that phase, which is sent when the item leaves the phase. A span or a log of a time before the first line of its item in the file has no phase, and such a log has no `spanId`. An `item.phase` span carries `factory.item.phase`, `factory.item.next_phase` and `factory.item.phase.entry_seen`, which is false for the phase in which the first sample found the item.
+
+**What every record carries.** The resource of every request holds `factory.round.id` and the attributes below. `service.version` is the version of the skill. `telemetry.sdk.name` is `walden-agentic-factory`, `telemetry.sdk.language` is `python`, and `telemetry.sdk.version` is the version of the skill. `deployment.environment.name` is `local`, unless `OTEL_RESOURCE_ATTRIBUTES` gives it or `deployment.environment`. `os.type` and `host.arch` name the operating system and the architecture of the machine. `factory.base_commit` is the commit that the product was at when the factory was made, and it is absent when none was recorded. A pair of `OTEL_RESOURCE_ATTRIBUTES` replaces any of these attributes except `factory.round.id`.
+
+On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: the uncached input, the cache read and the cache written. So `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` are parts of `gen_ai.usage.input_tokens`. Do not add them to it. `gen_ai.agent.name` is an alias of `agent.name` and has the same value.
 
 **What is exported.** A log's name is its attribute `event.name`. A sample is taken by `bin/telemetry.py --sample`.
 
@@ -230,34 +236,53 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 | `walden.approve` | span | `bin/approve.sh` | the item of its worktree, else the round |
 | `delivery.preflight` | span | `bin/preflight-delivery.sh` | the item of its worktree, else the round |
 | `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
-| `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
+| `agent.session` | span | `bin/telemetry.py`, when a session file has ended, and in the final export | the item of its turns, else the round |
+| `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code; it holds one call of the model and its tool calls | the item of the prompt, of a path or of the holder, else the round |
+| `gen_ai.chat` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code; the model, the tokens and the cost of a response | the trace of its `agent.turn` |
 | `agent.tool_call` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
 | `agent.compaction` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+| `factory.item` | span | `bin/telemetry.py --final`; the root of the trace of an item | the item |
+| `factory.round` | span | `bin/telemetry.py --final`; the root of the trace of the round | the round |
 | `lock.incident` | log | `bin/with-lock.sh` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
 | `operator.notify` | log | `bin/notify.sh` | the round |
 | `agent.lifecycle` | log | `bin/agents.py` | the round |
 | `round.closed` | log | `bin/close.py` | the round |
 | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
 | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
-| `review.finding` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+| `review.finding.opened` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
+| `review.finding.closed` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
 | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
 | `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
+| `factory.git.commit` | log | a sample of `bin/telemetry.py`, from the worktrees of the factory: each commit that no remote has, once | the item of its worktree, else the round |
 | `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
 | `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.lock.wait.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each call waited | none: a metric has no trace |
+| `factory.lock.held.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each lock was held | none: a metric has no trace |
+| `factory.code.lines_added` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
+| `factory.code.lines_deleted` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
+| `factory.code.files_changed` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
+| `gen_ai.client.token.usage` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the tokens of each response, per token type | none: a metric has no trace |
+| `gen_ai.client.operation.duration` | metric | the export of `bin/telemetry.py`, from the session files: a histogram of the seconds of each response | none: a metric has no trace |
+| `factory.cost.usd` | metric | the export of `bin/telemetry.py`, from the session files: the cost that pi records with each response, and the total that Claude Code records for a session that has ended | none: a metric has no trace |
 
-**Files on the machine.** `bin/telemetry.py` keeps these in `state/telemetry/` of the factory. Nothing in that folder is sent but what the records hold. `events.jsonl` grows for the life of the factory: it is the spool, and no script trims it.
+The points of the two `factory.lock.*.duration` histograms and of the three `factory.code.*` counters are deltas. To get a total, sum the points of each series, which is a metric with its attributes.
+
+**Files on the machine.** `bin/telemetry.py` keeps these in `state/telemetry/` of the factory. Nothing in that folder is sent but what the records hold. `events.jsonl` and `phases.jsonl` grow for the life of the factory, and no script trims them.
 
 | File | What it is for |
 | --- | --- |
 | `events.jsonl` | the spool: one record per line, appended by the scripts and by samples |
+| `phases.jsonl` | one line for each change of phase that a sample found: the time, the item, the phase it left and the phase it entered. Samples only append to it |
 | `cursors.json` | how far each source was exported, moved only after the collector answered 2xx |
 | `cursors.json.bad` | a `cursors.json` that could not be read, kept aside; the exporter starts from the beginning |
-| `lifecycle.json` | what the samples remember between two runs: items, phases, questions |
+| `commits.txt` | the commits that a sample has recorded, so that each is counted once |
+| `lifecycle.json` | what the samples remember between two runs: the questions, decisions, findings, signals and attention lines already recorded, the times at which questions were asked and findings opened, and the series of the gauges |
 | `lifecycle.json.bad` | a `lifecycle.json` that could not be read, kept aside |
 | `last.json` | the time and the result of the last export, shown by `--status` |
 | `daemon.pid` | the pid of the daemon |
@@ -265,3 +290,4 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 | `daemon.lock` | keeps a second daemon from starting |
 | `export.lock` | keeps two exports from running at once |
 | `sample.lock` | keeps two samples from running at once |
+| `phases.lock` | keeps an export from reading `phases.jsonl` while a sample writes it |

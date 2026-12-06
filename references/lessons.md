@@ -167,6 +167,12 @@ The round of 2026-11-27:
 
 So the plan now names the last repository change before the verify, and the time of one run. And an interface is tested with its worst-case data: the interview asks for the longest values and the widths, and the plan gives them to the screenshots and to the checklist.
 
+The round of 2026-12-04 (five features delivered in one pull request):
+- Each of the five features ran the whole test suite twice in its own proofs. The final verify took about 2 hours.
+- The pull request was merged while the macOS job of CI still ran. The job then hit its time limit, on the pull request and on the base branch.
+
+So, when features ship together, the whole suite runs at integration and not in each feature's last task. And a pull request merges only when every CI job has finished.
+
 ## 6. The orchestrator must not stop
 
 What happened:
@@ -252,6 +258,7 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 - **Approving again a document whose text did not change.** Of 16 approvals for one correction of wording, several changed only the front matter, because a design had been approved again.
 - **The approver's reading before round 0.** In three approvals it found one problem, in part, and round 0 then found 1 blocker and 9 majors in the same texts. Its value is after round 0, as a check that the findings are closed.
 - **A change to the repository after the final verify.** Three images cost two more hours of the lock.
+- **One conversation of the reviewer across items.** In the round of 2026-12-04 it covered five items, reached 1.03 million input tokens and made 37% of the cost of the round. So the role of the orchestrator and the plan now name the reviewer: one of its conversations holds one item.
 
 ## 10. Still open
 
@@ -313,6 +320,8 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 24. `bin/preflight-delivery.sh --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.
 25. An output folder for each running instance in the end-to-end harness of a repository, so that a build cannot change an instance that is running. It belongs to the repository: propose it as a maintenance item.
 26. A check that the installed copy of the skill is the commit it was installed from. That a retrospective never edits the skill is a sentence today, and `install.sh` replaces an edited copy without saying that it had changed.
+27. `bin/status.py`: a line under Attention when the context of an agent passes a threshold, so that a reviewer that nobody reset between items is seen. Today the reset is a sentence in a role and in the plan (section 9).
+28. A mode of `bin/preflight-delivery.sh` that reads `gh pr checks` and names each job of a pull request that has not finished or did not pass. Today waiting for the whole CI is a sentence (section 5).
 
 ## 12. Adopted, not yet judged by a round
 
