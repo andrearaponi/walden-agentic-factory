@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T06:59:01Z
-last_modified: 2026-12-06T06:59:01Z
-approved_fingerprint: sha256:4bf33277d43c2ab5248c468fa5fd426be5277df4916032c04115a8801e2e460a
-source_requirements_approved_at: 2026-12-05T09:34:34Z
-source_requirements_fingerprint: sha256:c126cb307720675bb4d0d52507f27376129ee1f270cead23bebad3b58de76d43
+approved_at: 2026-12-06T08:09:06Z
+last_modified: 2026-12-06T08:09:06Z
+approved_fingerprint: sha256:873c52a583623aada06b9a96bb1144ffaaa13ae03d62c94d4e23baf796f37d41
+source_requirements_approved_at: 2026-12-06T07:52:27Z
+source_requirements_fingerprint: sha256:065f02218d667d360d1f8684c8f9c018a112ea6e4aaa667b155a15c7f9d423ba
 ---
 
 # Feature Design
@@ -147,7 +147,7 @@ The OTLP/JSON encoding: lowerCamelCase field names, trace and span identifiers a
 
   This is the merge of the OpenTelemetry SDK specification: `OTEL_SERVICE_NAME` wins over a `service.name` of `OTEL_RESOURCE_ATTRIBUTES` (`R2.AC10`), which wins over the default and over the attributes the script detects. Without either, `service.name` is `walden-agentic-factory` (`R2.AC9`). The round attributes come last, so a pair of `OTEL_RESOURCE_ATTRIBUTES` cannot replace them (`R2.AC11`).
 
-  `VERSION` is a constant at the top of `scripts/telemetry.py`, next to `NAME`, equal to the `version:` of the front matter of `SKILL.md` (`0.2.1` today). A factory has no `SKILL.md` and is not a repository, so the script carries its own version; the proof of `R2.AC12` compares the two, so a release that changes one and not the other fails `tests/telemetry.test.sh`, and `CONTRIBUTING.md` names the constant among the places of a version ("Documentation"). `state/origin` is read with `errors="replace"`; a missing or unreadable file, or a line without a matching word, gives no `factory.base_commit` and no error. Only the hexadecimal word is taken, never the rest of the line, which can name the product's path.
+  `VERSION` is a constant at the top of `scripts/telemetry_core.py` (of `scripts/telemetry.py` before revision `telemetry-modules` of round `wf-r3`), next to `NAME`, equal to the `version:` of the front matter of `SKILL.md` (`0.2.1` today). A factory has no `SKILL.md` and is not a repository, so the script carries its own version; the proof of `R2.AC12` compares the two, so a release that changes one and not the other fails `tests/telemetry.test.sh`, and `CONTRIBUTING.md` names the constant among the places of a version ("Documentation"). `state/origin` is read with `errors="replace"`; a missing or unreadable file, or a line without a matching word, gives no `factory.base_commit` and no error. Only the hexadecimal word is taken, never the rest of the line, which can name the product's path.
 
   <!-- assumed: with OTEL_SERVICE_NAME unset or empty and a service.name pair in OTEL_RESOURCE_ATTRIBUTES, that pair gives service.name, as the OpenTelemetry SDK specification does and as R2.AC10 reads ("except a service.name pair when OTEL_SERVICE_NAME is set"); R2.AC9's "without one" is read as "without one from either variable", and an empty OTEL_SERVICE_NAME counts as unset, as in R2.AC9 (source: round 0 finding 0.6). -->
 - **Scope**: `{"name": "walden-agentic-factory"}`.
@@ -223,7 +223,7 @@ Pending bytes are the size of the spool minus its cursor offset, or its whole si
 
 ### Documentation (`R8`)
 
-`CONTRIBUTING.md`, the sentence that says where a version is (line 29): `VERSION` in `scripts/telemetry.py` is added to the front matter of `SKILL.md`, the first entry of `CHANGELOG.md` and the tag, with the check that keeps it equal to `SKILL.md` (the proof of `R2.AC12` in `tests/telemetry.test.sh`), so whoever changes a version learns it before a check fails (`C7`).
+`CONTRIBUTING.md`, the sentence that says where a version is (line 29): `VERSION` in `scripts/telemetry_core.py` (in `scripts/telemetry.py` before revision `telemetry-modules`) is added to the front matter of `SKILL.md`, the first entry of `CHANGELOG.md` and the tag, with the check that keeps it equal to `SKILL.md` (the proof of `R2.AC12` in `tests/telemetry.test.sh`), so whoever changes a version learns it before a check fails (`C7`).
 
 The telemetry section of `references/running.md` (section 11) changes in two places, in the style of the section and under `skills/technical-writing` and `skills/unslop`:
 
@@ -401,7 +401,7 @@ Gap lines:
 - `R7.AC7`: the mock collector must listen on a port chosen before it starts. Accepted change: `tests/mock-collector.py` takes an optional port and sets `allow_reuse_address` (Architecture, "Test harness").
 - `R1.AC1` to `R7.AC12`: proxy variables of the person who runs the tests could send loopback requests elsewhere. Accepted change: the test unsets them and sets `no_proxy=127.0.0.1` (Architecture, "Test harness").
 
-- `R2.AC12`, `R2.AC13`: a factory has no `SKILL.md` and is not a repository, so the script cannot read its version at run time. Accepted change: the constant `VERSION` in `scripts/telemetry.py`, compared with `SKILL.md` by the proof (Architecture, "OTLP JSON mapping").
+- `R2.AC12`, `R2.AC13`: a factory has no `SKILL.md` and is not a repository, so the script cannot read its version at run time. Accepted change: the constant `VERSION` in `scripts/telemetry_core.py` (in `scripts/telemetry.py` before revision `telemetry-modules`), compared with `SKILL.md` by the proof (Architecture, "OTLP JSON mapping").
 - `R2.AC15`: the operating system and the architecture are those of the machine that runs the test; a proof sees one row of the table of `host.arch` per platform (Linux `x86_64`, macOS `arm64` in CI). Proposed change: a variable that names the machine. Rejected: C2 adds no environment variable; the gap stays open (Failure Modes And Tradeoffs).
 - `R4.AC9`, `R4.AC10`, `R4.AC14`: the real user name is not chosen by the test. Platform control: `USER` and `LOGNAME` for one run (Architecture, "Cleaning a text", step 3). `R4.AC9` sets both to `zqxuser` and puts the output of `id -un` in one attribute, so only the password database can find it there, and checks it arrives as `<user>` (skipped when `id -un` has fewer than 3 characters). `R4.AC14` uses a home folder with a distinctive name, since a user called `home` is a known edge (Failure Modes And Tradeoffs), and `LOGNAME=factory`, a word of the scratch factory's path and of its home, so that a user step run before the paths leaks both. Accepted (round 0, findings 0.2 and 0.3).
 - `R4.AC3`, `R4.AC7` (round 0, finding 0.1): a user step before the secrets wrote `<user>` inside a token or a header value and stopped its redaction. Accepted change: the user step runs after the secrets (Architecture, "Cleaning a text", steps 2 and 3); the proofs hold a token and a header value that contain the run's user name, so a test keeps the order.

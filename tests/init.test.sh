@@ -109,6 +109,15 @@ done
 expect_eq "--update-scripts puts the telemetry scripts and the modules back, executable and equal ($OT R2.AC2)" "$missing" ""
 t_close R2.AC2
 
+# A factory that has bin/telemetry.py and not all its modules: one line, no traceback, status 1.
+rm -f "$F/bin/telemetry_emit.py"
+"$F/bin/telemetry.py" --status > "$SCRATCH/half.out" 2>&1
+half_rc=$?
+cp "$SKILL/scripts/telemetry_emit.py" "$F/bin/telemetry_emit.py"
+expect_eq "bin/telemetry.py without a module exits 1" "$half_rc" "1"
+expect_eq "and says in one line which module is missing, with no traceback" "$(cat "$SCRATCH/half.out")" \
+  "telemetry: bin/telemetry_emit.py is missing: run scripts/factory-init.sh <factory-dir> --update-scripts"
+
 # Nothing that exists is overwritten; --update-scripts refreshes bin/ only.
 echo "a line of the operator" >> "$F/PLAN.md"
 echo "# an old script" > "$F/bin/wait.py"

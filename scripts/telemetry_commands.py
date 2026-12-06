@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_commands.py — why a tool call failed, and the command of a tool call: its words, its dispatches, its kind.
 
 A module of bin/telemetry.py: it is imported, never run.
