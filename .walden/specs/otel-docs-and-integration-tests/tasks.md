@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T08:11:47Z
-last_modified: 2026-12-06T08:11:47Z
+last_modified: 2026-12-06T08:28:34Z
 approved_fingerprint: sha256:c760c7d29f08447a18487353dc0ef4036a7742ac9eec4297de3bf267ac7799f0
 source_design_approved_at: 2026-12-06T08:09:06Z
 source_design_fingerprint: sha256:5b432a97d3f7afbc061be862ccb030b410c9656871050c0c35ae1ae0472e299c
@@ -270,7 +270,7 @@ Conventions of every task below:
       covers: ["C6"]
   - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C5` (the factory's plan, "Integration and delivery"; revised in round `wf-otel-r2`, when the revision of `factory-metrics-and-lifecycle` changed this feature's requirements and design; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run, each once, `tests/telemetry-round.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS), whose closing line is printed only when its 16 criteria held, while the steps of tasks 1 to 7 run the criteria under the default `PATH` (`NFR1`); `tests/formats.test.sh` and `tests/lint.sh`, which print `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no document, template or test names the home folder of the person who runs it or an address of `192.168.0.0/16` (the search fails when `HOME` is empty or `/`, where it would match every line).
 
-- [ ] 9. Exempt from the Scripts table exactly the modules of `bin/telemetry.py`
+- [x] 9. Exempt from the Scripts table exactly the modules of `bin/telemetry.py`
   - Requirements: `R4.AC5`, `R4.AC6`, `C7`
   - Design: Architecture ("The checks of `tests/lint.sh`": the settings, the row `R4.AC5` of Block 1, revision `telemetry-modules`; "The cases of `tests/lint.test.sh`": the two rows of revision `telemetry-modules`; Shared files), Failure Modes And Tradeoffs (revision `telemetry-modules`), Testability Matrix (row `R4.AC5`)
   - Verification:

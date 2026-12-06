@@ -1106,6 +1106,64 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-06T07:03:36Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:7c49d5a0d1376ed6be0e018217da7654b269ff19e7d0158a11bdb75f94d94b92",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:bf3a705d28429221fbf0a9b37f34f8d3fba4b547b81c4e9e39bde27acd587e8b"
+      },
+      "requirements_fingerprint": "sha256:ca2dc2653f0ee0f7d495a8bd8c404473c928adcc4233a7b94370e1b6eae28967",
+      "design_fingerprint": "sha256:5b432a97d3f7afbc061be862ccb030b410c9656871050c0c35ae1ae0472e299c",
+      "tasks_fingerprint": "sha256:c760c7d29f08447a18487353dc0ef4036a7742ac9eec4297de3bf267ac7799f0",
+      "code_identity": "sha256:bf3a705d28429221fbf0a9b37f34f8d3fba4b547b81c4e9e39bde27acd587e8b",
+      "tree": {
+        "commit": "781c5d04465ba252123a6479dab7fa31d60942bd",
+        "paths": {
+          "tests/lint.sh": "100755:b51d7c153c4d0793638a7178a6362335caef84f8",
+          "tests/lint.test.sh": "100755:9f463651d7bc9bb692a30ead81734e7342247661"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C7": "sha256:633821ee0492e7d3da1d2f56943320aa126261473d1081bfe2a06af2ae73f543",
+          "R4.AC5": "sha256:77cf1b81dcc741222a63bfad0434bb01fce027f06a822d806c5f62318790a572",
+          "R4.AC6": "sha256:f0b89f8d2838e3652566c5903eb8702c87cb80766dcd10aba0cdac6e097f20a2"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lint.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8e3eb3b9c9f2c77daaa2b3bc5f682371e82e7b42498a41bd22ef6bd3bb9a035c",
+          "duration_ms": 289511
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9421
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T08:28:34Z"
     }
   }
 }
