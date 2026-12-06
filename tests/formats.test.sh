@@ -125,16 +125,17 @@ expect_no_grep "a finding closed as the role writes it needs no owner" 'have no 
 # given <words that start it>: a line that the template of STATUS.md gives between backticks.
 given() { grep -o "\`$1[^\`]*\`" "$SCRATCH/STATUS.template" | tr -d '`' | head -n 1; }
 DECISION=$(given '- YYYY-MM-DD HH:MM — question')
-QUESTION=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — <the question>. Options')
-DEFAULT=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — <the question>. Decided by default')
+QUESTION=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Options')
+DEFAULT=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Decided by default')
 expect_grep "the template gives the line of a decision" 'question <n> \(asked YYYY-MM-DD HH:MM\): <the decision> \(as recommended\)$' <(echo "$DECISION")
 expect_grep "the template gives the line of a question, with its risk and who waits" 'Risk: .* Waiting behind it: ' <(echo "$QUESTION")
 expect_grep "the template gives the line of a choice taken by default" 'Decided by default: ' <(echo "$DEFAULT")
+expect_grep "both put the audience field right after the bracket, never inside it" '^- \*\*<n>\*\* \(YYYY-MM-DD HH:MM, <item>\) — for <operator\|assistant>: <the question>' <(echo "$QUESTION"; echo "$DEFAULT")
 
 # The answer came at 16:00 to a question asked at 10:00.
 decision=$(printf '%s\n' "$DECISION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/7/' -e 's/<the decision>/A/')
-question=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<the question>/Which contract?/')
-default=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<the question>/Which name?/')
+question=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which contract?/')
+default=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<operator|assistant>/assistant/' -e 's/<the question>/Which name?/')
 # The names of the awk variables avoid "default", which gawk reserves.
 awk -v decision="$decision" -v question="$question" -v chosen="$default" '
   /^## Waiting on the operator/ { print decision; print "" }
@@ -147,7 +148,7 @@ expect_grep "metrics.py reads the question and the choice taken by default" 'Sti
 expect_grep "metrics.py reads the two times of the decision" '1 timed; the median came after 6\.0 hours' "$SCRATCH/metrics.out"
 status
 expect_grep "status.py counts them" '^== Waiting on the operator: 1 blocking, 1 non-blocking$' "$SCRATCH/status.out"
-expect_grep "status.py prints the blocking question" '^  8 \(2026-11-20 17:00, A1\) — Which contract\?' "$SCRATCH/status.out"
+expect_grep "status.py prints the blocking question" '^  8 \(2026-11-20 17:00, A1\) — for operator: Which contract\?' "$SCRATCH/status.out"
 
 # --- The Feature cell of the Items table: board/STATUS.md, bin/status.py, bin/approve.sh ---
 
@@ -250,6 +251,8 @@ data
 expect_eq "status.py --json reads the number, the time and the item of a question written as the template says" \
   "$(json '[d["waiting"]["blocking"][0][key] for key in ("number", "asked", "item")]')" '["8", "2026-11-20 17:00", "A1"]'
 expect_eq "and its text starts where the question does" "$(json 'd["waiting"]["blocking"][0]["text"][:15]')" "Which contract?"
+expect_eq "with the audience that the template's field names, for a question and for a choice taken by default" \
+  "$(json '[d["waiting"]["blocking"][0]["audience"], d["waiting"]["non_blocking"][0]["audience"]]')" '["operator", "assistant"]'
 expect_eq "it reads those of a choice taken by default too" \
   "$(json '[d["waiting"]["non_blocking"][0][key] for key in ("number", "asked", "item")]')" '["9", "2026-11-20 17:10", "A1"]'
 event "2026-11-21 10:00" "A1 ready"
@@ -289,8 +292,8 @@ while IFS= read -r word; do
   else n=$((n + 1)); printf '| %s | P%s | `feat-p%s` | %s | t-implementer | |\n' "$((n + 1))" "$n" "$n" "$word" >> "$SCRATCH/r5rows"; fi
 done <<< "$PHASE_LIST"
 decision5=$(printf '%s\n' "$DECISION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/7/' -e 's/<the decision>/A/')
-question5=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<the question>/Which contract?/')
-default5=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<the question>/Which name?/')
+question5=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which contract?/')
+default5=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<operator|assistant>/assistant/' -e 's/<the question>/Which name?/')
 awk -v rowsfile="$SCRATCH/r5rows" -v decision="$decision5" -v question="$question5" -v chosen="$default5" '
   /^## Waiting on the operator/ { print decision; print "" }
   { print }
