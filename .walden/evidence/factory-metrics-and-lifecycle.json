@@ -1943,6 +1943,53 @@
       "result": "passed",
       "verified_at": "2026-12-06T06:50:35Z"
     },
+    "22": {
+      "task_fingerprint": "sha256:0d645ac6bc3e59beb6b43242a8eb6f022cd63118de2b8849648e189bf5649164",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:a116a3cb8e0f436cd04d4b0074ed36ff09b97d053a61ae25a1ce8d0e2e696a67"
+      },
+      "requirements_fingerprint": "sha256:4d1b21587ce26f7d7d257692295728ea43e3a5f6cab0d3f557a75b9b08451643",
+      "design_fingerprint": "sha256:ee955037efe61a08efd3cf8234209fc72841daf13fea26ffb6562bf525bc8905",
+      "tasks_fingerprint": "sha256:93e113fbf6fc4e57211c29478e95b9aa8a42542b2e79a79cde20a9d66e9e1ca9",
+      "code_identity": "sha256:a116a3cb8e0f436cd04d4b0074ed36ff09b97d053a61ae25a1ce8d0e2e696a67",
+      "tree": {
+        "commit": "384d2d89f0e5c1d62efcb063e85cbfde680d0148",
+        "paths": {
+          "scripts/telemetry_phases.py": "100755:a581936e23c7fbc4210ad1c3aaf819a609e2898b",
+          "tests/lifecycle.test.sh": "100755:29ce0b58109a001a65e14fabeee086c64d29ab30"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R4.AC9": "sha256:d4f81ddfe14b0082ad4b5276fb0baf47a77d2fab5f73bc68b7df760bf9616f3c"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R4.AC9"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fd93100523520e842473ef1127563058ee4f5f1c5b2f523f7fb64e0267a7156c",
+          "duration_ms": 743
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T07:47:53Z"
+    },
     "3": {
       "task_fingerprint": "sha256:9304eb02eb974a019428a2eaefd4902d2bb431005219c4bb26038c986a0439cc",
       "task_fingerprint_scheme": "walden/task-definition/v2",
