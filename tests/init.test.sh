@@ -93,21 +93,30 @@ t_close R1.AC3
 
 t_open
 missing=""
-for script in telemetry.py telemetry-hook.sh; do
+for script in telemetry.py telemetry-hook.sh $(cd "$SKILL/scripts" && ls telemetry_*.py); do
   if [ ! -x "$F/bin/$script" ] || ! cmp -s "$F/bin/$script" "$SKILL/scripts/$script"; then missing="$missing $script"; fi
 done
-expect_eq "a new factory has bin/telemetry.py and bin/telemetry-hook.sh, executable and equal to the skill's ($OT R2.AC1)" "$missing" ""
+expect_eq "a new factory has bin/telemetry.py, its modules and bin/telemetry-hook.sh, executable and equal to the skill's ($OT R2.AC1)" "$missing" ""
 t_close R2.AC1
 
 t_open
-rm -f "$F/bin/telemetry.py" "$F/bin/telemetry-hook.sh"
+rm -f "$F/bin/telemetry.py" "$F/bin/telemetry-hook.sh" "$F"/bin/telemetry_*.py
 "$SKILL/scripts/factory-init.sh" "$F" --name "test round" --prefix t --update-scripts > /dev/null 2>&1
 missing=""
-for script in telemetry.py telemetry-hook.sh; do
+for script in telemetry.py telemetry-hook.sh $(cd "$SKILL/scripts" && ls telemetry_*.py); do
   if [ ! -x "$F/bin/$script" ] || ! cmp -s "$F/bin/$script" "$SKILL/scripts/$script"; then missing="$missing $script"; fi
 done
-expect_eq "--update-scripts puts both telemetry scripts back, executable and equal ($OT R2.AC2)" "$missing" ""
+expect_eq "--update-scripts puts the telemetry scripts and the modules back, executable and equal ($OT R2.AC2)" "$missing" ""
 t_close R2.AC2
+
+# A factory that has bin/telemetry.py and not all its modules: one line, no traceback, status 1.
+rm -f "$F/bin/telemetry_emit.py"
+"$F/bin/telemetry.py" --status > "$SCRATCH/half.out" 2>&1
+half_rc=$?
+cp "$SKILL/scripts/telemetry_emit.py" "$F/bin/telemetry_emit.py"
+expect_eq "bin/telemetry.py without a module exits 1" "$half_rc" "1"
+expect_eq "and says in one line which module is missing, with no traceback" "$(cat "$SCRATCH/half.out")" \
+  "telemetry: bin/telemetry_emit.py is missing: run scripts/factory-init.sh <factory-dir> --update-scripts"
 
 # Nothing that exists is overwritten; --update-scripts refreshes bin/ only.
 echo "a line of the operator" >> "$F/PLAN.md"
