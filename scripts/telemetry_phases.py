@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_phases.py — the transition log of the phases of the items.
 
 A module of bin/telemetry.py: it is imported, never run.
