@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_record.py — the record of the spool: its checks and its numbers.
 
 A module of bin/telemetry.py: it is imported, never run.
