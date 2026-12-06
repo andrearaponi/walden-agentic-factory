@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-06T06:22:53Z
-last_modified: 2026-12-06T06:22:53Z
-approved_fingerprint: sha256:5d40c15b99b2232dc4daa7b92e7e6b6492ecffd1af261e8a5adb7d7df05770f0
+status: draft
+approved_at: 
+last_modified: 2026-12-06T06:38:23Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -60,7 +60,7 @@ In this document:
 - *a response* is a `gen_ai.chat` span that `agent-session-tracing` makes from a session file; *the metrics of the responses* are `gen_ai.client.token.usage`, `gen_ai.client.operation.duration` and `factory.cost.usd`;
 - *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file, the total that the CLI writes for the whole session when the session ends, by `/clear` or by the end of its process (revision `close-session-costs`, Introduction); *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
 - *the disk limit* is the number of free gigabytes under which `bin/status.py` lists the disk under Attention: the value of `FACTORY_LOW_DISK_GB` in its environment, or 20 when it is unset or empty;
-- *a Claude Code agent of the factory* is an agent whose row of `team.tsv` has the kind `claude` and that Herdr lists, by its name, in the pane that `state/panes.tsv` records for it, as `bin/close.py` already finds the agents that run; *its status* is the status that Herdr gives it (`idle`, `done`, `working`, `blocked`), and the agent is *free* when its status is `idle` or `done`;
+- *a Claude Code agent of the factory* is an agent whose row of `team.tsv` has the kind `claude` and that Herdr lists, by its name, in the pane that `state/panes.tsv` records for it, as `bin/close.py` already finds the agents that run; *its status* is the status that Herdr gives it (`idle`, `done`, `working`, `blocked` or `unknown`), and the agent is *free* when its status is `idle` or `done`;
 - *the open session* of a Claude Code agent of the factory is the newest of the Claude Code session files that `agent-session-tracing` reads for the factory and gives to that agent, when that file has no line of type `cost-state`;
 - *the wait for the sessions* is at most 15 seconds, counted from the moment `bin/close.py` has sent its last `/clear`.
 
