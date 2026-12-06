@@ -39,7 +39,7 @@ R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
 R16.AC1 R16.AC2 R16.AC3 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 R17.AC5 R17.AC6 R17.AC7 R17.AC8 \
 R18.AC1 R18.AC2 \
-R19.AC1 R19.AC2 R19.AC3 R19.AC4 R19.AC5 R19.AC6 R19.AC7 "
+R19.AC1 R19.AC2 R19.AC3 R19.AC4 R19.AC5 R19.AC6 R19.AC7 R19.AC8 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -2669,6 +2669,21 @@ c_R19_AC7() {
   end_crit
 }
 
+c_R19_AC8() {
+  begin R19.AC8
+  eq "one sentence of step 6 of SKILL.md names bin/close.py, a session still open, the export of the second run and bin/agents.py remove" \
+    "$(python3 -B -c '
+import sys
+items = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l.startswith("6. Close the round.")]
+needles = ("bin/close.py", "still open", "the export of the second run", "bin/agents.py remove")
+print(len(items), any(all(n in s for n in needles) for i in items for s in i.split(". ")))' "$SKILL/SKILL.md")" "1 True"
+  RC=0; "$F/bin/close.py" --help > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/close.py --help exits 0" "$RC" 0
+  has "its help says that a session is still open" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "whose session is still open"
+  has "its help says that the cost reaches the export of the second run" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "reaches the export of the second run"
+  end_crit
+}
+
 c_R19_AC6() {
   begin R19.AC6; start_mock
   R19_EP=$(ep "$M_PORT"); r19_sessions
@@ -2703,10 +2718,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 115 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (115)"
+  if [ "$HELD_N" -eq 116 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (116)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (115)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (116)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish

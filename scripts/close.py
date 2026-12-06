@@ -38,6 +38,11 @@ that cannot be known: outside Herdr, with agents recorded in state/panes.tsv. A 
 with a folder that this user cannot empty is not removed either: git would take it off its
 list first, and then leave its files behind.
 
+While telemetry is enabled, the first run of bin/close.py names on standard error each
+Claude Code agent whose session is still open: the cost of the sessions still open is
+written when their agents stop, and reaches the export of the second run, after
+bin/agents.py remove.
+
 It commits nothing in the product: the operator reads what changed there, and commits.
 It can be run again: the copies are made anew.
 Exit status: 0 closed, 1 it could not, 2 a wrong argument.

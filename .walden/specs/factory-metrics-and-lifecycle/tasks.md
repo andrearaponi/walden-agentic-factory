@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:39:52Z
-last_modified: 2026-12-06T07:50:42Z
+last_modified: 2026-12-06T07:51:17Z
 approved_fingerprint: sha256:2063a9874533afaa4899b0e591ae5e38bc54ad3503ab436d32fe99446126fc5a
 source_design_approved_at: 2026-12-06T07:35:04Z
 source_design_fingerprint: sha256:0741c0ae30a2891eedcc5ae052d59a23cd3f715ba6663cdaea1d1ed2cbc31937
@@ -823,7 +823,7 @@ Conventions of every task below:
     - `R19.AC5`: the endpoint set, `team.tsv` and `state/panes.tsv` naming `t-impl` (`claude`); one run with `HERDR_ENV` unset, one with a stand-in whose `agent list` exits 1: each prints that line exactly once. Contrast: `team.tsv` naming `t-impl` as `pi`: no such line.
     - `R19.AC7`: the runs of `R19.AC1`, `R19.AC2` and `R19.AC5`: each exits 0.
 
-- [ ] 25. Say it next to the close steps of the guide and in the help of `bin/close.py`
+- [x] 25. Say it next to the close steps of the guide and in the help of `bin/close.py`
   - Requirements: `R19.AC8`, `C12`
   - Design: Architecture (same section: "What the guide and the script say"), Testability Matrix (row `R19.AC8`)
   - Verification:
