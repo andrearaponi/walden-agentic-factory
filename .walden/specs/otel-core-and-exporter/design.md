@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T12:50:21Z
-last_modified: 2026-12-05T12:50:21Z
-approved_fingerprint: sha256:0417465a1208bada2eb9e22ae00ad39662ad6eecc356aa03074583bc32b5a018
-source_requirements_approved_at: 2026-12-05T09:34:34Z
-source_requirements_fingerprint: sha256:c126cb307720675bb4d0d52507f27376129ee1f270cead23bebad3b58de76d43
+status: draft
+approved_at: 
+last_modified: 2026-12-06T06:24:16Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -336,7 +336,7 @@ Mode: review of the drafted design (the revision of round `wf-otel-r2` adds the 
 | `R3.AC8` | record with `span_id`, `parent_span_id` | span ids | the written values | example | inner loop | none |
 | `R4.AC1` | content with marker; capture `metadata`, unset, `verbose` | all bodies | marker absent | example | inner loop | none |
 | `R4.AC2` | capture `full` | span attributes | marker present | example | inner loop | none |
-| `R4.AC3` | one sample of each secret kind in attrs and content, `full`: `Bearer` token, `ghp_`, `github_pat_`, `sk-` tokens, a PKCS#8 `BEGIN PRIVATE KEY` block and a `BEGIN RSA PRIVATE KEY` block, `password="…"`, `{"api_key": "…"}`, `GITHUB_TOKEN=…`, `Authorization: Basic …`, an attribute named `access_token`; with `USER` and `LOGNAME` set to `zqxuser`, the tokens `sk-zqxuser-0123456789abcdefABCDEF` and `Bearer zqxuser.abcdefghijklmnop`; beside them the text `gen_ai.usage.input_tokens=1500` and the integer attribute `gen_ai.usage.input_tokens` = 1500 | bodies | each sample absent, `[REDACTED]` present, no `sk-<user>` and no `Bearer <user>`; the text `input_tokens=1500` and `intValue` `"1500"` present | example | inner loop | none |
+| `R4.AC3` | one sample of each secret kind in attrs and content, `full`: `Bearer` token, `ghp_`, `github_pat_`, `sk-` tokens, a PKCS#8 `BEGIN PRIVATE KEY` block and a `BEGIN RSA PRIVATE KEY` block, `password="…"`, `{"api_key": "…"}`, `GITHUB_TOKEN=…`, `Authorization: Basic …`, an attribute named `access_token`; with `USER` and `LOGNAME` set to `zqxuser`, the tokens `sk-zqxuser-0123456789abcdefABCDEF` and `Bearer zqxuser.abcdefghijklmnop`; beside them the text `gen_ai.usage.input_tokens=1500` and the integer attribute `gen_ai.usage.input_tokens` = 1500; then, with `USER` and `LOGNAME` set to `redacted`, a `Bearer` token and the text `redacted wrote` | bodies | each sample absent, `[REDACTED]` present, no `sk-<user>` and no `Bearer <user>`; the text `input_tokens=1500` and `intValue` `"1500"` present; with the user `redacted`: `Bearer [REDACTED]` and `<user> wrote` | example | inner loop | none |
 | `R4.AC4` | 70000-byte ASCII value; multi-byte value across 65536 | attribute bytes | ≤ 65536; valid UTF-8 | example | inner loop | none |
 | `R4.AC5` | same span; a span without long text | `truncated` attribute | `true`; absent | example | inner loop | none |
 | `R4.AC6` | an attribute of 65519 bytes of `a`, a space, a 40-character `ghp_` token from byte 65520 to 65560 (across 65536), a space and 100 bytes of `z` | body; attributes | `ghp_` and the token's last 36 characters absent; `[REDACTED]` present (it ends at byte 65530, before the cut); `truncated` = `true` | example | inner loop | none |
@@ -409,6 +409,7 @@ Gap lines:
 - `R4.AC12`: the expected texts are computed by the test from the definition of a dash-encoded path in the requirements, not by the script. No change.
 - `R8.AC1` to `R8.AC5`: the oracle is the presence of the words that each acceptance check names; it does not judge the prose, which the reviewer reads. No change.
 
+- `R4.AC3` (round `wf-r3`, item B, follow-up of the nit 0.13 of round `wf-otel-r2`): the step on user names spares `[REDACTED]` when the user is called `redacted` (Architecture, "Cleaning a text", step 3), and no row said so; the check `a user called redacted leaves [REDACTED] as it is` of `c_R4_AC3` in `tests/telemetry.test.sh` already holds it. The row now names that case; no change to the design or to the check.
 Revision: one proposed change was rejected (`R2.AC15`, a variable to choose the machine). No criterion is unverifiable.
 
 ## Requirement Coverage
