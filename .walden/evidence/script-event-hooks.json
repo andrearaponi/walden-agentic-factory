@@ -674,7 +674,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:f3ffe6b76a04aefe32ff67b5c6aa95e72c978b9f6cb33773a2e3291c909fa91b",
-          "duration_ms": 1104
+          "duration_ms": 1138
         },
         {
           "command": [
