@@ -15,11 +15,17 @@
 #   4. whatever the outcome, it sources hooks/<resource>.post.sh, if present, to put the
 #      shared state back, and releases the lock.
 # It exits with the command's own exit status; its messages go to stderr, so the output of
-# the command stays clean for proofs that match on it. --timeout 0 (the default) waits
-# without limit for the lock; when the limit passes it exits 75 without running the command.
-# --run-timeout 0 (the default) lets the command run without limit; when the limit passes
-# the wrapper stops the command with SIGTERM (then SIGKILL after 5s), runs the post hook,
-# logs a timed-out incident, releases the lock cleanly, and exits 124.
+# the command stays clean for proofs that match on it.
+#
+# The limits. --timeout, --poll and --run-timeout take whole seconds (--poll at least 1): any
+# other value exits 2 before the lock is taken. --timeout 0 (the default) waits without limit
+# for the lock; when the limit passes it exits 75 without running the command. A call gives up
+# within one try of its limit, whatever --poll is: each sleep is at most the time left.
+# --run-timeout 0 (the default) lets the command run without limit. With a limit, the command
+# runs in a process group of its own; when the limit passes the wrapper ends the whole group,
+# so a child of the command cannot outlive it: SIGTERM, then SIGKILL after 5s. It then runs the
+# post hook, logs a timed-out incident, releases the lock cleanly, and exits 124. A SIGTERM,
+# SIGINT or SIGHUP sent to the wrapper ends the group the same way.
 #
 # A dirty resource. When a holder stops before its post hook finished (it was killed, the
 # machine restarted, the hook failed), the shared state can still be what the command

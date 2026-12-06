@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:46:32Z
-last_modified: 2026-12-06T07:57:45Z
+last_modified: 2026-12-06T08:06:47Z
 approved_fingerprint: sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b
 source_design_approved_at: 2026-12-06T06:59:01Z
 source_design_fingerprint: sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a
@@ -642,7 +642,7 @@ Conventions of every task below:
     - `R13.AC10`: `--run-timeout 10 -- sh -c 'exit 7'` exits 7; `--run-timeout 10 -- true` exits 0.
     - `R13.AC11`: `printf 'line\n' | with-lock.sh r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` prints `[]`.
 
-- [ ] 20. Say the limits in the usage comment, and run the whole file of `bin/with-lock.sh`
+- [x] 20. Say the limits in the usage comment, and run the whole file of `bin/with-lock.sh`
   - Requirements: `C10`
   - Design: Architecture ("The limits of a call": the usage comment), Verification Plan (revision `lock-timeouts`)
   - Verification:
