@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T14:19:45Z
-last_modified: 2026-12-05T14:19:45Z
-approved_fingerprint: sha256:3bd06089138525343184eea776e38f6a68b5e9b924d63c39aaba4cdaf7a11dcd
-source_requirements_approved_at: 2026-12-05T14:18:59Z
-source_requirements_fingerprint: sha256:7c5b86d3f0f368bd490639eec27ab055bb3bc3502d7c02f2ded2efc4527ba185
+approved_at: 2026-12-06T06:59:01Z
+last_modified: 2026-12-06T06:59:01Z
+approved_fingerprint: sha256:ee955037efe61a08efd3cf8234209fc72841daf13fea26ffb6562bf525bc8905
+source_requirements_approved_at: 2026-12-06T06:11:59Z
+source_requirements_fingerprint: sha256:4d1b21587ce26f7d7d257692295728ea43e3a5f6cab0d3f557a75b9b08451643
 ---
 
 # Feature Design
@@ -20,6 +20,7 @@ Three scripts change, and one test file is added:
 | `scripts/agents.py` | `up` runs `bin/telemetry.py --daemon` after it has started the team, when telemetry is enabled |
 | `scripts/status.py` | the text has one more line, `telemetry: …`, when telemetry is enabled; `--json` is unchanged |
 | `tests/lifecycle.test.sh` | new: the checks of this feature |
+| `scripts/telemetry.py`, `tests/lifecycle.test.sh` | revision `item-id-records` (round `wf-r3`): `record_transitions` gives each `item.phase` span record the attribute `factory.item.id`; one check, `c_R4_AC9` |
 | `references/running.md` | revision `wf-otel-r2`: in the catalog table of the telemetry section, the row of `review.finding` becomes two rows, `review.finding.opened` and `review.finding.closed`, with the same kind, writer and trace (see "What the revision changes for the checks of other features") |
 | `tests/formats.test.sh`, `tests/telemetry-round.test.sh` | revision `wf-otel-r2`: the name `review.finding` becomes `review.finding.opened` in the checks of `otel-docs-and-integration-tests` `R5.AC5` and `R6.AC1` (see "What the revision changes for the checks of other features") |
 | `tests/telemetry.test.sh` | two lines: it unsets `HERDR_ENV`, and its check `c_R7_AC4` waits for a span instead of any request (see "What the sampling changes for the tests of `otel-core-and-exporter`") |
@@ -109,9 +110,11 @@ In the sample (step 3 of "Taking a sample"), for each item `i` of `## Items` wit
 
 - `last` is `None`: append `{time: T6, item: i, from: null, to: p}`; no span.
 - `last.to == p`: nothing (`R12.AC2`: a sample that changes no phase does not open the file for writing).
-- otherwise: with `t = max(T6, last.time)`, append `{time: t, item: i, from: last.to, to: p}`, then the span record `{"v":1, "kind":"span", "name":"item.phase", "span_id": phase_span_id(round_id, i, last), "item": i, "start": last.time, "end": t, "attrs": {"factory.item.phase": last.to, "factory.item.next_phase": p, "factory.item.phase.entry_seen": last.from is not None}}` (`R4.AC1` to `R4.AC6`). It has no `parent_span_id`: `agent-session-tracing` (`agent-session-tracing#R10.AC4`) exports a spool span without a parent as a child of the `factory.item` span of its item (`R4.AC7`).
+- otherwise: with `t = max(T6, last.time)`, append `{time: t, item: i, from: last.to, to: p}`, then the span record `{"v":1, "kind":"span", "name":"item.phase", "span_id": phase_span_id(round_id, i, last), "item": i, "start": last.time, "end": t, "attrs": {"factory.item.phase": last.to, "factory.item.next_phase": p, "factory.item.phase.entry_seen": last.from is not None, "factory.item.id": i}}` (`R4.AC1` to `R4.AC6`; `factory.item.id` by the revision `item-id-records`, `R4.AC9`). It has no `parent_span_id`: `agent-session-tracing` (`agent-session-tracing#R10.AC4`) exports a spool span without a parent as a child of the `factory.item` span of its item (`R4.AC7`).
 
 The `item.phase` records are appended to the spool right after the lines of the log, still under `phases.lock`. The log line comes first: a sample killed between the two loses that one span (the next sample finds the phase already in the log); the other order would send the span twice with two different ends under one identifier.
+
+**Revision `item-id-records` (round `wf-r3`).** The attribute `factory.item.id` is written into the record, in its `attrs`, by `record_transitions`, the function that builds the record (`scripts/telemetry.py` on `origin/main`; item 0 of the round, which moves the functions of that file into modules beside it, puts it in `scripts/telemetry_phases.py` in its work in progress). Its value is `i`, the same item as the field `item` of the record that gives the span its trace, so the two cannot disagree. The board logs already carry it the same way (`_item_log`, `R14.AC1`). A spool record is version 1 whatever its attributes, so the spool does not change. An `item.phase` record appended before the revision and exported after it has no `factory.item.id`. The documentation step of the round (PLAN, "Integration and delivery") extends the sentence of `references/running.md` section 11, "The phase of an item", that lists what an `item.phase` span carries and names `factory.item.id` only for the board logs: after this revision `factory.item.id` is also on `item.phase`, `lock.run`, the incident logs of `bin/with-lock.sh`, `walden.approve`, `delivery.preflight` and `factory.git.commit` (round 0, finding 0.2). No test reads that text.
 
 `items` of the sampler state is no longer read or written: the log is the one record of phases. A factory whose `lifecycle.json` holds `items` from before the revision starts the log at its first sample after it, as a factory with no state does.
 
@@ -358,6 +361,8 @@ Revision `wf-otel-r2`. `C9` lets the revision change the test files that check `
 - Revision of item F: `scripts/telemetry.py` is also changed by A (`agent-session-tracing`: the reader of session files, its cursor entry, the closing pass and the batches, where F adds `cost`, `cost_added`, the condition of a cost to add and the `/v1/metrics` request of a batch), B (the sampler and `Context`: F changes only `gauges` and `UNITS` in the sampler), C (`exporter-redaction-payload-resource`: `to_metric`, the payload, the resource: F does not touch them), D and E (`script-event-hooks`: `histogram_metric`, `sum_metric`, `series`; F adds the parameter `value_key` to `sum_metric`, with a default that keeps E's behaviour, and leaves `histogram_metric` unchanged). Order: A, B, C, D, E, then F; F merges each of them again when its code lands, and builds on their functions. `tests/lifecycle.test.sh`: B first (its revision of the closing count, 89), F after (107, and the lists of metric names of `R2.AC1`, `R3.AC6`, `R3.AC9`). `references/running.md`, the catalog table: A, B and E add or change rows, F adds four; the merge keeps every row. `cursors.json`: A adds `tree` and the `session` fields, E `series`, F two fields of A's `session` object.
 - For `otel-docs-and-integration-tests` (E): `--sample`, `--sample-interval`, the `telemetry:` line of `bin/status.py`, `state/telemetry/lifecycle.json` and `sample.lock`, and the daemon that `bin/agents.py up` starts are to be documented.
 
+- Revision `item-id-records` (round `wf-r3`): `scripts/telemetry.py` is split into modules by item 0, merged first; the tasks of this revision start once 0 is merged into this worktree, and name the module where `record_transitions` then is. `tests/lifecycle.test.sh` (its `CRITERIA` and the count 107 of its closing line) and the three documents of this feature are also changed by item C (revision `close-session-costs`); this revision is merged first, and C merges its branch before C's design.
+
 ## Options Considered
 
 1. **Chosen: the sampler in `bin/telemetry.py`, reading `bin/status.py --json` as a program and the boards itself.** One process owns the spool format, the settings and the daemon. `bin/status.py --json` is the factory's own reading of its state, so the gauges count what the operator sees. The boards are read directly because R4 to R7 must hold when `bin/status.py` fails (`R2.AC7`), and because `--json` gives neither the decisions, the findings nor the signals.
@@ -377,6 +382,8 @@ Revision `wf-otel-r2`. `C9` lets the revision change the test files that check `
 15. **Revision of item F: the token type written without the cleaner, against an exception for its name in the rule of `otel-core-and-exporter`.** An exception in the exporter would reopen `otel-core-and-exporter` and let a spool attribute of that name through from any writer; a literal of the code needs no cleaning (operator's question 101, option A).
 
 ## Simplicity And Elegance Review
+
+- Revision `item-id-records`: one key in the `attrs` of a record that the sample already builds; no new record, file or option.
 
 - One mode, one option, one state file, one lock. The sample is a function of the time `T`, the answer of `bin/status.py` and the files of the board; it appends records and writes one state file.
 - The readers follow the rules that `bin/status.py` and `bin/metrics.py` already apply to the same files, so the backend counts what `bin/status.py` shows. The rules are restated in this script, as `bin/metrics.py` restates those of `bin/status.py`, because no script of the factory imports another.
@@ -433,6 +440,8 @@ Revision `wf-otel-r2`. The new and changed criteria are proven in `tests/lifecyc
 
 Revision of item F. The criteria of `R15` to `R18`, `R3.AC2` and `R3.AC12` are proven in `tests/lifecycle.test.sh`, one function per criterion, through `--sample`, `--once`, `--final` and the daemon, and the requests that the mock received ("Tests"). Their proofs need the code of `agent-session-tracing` (the `gen_ai.chat` records, the cursor entry, the closing pass) and of `script-event-hooks` (`histogram_metric`, `sum_metric`, `series`): the tasks of this revision that need them come after both are merged here (`C10`). Cost: about 20 more scratch factories at 0.5 to 1 second; `R17.AC7` runs a daemon for a few seconds.
 
+Revision `item-id-records` (round `wf-r3`). `R4.AC9` is proven in `tests/lifecycle.test.sh` by a new function `c_R4_AC9`, built like `c_R4_AC2`: two samples around a change of the Phase cell of `A`, then `--once` against the mock collector. Its check ends its name with `(factory-metrics-and-lifecycle R4.AC9)`, and the function ends with `ok    criterion holds (factory-metrics-and-lifecycle R4.AC9)`. `R4.AC9` joins the list `CRITERIA` of the file, and the count of the closing line of a whole run goes from 107 to 108. Cost: one scratch factory and two samples, about a second.
+
 ### Testability Matrix
 
 Mode: review of the drafted design (the revision of item F replaces the rows of `R2.AC1`, `R3.AC2`, `R3.AC6` and `R3.AC9`, and adds those of `R3.AC12` and `R15` to `R18`; the revision of round `wf-otel-r2` replaces the rows of `R2.AC3`, `R2.AC7`, `R4.AC1`, `R4.AC4`, `R5.AC8` and `R6`, and adds those of `R4.AC7`, `R4.AC8`, `R5.AC13` to `R5.AC15`, `R12`, `R13` and `R14`). Language: Python 3.9 standard library and bash 3.2. Footprint: `scripts/telemetry.py` (`parse_args`, `run`, `start_daemon`, `daemon_loop`, `write_whole`, `ensure_state`, `read_settings`, `disabled_reason`; new `sample`; in the revision `_board_records`, `valid_lifecycle`, `read_items`, `Context`, `Reader.item_attrs`, `sha`, `round_id`, `write_line`), the requirements of `agent-session-tracing` at 8cc87b2 (`agent-session-tracing#R7.AC5`, its R9 and R10), `scripts/status.py` (`sections`, `items`, `QUESTION`, `board_of`, `findings_without_owner`, `held_too_long`, `setting`, `main`), `scripts/metrics.py#ASKED`, `scripts/agents.py` (`cmd_up`, `start_agent`, `main`), `scripts/with-lock.sh` (owner line), `tests/lib.sh` (`new_factory`, `wait_for`, `json_of`), `tests/mock-collector.py`, `tests/telemetry.test.sh` (frame, `c_R7_AC4`, `c_R4_AC7`), `tests/hooks.test.sh` of `script-event-hooks` (its checks that run `bin/agents.py up`, as its approved tasks describe them), the stand-in Herdr of `tests/agents.test.sh`, the templates `assets/factory/board/STATUS.md`, `assets/factory/board/_ITEM.md`, `assets/factory/RETRO.md`.
@@ -472,6 +481,7 @@ Mode: review of the drafted design (the revision of item F replaces the rows of 
 | `R4.AC6` | the spans of `R4.AC2` | `factory.item.phase.entry_seen` | `false`; `true` | example | inner loop | none |
 | `R4.AC7` | the samples of `R4.AC2`; `--final` | `parentSpanId` of each `item.phase`; `spanId` of the `factory.item` span of `A` | equal | example | inner loop | none: needs the code of `agent-session-tracing` (`agent-session-tracing#R10.AC4`) |
 | `R4.AC8` | sample with `A` in `spec`; `lifecycle.json` = `not json`; sample; cell to `implementation`; sample | `item.phase` lines per sample; lines of `A` in `phases.jsonl`; span attributes | 0 then 1; one line, then two; `spec`, `entry_seen` `false`, start = first sample's line time | example | inner loop | none |
+| `R4.AC9` | sample with `A` in `spec`; the Phase cell of `A` changed to `round 0 (design)`; sample; `--once` | the received `item.phase` span: its attribute `factory.item.id`, its `traceId` | `A`, the item the test wrote in the board; the `traceId` of item `A` that the test computes with `hashlib` | example | inner loop | none |
 | `R5.AC1` | one Blocking, one Non-blocking question; two samples | `operator.question` lines per sample | 2; 0 | example | inner loop | none |
 | `R5.AC2` | the same | `operator.question.number`, `.blocking` at the mock | their numbers; `true`, `false` | example | inner loop | none |
 | `R5.AC3` | a Non-blocking line with `Decided by default: A` | `operator.question.by_default` | `true` for it; `false` for the Blocking one | example | inner loop | none |
@@ -580,6 +590,7 @@ Changes after round 0 (findings 0.1 to 0.4), all accepted:
 
 - Revision of item F, after task 18 was blocked (operator's question 101): the cleaner of `otel-core-and-exporter` redacts the value of `gen_ai.token.type`, a name that holds `token`, so `R15.AC1` to `R15.AC4` could not hold: the four token series merged into one point. Accepted change: `response_metrics` appends the token type to the cleaned attributes of a token observation as a literal list item that does not pass through the cleaner; `histogram_metric` stays E's ("Revision of item F: the metrics of the responses"). No criterion and no proof changes, and the oracles of `R15` stay the literals of the requirements. A negative cost counts as 0, so that `R17.AC3` (a monotonic sum) holds where it meets `R17.AC1`; no check provokes a negative cost (requirements, the note of `R17`).
 - Revision of item F, after round 0 (findings 0.2 to 0.6): the cost is read with `_number`, as every number of `agent-session-tracing` (0.2); the premise of a running total is withdrawn and a lower total adds nothing (0.3, Failure Modes); a cost to add with no record is posted alone, with a check in the row of `R17.AC5` (0.4); the times of a point when a cycle reads two files of one series are stated in Failure Modes (0.5); `agent.role` only when the row has a role, in the requirements' table and `R3.AC2` (0.6). Finding 0.1 (sessions alive at the close add no cost) is written as option A of the operator's question 81, provisionally, in the requirements' note, their Out Of Scope and Failure Modes; no proof changes.
+- `R4.AC9` (revision `item-id-records`): no gap. The oracle is the item that the test writes in `## Items`, and the `traceId` that the test computes from the formulas of `otel-core-and-exporter` ("Identifiers"), never one read from the script.
 No criterion is unverifiable.
 
 ## Requirement Coverage
@@ -589,7 +600,7 @@ No criterion is unverifiable.
 | `R1` | `--sample` returns before any file or process when disabled; `start_telemetry_daemon` returns when disabled; `telemetry_line` returns `None` when disabled; checks R1.AC1–AC4 and `tests/status.test.sh` |
 | `R2` | Command line (`--sample`, `--sample-interval`); Taking a sample; Running `bin/status.py`; The daemon; checks R2.AC1–AC9 |
 | `R3` | The gauges (revision of item F: one `factory.agents` point per agent, `factory.disk.min_free_gb` from `disk_limit`); `phase_of`; points in the sampler state; checks R3.AC1–AC12 |
-| `R4` | The transition log (lines, `item.phase` records, `phase_span_id`); `phase_of`; checks R4.AC1–AC8 |
+| `R4` | The transition log (lines, `item.phase` records with `factory.item.id`, `phase_span_id`); `phase_of`; checks R4.AC1–AC9 |
 | `R5` | Reading `board/STATUS.md` (questions, decisions); Times of the boards; questions found in decisions and the asked time of a decision (The board logs in the trace of their item); `questions`, `asked` and `decisions` of the state; checks R5.AC1–AC15 |
 | `R6` | Reading the board of an item; the table of findings (The board logs in the trace of their item); `findings` and `opened` of the state; checks R6.AC1–AC9 |
 | `R7` | Reading `RETRO.md`; Times of the boards; `signals` of the state; checks R7.AC1–AC4 |
