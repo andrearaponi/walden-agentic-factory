@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T10:21:39Z
-last_modified: 2026-12-05T10:21:39Z
-approved_fingerprint: sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f
-source_design_approved_at: 2026-12-05T09:44:13Z
-source_design_fingerprint: sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169
+status: draft
+approved_at: 
+last_modified: 2026-12-06T07:51:28Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
