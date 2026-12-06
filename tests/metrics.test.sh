@@ -47,6 +47,7 @@ cat > "$F/board/STATUS.md" <<'EOF'
 - 2026-11-20 10:00 — A1 preparation: worktrees and board
 - 2026-11-20 12:00 — A10 preparation
 - 2026-11-20 14:30 — A1 ready
+- 2026-11-20 16:45 — A1 ready again after a fix
 EOF
 
 cp "$F/board/_ITEM.md" "$F/board/A1-feat-a.md"
@@ -73,6 +74,7 @@ EOF
 "$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
 expect_eq "metrics.py runs" "$?" "0"
 expect_eq "hours from the first log line to ready" "$(cell A1 Hours)" "4.5"
+expect_eq "an item logged ready twice keeps the first time" "$(cell A1 Ready)" "11-20 14:30"
 expect_eq "turns that ended with DONE" "$(cell A1 DONE)" "10"
 expect_eq "turns that ended with BLOCKED" "$(cell A1 BLOCKED)" "1"
 expect_eq "review rounds: the old closing line and the one with commits both count" "$(cell A1 "Review rounds")" "4"
