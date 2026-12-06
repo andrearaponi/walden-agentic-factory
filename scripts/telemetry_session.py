@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_session.py — the state that a session reader keeps and its checks, and the items of the round.
 
 A module of bin/telemetry.py: it is imported, never run.

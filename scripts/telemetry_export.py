@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_export.py — the export of the sessions, the closing pass, the roots, an export pass and the spool.
 
 A module of bin/telemetry.py: it is imported, never run.
