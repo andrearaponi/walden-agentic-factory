@@ -144,10 +144,12 @@ DOCS = documents()
 TEXT = {path: read(path) for path in DOCS}
 
 def settings_of_source():
-    tree = ast.parse(read("scripts/telemetry.py"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
-            return list(ast.literal_eval(node.value))
+    # bin/telemetry.py and its modules, scripts/telemetry_*.py: SETTINGS is in one of them.
+    for path in ["scripts/telemetry.py"] + sorted(glob.glob("scripts/telemetry_*.py")):
+        tree = ast.parse(read(path))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
+                return list(ast.literal_eval(node.value))
     return None
 
 def usage_options():
@@ -161,9 +163,9 @@ def usage_options():
 SETTINGS = settings_of_source()
 OPTIONS = usage_options()
 if SETTINGS is None:
-    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py has no SETTINGS"])
-    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py has no SETTINGS"])
-    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py has no SETTINGS"])
+    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
+    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
+    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
 else:
     NAME = re.compile(r"(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])")
     bad = []
@@ -225,7 +227,9 @@ check("R4.AC4", "the endpoints the documents give are loopback or a placeholder"
 table = section(TEXT["SKILL.md"], ["Scripts"], 2) or ""
 named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
-      [name for name in sorted(os.listdir("scripts")) if not name.startswith("factory-") and name not in named])
+      [name for name in sorted(os.listdir("scripts"))
+       if not name.startswith("factory-") and not name.startswith("telemetry_") and name not in named])
+# scripts/telemetry_*.py are the modules of bin/telemetry.py: imported by it, never run, and named in its row.
 
 # ---- Block 2: what the documents say ----
 def has(text, *words):

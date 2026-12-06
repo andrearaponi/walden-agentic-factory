@@ -10,15 +10,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -45,8 +67,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9377
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9230
         },
         {
           "command": [
@@ -55,8 +77,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9348
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9245
         },
         {
           "command": [
@@ -65,8 +87,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9404
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9438
         },
         {
           "command": [
@@ -75,8 +97,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9423
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9418
         },
         {
           "command": [
@@ -85,8 +107,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9238
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9336
         },
         {
           "command": [
@@ -95,8 +117,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9229
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9410
         },
         {
           "command": [
@@ -106,11 +128,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:6850fa1a06fb9905718ee027d96566ff87713ff94a3c2dfa70d4c266d32b21b1",
-          "duration_ms": 262168
+          "duration_ms": 263942
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "2": {
       "task_fingerprint": "sha256:20501cce69214e7b5392b9935a47f5dbfa5c3b0c848937a65cb415b71aa6aee0",
@@ -120,15 +142,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -150,8 +194,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9333
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9308
         },
         {
           "command": [
@@ -160,8 +204,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9381
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9477
         },
         {
           "command": [
@@ -170,12 +214,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9256
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9312
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "3": {
       "task_fingerprint": "sha256:211ad11145396a89ed3bc6e1a113ea5e296ff4ee72a6bedd7e711d9c8b8dfee8",
@@ -185,15 +229,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -227,8 +293,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9398
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9300
         },
         {
           "command": [
@@ -237,8 +303,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9238
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9243
         },
         {
           "command": [
@@ -247,8 +313,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9275
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9473
         },
         {
           "command": [
@@ -257,8 +323,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9409
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9413
         },
         {
           "command": [
@@ -267,8 +333,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9440
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9261
         },
         {
           "command": [
@@ -277,7 +343,7 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
           "duration_ms": 9306
         },
         {
@@ -287,7 +353,47 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9228
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9260
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9257
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9252
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
           "duration_ms": 9455
         },
         {
@@ -297,8 +403,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9406
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9274
         },
         {
           "command": [
@@ -307,8 +413,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9428
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9463
         },
         {
           "command": [
@@ -317,8 +423,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9435
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9481
         },
         {
           "command": [
@@ -327,52 +433,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9470
-        },
-        {
-          "command": [
-            "bash",
-            "tests/lint.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9294
-        },
-        {
-          "command": [
-            "bash",
-            "tests/lint.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9235
-        },
-        {
-          "command": [
-            "bash",
-            "tests/lint.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9233
-        },
-        {
-          "command": [
-            "bash",
-            "tests/lint.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9229
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9462
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "4": {
       "task_fingerprint": "sha256:403df6efa56d48ea52a94ca21b7c12439128734adbc793c7232a1fd70b59a95f",
@@ -382,15 +448,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -413,8 +501,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:4f0f7aa99182b207fe19acea36de8f4353aa0177a4cd66bf9aa4a3ecb530f381",
-          "duration_ms": 1049
+          "output_digest": "sha256:88aa07812dd0c8e9776270debbe43ca2db00434ff9aa9a6b6d61b7efe793b5f4",
+          "duration_ms": 1284
         },
         {
           "command": [
@@ -423,8 +511,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:4f0f7aa99182b207fe19acea36de8f4353aa0177a4cd66bf9aa4a3ecb530f381",
-          "duration_ms": 1056
+          "output_digest": "sha256:88aa07812dd0c8e9776270debbe43ca2db00434ff9aa9a6b6d61b7efe793b5f4",
+          "duration_ms": 1291
         },
         {
           "command": [
@@ -433,8 +521,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:4f0f7aa99182b207fe19acea36de8f4353aa0177a4cd66bf9aa4a3ecb530f381",
-          "duration_ms": 1036
+          "output_digest": "sha256:88aa07812dd0c8e9776270debbe43ca2db00434ff9aa9a6b6d61b7efe793b5f4",
+          "duration_ms": 1286
         },
         {
           "command": [
@@ -443,12 +531,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:4f0f7aa99182b207fe19acea36de8f4353aa0177a4cd66bf9aa4a3ecb530f381",
-          "duration_ms": 1040
+          "output_digest": "sha256:88aa07812dd0c8e9776270debbe43ca2db00434ff9aa9a6b6d61b7efe793b5f4",
+          "duration_ms": 1296
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "5": {
       "task_fingerprint": "sha256:cdbcb6f27703938a08cc37a0f516d78c1cc010184560cdcf7b23dedb27917b40",
@@ -458,15 +546,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -495,7 +605,37 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4260
+          "duration_ms": 4319
+        },
+        {
+          "command": [
+            "bash",
+            "tests/formats.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
+          "duration_ms": 4299
+        },
+        {
+          "command": [
+            "bash",
+            "tests/formats.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
+          "duration_ms": 4294
+        },
+        {
+          "command": [
+            "bash",
+            "tests/formats.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
+          "duration_ms": 4286
         },
         {
           "command": [
@@ -515,7 +655,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4259
+          "duration_ms": 4330
         },
         {
           "command": [
@@ -525,7 +665,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4258
+          "duration_ms": 4314
         },
         {
           "command": [
@@ -535,41 +675,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4245
-        },
-        {
-          "command": [
-            "bash",
-            "tests/formats.test.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4274
-        },
-        {
-          "command": [
-            "bash",
-            "tests/formats.test.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4267
-        },
-        {
-          "command": [
-            "bash",
-            "tests/formats.test.sh"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4274
+          "duration_ms": 4329
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "6": {
       "task_fingerprint": "sha256:4bfd95184cbaf4802bb950936a201d6808db81b32a4e6edddcae8ddec6031ea3",
@@ -579,15 +689,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -622,7 +754,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:02cea3ca341cd8871d55c5cab71eedd2cdaa29d6a07ca0eb45850c64a36e41bb",
-          "duration_ms": 5027
+          "duration_ms": 5063
         },
         {
           "command": [
@@ -633,7 +765,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:3d39c6167289886febb97c9138dd1d47d2f5ee345f5e5fcb7f67bb7358a4829a",
-          "duration_ms": 5042
+          "duration_ms": 5094
         },
         {
           "command": [
@@ -644,7 +776,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:2f5148f0625f3f65d0fe9fb14b4855b56194eb2a9cb203506edfe824bc4eac83",
-          "duration_ms": 5010
+          "duration_ms": 4999
         },
         {
           "command": [
@@ -655,7 +787,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:08dbed4eb38ee56595e414f082f696e9c02a1bc45c2285832a70da514cc8a1e1",
-          "duration_ms": 5053
+          "duration_ms": 5006
         },
         {
           "command": [
@@ -666,7 +798,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cbc0300275c7cdda039d6b0bfb32eaf1e04d07dcdb9498522295ac08c62ffe3b",
-          "duration_ms": 4991
+          "duration_ms": 5117
         },
         {
           "command": [
@@ -677,7 +809,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:1609a3806b2970a31997920964db4b34b479e5e713a26ec2977e57f13c8f18e9",
-          "duration_ms": 4962
+          "duration_ms": 5122
         },
         {
           "command": [
@@ -688,7 +820,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:c1567a060de9fe5e99095d2882b3afdf113ad67b0da26718cd4131417c317c96",
-          "duration_ms": 5048
+          "duration_ms": 5067
         },
         {
           "command": [
@@ -699,7 +831,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:9a87e3a43e52e865a7b55963846957195f19c8eb638bd9569f7c974cc7211985",
-          "duration_ms": 5033
+          "duration_ms": 5158
         },
         {
           "command": [
@@ -710,7 +842,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:2eb70357df4ed24f2766d5c1a6086371984127b9b2805fa3afe9b1f2e1a5aae0",
-          "duration_ms": 4970
+          "duration_ms": 5073
         },
         {
           "command": [
@@ -721,7 +853,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:f7ba7b8de301ec90f9f88a10cf9064a3d3ef22a64da0b7e33ff154aab5bde3cb",
-          "duration_ms": 5028
+          "duration_ms": 5123
         },
         {
           "command": [
@@ -732,7 +864,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:73b845be7f86c4616b0de8484ca040a6754d0e254ed76dc0311e4b6f9650f2de",
-          "duration_ms": 5031
+          "duration_ms": 5177
         },
         {
           "command": [
@@ -743,11 +875,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:b1e7dfd0f97df650b7e8ed50a699ed3b23e852984bcca81ea4377bd0b449d1df",
-          "duration_ms": 5024
+          "duration_ms": 5072
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "7": {
       "task_fingerprint": "sha256:be2950e67207a13a158876adbe3f666966f6c74dbb57eca85024e4cf58f03f64",
@@ -757,15 +889,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -793,7 +947,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:61c578901bac4c788681204abf8861c9b16c708dd7229d53c6b8f9847540b5a1",
-          "duration_ms": 5061
+          "duration_ms": 5208
         },
         {
           "command": [
@@ -804,7 +958,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:503aff458e78e52baf534c42261faa8dfbdb3fb8926bb003788388782379e2f4",
-          "duration_ms": 5071
+          "duration_ms": 5130
         },
         {
           "command": [
@@ -815,7 +969,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:e935e995971a0d6736e4df1f632f0227464cd7362be0246d3807db85c5eae87f",
-          "duration_ms": 3360
+          "duration_ms": 3488
         },
         {
           "command": [
@@ -826,7 +980,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:8354439bcba3242833bcfa3dd17da1d84bf97e9e706deeae9632d75d6cf847be",
-          "duration_ms": 3357
+          "duration_ms": 3476
         },
         {
           "command": [
@@ -836,11 +990,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:6e3ca946359d78f4137aebbced96aa3fdae624f75acd4a3deefc4f563eaa297b",
-          "duration_ms": 13847
+          "duration_ms": 14264
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     },
     "8": {
       "task_fingerprint": "sha256:7b0486a14168bfff0bc547299232ce6c7bd1ad6473fdbb1ea52369136761dc2e",
@@ -850,15 +1004,37 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
-        "after_code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5"
+        "before_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
+        "after_code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786"
       },
       "requirements_fingerprint": "sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3",
       "design_fingerprint": "sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169",
       "tasks_fingerprint": "sha256:d5f7a8e870e612011be21ab913c16a0b6177b7be7d5b4d0377f4d660a9fbe57f",
-      "code_identity": "sha256:5129b912df6b6988c05472c892eb36bb3c2d47a73f9f68bf59953997d3d3a9f5",
+      "code_identity": "sha256:523ee08cc0a32eba0447d0076171855a18fcca5dbb09377986d6f8f0d45ee786",
       "tree": {
-        "commit": "4cec48a3387273c8f54018db80ba12345a1a58e2"
+        "commit": "383afed9647626508abf74086ed85bbb1f4c7b47",
+        "paths": {
+          "CHANGELOG.md": "100644:2ab28d87be81b5f4cf32ca6a7228eba3fa7b5dbc",
+          "SKILL.md": "100644:1fd8678bce157d8edd25a9393e8832f9d861db82",
+          "scripts/telemetry.py": "100755:2fa75d38d4562277150c1694055d91c95cc0150e",
+          "scripts/telemetry_board.py": "100755:7474e154ee28bb35cd4a6e6934fad96bcdf0e03d",
+          "scripts/telemetry_clean.py": "100755:ab121bef64150e2bb14bc152d6e92c9182ca05a3",
+          "scripts/telemetry_commands.py": "100755:d5439d0f25aec3e2e08193999c37892b4c3dc735",
+          "scripts/telemetry_config.py": "100755:778dd49738bc15f962675ce55f1e17a61f07340f",
+          "scripts/telemetry_core.py": "100755:45f522e20400fb568881dc4a701904ec07503179",
+          "scripts/telemetry_daemon.py": "100755:a68e78cd250dfe48982b64c21b156417a46b53cb",
+          "scripts/telemetry_emit.py": "100755:158d4fcc97cea48f84b1c244bcffc883166e7782",
+          "scripts/telemetry_export.py": "100755:9af6d0c9dabae7c9ad74f8a1d661b619134f116f",
+          "scripts/telemetry_otlp.py": "100755:1d49b11e72558a55aede74545a385c4829944e0a",
+          "scripts/telemetry_phases.py": "100755:2ecd1a706446c75c6ff7bbf9858ab72f5696f336",
+          "scripts/telemetry_reader.py": "100755:f2d6678bd86fe21dca846e63b7219f56df3817a0",
+          "scripts/telemetry_record.py": "100755:c8be99fb364ea8985a04ea5360015b0ef0f358c3",
+          "scripts/telemetry_sampler.py": "100755:60741df6e9f21c42c99c083de5cde1063f1d2346",
+          "scripts/telemetry_session.py": "100755:51fa1b9dc6ec541c695e51717ea4170867ecadcc",
+          "scripts/telemetry_state.py": "100755:04f1563c345ba4a0e53ed7e636991139bbd69b58",
+          "tests/init.test.sh": "100755:5bcc3778c29c52f9f21e8b9a895f8df035402ce3",
+          "tests/lint.sh": "100755:857c9f522c71ff6e5b5d6cbf1391eaf916e4cf9a"
+        }
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -883,7 +1059,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:6e3ca946359d78f4137aebbced96aa3fdae624f75acd4a3deefc4f563eaa297b",
-          "duration_ms": 13964
+          "duration_ms": 14196
         },
         {
           "command": [
@@ -893,7 +1069,7 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:cfabbd28d3bd789d2d4e3e9ff0a16f870e44d09eba92e60d103effbe8b02dfb4",
-          "duration_ms": 4274
+          "duration_ms": 4332
         },
         {
           "command": [
@@ -902,8 +1078,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:47cc15d9cb74c75f51af7cbc6b2fa5c8683538fdbeae3f12be0d99d98d436859",
-          "duration_ms": 9415
+          "output_digest": "sha256:35be3daa7f7c3aec431006d08fb30d38b190671907a87849e9a58f51e5ac3beb",
+          "duration_ms": 9375
         },
         {
           "command": [
@@ -925,11 +1101,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:7ee3e1b3978d0c5283c79b9140fc69901b76f5dd95b5846a2367569496c04063",
-          "duration_ms": 21
+          "duration_ms": 14
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-05T20:29:46Z"
+      "verified_at": "2026-12-06T07:03:36Z"
     }
   }
 }
