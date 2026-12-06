@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:23:32Z
-last_modified: 2026-12-06T07:23:32Z
+last_modified: 2026-12-06T07:47:53Z
 approved_fingerprint: sha256:93e113fbf6fc4e57211c29478e95b9aa8a42542b2e79a79cde20a9d66e9e1ca9
 source_design_approved_at: 2026-12-06T06:59:01Z
 source_design_fingerprint: sha256:ee955037efe61a08efd3cf8234209fc72841daf13fea26ffb6562bf525bc8905
@@ -764,7 +764,7 @@ Conventions of every task below:
   - Notes: no new code is expected. The other files whose checks read what the export cycle sends are the steps of task 11, which `walden verify` runs again after this task, so they run once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (count 107), `tests/lint.sh`, `tests/telemetry.test.sh`, `tests/hooks.test.sh` (the `sum_metric` of `script-event-hooks` keeps its old default), `tests/sessions.test.sh` (its checks select requests by path and count them only to say that a run sent nothing or something more) and `tests/telemetry-round.test.sh` (its `R6.AC7` asks for a subset of the gauges, its `R6.AC9` for a catalog row of every name a round receives). This task adds `tests/formats.test.sh`, which prints `<n> passed, 0 failed` only when no check failed. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration.
   - Proofs run when written: see the board of the item.
 
-- [ ] 22. Give each `item.phase` span the attribute `factory.item.id`
+- [x] 22. Give each `item.phase` span the attribute `factory.item.id`
   - Requirements: `R4.AC9`
   - Design: Architecture ("The transition log", revision `item-id-records`), Verification Plan (revision `item-id-records`), Testability Matrix (row `R4.AC9`, its gap line), Shared files
   - Verification:

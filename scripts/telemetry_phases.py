@@ -104,7 +104,8 @@ def record_transitions(rid):
                               "span_id": phase_span_id(rid, item, last), "item": item,
                               "start": entered, "end": when,
                               "attrs": {"factory.item.phase": last[2], "factory.item.next_phase": phase,
-                                        "factory.item.phase.entry_seen": last[1] is not None}})
+                                        "factory.item.phase.entry_seen": last[1] is not None,
+                                        "factory.item.id": item}})
             left = last[2] if last else None
             lines.append({"v": 1, "time": when, "item": item, "from": left, "to": phase})
             log.setdefault(item, []).append((ns_of(when), left, phase, "%.6f" % when))
