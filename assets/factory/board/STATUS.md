@@ -17,9 +17,11 @@ The operator's answers, newest first: `- YYYY-MM-DD HH:MM — question <n> (aske
 
 ## Waiting on the operator
 
-One line per question: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — <the question>. Options: A …; B …. Recommended: A, because … Risk: … Waiting behind it: …`
+One line per question: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Options: A …; B …. Recommended: A, because … Risk: … Waiting behind it: …`
 
-A choice taken by default is a non-blocking line: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — <the question>. Decided by default: A, because … Risk: …`
+`for operator:` or `for assistant:` comes right after the bracket and names who must act: the operator for a decision that PLAN.md reserves to them, the assistant for what only it does (merging, approving, adding an agent). `bin/status.py --for assistant` lists the questions of the assistant and `--json` has the audience of each, so nobody has to match the wording of a line. A line without the field is for nobody.
+
+A choice taken by default is a non-blocking line: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Decided by default: A, because … Risk: …`
 
 ### Blocking
 

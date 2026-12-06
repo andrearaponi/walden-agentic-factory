@@ -173,6 +173,22 @@ mark=$FAILED
 copy; printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/extra.sh"; chmod +x "$TREE/scripts/extra.sh"
 caught "a script that the Scripts table does not name is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
 expect_grep "the lint names the script ($OTEL R4.AC5)" "extra\.sh" "$SCRATCH/lint.out"
+
+# The modules of bin/telemetry.py are the files named telemetry_<words>.py, and no other name.
+mods=$FAILED
+copy
+for name in telemetry_extra.sh telemetry_extra.py.sh; do
+  printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/$name"; chmod +x "$TREE/scripts/$name"
+done
+caught "a script named like a module of bin/telemetry.py but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
+expect_grep "the lint names telemetry_extra.sh ($OTEL R4.AC5)" "telemetry_extra\.sh" "$SCRATCH/lint.out"
+expect_grep "the lint names telemetry_extra.py.sh: the pattern is anchored ($OTEL R4.AC5)" "telemetry_extra\.py\.sh" "$SCRATCH/lint.out"
+copy
+printf '#!/usr/bin/env python3\n"""A module that no row names."""\n' > "$TREE/scripts/telemetry_extra.py"; chmod +x "$TREE/scripts/telemetry_extra.py"
+lint || true
+expect_no_grep "a module of bin/telemetry.py that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"
+if [ "$FAILED" -eq "$mods" ]; then pass "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)"
+else fail "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)" "a case of it failed"; fi
 crit R4.AC5 "$mark"
 
 # What the documents say: a copy whose running.md has no telemetry section fails the checks of
@@ -188,5 +204,35 @@ caught "a running.md without its telemetry section is caught ($OTEL R3.AC4)" "th
 expect_grep "the lint says that no section names telemetry ($OTEL R3.AC4)" "no section names telemetry" "$SCRATCH/lint.out"
 
 crit R4.AC6 "$all"
+
+# A release moves the telemetry from Unreleased to a numbered entry, and later releases can
+# stand above it. The checks read the entry that describes the telemetry, wherever it is.
+rel=$FAILED
+copy
+awk '!/OTEL_EXPORTER_OTLP_ENDPOINT/' "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+caught "a CHANGELOG.md in which no entry describes the telemetry is caught ($OTEL R3.AC13)" "CHANGELOG.md describes the telemetry"
+# Two releases above the entry of the telemetry, and the version of SKILL.md follows.
+later() {
+  copy
+  awk '{ print } /^## \[Unreleased\]/ && !done {
+    print ""; print "## [9.9.9] - 2026-12-07"; print ""; print "### Fixed"; print ""
+    print "- A later fix."; print ""; print "## [9.9.8] - 2026-12-06"; done = 1 }' \
+    "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+  sed 's/^  version: .*$/  version: "9.9.9"/' "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
+}
+later
+if lint; then pass "two later releases above the entry of the telemetry pass the lint ($OTEL R3.AC13)"
+else fail "two later releases above the entry of the telemetry pass the lint ($OTEL R3.AC13)" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
+expect_grep "the lint holds the telemetry entry ($OTEL R3.AC13)" "^ok    criterion holds \($OTEL R3.AC13\)" "$SCRATCH/lint.out"
+expect_grep "the lint holds the words of the telemetry entry ($OTEL NFR5)" "^ok    criterion holds \($OTEL NFR5\)" "$SCRATCH/lint.out"
+# The dash is written by the test, so that its source holds none.
+later
+dash=$(printf '\342\200\224')
+awk -v dash="$dash" '/OTEL_EXPORTER_OTLP_ENDPOINT/ && !done { $0 = $0 dash; done = 1 } { print }' \
+  "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+caught "a dash in the entry of the telemetry under a numbered entry is caught ($OTEL NFR5)" "the telemetry texts have no dash"
+expect_grep "the lint names the dash in CHANGELOG.md ($OTEL NFR5)" "CHANGELOG.md: an em dash" "$SCRATCH/lint.out"
+if [ "$FAILED" -eq "$rel" ]; then pass "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)"
+else fail "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)" "a case of it failed"; fi
 
 finish
