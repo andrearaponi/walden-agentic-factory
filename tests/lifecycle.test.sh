@@ -38,7 +38,8 @@ R14.AC1 R14.AC2 R14.AC3 R14.AC4 \
 R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
 R16.AC1 R16.AC2 R16.AC3 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 R17.AC5 R17.AC6 R17.AC7 R17.AC8 \
-R18.AC1 R18.AC2 "
+R18.AC1 R18.AC2 \
+R19.AC1 R19.AC2 R19.AC3 R19.AC4 R19.AC5 R19.AC6 R19.AC7 R19.AC8 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -2497,6 +2498,208 @@ c_R18_AC2() {
   end_crit
 }
 
+# ================================================================ R19
+
+# r19_herdr: a stand-in for herdr in $FAKE. It answers `agent list` with $SCRATCH/herdr-agents.json,
+# or exits 1 while $SCRATCH/herdr-fail exists, and appends each call it gets to $SCRATCH/herdr-calls.
+r19_herdr() {
+  FAKE="$SCRATCH/fake"; mkdir -p "$FAKE"
+  cat > "$FAKE/herdr" <<STUB
+#!/bin/sh
+echo "\$*" >> "$SCRATCH/herdr-calls"
+if [ "\$1 \$2" = "agent list" ]; then
+  if [ -f "$SCRATCH/herdr-fail" ]; then exit 1; fi
+  cat "$SCRATCH/herdr-agents.json"
+  exit 0
+fi
+exit 1
+STUB
+  chmod +x "$FAKE/herdr"
+}
+# r19_list <name:status ...>: the agents that the stand-in lists, each in the pane that panes.tsv records.
+r19_list() {
+  python3 -B -c '
+import json, sys
+agents = [dict(zip(("name", "agent_status"), a.split(":"))) for a in sys.argv[2:]]
+for a in agents: a["pane_id"] = "w1:" + a["name"]
+json.dump({"result": {"agents": agents}}, open(sys.argv[1], "w"))' "$SCRATCH/herdr-agents.json" "$@"
+}
+# r19_team <name:kind ...>: the rows of team.tsv, and the pane that state/panes.tsv records for each.
+r19_team() {
+  local row
+  : > "$F/team.tsv"; mkdir -p "$F/state"; : > "$F/state/panes.tsv"
+  for row in "$@"; do
+    printf '%s\timplementer\t%s\t\t\n' "${row%%:*}" "${row#*:}" >> "$F/team.tsv"
+    printf '%s\tw1:%s\n' "${row%%:*}" "${row%%:*}" >> "$F/state/panes.tsv"
+  done
+}
+# r19_close [arguments]: bin/close.py inside Herdr, with the stand-in, over the sessions of the scratch,
+# and the endpoint of the current mock unless R19_EP is empty; outside Herdr when R19_HERDR is empty. $RC is its status, $SCRATCH/out and
+# $SCRATCH/err what it printed.
+R19_EP=""; R19_HERDR=1       # R19_HERDR empty: outside Herdr
+r19_close() {
+  RC=0
+  env ${R19_HERDR:+HERDR_ENV=1} PATH="$FAKE:$PATH" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" \
+    ${R19_EP:+"$R19_EP"} "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+}
+# r19_said <name>: how many lines of standard error say that the agent has a session still open.
+r19_said() { grep -c "^close: $1 has a Claude Code session still open: " "$SCRATCH/err" || true; }
+# r19_product: a product for bin/close.py of the scratch factory ($P), as tests/hooks.test.sh#close_setup makes it.
+r19_product() {
+  P="$SCRATCH/product"
+  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+}
+# r19_sessions: the setting of R19.AC1: team.tsv, panes.tsv, the stand-in and the session files.
+r19_sessions() {
+  r19_product
+  r19_team t-impl:claude t-spec:claude t-rev:claude t-pi:pi
+  r19_herdr
+  r19_list t-impl:idle t-spec:working t-rev:idle t-pi:idle
+  rs "
+def back(c):
+    t = time.time() - 3600
+    os.utime(os.path.join(CC, c + '.jsonl'), (t, t))
+cput('c-impl-old', cname('c-impl-old', 't-impl'), cuser('c-impl-old', 'go', 1), ccost('c-impl-old', 0)); back('c-impl-old')
+cput('c-impl', cname('c-impl', 't-impl'), cuser('c-impl', 'go', 100), casst('c-impl', 'm-i', 101))
+cput('c-spec', cname('c-spec', 't-spec'), cuser('c-spec', 'go', 100), casst('c-spec', 'm-s', 101))
+cput('c-rev-old', cname('c-rev-old', 't-rev'), cuser('c-rev-old', 'go', 1)); back('c-rev-old')
+cput('c-rev', cname('c-rev', 't-rev'), cuser('c-rev', 'go', 100), casst('c-rev', 'm-r', 101), ccost('c-rev', 0))"
+}
+
+c_R19_AC1() {
+  begin R19.AC1; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  eq "bin/close.py exits 0" "$RC" 0
+  eq "one line names t-impl, idle with an open session" "$(r19_said t-impl)" 1
+  eq "one line names t-spec, working with an open session" "$(r19_said t-spec)" 1
+  eq "none names t-rev: its newest file has ended, an older open file is nobody's" "$(grep -c 't-rev' "$SCRATCH/err" || true)" 0
+  eq "none names t-pi, which is not a Claude Code agent" "$(grep -c 't-pi' "$SCRATCH/err" || true)" 0
+  lacks "Herdr answered: no line says it could not be asked" "$(cat "$SCRATCH/err")" "Herdr could not be asked which agents run"
+  has "the line says how the cost reaches the export" "$(cat "$SCRATCH/err")" \
+    "close: t-impl has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove t-impl) and bin/close.py runs again with --remove-merged"
+  end_crit
+}
+
+c_R19_AC2() {
+  begin R19.AC2; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  eq "the first run names t-impl" "$(r19_said t-impl)" 1
+  # an agent that Herdr no longer lists and whose session is still open (killed hard: no cost-state line)
+  r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close
+  eq "t-impl no longer listed, its session still open: no line names it" "$(grep -c 't-impl' "$SCRATCH/err" || true)" 0
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  r19_close --remove-merged
+  eq "the run after t-impl was stopped exits 0" "$RC" 0
+  eq "it names t-spec, which still runs" "$(r19_said t-spec)" 1
+  eq "and no longer names t-impl, which Herdr does not list" "$(grep -c 't-impl' "$SCRATCH/err" || true)" 0
+  end_crit
+}
+
+c_R19_AC3() {
+  begin R19.AC3; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  eq "the first run exits 0" "$RC" 0
+  eq "no cost point of t-impl in the export of the first run" \
+    "$(mq "print([at(p).get('agent.name') for m, d, p in pts(COST) if at(p).get('agent.name') == 't-impl'])")" "[]"
+  local n
+  n=$(nreq "$M_DIR")
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close --remove-merged
+  eq "the second run exits 0" "$RC" 0
+  eq "one cost point of 0.75, of t-impl, in its export" \
+    "$(FROM=$n mq "print([(round(p['asDouble'], 6), at(p)['agent.name']) for m, d, p in pts(COST) if at(p).get('agent.name') == 't-impl'])")" "[(0.75, 't-impl')]"
+  end_crit
+}
+
+c_R19_AC4() {
+  begin R19.AC4; start_mock
+  R19_EP=""; r19_sessions
+  r19_close
+  eq "no endpoint: bin/close.py exits 0" "$RC" 0
+  eq "no line names t-impl" "$(r19_said t-impl)" 0
+  eq "no line names t-spec" "$(r19_said t-spec)" 0
+  R19_EP=$(ep "$M_PORT")
+  r19_close
+  eq "contrast, the endpoint set: the line names t-impl" "$(r19_said t-impl)" 1
+  eq "contrast, the endpoint set: the line names t-spec" "$(r19_said t-spec)" 1
+  end_crit
+}
+
+R19_COULD_NOT="close: Herdr could not be asked which agents run: the cost of sessions still running may be missing from the export"
+# r19_unknown: the checks of R19.AC5, whose runs R19.AC7 reads for their status. It needs a product.
+r19_unknown() {
+  r19_team t-impl:claude
+  r19_herdr
+  r19_list t-impl:idle
+  R19_HERDR=""; r19_close
+  r19_unknown_rc="$RC"
+  eq "outside Herdr, with t-impl recorded: the line says Herdr could not be asked, once" \
+    "$(grep -cxF "$R19_COULD_NOT" "$SCRATCH/err" || true)" 1
+  eq "and no line says that a session is still open" "$(r19_said t-impl)" 0
+  R19_HERDR=1; : > "$SCRATCH/herdr-fail"; r19_close
+  r19_unknown_rc="$r19_unknown_rc $RC"
+  eq "in Herdr, whose agent list fails: the same line, once" "$(grep -cxF "$R19_COULD_NOT" "$SCRATCH/err" || true)" 1
+  eq "and no line says that a session is still open" "$(r19_said t-impl)" 0
+  rm -f "$SCRATCH/herdr-fail"
+  r19_team t-impl:pi
+  R19_HERDR=""; r19_close
+  eq "contrast: t-impl is a pi agent, outside Herdr: no such line" "$(grep -cF "Herdr could not be asked" "$SCRATCH/err" || true)" 0
+  R19_HERDR=1
+}
+
+c_R19_AC5() {
+  begin R19.AC5; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_product; r19_unknown
+  end_crit
+}
+
+c_R19_AC7() {
+  begin R19.AC7; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  eq "the run of R19.AC1 exits 0" "$RC" 0
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close --remove-merged
+  eq "the run of R19.AC2 exits 0" "$RC" 0
+  r19_unknown
+  eq "the two runs of R19.AC5 exit 0" "$r19_unknown_rc" "0 0"
+  end_crit
+}
+
+c_R19_AC8() {
+  begin R19.AC8
+  eq "one sentence of step 6 of SKILL.md names bin/close.py, a session still open, the export of the second run and bin/agents.py remove" \
+    "$(python3 -B -c '
+import sys
+items = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l.startswith("6. Close the round.")]
+needles = ("bin/close.py", "still open", "the export of the second run", "bin/agents.py remove")
+print(len(items), any(all(n in s for n in needles) for i in items for s in i.split(". ")))' "$SKILL/SKILL.md")" "1 True"
+  RC=0; "$F/bin/close.py" --help > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/close.py --help exits 0" "$RC" 0
+  has "its help says that a session is still open" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "whose session is still open"
+  has "its help says that the cost reaches the export of the second run" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "reaches the export of the second run"
+  end_crit
+}
+
+c_R19_AC6() {
+  begin R19.AC6; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close --remove-merged
+  eq "Herdr was asked, by calls that the stand-in recorded" "$([ -s "$SCRATCH/herdr-calls" ] && echo yes || echo no)" yes
+  eq "no call is an agent prompt" "$(grep -c '^agent prompt' "$SCRATCH/herdr-calls" || true)" 0
+  eq "every call is agent list" "$(grep -vc '^agent list$' "$SCRATCH/herdr-calls" || true)" 0
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -2518,10 +2721,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 108 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (108)"
+  if [ "$HELD_N" -eq 116 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (116)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (108)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (116)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
