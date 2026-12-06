@@ -122,15 +122,15 @@ Conventions of every task below:
       expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC13)"
       covers: ["R3.AC13"]
     - command: ["bash", "tests/lint.sh"]
-      expect_output: "ok    SKILL.md and CHANGELOG.md give the same version, 0.2.1"
+      expect_output: "ok    SKILL.md and CHANGELOG.md give the same version, "
       covers: ["R3.AC14"]
     - command: ["bash", "tests/lint.sh"]
       expect_output: "ok    criterion holds (otel-docs-and-integration-tests NFR5)"
       covers: ["NFR5"]
   - Notes:
-    - `SKILL.md`: the paragraph under the Scripts table. `README.md`: the section `## Telemetry` before `## Documentation`, and the word telemetry in the row of `references/running.md` of the Documentation table. `references/running.md`: `## 11. Telemetry`, its line in the contents, and its parts; the three tables with the headers of the design, the catalog with its 23 rows, one name each. `references/agent-clis.md`: one sentence in section 2, one in section 3. `CHANGELOG.md`: `### Added` under `## [Unreleased]`; no version is added.
-    - `tests/lint.sh`, Block 2: the thirteen checks of the design's table for `R3.AC1` to `R3.AC13`, each with its closing line. `R3.AC14` is the existing check of the version, unchanged.
-    - `NFR5`, the part of it that words show, in Block 2: in the telemetry texts this feature adds (the telemetry section of `references/running.md`, the `## Telemetry` section of `README.md`, the `## [Unreleased]` entry of `CHANGELOG.md`, the paragraph of `SKILL.md` that names `OTEL_EXPORTER_OTLP_ENDPOINT`, question 20 of `references/interview.md`, and the lines of `assets/factory/factory.env` from `# Telemetry:` to its end), no em dash or en dash, no curly quote, and none of the words of rule 7 of `assets/factory/skills/unslop/SKILL.md` (additionally, crucial, delve, enhance, foster, landscape, pivotal, showcase, testament, underscore, vibrant), as whole words without regard to case. Its closing line is `criterion holds (otel-docs-and-integration-tests NFR5)`. The rest of `NFR5` is the reviewer's reading at code review.
+    - `SKILL.md`: the paragraph under the Scripts table. `README.md`: the section `## Telemetry` before `## Documentation`, and the word telemetry in the row of `references/running.md` of the Documentation table. `references/running.md`: `## 11. Telemetry`, its line in the contents, and its parts; the three tables with the headers of the design, the catalog with its 23 rows, one name each. `references/agent-clis.md`: one sentence in section 2, one in section 3. `CHANGELOG.md`: `### Added` under `## [Unreleased]`; no version is added by this task (revision `changelog-release`: task 11 releases `0.3.0`).
+    - `tests/lint.sh`, Block 2: the thirteen checks of the design's table for `R3.AC1` to `R3.AC13`, each with its closing line. `R3.AC14` is the existing check of the version, unchanged. Its step matches the line without its number, so it holds before and after a release (revision `changelog-release`).
+    - `NFR5`, the part of it that words show, in Block 2: in the telemetry texts this feature adds (the telemetry section of `references/running.md`, the `## Telemetry` section of `README.md`, the entry of `CHANGELOG.md` that describes the telemetry (`## [Unreleased]` until the release; revision `changelog-release`, task 10), the paragraph of `SKILL.md` that names `OTEL_EXPORTER_OTLP_ENDPOINT`, question 20 of `references/interview.md`, and the lines of `assets/factory/factory.env` from `# Telemetry:` to its end), no em dash or en dash, no curly quote, and none of the words of rule 7 of `assets/factory/skills/unslop/SKILL.md` (additionally, crucial, delve, enhance, foster, landscape, pivotal, showcase, testament, underscore, vibrant), as whole words without regard to case. Its closing line is `criterion holds (otel-docs-and-integration-tests NFR5)`. The rest of `NFR5` is the reviewer's reading at code review.
     - `tests/lint.test.sh`: the case of Block 2 of the design (`references/running.md` without its telemetry section), with `caught` on the start of the descriptive line of the check of `R3.AC4`.
     - The documents name `bin/telemetry.py --sample`, `--interval` and `--sample-interval`: Block 1 (`R4.AC3`) holds them to the usage of `factory-metrics-and-lifecycle`.
 
@@ -285,3 +285,43 @@ Conventions of every task below:
     - `tests/lint.sh`, the check of `R4.AC5`: `not name.startswith("telemetry_")` becomes `not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name)`; the comment under it names the pattern. Its descriptive line does not change, so the closing line of `R4.AC5` and the case of `scripts/extra.sh` hold as before. The reading of `SETTINGS` stays as it is (design, "The settings").
     - `tests/lint.test.sh`, inside the cases of `R4.AC5`, before `crit R4.AC5 "$mark"`, so that its closing line holds only when they do: `mods=$FAILED`; `copy`; two executable files, `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh` (`#!/usr/bin/env bash`, `true`), in the same copy, so one run of the lint; `caught "a script named like a module of bin/telemetry.py but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"`; `expect_grep` of `telemetry_extra\.sh` and of `telemetry_extra\.py\.sh` in `$SCRATCH/lint.out` (the second holds only for an anchored pattern: `re.match`, `re.search` and `startswith` let it pass; round 0, finding 3.2). Then `copy`; an executable `scripts/telemetry_extra.py` (`#!/usr/bin/env python3`, a docstring); `lint || true`; `expect_no_grep "a module of bin/telemetry.py that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"`. Then the closing line: `pass "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)"` when `$FAILED` still equals `$mods`, otherwise `fail` with `a case of it failed`. The names are written by the test, not read from `scripts/`.
     - The third step is the lint on the tree as it is: the fifteen modules and `telemetry-hook.sh` pass.
+- [ ] 10. Find the telemetry in any entry of `CHANGELOG.md`, so that a release keeps the lint green
+  - Requirements: `R3.AC13`, `NFR5`, `C8`
+  - Design: Architecture ("The checks of `tests/lint.sh`": the row `R3.AC13` and the paragraph of revision `changelog-release`; "The cases of `tests/lint.test.sh`": the two rows of revision `changelog-release`), Options Considered (7), Failure Modes And Tradeoffs (revision `changelog-release`), Testability Matrix (row `R3.AC13` and its gap line)
+  - Verification:
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    CHANGELOG.md describes the telemetry under Unreleased or a numbered entry (otel-docs-and-integration-tests R3.AC13)"
+      covers: ["R3.AC13", "C8"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests NFR5)"
+      covers: ["NFR5"]
+    - command: ["bash", "tests/lint.test.sh"]
+      expect_output: "ok    the telemetry stays described in CHANGELOG.md after a release (otel-docs-and-integration-tests R3.AC13)"
+      covers: ["R3.AC13", "NFR5", "C8"]
+      timeout: 15m
+  - Notes:
+    - `tests/lint.sh`, the block that sets `CHANGES` (lines 387 to 391 at 755987b): split `TEXT["CHANGELOG.md"]` into entries at each line that starts with `## [` (`re.split(r"(?m)^(?=## \[)", text)`, keeping the pieces that start with `## [`). `CHANGES` is the first entry, in the order of the file, that holds both `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`, or `""` when none does. The check becomes `check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased or a numbered entry", bad)`, where `bad` is `["no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT"]` when `CHANGES` is empty. The check of `NFR5` keeps reading `CHANGES` as it does: after this task it holds the entry of the telemetry, wherever it is.
+    - `tests/lint.test.sh`, after the case of block 2, its own group closed by one line, as the cases of `R4.AC5` are: `rel=$FAILED`. Then `copy`, `CHANGELOG.md` rewritten with `awk` into a new file without the lines that hold `OTEL_EXPORTER_OTLP_ENDPOINT`, then `mv`; `caught "a CHANGELOG.md in which no entry describes the telemetry is caught ($OTEL R3.AC13)" "CHANGELOG.md describes the telemetry"`. Then `copy`, with `awk`, after the line `## [Unreleased]`: an empty line, `## [9.9.9] - 2026-12-07`, an empty line, `### Fixed`, an empty line, `- A later fix.`, an empty line, `## [9.9.8] - 2026-12-06`. `SKILL.md` gets `version: "9.9.9"` the way the case of the version writes it (`sed` into a new file, then `mv`). `lint` must exit 0 (`pass`/`fail` "two later releases above the entry of the telemetry pass the lint ($OTEL R3.AC13)"), and `expect_grep` finds `^ok    criterion holds (otel-docs-and-integration-tests R3.AC13)` and `^ok    criterion holds (otel-docs-and-integration-tests NFR5)` in `$SCRATCH/lint.out`. Then the closing line: `pass "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)"` when `$FAILED` still equals `$rel`, otherwise `fail` with `a case of it failed`. The versions and the lines are written by the test.
+    - On the tree as it is (755987b), before this task: the first step fails (the descriptive line is the old one), the third fails (no closing line; and the case of two later releases fails on today's lint, which reads `## [Unreleased]` only, now empty in that copy). The second step holds today, as a guard of `NFR5`. The case without the telemetry is caught by today's lint too: it guards the failure branch.
+    - `tests/lint.test.sh` took about 9 minutes on this machine (52 passed, item 0); its two cases add two runs of the lint, a few seconds each. Hence `timeout: 15m`.
+- [ ] 11. Release the skill as `0.3.0`
+  - Requirements: `R3.AC13`, `R3.AC14`, `C8`
+  - Design: Architecture ("The release of the round"), Options Considered (8), Failure Modes And Tradeoffs (a release that forgets one place of the version)
+  - Proof: delivery
+  - Verification:
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    SKILL.md and CHANGELOG.md give the same version, 0.3.0"
+      covers: ["R3.AC14"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC13)"
+      covers: ["R3.AC13"]
+    - command: ["bash", "tests/telemetry.test.sh", "R2.AC12"]
+      expect_output: "ok    criterion holds (otel-core-and-exporter R2.AC12)"
+    - command: ["sh", "-c", "grep -q '^## \\[Unreleased\\]$' CHANGELOG.md && grep -q '^## \\[0\\.3\\.0\\] - 2026-12-06$' CHANGELOG.md && grep -q '^VERSION = \"0\\.3\\.0\" ' scripts/telemetry_core.py && grep -q 'git checkout v0\\.3\\.0' README.md && echo 'the four places of the version name 0.3.0'"]
+      expect_output: "the four places of the version name 0.3.0"
+      covers: ["C8"]
+  - Notes:
+    - After task 10, as the last change of the repository before the final verify of the round, the edits that "A release" of `CONTRIBUTING.md` lists: `version: "0.3.0"` in the front matter of `SKILL.md`; the line `## [0.3.0] - 2026-12-06`, with an empty line after it, right under `## [Unreleased]` and its empty line, so that every entry of `## [Unreleased]` moves under it and `## [Unreleased]` stays, empty; `VERSION = "0.3.0"` in `scripts/telemetry_core.py`, the comment after it unchanged; in `README.md`, `git checkout v0.2.1` becomes `git checkout v0.3.0`. No other file. The tag and the GitHub release are the assistant's, after the merge.
+    - A delivery proof (design, Options Considered 8): it is proven once, at the first `walden verify` on the committed tree, then reads `delivered`, so the next release does not make it fail. The steps that must keep holding, the version check without its number (task 3) and the entry of the telemetry (task 3, task 10), are regression steps of their own.
+    - On the tree as it is (755987b): the first step fails (`0.2.1`), the third holds (`SKILL.md` and the constant both say `0.2.1`): it guards that the constant follows `SKILL.md` through the release, as `C2` allows (`otel-core-and-exporter#R2.AC12`). The fourth fails. The second holds today, through `## [Unreleased]`, and holds after the release only with task 10.
+
