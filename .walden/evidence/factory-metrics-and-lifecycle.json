@@ -1990,6 +1990,103 @@
       "result": "passed",
       "verified_at": "2026-12-06T07:47:53Z"
     },
+    "23": {
+      "task_fingerprint": "sha256:af253dd1bf45cefd5645ba8d9ba471d653bc0b69651ce3b34025c92fd58143b3",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:6660137d4b58cb5aee9ab1b3ff6aeeed4cbac7a5994f8870c5e2b370bff6cbe5"
+      },
+      "requirements_fingerprint": "sha256:2d331669ea5f5c3f67d54c8c496e8bc394afe16d0c86fcd40e1e2dc2c5477b53",
+      "design_fingerprint": "sha256:0741c0ae30a2891eedcc5ae052d59a23cd3f715ba6663cdaea1d1ed2cbc31937",
+      "tasks_fingerprint": "sha256:2063a9874533afaa4899b0e591ae5e38bc54ad3503ab436d32fe99446126fc5a",
+      "code_identity": "sha256:6660137d4b58cb5aee9ab1b3ff6aeeed4cbac7a5994f8870c5e2b370bff6cbe5",
+      "tree": {
+        "commit": "b50c5a7594091a1ab707368dca55a8dc4f2e2901",
+        "paths": {
+          "scripts/close.py": "100755:fecb44907f7af173fe677c0d1bf10d361771a7ac",
+          "tests/lifecycle.test.sh": "100755:a8b8e42289df6156dd1b3380de3b9b190b0e2aa8"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C12": "sha256:36a3faad94a3c7db0e58265b43b399b266ece1d18c7438fe6b04e06dcbaba56d",
+          "NFR10": "sha256:c077ee4a0ad41c688c8af07ef6d3c3d4a6aa067da7d16d7b146f7731eb39f9ae",
+          "R19.AC1": "sha256:9f4750317f5958663a962d320b42d3d83f98b3159f5e5b5288b43a68ad042eeb",
+          "R19.AC2": "sha256:553c8bdc8fd77a795a0b80869bb35b0885ff673e92cb9c12b5cc4a56100f6d76",
+          "R19.AC3": "sha256:2fb2f40fff9b16dca9b7112733f31cd5383aebb81cad8dec82d4bd8624f85de5",
+          "R19.AC4": "sha256:0aed2de205e18e9cf86ba28ef575d6c2a76d2868009dd6ee39c9417f79dc7489",
+          "R19.AC6": "sha256:9e4c14e426f4a5eee6e5bca21e15713bfd5deaccf644c89018f38588778d7b4a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R19.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9ff2457477911cff74dd92ff39bcffc3fb0446ca09d5479a503cc751351ba9d4",
+          "duration_ms": 650
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R19.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:697c3b38e538ddf8c72effd01590e627d8b6fb4f6c7a2ca7aed115a2595dd277",
+          "duration_ms": 870
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R19.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:af06bc06397332dbb61df75fd55cd66a6dc05e897e1758b5a7c7ca5ba94f5efc",
+          "duration_ms": 893
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R19.AC4"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ee9bd4e6992ace9f8ba5a5200194f026a15e2e09cbae81ee797b85d05e16a8a6",
+          "duration_ms": 661
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R19.AC6"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a54824b4b205c3a7eb5667b1ad0b1dfafcaa2dd4fe79bd0c9093cfd90cd751fd",
+          "duration_ms": 848
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T07:50:01Z"
+    },
     "3": {
       "task_fingerprint": "sha256:9304eb02eb974a019428a2eaefd4902d2bb431005219c4bb26038c986a0439cc",
       "task_fingerprint_scheme": "walden/task-definition/v2",
