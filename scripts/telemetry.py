@@ -79,12 +79,20 @@ import sys
 # Importing the modules next to this script must not leave a __pycache__ in bin/.
 sys.dont_write_bytecode = True
 
-from telemetry_clean import say
-from telemetry_config import Config
-from telemetry_core import Fatal, STATE, USAGE, disabled_reason, read_settings
-from telemetry_daemon import daemon_loop, run_once, show_status, start_daemon, stop_daemon
-from telemetry_emit import emit_main
-from telemetry_sampler import sample
+try:
+    from telemetry_clean import say
+    from telemetry_config import Config
+    from telemetry_core import Fatal, STATE, USAGE, disabled_reason, read_settings
+    from telemetry_daemon import daemon_loop, run_once, show_status, start_daemon, stop_daemon
+    from telemetry_emit import emit_main
+    from telemetry_sampler import sample
+except ImportError as error:
+    # A factory that has bin/telemetry.py and only some of its modules: one line, no traceback.
+    missing = getattr(error, "name", None) or ""
+    if not missing.startswith("telemetry_"):
+        raise
+    sys.stderr.write("telemetry: bin/%s.py is missing: run scripts/factory-init.sh <factory-dir> --update-scripts\n" % missing)
+    sys.exit(1)
 
 
 # ---------------------------------------------------------------- the command line

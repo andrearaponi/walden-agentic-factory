@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_core.py — the constants, the settings of an export, and the identifiers of traces, spans and rounds.
 
 A module of bin/telemetry.py: it is imported, never run.

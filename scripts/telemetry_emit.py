@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_emit.py — the writer of the hooks: --now and --emit.
 
 A module of bin/telemetry.py: it is imported, never run.

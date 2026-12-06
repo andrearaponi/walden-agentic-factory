@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_config.py — Config, what an export pass needs, and the attributes of the resource.
 
 A module of bin/telemetry.py: it is imported, never run.
