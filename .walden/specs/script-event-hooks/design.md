@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-06T06:59:01Z
-last_modified: 2026-12-06T06:59:01Z
-approved_fingerprint: sha256:5ada7935228c5214731229b2fb82710abfba199df42c6212a57ae23a18b1fc14
-source_requirements_approved_at: 2026-12-06T06:11:59Z
-source_requirements_fingerprint: sha256:26c39746c0591e5dd756f6e96e6b5f0abbf990335f61429b00b11ed4bb084328
+status: in-review
+approved_at: 
+last_modified: 2026-12-06T07:49:30Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -281,7 +281,7 @@ The help text is lines 2 to 12 of the script: nothing is added above line 13.
 
 ### `bin/agents.py` (`R8`)
 
-`telemetry_log(action, name, severity="INFO", row=None, pane=None)`: when enabled, `subprocess.run([<ROOT>/bin/telemetry.py, "--emit", "log", "agent.lifecycle", "severity=…", "s:agent.action=…", "s:agent.name=…", …], stdin=DEVNULL, stdout=DEVNULL)`, standard error inherited. An `OSError` (no `bin/telemetry.py`) prints `agents: telemetry: <error>` on standard error and goes on.
+`telemetry_log(action, name, severity="INFO", row=None, pane=None)`: when enabled, `subprocess.run([<ROOT>/bin/telemetry.py, "--emit", "log", "agent.lifecycle", "severity=…", "s:agent.action=…", "s:agent.name=…", …], stdin=DEVNULL, stdout=DEVNULL)`, standard error inherited. A missing `bin/telemetry.py` prints no raw error: `add` and `remove` print once, on standard error, `agents: telemetry: no bin/telemetry.py`, and `up` prints instead its line about the daemon, `agents: the telemetry daemon did not start (no bin/telemetry.py): bin/telemetry.py --daemon starts it`. Any other `OSError` prints `agents: telemetry: <strerror>` on standard error. In each case the command goes on (revision `agents-up-errno`, round `wf-r3`; the sentence of before named the raw error of a missing file).
 
 - `start_agent`, after its line `started …`: `start`, with `agent.role` and `agent.kind` from the row and `agent.pane` (`R8.AC1`, `R8.AC2`).
 - `start_agent`, in the `else` of its loop, just before `die`: `start-failed`, `ERROR`, with the same attributes (`R8.AC4`).
