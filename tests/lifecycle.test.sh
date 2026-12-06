@@ -23,7 +23,7 @@ export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 PYTHONDONTWRITEBYTECODE=1
 CRITERIA=" R1.AC1 R1.AC2 R1.AC3 R1.AC4 \
 R2.AC1 R2.AC2 R2.AC3 R2.AC4 R2.AC5 R2.AC6 R2.AC7 R2.AC8 R2.AC9 \
 R3.AC1 R3.AC2 R3.AC3 R3.AC4 R3.AC5 R3.AC6 R3.AC7 R3.AC8 R3.AC9 R3.AC10 R3.AC11 R3.AC12 \
-R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 \
+R4.AC1 R4.AC2 R4.AC3 R4.AC4 R4.AC5 R4.AC6 R4.AC7 R4.AC8 R4.AC9 \
 R5.AC1 R5.AC2 R5.AC3 R5.AC4 R5.AC5 R5.AC6 R5.AC7 R5.AC8 R5.AC9 R5.AC10 R5.AC11 R5.AC12 \
 R5.AC13 R5.AC14 R5.AC15 \
 R6.AC1 R6.AC2 R6.AC3 R6.AC4 R6.AC5 R6.AC6 R6.AC7 R6.AC8 R6.AC9 \
@@ -613,6 +613,18 @@ c_R4_AC2() {
   brep "$(STATUS_MD)" "| round 0 (design) |" "| implementation |"; sm
   xp
   eq "the first span has factory.item.phase spec, the next round_0" "$(q "$M_DIR" "print([A(s)['factory.item.phase'] for s in sp('item.phase')])")" "['spec', 'round_0']"
+  end_crit
+}
+
+c_R4_AC9() {
+  begin R4.AC9; start_mock
+  item_row A "spec (requirements)"
+  sm
+  brep "$(STATUS_MD)" "| spec (requirements) |" "| round 0 (design) |"; sm
+  xp
+  eq "one item.phase span is received" "$(q "$M_DIR" "print(len(sp('item.phase')))")" 1
+  eq "it has the attribute factory.item.id, the item of the board" "$(q "$M_DIR" "print([A(s).get('factory.item.id') for s in sp('item.phase')])")" "['A']"
+  eq "its trace is the trace of item A" "$(q "$M_DIR" "print([s['traceId'] for s in sp('item.phase')])")" "['$(item_trace A)']"
   end_crit
 }
 
@@ -2506,10 +2518,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 107 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (107)"
+  if [ "$HELD_N" -eq 108 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (108)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (107)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (108)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
