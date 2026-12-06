@@ -1478,6 +1478,67 @@
       "result": "passed",
       "verified_at": "2026-12-06T06:38:26Z"
     },
+    "20": {
+      "task_fingerprint": "sha256:efb553bc4241bc4162affe617bc2d758e9256bc8ece79c5c79b251b08205d153",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:7209bf5a58da064036bef97cfe44be77f57ba50cfc3792a1bff8a7d718ede9bb"
+      },
+      "requirements_fingerprint": "sha256:77999ca2d8e7298e7ee9e271a188a312805fc243783f967a1cfd08ff41e1f92b",
+      "design_fingerprint": "sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a",
+      "tasks_fingerprint": "sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b",
+      "code_identity": "sha256:7209bf5a58da064036bef97cfe44be77f57ba50cfc3792a1bff8a7d718ede9bb",
+      "tree": {
+        "commit": "130a4e06839e08bee8f555d55c4d904cc711fce6",
+        "paths": {
+          "scripts/with-lock.sh": "100755:44c8c6fea03569bbc0734729cbda8ff2a986d4b9"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C10": "sha256:72cf5d94c509fbc0a899a45001b1ecf4e7fc7605561e02b822963b7226583193",
+          "R13.AC1": "sha256:227cf8657b9c10dbd2edbd496acbf9648640ed135c7327bd468120beead807fa",
+          "R13.AC11": "sha256:fc05f381fa2fd3090d911f752616b4f804ee7faf8063a625a66af90e3070d0d2",
+          "R13.AC6": "sha256:ab3d60f8c17c54b4733cc5a83457d0f4bbb5881e3e6f35488ca332e3e10d49b8",
+          "R13.AC9": "sha256:79c2a53055368be4974acece68637ff842ee117fa8d3df20a683b2f312c8d253"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "python3",
+            "-B",
+            "-c",
+            "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = t.split('\\nset ', 1)[0]; bad = [w for w, ok in (('set -m', '\\nset -m\\n' in t or '\\n  set -m\\n' in t), ('whole seconds', 'whole seconds' in head), ('process group', 'process group' in head), ('no setsid', 'setsid' not in t)) if not ok]; print('with-lock.sh: whole seconds, its own process group, no setsid' if not bad else 'missing: %s' % ', '.join(bad))"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d51c7bd4254cfe2e7339cca89e823876f873b087ac9b86889bb0adf14c453bf9",
+          "duration_ms": 12
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d28120b883b18ea3eb251f2b8ffb3082107c471dc6391a38988f9c8b5dd08419",
+          "duration_ms": 35123
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T08:06:47Z"
+    },
     "3": {
       "task_fingerprint": "sha256:4d53fb7605df32d5b42de5ea10da9bda8c020d459ad3dd05ca4f5bde5c5c3b84",
       "task_fingerprint_scheme": "walden/task-definition/v2",
