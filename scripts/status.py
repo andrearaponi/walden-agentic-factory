@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """status.py — the factory at a glance. Read-only.
 
-  bin/status.py [--json] [--factory <factory-dir>]
+  bin/status.py [--json] [--for operator|assistant] [--factory <factory-dir>]
 
 Prints the agents and what each is doing, the items with their phase, the questions that
 wait on the operator, the exclusive resources in use, the last events, and what needs
@@ -59,7 +59,9 @@ is read once, and the text and the data are two ways to show that reading. Its k
                 of the template that the Phase cell starts with, or ""), open (not ready
                 yet), over (delivered, merged, done or dropped), holder and waiting_for.
   waiting       blocking and non_blocking: each question with its number, asked (its time),
-                item and text. What a line does not have is null, and its text is whole.
+                item, audience ("operator" or "assistant", the field "for <audience>:" that
+                starts its text) and text, without that field. What a line does not have is
+                null, and its text is whole.
                 A text of the board is given without the marks of Markdown for bold and
                 for code, and with everything else that it has.
   resources     name and state of each lock: "held", with by ("this factory" or "another
@@ -67,6 +69,12 @@ is read once, and the text and the data are two ways to show that reading. Its k
   disk_free_gb  the free space of the disk of the factory folder.
   events        the last lines of the log, each with at (its time, or null) and text.
   attention     the lines that the text shows under Attention, in the same order.
+
+--for operator|assistant keeps, under Waiting on the operator and in "waiting", the questions
+whose audience is the one given: a question without the field is for neither, so it is not
+shown. The counts of the heading are those of what is shown. Attention reads the whole board
+all the same. A watcher reads the questions of the assistant with --for assistant, and does
+not depend on how a line is worded.
 
 --factory reads another factory folder with this script, in place of the folder that the
 script is in. bin/view.py shows several factories on one page that way: a folder that an
@@ -110,8 +118,12 @@ OVER = ("delivered", "merged", "done", "dropped")  # phases in which a finding i
 PHASES = ("queued", "preparation", "reproduction", "spec", "round 0", "implementation", "review", "ready",
           "integrated") + OVER
 EVENTS = 5  # the last lines of the log that are shown
-# A question as the template of STATUS.md writes it: "- **<n>** (YYYY-MM-DD HH:MM, <item>) — <text>".
+# A question as the template of STATUS.md writes it:
+# "- **<n>** (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <text>".
 QUESTION = re.compile(r"^- \*\*(.+?)\*\*\s*(?:\((\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?:,\s*([^)]*))?\))?\s*[—–-]?\s*(.*)$")
+# The audience field, at the start of the text that follows the bracket.
+AUDIENCE = re.compile(r"^for (operator|assistant):\s*", re.I)
+AUDIENCES = ("operator", "assistant")
 DATED = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 VERDICT = re.compile(r"\bDONE\s+(\S+)\s+(?:review|delta)\s+@\s*((?:[\w.-]+=[0-9a-fA-F]{7,40}[\s,]*)+):")
 ROUND = re.compile(r"\bDONE\s+(\S+)\s+(?:review|round 0)\b.*?(\d+) blocker, (\d+) major, (\d+) minor")
@@ -539,13 +551,21 @@ def cut(text, width):
 
 
 def question(line):
-    """A line of "Waiting on the operator" as data: its number, when it was asked, its item and
-    its text. A line that is not written as the template has it keeps its text whole."""
+    """A line of "Waiting on the operator" as data: its number, when it was asked, its item, who
+    it is for and its text, which does not have the field "for <audience>:". A line that is
+    not written as the template has it keeps its text whole, and a line without the field is
+    for nobody: its audience is None."""
     match = QUESTION.match(line)
-    if not match:
-        return {"number": None, "asked": None, "item": None, "text": bare(line[2:])}
-    number, asked, item, text = match.groups()
-    return {"number": bare(number), "asked": asked, "item": bare(item or "") or None, "text": bare(text)}
+    if match:
+        number, asked, item, text = match.groups()
+        number, item, text = bare(number), bare(item or "") or None, bare(text)
+    else:
+        number, asked, item, text = None, None, None, bare(line[2:])
+    field = AUDIENCE.match(text)
+    audience = field.group(1).lower() if field else None
+    if field:
+        text = text[field.end():]
+    return {"number": number, "asked": asked, "item": item, "audience": audience, "text": text}
 
 
 def event(line):
@@ -657,7 +677,7 @@ def own_checks():
     return out
 
 
-def main(as_data=False):
+def main(as_data=False, audience=None):
     """Read the factory once. Each fact is said as a line of the text, as soon as it is known,
     or kept for the data, which is printed at the end."""
     # A signal that ends status.py ends what it started too: a check is stopped on the way out.
@@ -734,10 +754,12 @@ def main(as_data=False):
 
     blocking = [line for line in parts.get("waiting on the operator / blocking", []) if line.startswith("- **")]
     others = [line for line in parts.get("waiting on the operator / non-blocking", []) if line.startswith("- **")]
-    data["waiting"] = {"blocking": [question(line) for line in blocking],
-                       "non_blocking": [question(line) for line in others]}
-    say("== Waiting on the operator: %d blocking, %d non-blocking" % (len(blocking), len(others)))
-    for line in blocking:
+    asked_blocking, asked_others = [question(line) for line in blocking], [question(line) for line in others]
+    shown_blocking = [(line, q) for line, q in zip(blocking, asked_blocking) if audience in (None, q["audience"])]
+    shown_others = [q for q in asked_others if audience in (None, q["audience"])]
+    data["waiting"] = {"blocking": [q for _, q in shown_blocking], "non_blocking": shown_others}
+    say("== Waiting on the operator: %d blocking, %d non-blocking" % (len(shown_blocking), len(shown_others)))
+    for line, _ in shown_blocking:
         say("  " + cut(plain(line[2:]), 150))
 
     say("== Exclusive resources (shared by every factory on this machine)")
@@ -809,11 +831,13 @@ def main(as_data=False):
 
 
 if __name__ == "__main__":
-    words, json_wanted = sys.argv[1:], False
+    words, json_wanted, audience_wanted = sys.argv[1:], False, None
     while words:
         word = words.pop(0)
         if word == "--json":
             json_wanted = True
+        elif word == "--for" and words and words[0] in AUDIENCES:
+            audience_wanted = words.pop(0)
         elif word == "--factory" and words:
             ROOT = os.path.abspath(words.pop(0))
             STATUS = os.path.join(ROOT, "board", "STATUS.md")
@@ -823,4 +847,4 @@ if __name__ == "__main__":
         else:
             print(__doc__.strip())
             sys.exit(0 if word in ("-h", "--help") else 2)
-    sys.exit(main(as_data=json_wanted))
+    sys.exit(main(as_data=json_wanted, audience=audience_wanted))

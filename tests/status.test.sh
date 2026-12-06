@@ -545,8 +545,8 @@ printf '%s\n' '| 2 | **J2** | `feat-c` (Walden: other, revision) | **integrated*
 awk -v row="$SCRATCH/row" '{ print } /^\| 1 \| J1 / { while ((getline line < row) > 0) print line }' "$F/board/STATUS.md" > "$SCRATCH/STATUS.new" && cp "$SCRATCH/STATUS.new" "$F/board/STATUS.md"
 awk '
   { print }
-  /^### Blocking/ { print ""; print "- **7** (2026-11-20 17:00, J1) — Which contract? Options: A the `old_one`; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"; print "- **a question whose mark never closes"; print "- a line that is not a question" }
-  /^### Non-blocking/ { print ""; print "- **8** (2026-11-20 17:10, J2) — Which name? Decided by default: A, because the plan has it. Risk: none"; print "- **9** Which colour? Decided by default: blue" }' "$F/board/STATUS.md" > "$SCRATCH/STATUS.new" && cp "$SCRATCH/STATUS.new" "$F/board/STATUS.md"
+  /^### Blocking/ { print ""; print "- **7** (2026-11-20 17:00, J1) — for operator: Which contract? Options: A the `old_one`; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"; print "- **10** (2026-11-20 17:05, J2) — for assistant: Merge the ready items. Waiting behind it: J1"; print "- **11** for assistant: no bracket, no item"; print "- **12** (2026-11-20 17:06, J1) — For the assistant: a shape that the field does not name"; print "- **a question whose mark never closes"; print "- a line that is not a question" }
+  /^### Non-blocking/ { print ""; print "- **8** (2026-11-20 17:10, J2) — for operator: Which name? Decided by default: A, because the plan has it. Risk: none"; print "- **9** Which colour? Decided by default: blue" }' "$F/board/STATUS.md" > "$SCRATCH/STATUS.new" && cp "$SCRATCH/STATUS.new" "$F/board/STATUS.md"
 for n in 1 2 3 4 5 6; do log "2026-11-20 18:0$n" "event number $n"; done
 printf '%s\n' "- a line of the log without a time" >> "$F/board/STATUS.md"
 # A lock that this factory holds, one of another factory, and a resource that was left dirty.
@@ -577,14 +577,37 @@ expect_eq "an item has its name, its worktrees, its phase, who holds it and what
 expect_eq "the marks of bold and of code are not in the data, an underscore is, and a note stays in the feature and not in the name of the worktrees" "$(json 'd["items"][1]')" \
   '{"feature": "feat-c (Walden: other, revision)", "holder": "t-reviewer", "item": "J2", "open": false, "over": false, "phase": "integrated — @abc1234", "step": "integrated", "waiting_for": "the merge of the operator, then walden_release", "worktree": "feat-c"}'
 expect_eq "the text and the data count the same items" "== Items ($(json '"%d, %d open" % (len(d["items"]), len([i for i in d["items"] if i["open"]]))'))" "$(grep '^== Items' "$SCRATCH/status.out")"
-expect_eq "a question has its number, when it was asked, its item and its text" "$(json 'd["waiting"]["blocking"][0]')" \
-  '{"asked": "2026-11-20 17:00", "item": "J1", "number": "7", "text": "Which contract? Options: A the old_one; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"}'
-expect_eq "a question that is not written as the template has it is still one: what it lacks is null, and its text is whole" "$(json 'd["waiting"]["blocking"][1]')" \
-  '{"asked": null, "item": null, "number": null, "text": "a question whose mark never closes"}'
-expect_eq "a line that is not a question is none, in the data as in the text" "$(json 'len(d["waiting"]["blocking"])')" "2"
-expect_eq "the text counts the same questions" "$(grep -c '^== Waiting on the operator: 2 blocking, 2 non-blocking$' "$SCRATCH/status.out")" "1"
-expect_eq "a choice that was taken by default is among those that do not block, and one without its time has its number" "$(json '[[q["number"], q["asked"], q["item"], q["text"][:12]] for q in d["waiting"]["non_blocking"]]')" \
-  '[["8", "2026-11-20 17:10", "J2", "Which name? "], ["9", null, null, "Which colour"]]'
+expect_eq "a question has its number, when it was asked, its item, who it is for and its text, without the field" "$(json 'd["waiting"]["blocking"][0]')" \
+  '{"asked": "2026-11-20 17:00", "audience": "operator", "item": "J1", "number": "7", "text": "Which contract? Options: A the old_one; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"}'
+expect_eq "a question for the assistant says so" "$(json 'd["waiting"]["blocking"][1]')" \
+  '{"asked": "2026-11-20 17:05", "audience": "assistant", "item": "J2", "number": "10", "text": "Merge the ready items. Waiting behind it: J1"}'
+expect_eq "the field is read without a bracket too, and its number and text are as before" "$(json 'd["waiting"]["blocking"][2]')" \
+  '{"asked": null, "audience": "assistant", "item": null, "number": "11", "text": "no bracket, no item"}'
+expect_eq "a wording that is not the field, as the orchestrator wrote in a past round, is for nobody and its text is whole" "$(json 'd["waiting"]["blocking"][3]')" \
+  '{"asked": "2026-11-20 17:06", "audience": null, "item": "J1", "number": "12", "text": "For the assistant: a shape that the field does not name"}'
+expect_eq "a question that is not written as the template has it is still one: what it lacks is null, and its text is whole" "$(json 'd["waiting"]["blocking"][4]')" \
+  '{"asked": null, "audience": null, "item": null, "number": null, "text": "a question whose mark never closes"}'
+expect_eq "a line that is not a question is none, in the data as in the text" "$(json 'len(d["waiting"]["blocking"])')" "5"
+expect_eq "the text counts the same questions" "$(grep -c '^== Waiting on the operator: 5 blocking, 2 non-blocking$' "$SCRATCH/status.out")" "1"
+expect_eq "a choice that was taken by default is among those that do not block, and one without its time has its number" "$(json '[[q["number"], q["asked"], q["item"], q["audience"], q["text"][:12]] for q in d["waiting"]["non_blocking"]]')" \
+  '[["8", "2026-11-20 17:10", "J2", "operator", "Which name? "], ["9", null, null, null, "Which colour"]]'
+# --for keeps the questions of one audience: in the data and in the text, with the counts of what it shows.
+env -u HERDR_ENV "$F/bin/status.py" --json --for assistant > "$SCRATCH/for.json" 2> "$SCRATCH/for.err"
+expect_eq "--for assistant ends as the data does" "$?" "0"
+expect_eq "--for assistant keeps the questions marked for the assistant, and none that has no field" "$(json_of "$SCRATCH/for.json" '[q["number"] for q in d["waiting"]["blocking"]]')" '["10", "11"]'
+expect_eq "and none of those that do not block, when none is for it" "$(json_of "$SCRATCH/for.json" 'd["waiting"]["non_blocking"]')" "[]"
+expect_eq "--for does not change the rest of the data" "$(json_of "$SCRATCH/for.json" 'd["format"]')" "1"
+env -u HERDR_ENV "$F/bin/status.py" --for operator --json > "$SCRATCH/for.json" 2> "$SCRATCH/for.err"
+expect_eq "--for operator keeps the questions for the operator, in blocking and in non-blocking, in either order of the words" \
+  "$(json_of "$SCRATCH/for.json" '[[q["number"] for q in d["waiting"]["blocking"]], [q["number"] for q in d["waiting"]["non_blocking"]]]')" '[["7"], ["8"]]'
+env -u HERDR_ENV "$F/bin/status.py" --for assistant > "$SCRATCH/for.out" 2>&1
+expect_eq "the text under --for counts and lists what it shows" "$(grep -c '^== Waiting on the operator: 2 blocking, 0 non-blocking$' "$SCRATCH/for.out")" "1"
+expect_grep "and shows a question of the assistant" '^  10 .*for assistant: Merge the ready items' "$SCRATCH/for.out"
+expect_eq "and none of the operator's" "$(grep -c 'Which contract' "$SCRATCH/for.out")" "0"
+env -u HERDR_ENV "$F/bin/status.py" --for nobody > "$SCRATCH/for.out" 2>&1; code=$?
+expect_eq "an audience that is neither the operator nor the assistant prints the usage and ends with 2" "$code" "2"
+env -u HERDR_ENV "$F/bin/status.py" --for > "$SCRATCH/for.out" 2>&1; code=$?
+expect_eq "--for without a value does the same" "$code" "2"
 expect_eq "a lock says who holds it, this factory or another" "$(json '[[r["name"], r["state"], r.get("by")] for r in d["resources"]]')" \
   '[["db", "held", "another factory"], ["e2e", "held", "this factory"], ["stack", "dirty", null]]'
 expect_eq "with the line of its holder" "$(json 'd["resources"][1]["owner"]')" "$$ 2026-11-20T18:00:00 $F/wt/app/feat-a pnpm e2e"

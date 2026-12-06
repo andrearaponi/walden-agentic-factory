@@ -25,6 +25,8 @@ After `bin/agents.py up` the factory works by itself. You are not the orchestrat
 
 Look at `bin/status.py` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
 
+To watch the board for what only you can do, run `bin/status.py --for assistant` (`--for operator` lists the operator's), or read `audience` of each question in `bin/status.py --json`: the orchestrator writes `for operator:` or `for assistant:` after the bracket of every question line. A line without the field is in neither list. Do not match the wording of a question: in one round a pattern on the text missed two of the three shapes the orchestrator used, and a merge waited 1 h 47 min.
+
 **An approval reads what round 0 left.** The order of an item's phases is: a phase in review, the reviewer's round 0, the correction of its findings, then the approval. Approve with `bin/approve.sh <feature> <phase> <worktree>`, and never with a bare `walden review approve`. The script approves the requirements as they are. It approves a design or a task plan only after a round 0 that found no blocker and no major, and only the text that round 0 read. Commit nothing: the spec agent commits the approval.
 
 - When the script refuses, tell the orchestrator what it printed. The phase goes to the reviewer first.
