@@ -59,9 +59,9 @@ is read once, and the text and the data are two ways to show that reading. Its k
                 of the template that the Phase cell starts with, or ""), open (not ready
                 yet), over (delivered, merged, done or dropped), holder and waiting_for.
   waiting       blocking and non_blocking: each question with its number, asked (its time),
-                item, audience ("operator" or "assistant", the field "for <audience>:" that
-                starts its text) and text, without that field. What a line does not have is
-                null, and its text is whole.
+                item, audience ("operator" or "assistant", from the field "for <audience>:"
+                that starts its text, in any case, or null) and text. What a line does not
+                have is null, and its text is whole, with that field in it.
                 A text of the board is given without the marks of Markdown for bold and
                 for code, and with everything else that it has.
   resources     name and state of each lock: "held", with by ("this factory" or "another
@@ -552,9 +552,10 @@ def cut(text, width):
 
 def question(line):
     """A line of "Waiting on the operator" as data: its number, when it was asked, its item, who
-    it is for and its text, which does not have the field "for <audience>:". A line that is
-    not written as the template has it keeps its text whole, and a line without the field is
-    for nobody: its audience is None."""
+    it is for, and its text. The text is whole, with the field "for <audience>:" in it: the
+    audience is one more key, and the others keep their values. A line that is not written as
+    the template has it keeps its text whole too, and a line without the field is for nobody:
+    its audience is None."""
     match = QUESTION.match(line)
     if match:
         number, asked, item, text = match.groups()
@@ -563,8 +564,6 @@ def question(line):
         number, asked, item, text = None, None, None, bare(line[2:])
     field = AUDIENCE.match(text)
     audience = field.group(1).lower() if field else None
-    if field:
-        text = text[field.end():]
     return {"number": number, "asked": asked, "item": item, "audience": audience, "text": text}
 
 
