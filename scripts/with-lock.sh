@@ -314,17 +314,21 @@ while ! mkdir "$LOCK" 2> /dev/null; do
     echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
     exit 75
   fi
-  echo "with-lock: $RES is held ($owner); waiting ${POLL}s" >&2
+  # Each sleep is --poll seconds, and no more than the time left, so that a limit shorter than
+  # the poll is kept to the second. The call gives up one try after it has slept its limit.
+  nap=$POLL
+  if [ "$TIMEOUT" -gt 0 ] && [ $((TIMEOUT - waited)) -lt "$nap" ]; then nap=$((TIMEOUT - waited)); fi
+  echo "with-lock: $RES is held ($owner); waiting ${nap}s" >&2
   if [ "$_telemetry_on" = 1 ]; then
     # Bash runs a trap after its command in the foreground ends, and at once during wait.
-    sleep "$POLL" &
+    sleep "$nap" &
     _telemetry_sleep=$!
     wait "$_telemetry_sleep"
     _telemetry_sleep=""
   else
-    sleep "$POLL"
+    sleep "$nap"
   fi
-  waited=$((waited + POLL))
+  waited=$((waited + nap))
 done
 # The journal of this holder: who it is, which factory it belongs to, and a folder for
 # what its hooks save. A later call reads it when this process is gone.

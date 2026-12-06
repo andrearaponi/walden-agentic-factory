@@ -74,20 +74,23 @@ end_crit() {
 clock() { python3 -B -c 'import time; print(time.time())'; }
 # between <t0> <t1> <low> <high>: true when low <= t1 - t0 < high.
 between() { python3 -B -c 'import sys; a, b, lo, hi = map(float, sys.argv[1:]); sys.exit(0 if lo <= b - a < hi else 1)' "$@"; }
-# within <seconds> <out file> <err file> <command...>: runs the command in a process group of
-# its own, with its output in the two files and its input from /dev/null. After the seconds it
-# sends SIGKILL to the whole group, waits for it, and returns 124; otherwise it returns the
-# command's status. A call that does not end in time fails its check in seconds, and what it
-# started goes with it.
-within() {
-  local limit=$1 out=$2 err=$3 pid n=0 max
-  shift 3
-  max=$((limit * 10))
+# start_bg <out file> <err file> <command...>: starts the command in the background, in a
+# process group of its own (job control on for that one line), with its output in the two files
+# and its input from /dev/null. Its pid, which is also its group, is BGPID.
+start_bg() {
+  local out=$1 err=$2
+  shift 2
   set -m
   "$@" < /dev/null > "$out" 2> "$err" &
-  pid=$!
+  BGPID=$!
   set +m
-  BG_PIDS="$BG_PIDS $pid"
+  BG_PIDS="$BG_PIDS $BGPID"
+}
+# await_end <pid> <seconds>: waits for a process started by start_bg and returns its status.
+# After the seconds it sends SIGKILL to its whole group, waits for it, and returns 124: a call
+# that does not end in time fails its check in seconds, and what it started goes with it.
+await_end() {
+  local pid=$1 max=$(($2 * 10)) n=0
   while kill -0 "$pid" 2> /dev/null; do
     n=$((n + 1))
     if [ "$n" -gt "$max" ]; then
@@ -98,6 +101,66 @@ within() {
     sleep 0.1
   done
   { wait "$pid"; } 2> /dev/null
+}
+# within <seconds> <out file> <err file> <command...>: start_bg, then await_end.
+within() {
+  local limit=$1
+  shift
+  start_bg "$@"
+  await_end "$BGPID" "$limit"
+}
+
+# --- R13.AC1 to R13.AC3: the wait gives up within one second of --timeout ----------------
+r13_ac1() {
+  begin_crit R13.AC1
+  local d="$SCRATCH/r1" t0 rc port
+  hold r1
+  port=$(python3 -B -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  # Telemetry disabled, then enabled with an endpoint where nothing listens: the wait sleeps on
+  # another path when telemetry is enabled.
+  t0=$(clock)
+  within 10 "$d/off.out" "$d/off.err" "$WITH_LOCK" r1 --timeout 1 -- true
+  rc=$?
+  expect_eq "telemetry disabled: exits 75" "$rc" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "telemetry disabled: gives up after at least 1 and under 2 seconds"
+  else fail "telemetry disabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  t0=$(clock)
+  within 10 "$d/on.out" "$d/on.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" r1 --timeout 1 -- true
+  rc=$?
+  expect_eq "telemetry enabled: exits 75" "$rc" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "telemetry enabled: gives up after at least 1 and under 2 seconds"
+  else fail "telemetry enabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  stop TERM
+  end_crit
+}
+r13_ac2() {
+  begin_crit R13.AC2
+  local d="$SCRATCH/r2" holder
+  # A holder that keeps r2 for 3 seconds, then releases it.
+  "$WITH_LOCK" r2 -- sh -c "touch '$d/started'; sleep 3" > "$d/holder.out" 2> "$d/holder.err" &
+  holder=$!; BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r2 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  within 10 "$d/call.out" "$d/call.err" "$WITH_LOCK" r2 --timeout 1 --poll 30 -- touch "$d/marker"
+  expect_eq "--timeout 1 behind --poll 30: exits 75" "$?" "75"
+  wait "$holder" 2> /dev/null
+  expect_gone "and the command did not run" "$d/marker"
+  end_crit
+}
+r13_ac3() {
+  begin_crit R13.AC3
+  local d="$SCRATCH/r3" holder n=0
+  # A holder that ends when the test creates `go`. The call waits for it, with room to spare.
+  "$WITH_LOCK" r3 -- sh -c "touch '$d/started'; while [ ! -e '$d/go' ]; do sleep 0.1; done" > "$d/holder.out" 2> "$d/holder.err" &
+  holder=$!; BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r3 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  start_bg "$d/call.out" "$d/call.err" "$WITH_LOCK" r3 --timeout 3 --poll 1 -- touch "$d/marker"
+  while ! grep -q 'waiting' "$d/call.err" 2> /dev/null && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.1; done
+  : > "$d/go"
+  await_end "$BGPID" 15
+  expect_eq "--timeout 3 --poll 1 behind a holder that ends: exits 0" "$?" "0"
+  expect_exists "and the command ran" "$d/marker"
+  wait "$holder" 2> /dev/null
+  end_crit
 }
 
 # --- R13.AC4, R13.AC5: the limits are whole seconds ---------------------------------------
@@ -153,9 +216,6 @@ r13_ac5() {
 }
 
 # The criteria that their tasks have not reached yet fail until then.
-r13_ac1() { begin_crit R13.AC1; fail "no check yet"; end_crit; }
-r13_ac2() { begin_crit R13.AC2; fail "no check yet"; end_crit; }
-r13_ac3() { begin_crit R13.AC3; fail "no check yet"; end_crit; }
 r13_ac6() { begin_crit R13.AC6; fail "no check yet"; end_crit; }
 r13_ac7() { begin_crit R13.AC7; fail "no check yet"; end_crit; }
 r13_ac8() { begin_crit R13.AC8; fail "no check yet"; end_crit; }

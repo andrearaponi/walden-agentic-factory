@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:46:32Z
-last_modified: 2026-12-06T07:51:43Z
+last_modified: 2026-12-06T07:53:40Z
 approved_fingerprint: sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b
 source_design_approved_at: 2026-12-06T06:59:01Z
 source_design_fingerprint: sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a
@@ -585,7 +585,7 @@ Conventions of every task below:
     - `R13.AC4`: a holder keeps `r4`; six calls through `within 5`, each `-- touch <marker>`: `--timeout nope`, `--timeout 1.5`, `--timeout ""`, `--poll 0.5`, `--poll 0`, `--poll -1`. Each exits 2 in under 1 second by the test's clock, the marker is absent, and the holder's `owner` file is the one the test read before the calls. Contrast in the same function, once the holder of `r4` is stopped: `--timeout 08 --poll 1 -- touch <marker>` exits 0 and creates the marker (round 0 of the tasks, finding 0.12).
     - `R13.AC5`: the error files of the six calls: each has exactly one line that starts with `with-lock:` and holds the option given (`--timeout` or `--poll`).
 
-- [ ] 18. Give up a wait within one second of `--timeout`, whatever `--poll` is
+- [x] 18. Give up a wait within one second of `--timeout`, whatever `--poll` is
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `NFR9`
   - Design: Architecture ("The limits of a call": "The wait"), Testability Matrix (rows `R13.AC1` to `R13.AC3`, gap lines `R13.AC1`, `R13.AC2`, `R13.AC4` and `R13.AC3`, `R13.AC10`, `R13.AC11`)
   - Verification:
