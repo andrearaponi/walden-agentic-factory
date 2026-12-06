@@ -6,6 +6,8 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 
 - OpenTelemetry for a round, off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `bin/telemetry.py` exports traces, logs and metrics over OTLP/HTTP with JSON, with no package and no vendor: `--once` sends the spool, `--daemon` keeps sending, `--stop`, `--status` and `--sample`. It reads the settings from the environment or from `factory.env`, redacts secrets, caps the size of every text, and moves its cursors only after a 2xx answer. `FACTORY_OTEL_CAPTURE` is `metadata` by default and `full` adds the content.

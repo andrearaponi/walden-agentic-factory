@@ -1,18 +1,18 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T08:09:06Z
-last_modified: 2026-12-06T08:09:06Z
-approved_fingerprint: sha256:5b432a97d3f7afbc061be862ccb030b410c9656871050c0c35ae1ae0472e299c
-source_requirements_approved_at: 2026-12-06T07:52:27Z
-source_requirements_fingerprint: sha256:ca2dc2653f0ee0f7d495a8bd8c404473c928adcc4233a7b94370e1b6eae28967
+approved_at: 2026-12-06T13:23:06Z
+last_modified: 2026-12-06T13:23:06Z
+approved_fingerprint: sha256:601f3298531921f36e5a9c9a0c4d6bca0d9e83412d049805888058f980b16661
+source_requirements_approved_at: 2026-12-06T13:09:52Z
+source_requirements_fingerprint: sha256:8140b4d1e47697aa583cb0d28f1929a230e86f3f895d783639b6ea9ccf856a46
 ---
 
 # Feature Design
 
 ## Architecture
 
-This feature changes no script. It writes what the four telemetry features added into the documents and the templates, adds checks that hold those documents to the code, and adds one end-to-end check of a whole round.
+This feature changes no script, except the constant `VERSION` of `scripts/telemetry_core.py` at the release of revision `changelog-release` (`C2`, `C8`). It writes what the four telemetry features added into the documents and the templates, adds checks that hold those documents to the code, and adds one end-to-end check of a whole round.
 
 | File | Change |
 | --- | --- |
@@ -23,9 +23,9 @@ This feature changes no script. It writes what the four telemetry features added
 | `README.md` | a section `## Telemetry` (`R3.AC3`) |
 | `references/running.md` | a section `## 11. Telemetry` (`R3.AC4` to `R3.AC10`, `R6.AC9`) |
 | `references/agent-clis.md` | one sentence in the section of pi, one in the section of Claude Code (`R3.AC11`, `R3.AC12`) |
-| `CHANGELOG.md` | an `### Added` list under `## [Unreleased]`; the version stays `0.2.1` (`R3.AC13`, `R3.AC14`) |
+| `CHANGELOG.md` | an `### Added` list under `## [Unreleased]` (`R3.AC13`); revision `changelog-release`: the entries move under `## [0.3.0] - <the day of the release>`, the first numbered entry, equal to the version of `SKILL.md` (`R3.AC14`) |
 | `tests/lint.sh` | two blocks: the settings, options, endpoints and scripts that the documents name (`R4.AC1` to `R4.AC5`, `R1.AC2`); what the documents say (`R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`) |
-| `tests/lint.test.sh` | one case per criterion of `R4`, and one for the second block (`R4.AC6`) |
+| `tests/lint.test.sh` | one case per criterion of `R4`, and one for the second block (`R4.AC6`); revision `changelog-release`: two cases of `R3.AC13` |
 | `tests/init.test.sh` | the factory that `factory-init.sh` makes is disabled, can be enabled from its template line, and has both telemetry scripts (`R1.AC1`, `R1.AC3`, `R2`) |
 | `tests/formats.test.sh` | a section on the lines that the telemetry reads (`R5`) |
 | `tests/telemetry-round.test.sh` | new: the round of the end-to-end check, three times (`R6`, `R7`) |
@@ -122,7 +122,7 @@ and under "Decisions reserved to the operator", before the item of the operator'
     A log's name is its attribute `event.name`. Each row holds one name. A sample is taken by `bin/telemetry.py --sample`, and by the daemon when it starts and at each sample interval.
   - *Files on the machine.* A table with the header `| File | What it is for |`, one row per file of `state/telemetry/`: `events.jsonl`, `cursors.json`, `cursors.json.bad`, `lifecycle.json`, `lifecycle.json.bad`, `last.json`, `daemon.pid`, `daemon.log`, `daemon.lock`, `export.lock`, `sample.lock`. That `events.jsonl` grows for the life of the factory, and that nothing in that folder is sent but what the records hold (`R3.AC10`).
 - **`references/agent-clis.md`**: in section 2, after the line on sessions, that `bin/telemetry.py` reads the folder of the factory under `~/.pi/agent/sessions/` while telemetry is enabled, and only reads it (`R3.AC11`); in section 3, that it reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set (`R3.AC12`).
-- **`CHANGELOG.md`**: under `## [Unreleased]`, `### Added`, one entry per feature: `bin/telemetry.py` and the settings (`OTEL_EXPORTER_OTLP_ENDPOINT` named), the hooks of the six scripts and `bin/telemetry-hook.sh`, the sessions of pi and Claude Code, the samples, the metrics and the daemon of `bin/agents.py up`, and these documents and checks (`R3.AC13`). No version is added: `0.2.1` stays the first numbered entry (`R3.AC14`).
+- **`CHANGELOG.md`**: under `## [Unreleased]`, `### Added`, one entry per feature: `bin/telemetry.py` and the settings (`OTEL_EXPORTER_OTLP_ENDPOINT` named), the hooks of the six scripts and `bin/telemetry-hook.sh`, the sessions of pi and Claude Code, the samples, the metrics and the daemon of `bin/agents.py up`, and these documents and checks (`R3.AC13`). Revision `changelog-release`: at the release of the round these entries, with the rest of `## [Unreleased]`, move under `## [0.3.0] - <the day of the release>`, and `## [Unreleased]` stays, empty, above it (see "The release of the round").
 
 Every text follows `assets/factory/skills/technical-writing/SKILL.md` and `assets/factory/skills/unslop/SKILL.md` (`NFR5`), names no vendor and no address but a loopback address or a placeholder (`NFR4`).
 
@@ -167,9 +167,22 @@ Two Python blocks, run like the others of the file (`python3 -`, a heredoc, outp
 | `R3.AC10` | the files table has rows for `events.jsonl`, `cursors.json` and `lifecycle.json`, each with its second cell not empty |
 | `R3.AC11` | the text of `## 2. pi` of `references/agent-clis.md` holds `bin/telemetry.py` and `~/.pi/agent/sessions/` |
 | `R3.AC12` | the text of `## 3. Claude Code` holds `bin/telemetry.py`, `~/.claude/projects/` and `CLAUDE_CONFIG_DIR` |
-| `R3.AC13` | the text of `CHANGELOG.md` between `## [Unreleased]` and the next `## [` holds `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `R3.AC13` | an entry of `CHANGELOG.md`, the text from one `## [` heading to the next, holds `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`; the entries are read in the order of the file, `## [Unreleased]` first (revision `changelog-release`) |
 
-These checks see words, not meaning. Whether a row says what a setting changes, or a sentence says that the environment wins, is read by the reviewer at code review (`NFR5`). `R3.AC14` is the check of the version that `lint.sh` already has: it stays as it is, and the version stays `0.2.1`.
+These checks see words, not meaning. Whether a row says what a setting changes, or a sentence says that the environment wins, is read by the reviewer at code review (`NFR5`). `R3.AC14` is the check of the version that `lint.sh` already has (`tests/lint.sh`, the block after "The version of the skill is written twice"): it compares the `version:` of `SKILL.md` with the first `## [<number>]` heading of `CHANGELOG.md` and prints the number it found, so it names no fixed number. It stays as it is.
+
+**Revision `changelog-release` (round `wf-r3`).** Today the check of `R3.AC13` reads only the text under `## [Unreleased]` (`tests/lint.sh`, the block that sets `CHANGES`), so the release of the round, which leaves that entry empty, fails it. The revision splits `CHANGELOG.md` at each line that starts with `## [`, and `CHANGES` becomes the text of the first entry, in the order of the file, that holds both `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`. When no entry holds both, `CHANGES` is empty and the check fails with the line `no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT`. Its descriptive line becomes `CHANGELOG.md describes the telemetry under Unreleased or a numbered entry`, so that a proof can tell the revised check from the old one; the closing line `criterion holds (otel-docs-and-integration-tests R3.AC13)` does not change. The check of `NFR5` already reads `CHANGES` as "the `CHANGELOG.md` entry" of the telemetry texts, so after the revision it reads the entry that describes the telemetry, wherever that entry is, and not an empty `## [Unreleased]`. That part has its own case in `tests/lint.test.sh` (round 0, finding 0.1): a lint that kept giving `NFR5` the text under `## [Unreleased]` would, after a release, read no changelog text and still pass, because the check of `NFR5` leaves out a text that is empty (`if CHANGES:`). `tests/lint.sh` and `tests/lint.test.sh` are the only files of the checks that change (`C8`).
+
+### The release of the round (revision `changelog-release`)
+
+The round releases the skill as `0.3.0` (decision 44 of round `wf-r3`). The section "A release" of `CONTRIBUTING.md` lists the places of a version: three files, and the tag. The release changes those three files, and the example of `README.md` that names a tag (round 0, finding 0.4):
+
+- `SKILL.md`: `version: "0.3.0"` in the front matter;
+- `CHANGELOG.md`: a heading `## [0.3.0] - <the day of the release>` right under `## [Unreleased]`, so that every entry of `## [Unreleased]` is under it and `## [Unreleased]` stays, empty. The day is that of the commit of the release, as each earlier entry carries the day of its tag; if the tag falls on a later day, the heading gets that day, in one edit (round 0, finding 0.3);
+- `scripts/telemetry_core.py`: `VERSION = "0.3.0"`, which `otel-core-and-exporter#R2.AC12` holds equal to `SKILL.md` (`tests/telemetry.test.sh`);
+- `README.md`, not a place that "A release" lists: the example tag of "install one version" becomes `v0.3.0`, the version that the tag of the release will name.
+
+The tag and the GitHub release are not files of the repository: the operator's assistant makes them after the merge (PLAN.md, Goal). The release is the last change before the final verify of the round, after the change of the checks above, so that `tests/lint.sh` passes on every commit.
 
 ### The cases of `tests/lint.test.sh` (`R4.AC6`)
 
@@ -188,6 +201,11 @@ Each case uses the file's own `copy` and `caught`, and names its criterion with 
 | `R4.AC5`, revision `telemetry-modules` | two executable files that no row names, `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh`: only an anchored pattern catches the second (`re.match` and `str.startswith` let it pass) | `R4.AC5` | `telemetry_extra.sh` and `telemetry_extra.py.sh` |
 | `R4.AC5`, revision `telemetry-modules`, contrast | an executable `scripts/telemetry_extra.py`, which no row names | no line of `R4.AC5` | — |
 | block 2 | `references/running.md` without its telemetry section | the lines of block 2 | — |
+| `R3.AC13`, revision `changelog-release` | `CHANGELOG.md` without its lines that name `OTEL_EXPORTER_OTLP_ENDPOINT`, so that no entry names both words | `R3.AC13` | — |
+| `R3.AC13`, revision `changelog-release`, contrast | two later releases: right under the line `## [Unreleased]`, the lines `## [9.9.9] - 2026-12-07`, `### Fixed`, `- A later fix.` and `## [9.9.8] - 2026-12-06`, and `version: "9.9.9"` in `SKILL.md`; whether the tree is before or after the release of the round, the telemetry is then under a numbered entry that is not the newest | none: the lint passes, with the lines of `R3.AC13` and `NFR5` | — |
+| `NFR5`, revision `changelog-release` | the copy of two later releases, with an em dash written at the end of the first line that names `OTEL_EXPORTER_OTLP_ENDPOINT`: the dash is in the entry of the telemetry, under a numbered entry that is not the newest | `NFR5` | `CHANGELOG.md: an em dash` |
+
+The three cases are closed by one line printed only when all three held, `ok    the telemetry stays described in CHANGELOG.md after a release (otel-docs-and-integration-tests R3.AC13)`, as the cases of `R4.AC5` are. They come after the closing line of `R4.AC6` (`crit R4.AC6 "$all"`) and before `finish`, so that a failure of theirs does not fail the closing line of `R4.AC6` (round 0, finding 0.5). The copy is edited with `awk` into a new file, then moved: no `sed -i` (`NFR1`). The em dash is written by `printf '\342\200\224'`, so no dash is in the source of the test.
 
 ### `tests/init.test.sh` (`R1.AC1`, `R1.AC3`, `R2`)
 
@@ -283,6 +301,8 @@ No process is left: the file kills, at its end, every pid it listed (the mocks, 
 
 ### Shared files
 
+Revision `changelog-release` (round `wf-r3`, item J): every other item of the round is merged into `integration-wf-r3`, and this revision is made on a branch from it (755987b), so no item of the Queue shares a file with it. It is merged into `integration-wf-r3` before the final verify.
+
 Revision `telemetry-modules` (round `wf-r3`): `tests/lint.sh` is also changed by items A (`lock-timeouts`), B (`item-id-records`), C (`close-session-costs`) and D (`agents-up-errno`) of that round. This revision is merged first, and each of them merges it again. The line that changes here, the check of `R4.AC5`, is changed by none of them. `tests/lint.test.sh` is changed by no other item.
 
 No file that this feature changes is changed by another item of the Queue: `script-event-hooks` changes `tests/lib.sh`, `factory-metrics-and-lifecycle` changes `tests/telemetry.test.sh` and `tests/hooks.test.sh`, and none of them changes the documents, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh` or `tests/formats.test.sh`. This feature reads `tests/mock-collector.py` of `otel-core-and-exporter` as it is, and copies the Herdr stand-in of `tests/hooks.test.sh` of `script-event-hooks` into its new file. It is merged last (A → B → C → D → E). Block 1 of the lint ties `scripts/` to the Scripts table: an item after this one that adds a script adds its row.
@@ -294,6 +314,8 @@ No file that this feature changes is changed by another item of the Queue: `scri
 3. **The settings that the lint knows. Chosen: `SETTINGS` of `scripts/telemetry.py`, read with `ast`.** The lint then holds the documents to the code, as `R4` asks; a list written in the lint would be a third copy of the eight names. The cases of `lint.test.sh` use literal names, so the oracle of `R4` does not come from the code.
 4. **The usage. Chosen: the output of `bin/telemetry.py --help`.** It is what a user reads. Parsing `USAGE` in the source would read a constant that the script could stop printing.
 5. **The catalog. Chosen: a table with a fixed header in the telemetry section.** The requirements place it there; the header lets the lint and the round find it among the three tables of the section.
+7. **Revision `changelog-release`: where the telemetry may be described. Chosen: any entry of `CHANGELOG.md`.** Rejected: the newest numbered entry, as decision 45 first named it, which holds at the release of `0.3.0` and fails at the next one, when `## [0.3.0]` becomes the second numbered entry; and `## [Unreleased]` only, the old check, which no release can pass. Rejected also: a version written in the proof, the old step of `R3.AC14`, which every release would break.
+8. **Revision `changelog-release`: how the release is proven. Chosen: a task with a delivery proof.** The version `0.3.0` in the three files that "A release" lists, and in the example of `README.md`, is a fact about what this release shipped, and a proof that names it would fail at the next release. A delivery proof is proven once on the committed tree, then reads `delivered`. The checks that must keep holding (`R3.AC13`, `R3.AC14`, `otel-core-and-exporter#R2.AC12`) are proven by their own regression steps, which name no number.
 6. **The Herdr stand-in. Chosen: a copy in the new file.** A shared stand-in would be a new file and changes to `tests/agents.test.sh` and `tests/hooks.test.sh`, outside `C2`.
 
 ## Simplicity And Elegance Review
@@ -315,6 +337,8 @@ No file that this feature changes is changed by another item of the Queue: `scri
 - **A Claude Code response held for 60 seconds** would make the round wait. The session holds a prompt after the response, so the response is complete when it is read, and no step waits for the clock.
 - **Timing.** The round waits for files (`$R/held`, the port of the mock), never for a fixed time. `--run-timeout 1` bounds `sleep 30`. The checks read the mock after `bin/close.py` returned, so every request is in `requests.jsonl`.
 - **Revision `telemetry-modules`: a file named like a module that a user runs**, such as an executable `scripts/telemetry_cleanup.py` written as a tool, passes the check of `R4.AC5` unlisted. Accepted (requirements, assumed note): the review of a change that adds a file to `scripts/` sees it, and the row of `bin/telemetry.py` says that its modules are imported and never run.
+- **Revision `changelog-release`: an entry that names both words in passing**, such as a later Fixed line about `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`, makes the check pass even if the Added entry of the telemetry were deleted. Accepted: the words are the check's view of the description, as for every check of Block 2, and the reviewer reads the text (`NFR5`).
+- **Revision `changelog-release`: a release that forgets one place of the version.** `tests/lint.sh` catches `SKILL.md` against `CHANGELOG.md`, and `tests/telemetry.test.sh` (`otel-core-and-exporter#R2.AC12`) catches `VERSION` against `SKILL.md`. The example of `README.md` and the tag are not checked: the delivery proof of the release reads the example once, and the tag is the assistant's.
 - **Cost.** A round takes about 10 to 20 seconds; the whole file, three rounds, about a minute; one criterion alone, one round. `lint.test.sh` takes about 80 seconds today, and its seven new cases add about 20.
 
 ## Verification Plan
@@ -324,7 +348,9 @@ Every criterion is proven by a check whose name ends with `(otel-docs-and-integr
 | Criteria | File | What the check observes |
 | --- | --- | --- |
 | `R1.AC2`, `R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`, `R4.AC1` to `R4.AC5` (the tree as it is) | `tests/lint.sh` | the documents and templates of the tree |
-| `R3.AC14` | `tests/lint.sh` | its existing line `SKILL.md and CHANGELOG.md give the same version, 0.2.1` |
+| `R3.AC14` | `tests/lint.sh` | its existing line `SKILL.md and CHANGELOG.md give the same version, <number>`, matched without its number |
+| `R3.AC13`, `R3.AC14`, `NFR5`, revision `changelog-release` | `tests/lint.test.sh` | the lint on a copy with no entry of the telemetry (its `FAIL` line), on a copy with two later releases (exit 0), and on that copy with an em dash in the entry of the telemetry (the `FAIL` line of `NFR5`), and the closing line of the three; the existing case of a `SKILL.md` with another version (the `FAIL` line of the version) runs in the same file |
+| the release of the round (`R3.AC13`, `R3.AC14`, as delivered) | `tests/lint.sh`, `tests/telemetry.test.sh` (`otel-core-and-exporter#R2.AC12`), and a read of the heading, the constant and the example of `README.md` | once, on the committed tree: a delivery proof |
 | `R4.AC1` to `R4.AC6` | `tests/lint.test.sh` | the lint on a copy of the tree broken in one way: its `FAIL` line and the name in it |
 | `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` | `tests/init.test.sh` | a factory that `factory-init.sh` made: `--status`, its files |
 | `R5.AC1` to `R5.AC8` | `tests/formats.test.sh` | lines taken from the templates and roles, read by the telemetry; what a mock collector received |
@@ -358,8 +384,8 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R3.AC10` | running.md as it is | lint line, files table | three stated files | example | inner loop | none |
 | `R3.AC11` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
 | `R3.AC12` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
-| `R3.AC13` | CHANGELOG.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
-| `R3.AC14` | the tree as it is | existing lint line | `0.2.1` | example | inner loop | none |
+| `R3.AC13` | CHANGELOG.md as it is; copy with no entry of the telemetry; copy with two later releases above it | lint line, Block 2; lint `FAIL` line; lint exit 0 | stated names; versions written by the test | example | checkpoint | controllability (the tree holds one branch at a time): copies in `lint.test.sh` |
+| `R3.AC14` | the tree as it is, before and after the release; copy with `9.9.9` in `SKILL.md` (existing case) | lint version line, without its number; lint `FAIL` line | equality of the two numbers; the literal the test wrote | example | inner loop | none |
 | `R4.AC1` | copy naming a foreign `OTEL_` name; a family | lint `FAIL` line and detail | literal name | example | checkpoint | none |
 | `R4.AC2` | copy without one template line | lint `FAIL` line and detail | literal name | example | checkpoint | none |
 | `R4.AC3` | copy writing `--flush` | lint `FAIL` line and detail | literal option | example | checkpoint | none |
@@ -402,6 +428,8 @@ Gap lines:
 - `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4`, controllability: the daemon that `up` starts exports during the round, at its own times, and a record can be delivered twice. Change: the checks of `full` are on names and traces, never on counts of requests; every check reads the mock after `bin/close.py` has returned (Architecture, "`tests/telemetry-round.test.sh`"). Accepted.
 - `R6.AC2`, controllability: a Claude Code response with nothing after it is held 60 seconds. Change: the session holds a prompt after the response, and each session file is renamed into place whole (Architecture, the round, step 7). Accepted.
 - `R6.AC10`, oracle: "exactly once" cannot be checked where a daemon may deliver before `bin/close.py`. Change: the count runs in `metadata`, where every request before the final `--once` is answered 503 (Architecture, "Three runs of the round"). Accepted.
+- `R3.AC13`, controllability (revision `changelog-release`): the tree holds the telemetry under `## [Unreleased]` before the release and under a numbered entry after it, so a run on the tree proves one branch only, and nothing on the tree shows the check failing. Change: two cases in `tests/lint.test.sh`, on copies of the tree (platform control: the file's own `copy` and `caught`; Architecture, "The cases of `tests/lint.test.sh`"). The case of two later releases holds on the tree before and after the release of the round. Accepted. Its loop is checkpoint because `tests/lint.test.sh` runs the whole lint once per case, about 9 minutes for the file on this machine; the step on the tree itself stays inner loop.
+- `NFR5`, observability (revision `changelog-release`, round 0, finding 0.1): the check of `NFR5` drops a text that is empty, so on the tree after a release its closing line holds whether it read the entry of the telemetry or an empty `## [Unreleased]`. Change: a case in `tests/lint.test.sh` with an em dash in the entry of the telemetry, under a numbered entry (Architecture, "The cases of `tests/lint.test.sh`"); it fails a lint that reads `## [Unreleased]` only. Accepted.
 - Cost of `R6` and `R7`: sixteen criteria over one round each would run sixteen rounds. Change: each mode runs once per run of the file and is read by several criteria; a criterion run alone runs one round. Accepted. Rejected: a fourth mode only for `R6.AC10`, which would add a round for no observation that `metadata` lacks.
 
 No criterion is unverifiable. The next step is the reviewer's critical reading (round 0) of this design.
@@ -412,7 +440,7 @@ No criterion is unverifiable. The next step is the reviewer's critical reading (
 | --- | --- |
 | `R1` | `assets/factory/factory.env` block, `assets/factory/PLAN.md` lines, `references/interview.md` question 20; checked by `tests/init.test.sh` (`R1.AC1`, `R1.AC3`) and `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`) |
 | `R2` | `scripts/factory-init.sh` as it is; checked by `tests/init.test.sh` (`R2.AC1`, `R2.AC2`) |
-| `R3` | `SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`, `CHANGELOG.md`; checked by `tests/lint.sh`, Block 2 and the version check |
+| `R3` | `SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`, `CHANGELOG.md`; checked by `tests/lint.sh`, Block 2 and the version check; revision `changelog-release`: the check of `R3.AC13` reads every entry, two cases in `tests/lint.test.sh`, the release of `0.3.0` |
 | `R4` | `tests/lint.sh`, Block 1; its failures shown by `tests/lint.test.sh`; revision `telemetry-modules`: the modules of `bin/telemetry.py` exempt from `R4.AC5` by their name, two cases in `tests/lint.test.sh` |
 | `R5` | the templates and roles as they are, read by the four features; checked by the telemetry section of `tests/formats.test.sh` |
 | `R6` | `tests/telemetry-round.test.sh`, modes `full` and `metadata`; the catalog of `references/running.md` (`R6.AC9`) |
@@ -422,4 +450,5 @@ No criterion is unverifiable. The next step is the reviewer's critical reading (
 | `NFR3` | identifiers from `hashlib` and the formulas of `otel-core-and-exporter`; markers, secrets, times and counts written by the test; nothing imports `scripts/telemetry.py` |
 | `NFR4` | `tests/lint.sh`, Block 1 (`R4.AC1`, `R4.AC2`, `R4.AC4`) |
 | `NFR5` | the reviewer's reading of the documents and templates at code review |
+| `C8` | revision `changelog-release`: `tests/lint.sh` (the entry that `CHANGES` holds, the line of `R3.AC13`) and `tests/lint.test.sh` only; the version check unchanged. No proof sees which files a change touches: the reviewer reads the diff at code review (round 0, finding 0.2) |
 | `C7` | revision `telemetry-modules`: `tests/lint.sh` (the settings read from `scripts/telemetry.py` or its modules; the check of `R4.AC5`) and `tests/lint.test.sh` only |

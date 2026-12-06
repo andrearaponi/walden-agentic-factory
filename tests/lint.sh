@@ -384,11 +384,16 @@ check("R3.AC12", "the section of Claude Code in agent-clis.md says where the ses
 
 CHANGES = None
 if "CHANGELOG.md" in TEXT:
-    CHANGES = re.search(r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## \[|\Z)", TEXT["CHANGELOG.md"], re.M | re.S)
-    CHANGES = CHANGES.group(1) if CHANGES else ""
+    # The telemetry is described in an entry: under Unreleased before a release, under a
+    # numbered one after it, also with later releases above. The first entry, in the order of
+    # the file, that names both words is the one that the checks below read.
+    entries = [e for e in re.split(r"(?m)^(?=## \[)", TEXT["CHANGELOG.md"]) if e.startswith("## [")]
+    CHANGES = next((e for e in entries
+                    if "bin/telemetry.py" in e and "OTEL_EXPORTER_OTLP_ENDPOINT" in e), "")
     bad = []
-    missing_text(bad, ["bin/telemetry.py", "OTEL_EXPORTER_OTLP_ENDPOINT"], CHANGES)
-    check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased", bad)
+    if not CHANGES:
+        bad.append("no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT")
+    check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased or a numbered entry", bad)
 
 # NFR5, the part of it that words show: the telemetry texts have no dash, no curly quote and none
 # of the words that unslop names. The rest is for the reader of the review.
