@@ -39,7 +39,7 @@ R15.AC1 R15.AC2 R15.AC3 R15.AC4 \
 R16.AC1 R16.AC2 R16.AC3 \
 R17.AC1 R17.AC2 R17.AC3 R17.AC4 R17.AC5 R17.AC6 R17.AC7 R17.AC8 \
 R18.AC1 R18.AC2 \
-R19.AC1 R19.AC2 R19.AC3 R19.AC4 R19.AC6 "
+R19.AC1 R19.AC2 R19.AC3 R19.AC4 R19.AC5 R19.AC6 R19.AC7 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0; DPID=""
 
@@ -2534,20 +2534,24 @@ r19_team() {
   done
 }
 # r19_close [arguments]: bin/close.py inside Herdr, with the stand-in, over the sessions of the scratch,
-# and the endpoint of the current mock unless R19_EP is empty. $RC is its status, $SCRATCH/out and
+# and the endpoint of the current mock unless R19_EP is empty; outside Herdr when R19_HERDR is empty. $RC is its status, $SCRATCH/out and
 # $SCRATCH/err what it printed.
-R19_EP=""
+R19_EP=""; R19_HERDR=1       # R19_HERDR empty: outside Herdr
 r19_close() {
   RC=0
-  env HERDR_ENV=1 PATH="$FAKE:$PATH" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" \
+  env ${R19_HERDR:+HERDR_ENV=1} PATH="$FAKE:$PATH" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" \
     ${R19_EP:+"$R19_EP"} "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # r19_said <name>: how many lines of standard error say that the agent has a session still open.
 r19_said() { grep -c "^close: $1 has a Claude Code session still open: " "$SCRATCH/err" || true; }
-# r19_sessions: the setting of R19.AC1: team.tsv, panes.tsv, the stand-in and the session files.
-r19_sessions() {
+# r19_product: a product for bin/close.py of the scratch factory ($P), as tests/hooks.test.sh#close_setup makes it.
+r19_product() {
   P="$SCRATCH/product"
   "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+}
+# r19_sessions: the setting of R19.AC1: team.tsv, panes.tsv, the stand-in and the session files.
+r19_sessions() {
+  r19_product
   r19_team t-impl:claude t-spec:claude t-rev:claude t-pi:pi
   r19_herdr
   r19_list t-impl:idle t-spec:working t-rev:idle t-pi:idle
@@ -2623,6 +2627,48 @@ c_R19_AC4() {
   end_crit
 }
 
+R19_COULD_NOT="close: Herdr could not be asked which agents run: the cost of sessions still running may be missing from the export"
+# r19_unknown: the checks of R19.AC5, whose runs R19.AC7 reads for their status. It needs a product.
+r19_unknown() {
+  r19_team t-impl:claude
+  r19_herdr
+  r19_list t-impl:idle
+  R19_HERDR=""; r19_close
+  r19_unknown_rc="$RC"
+  eq "outside Herdr, with t-impl recorded: the line says Herdr could not be asked, once" \
+    "$(grep -cxF "$R19_COULD_NOT" "$SCRATCH/err" || true)" 1
+  eq "and no line says that a session is still open" "$(r19_said t-impl)" 0
+  R19_HERDR=1; : > "$SCRATCH/herdr-fail"; r19_close
+  r19_unknown_rc="$r19_unknown_rc $RC"
+  eq "in Herdr, whose agent list fails: the same line, once" "$(grep -cxF "$R19_COULD_NOT" "$SCRATCH/err" || true)" 1
+  eq "and no line says that a session is still open" "$(r19_said t-impl)" 0
+  rm -f "$SCRATCH/herdr-fail"
+  r19_team t-impl:pi
+  R19_HERDR=""; r19_close
+  eq "contrast: t-impl is a pi agent, outside Herdr: no such line" "$(grep -cF "Herdr could not be asked" "$SCRATCH/err" || true)" 0
+  R19_HERDR=1
+}
+
+c_R19_AC5() {
+  begin R19.AC5; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_product; r19_unknown
+  end_crit
+}
+
+c_R19_AC7() {
+  begin R19.AC7; start_mock
+  R19_EP=$(ep "$M_PORT"); r19_sessions
+  r19_close
+  eq "the run of R19.AC1 exits 0" "$RC" 0
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close --remove-merged
+  eq "the run of R19.AC2 exits 0" "$RC" 0
+  r19_unknown
+  eq "the two runs of R19.AC5 exit 0" "$r19_unknown_rc" "0 0"
+  end_crit
+}
+
 c_R19_AC6() {
   begin R19.AC6; start_mock
   R19_EP=$(ep "$M_PORT"); r19_sessions
@@ -2657,10 +2703,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 113 ] && [ -z "$missing" ]; then
-    pass "every criterion of factory-metrics-and-lifecycle holds (113)"
+  if [ "$HELD_N" -eq 115 ] && [ -z "$missing" ]; then
+    pass "every criterion of factory-metrics-and-lifecycle holds (115)"
   else
-    fail "every criterion of factory-metrics-and-lifecycle holds (113)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of factory-metrics-and-lifecycle holds (115)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
