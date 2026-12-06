@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T09:44:13Z
-last_modified: 2026-12-05T09:44:13Z
-approved_fingerprint: sha256:0fdb54a9b23e331459ecb0d5bea1bea82ff0d25d5f9f96109567d991db26e169
-source_requirements_approved_at: 2026-12-05T09:34:35Z
-source_requirements_fingerprint: sha256:32b596e2cbb8b6848ba335c29d783c89dc1221bb2802cabbbb46945cc990a5c3
+approved_at: 2026-12-06T08:09:06Z
+last_modified: 2026-12-06T08:09:06Z
+approved_fingerprint: sha256:5b432a97d3f7afbc061be862ccb030b410c9656871050c0c35ae1ae0472e299c
+source_requirements_approved_at: 2026-12-06T07:52:27Z
+source_requirements_fingerprint: sha256:ca2dc2653f0ee0f7d495a8bd8c404473c928adcc4233a7b94370e1b6eae28967
 ---
 
 # Feature Design
@@ -134,7 +134,7 @@ Two Python blocks, run like the others of the file (`python3 -`, a heredoc, outp
 
 **Block 1: what the documents name.**
 
-- *The settings* are read from `scripts/telemetry.py` without running it: `ast.parse` of the file, the assignment `SETTINGS = (...)`, `ast.literal_eval` of its value. No import, so no bytecode. A file without that assignment fails the block, with a line that says so.
+- *The settings* are read from `scripts/telemetry.py` and its modules without running them: `ast.parse` of `scripts/telemetry.py`, then of each `scripts/telemetry_*.py` in sorted order, the first top-level assignment `SETTINGS = (...)`, `ast.literal_eval` of its value. No import, so no bytecode. When none holds that assignment, the block fails with a line that says so (`R4.AC1`, `R4.AC2`, `R1.AC2`; revision `telemetry-modules`, `C7`).
 - *The usage* is the output of `python3 -B scripts/telemetry.py --help`, with the eight settings unset (`tests/lib.sh` unsets them). Its options are the words `--[a-z][a-z-]*` it holds, plus `--help` and `-h`. `--help` writes nothing (`otel-core-and-exporter`, "Command line"). A run that fails fails the block.
 
 | Check | Rule | Fails with |
@@ -144,7 +144,9 @@ Two Python blocks, run like the others of the file (`python3 -`, a heredoc, outp
 | `R1.AC2` | in that template, each line that names a setting starts with `#`, and each setting has exactly one line `^#\s*NAME=` | `<line number>: <line>` |
 | `R4.AC3` | for each `bin/telemetry.py` in a document, the text after it up to the first of: a `` ` ``, another `bin/`, a `;`, a `,`, a `.` followed by a blank or the end of the line, the end of the line. Each match of `(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*` there is an option of the usage. So `bin/telemetry.py, then bin/status.py --json` checks no option of `bin/status.py` | `<file>: <option>` for each |
 | `R4.AC4` | each `OTEL_EXPORTER_OTLP_ENDPOINT` followed by `=` gives a value: the text between quotes when one follows, the text up to the matching `>` when `<` follows, otherwise the text up to a blank, a `` ` `` or the end of the line, without the `.`, `,`, `;`, `:` and `)` that end it, so `http://localhost:4318.` at the end of a sentence is `http://localhost:4318`. It is empty, or a placeholder `<…>`, or a URL whose `urlsplit(...).hostname` is `127.0.0.1`, `localhost` or `::1` | `<file>: <value>` for each |
-| `R4.AC5` | each file of `scripts/` whose name does not start with `factory-` is the first cell of a row of the table under `## Scripts` of `SKILL.md`, written `` `bin/<name>` `` | `<name>` for each |
+| `R4.AC5` | each file of `scripts/` whose name does not start with `factory-` and does not match `^telemetry_[a-z0-9_]+\.py$` (a module of `bin/telemetry.py`) is the first cell of a row of the table under `## Scripts` of `SKILL.md`, written `` `bin/<name>` `` | `<name>` for each |
+
+**Revision `telemetry-modules` (round `wf-r3`).** The code of `bin/telemetry.py` is in fifteen modules, `scripts/telemetry_*.py`, which the row of `bin/telemetry.py` names together. Today the check of `R4.AC5` leaves out every name that starts with `telemetry_` (`tests/lint.sh`, `not name.startswith("telemetry_")`), so an unlisted `scripts/telemetry_extra.sh` passes. The revision replaces that test with the pattern of the table above, `re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name)`, the definition of a module in the requirements. The comment after the check says the same. `tests/lint.test.sh` gains the two cases of the table below, closed by one line printed only when both held, `ok    exactly the modules of bin/telemetry.py are exempt (otel-docs-and-integration-tests R4.AC5)`, so that one proof step reads them (round 0, findings 3.2 and 3.4). `tests/lint.sh` and `tests/lint.test.sh` are the only files changed (`C7`).
 
 **Block 2: what the documents say.** One check per criterion. A word is matched without regard to case, a name in backticks exactly. *The telemetry section* is the text of `references/running.md` from the `## ` heading that holds `telemetry` to the next `## ` heading. A check of `README.md` or `CHANGELOG.md` is not run when the file does not exist, as the other checks of those pages.
 
@@ -183,6 +185,8 @@ Each case uses the file's own `copy` and `caught`, and names its criterion with 
 | `R4.AC4` | `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range (RFC 5737): no LAN address is written in a tracked file (`C6`) | `R4.AC4` | `README.md` |
 | `R4.AC4`, contrast | `README.md` writes the endpoint as `http://127.0.0.1:4318`, `http://localhost:4318`, `http://[::1]:4318` and `<collector>`, and in a sentence that ends `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318.` | no line of `R4.AC4` | — |
 | `R4.AC5` | an executable `scripts/extra.sh` | `R4.AC5` | `extra.sh` |
+| `R4.AC5`, revision `telemetry-modules` | two executable files that no row names, `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh`: only an anchored pattern catches the second (`re.match` and `str.startswith` let it pass) | `R4.AC5` | `telemetry_extra.sh` and `telemetry_extra.py.sh` |
+| `R4.AC5`, revision `telemetry-modules`, contrast | an executable `scripts/telemetry_extra.py`, which no row names | no line of `R4.AC5` | — |
 | block 2 | `references/running.md` without its telemetry section | the lines of block 2 | — |
 
 ### `tests/init.test.sh` (`R1.AC1`, `R1.AC3`, `R2`)
@@ -279,6 +283,8 @@ No process is left: the file kills, at its end, every pid it listed (the mocks, 
 
 ### Shared files
 
+Revision `telemetry-modules` (round `wf-r3`): `tests/lint.sh` is also changed by items A (`lock-timeouts`), B (`item-id-records`), C (`close-session-costs`) and D (`agents-up-errno`) of that round. This revision is merged first, and each of them merges it again. The line that changes here, the check of `R4.AC5`, is changed by none of them. `tests/lint.test.sh` is changed by no other item.
+
 No file that this feature changes is changed by another item of the Queue: `script-event-hooks` changes `tests/lib.sh`, `factory-metrics-and-lifecycle` changes `tests/telemetry.test.sh` and `tests/hooks.test.sh`, and none of them changes the documents, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh` or `tests/formats.test.sh`. This feature reads `tests/mock-collector.py` of `otel-core-and-exporter` as it is, and copies the Herdr stand-in of `tests/hooks.test.sh` of `script-event-hooks` into its new file. It is merged last (A → B → C → D → E). Block 1 of the lint ties `scripts/` to the Scripts table: an item after this one that adds a script adds its row.
 
 ## Options Considered
@@ -308,6 +314,7 @@ No file that this feature changes is changed by another item of the Queue: `scri
 - **The 503 run.** The daemon retries every 5 seconds during the round: a few more requests, all answered 503. `bin/close.py` reports that the export failed and exits 0, as `script-event-hooks` specifies; the `--once` that follows sends everything once.
 - **A Claude Code response held for 60 seconds** would make the round wait. The session holds a prompt after the response, so the response is complete when it is read, and no step waits for the clock.
 - **Timing.** The round waits for files (`$R/held`, the port of the mock), never for a fixed time. `--run-timeout 1` bounds `sleep 30`. The checks read the mock after `bin/close.py` returned, so every request is in `requests.jsonl`.
+- **Revision `telemetry-modules`: a file named like a module that a user runs**, such as an executable `scripts/telemetry_cleanup.py` written as a tool, passes the check of `R4.AC5` unlisted. Accepted (requirements, assumed note): the review of a change that adds a file to `scripts/` sees it, and the row of `bin/telemetry.py` says that its modules are imported and never run.
 - **Cost.** A round takes about 10 to 20 seconds; the whole file, three rounds, about a minute; one criterion alone, one round. `lint.test.sh` takes about 80 seconds today, and its seven new cases add about 20.
 
 ## Verification Plan
@@ -357,7 +364,7 @@ Mode: review of the drafted design. Language: bash 3.2 and Python 3.9 standard l
 | `R4.AC2` | copy without one template line | lint `FAIL` line and detail | literal name | example | checkpoint | none |
 | `R4.AC3` | copy writing `--flush` | lint `FAIL` line and detail | literal option | example | checkpoint | none |
 | `R4.AC4` | copy with a non-loopback endpoint; loopback contrast | lint `FAIL` line and detail | literal file name | example | checkpoint | none |
-| `R4.AC5` | copy with `scripts/extra.sh` | lint `FAIL` line and detail | literal name | example | checkpoint | none |
+| `R4.AC5` | copy with `scripts/extra.sh`; copy with `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh`; contrast `scripts/telemetry_extra.py` | lint `FAIL` line and detail; no `FAIL` line of `R4.AC5` for the contrast | literal name, written by the test | example | checkpoint | none |
 | `R4.AC6` | the five cases | `lint.test.sh` lines | `caught` on the named check | example | checkpoint | none |
 | `R5.AC1` | role prompt in a pi session; `--once` | mock: `agent.turn` | `hashlib` trace of `A1`; `prompt` | contract | inner loop | none |
 | `R5.AC2` | template question line; `--sample`, `--once` | mock: `operator.question` | number 8; trace of `A1` | contract | inner loop | none |
@@ -406,7 +413,7 @@ No criterion is unverifiable. The next step is the reviewer's critical reading (
 | `R1` | `assets/factory/factory.env` block, `assets/factory/PLAN.md` lines, `references/interview.md` question 20; checked by `tests/init.test.sh` (`R1.AC1`, `R1.AC3`) and `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`) |
 | `R2` | `scripts/factory-init.sh` as it is; checked by `tests/init.test.sh` (`R2.AC1`, `R2.AC2`) |
 | `R3` | `SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`, `CHANGELOG.md`; checked by `tests/lint.sh`, Block 2 and the version check |
-| `R4` | `tests/lint.sh`, Block 1; its failures shown by `tests/lint.test.sh` |
+| `R4` | `tests/lint.sh`, Block 1; its failures shown by `tests/lint.test.sh`; revision `telemetry-modules`: the modules of `bin/telemetry.py` exempt from `R4.AC5` by their name, two cases in `tests/lint.test.sh` |
 | `R5` | the templates and roles as they are, read by the four features; checked by the telemetry section of `tests/formats.test.sh` |
 | `R6` | `tests/telemetry-round.test.sh`, modes `full` and `metadata`; the catalog of `references/running.md` (`R6.AC9`) |
 | `R7` | `tests/telemetry-round.test.sh`, modes `metadata`, `full` and `off` |
@@ -415,3 +422,4 @@ No criterion is unverifiable. The next step is the reviewer's critical reading (
 | `NFR3` | identifiers from `hashlib` and the formulas of `otel-core-and-exporter`; markers, secrets, times and counts written by the test; nothing imports `scripts/telemetry.py` |
 | `NFR4` | `tests/lint.sh`, Block 1 (`R4.AC1`, `R4.AC2`, `R4.AC4`) |
 | `NFR5` | the reviewer's reading of the documents and templates at code review |
+| `C7` | revision `telemetry-modules`: `tests/lint.sh` (the settings read from `scripts/telemetry.py` or its modules; the check of `R4.AC5`) and `tests/lint.test.sh` only |
