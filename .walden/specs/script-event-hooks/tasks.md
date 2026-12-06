@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T08:29:03Z
-last_modified: 2026-12-06T08:35:38Z
-approved_fingerprint: sha256:e3684602b2f453ac84ef8cd8d67904a547c998c3a905aa8929c52fee2917a58d
-source_design_approved_at: 2026-12-06T07:53:11Z
-source_design_fingerprint: sha256:eb1617583371a6b506c91b7affaa3043fa3725511b41cbed95130ccb28c1204e
+approved_at: 2026-12-06T10:55:46Z
+last_modified: 2026-12-06T10:55:46Z
+approved_fingerprint: sha256:de9d95459d54acbdf8cd0e824069fa1f117134fb926f58e203a97aa820d5cc90
+source_design_approved_at: 2026-12-06T10:55:02Z
+source_design_fingerprint: sha256:c68d5b4beb72c965d25d722913d50bc0c2cf63f269f18b2119e0d48f5fb0ece7
 ---
 
 # Implementation Plan
@@ -40,10 +40,10 @@ Conventions of every task below:
   - **Proofs run when the revision's tasks were written.** Every proof of tasks 10 to 16 was run once on this worktree at `f88eebc` (the code of round `wf-otel-r1`, with the requirements, design and tasks of this revision; no code of the revision). The 30 steps of new criteria printed `FAIL  unknown criterion: <id>` and exited 1. The three steps of rewritten criteria (`R3.AC5`, `R3.AC12` twice) printed the closing `ok` line of their criterion and not the quoted check (exit 0, 2 to 3 seconds each), so they fail for the reason of task 11. The step of task 16 printed `missing or wrong: [...]` with the six names and `commits.txt`; on a copy of the guide with the rows added, the same command printed the expected line. Task 10: the run of `tests/hooks.test.sh` under the system's `PATH` took 99 seconds and ended `ok    every criterion of script-event-hooks holds (64)`, not `(94)`, so it fails until the 30 criteria are in. The other steps hold today, as guards must, and their task fails through that one: `tests/lib.sh` unsets the settings; the five existing test files of the hooked scripts, 25 seconds; `tests/lint.sh`, 7 seconds; `tests/telemetry.test.sh`, 33; `tests/lifecycle.test.sh`, 129; `tests/sessions.test.sh`, 29; `tests/telemetry-round.test.sh`, 13; the two guards on the tree. The whole task 10 takes about six minutes, and `tests/hooks.test.sh` is expected to grow by about two minutes with the revision's checks.
 
 - **Revision `lock-timeouts` (round `wf-r3`, tasks 17 to 20).** Tasks 1 to 16 were completed in earlier rounds. The revision changes `scripts/with-lock.sh` and `tests/with-lock.test.sh` only (`C10`).
-  - **Running one criterion.** `tests/with-lock.test.sh` gains one function per criterion, `r13_ac1` to `r13_ac11`. `bash tests/with-lock.test.sh R13.AC1 …` runs only the named functions and skips the checks of before; an unknown name prints `FAIL  unknown criterion: <id>` and the file exits 1. With no argument the file runs its checks of before, as today, and then the eleven functions. Each check of a function ends its name with `(script-event-hooks R13.ACn)`, and the function ends with `ok    criterion holds (script-event-hooks R13.ACn)` only when at least one of its checks ran and none failed. Each function uses a resource of its own (`r1` … `r11`) in the file's scratch factory.
+  - **Running one criterion.** `tests/with-lock.test.sh` gains one function per criterion, `r13_ac1` to `r13_ac11`, and `r13_ac12` to `r13_ac16` for code review 1.1 (task 22). `bash tests/with-lock.test.sh R13.AC1 …` runs only the named functions and skips the checks of before; an unknown name prints `FAIL  unknown criterion: <id>` and the file exits 1. With no argument the file runs its checks of before, as today, and then the functions in order. Each check of a function ends its name with `(script-event-hooks R13.ACn)`, and the function ends with `ok    criterion holds (script-event-hooks R13.ACn)` only when at least one of its checks ran and none failed. Each function uses a resource of its own (`r1` … `r11`) in the file's scratch factory; `r13_ac12` to `r13_ac16` each build their own setting on resources of their own: `r12`, `r13` (with a post hook) and `r17` (no hooks) for `r13_ac13`, `r14`, `r15`, `r16` (round 0 of the guard, finding 2.8).
   - **Helpers of the file.** `clock` prints `python3 -B -c 'import time; print(time.time())'`, and a bound is decided by Python arithmetic on two readings. `within <seconds> <out file> <err file> <command…>` starts the command under `set -m` (a process group of its own) with its output in the two files and its input from `/dev/null`, checks every 0.1 seconds that it still runs, and after the given seconds sends `SIGKILL` to its whole group, waits for it and returns 124; otherwise it returns the command's status. Checks read the two files, never a `$(…)` of the call. Every call that a check starts, through `within` or not, writes its standard output and its standard error to files, so no process it leaves can hold a pipe of the test or of a Walden step open; and every pid that a check reads from a pid file is added to `BG_PIDS`, which `cleanup` of `tests/lib.sh` sends `SIGKILL`, so a red run leaves no child behind (round 0 of the tasks, finding 0.9). (The matrix rows of the design write `within <seconds> <command…>`; the two files are those of the helper as the Verification Plan describes it, round 0, finding 0.7.) The processes of a command are seen through the pid its child writes to a file, and `kill -0` on it, by the test after the call and by a post hook of the criterion's resource that writes `running` or `gone`.
   - **Timing.** `R13.AC1` (1 ≤ duration < 2 s, with telemetry disabled and enabled), `R13.AC6` (< 6 s) and `R13.AC8` (< 10 s) are each decided by one run, with the test's clock read around the call. Each of these calls, and each call of `R13.AC9`, is bounded by the test (`within`, or a wait of at most 15 seconds and then `SIGKILL` to its group), so a command left without a process group of its own fails its check in seconds instead of running until the step's timeout (round 0 of the tasks, finding 0.8).
-  - **Proofs run when these tasks were written.** Every proof of tasks 17 to 20 was run once on this worktree at the approved design (`e9752d2`, no code of the revision): the steps of `tests/with-lock.test.sh R13.ACn` ran the file's checks of before (it reads no argument today) and ended `79 passed, 0 failed` with no `criterion holds` line, so they fail because their checks do not exist; the step of task 20 printed `missing: set -m, whole seconds, process group`.
+  - **Proofs run when these tasks were written.** Every proof of tasks 17 to 20 was run once on this worktree at the approved design (`e9752d2`, no code of the revision): the steps of `tests/with-lock.test.sh R13.ACn` ran the file's checks of before (it reads no argument today) and ended `79 passed, 0 failed` with no `criterion holds` line, so they fail because their checks do not exist; the step of task 20 printed `missing: set -m, whole seconds, process group`. The proofs of task 22 (code review 1.1) were run once at `ebf4d9b` (requirements approved, no code of the guard), and its new steps after round 0 of the guard at the commit that brought them: the five `R13.AC12` … `R13.AC16` steps printed `FAIL  unknown criterion` and exited 1; the step of the runbook row printed nothing and exited 1; the step that reads the script printed `missing: the job writes its group, group_runs, usage: the group keeps the lock`; the whole file ended `166 passed, 0 failed` (48 s) without the line of `R13.AC16`.
 - **Revision `item-id-records` (round `wf-r3`, task 21).** `R14.AC1` to `R14.AC3` join `CRITERIA` of `tests/hooks.test.sh` in the order of `requirements.md`, and the count of its closing line goes from 94 to 97. Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. The code is `build_record` and `_commit_record`, in `scripts/telemetry.py` on `origin/main`; once item 0 of the round (which moves the functions of that file into modules beside it) is merged into this worktree, in the module that then holds the function (`scripts/telemetry_emit.py`, `scripts/telemetry_sampler.py` and `scripts/telemetry_phases.py` in its work in progress). B's code starts after 0 is merged (Queue order). The design of `otel-core-and-exporter` was reopened by this revision (its matrix row `R4.AC3`): after its design and tasks are approved again, the implementer runs `walden verify otel-core-and-exporter`, which reruns its proofs (`tests/telemetry.test.sh`, by criterion), and `walden release check otel-core-and-exporter` is part of this revision's readiness (design, Verification Plan; round 0, finding 0.5). Every proof of task 21 was run once on this worktree at `56462c4` (approved designs, no code of the revision): each printed `FAIL  unknown criterion: R14.ACn` and exited 1.
 - [x] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
   - Requirements: `R2.AC2`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC11`, `R3.AC14`, `NFR4`, `NFR6`
@@ -676,3 +676,60 @@ Conventions of every task below:
     - `R14.AC1`: `worktree_setup` (item `B` for `feat`); in `$WT`, a call of `bin/with-lock.sh` and a call stopped by `--run-timeout 1`; `approve feat requirements "$WT"`; `pf "$WT"`; `--once`. Two `lock.run` spans, the incident log, `walden.approve` and `delivery.preflight` are received, each with `factory.item.id` = `B` and the `traceId` `item_trace B`.
     - `R14.AC2`: `integration_setup` and the commits of `c_R11_AC9` (one of `feat`; one of `feat` merged into `_integration` before any sample); samples; `--once`: the two `factory.git.commit` logs carry `factory.item.id` = `B`.
     - `R14.AC3`: `integration_setup` first, `agents_setup` last (both write `$SCRATCH/fake/herdr`; the stand-in of `agents_setup`, kept, answers `agent add` and the `agent list` of the sample; the check asserts that `bin/agents.py add` and the sample each exit 0). `notify_setup` (which copies `scripts/notify.sh` into the scratch factory and puts its stand-ins first in `PATH`) and `close_setup` (which makes the product `$P` that `close_py` passes with `--product`) also run before the calls (round 0 of the tasks, finding 0.7). A call of `bin/with-lock.sh` from a folder outside any worktree, one from a worktree that no row names (the row of `feat` removed), `bin/notify.sh`, `bin/agents.py add`, `close_py`, a commit of `_integration` and a sample, `--once`: each record is received, and none carries `factory.item.id`. Then `bin/telemetry.py --emit span probe start=1` from a folder outside any worktree with each kind of field named `factory.item.id`, one call each: `s:factory.item.id=Y`, `i:factory.item.id=1`, `b:factory.item.id=true`, `ms:factory.item.id=1,2` and `c:factory.item.id=Y`. Each exits 2 and leaves the spool's line count as it was, so a refusal written for some kinds only fails the check (round 0 of the tasks, finding 0.6). Only this last part fails on today's code once the criterion is in the list (gap line `R14`).
+
+- [x] 22. Keep the lock while the process group of a holder that is gone still runs
+  - Requirements: `R13.AC12`, `R13.AC13`, `R13.AC14`, `R13.AC15`, `R13.AC16`, `NFR9`, `C10`
+  - Design: Architecture ("The limits of a call": the start of the job, "The group of a holder that is gone", the usage comment), Options Considered (13), Failure Modes And Tradeoffs (code review 1.1), Verification Plan (revision `lock-timeouts`, code review 1.1), Testability Matrix (rows `R13.AC12` to `R13.AC15`)
+  - Verification:
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC12"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC12)"
+      covers: ["R13.AC12", "NFR9"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC13"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC13)"
+      covers: ["R13.AC13", "NFR9"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC14"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC14)"
+      covers: ["R13.AC14"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC15"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC15)"
+      covers: ["R13.AC15", "NFR9"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC16"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC16)"
+      covers: ["R13.AC16"]
+      timeout: 2m
+    - command: ["sh", "-c", "grep -F 'of a holder that is gone' references/running.md | grep -F 'pgrep -l -g' | grep -q 'kill -- -' && echo running-md-names-the-group-of-a-holder-that-is-gone"]
+      expect_output: "running-md-names-the-group-of-a-holder-that-is-gone"
+      covers: ["C10"]
+    - command: ["python3", "-B", "-c", "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = t.split('\\nset ', 1)[0]; bad = [w for w, ok in (('the job writes its group', 'exec \"$@\"' in t and '$LOCK/group' in t), ('group_runs', 'group_runs()' in t), ('usage: the group keeps the lock', 'group' in head and 'gone' in head), ('no setsid', 'setsid' not in t)) if not ok]; print('with-lock.sh: the lock keeps the group of a holder that is gone' if not bad else 'missing: %s' % ', '.join(bad))"]
+      expect_output: "with-lock.sh: the lock keeps the group of a holder that is gone"
+      covers: ["C10"]
+    - command: ["bash", "tests/with-lock.test.sh"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC16)"
+      covers: ["R13.AC12", "R13.AC13", "R13.AC14", "R13.AC15", "R13.AC16", "C10"]
+      timeout: 5m
+  - Notes:
+    - `scripts/with-lock.sh`, as the design writes it:
+      - the start of the job under `set -m`: `sh -c 'echo "$$" > "$1" && shift && exec "$@"' with-lock "$LOCK/group" "$@" < /dev/null &`;
+      - `group_runs`, and `holder_runs` asking it once the pid is gone;
+      - the wait loop's test of a dead holder, `[ -n "$pid" ] && ! holder_runs`, in place of its own `kill -0`;
+      - the waiting line `is held by process group <g> of a holder that is gone (<owner>)` when the pid is gone and the group runs;
+      - the lines of `--clear` and `--recover` for that case;
+      - `rm -f "$LOCK/group"` where the call lets the group go: next to `_with_lock_cmd_group=""` after the wait for the command, and in `release` after the `end_group` of a signal (round 0 of the guard, finding 2.1);
+      - one sentence of the usage comment: the lock stays held while a process of the command's group runs after its call is gone.
+    - `references/running.md`, section 5: the row of the design ("The runbook"), after the row of a dirty resource (finding 2.5).
+    - `tests/with-lock.test.sh`, the five functions of the design's Verification Plan. The design's shared setting is built by each function for itself, through one helper, so that a function run alone has its setting and no function ends the setting of another (round 0 of the guard, finding 2.8; the observations and expected values of the design do not change):
+      - `orphan <resource>` starts `with-lock.sh <resource> --run-timeout 60 -- sh -c 'sleep 300 & echo $! > <pid file>; sleep 2'` under `set -m`, with its output in files, waits for the pid file (at most 10 seconds, else the check fails), sends `kill -KILL -- -<pid of the call>`, waits for the call, adds the child's pid to `BG_PIDS`, and leaves the child's pid in a variable (findings 2.2 and 2.4);
+      - the group of the child is read with `ps -o pgid= -p <child>`, stripped of blanks.
+    - `r13_ac12`: `orphan r12`, then `within 10 with-lock.sh r12 --timeout 4 --poll 1 -- touch <marker>`, past the end of the command's first process: 75, no marker, the child runs.
+    - `r13_ac13`: `orphan r13` (the test writes its post hook) and `orphan r17` (no hooks). First a call on `r13` while its child runs: 75, no `$LOCKS/r13.dirty`. Then it kills both children and runs the call on `r17` (0, marker) and on `r13` (76, `$LOCKS/r13.dirty`).
+    - `r13_ac14`: `orphan r14`, then its own waiting call, the call of `r13_ac12` on `r14`; its error file has the line with `process group` and the group of the child.
+    - `r13_ac15`: `orphan r15`, reads `$LOCKS/r15.lock/owner`, then `with-lock.sh r15 --clear` while the child runs: 1, and the owner file still there and unchanged.
+    - `r13_ac16`: `r16` with a pre hook that saves a file in `LOCK_STATE` (`--recover` refuses without one, as today) and a post hook that fails until the test creates `allow`; the call `--run-timeout 60 -- sh -c 'sleep 300 & echo $! > <pid file>'` ends at once and leaves `$LOCKS/r16.dirty`; after `allow`, `--recover` while the child runs: 0, and no `r16.dirty`.
+    - The expected values are the statuses of the requirements and what the test wrote or read from `ps`, never the `group` file.
+    - Cost: about 16 seconds for the five, of which 12 for the three `--timeout 4` calls of `r13_ac12`, `r13_ac13` and `r13_ac14` (the design says 12 for its shared setting; each function now waits for itself).
+    - The sixth step reads the runbook row. The seventh reads the script: the job writes its group, `group_runs` exists, the usage comment names the group and a holder that is gone, and there is no `setsid`.
+    - The eighth is the feature's own end-to-end proof, the whole file, whose last function is now `r13_ac16`. Task 20's step, which expects the line of `R13.AC11`, still holds.

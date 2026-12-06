@@ -25,7 +25,10 @@
 # runs in a process group of its own; when the limit passes the wrapper ends the whole group,
 # so a child of the command cannot outlive it: SIGTERM, then SIGKILL after 5s. It then runs the
 # post hook, logs a timed-out incident, releases the lock cleanly, and exits 124. A SIGTERM,
-# SIGINT or SIGHUP sent to the wrapper ends the group the same way.
+# SIGINT or SIGHUP sent to the wrapper ends the group the same way. If the wrapper is killed with SIGKILL
+# while its command runs, the lock stays held while a process of the command's group runs: a
+# later call waits for it (and says so), --clear and --recover refuse, and once none is left
+# the holder counts as gone. The processes of a holder that is gone have no time limit.
 #
 # A dirty resource. When a holder stops before its post hook finished (it was killed, the
 # machine restarted, the hook failed), the shared state can still be what the command
@@ -177,12 +180,22 @@ incident() {
 # holder takes over; never a lock that looks as if a post hook were still owed.
 free() { rm -f "$LOCK/post-owed" "$DIRTY"; rm -rf "$LOCK"; }
 # True when the process that signed the lock is running.
-holder_runs() {
+holder_pid_runs() {
   local owner pid
   owner=$(cat "$LOCK/owner" 2> /dev/null || true)
   pid=${owner%% *}
   [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
 }
+# True when the process group of the holder's command, which the call wrote in $LOCK/group while
+# it answered for it, still has a process. A call killed with SIGKILL leaves it behind.
+group_runs() {
+  local g
+  g=$(cat "$LOCK/group" 2> /dev/null || true)
+  case "$g" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 -- "-$g" 2> /dev/null
+}
+# True when the holder runs: its process, or the process group of its command.
+holder_runs() { holder_pid_runs || group_runs; }
 
 # mark_dirty <why>: writes the mark of the resource. Several calls can find the same dead
 # holder: the mark is made complete and then linked into place, so that only the first
@@ -234,7 +247,11 @@ fi
 
 if [ "$MODE" = clear ]; then
   if [ -d "$LOCK" ] && holder_runs; then
-    echo "with-lock: $RES is held by a running process ($(cat "$LOCK/owner")): nothing to clear" >&2
+    if holder_pid_runs; then
+      echo "with-lock: $RES is held by a running process ($(cat "$LOCK/owner")): nothing to clear" >&2
+    else
+      echo "with-lock: $RES is held by process group $(cat "$LOCK/group") of a holder that is gone: nothing to clear" >&2
+    fi
     exit 1
   fi
   if [ ! -e "$DIRTY" ] && [ ! -d "$LOCK" ]; then echo "with-lock: $RES is free: nothing to clear" >&2; exit 0; fi
@@ -247,7 +264,11 @@ fi
 if [ "$MODE" = recover ]; then
   if [ ! -e "$DIRTY" ]; then echo "with-lock: $RES is not dirty: nothing to recover" >&2; exit 1; fi
   if [ -d "$LOCK" ] && holder_runs; then
-    echo "with-lock: the holder of $RES is still running ($(cat "$LOCK/owner")): wait for it" >&2
+    if holder_pid_runs; then
+      echo "with-lock: the holder of $RES is still running ($(cat "$LOCK/owner")): wait for it" >&2
+    else
+      echo "with-lock: the processes of the command of $RES still run (process group $(cat "$LOCK/group")): wait for them" >&2
+    fi
     exit 1
   fi
   root=$(cat "$LOCK/root" 2> /dev/null || true)
@@ -287,8 +308,8 @@ while ! mkdir "$LOCK" 2> /dev/null; do
   if [ -e "$DIRTY" ]; then refuse; fi
   owner=$(cat "$LOCK/owner" 2> /dev/null || true)
   pid=${owner%% *}
-  if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
-    # The holder is dead. When it had reached its hooks, the post hook is owed: the
+  if [ -n "$pid" ] && ! holder_runs; then
+    # The holder is dead, and so is its command's group. When it had reached its hooks, the post hook is owed: the
     # shared state may be what its command left, and taking the lock would save that.
     if [ -e "$LOCK/post-owed" ]; then
       mark_dirty "its holder stopped before the post hook finished"
@@ -324,7 +345,11 @@ while ! mkdir "$LOCK" 2> /dev/null; do
   # the poll is kept to the second. The call gives up one try after it has slept its limit.
   nap=$POLL
   if [ "$TIMEOUT" -gt 0 ] && [ $((TIMEOUT - waited)) -lt "$nap" ]; then nap=$((TIMEOUT - waited)); fi
-  echo "with-lock: $RES is held ($owner); waiting ${nap}s" >&2
+  if [ -n "$pid" ] && ! holder_pid_runs; then
+    echo "with-lock: $RES is held by process group $(cat "$LOCK/group" 2> /dev/null || true) of a holder that is gone ($owner); waiting ${nap}s" >&2
+  else
+    echo "with-lock: $RES is held ($owner); waiting ${nap}s" >&2
+  fi
   if [ "$_telemetry_on" = 1 ]; then
     # Bash runs a trap after its command in the foreground ends, and at once during wait.
     sleep "$nap" &
@@ -403,6 +428,7 @@ release() {
     end_group "$_with_lock_cmd_group"
   fi
   _with_lock_cmd_group=""
+  rm -f "$LOCK/group"
   if [ -n "$_with_lock_cmd_pid" ]; then
     wait "$_with_lock_cmd_pid" 2> /dev/null || true
     _with_lock_cmd_pid=""
@@ -436,7 +462,10 @@ if [ "$RUN_TIMEOUT" -gt 0 ]; then
   # and its number is the pid of the job. The timer and the hooks stay in the group of the call,
   # and the input of the command stays empty, as for any background command without job control.
   set -m
-  "$@" < /dev/null &
+  # The job is the leader of its group, so its $$ is the group: it writes it where the next call
+  # can read it, then becomes the command, which keeps the pid. A job that cannot write it does
+  # not run the command.
+  sh -c 'echo "$$" > "$1" && shift && exec "$@"' with-lock "$LOCK/group" "$@" < /dev/null &
   _with_lock_cmd_pid=$!
   _with_lock_cmd_group=$_with_lock_cmd_pid
   set +m
@@ -462,7 +491,10 @@ if [ "$RUN_TIMEOUT" -gt 0 ]; then
   _with_lock_timer_pid=""
   # The group is let go when the command ended before the limit (what it left stays, as it
   # always did) or when nothing is left of it; otherwise release ends what is left.
-  if [ ! -e "$LOCK/timed-out" ] || ! kill -0 -- "-$_with_lock_cmd_group" 2> /dev/null; then _with_lock_cmd_group=""; fi
+  if [ ! -e "$LOCK/timed-out" ] || ! kill -0 -- "-$_with_lock_cmd_group" 2> /dev/null; then
+    _with_lock_cmd_group=""
+    rm -f "$LOCK/group"
+  fi
   if [ -e "$LOCK/timed-out" ]; then
     readonly _telemetry_timed_out=1
     incident timed-out "command exceeded --run-timeout ${RUN_TIMEOUT}s ($*)"

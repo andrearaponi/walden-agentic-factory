@@ -53,7 +53,7 @@ lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 # of before. A criterion is one function, r13_ac<n>. While it runs, CRIT names it, and the name
 # of each check ends with the marker `(script-event-hooks <criterion>)`; the function ends with
 # `ok    criterion holds (...)` only when a check ran and none failed.
-CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11"
+CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11 R13.AC12 R13.AC13 R13.AC14 R13.AC15 R13.AC16"
 CRIT=""; CRIT_P0=0; CRIT_F0=0
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; }
 fail() {
@@ -130,6 +130,13 @@ r13_ac1() {
   expect_eq "telemetry enabled: exits 75" "$rc" "75"
   if between "$t0" "$(clock)" 1 2; then pass "telemetry enabled: gives up after at least 1 and under 2 seconds"
   else fail "telemetry enabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  # A --poll of more than 9 digits is read as 999999999 seconds, not as a wrapped number: the
+  # limit is still kept (round 1, finding 1.4).
+  t0=$(clock)
+  within 10 "$d/big.out" "$d/big.err" "$WITH_LOCK" r1 --timeout 1 --poll 9223372036854775808 -- true
+  expect_eq "--poll 9223372036854775808: exits 75" "$?" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "--poll 9223372036854775808: gives up after at least 1 and under 2 seconds"
+  else fail "--poll 9223372036854775808: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
   stop TERM
   end_crit
 }
@@ -195,11 +202,19 @@ r13_ac4() {
     expect_gone "$opt '$val' does not run its command" "$d/$n.marker"
     expect_eq "$opt '$val' leaves the lock of the holder alone" "$(cat "$LOCKS/r4.lock/owner" 2> /dev/null)" "$(cat "$d/owner.before")"
   done
-  # The same call with a whole number, once the holder is gone: leading zeros are not octal.
+  # The same call with a whole number, behind a holder that ends 2 seconds after it starts:
+  # leading zeros are not octal in the arithmetic of the wait, and the call must wait for the
+  # holder, not run beside it (round 1, finding 1.3).
   stop TERM
-  within 5 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- touch "$d/c.marker"
-  expect_eq "--timeout 08 --poll 1 exits 0" "$?" "0"
+  "$WITH_LOCK" r4 -- sh -c "touch '$d/held' '$d/started'; sleep 2; rm -f '$d/held'" > "$d/holder.out" 2> "$d/holder.err" &
+  local holder=$!
+  BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r4 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  within 15 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- sh -c "[ -e '$d/held' ] && touch '$d/overlap'; touch '$d/c.marker'"
+  expect_eq "--timeout 08 --poll 1 behind a holder: exits 0" "$?" "0"
   expect_exists "and runs its command" "$d/c.marker"
+  expect_gone "and only once the holder has ended" "$d/overlap"
+  wait "$holder" 2> /dev/null
   end_crit
 }
 r13_ac5() {
@@ -241,6 +256,17 @@ r13_ac6() {
   else fail "the call ends in under 6 seconds" "started at $t0, ended at $(clock)"; fi
   child_of "$d/pid"
   child_gone "the child of the command has ended"
+  # A command that stops itself gets SIGCONT with SIGTERM, so it ends at once and not after the
+  # grace of 5 seconds and a SIGKILL (round 1, finding 1.5).
+  rm -f "$d/pid"
+  t0=$(clock)
+  within 10 "$d/out2" "$d/err2" "$WITH_LOCK" r6 --run-timeout 1 -- sh -c "echo \$\$ > '$d/pid'; kill -STOP \$\$"
+  rc=$?
+  expect_eq "a command that stops itself: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 4; then pass "a command that stops itself: the call ends in under 4 seconds"
+  else fail "a command that stops itself: the call ends in under 4 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "a command that stops itself: it has ended"
   end_crit
 }
 r13_ac7() {
@@ -252,6 +278,14 @@ r13_ac7() {
   expect_eq "the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
   child_of "$d/pid"
   child_gone "the child of the command has ended"
+  # A leader that dies of SIGTERM and a child that ignores it, with no signal to the call: the
+  # call waits for the timer, which ends the group, before the post hook runs (round 1, 1.2).
+  rm -f "$d/pid" "$d/post"
+  within 15 "$d/out2" "$d/err2" "$WITH_LOCK" r7 --run-timeout 1 -- sh -c "sh -c 'trap \"\" TERM; exec sleep 300' & echo \$! > '$d/pid'; wait"
+  expect_eq "a child that ignores SIGTERM: exits 124" "$?" "124"
+  expect_eq "a child that ignores SIGTERM: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "a child that ignores SIGTERM: the child of the command has ended"
   end_crit
 }
 r13_ac8() {
@@ -318,6 +352,106 @@ printf 'line\n' | "$1" r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'
 EOF
   within 15 "$d/out" "$d/err" sh "$d/call.sh" "$WITH_LOCK"
   expect_eq "the command's input is empty, as without --run-timeout" "$(cat "$d/out")" "[]"
+  end_crit
+}
+
+# --- R13.AC12 to R13.AC16: the lock keeps the group of a holder that is gone --------------
+# orphan <resource>: a call with --run-timeout whose command starts a child (it writes its pid
+# and sleeps 300 seconds) and ends itself 2 seconds later, ended by SIGKILL to its own process
+# group once the pid file holds the pid. The call and its timer are gone, the child runs. The
+# pid of the child is ORPHAN, and the run's cleanup ends it if a check fails.
+ORPHAN=""
+orphan() {
+  local res=$1 d="$SCRATCH/$1" call n=0
+  mkdir -p "$d"; rm -f "$d/pid"
+  start_bg "$d/orphan.out" "$d/orphan.err" "$WITH_LOCK" "$res" --run-timeout 60 -- sh -c "sleep 300 & echo \$! > '$d/pid'; sleep 2"
+  call=$BGPID
+  if ! wait_for "$d/pid"; then fail "the command of $res starts" "$(cat "$d/orphan.err")"; fi
+  while [ ! -s "$d/pid" ] && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.05; done
+  kill -KILL -- "-$call" 2> /dev/null
+  { wait "$call"; } 2> /dev/null
+  child_of "$d/pid"
+  ORPHAN=$CHILD
+}
+# child_runs <name>: ORPHAN still runs.
+child_runs() {
+  if [ -n "$ORPHAN" ] && kill -0 "$ORPHAN" 2> /dev/null; then pass "$1"; else fail "$1" "pid: ${ORPHAN:-none}"; fi
+}
+# end_child <pid>: ends a child of an orphan and waits until it is gone.
+end_child() {
+  local n=0
+  kill -KILL "$1" 2> /dev/null
+  while kill -0 "$1" 2> /dev/null && [ "$n" -lt 100 ]; do n=$((n + 1)); sleep 0.05; done
+}
+r13_ac12() {
+  begin_crit R13.AC12
+  local d="$SCRATCH/r12"
+  orphan r12
+  # The command's first process ends after 2 seconds, inside the 4 seconds of the call.
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r12 --timeout 4 --poll 1 -- touch "$d/marker"
+  expect_eq "a call behind the group of a holder that is gone: exits 75" "$?" "75"
+  expect_gone "and its command did not run" "$d/marker"
+  child_runs "and the child of the first command still runs"
+  end_child "$ORPHAN"
+  end_crit
+}
+r13_ac13() {
+  begin_crit R13.AC13
+  local d="$SCRATCH/r13" first second
+  echo 'true' > "$F/hooks/r13.post.sh"
+  orphan r13; first=$ORPHAN
+  orphan r17; second=$ORPHAN
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r13 --timeout 4 --poll 1 -- touch "$d/marker"
+  expect_eq "a resource with a post hook, while the child runs: exits 75" "$?" "75"
+  expect_gone "and it is not marked dirty" "$LOCKS/r13.dirty"
+  end_child "$first"; end_child "$second"
+  within 10 "$d/out17" "$d/err17" "$WITH_LOCK" r17 --timeout 4 --poll 1 -- touch "$d/marker17"
+  expect_eq "no hooks, once the child has ended: exits 0" "$?" "0"
+  expect_exists "and its command ran" "$d/marker17"
+  within 10 "$d/out13" "$d/err13" "$WITH_LOCK" r13 --timeout 4 --poll 1 -- touch "$d/marker13"
+  expect_eq "a post hook owed, once the child has ended: exits 76" "$?" "76"
+  expect_exists "and the resource is marked dirty" "$LOCKS/r13.dirty"
+  end_crit
+}
+r13_ac14() {
+  begin_crit R13.AC14
+  local d="$SCRATCH/r14" g
+  orphan r14
+  g=$(ps -o pgid= -p "$ORPHAN" | tr -d ' ')
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r14 --timeout 4 --poll 1 -- touch "$d/marker"
+  expect_grep "the waiting call names the process group of the child" "^with-lock: .*process group $g( |:|;|,|\$)" "$d/err"
+  end_child "$ORPHAN"
+  end_crit
+}
+r13_ac15() {
+  begin_crit R13.AC15
+  local d="$SCRATCH/r15" owner
+  orphan r15
+  owner=$(cat "$LOCKS/r15.lock/owner" 2> /dev/null)
+  within 10 "$d/out" "$d/err" "$WITH_LOCK" r15 --clear
+  expect_eq "--clear while the child runs: exits 1" "$?" "1"
+  expect_eq "and the lock keeps its owner" "$(cat "$LOCKS/r15.lock/owner" 2> /dev/null)" "$owner"
+  expect_exists "which is not empty" "$LOCKS/r15.lock/owner"
+  end_child "$ORPHAN"
+  end_crit
+}
+r13_ac16() {
+  begin_crit R13.AC16
+  local d="$SCRATCH/r16"
+  # --recover refuses a hook that saved nothing in LOCK_STATE, so the pre hook saves a file.
+  echo "echo saved > \"\$LOCK_STATE/saved\"" > "$F/hooks/r16.pre.sh"
+  echo "[ -e '$d/allow' ]" > "$F/hooks/r16.post.sh"
+  within 15 "$d/out" "$d/err" "$WITH_LOCK" r16 --run-timeout 60 -- sh -c "sleep 300 & echo \$! > '$d/pid'"
+  child_of "$d/pid"
+  ORPHAN=$CHILD
+  expect_exists "a post hook that fails: the resource is dirty" "$LOCKS/r16.dirty"
+  child_runs "and the child that the command left runs"
+  : > "$d/allow"
+  within 15 "$d/rout" "$d/rerr" "$WITH_LOCK" r16 --recover
+  expect_eq "--recover while the child runs: exits 0" "$?" "0"
+  expect_gone "and the resource is no longer dirty" "$LOCKS/r16.dirty"
+  child_runs "and the child still runs"
+  end_child "$ORPHAN"
   end_crit
 }
 
