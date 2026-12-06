@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T08:29:03Z
-last_modified: 2026-12-06T08:29:03Z
+last_modified: 2026-12-06T08:35:38Z
 approved_fingerprint: sha256:e3684602b2f453ac84ef8cd8d67904a547c998c3a905aa8929c52fee2917a58d
 source_design_approved_at: 2026-12-06T07:53:11Z
 source_design_fingerprint: sha256:eb1617583371a6b506c91b7affaa3043fa3725511b41cbed95130ccb28c1204e
@@ -656,7 +656,7 @@ Conventions of every task below:
       timeout: 5m
   - Notes: the usage comment at the top of `scripts/with-lock.sh` says that `--timeout` and `--poll` take whole seconds, that a call gives up within one try of its limit whatever `--poll` is, and that `--run-timeout` ends the whole process group of the command. The second step is the feature's own end-to-end proof: the whole file, the checks of before and the eleven functions, which prints the line of `R13.AC11` last and exits 0 only when every check passed; it is not the whole suite (`tests/run.sh` runs at integration, on the merged tree). Bash 3.2: the CI job `tests (macos-latest)` runs this file; the premise of `set -m` on bash 3.2.57 was measured before these tasks (operator's question 5).
 
-- [ ] 21. Give each record of an item the attribute `factory.item.id`, and refuse it as a field of `--emit`
+- [x] 21. Give each record of an item the attribute `factory.item.id`, and refuse it as a field of `--emit`
   - Requirements: `R14.AC1`, `R14.AC2`, `R14.AC3`, `C11`
   - Design: Architecture ("The item of a worktree", revision `item-id-records`), Options Considered (15), Failure Modes And Tradeoffs ("records written before the revision"), Verification Plan (revision `item-id-records`), Testability Matrix (rows `R14.AC1` to `R14.AC3`, gap line `R14`), Shared files
   - Verification:
