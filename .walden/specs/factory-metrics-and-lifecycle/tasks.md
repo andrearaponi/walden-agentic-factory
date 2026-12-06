@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:39:52Z
-last_modified: 2026-12-06T07:50:01Z
+last_modified: 2026-12-06T07:50:42Z
 approved_fingerprint: sha256:2063a9874533afaa4899b0e591ae5e38bc54ad3503ab436d32fe99446126fc5a
 source_design_approved_at: 2026-12-06T07:35:04Z
 source_design_fingerprint: sha256:0741c0ae30a2891eedcc5ae052d59a23cd3f715ba6663cdaea1d1ed2cbc31937
@@ -807,7 +807,7 @@ Conventions of every task below:
     - `R19.AC6`: the runs of `R19.AC1` and `R19.AC2`: `$SCRATCH/herdr-calls` holds calls, and none starts with `agent prompt`.
     - `R19.AC2`, `R19.AC3` and `R19.AC6` hold on today's code apart from their markers (gap line `R19`); `R19.AC2`'s line of `t-spec` fails today.
 
-- [ ] 24. Say when Herdr cannot be asked, and keep the exit status of the close
+- [x] 24. Say when Herdr cannot be asked, and keep the exit status of the close
   - Requirements: `R19.AC5`, `R19.AC7`, `NFR10`
   - Design: Architecture (same section: "Herdr cannot be asked", "The lines"), Testability Matrix (rows `R19.AC5`, `R19.AC7`)
   - Verification:
