@@ -205,4 +205,34 @@ expect_grep "the lint says that no section names telemetry ($OTEL R3.AC4)" "no s
 
 crit R4.AC6 "$all"
 
+# A release moves the telemetry from Unreleased to a numbered entry, and later releases can
+# stand above it. The checks read the entry that describes the telemetry, wherever it is.
+rel=$FAILED
+copy
+awk '!/OTEL_EXPORTER_OTLP_ENDPOINT/' "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+caught "a CHANGELOG.md in which no entry describes the telemetry is caught ($OTEL R3.AC13)" "CHANGELOG.md describes the telemetry"
+# Two releases above the entry of the telemetry, and the version of SKILL.md follows.
+later() {
+  copy
+  awk '{ print } /^## \[Unreleased\]/ && !done {
+    print ""; print "## [9.9.9] - 2026-12-07"; print ""; print "### Fixed"; print ""
+    print "- A later fix."; print ""; print "## [9.9.8] - 2026-12-06"; done = 1 }' \
+    "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+  sed 's/^  version: .*$/  version: "9.9.9"/' "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
+}
+later
+if lint; then pass "two later releases above the entry of the telemetry pass the lint ($OTEL R3.AC13)"
+else fail "two later releases above the entry of the telemetry pass the lint ($OTEL R3.AC13)" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
+expect_grep "the lint holds the telemetry entry ($OTEL R3.AC13)" "^ok    criterion holds \($OTEL R3.AC13\)" "$SCRATCH/lint.out"
+expect_grep "the lint holds the words of the telemetry entry ($OTEL NFR5)" "^ok    criterion holds \($OTEL NFR5\)" "$SCRATCH/lint.out"
+# The dash is written by the test, so that its source holds none.
+later
+dash=$(printf '\342\200\224')
+awk -v dash="$dash" '/OTEL_EXPORTER_OTLP_ENDPOINT/ && !done { $0 = $0 dash; done = 1 } { print }' \
+  "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+caught "a dash in the entry of the telemetry under a numbered entry is caught ($OTEL NFR5)" "the telemetry texts have no dash"
+expect_grep "the lint names the dash in CHANGELOG.md ($OTEL NFR5)" "CHANGELOG.md: an em dash" "$SCRATCH/lint.out"
+if [ "$FAILED" -eq "$rel" ]; then pass "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)"
+else fail "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)" "a case of it failed"; fi
+
 finish

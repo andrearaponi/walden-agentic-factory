@@ -112,6 +112,75 @@
       "result": "passed",
       "verified_at": "2026-12-06T09:13:55Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:9074831f9bebe2f4322d1f21460684eaf2d8f80f3b671f27e4bc295d8f65b8ba",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:8fb1ec79c41d0b3b207a52e2d4f3fef760a31537fabc7708a7d96e9fda0c8b08"
+      },
+      "requirements_fingerprint": "sha256:8140b4d1e47697aa583cb0d28f1929a230e86f3f895d783639b6ea9ccf856a46",
+      "design_fingerprint": "sha256:601f3298531921f36e5a9c9a0c4d6bca0d9e83412d049805888058f980b16661",
+      "tasks_fingerprint": "sha256:c44519b5b60ac4f244305e1e6820af0a93d3f5ed58c2243c6e1e7aec4bd0e3eb",
+      "code_identity": "sha256:8fb1ec79c41d0b3b207a52e2d4f3fef760a31537fabc7708a7d96e9fda0c8b08",
+      "tree": {
+        "commit": "00c1239a5d1c4642c9514da79aa1d4674cd2e058",
+        "paths": {
+          "tests/lint.sh": "100755:1435f622bcb0f88427c4387a75e2cf4a4fd9f477",
+          "tests/lint.test.sh": "100755:6b059a32e33a65a828a1d5c3c2a2fe61e0059ce5"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C8": "sha256:c5329be6ff881c43fd438a2e31f733617e45cc72966fba796706e44f3545f126",
+          "NFR5": "sha256:e97fa09ebc3adf9783f19a959a312480245a4f5a5be378ced148e502dd6477ac",
+          "R3.AC13": "sha256:e087795f9fc732d2574ce2e1ce19cf11a65f9ea960633c588ad9303d57c05269",
+          "R3.AC14": "sha256:792e9c397a86ead1d300f604400bd8fce60a17dfa33a97d80f1c6b5b97c59640"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8c78b193068c24fec105c3c6f96963a0b90e2aa10948afaa2cb3ac2a918e2fcc",
+          "duration_ms": 9877
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8c78b193068c24fec105c3c6f96963a0b90e2aa10948afaa2cb3ac2a918e2fcc",
+          "duration_ms": 9908
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2df56991b5208d3fc030ce0a16b18d7883779fa3f73ab5d4bc93eed0e55a8737",
+          "duration_ms": 330025
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T13:38:35Z"
+    },
     "2": {
       "task_fingerprint": "sha256:20501cce69214e7b5392b9935a47f5dbfa5c3b0c848937a65cb415b71aa6aee0",
       "task_fingerprint_scheme": "walden/task-definition/v2",

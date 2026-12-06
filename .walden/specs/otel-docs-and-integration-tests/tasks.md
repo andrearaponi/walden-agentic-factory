@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T13:27:44Z
-last_modified: 2026-12-06T13:27:44Z
+last_modified: 2026-12-06T13:38:35Z
 approved_fingerprint: sha256:c44519b5b60ac4f244305e1e6820af0a93d3f5ed58c2243c6e1e7aec4bd0e3eb
 source_design_approved_at: 2026-12-06T13:23:06Z
 source_design_fingerprint: sha256:601f3298531921f36e5a9c9a0c4d6bca0d9e83412d049805888058f980b16661
@@ -285,7 +285,7 @@ Conventions of every task below:
     - `tests/lint.sh`, the check of `R4.AC5`: `not name.startswith("telemetry_")` becomes `not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name)`; the comment under it names the pattern. Its descriptive line does not change, so the closing line of `R4.AC5` and the case of `scripts/extra.sh` hold as before. The reading of `SETTINGS` stays as it is (design, "The settings").
     - `tests/lint.test.sh`, inside the cases of `R4.AC5`, before `crit R4.AC5 "$mark"`, so that its closing line holds only when they do: `mods=$FAILED`; `copy`; two executable files, `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh` (`#!/usr/bin/env bash`, `true`), in the same copy, so one run of the lint; `caught "a script named like a module of bin/telemetry.py but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"`; `expect_grep` of `telemetry_extra\.sh` and of `telemetry_extra\.py\.sh` in `$SCRATCH/lint.out` (the second holds only for an anchored pattern: `re.match`, `re.search` and `startswith` let it pass; round 0, finding 3.2). Then `copy`; an executable `scripts/telemetry_extra.py` (`#!/usr/bin/env python3`, a docstring); `lint || true`; `expect_no_grep "a module of bin/telemetry.py that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"`. Then the closing line: `pass "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)"` when `$FAILED` still equals `$mods`, otherwise `fail` with `a case of it failed`. The names are written by the test, not read from `scripts/`.
     - The third step is the lint on the tree as it is: the fifteen modules and `telemetry-hook.sh` pass.
-- [ ] 10. Find the telemetry in any entry of `CHANGELOG.md`, so that a release keeps the lint green
+- [x] 10. Find the telemetry in any entry of `CHANGELOG.md`, so that a release keeps the lint green
   - Requirements: `R3.AC13`, `R3.AC14`, `NFR5`, `C8`
   - Design: Architecture ("The checks of `tests/lint.sh`": the row `R3.AC13` and the paragraph of revision `changelog-release`; "The cases of `tests/lint.test.sh`": the two rows of revision `changelog-release`), Options Considered (7), Failure Modes And Tradeoffs (revision `changelog-release`), Testability Matrix (row `R3.AC13` and its gap line)
   - Verification:
