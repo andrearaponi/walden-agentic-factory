@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-06T07:26:43Z
-last_modified: 2026-12-06T07:26:43Z
-approved_fingerprint: sha256:1ada5801e0d8f9d474a899cddc662335921e424c9ff3b05fa74882162e51e322
-source_requirements_approved_at: 2026-12-06T07:09:46Z
-source_requirements_fingerprint: sha256:39faf1b1a87028580bdea950b3861f2152f1192dcb38f6fbc69be8249e79101e
+status: draft
+approved_at: 
+last_modified: 2026-12-06T07:30:07Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -115,7 +115,7 @@ In the sample (step 3 of "Taking a sample"), for each item `i` of `## Items` wit
 
 The `item.phase` records are appended to the spool right after the lines of the log, still under `phases.lock`. The log line comes first: a sample killed between the two loses that one span (the next sample finds the phase already in the log); the other order would send the span twice with two different ends under one identifier.
 
-**Revision `item-id-records` (round `wf-r3`).** The attribute `factory.item.id` is written into the record, in its `attrs`, by `record_transitions`, the function that builds the record (`scripts/telemetry.py` on `origin/main`; item 0 of the round, which moves the functions of that file into modules beside it, puts it in `scripts/telemetry_phases.py` in its work in progress). Its value is `i`, the same item as the field `item` of the record that gives the span its trace, so the two cannot disagree. The board logs already carry it the same way (`_item_log`, `R14.AC1`). A spool record is version 1 whatever its attributes, so the spool does not change. An `item.phase` record appended before the revision and exported after it has no `factory.item.id`.
+**Revision `item-id-records` (round `wf-r3`).** The attribute `factory.item.id` is written into the record, in its `attrs`, by `record_transitions`, the function that builds the record (`scripts/telemetry.py` on `origin/main`; item 0 of the round, which moves the functions of that file into modules beside it, puts it in `scripts/telemetry_phases.py` in its work in progress). Its value is `i`, the same item as the field `item` of the record that gives the span its trace, so the two cannot disagree. The board logs already carry it the same way (`_item_log`, `R14.AC1`). A spool record is version 1 whatever its attributes, so the spool does not change. An `item.phase` record appended before the revision and exported after it has no `factory.item.id`. The documentation step of the round (PLAN, "Integration and delivery") extends the sentence of `references/running.md` section 11, "The phase of an item", that lists what an `item.phase` span carries and names `factory.item.id` only for the board logs: after this revision `factory.item.id` is also on `item.phase`, `lock.run`, the incident logs of `bin/with-lock.sh`, `walden.approve`, `delivery.preflight` and `factory.git.commit` (round 0, finding 0.2). No test reads that text.
 
 `items` of the sampler state is no longer read or written: the log is the one record of phases. A factory whose `lifecycle.json` holds `items` from before the revision starts the log at its first sample after it, as a factory with no state does.
 
