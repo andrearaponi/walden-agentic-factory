@@ -1330,6 +1330,137 @@
       "result": "passed",
       "verified_at": "2026-12-06T09:39:39Z"
     },
+    "22": {
+      "task_fingerprint": "sha256:4a98663fc9639c58330905dc2e14712e41108688a57c7db0abf668589d88c122",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:596f2b2dd2e0eeb4f15af6e0481c7e8fa7c8a7ba937c70fd391ae1890b79b836"
+      },
+      "requirements_fingerprint": "sha256:3d2df65c059d3725008c8d74b83a96f459642fe2eabdc326d4ac6e27c574be35",
+      "design_fingerprint": "sha256:5c78cab76a958ae0b8611e528df7176d0f9f71ac580066427987e4776058d859",
+      "tasks_fingerprint": "sha256:c0fe31819eb869fffe90d421d0bc5f88f97029da19aba4959a0b684370ae66a5",
+      "code_identity": "sha256:596f2b2dd2e0eeb4f15af6e0481c7e8fa7c8a7ba937c70fd391ae1890b79b836",
+      "tree": {
+        "commit": "437928f15287fda5d8e2b799e331b4f5d7ae0d5f",
+        "paths": {
+          "references/running.md": "100644:59ffbc6b0e9d042c5f59c48150848ffcefeb86a2",
+          "scripts/with-lock.sh": "100755:f4c9f999d847a4586b1f5cbd7acea87adf013298",
+          "tests/with-lock.test.sh": "100755:f48dbbdd5214d11fddeb21537fb0f70b92b4ab9c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C10": "sha256:3ee04e9de4ae0926676747901eee7e1831329de460d58c8aff803488e008f43a",
+          "NFR9": "sha256:c8ff6966d285596d4bc56444a1767cea61ac4e255b0d5017d8b1898e46d6ee06",
+          "R13.AC12": "sha256:ab76c3de41fc8f341865bafc79b178e3c09e3183ac97382f24f024c8e76d6574",
+          "R13.AC13": "sha256:ea4860c13620fa3ff8d05ec05a04ebc072893779ccb85ae4f5aa653ad6a0f4fb",
+          "R13.AC14": "sha256:f529ac78f0b39c172488554c8427d597e936fdaac8a1045d5ae8431cea420810",
+          "R13.AC15": "sha256:3259f4d49bd0f75050fc54dbeca04bccd284fcbf901a22c750dbc05de3e74773",
+          "R13.AC16": "sha256:875568786499f8efe1773daf43b1dd868d3d89a83dc7527b14d95062ce3a4f4d"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC12"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7a8a5ffc54e45865d65fa54a23d07389867184bee02d9a3622e7403664ab0f45",
+          "duration_ms": 4545
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC13"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:819ed1b3bf3540702b58bcdf3cf1c520c6027e4331f1273c372712f5a9e93502",
+          "duration_ms": 4855
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC14"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7a78eff7951170ccad0e2214847c0842edd11c831eb4d73ea4fedc5952318a11",
+          "duration_ms": 4552
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC15"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:601e40dbe74c1eed7d6a6c89f57fbd0e9f0b661d8ce4793e967275252157e972",
+          "duration_ms": 2347
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R13.AC16"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fc20b3f2633f5e40001b16d1c5d95391312004181d1cfb31b30200550020fbcf",
+          "duration_ms": 547
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -F 'of a holder that is gone' references/running.md | grep -F 'pgrep -l -g' | grep -q 'kill -- -' \u0026\u0026 echo running-md-names-the-group-of-a-holder-that-is-gone"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e697cf8ab75acb18fb60f2b67d4bcabf4a2bab3185294d6e92ad6e0d87f1f503",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "python3",
+            "-B",
+            "-c",
+            "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = t.split('\\nset ', 1)[0]; bad = [w for w, ok in (('the job writes its group', 'exec \"$@\"' in t and '$LOCK/group' in t), ('group_runs', 'group_runs()' in t), ('usage: the group keeps the lock', 'group' in head and 'gone' in head), ('no setsid', 'setsid' not in t)) if not ok]; print('with-lock.sh: the lock keeps the group of a holder that is gone' if not bad else 'missing: %s' % ', '.join(bad))"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:852dd06b97cc91eeb5cd6c680cb4757d740a45f661e1091c4a3094f9237f4225",
+          "duration_ms": 10
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f1cfe37b7ce21331e9da88b316b60840a009a1210651b0b0d5d1adfe5fa92598",
+          "duration_ms": 63167
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-06T10:28:00Z"
+    },
     "3": {
       "task_fingerprint": "sha256:4d53fb7605df32d5b42de5ea10da9bda8c020d459ad3dd05ca4f5bde5c5c3b84",
       "task_fingerprint_scheme": "walden/task-definition/v2",
