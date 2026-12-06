@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T12:51:02Z
-last_modified: 2026-12-05T13:34:37Z
-approved_fingerprint: sha256:7218a93da1dd170e50d08a9dcd7b7814e90c36f5dadd2a92aee6ec470a2d1ea6
-source_design_approved_at: 2026-12-05T12:48:10Z
-source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
+status: in-review
+approved_at: 
+last_modified: 2026-12-06T08:07:00Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -353,10 +353,10 @@ Conventions of every task below:
     - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
       expect_output: "no-bytecode-in-scripts-or-tests"
       covers: ["NFR1"]
-    - command: ["sh", "-c", "test -f tests/sessions.test.sh || exit 1; if grep -n -E '(^|[^A-Za-z0-9_}.-])/(Users|home)/[A-Za-z]|192\\.168\\.' scripts/telemetry.py scripts/close.py tests/sessions.test.sh; then exit 1; fi; echo no-user-path-or-lan-address"]
+    - command: ["sh", "-c", "test -f tests/sessions.test.sh || exit 1; if grep -n -E '(^|[^A-Za-z0-9_}.-])/(Users|home)/[A-Za-z]|192\\.168\\.' scripts/telemetry.py scripts/telemetry_*.py scripts/close.py tests/sessions.test.sh; then exit 1; fi; echo no-user-path-or-lan-address"]
       expect_output: "no-user-path-or-lan-address"
       covers: ["C6"]
-  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
+  - Notes: no new code is expected. Revision `telemetry-modules` (round `wf-r3`, round 0 finding 3.1): the step of `C6` also reads `scripts/telemetry_*.py`, where the code of `scripts/telemetry.py` now is (`otel-core-and-exporter` `C1`). Run once at the revision: it printed its line on the tree, and exited 1 on a copy whose `scripts/telemetry_session.py` holds `X = "/home/alice/dev/x"`, which the step of before let pass. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
 - [x] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
