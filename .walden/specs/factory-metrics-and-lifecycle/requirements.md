@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-05T14:18:59Z
-last_modified: 2026-12-05T14:18:59Z
-approved_fingerprint: sha256:7c5b86d3f0f368bd490639eec27ab055bb3bc3502d7c02f2ded2efc4527ba185
+status: in-review
+approved_at: 
+last_modified: 2026-12-06T06:10:46Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -32,6 +32,8 @@ The daemon samples by itself. `bin/agents.py up` starts the daemon when telemetr
 The revision of round `wf-otel-r2` fixes what the data of the round before showed. Every span of an item carried the phase that the board showed when the span was exported, so a replay at the end of the round gave `integrated` to the spans written while the specification was drafted. The logs of the findings had the time of the export, and no way to tell when a finding was closed. A question answered before any sample saw it left a decision and no question. Now each sample appends the phases it finds to an append-only *transition log*; the phase of a span of a session is read from that log at the time of the span, and never from the board; the logs of the board name the item and the `item.phase` span they happened in; and a finding has an opening and a closing event.
 
 A second revision of round `wf-otel-r2` (item F, audit TEL-10) adds what a backend needs to watch the team while the round runs. The gauge `factory.agents` counted agents per status, so a chart could say that two agents were idle but not which ones; it now has one point per agent, with its name, its role and its status, so the state of each agent over time is a series. The disk has its limit beside its free space, as a gauge, so a dashboard can draw the line under which `bin/status.py` warns. And the responses of the models, which `agent-session-tracing` turns into `gen_ai.chat` spans, also become the metrics of the OpenTelemetry semantic conventions for generative AI clients: the tokens and the duration of each response as histograms, and the cost that a CLI estimated as a sum, per agent, model and item: pi records it with each response, Claude Code once for a whole session, which is added when the session has ended. These metrics are made by the export cycle from the spans it sends, as the histograms of the locks are made by `script-event-hooks` from its `lock.run` spans, so the spool keeps its record version 1 with gauges only.
+
+**Revision `item-id-records` (round `wf-r3`, 2026-12-06).** An `item.phase` span is in the trace of its item, but it does not carry the attribute `factory.item.id`, which the board logs of the same item carry (`R14.AC1`): a backend that filters on the attribute finds the findings of an item and not how long it stayed in each phase (round `wf-otel-r2`, manual test). This revision adds `R4.AC9`.
 
 In this document:
 
@@ -186,6 +188,9 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
    - Acceptance check: after the export of the spans of `R4.AC2` and of the root span of item `A`, the `parentSpanId` of each `item.phase` span is the `spanId` of that root span.
 8. `R4.AC8` IF the sampler state is reset as `R9.AC3` says, THEN the system SHALL write no `item.phase` span and no line of the transition log for an item whose phase is the last one the transition log holds for it.
    - Acceptance check: after a sample with `A` in `spec`, `lifecycle.json` replaced by `not json` and a second sample with nothing changed, the second sample appends no `item.phase` record and the transition log still has one line for `A`; a third sample with `A` in `implementation` gives an `item.phase` span for `spec` with `factory.item.phase.entry_seen` = `false` and the start of the first sample.
+
+9. `R4.AC9` The system SHALL give each `item.phase` span the attribute `factory.item.id`, the item it is about.
+   - Acceptance check: the `item.phase` span of `R4.AC1` carries `factory.item.id` = `A`, the item whose `traceId` it has.
 
 ### R5 Questions to the operator and their answers
 
