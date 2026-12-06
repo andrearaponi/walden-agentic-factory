@@ -307,8 +307,8 @@ run_round() {
   step notify rr env HERDR_ENV=1 "$F/bin/notify.sh" "a decision waits" "$MK_NOTIFY"
   # Step 5: question 1 of A and question 2 of B, and a sample.
   local question default decision
-  question=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — <the question>. Options' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/1/' -e 's/<item>/A/' -e "s/<the question>/Which contract? $MK_QUESTION $SEC_GHP/")
-  default=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — <the question>. Decided by default' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:05/' -e 's/<n>/2/' -e 's/<item>/B/' -e 's/<the question>/Which name?/')
+  question=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Options' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/1/' -e 's/<item>/A/' -e 's/<operator|assistant>/operator/' -e "s/<the question>/Which contract? $MK_QUESTION $SEC_GHP/")
+  default=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Decided by default' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:05/' -e 's/<n>/2/' -e 's/<item>/B/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which name?/')
   awk -v question="$question" -v chosen="$default" '
     { print }
     /^### Blocking/ { print ""; print question }

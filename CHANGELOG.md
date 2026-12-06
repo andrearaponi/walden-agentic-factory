@@ -21,6 +21,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
+- Questions on the board say who they are for. The template of `board/STATUS.md` and the orchestrator's role put `for operator:` or `for assistant:` after the bracket of each question line. `bin/status.py --json` gives each question an `audience` key (`null` when the line has no field), and `text` stays whole, and `bin/status.py --for operator|assistant` shows only the questions for that audience. The `--json` format stays 1.
 - The code of `bin/telemetry.py` is split into modules, `bin/telemetry_*.py`, next to it. The command, its options and what it does are the same. A factory made earlier needs `scripts/factory-init.sh <factory-dir> --update-scripts` to get them: `bin/telemetry.py` alone no longer runs.
 - The reviewer gets a fresh context per item. The orchestrator's role and the plan template say to reset it before a step of another item than its last one.
 - A pull request merges only when every CI job has finished, as step 6 of `SKILL.md` and `references/integration-and-delivery.md` now say.
