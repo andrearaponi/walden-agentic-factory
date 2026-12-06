@@ -294,5 +294,14 @@ expect_eq "and starts the two agents of team.tsv" "$(running)" "t-implementer t-
 expect_no_grep "no raw Errno line" 'Errno' "$SCRATCH/agents.out"
 expect_eq "one line says that the daemon did not start" "$(grep -c 'the telemetry daemon did not start (no bin/telemetry.py)' "$SCRATCH/agents.out")" "1"
 expect_no_grep "no line of the log of an agent complains of the missing file" '^agents: telemetry: ' "$SCRATCH/agents.out"
+# add and remove start no daemon: each prints once, clean, that the log could not be written.
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 agents add implementer3 --like implementer
+expect_eq "add with telemetry on and no bin/telemetry.py exits 0" "$?" "0"
+expect_eq "add prints agents: telemetry: no bin/telemetry.py once" "$(grep -c '^agents: telemetry: no bin/telemetry.py$' "$SCRATCH/agents.out")" "1"
+expect_no_grep "add prints no raw Errno line" 'Errno' "$SCRATCH/agents.out"
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 agents remove implementer3
+expect_eq "remove with telemetry on and no bin/telemetry.py exits 0" "$?" "0"
+expect_eq "remove prints agents: telemetry: no bin/telemetry.py once" "$(grep -c '^agents: telemetry: no bin/telemetry.py$' "$SCRATCH/agents.out")" "1"
+expect_no_grep "remove prints no raw Errno line" 'Errno' "$SCRATCH/agents.out"
 
 finish
