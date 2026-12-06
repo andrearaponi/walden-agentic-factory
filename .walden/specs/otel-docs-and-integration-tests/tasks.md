@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T13:27:44Z
-last_modified: 2026-12-06T13:38:35Z
+last_modified: 2026-12-06T13:39:12Z
 approved_fingerprint: sha256:c44519b5b60ac4f244305e1e6820af0a93d3f5ed58c2243c6e1e7aec4bd0e3eb
 source_design_approved_at: 2026-12-06T13:23:06Z
 source_design_fingerprint: sha256:601f3298531921f36e5a9c9a0c4d6bca0d9e83412d049805888058f980b16661
@@ -305,7 +305,7 @@ Conventions of every task below:
     - `covers` (round 0, finding 0.2): the third step also covers `R3.AC14`, because the existing case of a `SKILL.md` with another version (`tests/lint.test.sh`, the case of the version) runs in it and its exit 0 needs that case. `C8` is on no step: no proof sees which files the change touches, and the reviewer reads the diff.
     - On the tree as it is (755987b), before this task: the first step fails (the descriptive line is the old one), the third fails (no closing line; the case of two later releases fails on today's lint, which reads `## [Unreleased]` only, empty in that copy; the case of the em dash is caught by today's lint only through its `R3.AC13` line, not through `NFR5`). The second step holds today, as a guard of `NFR5`. The case without the telemetry is caught by today's lint too: it guards the failure branch.
     - `tests/lint.test.sh` took about 9 minutes on this machine (52 passed, item 0); its three cases add three runs of the lint, a few seconds each. Hence `timeout: 15m`.
-- [ ] 11. Release the skill as `0.3.0`
+- [x] 11. Release the skill as `0.3.0`
   - Requirements: `R3.AC13`, `R3.AC14`, `C8`
   - Design: Architecture ("The release of the round"), Options Considered (8), Failure Modes And Tradeoffs (a release that forgets one place of the version)
   - Proof: delivery
