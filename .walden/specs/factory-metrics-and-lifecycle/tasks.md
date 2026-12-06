@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T14:21:28Z
-last_modified: 2026-12-05T14:25:11Z
-approved_fingerprint: sha256:cfbcd6244c949db091b22390a3d3355e92eb49d0c5e376cc4ca7b28e5a139d20
-source_design_approved_at: 2026-12-05T14:19:45Z
-source_design_fingerprint: sha256:3bd06089138525343184eea776e38f6a68b5e9b924d63c39aaba4cdaf7a11dcd
+approved_at: 2026-12-06T09:40:23Z
+last_modified: 2026-12-06T09:40:23Z
+approved_fingerprint: sha256:4aab6a2f1965d90aaced187ec6a6dff8f938e163ad70c4de56f0d5f1a11af52e
+source_design_approved_at: 2026-12-06T07:35:04Z
+source_design_fingerprint: sha256:0741c0ae30a2891eedcc5ae052d59a23cd3f715ba6663cdaea1d1ed2cbc31937
 ---
 
 # Implementation Plan
@@ -14,9 +14,9 @@ Conventions of every task below:
 
 - **Before task 1.** The tree holds the implementation of `script-event-hooks` (`C1`): the implementer merges that feature's branch, once it reaches its own `DONE` of the implementation, with `git merge --no-ff`, and records the merge on the boards of both items. This plan uses from it the writer of `--emit` (one `os.write` per line, `O_WRONLY | O_APPEND | O_CREAT`, mode `0o644`), `telemetry_enabled` of `scripts/agents.py`, and `tests/hooks.test.sh` (task 9). Its reader of the Items table, `item_of(path)`, names the item of a path, not the items of the table: the sampler has its own reader of `## Items`, by the rule of the design.
 - **Files.** One new file, `tests/lifecycle.test.sh`. Changed files: `scripts/telemetry.py`, `scripts/agents.py`, `scripts/status.py`, `tests/telemetry.test.sh` (task 8) and `tests/hooks.test.sh` (task 9). No other file. `tests/lint.sh` runs `bash -n` and `shellcheck` on the shell files and compiles the Python scripts, so they stay clean at every task.
-- **Running one criterion.** `bash tests/lifecycle.test.sh` runs every check. `bash tests/lifecycle.test.sh <criterion> ...`, such as `R3.AC5`, runs only the checks of the criteria it names. A name that is not one of the 107 criteria prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory (`tests/lib.sh#new_factory`), boards, stand-ins, mock collectors and spool, so it runs alone and in any order. The frame of `tests/telemetry.test.sh` (`begin`, `end_crit`, `start_mock`, `q`, the selector) is the model; the file does not source that test.
+- **Running one criterion.** `bash tests/lifecycle.test.sh` runs every check. `bash tests/lifecycle.test.sh <criterion> ...`, such as `R3.AC5`, runs only the checks of the criteria it names. A name that is not one of the criteria that the test lists prints a `FAIL` line and makes the file exit 1, so a misspelt selector cannot pass. Each criterion's checks live in one function that makes its own scratch factory (`tests/lib.sh#new_factory`), boards, stand-ins, mock collectors and spool, so it runs alone and in any order. The frame of `tests/telemetry.test.sh` (`begin`, `end_crit`, `start_mock`, `q`, the selector) is the model; the file does not source that test.
 - **The line a proof matches.** Every check of a criterion ends its name with the marker `(factory-metrics-and-lifecycle <criterion>)`. The function of a criterion ends with `ok    criterion holds (factory-metrics-and-lifecycle <criterion>)` only when at least one check ran since its start and none failed, and with `FAIL  criterion holds (...)` otherwise. A proof matches that `ok` line, so a missing function, a function without checks, a skipped criterion or a failed check cannot pass. `R3.AC1)` is not a substring of `R3.AC10)`: the closing parenthesis is part of the marker.
-- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of factory-metrics-and-lifecycle holds (107)`, which passes only when the closing `ok` line of each of the 107 criteria, listed literally in the test from `requirements.md`, was printed in this run. The end-to-end proof (task 11) matches it.
+- **The whole file.** Run with no argument, the file ends with one more check, `every criterion of factory-metrics-and-lifecycle holds (<n>)`, which passes only when the closing `ok` line of each of the `<n>` criteria, listed literally in the test from `requirements.md`, was printed in this run (107 in round `wf-otel-r2`; each revision that adds criteria raises the number in the test). The end-to-end proof (task 11) matches `ok    every criterion of factory-metrics-and-lifecycle holds (`, without the number: the `ok` line is printed only when every listed criterion held, so a revision that adds a criterion changes the test and not that proof (revision `item-id-records`, round `wf-r3`: the proof pinned 107 and failed once the test listed 108).
 - **Environment of every check.** The file unsets every `OTEL_*` variable, `FACTORY_OTEL_CAPTURE`, `HERDR_ENV` and the proxy variables, and sets `no_proxy` and `NO_PROXY` to `127.0.0.1` and `PYTHONDONTWRITEBYTECODE=1`, as `tests/telemetry.test.sh` does. A check that needs Herdr sets `HERDR_ENV=1` itself, with the stand-in Herdr first in `PATH`. A check enables telemetry with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`, the port of a mock collector of `tests/mock-collector.py`, on the command line of the script or in the scratch `factory.env`. `FACTORY_OTEL_CAPTURE=full` is set only where a check names it.
 - **What is observed.** The lines of `$F/state/telemetry/events.jsonl` (spool record version 1 is a public format), and what a backend receives: `$F/bin/telemetry.py --once` with the endpoint of the mock, then the mock's `requests.jsonl`. Exit status, standard output and standard error of `bin/telemetry.py`, `bin/agents.py` and `bin/status.py`, and the files of `state/telemetry`. Nothing imports a script, and every Python run of the tests uses `-B`.
 - **The boards.** Each check writes the files it needs in the formats of the templates of `assets/factory/`: rows of `## Items` of `board/STATUS.md`, question lines under `### Blocking` and `### Non-blocking`, decision lines under `## Decisions`, the table under `### Findings` of `board/<item>-<feature>.md` (with the template's row), and signal lines under `## Signals` of `RETRO.md` (with the template's explanation line).
@@ -48,6 +48,8 @@ Conventions of every task below:
   - **Expected values.** The literals of the requirements: the token counts, the durations, the costs, the bounds. The bucket an observation falls in is computed by the test from the literal list of bounds (the first bound not below it), never read from the code. Costs are compared to 6 decimal places.
   - **Proofs run when the revision's tasks were written.** Run once on this worktree at its approved design (`0f56e1b`), with B's branch at bc71f26 and E's at dfc1814 merged and no code of A, E or F: what each printed is summarised under each task and in the board of the item.
 
+- **Revision `item-id-records` (round `wf-r3`, task 22).** `R4.AC9` joins `CRITERIA` of `tests/lifecycle.test.sh` after `R4.AC8`, and the count of its closing line goes from 107 to 108 (item C of the round, revision `close-session-costs`, adds its own criteria after this one, on a branch that merges this one first). Until it is in the list, its selector prints `FAIL  unknown criterion: R4.AC9` and the file exits 1. The code is `record_transitions`, in `scripts/telemetry.py` on `origin/main`; once item 0 of the round (which moves the functions of that file into modules beside it) is merged into this worktree, in the module that then holds the function (`scripts/telemetry_emit.py`, `scripts/telemetry_sampler.py` and `scripts/telemetry_phases.py` in its work in progress). B's code starts after 0 is merged (Queue order). The proof of task 22 was run once on this worktree at `56462c4` (approved design, no code of the revision): it printed `FAIL  unknown criterion: R4.AC9` and exited 1.
+- **Revision `close-session-costs` (round `wf-r3`, tasks 23 to 25).** `R19.AC1` to `R19.AC8` join `CRITERIA` of `tests/lifecycle.test.sh` after `R18.AC2`, and the count of its closing line goes up by 8: from 108 to 116, since the code of this revision starts once the code of item B (revision `item-id-records`, task 22, which brings it to 108) is merged into this branch (design, Shared files). Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. The checks run `$F/bin/close.py --product "$P"` with `HERDR_ENV=1`, the folder of a stand-in Herdr first in `PATH`, `HOME` and `CLAUDE_CONFIG_DIR` in the scratch, and the endpoint of the mock (design, "Tests"). The product is made as `tests/hooks.test.sh#close_setup` makes it, and the stand-in Herdr answers `agent list` from a file the check writes and appends every call to `$SCRATCH/herdr-calls`. Every proof of tasks 23 to 25 was run once on this worktree at `fac3e00` (approved design, no code of the revision): each printed `FAIL  unknown criterion: R19.ACn` and exited 1.
 - [x] 1. Take a sample with `bin/telemetry.py --sample`, and write the gauges of the factory from `bin/status.py --json`
   - Requirements: `R1.AC1`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC8`, `R3.AC10`, `NFR2`, `NFR6`
   - Design: Architecture ("The command line", "Taking a sample" steps 1 to 5, 7 to 9, "Running `bin/status.py`" without the failures, "The phase of an item", "The gauges" without `factory.lock.held_seconds` and the zero points, "The records of a sample": gauge, "Tests"), Verification Plan
@@ -405,7 +407,7 @@ Conventions of every task below:
   - Design: Verification Plan
   - Verification:
     - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/lifecycle.test.sh"]
-      expect_output: "ok    every criterion of factory-metrics-and-lifecycle holds (107)"
+      expect_output: "ok    every criterion of factory-metrics-and-lifecycle holds ("
       covers: ["NFR1", "C6"]
       timeout: 15m
     - command: ["bash", "tests/lint.sh"]
@@ -434,7 +436,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "case \"${HOME:-}\" in ''|/) echo 'HOME is empty or /: nothing to search'; exit 1;; esac; if git grep -n -I -F -e \"$HOME/\" -- scripts tests; then exit 1; fi; echo no-home-path-in-scripts-or-tests"]
       expect_output: "no-home-path-in-scripts-or-tests"
       covers: ["C7"]
-  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C6` (the factory's plan, "Integration and delivery"; revision of round `wf-otel-r2`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run the files that this feature's code touches, each once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS), whose closing line is printed only when all 107 criteria held in that run, while the steps of tasks 1 to 16 run its criteria under the default `PATH` (`NFR1`); `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, and the shape of the catalog of `references/running.md`); and the files of the other features that read `scripts/telemetry.py`: `tests/telemetry.test.sh`, `tests/hooks.test.sh` (with the changes of task 9), `tests/sessions.test.sh` and `tests/telemetry-round.test.sh` (the changes of tasks 15 and 16). `tests/formats.test.sh` is run whole by task 15. The steps of the other files match the start of their closing line without its count, which the revisions of those features change; a file prints that line only when every one of its criteria held, and `tests/lint.sh` prints `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it (the search fails when `HOME` is empty or `/`, where it would match every line).
+  - Notes: no new code is expected. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, and that run decides the `tests/run.sh` half of `C6` (the factory's plan, "Integration and delivery"; revision of round `wf-otel-r2`; the evidence of round `wf-otel-r1` came from two runs of `tests/run.sh`). The steps run the files that this feature's code touches, each once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` 3.2 and `python3`, 3.9 on macOS), whose closing line is printed only when every criterion that the test lists held in that run, while the steps of tasks 1 to 16 run its criteria under the default `PATH` (`NFR1`); `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, and the shape of the catalog of `references/running.md`); and the files of the other features that read `scripts/telemetry.py`: `tests/telemetry.test.sh`, `tests/hooks.test.sh` (with the changes of task 9), `tests/sessions.test.sh` and `tests/telemetry-round.test.sh` (the changes of tasks 15 and 16). `tests/formats.test.sh` is run whole by task 15. The steps of the other files match the start of their closing line without its count, which the revisions of those features change; a file prints that line only when every one of its criteria held, and `tests/lint.sh` prints `<n> passed, 0 failed` only when no check failed (a line with `10 failed` does not hold the expected text). The last two steps read the tree after the runs: no Python run left bytecode, and no file of `scripts/` or `tests/` names the home folder of the person who runs it (the search fails when `HOME` is empty or `/`, where it would match every line).
   - Proofs run when the revision's tasks were written: see the board of the item.
 
 - [x] 12. Keep the phases of the items in the transition log, and make the `item.phase` spans from it
@@ -760,5 +762,73 @@ Conventions of every task below:
       expect_output: " passed, 0 failed"
       covers: ["C11"]
       timeout: 10m
-  - Notes: no new code is expected. The other files whose checks read what the export cycle sends are the steps of task 11, which `walden verify` runs again after this task, so they run once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (count 107), `tests/lint.sh`, `tests/telemetry.test.sh`, `tests/hooks.test.sh` (the `sum_metric` of `script-event-hooks` keeps its old default), `tests/sessions.test.sh` (its checks select requests by path and count them only to say that a run sent nothing or something more) and `tests/telemetry-round.test.sh` (its `R6.AC7` asks for a subset of the gauges, its `R6.AC9` for a catalog row of every name a round receives). This task adds `tests/formats.test.sh`, which prints `<n> passed, 0 failed` only when no check failed. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration.
+  - Notes: no new code is expected. The other files whose checks read what the export cycle sends are the steps of task 11, which `walden verify` runs again after this task, so they run once: `tests/lifecycle.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (its closing line, whatever the count), `tests/lint.sh`, `tests/telemetry.test.sh`, `tests/hooks.test.sh` (the `sum_metric` of `script-event-hooks` keeps its old default), `tests/sessions.test.sh` (its checks select requests by path and count them only to say that a run sent nothing or something more) and `tests/telemetry-round.test.sh` (its `R6.AC7` asks for a subset of the gauges, its `R6.AC9` for a catalog row of every name a round receives). This task adds `tests/formats.test.sh`, which prints `<n> passed, 0 failed` only when no check failed. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration.
   - Proofs run when written: see the board of the item.
+
+- [x] 22. Give each `item.phase` span the attribute `factory.item.id`
+  - Requirements: `R4.AC9`
+  - Design: Architecture ("The transition log", revision `item-id-records`), Verification Plan (revision `item-id-records`), Testability Matrix (row `R4.AC9`, its gap line), Shared files
+  - Verification:
+    - command: ["bash", "tests/lifecycle.test.sh", "R4.AC9"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R4.AC9)"
+      covers: ["R4.AC9"]
+      timeout: 2m
+  - Notes: in `record_transitions`, `"factory.item.id": i` in the `attrs` of the span record, beside `factory.item.phase`, `factory.item.next_phase` and `factory.item.phase.entry_seen`. Check `c_R4_AC9`, built like `c_R4_AC2`: item `A` in `spec (requirements)`; a sample; the Phase cell of `A` changed to `round 0 (design)`; a sample; `--once`. The one received `item.phase` span has the attribute `factory.item.id` = `A`, and its `traceId` is the trace of item `A` that the test computes with `hashlib` from the formulas of `otel-core-and-exporter` ("Identifiers"). The check's names end with `(factory-metrics-and-lifecycle R4.AC9)`.
+
+- [x] 23. Name, at the first close, each Claude Code agent whose session is still open
+  - Requirements: `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC6`, `NFR10`, `C12`
+  - Design: Architecture ("Revision `close-session-costs`: the close names the sessions whose cost is not in its export": Where, The Claude Code agents, The open sessions, The lines), Options Considered (16 to 18), Failure Modes And Tradeoffs (revision `close-session-costs`), Verification Plan (revision `close-session-costs`), Testability Matrix (rows `R19.AC1` to `R19.AC4`, `R19.AC6`, gap line `R19`)
+  - Verification:
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC1"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC1)"
+      covers: ["R19.AC1", "C12"]
+      timeout: 2m
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC2"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC2)"
+      covers: ["R19.AC2"]
+      timeout: 2m
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC3"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC3)"
+      covers: ["R19.AC3", "C12"]
+      timeout: 2m
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC4"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC4)"
+      covers: ["R19.AC4"]
+      timeout: 2m
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC6"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC6)"
+      covers: ["R19.AC6", "NFR10"]
+      timeout: 2m
+  - Notes: in `scripts/close.py`: `main` passes `(known, running, recorded)` of its `agents()` call to `close_telemetry`; after `if not enabled: return` and before the final export, `name_open_sessions(known, running, recorded)` in its own `try` (an exception prints `close: the open sessions of the agents could not be read (<error>)`); `claude_agents()`, `claude_folders()` (the rule of `scripts/telemetry.py#session_folders`, copied), `open_sessions(names)` (the last `agentName` of a file; ended when a line has type `cost-state`; only lines holding `"agentName"` or `"cost-state"` parsed; the newest file by modification time, the larger path first on a tie); one line per agent of `running` with an open session, in the order of the names: `close: <name> has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove <name>) and bin/close.py runs again with --remove-merged`. No call to Herdr is added. Checks, in the settings of the design (Verification Plan):
+    - `R19.AC1`: `t-impl` (`claude`, `idle`) and `t-spec` (`claude`, `working`) with open sessions, `t-impl` also with an older file ending with `totalCostUSD` 0; `t-rev` (`claude`, `idle`) whose newest file ends with `totalCostUSD` 0 and an older file with no `cost-state` line; `t-pi` (`pi`, `idle`); the older files' modification times set one hour back with `os.utime`. The error output has exactly one line for `t-impl`, one for `t-spec`, none naming `t-rev` or `t-pi`, and no `Herdr could not be asked` line.
+    - `R19.AC2`: after that run, `{"type": "cost-state", "totalCostUSD": 0.75}` appended to `t-impl`'s open session, the stand-in no longer lists `t-impl` (`state/panes.tsv` still records it), and a second run with `--remove-merged`: the line of `t-spec`, none naming `t-impl`.
+    - `R19.AC3`: the two runs of `R19.AC2`: no `factory.cost.usd` point of `t-impl` in the requests of the first run; one of 0.75 with `agent.name` `t-impl` in those logged after it (counted from the mock's request count then).
+    - `R19.AC4`: the setting of `R19.AC1` with no endpoint: no line naming `t-impl` or `t-spec`; contrast, the same setting with the endpoint has them.
+    - `R19.AC6`: the runs of `R19.AC1` and `R19.AC2`: `$SCRATCH/herdr-calls` holds calls, and none starts with `agent prompt`.
+    - `R19.AC2`, `R19.AC3` and `R19.AC6` hold on today's code apart from their markers (gap line `R19`); `R19.AC2`'s line of `t-spec` fails today.
+
+- [x] 24. Say when Herdr cannot be asked, and keep the exit status of the close
+  - Requirements: `R19.AC5`, `R19.AC7`, `NFR10`
+  - Design: Architecture (same section: "Herdr cannot be asked", "The lines"), Testability Matrix (rows `R19.AC5`, `R19.AC7`)
+  - Verification:
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC5"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC5)"
+      covers: ["R19.AC5"]
+      timeout: 2m
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC7"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC7)"
+      covers: ["R19.AC7", "NFR10"]
+      timeout: 2m
+  - Notes: in `name_open_sessions`: when `known` is false and a name of `claude_agents()` is in `recorded`, one line `close: Herdr could not be asked which agents run: the cost of sessions still running may be missing from the export`, and nothing more. Checks:
+    - `R19.AC5`: the endpoint set, `team.tsv` and `state/panes.tsv` naming `t-impl` (`claude`); one run with `HERDR_ENV` unset, one with a stand-in whose `agent list` exits 1: each prints that line exactly once. Contrast: `team.tsv` naming `t-impl` as `pi`: no such line.
+    - `R19.AC7`: the runs of `R19.AC1`, `R19.AC2` and `R19.AC5`: each exits 0.
+
+- [x] 25. Say it next to the close steps of the guide and in the help of `bin/close.py`
+  - Requirements: `R19.AC8`, `C12`
+  - Design: Architecture (same section: "What the guide and the script say"), Testability Matrix (row `R19.AC8`)
+  - Verification:
+    - command: ["bash", "tests/lifecycle.test.sh", "R19.AC8"]
+      expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC8)"
+      covers: ["R19.AC8", "C12"]
+      timeout: 2m
+  - Notes: in step 6 of "When the round is over" of `SKILL.md`, after "After their OK, stop the agents (`bin/agents.py remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs.", the sentence of the design: "While telemetry is enabled, the first run of `bin/close.py` names on standard error each Claude Code agent whose session is still open: the cost of the sessions still open is written when their agents stop, and reaches the export of the second run, after `bin/agents.py remove`." The same sentence in the docstring of `scripts/close.py`, after its paragraph on `--remove-merged`. `references/running.md` does not change. Check `c_R19_AC8`: the numbered item of `$SKILL/SKILL.md` that starts `6. Close the round.` holds, in one sentence (between two `. `), `bin/close.py`, `still open`, `the export of the second run` and `bin/agents.py remove`; and the output of `$F/bin/close.py --help` holds `still open` and `the export of the second run`. `tests/lint.sh` checks that every `bin/<name>` named in the documents exists in `scripts/`; both names do.
