@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:39:52Z
-last_modified: 2026-12-06T07:39:52Z
+last_modified: 2026-12-06T07:50:01Z
 approved_fingerprint: sha256:2063a9874533afaa4899b0e591ae5e38bc54ad3503ab436d32fe99446126fc5a
 source_design_approved_at: 2026-12-06T07:35:04Z
 source_design_fingerprint: sha256:0741c0ae30a2891eedcc5ae052d59a23cd3f715ba6663cdaea1d1ed2cbc31937
@@ -775,7 +775,7 @@ Conventions of every task below:
       timeout: 2m
   - Notes: in `record_transitions`, `"factory.item.id": i` in the `attrs` of the span record, beside `factory.item.phase`, `factory.item.next_phase` and `factory.item.phase.entry_seen`. Check `c_R4_AC9`, built like `c_R4_AC2`: item `A` in `spec (requirements)`; a sample; the Phase cell of `A` changed to `round 0 (design)`; a sample; `--once`. The one received `item.phase` span has the attribute `factory.item.id` = `A`, and its `traceId` is the trace of item `A` that the test computes with `hashlib` from the formulas of `otel-core-and-exporter` ("Identifiers"). The check's names end with `(factory-metrics-and-lifecycle R4.AC9)`.
 
-- [ ] 23. Name, at the first close, each Claude Code agent whose session is still open
+- [x] 23. Name, at the first close, each Claude Code agent whose session is still open
   - Requirements: `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC6`, `NFR10`, `C12`
   - Design: Architecture ("Revision `close-session-costs`: the close names the sessions whose cost is not in its export": Where, The Claude Code agents, The open sessions, The lines), Options Considered (16 to 18), Failure Modes And Tradeoffs (revision `close-session-costs`), Verification Plan (revision `close-session-costs`), Testability Matrix (rows `R19.AC1` to `R19.AC4`, `R19.AC6`, gap line `R19`)
   - Verification:
