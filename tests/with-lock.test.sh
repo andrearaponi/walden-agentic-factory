@@ -130,6 +130,13 @@ r13_ac1() {
   expect_eq "telemetry enabled: exits 75" "$rc" "75"
   if between "$t0" "$(clock)" 1 2; then pass "telemetry enabled: gives up after at least 1 and under 2 seconds"
   else fail "telemetry enabled: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
+  # A --poll of more than 9 digits is read as 999999999 seconds, not as a wrapped number: the
+  # limit is still kept (round 1, finding 1.4).
+  t0=$(clock)
+  within 10 "$d/big.out" "$d/big.err" "$WITH_LOCK" r1 --timeout 1 --poll 9223372036854775808 -- true
+  expect_eq "--poll 9223372036854775808: exits 75" "$?" "75"
+  if between "$t0" "$(clock)" 1 2; then pass "--poll 9223372036854775808: gives up after at least 1 and under 2 seconds"
+  else fail "--poll 9223372036854775808: gives up after at least 1 and under 2 seconds" "started at $t0, ended at $(clock)"; fi
   stop TERM
   end_crit
 }
@@ -195,11 +202,19 @@ r13_ac4() {
     expect_gone "$opt '$val' does not run its command" "$d/$n.marker"
     expect_eq "$opt '$val' leaves the lock of the holder alone" "$(cat "$LOCKS/r4.lock/owner" 2> /dev/null)" "$(cat "$d/owner.before")"
   done
-  # The same call with a whole number, once the holder is gone: leading zeros are not octal.
+  # The same call with a whole number, behind a holder that ends 2 seconds after it starts:
+  # leading zeros are not octal in the arithmetic of the wait, and the call must wait for the
+  # holder, not run beside it (round 1, finding 1.3).
   stop TERM
-  within 5 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- touch "$d/c.marker"
-  expect_eq "--timeout 08 --poll 1 exits 0" "$?" "0"
+  "$WITH_LOCK" r4 -- sh -c "touch '$d/held' '$d/started'; sleep 2; rm -f '$d/held'" > "$d/holder.out" 2> "$d/holder.err" &
+  local holder=$!
+  BG_PIDS="$BG_PIDS $holder"
+  if ! wait_for "$d/started"; then fail "a holder of r4 starts" "$(cat "$d/holder.err")"; end_crit; return; fi
+  within 15 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- sh -c "[ -e '$d/held' ] && touch '$d/overlap'; touch '$d/c.marker'"
+  expect_eq "--timeout 08 --poll 1 behind a holder: exits 0" "$?" "0"
   expect_exists "and runs its command" "$d/c.marker"
+  expect_gone "and only once the holder has ended" "$d/overlap"
+  wait "$holder" 2> /dev/null
   end_crit
 }
 r13_ac5() {
@@ -241,6 +256,17 @@ r13_ac6() {
   else fail "the call ends in under 6 seconds" "started at $t0, ended at $(clock)"; fi
   child_of "$d/pid"
   child_gone "the child of the command has ended"
+  # A command that stops itself gets SIGCONT with SIGTERM, so it ends at once and not after the
+  # grace of 5 seconds and a SIGKILL (round 1, finding 1.5).
+  rm -f "$d/pid"
+  t0=$(clock)
+  within 10 "$d/out2" "$d/err2" "$WITH_LOCK" r6 --run-timeout 1 -- sh -c "echo \$\$ > '$d/pid'; kill -STOP \$\$"
+  rc=$?
+  expect_eq "a command that stops itself: exits 124" "$rc" "124"
+  if between "$t0" "$(clock)" 0 4; then pass "a command that stops itself: the call ends in under 4 seconds"
+  else fail "a command that stops itself: the call ends in under 4 seconds" "started at $t0, ended at $(clock)"; fi
+  child_of "$d/pid"
+  child_gone "a command that stops itself: it has ended"
   end_crit
 }
 r13_ac7() {
@@ -252,6 +278,14 @@ r13_ac7() {
   expect_eq "the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
   child_of "$d/pid"
   child_gone "the child of the command has ended"
+  # A leader that dies of SIGTERM and a child that ignores it, with no signal to the call: the
+  # call waits for the timer, which ends the group, before the post hook runs (round 1, 1.2).
+  rm -f "$d/pid" "$d/post"
+  within 15 "$d/out2" "$d/err2" "$WITH_LOCK" r7 --run-timeout 1 -- sh -c "sh -c 'trap \"\" TERM; exec sleep 300' & echo \$! > '$d/pid'; wait"
+  expect_eq "a child that ignores SIGTERM: exits 124" "$?" "124"
+  expect_eq "a child that ignores SIGTERM: the post hook ran after the child ended" "$(cat "$d/post" 2> /dev/null)" "gone"
+  child_of "$d/pid"
+  child_gone "a child that ignores SIGTERM: the child of the command has ended"
   end_crit
 }
 r13_ac8() {
