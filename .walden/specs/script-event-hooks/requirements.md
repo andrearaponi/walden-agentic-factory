@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-06T09:56:36Z
-last_modified: 2026-12-06T09:56:36Z
-approved_fingerprint: sha256:4606c03598df2e43715c5a48e2c98c3631f93847763b879b89006b20a7a84683
+status: in-review
+approved_at: 
+last_modified: 2026-12-06T10:12:11Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -371,14 +371,16 @@ In this document:
     - Acceptance check: commands `sh -c 'exit 7'` and `true`, run with `--run-timeout 10`, give the exit statuses 7 and 0.
 11. `R13.AC11` The system SHALL give a command run with `--run-timeout` an empty standard input.
     - Acceptance check: with a line piped into the call, `--run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` prints `[]` and exits, as it does on `origin/main`.
-12. `R13.AC12` IF a call that holds a resource ends without releasing it while a process of the process group of its `--run-timeout` command still runs, THEN the system SHALL not run the command of a later call for that resource while a process of that group runs.
-    - Acceptance check: a call with `--run-timeout 60`, for a resource without hooks, whose command starts a child that writes its pid and sleeps 30 seconds, is ended by `SIGKILL` to the process group of the call once the pid file exists. A later call with `--timeout 3 --poll 1`, whose command creates a file, exits 75; the file does not exist, and the child is still running.
+12. `R13.AC12` IF a call that holds a resource ends without releasing it while its `--run-timeout` command is still running, THEN the system SHALL not run the command of a later call for that resource while a process of that command's process group runs.
+    - Acceptance check: a call with `--run-timeout 60`, for a resource without hooks, whose command starts a child that writes its pid and sleeps 300 seconds, then itself ends 2 seconds later, is ended by `SIGKILL` to the process group of the call once the pid file exists. A later call with `--timeout 4 --poll 1`, whose command creates a file, exits 75 after the command's first process has ended; the file does not exist, and the child is still running.
 13. `R13.AC13` WHEN no process of that group runs any more, the system SHALL handle the lock of that call as the lock of a holder that is gone.
-    - Acceptance check: after the child of `R13.AC12` has ended, a later call whose command creates a file exits 0 and the file exists. In the same run with a post hook for the resource, the later call exits 76 and the resource is marked dirty, as for any holder that stopped before its post hook.
+    - Acceptance check: after the child of `R13.AC12` has ended, a later call whose command creates a file exits 0 and the file exists. For a resource with a post hook, killed in the same way, a later call exits 75 and the resource is not marked dirty while the child runs; once the child has ended, a later call exits 76 and the resource is marked dirty, as for any holder that stopped before its post hook.
 14. `R13.AC14` WHILE a call waits behind a lock whose holder is gone and whose command's process group still runs, the system SHALL print on standard error a line that names that process group.
     - Acceptance check: the error output of the later call of `R13.AC12` has a line that starts with `with-lock:`, holds the words `process group`, and holds the process group of the child, read by the test with `ps -o pgid= -p <pid>`.
-15. `R13.AC15` IF `--clear` is asked for a resource whose holder is gone while a process of its command's process group runs, THEN the system SHALL exit with status 1 and leave the lock in place.
+15. `R13.AC15` IF `--clear` is asked for a resource whose holder ended while its `--run-timeout` command was running, and a process of that command's process group still runs, THEN the system SHALL exit with status 1 and leave the lock in place.
     - Acceptance check: in the setting of `R13.AC12`, while the child runs, `with-lock.sh <resource> --clear` exits 1, and the lock folder is still there with its owner.
+16. `R13.AC16` IF the post hook of a call fails after its `--run-timeout` command ended before the limit, THEN the system SHALL let `--recover` run the post hook again while processes that the command left still run.
+    - Acceptance check: a resource with a pre hook that saves a file in `LOCK_STATE`, and a post hook that fails until the test allows it; a call with `--run-timeout 60` whose command starts a child that writes its pid and sleeps 300 seconds, and ends at once. The resource is marked dirty. The test then allows the post hook, and `with-lock.sh <resource> --recover`, run while the child runs, exits 0, and the resource is no longer dirty.
 
 <!-- assumed (revision lock-timeouts): `SIGINT` shares the trap of `SIGTERM` in the hold, so the checks of `R13.AC9` send `SIGTERM` and `SIGHUP`; a test script cannot send `SIGINT` to a call that it started in the background, because bash starts such a call with `SIGINT` ignored, and a trap cannot catch a signal ignored at entry. -->
 
@@ -406,7 +408,7 @@ In this document:
 - `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and the format of `bin/status.py --json` do not change. The lock journal keeps the files that `bin/status.py` reads, as they are.
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
 - `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
-- `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` (finding 1.1); its other files do not change, and `bin/status.py` and `bin/close.py` do not read it. Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
+- `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/status.py` and `bin/close.py` do not read it. `references/running.md` gains one row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5). Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
 
 ## Out Of Scope
 
