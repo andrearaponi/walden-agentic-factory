@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-06T07:46:32Z
-last_modified: 2026-12-06T07:46:32Z
+last_modified: 2026-12-06T07:51:43Z
 approved_fingerprint: sha256:985c2c2253d5bdb740b82ef66edcedeccaa5317503b7056557f5f9dae275195b
 source_design_approved_at: 2026-12-06T06:59:01Z
 source_design_fingerprint: sha256:42d97bc3f27464a2e42397709996b4b7543b390129cac66728406ab8c2ba538a
@@ -569,7 +569,7 @@ Conventions of every task below:
       covers: ["C9"]
   - Notes: in section 11 of `references/running.md`: rows of the table "What is exported" for `factory.git.commit` (kind `log`, written by a sample of `bin/telemetry.py`, from the worktrees of the factory, in the trace of the item of its worktree, else the round), `factory.lock.wait.duration` and `factory.lock.held.duration` (kind `metric`, made by the export from the `lock.run` spans) and the three `factory.code.*` counters (kind `metric`, made by the export from the `factory.git.commit` logs); a sentence that the points of these five metrics are deltas, to be summed per series; and a row of the table "Files on the machine" for `commits.txt`. The rows that other revisions of the round add to the same tables are kept at each merge. The step reads the two tables of section 11 for the six names, the kind of each, and `commits.txt`; `tests/lint.sh` and `tests/telemetry-round.test.sh` (task 10) read the same section.
 
-- [ ] 17. Read `--timeout`, `--poll` and `--run-timeout` as whole seconds, and refuse any other value with exit 2
+- [x] 17. Read `--timeout`, `--poll` and `--run-timeout` as whole seconds, and refuse any other value with exit 2
   - Requirements: `R13.AC4`, `R13.AC5`
   - Design: Architecture ("The limits of a call": "Whole seconds"), Failure Modes And Tradeoffs ("The messages change"), Testability Matrix (rows `R13.AC4`, `R13.AC5`)
   - Verification:
