@@ -577,7 +577,7 @@ expect_eq "an item has its name, its worktrees, its phase, who holds it and what
 expect_eq "the marks of bold and of code are not in the data, an underscore is, and a note stays in the feature and not in the name of the worktrees" "$(json 'd["items"][1]')" \
   '{"feature": "feat-c (Walden: other, revision)", "holder": "t-reviewer", "item": "J2", "open": false, "over": false, "phase": "integrated — @abc1234", "step": "integrated", "waiting_for": "the merge of the operator, then walden_release", "worktree": "feat-c"}'
 expect_eq "the text and the data count the same items" "== Items ($(json '"%d, %d open" % (len(d["items"]), len([i for i in d["items"] if i["open"]]))'))" "$(grep '^== Items' "$SCRATCH/status.out")"
-expect_eq "a question has its number, when it was asked, its item, who it is for and its text, without the field" "$(json 'd["waiting"]["blocking"][0]')" \
+expect_eq "a question has its number, when it was asked, its item, who it is for and its text, whole, with the field in it" "$(json 'd["waiting"]["blocking"][0]')" \
   '{"asked": "2026-11-20 17:00", "audience": "operator", "item": "J1", "number": "7", "text": "for operator: Which contract? Options: A the old_one; B the new one. Recommended: A, because nothing else reads it. Risk: low. Waiting behind it: J2"}'
 expect_eq "a question for the assistant says so" "$(json 'd["waiting"]["blocking"][1]')" \
   '{"asked": "2026-11-20 17:05", "audience": "assistant", "item": "J2", "number": "10", "text": "for assistant: Merge the ready items. Waiting behind it: J1"}'
