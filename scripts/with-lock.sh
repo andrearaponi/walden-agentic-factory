@@ -72,21 +72,33 @@ case "$RES" in
   -h|--help) usage; exit 0 ;;
   ''|-*|*/*) echo "with-lock: the first argument is the resource name" >&2; exit 2 ;;
 esac
+# seconds <option> <value>: the value of a limit, in whole seconds, in $SEC. Digits only: leading
+# zeros are dropped (08 is 8, not an octal error), and more than 9 digits is 999999999 seconds,
+# because bash arithmetic wraps and a negative limit would read as none. --poll is at least 1.
+# Anything else prints one line and ends the call with 2, before it takes a lock.
+SEC=0
+seconds() {
+  local v=$2
+  case "$v" in
+    ''|*[!0-9]*) echo "with-lock: $1 needs whole seconds$([ "$1" = --poll ] && echo ', at least 1')" >&2; exit 2 ;;
+  esac
+  v=${v#"${v%%[!0]*}"}
+  if [ "${#v}" -gt 9 ]; then v=999999999; fi
+  if [ "$1" = --poll ] && [ "${v:-0}" -lt 1 ]; then echo "with-lock: --poll needs whole seconds, at least 1" >&2; exit 2; fi
+  SEC=${v:-0}
+}
 POLL=30; TIMEOUT=0; RUN_TIMEOUT=0; MODE=run
 while [ $# -gt 0 ]; do
   case "$1" in
-    --poll) POLL=${2:?--poll needs seconds}; shift 2 ;;
-    --timeout) TIMEOUT=${2:?--timeout needs seconds}; shift 2 ;;
-    --run-timeout) RUN_TIMEOUT=${2:?--run-timeout needs seconds}; shift 2 ;;
+    --poll) seconds --poll "${2-}"; POLL=$SEC; shift 2 ;;
+    --timeout) seconds --timeout "${2-}"; TIMEOUT=$SEC; shift 2 ;;
+    --run-timeout) seconds --run-timeout "${2-}"; RUN_TIMEOUT=$SEC; shift 2 ;;
     --recover) MODE=recover; shift ;;
     --clear) MODE=clear; shift ;;
     --) shift; break ;;
     *) echo "with-lock: unknown option $1 (put -- before the command)" >&2; exit 2 ;;
   esac
 done
-case "$RUN_TIMEOUT" in
-  ''|*[!0-9]*) echo "with-lock: --run-timeout needs whole seconds" >&2; exit 2 ;;
-esac
 if [ "$MODE" = run ] && [ $# -eq 0 ]; then echo "with-lock: no command given" >&2; exit 2; fi
 if [ "$MODE" != run ] && [ $# -gt 0 ]; then echo "with-lock: --$MODE takes no command" >&2; exit 2; fi
 

@@ -48,7 +48,123 @@ stop() { kill "-$1" "$C" "$W" 2> /dev/null; wait "$W" 2> /dev/null; }
 dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
 lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 
+# --- The frame of the checks of R13 (script-event-hooks, revision lock-timeouts) ---------
+# `bash tests/with-lock.test.sh R13.AC1 R13.AC6` runs only those criteria, and skips the checks
+# of before. A criterion is one function, r13_ac<n>. While it runs, CRIT names it, and the name
+# of each check ends with the marker `(script-event-hooks <criterion>)`; the function ends with
+# `ok    criterion holds (...)` only when a check ran and none failed.
+CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11"
+CRIT=""; CRIT_P0=0; CRIT_F0=0
+pass() { PASSED=$((PASSED + 1)); printf 'ok    %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; }
+fail() {
+  FAILED=$((FAILED + 1)); printf 'FAIL  %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; shift
+  local detail
+  for detail in "$@"; do
+    if [ -n "$detail" ]; then printf '%s\n' "$detail" | sed 's/^/        /'; fi
+  done
+}
+begin_crit() { CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED; mkdir -p "$SCRATCH/r${1#R13.AC}"; }
+end_crit() {
+  local id=$CRIT
+  CRIT=""
+  if [ "$PASSED" -gt "$CRIT_P0" ] && [ "$FAILED" -eq "$CRIT_F0" ]; then pass "criterion holds (script-event-hooks $id)"
+  else fail "criterion holds (script-event-hooks $id)"; fi
+}
+# clock: the time in seconds, with decimals. Bash 3.2 has no clock finer than a second.
+clock() { python3 -B -c 'import time; print(time.time())'; }
+# between <t0> <t1> <low> <high>: true when low <= t1 - t0 < high.
+between() { python3 -B -c 'import sys; a, b, lo, hi = map(float, sys.argv[1:]); sys.exit(0 if lo <= b - a < hi else 1)' "$@"; }
+# within <seconds> <out file> <err file> <command...>: runs the command in a process group of
+# its own, with its output in the two files and its input from /dev/null. After the seconds it
+# sends SIGKILL to the whole group, waits for it, and returns 124; otherwise it returns the
+# command's status. A call that does not end in time fails its check in seconds, and what it
+# started goes with it.
+within() {
+  local limit=$1 out=$2 err=$3 pid n=0 max
+  shift 3
+  max=$((limit * 10))
+  set -m
+  "$@" < /dev/null > "$out" 2> "$err" &
+  pid=$!
+  set +m
+  BG_PIDS="$BG_PIDS $pid"
+  while kill -0 "$pid" 2> /dev/null; do
+    n=$((n + 1))
+    if [ "$n" -gt "$max" ]; then
+      kill -KILL -- "-$pid" 2> /dev/null
+      { wait "$pid"; } 2> /dev/null
+      return 124
+    fi
+    sleep 0.1
+  done
+  { wait "$pid"; } 2> /dev/null
+}
+
+# --- R13.AC4, R13.AC5: the limits are whole seconds ---------------------------------------
+# refused_calls <resource>: a holder keeps the resource; six calls whose value is not whole
+# seconds (or is a --poll under 1), each through `within 5`. Call <n> leaves its files in
+# $SCRATCH/<resource>: <n>.rc, <n>.err, <n>.time (the clock before and after), <n>.marker.
+REFUSED="--timeout|nope --timeout|1.5 --timeout| --poll|0.5 --poll|0 --poll|-1"
+refused_calls() {
+  local res=$1 d="$SCRATCH/$1" n=0 call opt val t0 rc
+  mkdir -p "$d"
+  hold "$res"
+  cat "$LOCKS/$res.lock/owner" > "$d/owner.before"
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    t0=$(clock)
+    within 5 "$d/$n.out" "$d/$n.err" "$WITH_LOCK" "$res" "$opt" "$val" -- touch "$d/$n.marker"
+    rc=$?
+    echo "$rc" > "$d/$n.rc"
+    echo "$t0 $(clock)" > "$d/$n.time"
+  done
+}
+r13_ac4() {
+  begin_crit R13.AC4
+  local d="$SCRATCH/r4" n=0 call opt val
+  refused_calls r4
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    expect_eq "$opt '$val' exits 2" "$(cat "$d/$n.rc")" "2"
+    # shellcheck disable=SC2046
+    if between $(cat "$d/$n.time") 0 1; then pass "$opt '$val' ends in under a second"
+    else fail "$opt '$val' ends in under a second" "clock before and after: $(cat "$d/$n.time")"; fi
+    expect_gone "$opt '$val' does not run its command" "$d/$n.marker"
+    expect_eq "$opt '$val' leaves the lock of the holder alone" "$(cat "$LOCKS/r4.lock/owner" 2> /dev/null)" "$(cat "$d/owner.before")"
+  done
+  # The same call with a whole number, once the holder is gone: leading zeros are not octal.
+  stop TERM
+  within 5 "$d/c.out" "$d/c.err" "$WITH_LOCK" r4 --timeout 08 --poll 1 -- touch "$d/c.marker"
+  expect_eq "--timeout 08 --poll 1 exits 0" "$?" "0"
+  expect_exists "and runs its command" "$d/c.marker"
+  end_crit
+}
+r13_ac5() {
+  begin_crit R13.AC5
+  local d="$SCRATCH/r5" n=0 call opt val
+  refused_calls r5
+  stop TERM
+  for call in $REFUSED; do
+    n=$((n + 1)); opt=${call%%|*}; val=${call#*|}
+    expect_eq "$opt '$val' prints one line" "$(grep -c '' "$d/$n.err")" "1"
+    expect_grep "$opt '$val': the line starts with with-lock: and names the option" "^with-lock: .*$opt" "$d/$n.err"
+  done
+  end_crit
+}
+
+# The criteria that their tasks have not reached yet fail until then.
+r13_ac1() { begin_crit R13.AC1; fail "no check yet"; end_crit; }
+r13_ac2() { begin_crit R13.AC2; fail "no check yet"; end_crit; }
+r13_ac3() { begin_crit R13.AC3; fail "no check yet"; end_crit; }
+r13_ac6() { begin_crit R13.AC6; fail "no check yet"; end_crit; }
+r13_ac7() { begin_crit R13.AC7; fail "no check yet"; end_crit; }
+r13_ac8() { begin_crit R13.AC8; fail "no check yet"; end_crit; }
+r13_ac9() { begin_crit R13.AC9; fail "no check yet"; end_crit; }
+r13_ac10() { begin_crit R13.AC10; fail "no check yet"; end_crit; }
+r13_ac11() { begin_crit R13.AC11; fail "no check yet"; end_crit; }
+
 # --- What holds today -------------------------------------------------------------------
+before_checks() {
 
 "$WITH_LOCK" plain -- sh -c 'echo out; exit 7' > "$SCRATCH/out" 2> "$SCRATCH/err"
 expect_eq "the exit status is the command's" "$?" "7"
@@ -285,5 +401,19 @@ wait "$W" 2> /dev/null
 expect_eq "signal during release(): the shared state is put back" "$(cat "$SHARED")" "operator"
 expect_gone "signal during release(): the lock is still removed" "$LOCKS/slowpost.lock"
 expect_gone "signal during release(): the resource is not left dirty" "$LOCKS/slowpost.dirty"
+}
+
+# With no argument: the checks of before, then the eleven criteria of R13.
+if [ $# -eq 0 ]; then
+  before_checks
+  # shellcheck disable=SC2086
+  set -- $CRITERIA
+fi
+for id in "$@"; do
+  case " $CRITERIA " in
+    *" $id "*) "r13_ac${id#R13.AC}" ;;
+    *) fail "unknown criterion: $id" ;;
+  esac
+done
 
 finish
