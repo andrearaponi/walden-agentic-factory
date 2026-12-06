@@ -34,7 +34,8 @@ R8.AC1 R8.AC2 R8.AC3 R8.AC4 R8.AC5 \
 R9.AC1 R9.AC2 R9.AC3 R9.AC4 R9.AC5 R9.AC6 R9.AC7 R9.AC8 \
 R10.AC1 R10.AC2 R10.AC3 R10.AC4 R10.AC5 R10.AC6 \
 R11.AC1 R11.AC2 R11.AC3 R11.AC4 R11.AC5 R11.AC6 R11.AC7 R11.AC8 R11.AC9 R11.AC10 R11.AC11 R11.AC12 R11.AC13 \
-R12.AC1 R12.AC2 R12.AC3 R12.AC4 "
+R12.AC1 R12.AC2 R12.AC3 R12.AC4 \
+R14.AC1 R14.AC2 R14.AC3 "
 CUR=""; B_PASSED=0; B_FAILED=0; HELD=""; HELD_N=0
 M_DIR=""; M_PORT=""; M_PID=""; MOCKN=0; RC=0
 
@@ -2239,6 +2240,78 @@ print(int(a["timeUnixNano"]) <= int(b["startTimeUnixNano"]) < int(b["timeUnixNan
   end_crit
 }
 
+# ================================================================ R14
+
+c_R14_AC1() {
+  begin R14.AC1; start_mock; enable
+  worktree_setup || { end_crit; return; }
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
+  approve feat requirements "$WT"
+  eq "the approved call exits 0" "$RC" 0
+  pf "$WT"
+  eq "the preflight exits 0" "$RC" 0
+  once
+  eq "the export succeeds" "$RC" 0
+  local both
+  both="[('B', '$(item_trace B)')]"
+  eq "two lock.run spans carry factory.item.id B, in the trace of item B" \
+    "$(q "$M_DIR" 'print([(V(s, "factory.item.id"), s["traceId"]) for s in sp("lock.run")])')" "[('B', '$(item_trace B)'), ('B', '$(item_trace B)')]"
+  eq "the incident log carries it" "$(q "$M_DIR" 'print([(V(l, "factory.item.id"), l["traceId"]) for l in inc()])')" "$both"
+  eq "the walden.approve span carries it" "$(q "$M_DIR" 'print([(V(s, "factory.item.id"), s["traceId"]) for s in sp("walden.approve")])')" "$both"
+  eq "the delivery.preflight span carries it" "$(q "$M_DIR" 'print([(V(s, "factory.item.id"), s["traceId"]) for s in sp("delivery.preflight")])')" "$both"
+  end_crit
+}
+
+c_R14_AC2() {
+  begin R14.AC2; start_mock; enable
+  integration_setup || { end_crit; return; }
+  local own merged branch
+  branch=$(git -C "$WT" symbolic-ref --short HEAD)
+  add_commit "$WT" one.txt; own=$HEAD_NOW
+  sample
+  add_commit "$WT" two.txt; merged=$HEAD_NOW
+  tgit -C "$INT" merge -q --no-ff -m "merge the item" "$branch"
+  sample
+  once
+  eq "the commit of feat carries factory.item.id B" "$(q "$M_DIR" "print([V(l, 'factory.item.id') for l in commit('$own')])")" "['B']"
+  eq "so does a commit of feat merged into _integration before any sample" "$(q "$M_DIR" "print([V(l, 'factory.item.id') for l in commit('$merged')])")" "['B']"
+  end_crit
+}
+
+c_R14_AC3() {
+  begin R14.AC3; start_mock; enable
+  integration_setup || { end_crit; return; }
+  notify_setup; close_setup; agents_setup
+  mkdir -p "$SCRATCH/outside"
+  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  cp "$SCRATCH/STATUS.template" "$F/board/STATUS.md"        # no row names feat any more
+  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  HERDR_ENV=1 notify t b
+  eq "bin/notify.sh exits 0" "$RC" 0
+  agents add t-implementer
+  eq "bin/agents.py add exits 0" "$RC" 0
+  close_py
+  eq "bin/close.py exits 0" "$RC" 0
+  add_commit "$INT" int.txt
+  sample
+  eq "the sample exits 0" "$RC" 0
+  once
+  eq "the export succeeds" "$RC" 0
+  eq "each record is received: two lock.run spans, a note, an agent log, round.closed, and commits" \
+    "$(q "$M_DIR" 'print(len(sp("lock.run")), len(notes()), len(agent_logs()), len(lg("round.closed")), len(commits()) > 0)')" "2 1 1 1 True"
+  eq "and none carries factory.item.id" "$(q "$M_DIR" 'print([x["name"] if "name" in x else V(x, "event.name") for x in spans() + logs() if "factory.item.id" in A(x)])')" "[]"
+  # --emit refuses a field of any kind named factory.item.id, and writes nothing
+  local field before
+  for field in s:factory.item.id=Y i:factory.item.id=1 b:factory.item.id=true ms:factory.item.id=1,2 c:factory.item.id=Y; do
+    before=$(spool_lines)
+    ( cd "$SCRATCH/outside" && "$F/bin/telemetry.py" --emit span probe start=1 "$field" > /dev/null 2>&1 ); RC=$?
+    eq "--emit with $field exits 2" "$RC" 2
+    eq "and appends nothing" "$(spool_lines)" "$before"
+  done
+  end_crit
+}
+
 # ================================================================ the whole file
 
 run_criterion() {
@@ -2265,10 +2338,10 @@ else
   for id in $CRITERIA; do
     case "$HELD " in *" $id "*) ;; *) missing="$missing $id" ;; esac
   done
-  if [ "$HELD_N" -eq 94 ] && [ -z "$missing" ]; then
-    pass "every criterion of script-event-hooks holds (94)"
+  if [ "$HELD_N" -eq 97 ] && [ -z "$missing" ]; then
+    pass "every criterion of script-event-hooks holds (97)"
   else
-    fail "every criterion of script-event-hooks holds (94)" "held: $HELD_N" "missing:$missing"
+    fail "every criterion of script-event-hooks holds (97)" "held: $HELD_N" "missing:$missing"
   fi
 fi
 finish
