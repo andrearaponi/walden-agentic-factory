@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_clean.py — cleaning a text before it leaves the machine, and say(), the one line the script prints.
 
 A module of bin/telemetry.py: it is imported, never run.

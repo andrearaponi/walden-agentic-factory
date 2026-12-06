@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_reader.py — Reader, the parser of the session files of pi and Claude Code.
 
 A module of bin/telemetry.py: it is imported, never run.
