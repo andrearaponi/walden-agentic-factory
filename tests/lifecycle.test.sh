@@ -2586,8 +2586,11 @@ c_R19_AC2() {
   R19_EP=$(ep "$M_PORT"); r19_sessions
   r19_close
   eq "the first run names t-impl" "$(r19_said t-impl)" 1
-  rs "cput('c-impl', ccost('c-impl', 0.75))"
+  # an agent that Herdr no longer lists and whose session is still open (killed hard: no cost-state line)
   r19_list t-spec:working t-rev:idle t-pi:idle
+  r19_close
+  eq "t-impl no longer listed, its session still open: no line names it" "$(grep -c 't-impl' "$SCRATCH/err" || true)" 0
+  rs "cput('c-impl', ccost('c-impl', 0.75))"
   r19_close --remove-merged
   eq "the run after t-impl was stopped exits 0" "$RC" 0
   eq "it names t-spec, which still runs" "$(r19_said t-spec)" 1
