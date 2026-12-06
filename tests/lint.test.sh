@@ -173,6 +173,22 @@ mark=$FAILED
 copy; printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/extra.sh"; chmod +x "$TREE/scripts/extra.sh"
 caught "a script that the Scripts table does not name is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
 expect_grep "the lint names the script ($OTEL R4.AC5)" "extra\.sh" "$SCRATCH/lint.out"
+
+# The modules of bin/telemetry.py are the files named telemetry_<words>.py, and no other name.
+mods=$FAILED
+copy
+for name in telemetry_extra.sh telemetry_extra.py.sh; do
+  printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/$name"; chmod +x "$TREE/scripts/$name"
+done
+caught "a script named like a module of bin/telemetry.py but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
+expect_grep "the lint names telemetry_extra.sh ($OTEL R4.AC5)" "telemetry_extra\.sh" "$SCRATCH/lint.out"
+expect_grep "the lint names telemetry_extra.py.sh: the pattern is anchored ($OTEL R4.AC5)" "telemetry_extra\.py\.sh" "$SCRATCH/lint.out"
+copy
+printf '#!/usr/bin/env python3\n"""A module that no row names."""\n' > "$TREE/scripts/telemetry_extra.py"; chmod +x "$TREE/scripts/telemetry_extra.py"
+lint || true
+expect_no_grep "a module of bin/telemetry.py that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"
+if [ "$FAILED" -eq "$mods" ]; then pass "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)"
+else fail "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)" "a case of it failed"; fi
 crit R4.AC5 "$mark"
 
 # What the documents say: a copy whose running.md has no telemetry section fails the checks of

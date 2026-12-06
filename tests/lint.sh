@@ -228,8 +228,9 @@ table = section(TEXT["SKILL.md"], ["Scripts"], 2) or ""
 named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
       [name for name in sorted(os.listdir("scripts"))
-       if not name.startswith("factory-") and not name.startswith("telemetry_") and name not in named])
-# scripts/telemetry_*.py are the modules of bin/telemetry.py: imported by it, never run, and named in its row.
+       if not name.startswith("factory-") and not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name) and name not in named])
+# Exactly the files that match telemetry_[a-z0-9_]+.py are the modules of bin/telemetry.py: imported by it,
+# never run, and named in its row. Any other name, such as telemetry_extra.sh, needs a row of its own.
 
 # ---- Block 2: what the documents say ----
 def has(text, *words):
