@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_state.py — the files of state/telemetry: the cursors, the batches, the last export.
 
 A module of bin/telemetry.py: it is imported, never run.

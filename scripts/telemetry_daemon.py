@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_daemon.py — the locks, the daemon and --status.
 
 A module of bin/telemetry.py: it is imported, never run.

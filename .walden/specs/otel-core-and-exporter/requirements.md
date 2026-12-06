@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T09:34:34Z
-last_modified: 2026-12-05T09:34:34Z
-approved_fingerprint: sha256:c126cb307720675bb4d0d52507f27376129ee1f270cead23bebad3b58de76d43
+approved_at: 2026-12-06T07:52:27Z
+last_modified: 2026-12-06T07:52:27Z
+approved_fingerprint: sha256:065f02218d667d360d1f8684c8f9c018a112ea6e4aaa667b155a15c7f9d423ba
 ---
 
 # Requirements Document
@@ -278,7 +278,7 @@ In this document:
 
 ## Constraints And Dependencies
 
-- `C1` One script, `scripts/telemetry.py`, executable, a regular file of `scripts/`. `scripts/factory-init.sh` copies it into a factory as `bin/telemetry.py`. Its folder of state is `state/telemetry/` of the factory folder, the parent of `bin/`.
+- `C1` One script, `scripts/telemetry.py`, executable, a regular file of `scripts/`. `scripts/factory-init.sh` copies it into a factory as `bin/telemetry.py`. Since revision `telemetry-modules` (round `wf-r3`), its code is in the modules `scripts/telemetry_*.py` next to it, which it imports, nobody runs, and `scripts/factory-init.sh` copies into `bin/` with it; a function, class or constant that this feature names in `scripts/telemetry.py`, such as `VERSION` (in `scripts/telemetry_core.py`), is in the module that holds it. Its folder of state is `state/telemetry/` of the factory folder, the parent of `bin/`.
 - `C2` Only the variables named in the Introduction configure it. No other environment variable is added: the interval of the daemon is a command-line option.
 - `C3` The checks live in `tests/telemetry.test.sh`. Its mock collector is a Python standard-library HTTP server in the test, bound to `127.0.0.1` on a port the system picks. No check reaches any other address.
 - `C4` This feature defines the format of a spool record, in its design: the kinds, the fields, the item, the content, the times. The features that write records or add sources (script hooks, agent session tracing, factory metrics) use that format and the cursor file. They extend `scripts/telemetry.py` and `tests/telemetry.test.sh`, and are merged after this feature.

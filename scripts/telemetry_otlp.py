@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """telemetry_otlp.py — the OTLP JSON mapping, the metrics derived from the records, and the transport.
 
 A module of bin/telemetry.py: it is imported, never run.
