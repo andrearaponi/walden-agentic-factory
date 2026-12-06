@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T14:14:34Z
-last_modified: 2026-12-05T14:14:34Z
-approved_fingerprint: sha256:c42935f42620040acc2265b4641a23dfd41a98cff08db37f7830b324e1cccc3c
+approved_at: 2026-12-06T10:13:22Z
+last_modified: 2026-12-06T10:13:22Z
+approved_fingerprint: sha256:3d2df65c059d3725008c8d74b83a96f459642fe2eabdc326d4ac6e27c574be35
 ---
 
 # Requirements Document
@@ -27,6 +27,10 @@ The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the 
 
 **Revision `lock-and-git-telemetry` (2026-12-05).** The audit of round `wf-otel-r1` (TEL-06, TEL-09) asks for two things that a backend cannot answer today. The first is who blocked a run under a lock, and whether a run waited at all. The `lock.run` span already splits the wait from the hold (`wait_ms`, `hold_ms`), but it does not name the agent that made the call, the holder it waited behind, or how the run ended. It also gives no distribution of the waits. The second is how much code each item and each agent produced, whether an agent writes files with an editor tool or with a shell command. This revision adds to `lock.run` the agent of the call, whether the lock was contended, the holder found and the outcome (`R3.AC15` to `R3.AC21`). It adds two histograms of the waits and holds of a lock (`R10`), a log `factory.git.commit` for each new commit of a worktree of the factory (`R11`), and three counters of the code those commits changed (`R12`).
 
+**Revision `lock-timeouts` (2026-12-06).** Two limits of `bin/with-lock.sh` do not hold, and a third option can break the lock itself. A call checks `--timeout` only after each sleep of `--poll` seconds, 30 by default: with `--timeout 1` it waits 30 seconds, and when the holder has gone by then, it takes the lock and runs its command (round `wf-otel-r2`, manual test E.2). `--run-timeout` sends its signals to the command's own process only: a child of that process keeps running after the call has run its post hook and released the lock (round `wf-otel-r1`: a `walden verify` ran for 24 minutes outside the lock, its parent being 1). And a `--poll` or `--timeout` that is not a whole number is not refused: `--poll 0.5` makes the arithmetic of the wait fail, the call leaves its wait loop, runs its command while the holder still runs, and removes the holder's lock when it ends (checked on `origin/main` 383afed); `--timeout 1.5` and `--timeout nope` wait without limit. This revision adds `R13`: a call gives up after `--timeout` seconds of waiting whatever `--poll` is, `--run-timeout` and a signal end every process of the command's process group before the post hook runs, and `--poll` and `--timeout` take whole seconds only. The records of the earlier versions do not change.
+
+The code review of the revision found one more path to the same defect (round `wf-r3`, finding 1.1). With `--run-timeout`, the command has a process group of its own, so a `SIGKILL` to the group of the call (`kill -KILL -- -<group>`, GNU `timeout -s KILL`) ends the call and its timer, and the command keeps running. The next call then finds the holder's pid gone, removes the lock as stale, and runs its command beside it. A resource with a post hook is refused as dirty, but a resource without hooks, such as the factory's `wf-suite`, is not. Before the revision the same kill ended the command, which was in the group of the call. `R13.AC12` to `R13.AC15` keep the lock while a process of that group runs.
+
 A script that writes a record only appends one line to a local file. It never talks to the collector and never changes its own exit status or output for telemetry. `bin/close.py` is the one script that runs the exporter: it sends what is left in the spool when the round closes, and stops the exporter's daemon.
 
 In this document:
@@ -43,7 +47,9 @@ In this document:
 - *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier sample of the factory recorded, from that worktree or from another;
 - *a merge commit* is a commit with more than one parent;
 - *the worktree of a new commit* is the worktree of the factory whose `HEAD` reaches the commit by first parents only, or, when no worktree does, the first worktree in the order of their paths whose `HEAD` reaches it; when several reach it by first parents, the first of those in the order of their paths;
-- *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them.
+- *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them;
+- *the wait* of a call of `bin/with-lock.sh` is the time from its first try to take the lock that fails to the moment it takes the lock or gives up; *the limit of the wait* is the value of `--timeout`, in seconds, when it is greater than 0;
+- *the process group of the command* is the process group in which `bin/with-lock.sh`, given `--run-timeout`, starts its command: the command and the processes it starts, unless one of them moves to a process group of its own.
 
 <!-- assumed: the "<1 ms" of PLAN.md, Queue row B, is the cost of the append itself: one write of one line to a local file, with no network, no lock and no fsync. Bash 3.2 has no clock finer than a second without starting a process, so building a record with times finer than a second can start one process while telemetry is enabled. While it is disabled a hook adds no process. The requirements state these properties (NFR2, NFR4) and prove that a hook sends nothing to a collector that does not answer (R2.AC6); they state no measured time for the append. -->
 <!-- assumed: the attribute names `wait_ms`, `hold_ms`, `exit_code`, `timed_out`, `dirty`, `worktree`, `commit_sha` and `command` are those of PLAN.md, Queue row B; `exit_code`, `worktree` and `commit_sha` mean the same on every span of this feature. Names this feature adds take a prefix of their own area: `lock.`, `walden.`, `approve.`, `delivery.`, `notify.`, `agent.`, `close.`. -->
@@ -51,6 +57,11 @@ In this document:
 <!-- assumed (revision lock-and-git-telemetry): the audit's names `factory.lock.name`, `factory.lock.wait_ms` and `factory.lock.held_ms` already exist as `lock.resource`, `wait_ms` and `hold_ms` (R3.AC2, R3.AC5, R3.AC6), and `exit_code` as the exit status. Their names stay, so the records that a running factory already writes keep their meaning; the new names take the prefix `lock.`, as the first version decided. The audit read "no distinction between wait and hold" from round wf-otel-r1, whose hooks were not installed while it ran: its data holds no `lock.run` span at all (source: audit, section 1, "3.237 spans": agent spans only; `scripts/with-lock.sh`, `with_lock_span`). -->
 <!-- assumed: Herdr gives every pane the variable `HERDR_PANE_ID`, and `bin/agents.py` records the pane of each agent in `state/panes.tsv` (checked in a pane of this factory on 2026-12-05); reading that variable adds no environment variable to the factory (C3). -->
 <!-- assumed (round 0 of the design): a call that did not take the lock waited until its end, so every `lock.run` span counts in the wait histogram (R10.AC1); a lock left by a dead holder is removed without a wait, so it does not make a call contended; `wait_timeout` and `dirty` name the two ways a call ends without the lock, and a command's own 75 or 76 is a failure of the command; a signal ends a call as `interrupted` whether it came during the wait or the hold. A commit merged elsewhere belongs to the worktree whose own line of work holds it (its first parents), so an item's commits stay in its trace after they are merged into `_integration` or into another item's branch. -->
+<!-- assumed (revision lock-timeouts): `--poll` and `--timeout` take whole seconds, as `--run-timeout` does: bash 3.2 has no arithmetic on fractions without a process, and no test or document of the repository passes a fraction (source: `tests/with-lock.test.sh`, `--poll 1`; `SKILL.md`, `references/`). A `--poll` of 0 is refused too: a wait that sleeps 0 seconds counts no time, and never reaches its limit. A refused value is an argument that the call refuses, so it writes no `lock.run` span (`R3.AC14`). -->
+<!-- assumed (revision lock-timeouts): the wait is counted in the seconds the call slept, as today, and each sleep is the smaller of `--poll` and the time left: a call never gives up before its limit, and gives up at most the time of one try after it. `SECONDS` of bash counts whole seconds and could end a wait of 1 second at once. -->
+<!-- assumed (revision lock-timeouts, finding 1.1): the guard is the lock itself (decision 26 of round `wf-r3`, option (c)): the lock records the process group of the command, and a holder counts as gone only when its pid and every process of that group are gone. A watcher process inside the group, which would end it when the call is gone (option (b)), was weighed and not taken: it costs one process per call, and it would still need this rule for the seconds it takes to end the group. Checked on a prototype, under bash 3.2.57 too. -->
+<!-- assumed (revision lock-timeouts, finding 1.1): a group whose processes are left by a holder that is gone keeps the lock until they end, with no time limit: its timer died with the call. The waiting call names the group, so that the person who runs it can end it. A group number that the system gives again to an unrelated group, after the first has ended, makes the lock look held: the cost is a wait, never two holders. -->
+<!-- assumed (revision lock-timeouts): the command gets a process group only with `--run-timeout`, the one mode in which the call stops it. Without `--run-timeout` the command runs in the foreground, in the process group of the call, as today: a Ctrl-C in a terminal reaches it, and nothing changes for the calls that do not ask for a limit. -->
 <!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
 <!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
 <!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
@@ -332,6 +343,47 @@ In this document:
 4. `R12.AC4` The system SHALL count each commit in the counters of `R12` in one export cycle only, except when that cycle failed and its records are sent again.
    - Acceptance check: after an export of one commit, a second commit and a second `--once`: over both cycles, the points of `factory.code.lines_added` add up to the lines added by the two commits.
 
+### R13 The limits of a call hold
+
+**User Story:** As an agent that runs a command under an exclusive resource, I want `--timeout` and `--run-timeout` to mean what they say, so that a call gives up in the time I gave it, and a stopped command leaves nothing running once the lock is free.
+
+#### Acceptance Criteria
+
+1. `R13.AC1` WHEN the lock of a resource is still held when a call has waited the limit of its wait, the system SHALL end the call with exit status 75 before one second more has passed, whatever the value of `--poll`.
+   - Acceptance check: behind a holder that keeps the resource for 10 seconds, a call with `--timeout 1` and the default `--poll` exits 75, and its duration, measured by the test, is at least 1 second and under 2 seconds.
+2. `R13.AC2` IF a call gives up after the limit of its wait, THEN the system SHALL not run its command, also when the holder releases the lock before the sleep of `--poll` would have ended.
+   - Acceptance check: behind a holder that releases the resource 3 seconds after the call starts, a call with `--timeout 1 --poll 30` whose command creates a file exits 75, and the file does not exist 5 seconds after the call started.
+3. `R13.AC3` WHEN the holder releases the lock before the call has waited the limit of its wait, the system SHALL take the lock and run the command.
+   - Acceptance check: behind a holder that releases the resource about 1 second after the call starts, a call with `--timeout 3 --poll 1` whose command creates a file exits 0 and the file exists.
+4. `R13.AC4` IF `--timeout` or `--poll` is not a whole number of seconds, or `--poll` is 0, THEN the system SHALL exit with status 2 without running the command.
+   - Acceptance check: with the resource held, calls with `--timeout nope`, `--timeout 1.5`, `--timeout ""`, `--poll 0.5`, `--poll 0` and `--poll -1`, each with a command that creates a file, exit 2 within 1 second, the file does not exist, and the holder's lock is still there with its owner.
+5. `R13.AC5` IF `--timeout` or `--poll` is refused as in `R13.AC4`, THEN the system SHALL print on standard error one line that names the option.
+   - Acceptance check: the error output of each call of `R13.AC4` has one line that starts with `with-lock:` and holds `--timeout` or `--poll`, the option it was given.
+6. `R13.AC6` WHEN `--run-timeout` stops the command, the system SHALL end every process of the process group of the command.
+   - Acceptance check: a command that starts a child process which writes its pid to a file and sleeps 30 seconds, run with `--run-timeout 1`: the call exits 124, and no process with that pid is running when the call returns.
+7. `R13.AC7` WHEN `--run-timeout` stops the command, the system SHALL run the post hook only after no process of the process group of the command is running.
+   - Acceptance check: in the run of `R13.AC6`, with a post hook that writes whether the pid of the child is running, the post hook wrote that it is not.
+8. `R13.AC8` IF a process of the process group of the command is still running 5 seconds after `--run-timeout` stopped the command, THEN the system SHALL kill every process of that group with `SIGKILL`.
+   - Acceptance check: a command whose child ignores `SIGTERM`, writes its pid and sleeps 30 seconds, run with `--run-timeout 1`: the call exits 124 in less than 10 seconds, measured by the test, and no process with that pid is running when it returns.
+9. `R13.AC9` WHEN a call that runs its command with `--run-timeout` is ended by `SIGTERM`, `SIGINT` or `SIGHUP`, the system SHALL end every process of the process group of the command before it runs the post hook.
+   - Acceptance check: a call with `--run-timeout 60` whose command starts a child that writes its pid and sleeps 30 seconds is sent `SIGTERM` once the pid file exists, then, in a second run, `SIGHUP`: the calls exit 143 and 129, and the post hook wrote that the child is not running.
+10. `R13.AC10` WHEN a command run with `--run-timeout` ends before the limit, the system SHALL exit with the exit status of the command.
+    - Acceptance check: commands `sh -c 'exit 7'` and `true`, run with `--run-timeout 10`, give the exit statuses 7 and 0.
+11. `R13.AC11` The system SHALL give a command run with `--run-timeout` an empty standard input.
+    - Acceptance check: with a line piped into the call, `--run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` prints `[]` and exits, as it does on `origin/main`.
+12. `R13.AC12` IF a call that holds a resource ends without releasing it while its `--run-timeout` command is still running, THEN the system SHALL not run the command of a later call for that resource while a process of that command's process group runs.
+    - Acceptance check: a call with `--run-timeout 60`, for a resource without hooks, whose command starts a child that writes its pid and sleeps 300 seconds, then itself ends 2 seconds later, is ended by `SIGKILL` to the process group of the call once the pid file exists. A later call with `--timeout 4 --poll 1`, whose command creates a file, exits 75 after the command's first process has ended; the file does not exist, and the child is still running.
+13. `R13.AC13` WHEN no process of that group runs any more, the system SHALL handle the lock of that call as the lock of a holder that is gone.
+    - Acceptance check: after the child of `R13.AC12` has ended, a later call whose command creates a file exits 0 and the file exists. For a resource with a post hook, killed in the same way, a later call exits 75 and the resource is not marked dirty while the child runs; once the child has ended, a later call exits 76 and the resource is marked dirty, as for any holder that stopped before its post hook.
+14. `R13.AC14` WHILE a call waits behind a lock whose holder is gone and whose command's process group still runs, the system SHALL print on standard error a line that names that process group.
+    - Acceptance check: the error output of the later call of `R13.AC12` has a line that starts with `with-lock:`, holds the words `process group`, and holds the process group of the child, read by the test with `ps -o pgid= -p <pid>`.
+15. `R13.AC15` IF `--clear` is asked for a resource whose holder ended while its `--run-timeout` command was running, and a process of that command's process group still runs, THEN the system SHALL exit with status 1 and leave the lock in place.
+    - Acceptance check: in the setting of `R13.AC12`, while the child runs, `with-lock.sh <resource> --clear` exits 1, and the lock folder is still there with its owner.
+16. `R13.AC16` IF the post hook of a call fails after its `--run-timeout` command ended before the limit, THEN the system SHALL let `--recover` run the post hook again while processes that the command left still run.
+    - Acceptance check: a resource with a pre hook that saves a file in `LOCK_STATE`, and a post hook that fails until the test allows it; a call with `--run-timeout 60` whose command starts a child that writes its pid and sleeps 300 seconds, and ends at once. The resource is marked dirty. The test then allows the post hook, and `with-lock.sh <resource> --recover`, run while the child runs, exits 0, and the resource is no longer dirty.
+
+<!-- assumed (revision lock-timeouts): `SIGINT` shares the trap of `SIGTERM` in the hold, so the checks of `R13.AC9` send `SIGTERM` and `SIGHUP`; a test script cannot send `SIGINT` to a call that it started in the background, because bash starts such a call with `SIGINT` ignored, and a trap cannot catch a signal ignored at entry. -->
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
@@ -343,6 +395,7 @@ In this document:
 - `NFR6` Privacy: a command line, the text of an incident, the body of a notification and the subject of a commit are content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R3.AC11`, `R4.AC4`, `R7.AC3` and `R11.AC11`.
 - `NFR7` History over current state: a commit is logged at its own time, and the holder of a lock is the one the call found, not the one that holds the lock when the record is exported. Bridged by `R3.AC18`, `R3.AC19` and `R11.AC2`.
 - `NFR8` Low cardinality: the attributes of the points of the histograms and counters are names of resources, outcomes, items and agents, never a path, a commit or a command. Bridged by `R10.AC3` and `R12.AC2`.
+- `NFR9` Limits that hold: a call of `bin/with-lock.sh` never runs its command after it has given up, never waits more than one second past its limit, never leaves a process of its command's group running once it has released a lock that `--run-timeout` or a signal made it give up, and never runs its command beside a process of the group of a holder that is gone. Bridged by `R13.AC1`, `R13.AC2`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC12`, `R13.AC13` and `R13.AC15`.
 
 ## Constraints And Dependencies
 
@@ -355,6 +408,7 @@ In this document:
 - `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and the format of `bin/status.py --json` do not change. The lock journal keeps the files that `bin/status.py` reads, as they are.
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
 - `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
+- `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/status.py` and `bin/close.py` do not read it. `references/running.md` gains one row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5). Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
 
 ## Out Of Scope
 
@@ -371,3 +425,8 @@ In this document:
 - The author or committer identity of a commit, and any change to how agents commit.
 - The skills that a session loaded (`factory.skills.loaded`): the revision `tool-call-diagnostics` of `agent-session-tracing`.
 - Linking a `factory.git.commit` log to the tool call that made the commit.
+- A process that a command of `bin/with-lock.sh` moves to a process group or a session of its own, such as a daemon: `R13` ends the process group of the command, and that process is no longer in it.
+- The processes that a command run with `--run-timeout` leaves running when it ends before the limit: the call returns its status, as today, and does not look for them.
+- A process group for a command run without `--run-timeout`, and fractions of a second for `--poll`, `--timeout` and `--run-timeout`.
+- A limit of time for the processes of a holder that is gone (finding 1.1): they keep the lock until they end, and the waiting call names their group (`R13.AC14`).
+- `bin/status.py` and `bin/close.py`, which judge the holder of a lock by its pid: while the group of a holder that is gone runs, `bin/status.py` does not show that lock as held, and `bin/close.py` does not count its worktree as in use.
