@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-07T20:23:12Z
-last_modified: 2026-12-07T20:23:12Z
-approved_fingerprint: sha256:fb8aa70cbb0bb6163d21cb6d5b3ea859c7712bd42a8d314dd4c5de4f6c18d5ac
-source_requirements_approved_at: 2026-12-07T20:23:12Z
-source_requirements_fingerprint: sha256:e4359bee21ccdd9c096e2b9f04ba36ea05210c44a6f46a6dd44dbd222f55c116
+status: draft
+approved_at: 
+last_modified: 2026-12-07T20:35:12Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -194,7 +194,7 @@ The orchestrator is the first row of `team.tsv` with the role `orchestrator`. Ev
 
 `show` reads the log with `eventlog.Read` and folds it with `board.Fold`: it takes no lock and writes no file (`R11.AC2`). It checks its arguments first: an item with `--step`, or a `--step` that is not a round step, is wrong and names `integration` and `test` (`R11.AC8`); an item that the state does not have is refused with the list of items (`R11.AC3`). It then prints, as it is, the text of the board of the scope that `board-views` gives for the events read: the board of the item (`R11.AC1`), or of the round step (`R11.AC7`). It computes nothing of the board itself, so the terminal and the file `board/<item>-<feature>.md` cannot disagree (C's R9.AC3), and a removed or stale board file changes nothing. An error of `board-views` for a log that does not read is a refusal that prints it and names `factory log verify`.
 
-`help <role>` prints, for each command that the table of "Who may run what" admits for the role, its usage and one example (`R11.AC4`, `R11.AC5`). The examples are a table of `help.go`, with three overrides: for `reviewer`, `factory paused A --text "…"` without `--commit`; for `tester`, `done`, `blocked` and `paused` with `--step test` and no item. Another role is wrong and names the six (`R11.AC6`).
+`help <role>` prints, for each command that the table of "Who may run what" admits for the role, its usage and one example (`R11.AC4`, `R11.AC5`). The examples are a table of `help.go`, with three overrides: for `reviewer`, `factory paused A --text "…"` without `--commit`; for `tester`, `done`, `blocked` and `paused` with `--step test` and no item, the example of `done` being `factory done --step test --text "3/0/1"` (passed/failed/not tested), where the tester's counts go (STATUS q.27). Another role is wrong and names the six (`R11.AC6`).
 
 ### The command to run instead
 
@@ -358,7 +358,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R11.AC4` | `help reviewer`, `help tester` | stdout | stated | example | inner loop | none |
 | `R11.AC5` | `help <role>` for the six roles | stdout | stated: the six lists written in the test, checked against R2 by hand | example | inner loop | oracle: the lists are written by hand, not read from the table of the code |
 | `R11.AC6` | `help operator` | exit, stderr | stated | example | inner loop | none |
-| `R11.AC7` | `show --step test` on assign, a note on A, `step.paused`, appended with the views | stdout | differential: `board/test.md` after its first line; stated: `wf-tester`, the instructions and the handover present, the note on A absent | example | inner loop | needs C's views and text, as `R11.AC1` |
+| `R11.AC7` | `show --step test` on assign, a note on A, `step.paused`, appended with the views | stdout | differential: `board/step@test.md` (`board-views` R4.AC3) after its first line; stated: `wf-tester`, the instructions and the handover present, the note on A absent | example | inner loop | needs C's views and text, as `R11.AC1` |
 | `R11.AC8` | `show A --step test`; `show --step design` | exit, stderr | stated | example | inner loop | none |
 | `R12.AC1` | `note Z --text x` | exit, stderr, log bytes | stated: names `Z` | example | inner loop | none |
 | `R12.AC2` | each refusal case of R1 to R13 | stderr `next:` line | stated: the test table | example | inner loop | oracle: the table is written by hand |

@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-07T20:23:12Z
-last_modified: 2026-12-07T20:23:12Z
-approved_fingerprint: sha256:e4359bee21ccdd9c096e2b9f04ba36ea05210c44a6f46a6dd44dbd222f55c116
+status: in-review
+approved_at: 
+last_modified: 2026-12-07T20:35:15Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -327,7 +327,7 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
 6. `R11.AC6` IF `factory help` is given a role that is not one of the six, THEN the system SHALL treat the call as a wrong call and list the six roles.
    - Acceptance check: `factory help operator` exits 2 and the output names the six roles.
 7. `R11.AC7` WHEN any actor runs `factory show --step <round step>`, the system SHALL print the text of the board of that round step.
-   - Acceptance check: on a fixture log with `item.assigned` of `test` to `wf-tester` with instructions as `text`, a note on A, and a `step.paused` of `test`, appended through the commands with the views of `board-views`, the output of `factory show --step test` equals the lines of `board/test.md` after its first line, contains `wf-tester`, the instructions and the handover, and does not contain the note on A.
+   - Acceptance check: on a fixture log with `item.assigned` of `test` to `wf-tester` with instructions as `text`, a note on A, and a `step.paused` of `test`, appended through the commands with the views of `board-views`, the output of `factory show --step test` equals the lines of `board/step@test.md`, the board of the round step `test` that `board-views` writes (its R4.AC3), after its first line, contains `wf-tester`, the instructions and the handover, and does not contain the note on A.
 8. `R11.AC8` IF `factory show` is given both an item and `--step`, or a `--step` that is not a round step, THEN the system SHALL treat the call as a wrong call and name the round steps.
    - Acceptance check: `factory show A --step test` and `factory show --step design` each exit 2 and name `integration` and `test`.
 
