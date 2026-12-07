@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T11:22:38Z
-last_modified: 2026-12-07T11:29:58Z
+last_modified: 2026-12-07T11:34:22Z
 approved_fingerprint: sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7
 source_design_approved_at: 2026-12-07T08:04:18Z
 source_design_fingerprint: sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905
@@ -807,7 +807,7 @@ Conventions of every task below:
     - `scripts/with-lock.sh`: when `AHEAD` is greater than 0, the waiting line gives `; <n> call waits before this one` (`calls wait` for more than one) before `; waiting <n>s`; while the lock is free it gives `with-lock: <resource> is free; <n> calls wait before this one; the first is <pid> <factory folder> (<file of FIRST>); waiting <n>s`. With `AHEAD` at 0 the lines are those of today. The line of a call that gives up keeps `with-lock: <resource> is still held after <s>s (`, and its parenthesis gives, while the lock is free, `<n> calls wait before this one; the first is <pid> <factory folder> (<file>)`.
     - `r15_ac7`: `gate q7`; three calls `--poll 1`, each once the one before waits; once the third waits, `go`. The error file of the third has a line that starts with `with-lock:` and holds `; 2 calls wait before this one;`, and that of the second a line that holds `; 1 call waits before this one;`; once the three have ended, `queue_empty q7` holds. Then `gate q7b`; call X `--poll 1` (its pid is the `BGPID` of `start_bg`); once it waits, `kill -STOP` X, `go`, and the test waits for the holder; call Y `--poll 1`; once Y's error file has a line with `is free`, `kill -CONT` X. That line holds `; 1 call waits before this one; the first is <pid of X> `, X and Y exit 0, and `queue_empty q7b` holds.
 
-- [ ] 26. Say the queue in the usage comment and in `CHANGELOG.md`, and run the whole file of `bin/with-lock.sh`
+- [x] 26. Say the queue in the usage comment and in `CHANGELOG.md`, and run the whole file of `bin/with-lock.sh`
   - Requirements: `C12`, `R15.AC1`, `R15.AC3`, `R15.AC5`, `R15.AC7`
   - Design: Architecture ("The queue of a resource": the usage comment, `CHANGELOG.md`), Verification Plan (revision `lock-queue`), Shared files
   - Verification:

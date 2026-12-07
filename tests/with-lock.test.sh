@@ -489,6 +489,9 @@ waits() {
     sleep 0.1
   done
 }
+# "${APPEND[@]}" <file> <word>: a command that appends the word to the file, as one line.
+# shellcheck disable=SC2016  # expanded by the shell of the command
+APPEND=(sh -c 'echo "$2" >> "$1"' sh)
 # ends <name> <pid> <status>: the call ends within 20 seconds, with that status.
 ends() {
   await_end "$2" 20
@@ -536,7 +539,7 @@ EOF
   chain=$BGPID
   if ! wait_for "$d/started"; then fail "the first call of the chain starts" "$(cat "$d/chain.err")"; end_crit; return; fi
   sleep 1
-  start_bg "$d/waiter.out" "$d/waiter.err" "$WITH_LOCK" q2 --poll 2 -- sh -c 'echo waiter >> "$1"' sh "$d/order"
+  start_bg "$d/waiter.out" "$d/waiter.err" "$WITH_LOCK" q2 --poll 2 -- "${APPEND[@]}" "$d/order" waiter
   waiter=$BGPID
   ends "the chain" "$chain" 0
   ends "the waiting call" "$waiter" 0
@@ -556,7 +559,7 @@ B_RC=""; C_RC=""; T_GO=""
 gone_ahead() {
   local res=$1 d="$SCRATCH/q${CRIT#R15.AC}" a b c
   gate "$res" || return 1
-  start_bg "$d/$res.A.out" "$d/$res.A.err" "$WITH_LOCK" "$res" --poll 1 -- sh -c 'echo A >> "$1"' sh "$d/$res.order"
+  start_bg "$d/$res.A.out" "$d/$res.A.err" "$WITH_LOCK" "$res" --poll 1 -- "${APPEND[@]}" "$d/$res.order" A
   a=$BGPID; waits "$d/$res.A.err"
   start_bg "$d/$res.B.out" "$d/$res.B.err" "$WITH_LOCK" "$res" --timeout 2 --poll 1 -- true
   b=$BGPID; waits "$d/$res.B.err"
@@ -667,11 +670,11 @@ r15_ac6() {
   printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$other/factory.env.new"
   mv "$other/factory.env.new" "$other/factory.env"
   gate q6 || { end_crit; return; }
-  start_bg "$d/second.out" "$d/second.err" "$other/bin/with-lock.sh" q6 --poll 3 -- sh -c 'echo second >> "$1"' sh "$d/order"
+  start_bg "$d/second.out" "$d/second.err" "$other/bin/with-lock.sh" q6 --poll 3 -- "${APPEND[@]}" "$d/order" second
   second=$BGPID
   waits "$d/second.err"
   sleep 1
-  start_bg "$d/first.out" "$d/first.err" "$WITH_LOCK" q6 --poll 1 -- sh -c 'echo first >> "$1"' sh "$d/order"
+  start_bg "$d/first.out" "$d/first.err" "$WITH_LOCK" q6 --poll 1 -- "${APPEND[@]}" "$d/order" first
   first=$BGPID
   waits "$d/first.err"
   : > "$d/go"

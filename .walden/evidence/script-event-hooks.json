@@ -1729,6 +1729,80 @@
       "result": "passed",
       "verified_at": "2026-12-07T11:29:58Z"
     },
+    "26": {
+      "task_fingerprint": "sha256:7d574fb43b49d8b414080a046a2f1f87b7822929cf5a73639625103ae0c470df",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:70057f4129d652ff3deb47383d53cf804983276070122551fc7b42a4ab9ef9c4"
+      },
+      "requirements_fingerprint": "sha256:47506146fbdec334cda8934f3415c60bb65a38303ce7b178587b7e334dfcc158",
+      "design_fingerprint": "sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905",
+      "tasks_fingerprint": "sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7",
+      "code_identity": "sha256:70057f4129d652ff3deb47383d53cf804983276070122551fc7b42a4ab9ef9c4",
+      "tree": {
+        "commit": "374572227cd3adab176b618c0cc6a224396a484e",
+        "paths": {
+          "CHANGELOG.md": "100644:81aaa822c1aef61306ddcf883ee33d7cf545d158",
+          "scripts/with-lock.sh": "100755:cd185aeba57326d49a7dcc8a2092b682c10cd453",
+          "tests/with-lock.test.sh": "100755:f3e7006d5e1748db0e7023084381410683591858"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C12": "sha256:66833d1a30adaa7dd11d38d8bbe53cdb4ee2a10c8cf7984b49e44b682b069505",
+          "R15.AC1": "sha256:7ed19c2059d96b278ee53ae0cdc11c401e9beb35f52ce7ba872abd58e98725f6",
+          "R15.AC3": "sha256:4088a12a87fa5beaefef2efea6cc5f6b7acaaa3e21980bacb9938740dca2c03c",
+          "R15.AC5": "sha256:d0f44f68d654bdf06d9bf3b7a9f20d803ed0426683e79174635d45a5b05657a8",
+          "R15.AC7": "sha256:6432704c5018689337e51ebece40ab01f4c457666b2b65151a540c969dc32acb"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "python3",
+            "-B",
+            "-c",
+            "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = ' '.join(l.lstrip('#').strip() for l in t.split('\\nset ', 1)[0].splitlines()); bad = [w for w, ok in (('turns in the order the waits began', 'began to wait' in head), ('one file per waiting call', 'one file per waiting call' in head), ('the own file of a call', '.\u003cresource\u003e.queue.\u003cpid\u003e' in head), ('an older with-lock.sh', 'older with-lock.sh' in head), ('queue_join, queue_ahead, queue_leave', all(f in t for f in ('queue_join()', 'queue_ahead()', 'queue_leave()'))), ('no flock', 'flock' not in t)) if not ok]; print('with-lock.sh: the queue of a resource in the usage comment and the script' if not bad else 'missing: %s' % ', '.join(bad))"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:81a0354719bd9d9d3d4a5cca6b554f29564c0de888d75c6e3c5e8b6a7ca412c9",
+          "duration_ms": 11
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -F 'with-lock.sh' CHANGELOG.md | grep -F 'waited longest' | grep -q -F -- '--update-scripts' \u0026\u0026 echo changelog-names-the-queue-of-with-lock"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b75f655d67e6107447f25ce65e7646610f4f2c1aa117c0da8201d78aaea9dc53",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9c304447380df9a41a7b460593d4efc0d10b73dc80a974ee3a0c1672f2e8c9fc",
+          "duration_ms": 93505
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T11:34:22Z"
+    },
     "3": {
       "task_fingerprint": "sha256:4d53fb7605df32d5b42de5ea10da9bda8c020d459ad3dd05ca4f5bde5c5c3b84",
       "task_fingerprint_scheme": "walden/task-definition/v2",

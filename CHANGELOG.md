@@ -6,6 +6,10 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Changed
+
+- `bin/with-lock.sh` gives a busy lock to the call that has waited longest. A call that releases a lock and asks for it again waits behind the calls already waiting, and a waiting call that has ended loses its turn. A factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

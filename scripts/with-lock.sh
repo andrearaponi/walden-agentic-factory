@@ -30,6 +30,15 @@
 # later call waits for it (and says so), --clear and --recover refuse, and once none is left
 # the holder counts as gone. The processes of a holder that is gone have no time limit.
 #
+# The queue. The calls that wait for a resource take turns in the order in which they began to
+# wait. A call takes a free lock only when no live call waits before it, so a call that asks
+# while others wait goes behind them, and a call that is gone loses its turn. In the lock folder,
+# <resource>.queue holds one file per waiting call, named by its turn and holding
+# "<pid> <factory folder>", linked from the call's own file .<resource>.queue.<pid>. A file of
+# either kind whose process is not a waiting with-lock.sh can be removed by hand: while the lock
+# is free, the waiting line names the first file that the calls wait for. A call of an older
+# with-lock.sh does not see the queue.
+#
 # A dirty resource. When a holder stops before its post hook finished (it was killed, the
 # machine restarted, the hook failed), the shared state can still be what the command
 # left. The next call does not take the lock: it marks <resource> dirty, tells the
@@ -45,7 +54,8 @@
 # in ~/.local/state/agentic-factory/locks (or under $XDG_STATE_HOME), unless LOCK_DIR in
 # factory.env names another folder. Give a resource a name that says what it is: the same
 # name means the same resource to every factory. In that folder, <resource>.lock is the
-# lock and the journal of its holder, <resource>.dirty the mark, and incidents.log one
+# lock and the journal of its holder, <resource>.dirty the mark, <resource>.queue and
+# .<resource>.queue.<pid> the calls that wait for it, and incidents.log one
 # line for every mark, recovery and clearing.
 #
 # The journal also says in which git worktree the command was started, and at which commit
