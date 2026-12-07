@@ -162,7 +162,7 @@ cd walden-agentic-factory
 
 The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.3.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.3.1` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/` and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
@@ -292,7 +292,7 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 
 ## Several factories on one machine
 
-Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds.
+Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds. The calls that wait for a lock get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn.
 
 One page shows them all. Name the other folders after the command, `bin/view.py --open <factory-dir> <factory-dir>`, or run the script of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/view.py --open <factory-dir> <factory-dir>`. It reads each folder with its own `status.py`, so a factory that an older skill made is shown too, and nothing in that folder changes.
 

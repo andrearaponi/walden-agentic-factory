@@ -9,6 +9,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 - **Outcome:** <one sentence: what is true when the round is over>
 - **Why now:** <what depends on it>
 - **Done for the round:** <for example: every item merged on the base branch; a release candidate published>
+- **Release:** <none, or the version, the files that carry it, and the item of the Queue that releases it, with each specification that it revises>
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
 - **Operator:** <name>. Speaks <language>. Available <hours and days>. Reach them with `bin/notify.sh`.
@@ -126,6 +127,7 @@ An item can need what another item of the round builds: the Notes of the Queue s
 - `wt/<repo>/<feature>`: the item's worktree, on the branch `<BRANCH_PREFIX>/<feature>`, created from the fetched base with `bin/worktree.sh add <repo> <checkout> <feature>`.
 - `wt/<repo>/_main`: a clean checkout of the base, for builds that need a repository the item does not change. Nobody works there.
 - `wt/<repo>/_integration`: the integration branch of the round, local only. See "Integration and delivery".
+- `wt/<repo>/<name>`: the release branch, in a worktree of its own, made at delivery with `bin/worktree.sh add <repo> <checkout> <name> --base <integration branch>`.
 - The operator's checkouts are not ours, with their untracked files and their stash. Never work, switch branch or stash there.
 - Use temporary commits instead of `git stash`: the stash is shared by every worktree of a repository, the operator's checkout included.
 - To try something on a copy, use `git clone` or `git archive`. A plain copy of a worktree shares HEAD and index with the original.
@@ -134,7 +136,7 @@ An item can need what another item of the round builds: the Notes of the Queue s
 
 These exist once on this machine. Whoever needs one runs its command through `bin/with-lock.sh <resource> -- <command>` (pass `--run-timeout <seconds>` for commands that can hang, so the whole process group of the command ends at the limit, the post hook still runs and the lock is released cleanly). The hooks `hooks/<resource>.pre.sh` and `hooks/<resource>.post.sh` save and restore what the command overwrites.
 
-The lock belongs to the machine, not to this factory: every factory on the machine that names the same resource waits for the same lock. Give each resource a name that says what it is.
+The lock belongs to the machine, not to this factory: every factory on the machine that names the same resource waits for the same lock. The calls that wait for it get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. Give each resource a name that says what it is.
 
 | Resource | What it protects | Used by |
 | --- | --- | --- |
@@ -201,10 +203,11 @@ Whoever approves, a design and a task plan are approved after the reviewer's rou
 
 ## Integration and delivery
 
-- **Integration:** <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery. Nobody merges there while a command holds a lock in that worktree. The integration branch is never pushed.
+- **Integration:** <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery. Nobody merges there while a command holds a lock in that worktree. Nothing but merges is committed there: a fix or a specification goes to an item. The integration branch is never pushed.
 - **Checks on the whole,** in the integration worktree: <lint, types, unit tests>, then the build and the end-to-end suite in one call of the lock: `bin/with-lock.sh <resource> -- sh -c '<build> && <end-to-end>'`.
 - **Manual test:** <a disposable environment | the operator's environment, after a backup and only with the operator's go>. The `tester` follows `board/checklist.md`.
-- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/preflight-delivery.sh <worktree> --all` passes on that head, and nothing more is committed.
+- **Release branch:** made from the integration branch, in a worktree of its own ("Worktrees"). The documentation of the delivery, the fixes of its text and the final evidence are committed there.
+- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/preflight-delivery.sh <worktree> --all` passes on that head, and nothing more is committed.
 - **Pull requests:** <one per repository, from the integration branch | one per item and repository>. <Merge commit | squash>. Issues are referenced with "Refs". The operator sees the descriptions before the push, and merges.
 - **After the merge:** <what proves that the base branch is what was tested: for example the end-to-end suite on the base, when CI does not run it>.
 - **Then:** <the release procedure this round hands over to, or nothing>.

@@ -4,7 +4,7 @@ description: "Sets up and runs an agentic software factory on Herdr: a team of c
 license: Apache-2.0
 metadata:
   short-description: A team of agents on Herdr that delivers a Walden backlog
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # Walden Agentic Factory
@@ -127,7 +127,7 @@ Items that pass alone can fail together. Follow [references/integration-and-deli
 ### 6. Deliver
 
 1. Agree the shape of the pull requests: one per repository from the integration branch when the items are many or touch the same files, otherwise one per item.
-2. Commit everything else that the repository still gets: the documentation, its screenshots, the ticks of a changelog. The plan names the last of them.
+2. Commit everything else that the repository still gets: the documentation, its screenshots, the ticks of a changelog. The plan names the last of them. Have the reviewer read these changes, and have what it finds fixed, before the final verify.
 3. Validate the specifications with the Walden version of each repository's CI: `bin/validate-ci-walden.sh <worktree>`.
 4. Have the final verify run, as the last commit. On a merged tree the evidence of the items is stale, and any commit after the verify makes it stale again. One run can take hours: the plan has the time.
 5. Check each head you are about to push: `bin/preflight-delivery.sh <worktree> --all`. It refuses a tracked file that names this machine or the factory folder, and Walden evidence older than the last commit.
@@ -174,7 +174,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 | `bin/approve.sh` | whoever approves: spec, or you | approves a phase of a specification with Walden; refuses a design or a task plan that the reviewer's round 0 did not read, or in which it found a blocker or a major |
 | `bin/wait.py` | orchestrator | waits until an agent stops working or a board says DONE or BLOCKED |
 | `bin/notify.sh` | orchestrator, you | tells the operator that a decision waits |
-| `bin/with-lock.sh` | workers; you, to recover | runs a command while holding an exclusive resource of the machine, with pre and post hooks; `--timeout` bounds the wait for the lock to the second, whatever `--poll` is; `--run-timeout` ends a command that can hang, with its whole process group, so the post hook still runs; `--recover` and `--clear` free a resource that a dead holder left dirty |
+| `bin/with-lock.sh` | workers; you, to recover | runs a command while holding an exclusive resource of the machine, with pre and post hooks; calls that wait get the lock first come, first served, a call that asks again after a release goes behind them, and a waiting call that has ended loses its turn; `--timeout` bounds the wait for the lock to the second, whatever `--poll` is; `--run-timeout` ends a command that can hang, with its whole process group, so the post hook still runs; `--recover` and `--clear` free a resource that a dead holder left dirty |
 | `bin/validate-ci-walden.sh` | you | validates a worktree's specifications with the Walden version its CI pins |
 | `bin/preflight-delivery.sh` | orchestrator, you | refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale: on an item before "ready", on a head before the push |
 | `bin/metrics.py` | you | the numbers of the round, for the retrospective |
