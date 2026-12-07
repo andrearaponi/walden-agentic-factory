@@ -16,13 +16,13 @@ One Go module at the root of the repository, `github.com/andrearaponi/walden-age
 
 | Path | What it holds | Imports |
 | --- | --- | --- |
-| `skill.go` (package `skill`, at the root) | `//go:embed SKILL.md` and `Version() string`, the `version` of the `metadata` block of its front matter | standard library |
+| `skill.go` (package `skill`, at the root, as `C1` allows) | `//go:embed SKILL.md` and `Version() string`, the `metadata.version` of its front matter | standard library |
 | `internal/board` | `Event`, the table of types, `Prepare`, `Check`, `Apply`, `Fold`, `State` and the phase rule. Pure: no file, no clock, no environment | `encoding/json`, `errors`, `fmt`, `regexp`, `sort`, `strconv`, `strings`, `unicode/utf8` |
 | `internal/eventlog` | the files: `Read`, `Verify`, `Append`, the lock, the repair of a cut line, the `ROUND` of `factory.env` | `internal/board`, `os`, `syscall`, `time`, ... |
 | `internal/cli` | the rule of every command (R10), the table of commands, `log verify` and `version` | `internal/eventlog`, `skill`, `flag`, ... |
 | `cmd/factory` | `main`: calls `cli.Main` with the real arguments, streams, executable path and clock, and exits with what it returns | `internal/cli` |
 
-The version is embedded from `SKILL.md`, so it is the version of the commit the binary is built from, also with `go build -buildvcs=false`, which `install.sh` uses (item E). A release changes `SKILL.md` and no Go file. `go:embed` cannot reach a parent folder, so the file that embeds it is at the root: a package `skill` of one file.
+The version is embedded from `SKILL.md`, so it is the version of the tree the binary is built from, also with `go build -buildvcs=false`, which `install.sh` uses (item E). A release changes `SKILL.md` and no Go file. `go:embed` cannot reach a parent folder, so the file that embeds it is at the root: a package `skill` of one file.
 
 ### The event in Go
 
@@ -42,7 +42,7 @@ type Event struct {
 
 `encoding/json` writes the fields of a struct in their order, so every line has the eight keys of `R1.AC2` in order, with `null` for a missing item or ref. `Data` is written as `json.Marshal` of a `map[string]any` decoded with `UseNumber`: its keys are sorted, so a line is a function of its values.
 
-A line is decoded in two steps: first into `map[string]json.RawMessage`, which must have exactly the eight keys (`R1.AC2`, a ninth or a missing key is a defect); then each key into its field, with `seq` and `ref` as integers of at least 1 and `at` matching `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`.
+A line is decoded strictly, because `encoding/json` alone is lax: it matches keys without regard to case, keeps the last of two equal keys, and turns an invalid byte into U+FFFD. So `board.DecodeLine` first requires `utf8.Valid` on the raw bytes, then reads the top-level object with `json.Decoder.Token` and requires the eight keys of R1 exactly, in their case, each once and in their order (`R1.AC2`, `R9.AC2`). Only then does it decode each value into its field, with `seq` and `ref` as integers of at least 1 and `at` matching `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`. Inside `data`, the same token walk refuses a key that appears twice.
 
 ### The table of types
 
@@ -65,14 +65,14 @@ type typeRule struct {
 var types = map[string]typeRule{ ... }
 ```
 
-The step words and the phase they give (R8) are one more table in the same file, `steps`. The 11 phase words are constants. `item.added` takes `itemNew`: the item must not exist yet.
+The step words are one more table in the same file, `steps`: for each step, the phase it gives (R8), whether it is a review step (`round0`, `review`, `delta`, `integration`) and whether it is a round step (`integration`, `test`). The 11 phase words are constants. `item.added` takes `itemNew`: the item must not exist yet. The item rule of the step events, `review.round` and the `finding.*` types is `itemRequiredOrRound`: an item, or no item when the event belongs to a round step (`R4.AC10`).
 
 ### Prepare, Check, Apply, Fold
 
 Four functions of `internal/board`, and no other path changes a `State`:
 
-- `Prepare(s *State, in Event) (Event, error)` turns what a caller asks for into the event that will be written. It refuses a caller type that is not in the table or whose `caller` is false (`R4.AC1`, `R4.AC9`), a `Seq` other than 0 or an `At` other than `""`, and any field marked `bySystem` (`R4.AC8`). It then sets those fields from the state: each finding's `id`, `<round>.<n>` with `n` after the findings of the same item and round (`R6.AC1`); `counts` (`R6.AC2`); the question `number` (`R6.AC3`). `seq` and `at` are set by `eventlog`, which owns the clock.
-- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state. `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
+- `Prepare(s *State, in Event) (Event, error)` turns what a caller asks for into the event that will be written. It refuses a caller type that is not in the table or whose `caller` is false (`R4.AC1`, `R4.AC9`), a `Seq` other than 0 or an `At` other than `""`, and any field marked `bySystem` (`R4.AC8`). It then sets those fields from the state: each finding's `id`, `<round>.<n>` with `n` after the findings of the same scope and round (`R6.AC1`); `counts` (`R6.AC2`); the question `number` (`R6.AC3`). `seq` and `at` are set by `eventlog`, which owns the clock.
+- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), and after `round.closed` only `note` and `signal` pass (`R5.AC16`). An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
 - `Apply(s *State, e Event) error` calls `Check`, and changes the state only when it passes, so a refused event leaves the state as it was.
 - `Fold(events []Event) (*State, error)` starts from an empty state and calls `Apply` for each event in turn. The first refusal ends it, with an error that names the `seq` and the check (`R7.AC10`).
 
@@ -89,28 +89,32 @@ type State struct {
 	LastAt    string
 	Status    string // open, held, closed
 	Items     []*Item // in the order of item.added
+	RoundSteps map[string]*Track // "integration" and "test": the scopes with no item
 	Questions []*Question
 	Decisions []Decision
 	items     map[string]*Item
+}
+type Track struct { // what a scope has: an item, or a round step
+	Step      *Step     // the open step, or nil
+	LastDone  *Done     // closed by step.done, or by review.round for a review step
+	Rounds    []Round
+	Findings  []*Finding
+	lastRound int       // round of the last review.round, -1 before any: decides the phase of fixes
 }
 type Item struct {
 	ID, Title, Kind, Feature, Source, Scope string
 	Worktrees []Worktree
 	Phase     string
-	Step      *Step     // the open step, or nil
-	LastDone  *Done
-	Rounds    []Round
-	Findings  []*Finding
+	Track
 	Approvals []Approval
 	Merges    []Merge   // requested and done, in log order
 	Dropped   bool
-	lastRound int       // round of the last review.round, -1 before any: decides the phase of fixes
 }
 ```
 
 `Step` has `Step`, `On`, `Holder`, `Seq`, `At` and `Status` (`working`, `blocked`, `paused`). `Finding` has `ID`, `Round`, `Severity`, `Owner`, `Place`, `Title`, `Detail`, `State` (`open`, `closed`, `left`), `ClosedBy` (a `seq`) and `Reason`. A `Question` has its number, item, audience, blocking, the other fields of `question.asked`, `Asked`, and once answered `Answer`, `By`, `Carrier`, `Answered`, `Changed`. A `Decision` has `At`, `By`, `Question` (0 for a `decision`) and `Text`. The exported fields have JSON tags: items C and D read the state through these types.
 
-The phase is set in `Apply` from the tables: `item.assigned` and `step.*` take the phase of their step, with `fixes` giving `spec` when `lastRound` is 0 and `implementation` otherwise; `merge.requested` gives `ready`, `merge.done` `integrated`, `item.dropped` `dropped`; `delivery.merged` sets `delivered` on every item whose phase is `integrated` (R8).
+`Apply` finds the `Track` of an event's scope: the item's, or `RoundSteps[step]` (`integration` for a `review.round` or a `finding.*` with no item). A `review.round` closes the open review step of its scope and records it as `LastDone`, with the reviewer as actor and the round's commits (`R7.AC4`, `R7.AC11`). The phase is set in `Apply` from the tables, for items only: `item.assigned` and `step.*` take the phase of their step, with `fixes` giving `spec` when `lastRound` is 0 and `implementation` otherwise; `merge.requested` gives `ready`, `merge.done` `integrated`, `item.dropped` `dropped`; `delivery.merged` sets `delivered` on every item whose phase is `integrated` (R8).
 
 ### The files and the append
 
@@ -131,7 +135,7 @@ func (l *Log) Append(in board.Event, followUp func(board.Event, *board.State) er
 func Verify(dir string) Report
 ```
 
-`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line and says to run `factory log verify` (`R2.AC8`).
+`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line, says to run `factory log verify`, and gives the remedy: the assistant corrects or removes the lines it names (`R2.AC8`).
 
 `Append`, in this order:
 
@@ -145,11 +149,11 @@ func Verify(dir string) Report
 
 The lock file and the log are two files: a reader opens the log without the lock, and a writer never replaces the log, so the inode a reader holds is the one writers append to.
 
-`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=`, and removes one pair of double or single quotes around the value. It does not expand variables. No file, or no line, gives `""`.
+`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=`, and removes one pair of double or single quotes around the value. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
 
 ### Verify
 
-`Verify(dir)` reads the log once, with no lock and no write (`R9.AC5`). It decodes every line and checks it against the state of the valid lines before it: before line `n` it sets `LastSeq` of that state to `n - 1`, so the rule of `Check` on `seq` becomes "`seq` equals the line number", and one wrong `seq` is reported once instead of shifting every line after it. `at` must not go back, and `Check` must pass. A line that fails is reported with its number and the error, and left out of the state, so later lines are checked against the rest (`R9.AC2`). A factory folder without `board/` is a refusal, not an empty log. A cut line is reported with its bytes (`R9.AC3`). `Report{Events int; LastSeq int64; Problems []Problem; Cut int}`.
+`Verify(dir)` reads the log once, with no lock and no write (`R9.AC5`). It decodes every line and checks it against the state of the valid lines before it: before line `n` it sets `LastSeq` of that state to `n - 1`, so the rule of `Check` on `seq` becomes "`seq` equals the line number", and one wrong `seq` is reported once instead of shifting every line after it. `at` must not go back, and `Check` must pass. A line that fails is reported with its number and the error, and left out of the state, so later lines are checked against the rest (`R9.AC2`). A factory folder without `board/` is a refusal, not an empty log. A cut line is reported with its bytes (`R9.AC3`). When a line was reported, the output ends with the remedy line (`R9.AC6`). `Report{Events int; LastSeq int64; Problems []Problem; Cut int}`.
 
 ### The command line
 
@@ -209,6 +213,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **The clock going back** stamps the previous `at` (`R1.AC5`), so for a while several events have the same time. Accepted, so that no write is refused for a clock the caller does not control.
 - **A reader during a repair** can read the log while it is being truncated, and see the cut line one more time. It skips it either way.
 - **`flock` over NFS** is not reliable. The factory folder is local, as the lock folder of the resources is today.
+- **A reviewer that never submits its round** keeps its review step open: there is no `step.done` for it (`R5.AC13`). The orchestrator assigns the step again or to another agent, which replaces the open step.
 - **The phase of `fixes`** depends on the last review round. A `fixes` of the spec after a code review would show `implementation`. No such step exists in the process of the round: a specification sent back after code review goes through a revision, with steps `requirements`, `design` or `tasks`.
 - **`os.Executable` on Linux** resolves symbolic links. That is why `main` prefers `os.Args[0]` when it holds a path.
 
@@ -235,6 +240,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R1.AC6` | append with no item, ref, data, text | the line | stated value | example | inner loop | none |
 | `R1.AC7` | first append, `factory.env` with `ROUND="wf-test"` | lines 1 and 2 | stated; version from the test's own read of `SKILL.md` | example | inner loop | none |
 | `R1.AC8` | appends accepted and refused | bytes before and after | invariant: prefix | property over a list of mixed appends | inner loop | none |
+| `R1.AC9` | `Open` in a folder `r7` with four `factory.env` variants | `Log.Round`; `log.opened` of a first append | stated: `wf-x`, `$HOME`, `r7`, `r7` | example | inner loop | none |
 | `R2.AC1` | test holds `flock`, append in a goroutine | `beforeLock`/`afterLock` hooks; log size | invariant: no write while held | example | inner loop | blocking inside `flock` is invisible: closed by the two hooks |
 | `R2.AC2` | one append | wrapped file system: one `Write`, then `Sync`, before return | stated order | example | inner loop | sync invisible: closed by the file-system seam |
 | `R2.AC3` | 8 child processes × 25 appends | the log; `Verify` | stated: seq 1..201, 0 problems | example | inner loop | concurrency: child processes of the test binary |
@@ -255,6 +261,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R4.AC7` | `Prepare` with text with 0xFF; actor `wf5 spec` | returned `*board.Error`; log bytes for AC9 | stated: the field named | example | inner loop | none |
 | `R4.AC8` | `Prepare` with `question.asked` with `data.number` | returned `*board.Error`; log bytes for AC9 | stated: the field named | example | inner loop | none |
 | `R4.AC9` | `Prepare` with caller `log.repaired`, `log.opened` | returned `*board.Error`; log bytes for AC9 | stated: the field named | example | inner loop | none |
+| `R4.AC10` | `item.assigned` of `test` with item, of `design` without, of `test` without | error or nil | stated | example | inner loop | none |
 | `R5.AC1` | `Fold` of hand-written events, then `Apply` of `step.done` of unknown item `Z` | error or nil | stated | example | inner loop | none |
 | `R5.AC2` | `Fold` of hand-written events, then `Apply` of second `item.added` of `A` | error or nil | stated | example | inner loop | none |
 | `R5.AC3` | `Fold` of hand-written events, then `Apply` of `ref` 9 and 5 in a log of 5 | error or nil | stated | example | inner loop | none |
@@ -266,6 +273,11 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R5.AC9` | `Fold` of hand-written events, then `Apply` of `approval` with `ref` to B's round, to A's round 1 | error or nil | stated | example | inner loop | none |
 | `R5.AC10` | `Fold` of hand-written events, then `Apply` of `merge.done` before and after `merge.requested` | error or nil | stated | example | inner loop | none |
 | `R5.AC11` | `Fold` of hand-written events, then `Apply` of two `round.hold`; a lone `round.resume` | error or nil | stated | example | inner loop | none |
+| `R5.AC12` | `approval` of `design` without `ref`; of `requirements` without | error or nil | stated | example | inner loop | none |
+| `R5.AC13` | `step.done` of `round0` after its assignment | error text | stated: names `review.round` | example | inner loop | none |
+| `R5.AC14` | `review.round` with `implementation` open, with `review` open, with no item and no `integration` | error or nil | stated | example | inner loop | none |
+| `R5.AC15` | round 1 and 0 with `round0` open; round 0 with `review` open | error or nil | stated | example | inner loop | none |
+| `R5.AC16` | `item.assigned` and `signal` after `round.closed` | error or nil | stated | example | inner loop | none |
 | `R6.AC1` | `Prepare` after rounds 0 of A (5, then 2 findings) and of B | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC2` | `Prepare` after a round with major, minor, minor, nit | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC3` | `Prepare` after three `question.asked` | the prepared event | stated: written by hand | example | inner loop | none |
@@ -279,14 +291,16 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R7.AC8` | `Fold` of `approval`, `merge.requested` | fields of `State` | stated values | example | inner loop | none |
 | `R7.AC9` | `Fold` of `round.hold`, `round.resume`, `round.closed` | fields of `State` | stated values | example | inner loop | none |
 | `R7.AC10` | `Fold` with a bad third event | error | stated: `seq` 3 | example | inner loop | none |
+| `R7.AC11` | `Fold` of item-less `integration`, round 1 with one finding, item-less `test` | `State.RoundSteps` | stated: no open step, `1.1` open; `test` held | example | inner loop | none |
 | `R8.AC1` | one item walked through every row | `Phase` after each event | the table of R8, copied into the test | example | inner loop | none |
 | `R8.AC2` | `delivery.merged` with A integrated, B in review | phases | stated | example | inner loop | none |
 | `R8.AC3` | the phases met by the R8.AC1 test | the set; `PHASES` of `scripts/status.py`, read as text by the test | reference: today's reader | example | inner loop | none |
 | `R9.AC1` | `Main` with `log verify` on a log of 12 valid events | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
-| `R9.AC2` | `Main` with `log verify` on line 3 with `seq` 5, line 7 a step not open | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
+| `R9.AC2` | `Main` with `log verify` on line 3 `seq` 5 + line 7 bad step; on lines with `"SEQ"`, a duplicate key, swapped keys, raw 0xFF | stderr lines, exit code | stated: exactly 2, then exactly 4 problem lines | example | inner loop | none |
 | `R9.AC3` | `Main` with `log verify` on a valid log + 30 cut bytes | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
 | `R9.AC4` | `Main` with `log verify` on no `board/events.jsonl` | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
 | `R9.AC5` | `log verify` on valid, invalid, cut logs | bytes and mtimes of every file | invariant: unchanged | example | inner loop | none |
+| `R9.AC6` | `Main` with `log verify` on a log with one bad line, and on a cut log | last line of stderr | stated: names the assistant and `factory log verify`; absent when only cut | example | inner loop | none |
 | `R10.AC1` | `Main` with `--help`, `-h` on four commands | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |
 | `R10.AC2` | `Main` with `nope`, `--dryrun`, `extra`, no argument | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |
 | `R10.AC3` | `Main` with `log verify` on an invalid log | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |

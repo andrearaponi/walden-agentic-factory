@@ -8,7 +8,7 @@ approved_fingerprint:
 
 # Requirements Document
 
-<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04, confirmed for round wf-r5 on 2026-12-07 (PLAN.md, "Delegated approval") -->
+<!-- assumed: the phases of this specification are approved by the operator's assistant, after the reviewer's reading (decision of the round, 2026-12-07). A first approval of these requirements, given by the spec agent before it knew that decision, is replaced by the approval of this revision. -->
 
 ## Introduction
 
@@ -25,7 +25,11 @@ In this document:
 - *a caller* is the Go code that asks for an append: a command of the binary, or a test;
 - *an append* is one request of a caller to add one event to the log; it is *refused* when it adds nothing, and the caller gets the reason;
 - *the state* is the value that the state function of R7 returns for the events of the log;
-- *an open step* of an item is the step of its last `item.assigned` event, from that event until a `step.done` of that step, a new `item.assigned`, or the end of the item (`item.dropped`);
+- *a round step* is `integration` or `test` (R4): the review of the integration and the manual test of the round, which belong to no item;
+- *a review step* is `round0`, `review`, `delta` or `integration`: a step that a reviewer closes with a `review.round`, never with a `step.done`;
+- *the scope* of an `item.assigned`, `step.done`, `step.blocked` or `step.paused` is its item, or, when it has no item, the round step that its `step` names; the scope of a `review.round`, `finding.closed` or `finding.left` is its item, or `integration` when it has none;
+- *the open step* of a scope is the step of its last `item.assigned`, from that event until a `step.done` of that step, a `review.round` of the scope when the step is a review step, a new `item.assigned` of the scope, or the end of the item (`item.dropped`);
+- *a new factory folder*, in the acceptance checks, is a folder that holds empty `board/` and `state/` folders and no `factory.env`;
 - *a commit map* is a JSON object whose keys are the short names of repositories and whose values are commit hashes: 7 to 40 lowercase hexadecimal characters;
 - *an agent name* and *an item id* are strings of 1 to 64 characters, made of letters, digits, `.`, `_` and `-`, that start with a letter or a digit;
 - *the design* is `board/design-go-runtime.md` of round `wf-r5`; the sections it names are its own.
@@ -36,7 +40,12 @@ In this document:
 <!-- assumed: the clock of the machine can go back (a correction of the time); the binary then stamps the time of the previous event, so that `at` never goes back in the log and no write is refused for a clock the caller does not control. -->
 <!-- assumed: the step words are a closed list, and each gives one phase word of today's template of STATUS.md, so that the views of item C write today's Phase cell. A new step is a change of this specification. -->
 <!-- assumed: `fixes` is the step of whoever corrects what a review found. After a round 0, the reading of a specification, the fixes are the spec writer's and the item is in phase spec; after a code review they are the implementer's. -->
-<!-- assumed: the version of the binary is the version of SKILL.md of the commit it is built from, so a release changes no Go file and CONTRIBUTING.md keeps one list of places that hold the version. -->
+<!-- assumed: the version of the binary is the `metadata.version` of the SKILL.md of the tree it is built from, embedded by a package at the root of the module, since `go:embed` cannot reach a parent folder. A release then changes no Go file, and CONTRIBUTING.md keeps one list of places that hold the version. -->
+<!-- assumed (decision 6 of the round, 2026-12-07): the review of the integration and the manual test are round steps, written with the same step events as an item's steps and no item, so that their closing lines become events too. The review of the integration closes with a `review.round` with no item; its findings belong to the scope `integration`. -->
+<!-- assumed: a review step closes with its `review.round` (review finding 0.1 of round 0), so the reviewer runs one command per round and the item's open step never outlives the round. A `review.round` of a scope whose open step is not a review step is refused: a round always answers an assignment. -->
+<!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion; a missing or empty value gives the name of the factory folder, as `scripts/status.py` does, so the binary's own first event always has a round. -->
+<!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects or removes the lines that `factory log verify` names. It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
+<!-- assumed: after `round.closed`, only `note` and `signal` are accepted: the retrospective writes signals after the close, and nothing else changes the state of a closed round. -->
 <!-- assumed: the minimum Go version of go.mod is 1.22 (PLAN.md lets item A choose it, at most the one CI installs; Go 1.26 is on the machine of the round). It is a constraint, C2. -->
 
 ## Requirements
@@ -63,6 +72,8 @@ In this document:
    - Acceptance check: the first append to a factory folder whose `factory.env` has `ROUND="wf-test"` produces two lines: `seq` 1 is `log.opened` with `{"format": 1, "round": "wf-test", "version": <the version of SKILL.md>}`, and `seq` 2 is the appended event.
 8. `R1.AC8` The system SHALL never change or remove a line of the log that ends with a newline.
    - Acceptance check: the bytes of the log up to its last newline before any append are a prefix of the log after it, for every append, refused or not.
+9. `R1.AC9` The system SHALL take the round of `log.opened` from the last line of `factory.env` that starts with `ROUND=`, with one pair of double or single quotes around the value removed and no expansion, or, when there is no such file, no such line or an empty value, from the name of the factory folder.
+   - Acceptance check: in a factory folder named `r7`, the round is `wf-x` for `ROUND='wf-x'`, `$HOME` for `ROUND="$HOME"`, `r7` for `ROUND=""`, and `r7` without `factory.env`.
 
 ### R2 Appending
 
@@ -84,8 +95,8 @@ In this document:
    - Acceptance check: a follow-up that returns an error makes the append return that error, and the log still ends with the event.
 7. `R2.AC7` IF the folder `board/` or `state/` of the factory folder does not exist, THEN the system SHALL refuse the append and say which folder is missing.
    - Acceptance check: an append in a folder without `state/` returns an error that names `state/`, and creates no file.
-8. `R2.AC8` IF the log has a line that is not a valid event, THEN the system SHALL refuse every append and name the first such line and the command `factory log verify`.
-   - Acceptance check: after a line of the log is replaced by hand with `{"seq": 2}` followed by a newline, an append returns an error naming line 2 and `factory log verify`, and the log is unchanged.
+8. `R2.AC8` IF the log has a line that is not a valid event, THEN the system SHALL refuse every append with a message that names the first such line, the command `factory log verify`, and the remedy: the assistant corrects or removes the lines that the command names.
+   - Acceptance check: after a line of the log is replaced by hand with `{"seq": 2}` followed by a newline, an append returns an error naming line 2, `factory log verify` and the assistant, and the log is unchanged.
 
 ### R3 A line cut by a crash
 
@@ -111,15 +122,15 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 | `log.opened` | none | `format` (1), `round`, `version` |
 | `log.repaired` | none | `removed_bytes` |
 | `item.added` | required, new | `title`, `kind`, `feature?`, `worktrees`, `source`, `scope?` |
-| `item.assigned` | required | `to`, `step`, `on?`, `commits?` |
+| `item.assigned` | required, or none with a round step | `to`, `step`, `on?`, `commits?` |
 | `item.dropped` | required | none: `ref` names the `decision` or `question.answered` it follows |
-| `step.done` | required | `step`, `commits?` |
-| `step.blocked` | required | `step`, `reason`, `unblocker?` |
-| `step.paused` | required | `step`, `commits` |
+| `step.done` | required, or none with a round step | `step`, `commits?` |
+| `step.blocked` | required, or none with a round step | `step`, `reason`, `unblocker?` |
+| `step.paused` | required, or none with a round step | `step`, `commits?` |
 | `note` | optional | `section?` |
-| `review.round` | required | `round`, `delta?`, `on`, `commits`, `findings`, `closes?`; set by the binary: each finding's `id`, `counts` |
-| `finding.closed` | required | `finding`, `commits?` |
-| `finding.left` | required | `finding`, `reason`, `question?` |
+| `review.round` | required, or none for the review of the integration | `round`, `delta?`, `on`, `commits`, `findings`, `closes?`; set by the binary: each finding's `id`, `counts` |
+| `finding.closed` | required, or none for a finding of the review of the integration | `finding`, `commits?` |
+| `finding.left` | required, or none for a finding of the review of the integration | `finding`, `reason`, `question?` |
 | `question.asked` | optional | `audience`, `blocking`, `question`, `options?`, `recommended?`, `reason?`, `risk?`, `waiting?`, `default?`; set by the binary: `number` |
 | `question.answered` | none | `number`, `answer`, `by`, `changed?` |
 | `decision` | optional | `decision`, `by` |
@@ -142,7 +153,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 | `commit`, `against`, `head` | a commit hash |
 | `tree` | a hash of 40 lowercase hexadecimal characters |
 | `kind` | `feature`, `revision`, `reproduce-first` or `maintenance` |
-| `step` | `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0`, `fixes`, `implementation`, `review` or `delta` |
+| `step` | `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0`, `fixes`, `implementation`, `review`, `delta`, `integration` or `test` |
+| `on` | `requirements`, `design`, `tasks` or `code` |
 | `phase` | `requirements`, `design` or `tasks` |
 | `audience` | `operator` or `assistant` |
 | `by` | `operator` or `assistant` |
@@ -166,7 +178,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
    - Acceptance check: an `item.assigned` with `step` `"coding"`, a `review.round` whose finding has severity `"critical"`, and a `step.paused` whose `commits` value is `"xyz"` are each refused with the name of the wrong field.
 5. `R4.AC5` IF an append gives an `item` to a type whose `item` is "none", or none to a type whose `item` is "required", THEN the system SHALL refuse it.
    - Acceptance check: a `decision` with item `A` is accepted; a `question.answered` with item `A` and a `step.done` without an item are refused.
-6. `R4.AC6` IF the `text` of an append is longer than 65,536 bytes, or its data takes more than 65,536 bytes as JSON, THEN the system SHALL refuse it.
+6. `R4.AC6` IF the `text` of an append is longer than 65,536 bytes, or its `data` takes more than 65,536 bytes as written in the line, THEN the system SHALL refuse it.
    - Acceptance check: a note with a text of 65,536 bytes is accepted and one of 65,537 bytes is refused, with an error that gives the limit.
 7. `R4.AC7` IF the `text` or a string of the data of an append is not valid UTF-8, or the actor is not an agent name, `assistant`, `operator` or `factory`, THEN the system SHALL refuse it.
    - Acceptance check: a note whose text holds the byte 0xFF is refused; a note whose actor is `"wf5 spec"` is refused.
@@ -174,6 +186,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
    - Acceptance check: a `question.asked` with `data.number` 3 is refused with an error naming `data.number`.
 9. `R4.AC9` IF a caller appends an event of type `log.opened` or `log.repaired`, THEN the system SHALL refuse it.
    - Acceptance check: an append of `log.repaired` or of `log.opened` by a caller is refused, and the log is unchanged.
+10. `R4.AC10` IF an `item.assigned`, `step.done`, `step.blocked` or `step.paused` names a round step together with an item, or names no item and a step that is not a round step, THEN the system SHALL refuse it.
+    - Acceptance check: an `item.assigned` of step `test` with item `A` is refused, one of step `design` with no item is refused, and one of step `test` with no item is accepted.
 
 ### R5 Checks against the state
 
@@ -189,20 +203,30 @@ The types and the fields of their `data`. A name followed by `?` may be left out
    - Acceptance check: in a log of 5 events, an append with `ref` 9 is refused, and one with `ref` 5 is accepted.
 4. `R5.AC4` IF the `ref` of an `item.dropped` is missing or names an event that is not a `decision` or a `question.answered`, THEN the system SHALL refuse it.
    - Acceptance check: an `item.dropped` whose `ref` names a `note` is refused; one whose `ref` names a `decision` is accepted.
-5. `R5.AC5` IF a `step.done`, `step.blocked` or `step.paused` names a step that is not the open step of its item, THEN the system SHALL refuse it.
+5. `R5.AC5` IF a `step.done`, `step.blocked` or `step.paused` names a step that is not the open step of its scope, THEN the system SHALL refuse it.
    - Acceptance check: after `item.assigned` of step `design` to item `A`, a `step.done` of step `tasks` is refused; one of step `design` is accepted, and a second `step.done` of `design` is refused.
 6. `R5.AC6` IF an event other than `note` or `signal` names an item that was dropped, THEN the system SHALL refuse it.
    - Acceptance check: after `item.dropped` of `A`, an `item.assigned` of `A` is refused and a `note` on `A` is accepted.
-7. `R5.AC7` IF a `finding.closed`, a `finding.left` or the `closes` of a `review.round` names a finding that is not an open finding of its item, THEN the system SHALL refuse it.
+7. `R5.AC7` IF a `finding.closed`, a `finding.left` or the `closes` of a `review.round` names a finding that is not an open finding of its scope, THEN the system SHALL refuse it.
    - Acceptance check: closing finding `0.9` of an item that has findings `0.1` and `0.2` is refused; closing `0.1` twice is refused the second time.
 8. `R5.AC8` IF a `question.answered` names a question number that was not asked or was already answered, THEN the system SHALL refuse it.
    - Acceptance check: answering question 4 when 3 questions were asked is refused; answering question 2 twice is refused the second time.
-9. `R5.AC9` IF the `ref` of an `approval` names an event that is not a `review.round` of the same item with `round` 0, THEN the system SHALL refuse it.
-   - Acceptance check: an `approval` of item `A` whose `ref` names a `review.round` of item `B`, or a round 1 of `A`, is refused.
+9. `R5.AC9` IF the `ref` of an `approval` names an event that is not a `review.round` of the same item with `round` 0 and with `on` equal to the approval's `phase`, THEN the system SHALL refuse it.
+   - Acceptance check: an `approval` of phase `design` of item `A` whose `ref` names a `review.round` of item `B`, a round 1 of `A`, or a round 0 of `A` on `tasks`, is refused; one whose `ref` names a round 0 of `A` on `design` is accepted.
 10. `R5.AC10` IF a `merge.done` names an item that has no `merge.requested` after its last `item.assigned`, THEN the system SHALL refuse it.
     - Acceptance check: `merge.done` of an item in phase `review` is refused; after its `merge.requested` it is accepted.
 11. `R5.AC11` IF a `round.hold` comes while the round is held, or a `round.resume` while it is not, THEN the system SHALL refuse it.
     - Acceptance check: two `round.hold` in a row: the second is refused; a `round.resume` with no `round.hold` before it is refused.
+12. `R5.AC12` IF an `approval` of phase `design` or `tasks` has no `ref`, THEN the system SHALL refuse it.
+    - Acceptance check: an `approval` of `design` without `ref` is refused; an `approval` of `requirements` without `ref` is accepted.
+13. `R5.AC13` IF a `step.done` names a review step, THEN the system SHALL refuse it and name `review.round`.
+    - Acceptance check: after `item.assigned` of `round0` to item `A`, a `step.done` of `round0` is refused with an error that names `review.round`.
+14. `R5.AC14` IF a `review.round` comes for a scope that has no open step, or whose open step is not a review step, THEN the system SHALL refuse it.
+    - Acceptance check: a `review.round` of item `A` while `A` holds `implementation` is refused, and accepted after `item.assigned` of `review`; a `review.round` with no item and no open `integration` step is refused.
+15. `R5.AC15` IF a `review.round` has `round` 0 while the open step of its scope is not `round0`, or a `round` other than 0 while it is `round0`, THEN the system SHALL refuse it.
+    - Acceptance check: with `round0` open, a round 1 is refused and a round 0 accepted; with `review` open, a round 0 is refused.
+16. `R5.AC16` IF an event other than `note` or `signal` comes after a `round.closed`, THEN the system SHALL refuse it.
+    - Acceptance check: after `round.closed`, an `item.assigned` is refused and a `signal` is accepted.
 
 ### R6 Values that the binary sets
 
@@ -210,7 +234,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHEN a `review.round` is appended, the system SHALL give each of its findings the id `<round>.<n>`, where `n` continues after the findings of the same item and the same round number already in the log.
+1. `R6.AC1` WHEN a `review.round` is appended, the system SHALL give each of its findings the id `<round>.<n>`, where `n` continues after the findings of the same scope and the same round number already in the log.
    - Acceptance check: a first round 0 of item `A` with 5 findings gives ids `0.1` to `0.5`; a second round 0 of `A` with 2 findings gives `0.6` and `0.7`; a round 0 of item `B` starts again at `0.1`.
 2. `R6.AC2` WHEN a `review.round` is appended, the system SHALL write in its data `counts`, the number of its findings of each severity.
    - Acceptance check: a round with findings of severities major, minor, minor and nit is written with `"counts": {"blocker": 0, "major": 1, "minor": 2, "nit": 1}`.
@@ -229,8 +253,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
    - Acceptance check: a log that adds items `B` then `A` gives a state whose items are `B` and `A` in that order, each with the fields of its `item.added`.
 3. `R7.AC3` The system SHALL give in the state, for each item, its open step, if any: the step, what it is on, its holder (the `to` of the assignment), the `seq` and time of the assignment, and whether it is working, blocked or paused.
    - Acceptance check: after `item.assigned` of `design` to `wf5-spec` and `step.blocked`, the item's step is `design` held by `wf5-spec`, blocked; after `step.done` of `design`, the item has no open step.
-4. `R7.AC4` The system SHALL give in the state, for each item, the last step that was closed with `step.done`: its step, actor, commits and time.
-   - Acceptance check: after `step.done` of `design` with commits `{"walden-factory": "66fed9d"}`, the item's last done step is `design` with that commit map.
+4. `R7.AC4` The system SHALL give in the state, for each item, the last step that was closed, by a `step.done` or, for a review step, by a `review.round`: its step, actor, commits and time.
+   - Acceptance check: after `step.done` of `design` with commits `{"walden-factory": "66fed9d"}`, the item's last closed step is `design` with that commit map; after `item.assigned` of `round0` to `wf5-reviewer` and a `review.round` by `wf5-reviewer`, the item has no open step and its last closed step is `round0` by `wf5-reviewer` with the round's commits.
 5. `R7.AC5` The system SHALL give in the state, for each item, its review rounds in log order, each with its `seq`, round, delta, on, commits, counts and time, and its findings, each with its id, round, severity, owner, place, title and its state: open, closed (with the `seq` that closed it), or left (with the reason).
    - Acceptance check: after a round 0 with two findings, a `finding.closed` of `0.1` and a round 0 whose `closes` is `["0.2"]`, both findings are closed, `0.1` by the `seq` of the `finding.closed` and `0.2` by the `seq` of the second round.
 6. `R7.AC6` The system SHALL give in the state every question with its number, item, audience, blocking, the fields of its `question.asked`, the time it was asked, and, once answered, the answer, who decided, who carried it and when.
@@ -243,6 +267,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
    - Acceptance check: after `round.hold`, the round is held; after `round.resume`, open; after `round.closed`, closed; the last `seq` is that of the last event.
 10. `R7.AC10` IF the events given to the function hold an event that the checks of R4 or R5 refuse against the state of the events before it, THEN the function SHALL return an error that names its `seq` and the check, and no state.
     - Acceptance check: a log whose third event is a `step.done` for an item that does not exist gives an error naming `seq` 3.
+11. `R7.AC11` The system SHALL give in the state, for each round step, its open step, its last closed step, its review rounds and its findings, with the fields that `R7.AC3` to `R7.AC5` give for an item.
+    - Acceptance check: after `item.assigned` of `integration` with no item, a `review.round` with no item, `round` 1 and one finding, and `item.assigned` of `test` with no item, the scope `integration` has no open step, one round and the finding `1.1` open, and the scope `test` has an open step held by its `to`.
 
 ### R8 The phase of an item
 
@@ -266,6 +292,8 @@ The phase is given by the last event of the item that is in this table:
 | `delivery.merged`, for every item whose phase is `integrated` | `delivered` |
 | `item.dropped` | `dropped` |
 
+The events of a round step have no item, and give no phase.
+
 #### Acceptance Criteria
 
 1. `R8.AC1` The system SHALL give each item the phase that the table of R8 gives for the last of its events that the table names.
@@ -283,14 +311,16 @@ The phase is given by the last event of the item that is in this table:
 
 1. `R9.AC1` WHEN `factory log verify` reads a log in which every line is an event that passes the checks of R1, R4 and R5 against the events before it, the system SHALL print the number of events and the last `seq`, and exit 0.
    - Acceptance check: on a log of 12 valid events the command prints `log: 12 events, last seq 12` and exits 0.
-2. `R9.AC2` IF a line of the log is not a JSON object, has fields other than those of R1, has a `seq` that is not the one before it plus 1, has an `at` earlier than the one before it, or fails a check of R4 or R5 against the events before it, THEN `factory log verify` SHALL print one line for each such line, with its line number and what is wrong, and exit 1.
-   - Acceptance check: a log in which line 3 has `seq` 5 and line 7 is a `step.done` of a step that is not open prints two lines, one naming line 3 and `seq`, one naming line 7 and the step, and exits 1.
+2. `R9.AC2` IF a line of the log is not one JSON object in valid UTF-8 whose keys are the eight names of R1, each once, in the order and the case of R1, or has a `seq` that is not its line number, or an `at` earlier than that of the last line that passed, or fails a check of R4 or R5 against the lines before it that passed, THEN `factory log verify` SHALL print one line for each such line, with its line number and what is wrong, and exit 1.
+   - Acceptance check: a log of valid notes in which line 3 has `seq` 5 and line 7 is a `step.done` of a step that is not open prints exactly two problem lines, one naming line 3 and `seq`, one naming line 7 and the step; a log whose lines 2 to 5 hold, one each, the key `"SEQ"` for `seq`, the key `text` twice, the keys `seq` and `at` swapped, and a raw byte 0xFF in `text`, prints exactly four problem lines, naming lines 2 to 5; each exits 1.
 3. `R9.AC3` IF the log ends with a cut line, THEN `factory log verify` SHALL print the number of its bytes and that the next append removes it, and exit 1.
    - Acceptance check: on a valid log followed by 30 cut bytes, the command names the 30 bytes and exits 1, and the log is unchanged.
 4. `R9.AC4` WHEN the log does not exist or is empty, `factory log verify` SHALL print that the log has no events and exit 0.
    - Acceptance check: in a factory folder without `board/events.jsonl`, the command prints `log: no events` and exits 0.
 5. `R9.AC5` The system SHALL leave the log, its lock and every other file unchanged when it runs `factory log verify`.
    - Acceptance check: the bytes and modification times of the files of the factory folder are the same before and after the command, on a valid, an invalid and a cut log.
+6. `R9.AC6` WHEN `factory log verify` reports a line that is not a valid event, the system SHALL end its output with the remedy: the assistant corrects or removes the lines named, then runs `factory log verify` again.
+   - Acceptance check: the last line of the output on a log with one invalid line names the assistant and `factory log verify`; on a log that is only cut, it does not.
 
 ### R10 The command line
 
@@ -304,7 +334,7 @@ The phase is given by the last event of the item that is in this table:
    - Acceptance check: `factory nope`, `factory log verify --dryrun`, `factory log verify extra` and `factory` alone each print on standard error a line naming the problem and a line starting with `usage: factory`, and exit 2.
 3. `R10.AC3` IF a command refuses what it was asked, THEN the system SHALL print the reason on standard error, and exit 1.
    - Acceptance check: `factory log verify` on an invalid log exits 1 and writes its lines on standard error, and nothing on standard output.
-4. `R10.AC4` WHEN `factory version` is called, the system SHALL print `factory <version>`, where `<version>` is the `version` of the front matter of `SKILL.md` of the commit it was built from, and exit 0.
+4. `R10.AC4` WHEN `factory version` is called, the system SHALL print `factory <version>`, where `<version>` is the `metadata.version` of the front matter of the `SKILL.md` of the tree it was built from, and exit 0.
    - Acceptance check: the output of `factory version` equals `factory ` followed by the `metadata.version` read from `SKILL.md` by the test itself.
 5. `R10.AC5` The system SHALL use as the factory folder the value of the option `--factory <folder>` when it is given, and otherwise the parent of the folder that holds the executable.
    - Acceptance check: a binary copied to `<tmp>/bin/factory` and run from another folder verifies `<tmp>/board/events.jsonl`; with `--factory <other>`, it verifies `<other>/board/events.jsonl`.
@@ -319,7 +349,7 @@ The phase is given by the last event of the item that is in this table:
 
 ## Constraints And Dependencies
 
-- `C1` The Go module is at the root of the repository: `go.mod` with no `require`, the command in `cmd/factory`, the code in `internal/`, as design §11 lays out: this feature adds `internal/eventlog` (the file, the append, the reading, the repair), `internal/board` (the types, their checks, the state function) and `internal/cli` (the rule of R10).
+- `C1` The Go module is at the root of the repository: `go.mod` with no `require`, the command in `cmd/factory`, the code in `internal/`, as design §11 lays out: this feature adds `internal/eventlog` (the file, the append, the reading, the repair), `internal/board` (the types, their checks, the state function) and `internal/cli` (the rule of R10). One package of one file sits at the root, next to `SKILL.md`, to embed it for the version (`R10.AC4`): `go:embed` cannot reach a parent folder.
 - `C2` The `go` line of `go.mod` is `go 1.22`. Only the standard library is used.
 - `C3` The binary runs on Linux and macOS. `flock(2)` is the lock; Windows is not supported.
 - `C4` Before a commit, `gofmt -l .` prints nothing, and `go vet ./...` and `go test ./...` pass. The binary is never committed.
