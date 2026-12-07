@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T07:52:43Z
-last_modified: 2026-12-07T07:52:43Z
-approved_fingerprint: sha256:8a5d29ac561e9851f7574e22e3299f3803593e7bc2229ace066358e716244bb5
+approved_at: 2026-12-07T08:02:24Z
+last_modified: 2026-12-07T08:02:24Z
+approved_fingerprint: sha256:47506146fbdec334cda8934f3415c60bb65a38303ce7b178587b7e334dfcc158
 ---
 
 # Requirements Document
@@ -77,7 +77,7 @@ In this document:
 <!-- assumed (revision lock-queue): the queue belongs to the lock, so it is shared by every factory that names the resource and shares the lock folder (usage comment of `scripts/with-lock.sh`: "the same name means the same resource to every factory"). -->
 <!-- assumed (revision lock-queue): a dirty resource ends every waiting call with 76 at its next try, as today, so a dirty mark empties the queue; `--clear` and `--recover` do not touch the queue. `--timeout` counts the wait as today, behind a queue as behind a holder. -->
 <!-- assumed (revision lock-queue): the records do not change (PLAN.md of round wf-r4, Queue row 1). `lock.contended` and the holder found keep their meaning: a holder that the call found running. A call that waited only behind waiting calls while the lock was free found no holder, so it is not contended; its `wait_ms` still gives its wait (`R3.AC5`). -->
-<!-- assumed (revision lock-queue): the waiting line names how many calls wait before the call (`R15.AC7`). Item C of round wf-r4 changes the same line after this revision, to name the holder in a short form, and merges this revision first. -->
+<!-- assumed (revision lock-queue): the waiting line names how many calls wait before the call (`R15.AC7`). -->
 <!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
 <!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
 <!-- assumed: the names of the commit log follow the OpenTelemetry semantic conventions for VCS, `vcs.ref.head.name` and `vcs.ref.head.revision`, rather than the audit's `git.branch` and `git.commit.sha`; the counts take the prefix `factory.git.` and the counters `factory.code.`, as the audit names them. -->
