@@ -159,12 +159,15 @@ for part in "${PARTS[@]}"; do
 done
 # The command is built from the commit too, never from the working folder, and before the
 # old copy is touched: a build that fails replaces nothing. GOWORK=off and -buildvcs=false
-# keep a go.work or a repository above the work folder out of it.
+# keep a go.work or a repository above the work folder out of it. The other variables keep
+# out the Go settings of whoever runs this, those of `go env -w` too: an empty value would
+# not, because go then reads its settings file.
 if [ "$command_source" = yes ]; then
   mkdir "$work/src"
   git -C "$ROOT" archive --format=tar -o "$work/src.tar" HEAD
   tar -xf "$work/src.tar" -C "$work/src"
-  if ! (cd "$work/src" && GOWORK=off CGO_ENABLED=0 GOOS='' GOARCH='' \
+  if ! (cd "$work/src" && GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 \
+    GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
     go build -trimpath -buildvcs=false -o "$work/new/scripts/factory" ./cmd/factory); then
     echo "install: go could not build the factory command: nothing was replaced" >&2
     exit 1

@@ -212,7 +212,8 @@ expect_exists "and the copy that works is left as it is" "$MARK"
 
 # --- The factory command -----------------------------------------------------------------------
 # The clone above has no cmd/factory, as a commit from before the command has none. This one
-# has it, in a home that is itself a repository and has a go.work: neither is of the build.
+# has it, in a home that is itself a repository with a commit and has a go.work, for somebody
+# with Go settings of their own: none of the three is of the build.
 
 if ! command -v go > /dev/null 2>&1; then
   printf 'skip  go is not installed: the build of the factory command is not checked\n'
@@ -222,6 +223,7 @@ REPO="$SCRATCH/clone-go"; ROOM="$SCRATCH/home-go"
 DEST="$ROOM/.agents/skills/walden-agentic-factory"; MARK="$DEST/references/mark"
 mkdir -p "$REPO" "$ROOM"
 git init -q "$ROOM"
+tgit -C "$ROOM" commit -q --allow-empty -m "a home under git"
 printf 'go 1.21\n' > "$ROOM/go.work"
 cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/install.sh" "$REPO/"
 rm -f "$REPO/scripts/factory"
@@ -229,9 +231,11 @@ stand_in_command "$REPO" "first build"
 git init -q -b main "$REPO"
 tgit -C "$REPO" add -A; tgit -C "$REPO" commit -q -m "the skill with its command"
 
-install
+other_go_settings install
 expect_eq "install.sh installs a commit that has the factory command" "$?" "0"
 expect_eq "and puts the command it built among the scripts" "$("$DEST/scripts/factory" 2>&1)" "first build"
+expect_eq "built without the paths of this machine, without cgo, and with nothing of the repository around it" \
+  "$(built_how "$DEST/scripts/factory")" "-trimpath=true CGO_ENABLED=0 "
 expect_grep "it says where the command is" '^  factory command: .*/scripts/factory, built from that commit$' "$SCRATCH/install.out"
 # At the top the copy has what it had: an install.sh from before the command replaces it.
 expect_eq "the copy still holds the four parts, and nothing else" "$(entries "$DEST")" "$FOUR"

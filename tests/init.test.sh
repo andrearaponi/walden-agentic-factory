@@ -177,11 +177,13 @@ mkdir -p "$SOURCE"
 cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SOURCE/"
 rm -f "$SOURCE/scripts/factory"
 stand_in_command "$SOURCE" "first build"
+git init -q -b main "$SOURCE"; tgit -C "$SOURCE" add -A; tgit -C "$SOURCE" commit -q -m "a clone"
 # init <folder> [option ...]: factory-init.sh of the skill that has the source.
 init() { "$SOURCE/scripts/factory-init.sh" "$@" --name "built round" --prefix b > "$SCRATCH/built.out" 2>&1; }
 
-init "$R"
+other_go_settings init "$R"
 expect_eq "factory-init.sh builds the command from the source of the skill" "$? $("$R/bin/factory" 2>&1)" "0 first build"
+expect_eq "built as install.sh builds it" "$(built_how "$R/bin/factory")" "-trimpath=true CGO_ENABLED=0 "
 expect_eq "and writes nothing of it into the skill" "$(find "$SOURCE" -name factory -type f | tr '\n' ' ')" ""
 stand_in_command "$SOURCE" "second build"
 PATH="$NOGO" init "$R"
@@ -214,6 +216,15 @@ expect_eq "a command that does not build makes no factory" "$?" "1"
 expect_gone "nor its folder" "$SCRATCH/broken-round"
 expect_eq "and no temporary folder is left" "$(find "$SCRATCH/build-tmp" -mindepth 1 -maxdepth 1 -name 'factory-build.*' | tr '\n' ' ')" ""
 stand_in_command "$SOURCE" "third build"
+
+# A command that somebody built into scripts/ earlier is not the command of the source.
+printf '#!/bin/sh\necho "an earlier build"\n' > "$SOURCE/scripts/factory"; chmod +x "$SOURCE/scripts/factory"
+init "$SCRATCH/stale-round"
+expect_eq "a new factory gets the command of the source, not an earlier build next to it" \
+  "$? $("$SCRATCH/stale-round/bin/factory" 2>&1)" "0 third build"
+init "$R" --update-scripts
+expect_eq "and so does --update-scripts" "$? $("$R/bin/factory" 2>&1)" "0 third build"
+rm "$SOURCE/scripts/factory"
 
 # The command is the skill's: a product neither takes it from a round nor replaces it.
 "$SOURCE/scripts/factory-init.sh" --new-product "$SCRATCH/adopted" --from "$R" > "$SCRATCH/adopt.out" 2>&1

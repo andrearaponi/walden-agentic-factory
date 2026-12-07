@@ -11,7 +11,7 @@
 # Creates <factory-dir> with PLAN.md, RETRO.md, team.tsv, factory.env, roles/, board/,
 # hooks/, checks/ and skills/ from assets/factory, and bin/ with the runtime scripts and the
 # factory command, bin/factory. install.sh builds that command into the skill it installs. A
-# skill that has only its source, such as a clone, builds it here with go. In the
+# skill that has its source, such as a clone, builds it here with go. In the
 # copied files {{FACTORY}} becomes the folder's absolute path, {{NAME}} the round's name, and
 # {{PREFIX}} the prefix of the agent names followed by a hyphen.
 #
@@ -361,16 +361,19 @@ if [ -n "$PRODUCT" ]; then
   fi
 fi
 
-# A skill that has the source of the factory command and no built one: it is built now,
-# before anything is made, so that a build that fails leaves nothing behind.
+# A skill that has the source of the factory command: it is built now, before anything is
+# made, so that a build that fails leaves nothing behind. A scripts/factory next to the source
+# is a build of some earlier day, and is not taken.
 built=""
-if [ ! -f "$SKILL/scripts/factory" ] && [ -d "$SKILL/cmd/factory" ] && { [ "$UPDATE" = 1 ] || [ ! -e "$DIR/bin/factory" ]; }; then
+if [ -d "$SKILL/cmd/factory" ] && { [ "$UPDATE" = 1 ] || [ ! -e "$DIR/bin/factory" ]; }; then
   if ! command -v go > /dev/null 2>&1; then
-    die "no go in PATH: $SKILL has the source of the factory command and no built one. Install Go, or install the skill with its install.sh on a machine that has it"
+    die "no go in PATH: $SKILL has the source of the factory command, and go builds it. Install Go, or install the skill with its install.sh on a machine that has it"
   fi
   built=$(mktemp -d "${TMPDIR:-/tmp}/factory-build.XXXXXX")
   trap 'rm -rf "$built"' EXIT
-  (cd "$SKILL" && GOWORK=off CGO_ENABLED=0 GOOS='' GOARCH='' \
+  # The same settings as in install.sh: none of the caller's reaches the build.
+  (cd "$SKILL" && GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 \
+    GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
     go build -trimpath -buildvcs=false -o "$built/factory" ./cmd/factory) \
     || die "go could not build the factory command from $SKILL: nothing was made"
 fi
@@ -485,6 +488,7 @@ for src in "$SKILL"/scripts/*; do
   base=$(basename "$src")
   # factory-init.sh and factory-adopt.py make factories: they are not the scripts of a round.
   case "$base" in factory-*) continue ;; esac
+  if [ "$base" = factory ] && [ -d "$SKILL/cmd/factory" ]; then continue; fi  # built from the source
   to_bin "$src"
 done
 if [ -n "$built" ]; then to_bin "$built/factory"; fi

@@ -163,15 +163,31 @@ import (
 	"os"
 )
 
+var word = "$2"
+
 func main() {
 	if len(os.Args) > 2 && os.Args[1] == "hold" {
 		os.WriteFile(os.Args[2], nil, 0o644)
 		io.Copy(io.Discard, os.Stdin)
 		return
 	}
-	fmt.Println("$2")
+	fmt.Println(word)
 }
 EOF
+}
+
+# other_go_settings <command ...>: the command, run by somebody whose Go settings, in the
+# environment and in the file of `go env -w`, would change a build: a linker flag that changes
+# the word of the stand-in command, another system to build for, and cgo.
+other_go_settings() {
+  printf '%s\n' 'GOFLAGS=-ldflags=-X=main.word=settings-file' GOOS=plan9 GOARCH=arm > "$SCRATCH/go-settings"
+  GOENV="$SCRATCH/go-settings" GOFLAGS=-ldflags=-X=main.word=environment CGO_ENABLED=1 "$@"
+}
+
+# built_how <binary>: what its build information says of paths, cgo and the repository.
+built_how() {
+  go version -m "$1" | awk '$1 == "build" && ($2 == "-trimpath=true" || $2 ~ /^(CGO_ENABLED=|vcs)/) { print $2 }' |
+    LC_ALL=C sort | tr '\n' ' '
 }
 
 # without_go: a folder for PATH, in $NOGO, with what the scripts run and no go.
