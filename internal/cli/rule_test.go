@@ -128,8 +128,11 @@ func TestEventLog_R10_AC2_WrongCall(t *testing.T) {
 		}
 	}
 	// After "--" an option is an argument: two of them are one too many.
-	if r := call(dir, "probe", "A", "--", "--f"); r.code != 2 {
-		t.Errorf("probe A -- --f: exit %d", r.code)
+	for _, args := range [][]string{{"probe", "A", "--", "--f"}, {"probe", "--", "A", "--f=v"}} {
+		*p = probed{}
+		if r := call(dir, args...); r.code != 2 || p.ran != 0 {
+			t.Errorf("%q: exit %d, ran %d with f=%q", args, r.code, p.ran, p.f)
+		}
 	}
 }
 

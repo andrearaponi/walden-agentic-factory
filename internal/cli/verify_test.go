@@ -52,7 +52,8 @@ func TestEventLog_R9_AC2_OneLineForEachBadLine(t *testing.T) {
 		[]string{"line 2:", "SEQ"}, []string{"line 3:", "text"}, []string{"line 4:", "at"},
 		[]string{"line 5:", "UTF-8"}, []string{"line 6:", "data"}, []string{"line 7:", "text"})
 
-	// An earlier time, a ninth key, a missing key, a kind of value, no JSON.
+	// An earlier time, a ninth key, a missing key, a kind of value, no JSON,
+	// data over the limit.
 	reports(t, verify(t, opened(1)+
 		strings.Replace(note(2), "08:00:00", "07:59:59", 1)+
 		strings.Replace(note(3), `"text":""`, `"text":"","more":1`, 1)+
@@ -62,10 +63,11 @@ func TestEventLog_R9_AC2_OneLineForEachBadLine(t *testing.T) {
 		strings.Replace(note(7), `}`+"\n", `} {}`+"\n", 1)+
 		"\n"+
 		strings.Replace(note(9), `"data":{}`, `"data":{"section":"log","section":"log"}`, 1)+
-		note(10)),
+		note(10)+
+		line(11, "signal", `{"fact":"`+strings.Repeat("a", 70000)+`","source":"s"}`)),
 		[]string{"line 2:", "at"}, []string{"line 3:", "more"}, []string{"line 4:", "text"},
 		[]string{"line 5:", "item"}, []string{"line 6:", "ref"}, []string{"line 7:"}, []string{"line 8:"},
-		[]string{"line 9:", "twice"})
+		[]string{"line 9:", "twice"}, []string{"line 11:", "data", "65536"})
 
 	// The first event is a log.opened, and no other (R5.AC17): each of these
 	// two logs has one wrong line.

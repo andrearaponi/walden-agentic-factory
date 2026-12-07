@@ -62,6 +62,13 @@ func walk(t *testing.T) map[string]bool {
 	}
 	every("A", "fixes", "implementation") // after a code review
 
+	// After a merge request, a step event gives the phase of its step again.
+	step("A", assigned("A", "implementation"), "implementation")
+	for _, e := range []Event{blocked("A", "implementation"), paused("A", "implementation"), done("A", "implementation")} {
+		step("A", mergeRequested("A"), "ready")
+		step("A", e, "implementation")
+	}
+
 	step("A", mergeRequested("A"), "ready")
 	step("A", mergeDone("A"), "integrated")
 	step("A", bare("round.hold"), "integrated")
