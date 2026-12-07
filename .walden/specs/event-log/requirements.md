@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T19:39:30Z
-last_modified: 2026-12-07T19:39:30Z
-approved_fingerprint: sha256:6348c58557c1ad83a518170ab20997ddd5aa9297427d9f8cd636e402b2ac94c6
+approved_at: 2026-12-07T20:18:23Z
+last_modified: 2026-12-07T20:18:23Z
+approved_fingerprint: sha256:ee22d386d4a170cf23c7d913bb144db28daaf0209dbb05c897559d303ba972cf
 ---
 
 # Requirements Document
@@ -46,7 +46,7 @@ In this document:
 <!-- assumed: a review step closes with its `review.round` (review finding 0.1 of round 0), so the reviewer runs one command per round and the item's open step never outlives the round. A `review.round` of a scope whose open step is not a review step is refused: a round always answers an assignment. -->
 <!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion, and, for the forms the template writes, as `scripts/status.py` and the shell read it: spaces or tabs before the key and a `# …` after the value are ignored (review finding 0.15); a missing or empty value gives the name of the factory folder, as `scripts/status.py` does, so the binary's own first event always has a round. -->
 <!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line; line 1 is always corrected into a `log.opened` with format 1, the round and the version, never replaced by a note, since removing one would shift the `seq` of every later line and break every `ref` that names them (review finding 0.12). It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
-<!-- assumed: after `round.closed`, only `note`, `signal`, `agent.stopped`, `lock.run` and `lock.incident` are accepted: the retrospective writes signals after the close, today's close stops the agents after a first close (`scripts/close.py`), and a lock can still run; nothing else changes the state of a closed round. -->
+<!-- assumed: after `round.closed`, only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` are accepted: the retrospective writes signals after the close, today's close stops the agents after a first close (`scripts/close.py`), and a lock can still run; `log.repaired` records a repair of the file that an accepted append makes (`R3.AC3`), and refusing it would refuse every later append of the closed round (the implementer's finding of 2026-12-07); nothing else changes the state of a closed round. -->
 <!-- assumed: the minimum Go version of go.mod is 1.22 (PLAN.md lets item A choose it, at most the one CI installs; Go 1.26 is on the machine of the round). It is a constraint, C2. -->
 
 ## Requirements
@@ -226,8 +226,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
     - Acceptance check: a `review.round` of item `A` while `A` holds `implementation` is refused, and accepted after `item.assigned` of `review`; a `review.round` with no item and no open `integration` step is refused.
 15. `R5.AC15` IF a `review.round` has `round` 0 while the open step of its scope is not `round0`, or a `round` other than 0 while it is `round0`, THEN the system SHALL refuse it.
     - Acceptance check: with `round0` open, a round 1 is refused and a round 0 accepted; with `review` open, a round 0 is refused.
-16. `R5.AC16` IF an event other than `note`, `signal`, `agent.stopped`, `lock.run` or `lock.incident` comes after a `round.closed`, THEN the system SHALL refuse it.
-    - Acceptance check: after `round.closed`, an `item.assigned` and a `question.asked` are refused, and a `signal` and an `agent.stopped` are accepted.
+16. `R5.AC16` IF an event other than `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` or `log.repaired` comes after a `round.closed`, THEN the system SHALL refuse it.
+    - Acceptance check: after `round.closed`, an `item.assigned` and a `question.asked` are refused, and a `signal`, an `agent.stopped` and a `log.repaired` by `factory` are accepted; a log whose last event is `round.closed`, followed by 30 cut bytes, gets after an append of a `note` the lines `log.repaired` with `{"removed_bytes": 30}` and then the note, and `factory log verify` on it exits 0.
 17. `R5.AC17` IF the first event of the log is not a `log.opened`, or a `log.opened` stands anywhere else, THEN the system SHALL refuse that event.
     - Acceptance check: the state function of a log whose first event is a `note` returns an error naming `seq` 1; of a log with a second `log.opened` at `seq` 4, an error naming `seq` 4; `factory log verify` reports the same lines.
 

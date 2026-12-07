@@ -1,20 +1,305 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-07T19:07:54Z
-approved_fingerprint:
-source_design_approved_at:
-source_design_fingerprint:
+status: approved
+approved_at: 2026-12-07T20:18:24Z
+last_modified: 2026-12-07T20:18:24Z
+approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
+source_design_approved_at: 2026-12-07T20:18:23Z
+source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
 ---
 
 # Implementation Plan
 
-- [ ] 1. [Top-level implementation objective]
-  - [ ] 1.1 [Concrete coding step]
-    - Requirements: `R1.AC1`, `NFR1`
-    - Design: [Relevant section]
-    - Verification:
-      - command: ["go", "test", "-v", "-count=1", "-run", "^TestExample$", "./pkg/example"]
-        expect_output: "--- PASS: TestExample"
-        covers: ["R1.AC1"]
+Conventions of every task below:
+
+- **Files.** New: `go.mod`, `skill.go` (package `skill`, at the root), `cmd/factory/main.go`, and the files of `internal/board`, `internal/eventlog` and `internal/cli` with their `_test.go` files, as the design's Architecture lays them out. `internal/cli/commands.go` holds the table of commands. Task 6 changes two lines of copies in `tests/install.test.sh` and `tests/init.test.sh`. No other file: no script of `scripts/`, no template, no `CHANGELOG.md` (`C5`).
+- **The test of a criterion.** Each criterion has one Go test function (`R5.AC16` has two, see below) whose name starts with `TestEventLog_R<n>_AC<m>_`, followed by a few words of its own (`TestEventLog_R2_AC3_ConcurrentProcesses`), in the package that the step names. The underscore after the number keeps `R4_AC1_` apart from `R4_AC10_`. A test may hold subtests. Its proof runs `go test -count=1 -v -run '^TestEventLog_R<n>_AC<m>_' ./<package>` and matches `--- PASS: TestEventLog_R<n>_AC<m>_`. With no such test, `go test` prints `testing: warning: no tests to run` and no `--- PASS:` line, so a missing or renamed test cannot pass; a failing one exits 1. `-count=1` keeps Go from reusing a cached result.
+- **Expected values.** Literals written in the test by hand: event lines, keys, `seq` values, times, ids, counts, phase words, messages and exit codes, as the requirements' checks and the design's matrix state them. No test computes an expected value with `internal/board` or `internal/eventlog`. The test of `NFR1` parses only the files of `internal/board` that are not `_test.go` files: a test may import `os` to read a file, as the test of `R8.AC3` does, and the package may not (review finding 0.33). Three values come from outside the code under test: the version, read from `SKILL.md` by a small parser in the test (`R1.AC7`, `R10.AC4`); the phase words of `PHASES` in `scripts/status.py`, read as text by the test (`R8.AC3`); and the state that `Fold` gives for a log read back from disk, compared with the state that the follow-up received (`R7.AC1`), which is a comparison of two paths through the same function, as the requirement asks.
+- **The seams.** The clock is `Log.Now` and `cli.Env.Now`. The file system and the two hooks around the lock are unexported fields of `eventlog.Log`, set only by the tests of `internal/eventlog`. The test command `probe` of `R10.AC1` and `R10.AC2` is added to the table of commands inside the test only, and removed by `t.Cleanup`.
+- **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again. The tests that read `SKILL.md` and `scripts/status.py` only read them.
+- **Timing.** One bounded wait: the test of `R2.AC1` checks for 200 ms that the append has not passed `afterLock` while the test holds the lock (design, gap line of `R2.AC1`); it can only let a broken lock pass on a machine slower than that, never fail a correct one. `R2.AC3` starts 8 child processes of the test binary that append 25 events each. The tests of `R10.AC4`, `R10.AC5` and the end-to-end test run `go build`, a few seconds each with a warm build cache. No test waits whole seconds (`NFR4`, task 7): the guard of task 7 fails on any `time.Second`, `time.Minute` or `time.Hour` in a `_test.go` file, except on a line that carries the comment `NFR4 bound`. That comment marks a duration that no passing run waits: a deadline that only a failing run reaches, such as the limit on the child processes of `R2.AC3`, or a duration given to the clock of a test, such as the clock that goes back one minute in `R1.AC5` (`t0.Add(-time.Minute) // NFR4 bound`). A time for the clock is best written with `time.Date`, which needs no comment (review finding 0.36).
+- **No whole suite.** No step runs `tests/run.sh` or `go test ./...`: each step runs the test of its criterion, task 6 two test files of `tests/`, and task 7 the end-to-end test and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
+- **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code.
+- **The order of the tasks.** Each task needs only the code of the tasks before it, so every test fails first on the code as it is (review finding 0.29): the board package (tasks 1 to 3), then the command line with `eventlog.Read`, `Verify` and `factory log verify` (task 4), with `R3.AC1`, since `Read` skips the cut line (review finding 0.35), then the append (task 5), whose tests may run `Verify`, then the copies of task 6 and the end-to-end test of task 7. `R4.AC5` is in task 2, because its check needs `Apply` of `item.added` and the check of `R5.AC1`.
+- **Clauses proven in another criterion's test.** Two checks of the requirements end with a clause about the log or `verify` that their own package cannot see (review finding 0.30). The test of `R9.AC2` in `internal/cli` also runs `factory log verify` on the two logs of `R5.AC17`, the first a `note` followed by two valid notes, and asserts exactly one problem line, naming line 1, then line 4 (review finding 0.37); its step covers `R5.AC17`. The test of `R2.AC4` in `internal/eventlog` also appends a `log.opened` and a `log.repaired` as a caller and asserts that the log's bytes are unchanged; its step covers `R4.AC9`.
+- **`R5.AC16` has two tests,** one per package that can see a part of its check. `TestEventLog_R5_AC16_` in `internal/board` (task 2) asserts what `Check` returns after `round.closed`, a `log.repaired` by `factory` included. `TestEventLog_R5_AC16_RepairAfterClose` in `internal/cli` (task 5) writes a log whose last event is `round.closed`, adds 30 bytes without a newline, appends a `note` with `eventlog.Append`, asserts that the last two lines are `log.repaired` with `{"removed_bytes": 30}` and the note, and that `Main` with `log verify` on that folder returns 0. It is in task 5 because it needs the append, and it fails first there because the append does not exist yet.
+- **Task 6 and the change that builds the command.** `tests/install.test.sh` and `tests/init.test.sh` gain, in the change that ships the command with the skill (the branch that builds `./cmd/factory` in `install.sh` and `scripts/factory-init.sh`), copies of the tree that take `go.mod`, `cmd` and `internal` and build the command from them. The package `skill` of this feature is a file at the root, so those copies must take it too, or the build fails on its import (review finding 0.28). That branch is merged into this one with `git merge --no-ff` before task 6 starts. Task 6 makes the two copies take every `*.go` file at the root of the tree as well, so a later root file needs no change of the tests. The step of `tests/init.test.sh` holds today and is a guard: after task 4, without task 6, the copy of `init.test.sh` lacks `skill.go`, `factory-init.sh` fails in it, and the step fails; task 6 fails today through its step of `tests/install.test.sh`, whose line is printed only once the tree has the command and its copy builds. Both files are shared with that change, which is merged first.
+- **Shared files.** `internal/cli/commands.go` is extended by the features that add commands; this feature is merged first. `SKILL.md` is read, never changed.
+- **The end-to-end test,** `TestEventLog_EndToEnd_` in `internal/cli` (task 7): it builds the binary into `<tmp>/bin/factory`, makes a factory folder in `<tmp>` with `board/`, `state/` and `factory.env`, appends events with `eventlog.Append`, and runs the binary from another folder: `factory log verify` exits 0 on that log, 1 after a line is edited by hand, and 1 after 30 bytes are added without a newline, with the log's bytes unchanged by each run. It asserts the exit codes and the unchanged bytes; the fields of `log.opened` and the count of problem lines are asserted by the tests of `R1.AC7` and `R9.AC2`, so its step does not cover them (review finding 0.32).
+- **Proofs run when this plan was written.** Every proof was run once on this worktree at `b680c56` (approved design, no Go code), again at `d948166` after round 0 of the tasks moved them and changed three steps, and the step of `R3.AC1` once more at `5b3c79b` in task 4 (it printed `go: go.mod file not found` and exited 1): the 77 steps of `go test` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `go.mod` exited 2 (`grep: go.mod: No such file or directory`); the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of `NFR4` printed `no test waits whole seconds` and holds today, as a guard must, and task 7 fails through its other steps. On a scratch folder outside the repository the step of `NFR4` exited 1 and printed the line of a test holding `time.Sleep(time.Duration(n) * time.Second)`, `<-time.After(3 * time.Second)` and `d := time.Second`, and passed over a line marked `NFR4 bound`; the step of the tracked binary exited 1 where `git ls-files` fails. Task 6: `tests/install.test.sh` ended `73 passed, 0 failed` without the line of the step (1 second), and `tests/init.test.sh` printed the line of its guard (1.3 seconds). On a clone of this branch with the change that builds the command merged, `tests/install.test.sh` printed `skip  this tree has no cmd/factory yet` and ended `94 passed, 0 failed`, so the step fails until the command exists and its copy builds. The form of a `go test` step was checked in a scratch module outside the repository: with only `TestEventLog_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestEventLog_R4_AC1_UnknownType` added, it printed `--- PASS: TestEventLog_R4_AC1_UnknownType`. The step of `R5.AC16` in `internal/cli`, added by the revision of `R5.AC16`, was run once at `60c4061` with the revised text: it printed `go: go.mod file not found` and exited 1, as did the unchanged step of `R5.AC16` in `internal/board`.
+
+- [ ] 1. Add the Go module, the event and the table of types, with `Prepare` and the checks of one event
+  - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR5`, `C1`, `C2`
+  - Design: Architecture ("The event in Go", "The table of types", "Prepare, Check, Apply, Fold"), Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC1_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC1_"
+      covers: ["R4.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC2_"
+      covers: ["R4.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC3_"
+      covers: ["R4.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC4_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC4_"
+      covers: ["R4.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC6_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC6_"
+      covers: ["R4.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC7_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC7_"
+      covers: ["R4.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC8_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC8_"
+      covers: ["R4.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC9_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC9_"
+      covers: ["R4.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC10_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC10_"
+      covers: ["R4.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_NFR1_BoardImports", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
+    - command: ["sh", "-c", "grep -qx 'go 1.22' go.mod && ! grep -q 'require' go.mod && echo 'go.mod: go 1.22, no require'"]
+      expect_output: "go.mod: go 1.22, no require"
+- [ ] 2. Check an event against the state, and set the values that the binary owns
+  - Requirements: `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R5.AC14`, `R5.AC15`, `R5.AC16`, `R5.AC17`, `R6.AC1`, `R6.AC2`, `R6.AC3`
+  - Design: Architecture ("Prepare, Check, Apply, Fold", "The state"), Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC5_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC5_"
+      covers: ["R4.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC1_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC1_"
+      covers: ["R5.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC2_"
+      covers: ["R5.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC3_"
+      covers: ["R5.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC4_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC4_"
+      covers: ["R5.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC5_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC5_"
+      covers: ["R5.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC6_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC6_"
+      covers: ["R5.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC7_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC7_"
+      covers: ["R5.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC8_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC8_"
+      covers: ["R5.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC9_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC9_"
+      covers: ["R5.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC10_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC10_"
+      covers: ["R5.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC11_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC11_"
+      covers: ["R5.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC12_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC12_"
+      covers: ["R5.AC12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC13_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC13_"
+      covers: ["R5.AC13"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC14_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC14_"
+      covers: ["R5.AC14"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC15_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC15_"
+      covers: ["R5.AC15"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC16_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC16_"
+      covers: ["R5.AC16"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC17_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC17_"
+      covers: ["R5.AC17"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R6_AC1_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R6_AC1_"
+      covers: ["R6.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R6_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R6_AC2_"
+      covers: ["R6.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R6_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R6_AC3_"
+      covers: ["R6.AC3"]
+- [ ] 3. Fold the events into the state, with the phase of every item and the round steps
+  - Requirements: `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `R7.AC10`, `R7.AC11`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `NFR1`
+  - Design: Architecture ("The state", "Prepare, Check, Apply, Fold"), Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC2_"
+      covers: ["R7.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC3_"
+      covers: ["R7.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC4_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC4_"
+      covers: ["R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC5_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC5_"
+      covers: ["R7.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC6_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC6_"
+      covers: ["R7.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC7_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC7_"
+      covers: ["R7.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC8_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC8_"
+      covers: ["R7.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC9_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC9_"
+      covers: ["R7.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC10_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC10_"
+      covers: ["R7.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC11_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC11_"
+      covers: ["R7.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC1_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R8_AC1_"
+      covers: ["R8.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R8_AC2_"
+      covers: ["R8.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R8_AC3_"
+      covers: ["R8.AC3"]
+- [ ] 4. Give every command one rule for help, usage and exit status, with `factory version`, the factory folder, and `factory log verify` over `eventlog.Read` and `Verify`
+  - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R5.AC17`, `R3.AC1`, `NFR5`, `C1`
+  - Design: Architecture ("The command line", the package `skill`, "Verify", `Read` in "The files and the append"), Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R10_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R10_AC1_"
+      covers: ["R10.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R10_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R10_AC2_"
+      covers: ["R10.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R10_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R10_AC3_"
+      covers: ["R10.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R10_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R10_AC4_"
+      covers: ["R10.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R10_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R10_AC5_"
+      covers: ["R10.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC1_"
+      covers: ["R9.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC2_"
+      covers: ["R9.AC2", "R5.AC17"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC3_"
+      covers: ["R9.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC4_"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC5_"
+      covers: ["R9.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R9_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R9_AC6_"
+      covers: ["R9.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R3_AC1_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R3_AC1_"
+      covers: ["R3.AC1"]
+- [ ] 5. Append to the log on disk: the lock, the sync, the repair of a cut line, `ROUND`
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R1.AC8`, `R1.AC9`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R3.AC2`, `R3.AC3`, `R7.AC1`, `R4.AC9`, `R5.AC16`, `NFR2`, `NFR3`, `NFR4`, `NFR5`
+  - Design: Architecture ("The files and the append"), Failure Modes And Tradeoffs, Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC1_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC1_"
+      covers: ["R1.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC2_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC2_"
+      covers: ["R1.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC3_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC3_"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC4_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC4_"
+      covers: ["R1.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC5_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC5_"
+      covers: ["R1.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC6_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC6_"
+      covers: ["R1.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC7_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC7_"
+      covers: ["R1.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC8_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC8_"
+      covers: ["R1.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R1_AC9_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R1_AC9_"
+      covers: ["R1.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC1_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC1_"
+      covers: ["R2.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC2_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC2_"
+      covers: ["R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC3_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC3_"
+      covers: ["R2.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC4_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC4_"
+      covers: ["R2.AC4", "R4.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC5_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC5_"
+      covers: ["R2.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC6_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC6_"
+      covers: ["R2.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC7_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC7_"
+      covers: ["R2.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R2_AC8_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R2_AC8_"
+      covers: ["R2.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R3_AC2_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R3_AC2_"
+      covers: ["R3.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R3_AC3_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R3_AC3_"
+      covers: ["R3.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC16_RepairAfterClose$", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_R5_AC16_RepairAfterClose"
+      covers: ["R5.AC16", "R3.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC1_", "./internal/eventlog"]
+      expect_output: "--- PASS: TestEventLog_R7_AC1_"
+      covers: ["R7.AC1"]
+- [ ] 6. Copy the root package `skill.go` into the trees that the install and init tests build
+  - Requirements: `C1`
+  - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
+  - Verification:
+    - command: ["bash", "tests/install.test.sh"]
+      expect_output: "ok    install.sh builds the command of this tree"
+      timeout: 15m
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
+      timeout: 15m
+- [ ] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
+  - Requirements: `R9.AC1`, `R9.AC3`, `R10.AC5`, `NFR4`, `C3`, `C4`
+  - Design: Verification Plan
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_EndToEnd_", "./internal/cli"]
+      expect_output: "--- PASS: TestEventLog_EndToEnd_"
+      covers: ["R9.AC1", "R9.AC3", "R10.AC5"]
+    - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+      expect_output: "gofmt and go vet: clean"
+    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+      expect_output: "no test waits whole seconds"
+    - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
+      expect_output: "no built binary tracked"
