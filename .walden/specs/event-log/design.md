@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-07T19:07:54Z
-approved_fingerprint:
-source_requirements_approved_at:
-source_requirements_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-07T19:39:56Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -248,7 +248,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R2.AC5` | follow-up that tries `flock(LOCK_NB)` | the follow-up's result and arguments | stated: `EWOULDBLOCK`; event and state include it | example | inner loop | none |
 | `R2.AC6` | follow-up returns an error | `Append` error; last line | stated | example | inner loop | none |
 | `R2.AC7` | folder without `state/` | error; files of the folder | stated: names `state/`; no file | example | inner loop | none |
-| `R2.AC8` | line 2 replaced by `{"seq": 2}`; then replaced by the remedy's `note` | error; bytes; then verify and append | stated: line 2, verify, the assistant, the `note`; then exit 0 and accepted | example | inner loop | none |
+| `R2.AC8` | line 2 replaced by `{"seq": 2}`; then replaced by the remedy's `note` | error; bytes; then verify and append | stated: line 2, verify, the assistant, the `note`, line 1 becomes a `log.opened`; then exit 0 and accepted | example | inner loop | none |
 | `R3.AC1` | 4 lines + 30 bytes | `Read` then `Fold`, compared with the 4 lines alone | differential: the same log without the cut | example | inner loop | none |
 | `R3.AC2` | append on that log | the file | stated: no line holds the cut bytes | example | inner loop | none |
 | `R3.AC3` | the same append | lines 5 and 6 | stated: `log.repaired` 30, then the event | example | inner loop | none |
@@ -301,7 +301,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R9.AC3` | `Main` with `log verify` on a valid log + 30 cut bytes | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
 | `R9.AC4` | `Main` with `log verify` on no `board/events.jsonl` | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
 | `R9.AC5` | `log verify` on valid, invalid, cut logs | bytes and mtimes of every file | invariant: unchanged | example | inner loop | none |
-| `R9.AC6` | `Main` with `log verify` on a log with one bad line, and on a cut log | last line of stderr | stated: names the assistant and `factory log verify`; absent when only cut | example | inner loop | none |
+| `R9.AC6` | `Main` with `log verify` on a log with one bad line, and on a cut log | last line of stderr | stated: names the assistant, the `note` that keeps the `seq`, that line 1 becomes a `log.opened`, and `factory log verify`; absent when only cut | example | inner loop | none |
 | `R10.AC1` | `Main` with `--help`, `-h` on four commands | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |
 | `R10.AC2` | `Main` with `nope`, `--dryrun`, `extra`, no argument | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |
 | `R10.AC3` | `Main` with `log verify` on an invalid log | stdout, stderr, exit code; folder unchanged | stated | example | inner loop | none |
@@ -312,6 +312,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 - `R2.AC1`: that an append waits inside `flock` cannot be seen from outside without timing. Change: unexported `hooks{beforeLock, afterLock func()}` in `eventlog.Log`, nil in production; the proof waits for `beforeLock`, checks that `afterLock` has not run within a bounded 200 ms, then releases. Accepted. The bounded wait is the only timing in the tests, and it can only make a broken lock pass by chance if the append is slower than 200 ms, never fail a correct one.
 - `R2.AC2`: a sync leaves no trace in the file. Change: an unexported `fileSystem` interface in `eventlog` (open, stat, truncate, write, sync), the `os` one by default; the proof wraps it and records the calls. Accepted.
 - `R2.AC3`: concurrency between processes needs processes. Platform control: the test binary starts itself as a child process. No design change.
+- `R9.AC6` (review finding 0.22 of the requirements): the check of the requirement does not look for the clause on line 1 of the remedy, so a message without it would pass. The proof also asserts that the last line says that line 1 becomes a `log.opened`; `R2.AC8` shares the message, so its proof asserts the same words. No design change.
 
 ## Requirement Coverage
 
