@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T07:26:38Z
-last_modified: 2026-12-07T07:26:38Z
-approved_fingerprint: sha256:06ca1107d6bede2a6f89eb093846b79a73c77fcfeebd45813d132073cfb99ded
+approved_at: 2026-12-07T07:52:43Z
+last_modified: 2026-12-07T07:52:43Z
+approved_fingerprint: sha256:8a5d29ac561e9851f7574e22e3299f3803593e7bc2229ace066358e716244bb5
 ---
 
 # Requirements Document
@@ -72,7 +72,7 @@ In this document:
 <!-- assumed (revision lock-timeouts): the command gets a process group only with `--run-timeout`, the one mode in which the call stops it. Without `--run-timeout` the command runs in the foreground, in the process group of the call, as today: a Ctrl-C in a terminal reaches it, and nothing changes for the calls that do not ask for a limit. -->
 <!-- assumed (revision item-id-records): `factory.item.id` holds the same item that gives the record its trace (`R2.AC9`, `R11.AC9`), so the attribute and the trace never disagree; the PLAN of the round names `lock.run` and `factory.git.commit`, and the other records of this feature that name an item (`walden.approve`, `delivery.preflight`, the logs of incidents) get it too, because the goal of the round is the attribute on every record of an item (source: `scripts/telemetry.py`, `emit_record`, which sets the item of every hooked record from `item-of` and adds no attribute). -->
 <!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
-<!-- assumed (revision lock-queue): the order is the order in which waits began, as PLAN.md of round wf-r4 asks ("the live caller that has waited longest"). A call's wait begins at its first try that fails, so a call that finds the resource free and nobody waiting takes the lock at once, as today (`R15.AC5`). Two calls whose waits begin at the same moment get one order between them, and each its own turn. -->
+<!-- assumed (revision lock-queue): the order is the order in which waits began, as PLAN.md of round wf-r4 asks ("the live caller that has waited longest"). A call's wait begins at its first try that fails, so a call that finds the resource free and nobody waiting takes the lock at once, as today (`R15.AC5`). Two calls whose waits begin at the same moment get one order between them, and each its own turn. A call has its turn once the queue records it, the time of one try after its first try that fails; a call that arrives within that time, and finds the lock free, can take it before that call. The order of `R15.AC2` and `NFR10` holds from the moment a call has its turn (round 0 of the design, finding 0.2). -->
 <!-- assumed (revision lock-queue): a waiting call is gone when its process no longer runs, the rule the script already applies to a holder. A waiting call that is stopped (`SIGSTOP`) runs, and keeps its turn. How a call that is gone is told from a live one when its pid is given to another process is a question for the design. -->
 <!-- assumed (revision lock-queue): the queue belongs to the lock, so it is shared by every factory that names the resource and shares the lock folder (usage comment of `scripts/with-lock.sh`: "the same name means the same resource to every factory"). -->
 <!-- assumed (revision lock-queue): a dirty resource ends every waiting call with 76 at its next try, as today, so a dirty mark empties the queue; `--clear` and `--recover` do not touch the queue. `--timeout` counts the wait as today, behind a queue as behind a holder. -->
@@ -420,7 +420,7 @@ In this document:
 #### Acceptance Criteria
 
 1. `R15.AC1` WHEN the lock of a resource is released while live calls wait for it, the system SHALL give the lock to the live waiting call whose wait began first.
-   - Acceptance check: a holder keeps a resource while three calls, started one second apart with `--poll` 3, 2 and 1, wait for it; each command appends the name of its call to one file and sleeps 1 second. Once the three calls have exited 0, the file holds their names in the order in which they were started.
+   - Acceptance check: a holder keeps a resource while three calls, started one second apart with `--poll` 5, 2 and 1, wait for it; each command appends the name of its call to one file and sleeps 1 second. Once the three calls have exited 0, the file holds their names in the order in which they were started.
 2. `R15.AC2` WHILE live calls wait for a resource, WHEN another call asks for the resource, the system SHALL give that call a turn after theirs, also when the lock is free at that moment.
    - Acceptance check: a script runs two calls with `--poll 1` for one resource, one after the other, each of whose commands appends `chain` to a file, the first sleeping 3 seconds before it does; a call with `--poll 2`, started one second after the script, appends `waiter`. Once all have exited 0, the file holds `chain`, `waiter`, `chain`, in this order.
 3. `R15.AC3` IF a waiting call is gone before it takes the lock, THEN the system SHALL give its turn to the next live waiting call.
@@ -446,7 +446,7 @@ In this document:
 - `NFR7` History over current state: a commit is logged at its own time, and the holder of a lock is the one the call found, not the one that holds the lock when the record is exported. Bridged by `R3.AC18`, `R3.AC19` and `R11.AC2`.
 - `NFR8` Low cardinality: the attributes of the points of the histograms and counters are names of resources, outcomes, items and agents, never a path, a commit or a command. Bridged by `R10.AC3` and `R12.AC2`.
 - `NFR9` Limits that hold: a call of `bin/with-lock.sh` never runs its command after it has given up, never waits more than one second past its limit, never leaves a process of its command's group running once it has released a lock that `--run-timeout` or a signal made it give up, and never runs its command beside a process of the group of a holder that is gone. Bridged by `R13.AC1`, `R13.AC2`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC12`, `R13.AC13` and `R13.AC15`.
-- `NFR10` A fair lock: no call whose wait began later passes a live waiting call, from any factory that shares the lock folder, and a call that is gone delays the calls behind it by at most one poll of theirs. Bridged by `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC6`.
+- `NFR10` A fair lock: no call that asks for a resource after a live waiting call has its turn passes that call, from any factory that shares the lock folder, and a call that is gone delays the calls behind it by at most one poll of theirs. Bridged by `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC6`.
 
 ## Constraints And Dependencies
 
