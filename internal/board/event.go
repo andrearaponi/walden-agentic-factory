@@ -34,7 +34,7 @@ func (e *Error) Error() string {
 	if e.Field != "" {
 		msg = e.Field + ": " + msg
 	}
-	if e.Seq != 0 {
+	if e.Seq != 0 && e.Field != "seq" { // a wrong seq names itself
 		msg = fmt.Sprintf("seq %d: %s", e.Seq, msg)
 	}
 	return msg

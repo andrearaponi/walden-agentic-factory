@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:24:40Z
+last_modified: 2026-12-07T20:27:40Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -173,7 +173,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC3_", "./internal/board"]
       expect_output: "--- PASS: TestEventLog_R8_AC3_"
       covers: ["R8.AC3"]
-- [ ] 4. Give every command one rule for help, usage and exit status, with `factory version`, the factory folder, and `factory log verify` over `eventlog.Read` and `Verify`
+- [x] 4. Give every command one rule for help, usage and exit status, with `factory version`, the factory folder, and `factory log verify` over `eventlog.Read` and `Verify`
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R5.AC17`, `R3.AC1`, `NFR5`, `C1`
   - Design: Architecture ("The command line", the package `skill`, "Verify", `Read` in "The files and the append"), Verification Plan
   - Verification:
