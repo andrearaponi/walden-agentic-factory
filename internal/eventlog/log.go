@@ -25,13 +25,21 @@ const Remedy = "remedy: the assistant corrects each named line, or replaces it w
 // Log is the log of the round of a factory folder.
 type Log struct {
 	Dir     string
+	Round   string           // the ROUND of factory.env, for log.opened
 	Version string           // the version of the binary, for log.opened
 	Now     func() time.Time // the clock
+
+	fs    fileSystem // nil: the files of the system
+	hooks hooks
 }
 
 // Open returns the log of a factory folder. It creates nothing.
 func Open(dir string, now func() time.Time, version string) (*Log, error) {
-	return &Log{Dir: dir, Now: now, Version: version}, nil
+	round, err := roundOf(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Log{Dir: dir, Round: round, Now: now, Version: version}, nil
 }
 
 func path(dir string) string { return filepath.Join(dir, "board", "events.jsonl") }
