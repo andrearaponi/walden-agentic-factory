@@ -135,21 +135,21 @@ func (l *Log) Append(in board.Event, followUp func(board.Event, *board.State) er
 func Verify(dir string) Report
 ```
 
-`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line, says to run `factory log verify`, and gives the remedy: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq` and takes the `at` of the line before it, and never removes a line (`R2.AC8`).
+`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line, says to run `factory log verify`, and gives the remedy: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq` and takes the `at` of the line before it, and never removes a line; line 1 is corrected into a `log.opened`, never replaced (`R2.AC8`).
 
 `Append`, in this order:
 
 1. Check that `board/` and `state/` exist, or refuse and name the missing one (`R2.AC7`).
 2. Open `state/events.lock` (created 0644 when absent) and take `flock(LOCK_EX)` on it (`R2.AC1`).
 3. Read the log as `Read` does and `Fold` it. A failure refuses the append; nothing was written.
-4. Make the events to write, all with `at` from one reading of the clock, in UTC with milliseconds, raised to `LastAt` when the clock is earlier (`R1.AC4`, `R1.AC5`): `log.opened` when the log has no line (`R1.AC7`); `log.repaired` with `removed_bytes` when there is a cut line (`R3.AC3`); then `Prepare` of the caller's event. Each gets `LastSeq + 1` and goes through `Apply`. A refusal of the caller's event returns here: the file is untouched, the cut line included (`R2.AC4`, `R1.AC8`).
+4. Make the events to write, all with `at` from one reading of the clock, in UTC with milliseconds, raised to `LastAt` when the clock is earlier (`R1.AC4`, `R1.AC5`): `log.opened` when the log has no line, also when it holds only a cut line (`R1.AC7`); `log.repaired` with `removed_bytes` when there is a cut line (`R3.AC3`); then `Prepare` of the caller's event. Each gets `LastSeq + 1` and goes through `Apply`. A refusal of the caller's event returns here: the file is untouched, the cut line included (`R2.AC4`, `R1.AC8`).
 5. Open the log with `O_WRONLY|O_APPEND|O_CREATE` (0644). When there is a cut line, truncate the file to the length of its complete lines and sync (`R3.AC2`). Write the new lines in one `Write`, then `Sync` (`R2.AC2`, `NFR2`). When the file was created, sync the folder `board/` too.
 6. Call the follow-up, when given, with the caller's event as written and the state after it, while the lock is held (`R2.AC5`). Its error is returned, and the event stays (`R2.AC6`).
 7. Close the lock file, which releases the lock.
 
 The lock file and the log are two files: a reader opens the log without the lock, and a writer never replaces the log, so the inode a reader holds is the one writers append to.
 
-`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=` after any spaces. The value is the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`; a comment after the closing quote is ignored. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
+`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=` after any spaces or tabs. The value is the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`; a comment after the closing quote is ignored. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
 
 ### Verify
 
