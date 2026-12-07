@@ -123,3 +123,8 @@ func commits(data map[string]any, key string) map[string]string {
 	}
 	return out
 }
+
+func count(data map[string]any, severity string) int {
+	counts, _ := data["counts"].(map[string]any)
+	return int(number(counts, severity))
+}

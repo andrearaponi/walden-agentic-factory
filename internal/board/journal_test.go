@@ -16,8 +16,9 @@ func opened(seq int64) Event {
 
 // journal is a log in memory with its state.
 type journal struct {
-	t *testing.T
-	s *State
+	t  *testing.T
+	s  *State
+	at string // the time of the next event; at0 when empty
 }
 
 func newJournal(t *testing.T) *journal {
@@ -36,6 +37,9 @@ func (j *journal) add(e Event) error {
 		return err
 	}
 	out.Seq, out.At = j.s.LastSeq+1, at0
+	if j.at != "" {
+		out.At = j.at
+	}
 	return Apply(j.s, out)
 }
 

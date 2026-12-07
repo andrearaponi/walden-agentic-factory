@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:23:29Z
+last_modified: 2026-12-07T20:24:40Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -130,7 +130,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R6_AC3_", "./internal/board"]
       expect_output: "--- PASS: TestEventLog_R6_AC3_"
       covers: ["R6.AC3"]
-- [ ] 3. Fold the events into the state, with the phase of every item and the round steps
+- [x] 3. Fold the events into the state, with the phase of every item and the round steps
   - Requirements: `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `R7.AC10`, `R7.AC11`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `NFR1`
   - Design: Architecture ("The state", "Prepare, Check, Apply, Fold"), Verification Plan
   - Verification:
