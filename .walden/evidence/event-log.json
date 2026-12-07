@@ -1518,6 +1518,94 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-07T20:32:41Z"
+    },
+    "7": {
+      "task_fingerprint": "sha256:a5b340dc7bc98237803df7399ba4e380d209aa6eb4ee20cffe4ba165a73c6ea2",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:66ac393750ea7823987b07e33ef62eebd43a09c59719e9a5ef706f6e7370ffed"
+      },
+      "requirements_fingerprint": "sha256:ee22d386d4a170cf23c7d913bb144db28daaf0209dbb05c897559d303ba972cf",
+      "design_fingerprint": "sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3",
+      "tasks_fingerprint": "sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd",
+      "code_identity": "sha256:66ac393750ea7823987b07e33ef62eebd43a09c59719e9a5ef706f6e7370ffed",
+      "tree": {
+        "commit": "4a4b431d11139dbf202437bf86448573115527a0",
+        "paths": {
+          "internal/cli/endtoend_test.go": "100644:1a7231f31fd0f8280faa8384269f4c4682e15cd8"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:a658175bfde93520b64e283f639bf571b2f4b3d5887db92674e7cb357e4a267f",
+          "C4": "sha256:9a9bfe64bd17473563b392b9c3a912f50ef24dd3be476b592dc3db63de498878",
+          "NFR4": "sha256:b514ad442aad0d84711e38ec6b21a5f31237d762469527f82275261e20797afb",
+          "R10.AC5": "sha256:3629e17521bd4f5475198bacc86c6177512a1026b4ca27f8356478add5eba78a",
+          "R9.AC1": "sha256:2274d2e715b19bfbd997e8ed4040f78bd9d337c5ad7c79c0ae103b0057673493",
+          "R9.AC3": "sha256:777d7371828b0a3ed832ebfb404ed1b048ed9a6ed1830b6999fb8a11310e063e"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_EndToEnd_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:23ddef30c5928a65bc59a34a879b511ae7e60f7642365acce2f3324b46d9f86b",
+          "duration_ms": 265
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(gofmt -l .) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./... \u0026\u0026 echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c0270e43f223135edafcb35263a08402ce2811843a11b95758bc0acb9dba65b3",
+          "duration_ms": 67
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:56fe7138e1e1464b3fadf6438401fe29e5743de3249d9cd19f1704d6f85ff1c7",
+          "duration_ms": 5
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b06936fd6676f7be7695f4cf9c40f49c2368a11b4badb3070b8e845d41892d1f",
+          "duration_ms": 4
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T20:33:02Z"
     }
   }
 }

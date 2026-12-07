@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:32:41Z
+last_modified: 2026-12-07T20:33:02Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -290,7 +290,7 @@ Conventions of every task below:
     - command: ["bash", "tests/init.test.sh"]
       expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
       timeout: 15m
-- [ ] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
+- [x] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
   - Requirements: `R9.AC1`, `R9.AC3`, `R10.AC5`, `NFR4`, `C3`, `C4`
   - Design: Verification Plan
   - Verification:
