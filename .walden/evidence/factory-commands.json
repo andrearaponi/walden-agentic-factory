@@ -1,0 +1,140 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "factory-commands",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:6c22f5cd62e7f471bdd1b7ca37560f9781c6e17d01a9c2fd9666a67d8e0d377f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:457ba7bde77435ec03022f05060f9fd96a07657f399c36d112eb766c1a6ab07f"
+      },
+      "requirements_fingerprint": "sha256:7ad3b04101978e9619ee4312eb9326ed85ebf09489c7c54fd83ea915952591aa",
+      "design_fingerprint": "sha256:376960f0f15f64ed6199d93fefd807e00a88489f8793b9289687e120b2e82eec",
+      "tasks_fingerprint": "sha256:6403e18e98ae72ed8dcd60df5355d77c59a5821c193bb14092622eeb39cea371",
+      "code_identity": "sha256:457ba7bde77435ec03022f05060f9fd96a07657f399c36d112eb766c1a6ab07f",
+      "tree": {
+        "commit": "5726e34157ee7da2c25c1a43802da3f2331d693f",
+        "paths": {
+          "internal/git/git.go": "100644:689adb059529d42df3d7b4af48d972ae38d5ba08",
+          "internal/git/git_test.go": "100644:9cac0871d980f2d0eb2803cb8e9727296448f749",
+          "internal/herdr/herdr.go": "100644:b8ab92f17adb8bedf09b575e6bf4448e10237061",
+          "internal/herdr/herdr_test.go": "100644:a6933656508a9f780bd36e76e0eef79970d44191",
+          "internal/herdr/herdrtest/fake.go": "100644:9e449a4d5d58fb0c04da40c0ee8778185bde4988",
+          "internal/herdr/herdrtest/fake_test.go": "100644:a9c4b3fb6f6815c446d64c68391a4d30160cd54f",
+          "internal/walden/walden.go": "100644:ee1635ca15c42bb8b90610101b3432ac565bec6a",
+          "internal/walden/walden_test.go": "100644:b9d44c8cd6e5613f05a4a495170b64831b536b57",
+          "internal/walden/waldentest/fake.go": "100644:1fe5356fb349c895df7ab06f41e9ff2c39cf9131",
+          "internal/walden/waldentest/fake_test.go": "100644:6a6a445b2f5a3d11779263f30a3581d7583b6cbc"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:165d086c6fe8e25e2ad5c982b0535a18a47151a44b14e012724bdf1d058bdfac",
+          "C3": "sha256:f21732e8b1abded9d4d0c22c505b437a85b0a38054b447a01266229b9e1f3946",
+          "NFR1": "sha256:b59a560499e1ca40031ec842c2c8a7f382e24743159613c5eac4bd1593e147d1",
+          "NFR2": "sha256:58eb53defad5f2682bc5232c3ccb98287c4c02975f712722fd251d350c90686c",
+          "NFR3": "sha256:e276eb5ef5bc26bc9bde92524ac2e5ca7db0864e0530dfbcb38b34b243db7cd4"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_Git_",
+            "./internal/git"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a63a512136a4e2edcc94a89271d48c7d1636cc52e11f23697cfb202954d8a638",
+          "duration_ms": 244
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_C3_HerdrCLI",
+            "./internal/herdr"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:00b2158ea2d23ac00a42ba244992aeb893b578205b6293dc81441f04e3aacadc",
+          "duration_ms": 133
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_C3_WaldenCLI",
+            "./internal/walden"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:87f3ab7c58753325f5fa18e4aaa9ec9ca7addf03242b0bbbd8aa82f41944265a",
+          "duration_ms": 134
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_NFR2_HerdrFake",
+            "./internal/herdr/herdrtest"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a651f787a14604fcb87a87815bb858547ff1e7b1b8acf7adbd61d8ccd95a471e",
+          "duration_ms": 126
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_NFR2_WaldenFake",
+            "./internal/walden/waldentest"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:01d4e629af195bd2790d31190818cd9ee975d8478312b2a804085b8a1578a1af",
+          "duration_ms": 130
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/git ./internal/herdr/... ./internal/walden/...) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'outside programs: standard library only'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:710d4c1255c7a483f17a34bf351d403ed04f44aa1b516a114cdef08704e76dee",
+          "duration_ms": 20
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T20:45:56Z"
+    }
+  }
+}

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:40:15Z
-last_modified: 2026-12-07T20:40:15Z
+last_modified: 2026-12-07T20:45:56Z
 approved_fingerprint: sha256:6403e18e98ae72ed8dcd60df5355d77c59a5821c193bb14092622eeb39cea371
 source_design_approved_at: 2026-12-07T20:40:15Z
 source_design_fingerprint: sha256:376960f0f15f64ed6199d93fefd807e00a88489f8793b9289687e120b2e82eec
@@ -28,7 +28,7 @@ Conventions of every task below:
 - **Shared files.** `internal/cli/commands.go` and `Env` with `event-log` (merged first); the package of `board-views`, called and never changed (merged first, before task 9); `internal/cli/prompt.go` and `internal/herdr` with `factory-wait`, which this feature precedes.
 - **The end-to-end test,** `TestCommands_EndToEnd_Handover` in `internal/cli` (task 10): it builds `./cmd/factory` into `<tmp>/bin/factory`, puts the scripts `herdr` and `walden` in `<tmp>/bin/`, and checks at its start that they are there. Each child gets an environment built whole: `PATH` the test's `bin/` and the folders of `git` and `sh`, `HERDR_PANE_ID` the pane of the step's agent or the empty string, `HOME` a folder of the test, the git configuration of the fixture. It runs `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify`, and asserts the exit codes, the types of the events in order, the closing line that `review submit` printed, the arguments that the script `herdr` recorded for the prompts, and an exit 0 of `log verify`. It covers no criterion of its own: each criterion has its test.
 - **Proofs run when this plan was written.** Every proof was run once on this worktree at the merge of the approved specification of `event-log` (`fe699f5`, no Go code): the 111 steps of `go test` and the two steps of `go list` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of the whole seconds printed `no test waits whole seconds` and holds today, as a guard must, and task 10 fails through its other steps. Once `event-log` is merged, the steps of `go test` fail with `testing: warning: no tests to run` and no `--- PASS:` line until their test exists. The form of a step was checked in a scratch module outside the repository: with only `TestCommands_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestCommands_R4_AC1_ItemAdd` added, it printed `--- PASS: TestCommands_R4_AC1_ItemAdd`. The guard of whole seconds printed the line `want := 10 * time.Second` and passed over `10 * time.Second // NFR4 bound`.
-- [ ] 1. Reach git, Herdr and Walden through one package each, with a fake for Herdr and for Walden
+- [x] 1. Reach git, Herdr and Walden through one package each, with a fake for Herdr and for Walden
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`
   - Design: Architecture (the table of packages), Verification Plan ("The fakes", "The real command lines")
   - Verification:
