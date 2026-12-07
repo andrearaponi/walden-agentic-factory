@@ -36,8 +36,9 @@ while IFS= read -r template; do
 done < <(cd "$SKILL/assets/factory" && find . -type f | sed 's|^\./||' | sort)
 expect_eq "the factory has the $count files of assets/factory" "$missing" ""
 
+# bin/factory is built from the source and embeds SKILL.md, which names the placeholders.
 expect_eq "no placeholder of the templates is left" \
-  "$(grep -rlE '\{\{(FACTORY|NAME|PREFIX)\}\}' "$F" | tr '\n' ' ')" ""
+  "$(grep -rlE '\{\{(FACTORY|NAME|PREFIX)\}\}' "$F" | grep -vxF "$F/bin/factory" | tr '\n' ' ')" ""
 expect_grep "PLAN.md names the folder of the factory" "^Factory folder: \`$F\`" "$F/PLAN.md"
 
 # A role sends an agent to a borrowed skill by its full path: the file must be there.
@@ -141,8 +142,8 @@ expect_grep "--update-scripts keeps the plan" '^a line of the operator$' "$F/PLA
 # that skill has every script, and its line in the report.
 mkdir -p "$SCRATCH/skill"
 cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SCRATCH/skill/"
-for part in go.mod cmd internal; do
-  if [ -e "$SKILL/$part" ]; then cp -R "$SKILL/$part" "$SCRATCH/skill/"; fi
+for part in "$SKILL/go.mod" "$SKILL/cmd" "$SKILL/internal" "$SKILL"/*.go; do
+  if [ -e "$part" ]; then cp -R "$part" "$SCRATCH/skill/"; fi
 done
 mkdir -p "$SCRATCH/skill/scripts/__pycache__"; echo "bytecode" > "$SCRATCH/skill/scripts/__pycache__/status.cpython-39.pyc"
 "$SCRATCH/skill/scripts/factory-init.sh" "$SCRATCH/second" --name "second round" --prefix s > "$SCRATCH/second.out" 2>&1

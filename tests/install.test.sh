@@ -279,6 +279,7 @@ if [ -d "$SKILL/cmd/factory" ]; then
   cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/install.sh" \
     "$SKILL/go.mod" "$SKILL/cmd" "$REPO/"
   if [ -d "$SKILL/internal" ]; then cp -R "$SKILL/internal" "$REPO/"; fi
+  for part in "$SKILL"/*.go; do if [ -e "$part" ]; then cp "$part" "$REPO/"; fi; done
   rm -f "$REPO/scripts/factory"
   git init -q -b main "$REPO"
   tgit -C "$REPO" add -A; tgit -C "$REPO" commit -q -m "this tree"

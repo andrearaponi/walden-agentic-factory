@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:30:29Z
+last_modified: 2026-12-07T20:32:41Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -280,7 +280,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC1_", "./internal/eventlog"]
       expect_output: "--- PASS: TestEventLog_R7_AC1_"
       covers: ["R7.AC1"]
-- [ ] 6. Copy the root package `skill.go` into the trees that the install and init tests build
+- [x] 6. Copy the root package `skill.go` into the trees that the install and init tests build
   - Requirements: `C1`
   - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
   - Verification:

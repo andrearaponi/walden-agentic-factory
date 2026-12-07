@@ -1462,6 +1462,62 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-07T20:30:29Z"
+    },
+    "6": {
+      "task_fingerprint": "sha256:a83a6d6222917018e880f9f3b90d2c0c5e10cb7384256f425a225089a47511fa",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:2d58dedaab457f2a490126cac8fde095f44719384cfee043c588128d0f99e933"
+      },
+      "requirements_fingerprint": "sha256:ee22d386d4a170cf23c7d913bb144db28daaf0209dbb05c897559d303ba972cf",
+      "design_fingerprint": "sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3",
+      "tasks_fingerprint": "sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd",
+      "code_identity": "sha256:2d58dedaab457f2a490126cac8fde095f44719384cfee043c588128d0f99e933",
+      "tree": {
+        "commit": "ca8e403f44280df19b5b17e71d38d203f56d00cd",
+        "paths": {
+          "tests/init.test.sh": "100755:b6f35b4d93f7683261c21b6c0bd0eed1825058fb",
+          "tests/install.test.sh": "100755:fc7fc7a8d961325ef9d51c8df1f9cb3e0220eb26"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:921d1baa1da754bef87f9b3e8166791f7f2ccfd2be50352d241111c7844c1ffa"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/install.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d0bbf6600920b01876d856b06a2d11cf36a8d2b2a5a0afc38acca3d4518fcd58",
+          "duration_ms": 2075
+        },
+        {
+          "command": [
+            "bash",
+            "tests/init.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5c5a17abf049ababbc6723785ffdd5d5f1b92bdf969a68e9854fb7de5b40ec54",
+          "duration_ms": 5665
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T20:32:41Z"
     }
   }
 }
