@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-07T19:11:35Z
-last_modified: 2026-12-07T19:11:35Z
-approved_fingerprint: sha256:7b6544d1caa26e1e58deae9b36fa943b5aafe5d0e28e684ec32340ca123e1e17
+status: in-review
+approved_at: 
+last_modified: 2026-12-07T19:15:46Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -48,11 +48,11 @@ In this document:
 #### Acceptance Criteria
 
 1. `R1.AC1` The system SHALL keep the events of a round in the file `board/events.jsonl` of the factory folder, one event per line, each line ending with a newline.
-   - Acceptance check: after three appends to a new factory folder, the file has exactly three newline-terminated lines and each parses as one JSON object.
+   - Acceptance check: after three appends to a new factory folder, the file has exactly four newline-terminated lines, `log.opened` (`R1.AC7`) and the three events, and each parses as one JSON object.
 2. `R1.AC2` The system SHALL write every event as one JSON object with exactly the fields `seq`, `at`, `actor`, `type`, `item`, `ref`, `data` and `text`, in that order.
    - Acceptance check: the keys of every line of a log written by the binary, read in order, are those eight names; a log line with a ninth key or a missing key fails `factory log verify`.
 3. `R1.AC3` The system SHALL give the first event of a log `seq` 1 and every later event the `seq` of the event before it plus 1.
-   - Acceptance check: the `seq` values of a log of 50 appended events are 1 to 50 in file order.
+   - Acceptance check: after 50 appends to a new factory folder, the `seq` values of the log are 1 (`log.opened`) to 51 in file order.
 4. `R1.AC4` The system SHALL set `at` to the time of the clock it is given, in UTC, as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
    - Acceptance check: an append with a clock fixed at 2026-12-07 09:03:41.207 in the zone UTC+01:00 writes `"at": "2026-12-07T08:03:41.207Z"`.
 5. `R1.AC5` IF the clock reads a time earlier than the `at` of the last event of the log, THEN the system SHALL write the `at` of that last event.
