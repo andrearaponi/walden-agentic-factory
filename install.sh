@@ -7,6 +7,9 @@
 # committed on the branch you are on, into ~/.agents/skills/walden-agentic-factory, where pi
 # looks for skills. A copy that is already there is replaced.
 #
+# A commit that has cmd/factory has the source of the factory command. The script builds it
+# from that commit with go, and puts it in the copy as scripts/factory.
+#
 # Claude Code looks in ~/.claude/skills/: the script puts a link there when ~/.claude
 # exists. --claude makes the link in any case, and --no-claude never.
 #
@@ -52,6 +55,15 @@ for part in "${PARTS[@]}"; do
     echo "install: the commit you are on has no $part" >&2; exit 1
   fi
 done
+# A commit from before the factory command is installed without it, and without go.
+command_source=no
+if git -C "$ROOT" cat-file -e "HEAD:cmd/factory" 2> /dev/null; then
+  command_source=yes
+  if ! command -v go > /dev/null 2>&1; then
+    echo "install: no go in PATH: the commit you are on has the source of the factory command, and go builds it. README.md, \"Check what you need\", says which Go" >&2
+    exit 1
+  fi
+fi
 
 SKILLS="$HOME/.agents/skills"
 DEST="$SKILLS/$NAME"
@@ -145,6 +157,19 @@ tar -xf "$work/skill.tar" -C "$work/new"
 for part in "${PARTS[@]}"; do
   if [ ! -e "$work/new/$part" ]; then echo "install: $part could not be copied" >&2; exit 1; fi
 done
+# The command is built from the commit too, never from the working folder, and before the
+# old copy is touched: a build that fails replaces nothing. GOWORK=off and -buildvcs=false
+# keep a go.work or a repository above the work folder out of it.
+if [ "$command_source" = yes ]; then
+  mkdir "$work/src"
+  git -C "$ROOT" archive --format=tar -o "$work/src.tar" HEAD
+  tar -xf "$work/src.tar" -C "$work/src"
+  if ! (cd "$work/src" && GOWORK=off CGO_ENABLED=0 GOOS='' GOARCH='' \
+    go build -trimpath -buildvcs=false -o "$work/new/scripts/factory" ./cmd/factory); then
+    echo "install: go could not build the factory command: nothing was replaced" >&2
+    exit 1
+  fi
+fi
 if [ -d "$DEST" ]; then mv "$DEST" "$work/old"; fi
 if ! mv "$work/new" "$DEST"; then
   echo "install: the skill could not be put in $DEST" >&2
@@ -180,6 +205,7 @@ version=$(sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$DEST/SKILL.md" | 
 commit=$(git -C "$ROOT" describe --tags --always 2> /dev/null || echo "an unknown commit")
 echo "installed: $NAME ${version:-without a version}, from $commit"
 echo "  for pi:          $DEST"
+if [ "$command_source" = yes ]; then echo "  factory command: $DEST/scripts/factory, built from that commit"; fi
 case "$link" in
   new) echo "  for Claude Code: $LINK -> $shown" ;;
   keep) echo "  for Claude Code: $LINK, the link that was there" ;;
@@ -192,7 +218,7 @@ fi
 if [ "$link" != no ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
   echo "  CLAUDE_CONFIG_DIR is set to $CLAUDE_CONFIG_DIR: a Claude Code that keeps its skills there does not look in $CLAUDE_SKILLS"
 fi
-if [ -n "$(git -C "$ROOT" status --porcelain -- "${PARTS[@]}" 2> /dev/null)" ]; then
+if [ -n "$(git -C "$ROOT" status --porcelain -- "${PARTS[@]}" go.mod cmd internal 2> /dev/null)" ]; then
   echo "  what is not committed in $ROOT was not installed: the copy is the commit"
 fi
 echo "Nothing else was installed. README.md, \"Check what you need\", lists what a factory needs."

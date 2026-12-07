@@ -23,6 +23,10 @@ unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_
 export FACTORY_LOW_DISK_GB=0
 export FACTORY_LOCK_STALE_MIN=0
 
+# factory-init.sh and install.sh build the factory command with go. A test that gives them
+# another HOME must not make go compile the standard library again.
+if command -v go > /dev/null 2>&1; then GOCACHE=$(go env GOCACHE); export GOCACHE; fi
+
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
@@ -143,6 +147,42 @@ if [ "$1 $2" = "agent list" ]; then echo '{"result": {"agents": []}}'; exit 0; f
 exit 1
 EOF
   chmod +x "$FAKE/herdr"
+}
+
+# stand_in_command <folder> <word>: the source of a small factory command in that folder,
+# which says the word. `hold <file>` makes the file and runs until its input ends.
+stand_in_command() {
+  mkdir -p "$1/cmd/factory"
+  printf 'module example.invalid/factory\n\ngo 1.21\n' > "$1/go.mod"
+  cat > "$1/cmd/factory/main.go" <<EOF
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+func main() {
+	if len(os.Args) > 2 && os.Args[1] == "hold" {
+		os.WriteFile(os.Args[2], nil, 0o644)
+		io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	fmt.Println("$2")
+}
+EOF
+}
+
+# without_go: a folder for PATH, in $NOGO, with what the scripts run and no go.
+without_go() {
+  local tool path
+  NOGO="$SCRATCH/no-go"
+  mkdir -p "$NOGO"
+  for tool in bash sh env git python3 awk sed grep find sort tr head tail cat cp mv rm ln mkdir rmdir \
+    chmod cmp date mktemp tar gzip dirname basename readlink uname; do
+    path=$(command -v "$tool") && ln -sf "$path" "$NOGO/$tool"
+  done
 }
 
 # wait_for <file> [seconds]: until the file exists. It gives up after the limit, 10 seconds.
