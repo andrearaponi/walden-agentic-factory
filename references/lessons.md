@@ -173,6 +173,13 @@ The round of 2026-12-04 (five features delivered in one pull request):
 
 So, when features ship together, the whole suite runs at integration and not in each feature's last task. And a pull request merges only when every CI job has finished.
 
+The round that released version 0.3.0 of this skill:
+- The reviewer read the documentation after the final verify of five features had passed, and found a major in the release notes. The fix changed only text, and the verify ran again: about 55 minutes.
+- The version bump was planned as a step of the delivery. At integration it broke two acceptance criteria, which pinned the version and the heading of the unreleased changes. It took a revision, a new item, a reading and three approvals, about 1 h 30 min, after every other item was integrated.
+- A revision was first written in the integration worktree. `bin/approve.sh` refused it, as it is made to, and one round of questions was lost. The rule was in the script, and no text said it.
+
+So the documentation is read before the final verify, a release is an item of the Queue from the start, and the integration worktree only receives merges.
+
 ## 6. The orchestrator must not stop
 
 What happened:

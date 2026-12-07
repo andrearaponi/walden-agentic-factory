@@ -127,7 +127,7 @@ Items that pass alone can fail together. Follow [references/integration-and-deli
 ### 6. Deliver
 
 1. Agree the shape of the pull requests: one per repository from the integration branch when the items are many or touch the same files, otherwise one per item.
-2. Commit everything else that the repository still gets: the documentation, its screenshots, the ticks of a changelog. The plan names the last of them.
+2. Commit everything else that the repository still gets: the documentation, its screenshots, the ticks of a changelog. The plan names the last of them. Have the reviewer read these changes, and have what it finds fixed, before the final verify.
 3. Validate the specifications with the Walden version of each repository's CI: `bin/validate-ci-walden.sh <worktree>`.
 4. Have the final verify run, as the last commit. On a merged tree the evidence of the items is stale, and any commit after the verify makes it stale again. One run can take hours: the plan has the time.
 5. Check each head you are about to push: `bin/preflight-delivery.sh <worktree> --all`. It refuses a tracked file that names this machine or the factory folder, and Walden evidence older than the last commit.
