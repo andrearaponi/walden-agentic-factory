@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T11:22:38Z
-last_modified: 2026-12-07T11:29:06Z
+last_modified: 2026-12-07T11:29:58Z
 approved_fingerprint: sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7
 source_design_approved_at: 2026-12-07T08:04:18Z
 source_design_fingerprint: sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905
@@ -795,7 +795,7 @@ Conventions of every task below:
     - `r15_ac5`: `gate q5`; two calls `--poll 1`, each once the one before waits; `kill -KILL` to the group of each and `await_end` of each; `go`; the test waits for the holder. The test's clock, `within 5 … <with-lock> q5 --poll 30 -- touch <marker>`, the clock: 0, the marker exists, under 2 seconds, then `$LOCKS/q5.queue` holds no file and `$LOCKS` no file whose name starts with `.q5.queue.`. Then `within 5 … sh -c 'mkdir -p "$1" && echo "$$ /gone" > "$1/1" && exec "$2" q5b --poll 30 -- touch "$3"' sh "$LOCKS/q5b.queue" "$WITH_LOCK" <marker b>`, timed the same way: 0, marker b exists, under 2 seconds, and `$LOCKS/q5b.queue` holds no file (finding 0.6: without its rule the call waits on a free lock until `within` kills it).
     - Cost: about 9 seconds for `r15_ac3`, 14 for `r15_ac4`, 5 for `r15_ac5`.
 
-- [ ] 25. Say in the waiting line how many live calls wait before the call, and which one is first while the lock is free
+- [x] 25. Say in the waiting line how many live calls wait before the call, and which one is first while the lock is free
   - Requirements: `R15.AC7`
   - Design: Architecture ("The queue of a resource": the waiting line, the line of a call that gives up), Failure Modes And Tradeoffs ("a pid used again"), Verification Plan (revision `lock-queue`: `r15_ac7`), Testability Matrix (row `R15.AC7`, gap line `R15.AC7`)
   - Verification:

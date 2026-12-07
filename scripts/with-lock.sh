@@ -437,18 +437,28 @@ while :; do
       { IFS= read -r _telemetry_holder_pane < "$LOCK/pane"; } 2> /dev/null || true
     fi
   fi
+  behind=""
+  if [ "$AHEAD" -eq 1 ]; then behind="1 call waits before this one"
+  elif [ "$AHEAD" -gt 1 ]; then behind="$AHEAD calls wait before this one"; fi
+  # With the lock free, what the call waits for is the first one: the line names its process and
+  # its file, which is what to look at when it never takes its turn.
+  free_for=""
+  if [ -n "$behind" ] && [ ! -d "$LOCK" ]; then free_for="$behind; the first is $FIRST_LINE ($FIRST_FILE)"; fi
   if [ "$TIMEOUT" -gt 0 ] && [ "$waited" -ge "$TIMEOUT" ]; then
-    echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
+    # bin/telemetry.py reads "is still held after <s>s" (scripts/telemetry_commands.py).
+    echo "with-lock: $RES is still held after ${waited}s (${free_for:-$owner})" >&2
     exit 75
   fi
   # Each sleep is --poll seconds, and no more than the time left, so that a limit shorter than
   # the poll is kept to the second. The call gives up one try after it has slept its limit.
   nap=$POLL
   if [ "$TIMEOUT" -gt 0 ] && [ $((TIMEOUT - waited)) -lt "$nap" ]; then nap=$((TIMEOUT - waited)); fi
-  if [ -n "$pid" ] && ! holder_pid_runs; then
-    echo "with-lock: $RES is held by process group $(cat "$LOCK/group" 2> /dev/null || true) of a holder that is gone ($owner); waiting ${nap}s" >&2
+  if [ -n "$free_for" ]; then
+    echo "with-lock: $RES is free; $free_for; waiting ${nap}s" >&2
+  elif [ -n "$pid" ] && ! holder_pid_runs; then
+    echo "with-lock: $RES is held by process group $(cat "$LOCK/group" 2> /dev/null || true) of a holder that is gone ($owner)${behind:+; $behind}; waiting ${nap}s" >&2
   else
-    echo "with-lock: $RES is held ($owner); waiting ${nap}s" >&2
+    echo "with-lock: $RES is held ($owner)${behind:+; $behind}; waiting ${nap}s" >&2
   fi
   if [ "$_telemetry_on" = 1 ]; then
     # Bash runs a trap after its command in the foreground ends, and at once during wait.

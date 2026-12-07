@@ -1682,6 +1682,53 @@
       "result": "passed",
       "verified_at": "2026-12-07T11:29:06Z"
     },
+    "25": {
+      "task_fingerprint": "sha256:b6358676cd99dfa7520cf4347733b6cfd87d4e7fb4a8eb29ce3cb8b953162249",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:df2285dfdf1d938a93fe1f9c6422e49621c7ae5bb55648a2aa2d42508ebc504b"
+      },
+      "requirements_fingerprint": "sha256:47506146fbdec334cda8934f3415c60bb65a38303ce7b178587b7e334dfcc158",
+      "design_fingerprint": "sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905",
+      "tasks_fingerprint": "sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7",
+      "code_identity": "sha256:df2285dfdf1d938a93fe1f9c6422e49621c7ae5bb55648a2aa2d42508ebc504b",
+      "tree": {
+        "commit": "1afdc65b9ca2f653c7713c2de287c0da1cc79adc",
+        "paths": {
+          "scripts/with-lock.sh": "100755:31401aac92a8137304b58d7ffa1448bca2026be2",
+          "tests/with-lock.test.sh": "100755:9dbdf404630fbe8d3ae842dd2f46d7a7f1d07ada"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R15.AC7": "sha256:6432704c5018689337e51ebece40ab01f4c457666b2b65151a540c969dc32acb"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh",
+            "R15.AC7"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5581483a4db2dbc121859021e5cef29dde33a328e73b14604934acbc2646d1fb",
+          "duration_ms": 4065
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T11:29:58Z"
+    },
     "3": {
       "task_fingerprint": "sha256:4d53fb7605df32d5b42de5ea10da9bda8c020d459ad3dd05ca4f5bde5c5c3b84",
       "task_fingerprint_scheme": "walden/task-definition/v2",

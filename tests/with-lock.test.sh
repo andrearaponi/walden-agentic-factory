@@ -683,7 +683,42 @@ first"
   queue_empty q6
   end_crit
 }
-r15_ac7() { begin_crit R15.AC7; fail "not written yet"; end_crit; }
+r15_ac7() {
+  begin_crit R15.AC7
+  local d="$SCRATCH/q7" n pids="" call x y
+  gate q7 || { end_crit; return; }
+  for n in 1 2 3; do
+    start_bg "$d/$n.out" "$d/$n.err" "$WITH_LOCK" q7 --poll 1 -- true
+    pids="$pids $n:$BGPID"
+    waits "$d/$n.err"
+  done
+  : > "$d/go"
+  for call in $pids; do ends "call ${call%:*}" "${call#*:}" 0; done
+  ends "the holder of q7" "$GATE" 0
+  expect_grep "the third call says that 2 calls wait before it" '^with-lock: .*; 2 calls wait before this one;' "$d/3.err"
+  expect_grep "the second call says that 1 call waits before it" '^with-lock: .*; 1 call waits before this one;' "$d/2.err"
+  queue_empty q7
+  # A free lock whose turn is that of a stopped call, which is live: the calls behind it name it.
+  gate q7b || { end_crit; return; }
+  start_bg "$d/x.out" "$d/x.err" "$WITH_LOCK" q7b --poll 1 -- true
+  x=$BGPID; waits "$d/x.err"
+  kill -STOP "$x" 2> /dev/null
+  : > "$d/go"
+  ends "the holder of q7b" "$GATE" 0
+  within 10 "$d/z.out" "$d/z.err" "$WITH_LOCK" q7b --timeout 1 --poll 1 -- true
+  expect_eq "a call that gives up on a free lock exits 75" "$?" "75"
+  expect_grep "and its line names the first call" \
+    "^with-lock: q7b is still held after [0-9]+s \(1 call waits before this one; the first is $x " "$d/z.err"
+  start_bg "$d/y.out" "$d/y.err" "$WITH_LOCK" q7b --poll 1 -- true
+  y=$BGPID; waits "$d/y.err" 'is free'
+  kill -CONT "$x" 2> /dev/null
+  expect_grep "the waiting line of a free lock names the first call" \
+    "^with-lock: q7b is free; 1 call waits before this one; the first is $x " "$d/y.err"
+  ends "the stopped call" "$x" 0
+  ends "the call behind it" "$y" 0
+  queue_empty q7b
+  end_crit
+}
 
 # --- What holds today -------------------------------------------------------------------
 before_checks() {
