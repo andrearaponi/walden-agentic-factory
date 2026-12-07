@@ -28,7 +28,7 @@ bin/worktree.sh integration <repo> <checkout>     # wt/<repo>/_integration, loca
 ```
 
 - **Never push an integration branch.** It has no upstream on purpose.
-- **The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head, with `bin/worktree.sh add <repo> <checkout> <feature> --base <integration branch>`. `bin/approve.sh` approves no specification in the integration worktree.
+- **The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head, with `bin/worktree.sh add <repo> <checkout> <feature> --base <integration branch>`. `bin/approve.sh` approves no specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence are committed on the release branch, in a worktree of its own (section 6).
 - **Predict the conflicts first,** read-only: `git merge-tree --write-tree <branch-a> <branch-b>` for each pair of item branches. The table tells who must talk to whom. Start from the files that the boards name under "Shared files": two items that change one file were known before either was built.
 - **Merge in the order of delivery:** the repository that owns a contract before the ones that consume it; inside a repository, an item before the items based on it.
 - **One merge per item,** with recorded resolutions:
@@ -94,7 +94,7 @@ A disposable environment is safer. The operator's own has their real data, which
 - **one per item** when the items are few and independent. It is what most repositories' rules ask for; say so in the description when you depart from it.
 
 **Prepare,** without pushing, in this order:
-1. a release branch from each integration branch, on top of the current base;
+1. a release branch from each integration branch, on top of the current base, in a worktree of its own: `bin/worktree.sh add <repo> <checkout> <name> --base <integration branch>`. What the next steps commit goes there;
 2. every change that the repository still gets: the documentation, its screenshots and other images, and the ticks of the roadmap or the changelog in a commit of their own. The plan names the last of them, under "Integration and delivery";
 3. the reviewer's reading of those changes, and the fixes of what it finds. It comes before the final verify, because a fix of the text after the verify makes the evidence stale;
 4. the specifications validated with the CI's Walden: `bin/validate-ci-walden.sh <worktree>`. Run locally whatever else the CI checks and is cheap to run. A CI job that checks the evidence of every feature can fail for a feature the pull request never touched;
