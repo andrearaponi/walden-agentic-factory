@@ -116,6 +116,11 @@ LOCK="$LOCKS/$RES.lock"
 DIRTY="$LOCKS/$RES.dirty"
 PRE="$ROOT/hooks/$RES.pre.sh"
 POST="$ROOT/hooks/$RES.post.sh"
+# The queue of the resource, one file per waiting call named by its turn, and the own file of
+# this call, from which its turn is linked. TURN is empty until the call joins.
+QUEUE="$LOCKS/$RES.queue"
+MINE="$LOCKS/.$RES.queue.$$"
+TURN=""; AHEAD=0; FIRST_FILE=""; FIRST_LINE=""; LARGEST=0
 
 now() { date -u +%FT%TZ; }
 # with_lock_span <status>: the span of this run, with the status the call ends with.
@@ -161,6 +166,7 @@ _telemetry_die() {
   _telemetry_signal=1
   trap - EXIT HUP INT TERM
   if [ -n "$_telemetry_sleep" ]; then kill "$_telemetry_sleep" 2> /dev/null || true; fi
+  queue_leave
   with_lock_span $((128 + $1))
   kill -s "$2" $$
 }
@@ -226,6 +232,89 @@ refuse() {
   exit 76
 }
 
+# queue_line <file>: the line of a file of the queue, `<pid> <factory folder>`, in $LINE; empty
+# when the file is not there.
+LINE=""
+queue_line() {
+  LINE=""
+  { IFS= read -r LINE < "$1"; } 2> /dev/null || true
+}
+# queue_largest: the largest turn of the queue, in $LARGEST; 0 when it has none.
+queue_largest() {
+  local e name
+  LARGEST=0
+  for e in "$QUEUE"/*; do
+    name=${e##*/}
+    case "$name" in ''|*[!0-9]*) continue ;; esac
+    if [ $((10#$name)) -gt "$LARGEST" ]; then LARGEST=$((10#$name)); fi
+  done
+}
+# queue_link <number>: links the own file of the call at the first free number from <number> on,
+# which becomes its turn. ln does not replace a name, so two calls never get one number, and a
+# file has its whole line from the moment it has its name. Fails when the name cannot be made.
+queue_link() {
+  local n=$1
+  while ! ln "$MINE" "$QUEUE/$n" 2> /dev/null; do
+    if [ ! -e "$QUEUE/$n" ]; then return 1; fi
+    n=$((n + 1))
+  done
+  TURN=$n
+}
+# queue_join: gives the call the turn after the last one.
+queue_join() {
+  [ -d "$QUEUE" ] || mkdir -p "$QUEUE" 2> /dev/null
+  queue_largest
+  { printf '%s %s\n' "$$" "$ROOT" > "$MINE"; } 2> /dev/null
+  if ! queue_link $((LARGEST + 1)); then
+    rm -f "$MINE"
+    echo "with-lock: cannot join the queue of $RES: waiting without a turn" >&2
+  fi
+}
+# queue_ahead: the live calls that wait before this one: their number in $AHEAD, and the file and
+# the line of the first one in $FIRST_FILE and $FIRST_LINE. It removes the files of calls that
+# are gone. A call whose own turn was removed, by hand or by another call, links it again, before
+# the count: a turn that moves back has the calls it passed before it.
+queue_ahead() {
+  local e name n pid first=0
+  if [ -n "$TURN" ]; then
+    queue_line "$QUEUE/$TURN"
+    if [ "${LINE%% *}" != "$$" ]; then
+      [ -e "$MINE" ] || { printf '%s %s\n' "$$" "$ROOT" > "$MINE"; } 2> /dev/null
+      if ! ln "$MINE" "$QUEUE/$TURN" 2> /dev/null; then
+        queue_largest
+        queue_link $((LARGEST + 1)) || true
+      fi
+    fi
+  fi
+  AHEAD=0; FIRST_FILE=""; FIRST_LINE=""
+  for e in "$QUEUE"/*; do
+    name=${e##*/}
+    case "$name" in ''|*[!0-9]*) continue ;; esac
+    n=$((10#$name))
+    if [ -n "$TURN" ] && [ "$n" -ge "$TURN" ]; then continue; fi
+    queue_line "$e"
+    pid=${LINE%% *}
+    case "$pid" in ''|0*|*[!0-9]*) continue ;; esac
+    # Its own pid before its turn is that of a call that is gone, which the system gave again.
+    if [ "$pid" != "$$" ] && kill -0 "$pid" 2> /dev/null; then
+      AHEAD=$((AHEAD + 1))
+      if [ "$first" -eq 0 ] || [ "$n" -lt "$first" ]; then first=$n; FIRST_FILE=$e; FIRST_LINE=$LINE; fi
+      continue
+    fi
+    # Read again: a call that joins now may just have been given this number.
+    queue_line "$e"
+    if [ "${LINE%% *}" != "$pid" ]; then continue; fi
+    if [ "$pid" = "$$" ]; then rm -f "$e"; else rm -f "$e" "$LOCKS/.$RES.queue.$pid"; fi
+  done
+}
+# queue_leave: removes the turn of the call, if the file is still its own, and its own file.
+queue_leave() {
+  if [ -z "$TURN" ]; then return 0; fi
+  queue_line "$QUEUE/$TURN"
+  if [ "${LINE%% *}" = "$$" ]; then rm -f "$QUEUE/$TURN" "$MINE"; else rm -f "$MINE"; fi
+  TURN=""
+}
+
 # The call is accepted. In run mode its span starts now: the time, the span id, and the
 # worktree and the commit it was started in. The span is written when the call ends.
 if [ "$MODE" = run ] && [ "$_telemetry_on" = 1 ]; then
@@ -238,7 +327,7 @@ if [ "$MODE" = run ] && [ "$_telemetry_on" = 1 ]; then
     esac
     # While the span of a call that ends without the lock is written, signals are ignored, so
     # that one cannot write a second span. A signal before that ends the call with its span.
-    trap '_telemetry_status=$?; trap "" HUP INT TERM; with_lock_span "$_telemetry_status"' EXIT
+    trap '_telemetry_status=$?; trap "" HUP INT TERM; queue_leave; with_lock_span "$_telemetry_status"' EXIT
     trap '_telemetry_die 1 HUP' HUP
     trap '_telemetry_die 2 INT' INT
     trap '_telemetry_die 15 TERM' TERM
@@ -303,39 +392,50 @@ if [ "$MODE" = recover ]; then
 fi
 
 if [ -e "$DIRTY" ]; then refuse; fi
+# A call that ends while it waits removes its files. With telemetry its EXIT trap does it.
+if [ "$_telemetry_on" != 1 ]; then trap queue_leave EXIT; fi
 waited=0
-while ! mkdir "$LOCK" 2> /dev/null; do
+while :; do
   if [ -e "$DIRTY" ]; then refuse; fi
-  owner=$(cat "$LOCK/owner" 2> /dev/null || true)
-  pid=${owner%% *}
-  if [ -n "$pid" ] && ! holder_runs; then
-    # The holder is dead, and so is its command's group. When it had reached its hooks, the post hook is owed: the
-    # shared state may be what its command left, and taking the lock would save that.
-    if [ -e "$LOCK/post-owed" ]; then
-      mark_dirty "its holder stopped before the post hook finished"
-      refuse
+  # The lock is tried only when no live call waits before this one.
+  queue_ahead
+  if [ "$AHEAD" -eq 0 ] && mkdir "$LOCK" 2> /dev/null; then break; fi
+  # The wait of the call begins at its first try that fails.
+  if [ -z "$TURN" ]; then queue_join; fi
+  owner=""; pid=""
+  # The lock can be free here: it is the turn of a call that has not tried yet.
+  if [ -d "$LOCK" ]; then
+    owner=$(cat "$LOCK/owner" 2> /dev/null || true)
+    pid=${owner%% *}
+    if [ -n "$pid" ] && ! holder_runs; then
+      # The holder is dead, and so is its command's group. When it had reached its hooks, the post hook is owed: the
+      # shared state may be what its command left, and taking the lock would save that.
+      if [ -e "$LOCK/post-owed" ]; then
+        mark_dirty "its holder stopped before the post hook finished"
+        refuse
+      fi
+      if [ -e "$LOCK/root" ]; then
+        echo "with-lock: removing the stale lock of a dead process ($owner)" >&2
+      else
+        echo "with-lock: removing the stale lock of a dead process, left by an older with-lock.sh that kept no journal: it cannot tell whether a post hook was owed ($owner)" >&2
+      fi
+      rm -rf "$LOCK"
+      continue
     fi
-    if [ -e "$LOCK/root" ]; then
-      echo "with-lock: removing the stale lock of a dead process ($owner)" >&2
-    else
-      echo "with-lock: removing the stale lock of a dead process, left by an older with-lock.sh that kept no journal: it cannot tell whether a post hook was owed ($owner)" >&2
+    # A holder that died between creating the lock and signing it.
+    if [ -z "$pid" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2> /dev/null)" ]; then
+      echo "with-lock: removing an unsigned lock older than a minute" >&2
+      rm -rf "$LOCK"
+      continue
     fi
-    rm -rf "$LOCK"
-    continue
-  fi
-  # A holder that died between creating the lock and signing it.
-  if [ -z "$pid" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2> /dev/null)" ]; then
-    echo "with-lock: removing an unsigned lock older than a minute" >&2
-    rm -rf "$LOCK"
-    continue
-  fi
-  # The call waits behind a holder that is running or has not signed yet.
-  # The journal of the first holder found, read once. A file it does not have is left empty.
-  if [ "$_telemetry_on" = 1 ] && [ -z "$_telemetry_contended" ]; then
-    _telemetry_contended=1
-    { IFS= read -r _telemetry_holder_root < "$LOCK/root"; } 2> /dev/null || true
-    { IFS= read -r _telemetry_holder_head < "$LOCK/head"; } 2> /dev/null || true
-    { IFS= read -r _telemetry_holder_pane < "$LOCK/pane"; } 2> /dev/null || true
+    # The call waits behind a holder that is running or has not signed yet.
+    # The journal of the first holder found, read once. A file it does not have is left empty.
+    if [ "$_telemetry_on" = 1 ] && [ -z "$_telemetry_contended" ]; then
+      _telemetry_contended=1
+      { IFS= read -r _telemetry_holder_root < "$LOCK/root"; } 2> /dev/null || true
+      { IFS= read -r _telemetry_holder_head < "$LOCK/head"; } 2> /dev/null || true
+      { IFS= read -r _telemetry_holder_pane < "$LOCK/pane"; } 2> /dev/null || true
+    fi
   fi
   if [ "$TIMEOUT" -gt 0 ] && [ "$waited" -ge "$TIMEOUT" ]; then
     echo "with-lock: $RES is still held after ${waited}s ($owner)" >&2
@@ -361,6 +461,7 @@ while ! mkdir "$LOCK" 2> /dev/null; do
   fi
   waited=$((waited + nap))
 done
+queue_leave
 # The journal of this holder: who it is, which factory it belongs to, and a folder for
 # what its hooks save. A later call reads it when this process is gone.
 if [ -n "$_telemetry_id" ]; then telemetry_now _telemetry_t1; fi

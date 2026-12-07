@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T11:22:38Z
-last_modified: 2026-12-07T11:22:38Z
+last_modified: 2026-12-07T11:28:01Z
 approved_fingerprint: sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7
 source_design_approved_at: 2026-12-07T08:04:18Z
 source_design_fingerprint: sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905
@@ -742,7 +742,7 @@ Conventions of every task below:
     - The sixth step reads the runbook row. The seventh reads the script: the job writes its group, `group_runs` exists, the usage comment names the group and a holder that is gone, and there is no `setsid`.
     - The eighth is the feature's own end-to-end proof, the whole file, whose last function is now `r13_ac16`. Task 20's step, which expects the line of `R13.AC11`, still holds.
 
-- [ ] 23. Give a busy lock to the live call that has waited longest, and put a call that asks while others wait behind them
+- [x] 23. Give a busy lock to the live call that has waited longest, and put a call that asks while others wait behind them
   - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC6`, `R13.AC3`, `NFR10`, `C12`
   - Design: Architecture ("The queue of a resource": the turns, `queue_join`, `queue_ahead`, `queue_leave`, the wait loop, "The end of a call that did not take the lock"), Options Considered (16 to 22), Failure Modes And Tradeoffs (revision `lock-queue`), Verification Plan (revision `lock-queue`: the frame, the helpers, `r15_ac1`, `r15_ac2`, `r15_ac6`), Testability Matrix (rows `R13.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC6`, gap line `R15.AC1`, `R15.AC2`, `R15.AC6`)
   - Verification:

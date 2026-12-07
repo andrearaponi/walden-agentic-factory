@@ -48,12 +48,13 @@ stop() { kill "-$1" "$C" "$W" 2> /dev/null; wait "$W" 2> /dev/null; }
 dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
 lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 
-# --- The frame of the checks of R13 (script-event-hooks, revision lock-timeouts) ---------
-# `bash tests/with-lock.test.sh R13.AC1 R13.AC6` runs only those criteria, and skips the checks
-# of before. A criterion is one function, r13_ac<n>. While it runs, CRIT names it, and the name
-# of each check ends with the marker `(script-event-hooks <criterion>)`; the function ends with
-# `ok    criterion holds (...)` only when a check ran and none failed.
+# --- The frame of the checks of R13 and R15 (script-event-hooks) -------------------------
+# `bash tests/with-lock.test.sh R13.AC1 R15.AC2` runs only those criteria, and skips the checks
+# of before. A criterion is one function, r13_ac<n> or r15_ac<n>. While it runs, CRIT names it,
+# and the name of each check ends with the marker `(script-event-hooks <criterion>)`; the
+# function ends with `ok    criterion holds (...)` only when a check ran and none failed.
 CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11 R13.AC12 R13.AC13 R13.AC14 R13.AC15 R13.AC16"
+CRITERIA="$CRITERIA R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 R15.AC7"
 CRIT=""; CRIT_P0=0; CRIT_F0=0
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; }
 fail() {
@@ -63,7 +64,14 @@ fail() {
     if [ -n "$detail" ]; then printf '%s\n' "$detail" | sed 's/^/        /'; fi
   done
 }
-begin_crit() { CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED; mkdir -p "$SCRATCH/r${1#R13.AC}"; }
+# The folder of a criterion is $SCRATCH/r<n> for R13 and $SCRATCH/q<n> for R15.
+begin_crit() {
+  CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED
+  case "$1" in
+    R15.*) mkdir -p "$SCRATCH/q${1#R15.AC}" ;;
+    *) mkdir -p "$SCRATCH/r${1#R13.AC}" ;;
+  esac
+}
 end_crit() {
   local id=$CRIT
   CRIT=""
@@ -455,6 +463,122 @@ r13_ac16() {
   end_crit
 }
 
+# --- R15: a busy lock goes to the call that has waited longest ----------------------------
+# Each criterion has its folder $SCRATCH/q<n> and resources of its own. Every file a check
+# names is in that folder, and a command gets it by its absolute path. The test starts a call
+# once the one before says that it waits, so the order in which the waits begin is the test's.
+#
+# gate <resource>: a holder, GATE, whose command creates `started` and ends once the test creates
+# `go` (or the folder is gone). Returns once `started` exists.
+GATE=""
+gate() {
+  local d="$SCRATCH/q${CRIT#R15.AC}"
+  rm -f "$d/started" "$d/go"
+  # shellcheck disable=SC2016  # expanded by the shell of the command
+  start_bg "$d/gate.out" "$d/gate.err" "$WITH_LOCK" "$1" -- \
+    sh -c 'touch "$1"; while [ ! -e "$2" ] && [ -d "$3" ]; do sleep 0.1; done' sh "$d/started" "$d/go" "$d"
+  GATE=$BGPID
+  if ! wait_for "$d/started"; then fail "a holder of $1 starts" "$(cat "$d/gate.err")"; return 1; fi
+}
+# waits <err file> [text]: returns once the file has a line with the text, `waiting` by default.
+waits() {
+  local n=0
+  while ! grep -q -e "${2:-waiting}" "$1" 2> /dev/null; do
+    n=$((n + 1))
+    if [ "$n" -gt 100 ]; then fail "a line with '${2:-waiting}' within 10 seconds" "$(cat "$1" 2> /dev/null)"; return 1; fi
+    sleep 0.1
+  done
+}
+# ends <name> <pid> <status>: the call ends within 20 seconds, with that status.
+ends() {
+  await_end "$2" 20
+  expect_eq "$1 exits $3" "$?" "$3"
+}
+# queue_empty <resource>: no call waits, so its queue folder holds no file, and the lock folder
+# no own file of a call.
+queue_empty() {
+  expect_eq "the queue of $1 is empty" \
+    "$(find "$LOCKS/$1.queue" -mindepth 1 2> /dev/null; find "$LOCKS" -maxdepth 1 -name ".$1.queue.*")" ""
+}
+
+r15_ac1() {
+  begin_crit R15.AC1
+  local d="$SCRATCH/q1" call name pids=""
+  gate q1 || { end_crit; return; }
+  # The earlier the call, the longer its poll: without a queue, the first call tries last.
+  for call in W1:5 W2:2 W3:1; do
+    name=${call%:*}
+    if [ -n "$pids" ]; then sleep 1; fi
+    start_bg "$d/$name.out" "$d/$name.err" "$WITH_LOCK" q1 --poll "${call#*:}" -- \
+      sh -c "echo $name >> \"\$1\"; sleep 1" sh "$d/order"
+    pids="$pids $name:$BGPID"
+    waits "$d/$name.err"
+  done
+  : > "$d/go"
+  for call in $pids; do ends "${call%:*}" "${call#*:}" 0; done
+  ends "the holder" "$GATE" 0
+  expect_eq "the calls get the lock in the order in which they began to wait" "$(cat "$d/order")" "W1
+W2
+W3"
+  queue_empty q1
+  end_crit
+}
+r15_ac2() {
+  begin_crit R15.AC2
+  local d="$SCRATCH/q2" chain waiter
+  # A call that releases the lock and asks for it again at once.
+  cat > "$d/chain.sh" <<'EOF'
+#!/bin/sh
+"$1" q2 --poll 1 -- sh -c 'touch "$1"; sleep 3; echo chain >> "$2"' sh "$2" "$3" || exit
+"$1" q2 --poll 1 -- sh -c 'echo chain >> "$1"' sh "$3"
+EOF
+  start_bg "$d/chain.out" "$d/chain.err" sh "$d/chain.sh" "$WITH_LOCK" "$d/started" "$d/order"
+  chain=$BGPID
+  if ! wait_for "$d/started"; then fail "the first call of the chain starts" "$(cat "$d/chain.err")"; end_crit; return; fi
+  sleep 1
+  start_bg "$d/waiter.out" "$d/waiter.err" "$WITH_LOCK" q2 --poll 2 -- sh -c 'echo waiter >> "$1"' sh "$d/order"
+  waiter=$BGPID
+  ends "the chain" "$chain" 0
+  ends "the waiting call" "$waiter" 0
+  expect_eq "the call that asks again goes behind the one that waits" "$(cat "$d/order")" "chain
+waiter
+chain"
+  queue_empty q2
+  end_crit
+}
+r15_ac3() { begin_crit R15.AC3; fail "not written yet"; end_crit; }
+r15_ac4() { begin_crit R15.AC4; fail "not written yet"; end_crit; }
+r15_ac5() { begin_crit R15.AC5; fail "not written yet"; end_crit; }
+r15_ac6() {
+  begin_crit R15.AC6
+  local d="$SCRATCH/q6" other="$SCRATCH/factory2" second first
+  # A second factory that shares the lock folder.
+  if ! "$SKILL/scripts/factory-init.sh" "$other" --name "other round" --prefix u > "$d/init.out" 2>&1; then
+    fail "a second factory" "$(cat "$d/init.out")"; end_crit; return
+  fi
+  cp "$F/bin/notify.sh" "$other/bin/notify.sh"
+  grep -v '^LOCK_DIR=' "$other/factory.env" > "$other/factory.env.new"
+  printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$other/factory.env.new"
+  mv "$other/factory.env.new" "$other/factory.env"
+  gate q6 || { end_crit; return; }
+  start_bg "$d/second.out" "$d/second.err" "$other/bin/with-lock.sh" q6 --poll 3 -- sh -c 'echo second >> "$1"' sh "$d/order"
+  second=$BGPID
+  waits "$d/second.err"
+  sleep 1
+  start_bg "$d/first.out" "$d/first.err" "$WITH_LOCK" q6 --poll 1 -- sh -c 'echo first >> "$1"' sh "$d/order"
+  first=$BGPID
+  waits "$d/first.err"
+  : > "$d/go"
+  ends "the call of the second factory" "$second" 0
+  ends "the call of the first factory" "$first" 0
+  ends "the holder" "$GATE" 0
+  expect_eq "the call of the other factory, which has waited longer, goes first" "$(cat "$d/order")" "second
+first"
+  queue_empty q6
+  end_crit
+}
+r15_ac7() { begin_crit R15.AC7; fail "not written yet"; end_crit; }
+
 # --- What holds today -------------------------------------------------------------------
 before_checks() {
 
@@ -695,7 +819,7 @@ expect_gone "signal during release(): the lock is still removed" "$LOCKS/slowpos
 expect_gone "signal during release(): the resource is not left dirty" "$LOCKS/slowpost.dirty"
 }
 
-# With no argument: the checks of before, then the eleven criteria of R13.
+# With no argument: the checks of before, then the criteria of R13 and of R15.
 if [ $# -eq 0 ]; then
   before_checks
   # shellcheck disable=SC2086
@@ -703,7 +827,11 @@ if [ $# -eq 0 ]; then
 fi
 for id in "$@"; do
   case " $CRITERIA " in
-    *" $id "*) "r13_ac${id#R13.AC}" ;;
+    *" $id "*)
+      case "$id" in
+        R13.*) "r13_ac${id#R13.AC}" ;;
+        *) "r15_ac${id#R15.AC}" ;;
+      esac ;;
     *) fail "unknown criterion: $id" ;;
   esac
 done
