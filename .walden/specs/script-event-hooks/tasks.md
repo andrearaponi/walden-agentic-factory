@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-07T07:26:21Z
+last_modified: 2026-12-07T08:08:49Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -45,6 +45,14 @@ Conventions of every task below:
   - **Timing.** `R13.AC1` (1 ≤ duration < 2 s, with telemetry disabled and enabled), `R13.AC6` (< 6 s) and `R13.AC8` (< 10 s) are each decided by one run, with the test's clock read around the call. Each of these calls, and each call of `R13.AC9`, is bounded by the test (`within`, or a wait of at most 15 seconds and then `SIGKILL` to its group), so a command left without a process group of its own fails its check in seconds instead of running until the step's timeout (round 0 of the tasks, finding 0.8).
   - **Proofs run when these tasks were written.** Every proof of tasks 17 to 20 was run once on this worktree at the approved design (`e9752d2`, no code of the revision): the steps of `tests/with-lock.test.sh R13.ACn` ran the file's checks of before (it reads no argument today) and ended `79 passed, 0 failed` with no `criterion holds` line, so they fail because their checks do not exist; the step of task 20 printed `missing: set -m, whole seconds, process group`. The proofs of task 22 (code review 1.1) were run once at `ebf4d9b` (requirements approved, no code of the guard), and its new steps after round 0 of the guard at the commit that brought them: the five `R13.AC12` … `R13.AC16` steps printed `FAIL  unknown criterion` and exited 1; the step of the runbook row printed nothing and exited 1; the step that reads the script printed `missing: the job writes its group, group_runs, usage: the group keeps the lock`; the whole file ended `166 passed, 0 failed` (48 s) without the line of `R13.AC16`.
 - **Revision `item-id-records` (round `wf-r3`, task 21).** `R14.AC1` to `R14.AC3` join `CRITERIA` of `tests/hooks.test.sh` in the order of `requirements.md`, and the count of its closing line goes from 94 to 97. Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. The code is `build_record` and `_commit_record`, in `scripts/telemetry.py` on `origin/main`; once item 0 of the round (which moves the functions of that file into modules beside it) is merged into this worktree, in the module that then holds the function (`scripts/telemetry_emit.py`, `scripts/telemetry_sampler.py` and `scripts/telemetry_phases.py` in its work in progress). B's code starts after 0 is merged (Queue order). The design of `otel-core-and-exporter` was reopened by this revision (its matrix row `R4.AC3`): after its design and tasks are approved again, the implementer runs `walden verify otel-core-and-exporter`, which reruns its proofs (`tests/telemetry.test.sh`, by criterion), and `walden release check otel-core-and-exporter` is part of this revision's readiness (design, Verification Plan; round 0, finding 0.5). Every proof of task 21 was run once on this worktree at `56462c4` (approved designs, no code of the revision): each printed `FAIL  unknown criterion: R14.ACn` and exited 1.
+- **Revision `lock-queue` (round `wf-r4`, tasks 23 to 26).** Tasks 1 to 22 were completed in earlier rounds. The revision changes `scripts/with-lock.sh` (its usage comment included), `tests/with-lock.test.sh` and one line of `CHANGELOG.md` (`C12`). No other file.
+  - **Running one criterion.** `CRITERIA` of `tests/with-lock.test.sh` gains `R15.AC1` to `R15.AC7`, after the sixteen of `R13`. The dispatch runs `r15_ac<n>` for `R15.AC<n>` as it runs `r13_ac<n>` for `R13.AC<n>`, and `begin_crit` makes `$SCRATCH/q<n>` for an `R15` criterion and keeps `$SCRATCH/r<n>` for `R13`. Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. Each check of a function ends its name with `(script-event-hooks R15.AC<n>)`, and the function ends with `ok    criterion holds (script-event-hooks R15.AC<n>)` only when at least one of its checks ran and none failed. A proof matches that line, so a missing function, a function without checks or a failed check cannot pass. Each function builds its own setting on resources of its own (`q1` to `q7`, and `q3b`, `q4b`, `q5b`, `q7b`), so it runs alone and in any order.
+  - **Helpers of the file,** as the design's Verification Plan writes them: `gate <resource>` (a holder whose command creates `started` in the criterion's folder and ends once the test creates `go` there; it fails the check when `started` does not appear within 10 seconds), `waits <err file>` (returns once the file has a line with `waiting`, fails the check after 10 seconds), `stamp <file>` (a command that writes the test's `clock` to the file), and `gone_ahead <resource>` (task 24). Every call is started with `start_bg` and ended with `await_end <pid> 20`, or run through `within`, so a call that never gets its turn fails its check in seconds and its group is killed. Every pid a check starts goes into `BG_PIDS`. The test starts a call only once the call before it prints its waiting line, so the order in which waits begin is the test's, not a matter of timing.
+  - **Expected values.** The names, the order and the counts the test set up, the pid that `start_bg` returned, the statuses of the requirements (0, 75) and of a signal (143), the test's `clock`, and, once no call waits, a queue folder with no file, the state the usage comment documents. Never the number or the content of a file of the queue, and no time written by the script.
+  - **Timing.** Two criteria state a bound, each decided by one run: `R15.AC4` (a command starts less than 2 seconds after the test's clock read just before `go`, with `--poll 1`; the hand-off takes about one second) and `R15.AC5` (a call with `--poll 30` on a free resource ends in less than 2 seconds by the test's clock; it takes a fraction of a second). The orders of `R15.AC1`, `R15.AC2` and `R15.AC6` rest on margins of 1 to 2 seconds between the tries of the calls (design, gap line of `R15.AC1`). All are sensitive to a loaded machine: run the file where the heavy runs are serialised. The proofs carry no lock.
+  - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. `R15.AC3`, `R15.AC4` and `R15.AC5` hold on today's code, which has no queue (design, gap line): their steps fail today only because their criteria are not in the list, and they guard the queue against the file of a call that is gone.
+  - **Other test files.** `tests/hooks.test.sh` exercises `bin/with-lock.sh` with telemetry enabled (the `lock.run` spans, the `EXIT` traps); its whole run is the proof of task 10, which `walden verify script-event-hooks` runs again once the script has changed. The whole `tests/run.sh` runs at integration, on the merged tree.
+  - **Proofs run when these tasks were written.** Every proof of tasks 23 to 26 was run once on this worktree at `ca97317` (approved design, no code of the revision), load average 1.5: the seven steps `R15.AC1` to `R15.AC7` printed `FAIL  unknown criterion: R15.ACn` and exited 1, in about one second each; the step of `R13.AC3` printed its `ok    criterion holds` line (2 seconds), as a guard must, and task 23 fails through its three other steps; the step that reads the script printed `missing: turns in the order the waits began, one file per waiting call, the own file of a call, an older with-lock.sh, queue_join, queue_ahead, queue_leave`; the step of `CHANGELOG.md` printed nothing and exited 1; the whole file ended `189 passed, 0 failed` (63 seconds) without the line of `R15.AC7`. The form of the two text steps was checked on a copy of the two files with a paragraph of the usage comment, the three functions and the line of `CHANGELOG.md` added: each printed its expected line. The comment's lines are joined before the match, so a phrase wrapped across two lines of the comment still matches.
 - [x] 1. Write a `lock.run` span for each run of `bin/with-lock.sh` that took its lock
   - Requirements: `R2.AC2`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC7`, `R3.AC11`, `R3.AC14`, `NFR4`, `NFR6`
   - Design: Architecture ("Enabled or not, without a process", "The writer", `bin/with-lock.sh` steps 1, 2, 4 and 5, `with_lock_span`, "Tests"), Verification Plan
@@ -733,3 +741,87 @@ Conventions of every task below:
     - Cost: about 16 seconds for the five, of which 12 for the three `--timeout 4` calls of `r13_ac12`, `r13_ac13` and `r13_ac14` (the design says 12 for its shared setting; each function now waits for itself).
     - The sixth step reads the runbook row. The seventh reads the script: the job writes its group, `group_runs` exists, the usage comment names the group and a holder that is gone, and there is no `setsid`.
     - The eighth is the feature's own end-to-end proof, the whole file, whose last function is now `r13_ac16`. Task 20's step, which expects the line of `R13.AC11`, still holds.
+
+- [ ] 23. Give a busy lock to the live call that has waited longest, and put a call that asks while others wait behind them
+  - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC6`, `R13.AC3`, `NFR10`, `C12`
+  - Design: Architecture ("The queue of a resource": the turns, `queue_join`, `queue_ahead`, `queue_leave`, the wait loop, "The end of a call that did not take the lock"), Options Considered (16 to 22), Failure Modes And Tradeoffs (revision `lock-queue`), Verification Plan (revision `lock-queue`: the frame, the helpers, `r15_ac1`, `r15_ac2`, `r15_ac6`), Testability Matrix (rows `R13.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC6`, gap line `R15.AC1`, `R15.AC2`, `R15.AC6`)
+  - Verification:
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC1"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC1)"
+      covers: ["R15.AC1", "NFR10"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC2"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC2)"
+      covers: ["R15.AC2", "NFR10"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC6"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC6)"
+      covers: ["R15.AC6", "NFR10"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R13.AC3"]
+      expect_output: "ok    criterion holds (script-event-hooks R13.AC3)"
+      covers: ["R13.AC3"]
+      timeout: 2m
+  - Notes:
+    - First the frame of the revision in `tests/with-lock.test.sh` (`CRITERIA`, the dispatch, `begin_crit`, the helpers of the conventions, the seven function names, each failing until its task), then the code.
+    - `scripts/with-lock.sh`, as the design writes it: `QUEUE="$LOCKS/$RESOURCE.queue"`, `TURN` empty until the call joins; `queue_join` (`[ -d "$QUEUE" ] || mkdir -p "$QUEUE"`, the largest number by a glob and `10#<name>`, the line `<pid> <factory folder>` written to `$LOCKS/.<resource>.queue.<pid>`, `ln` of that file to the next free number, the line `with-lock: cannot join the queue of <resource>: waiting without a turn` when `ln` fails and the name does not exist); `queue_ahead` (`AHEAD` and `FIRST`; a pid that does not run, or `$$` under a number that is not the call's turn, is a call that is gone, whose file is read again and removed with its own file only when it still holds that pid, not the own file of `$$`; the link of the call's turn again when its name is missing or holds another pid); `queue_leave` (`$QUEUE/<turn>` only when it holds `$$`, and the call's own file, in one `rm -f`); the wait loop of the design, with `mkdir` of the lock only when `AHEAD` is 0, `queue_join` after the first try that fails, the checks of a dead holder, of an unsigned lock and the reading of the holder found under `[ -d "$LOCK" ]`, and `queue_leave` once the lock is taken; `trap queue_leave EXIT` before the loop while telemetry is disabled, `queue_leave` in the telemetry `EXIT` trap (after it ignores the three signals, before `with_lock_span`) and in `_telemetry_die`; `trap release EXIT` replacing both once the lock is taken. Builtins, `mkdir`, `ln` and `rm` only (`C12`).
+    - Checks, as the design writes them:
+      - `r15_ac1`: `gate q1`; W1 `--poll 5`, W2 `--poll 2`, W3 `--poll 1`, each started once the one before waits and one second has passed, each `-- sh -c 'echo <name> >> order; sleep 1'`; `go` once W3 waits. The three exit 0, and `order` holds `W1`, `W2`, `W3`, one per line. Today's code gives `W2 W3 W1` (design, finding 0.1).
+      - `r15_ac2`: one `start_bg` of the chain `sh -c "<with-lock> q2 --poll 1 -- sh -c 'touch started; sleep 3; echo chain >> order'; <with-lock> q2 --poll 1 -- sh -c 'echo chain >> order'"`; once `started` exists and one second has passed, a call with `--poll 2` whose command appends `waiter`. Both exit 0, and `order` holds `chain`, `waiter`, `chain`. Today: `chain`, `chain`, `waiter`.
+      - `r15_ac6`: a second scratch factory made as `c_R3_AC20` of `tests/hooks.test.sh` makes it (`scripts/factory-init.sh`, then `LOCK_DIR` of its `factory.env` set to `$LOCKS`); `gate q6` from the first; a call of the second with `--poll 3` appending `second`; once it waits and one second has passed, a call of the first with `--poll 1` appending `first`; `go`. Both exit 0, and `order` holds `second`, then `first`. Today: `first`, `second`.
+    - `R13.AC3` keeps its check (the lock becomes the turn of the only waiting call when the holder ends); its step holds today and guards the condition `AHEAD is 0` of the loop. The task fails today through the three other steps.
+
+- [ ] 24. Pass the turn of a call that is gone, take a free lock at once, and remove the files of a call when it ends
+  - Requirements: `R15.AC3`, `R15.AC4`, `R15.AC5`, `NFR10`
+  - Design: Architecture ("The queue of a resource": `queue_ahead`, `queue_leave`, "The end of a call that did not take the lock"), Failure Modes And Tradeoffs ("a pid used again", "two calls remove the file of one call that is gone", "a dirty resource"), Verification Plan (revision `lock-queue`: `gone_ahead`, `r15_ac3`, `r15_ac4`, `r15_ac5`), Testability Matrix (rows `R15.AC3` to `R15.AC5`, gap lines `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC4`, `R15.AC5`)
+  - Verification:
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC3"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC3)"
+      covers: ["R15.AC3", "NFR10"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC4"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC4)"
+      covers: ["R15.AC4", "NFR10"]
+      timeout: 2m
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC5"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC5)"
+      covers: ["R15.AC5", "NFR10"]
+      timeout: 2m
+  - Notes:
+    - The code of task 23 carries these criteria; this task adds their checks, and fixes what they find.
+    - `gone_ahead <resource>`: `gate`; call A `--poll 1` appending `A`; call B `--timeout 2 --poll 1`; call C `--poll 1 -- stamp <file>`; each once the one before waits. Then `kill -KILL -- -<A>` and `await_end` of A; `await_end` of B; the test's clock, then `go`; `await_end` of C.
+    - `r15_ac3`: `gone_ahead q3`. B exits 75 and its error file has a line that matches `^with-lock: q3 is still held after [0-9]+s` (the pattern of `LOCK_BUSY` in `scripts/telemetry_commands.py`, written in the test); C exits 0 and its stamp exists; `order` does not hold `A`. Then, each alone behind `gate q3b`, so that no call behind it removes its files: a call `--timeout 1 --poll 1` with telemetry disabled (75); the same with `OTEL_EXPORTER_OTLP_ENDPOINT` at a port of `127.0.0.1` where nothing listens, as `r13_ac1` picks it (75); a call `--poll 1` with that endpoint, sent `SIGTERM` once it waits (143). After each has ended, `$LOCKS/q3b.queue` holds no file and `$LOCKS` no file whose name starts with `.q3b.queue.`.
+    - `r15_ac4`: `gate q4`; one call `--poll 1 -- stamp <file>`; once it waits, the test's clock, then `go`; the call exits 0 and its stamp minus that clock is under 2 seconds. Then `gone_ahead q4b`: C exits 0 and its stamp minus the clock read before `go` is under 2 seconds.
+    - `r15_ac5`: `gate q5`; two calls `--poll 1`, each once the one before waits; `kill -KILL` to the group of each and `await_end` of each; `go`; the test waits for the holder. The test's clock, `within 5 … <with-lock> q5 --poll 30 -- touch <marker>`, the clock: 0, the marker exists, under 2 seconds, then `$LOCKS/q5.queue` holds no file and `$LOCKS` no file whose name starts with `.q5.queue.`. Then `within 5 … sh -c 'mkdir -p "$1" && echo "$$ /gone" > "$1/1" && exec "$2" q5b --poll 30 -- touch "$3"' sh "$LOCKS/q5b.queue" "$WITH_LOCK" <marker b>`, timed the same way: 0, marker b exists, under 2 seconds, and `$LOCKS/q5b.queue` holds no file (finding 0.6: without its rule the call waits on a free lock until `within` kills it).
+    - Cost: about 9 seconds for `r15_ac3`, 14 for `r15_ac4`, 5 for `r15_ac5`.
+
+- [ ] 25. Say in the waiting line how many live calls wait before the call, and which one is first while the lock is free
+  - Requirements: `R15.AC7`
+  - Design: Architecture ("The queue of a resource": the waiting line, the line of a call that gives up), Failure Modes And Tradeoffs ("a pid used again"), Verification Plan (revision `lock-queue`: `r15_ac7`), Testability Matrix (row `R15.AC7`, gap line `R15.AC7`)
+  - Verification:
+    - command: ["bash", "tests/with-lock.test.sh", "R15.AC7"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC7)"
+      covers: ["R15.AC7"]
+      timeout: 2m
+  - Notes:
+    - `scripts/with-lock.sh`: when `AHEAD` is greater than 0, the waiting line gives `; <n> call waits before this one` (`calls wait` for more than one) before `; waiting <n>s`; while the lock is free it gives `with-lock: <resource> is free; <n> calls wait before this one; the first is <pid> <factory folder> (<file of FIRST>); waiting <n>s`. With `AHEAD` at 0 the lines are those of today. The line of a call that gives up keeps `with-lock: <resource> is still held after <s>s (`, and its parenthesis gives, while the lock is free, `<n> calls wait before this one; the first is <pid> <factory folder> (<file>)`.
+    - `r15_ac7`: `gate q7`; three calls `--poll 1`, each once the one before waits; once the third waits, `go`. The error file of the third has a line that starts with `with-lock:` and holds `; 2 calls wait before this one;`, and that of the second a line that holds `; 1 call waits before this one;`. Then `gate q7b`; call X `--poll 1` (its pid is the `BGPID` of `start_bg`); once it waits, `kill -STOP` X, `go`, and the test waits for the holder; call Y `--poll 1`; once Y's error file has a line with `is free`, `kill -CONT` X. That line holds `; 1 call waits before this one; the first is <pid of X> `, and X and Y exit 0.
+
+- [ ] 26. Say the queue in the usage comment and in `CHANGELOG.md`, and run the whole file of `bin/with-lock.sh`
+  - Requirements: `C12`, `R15.AC1`, `R15.AC3`, `R15.AC5`, `R15.AC7`
+  - Design: Architecture ("The queue of a resource": the usage comment, `CHANGELOG.md`), Verification Plan (revision `lock-queue`), Shared files
+  - Verification:
+    - command: ["python3", "-B", "-c", "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = ' '.join(l.lstrip('#').strip() for l in t.split('\\nset ', 1)[0].splitlines()); bad = [w for w, ok in (('turns in the order the waits began', 'began to wait' in head), ('one file per waiting call', 'one file per waiting call' in head), ('the own file of a call', '.<resource>.queue.<pid>' in head), ('an older with-lock.sh', 'older with-lock.sh' in head), ('queue_join, queue_ahead, queue_leave', all(f in t for f in ('queue_join()', 'queue_ahead()', 'queue_leave()'))), ('no flock', 'flock' not in t)) if not ok]; print('with-lock.sh: the queue of a resource in the usage comment and the script' if not bad else 'missing: %s' % ', '.join(bad))"]
+      expect_output: "with-lock.sh: the queue of a resource in the usage comment and the script"
+      covers: ["C12"]
+    - command: ["sh", "-c", "grep -F 'with-lock.sh' CHANGELOG.md | grep -F 'waited longest' | grep -q -F -- '--update-scripts' && echo changelog-names-the-queue-of-with-lock"]
+      expect_output: "changelog-names-the-queue-of-with-lock"
+      covers: ["C12"]
+    - command: ["bash", "tests/with-lock.test.sh"]
+      expect_output: "ok    criterion holds (script-event-hooks R15.AC7)"
+      covers: ["R15.AC1", "R15.AC3", "R15.AC5", "R15.AC7", "C12"]
+      timeout: 5m
+  - Notes:
+    - The usage comment of `scripts/with-lock.sh` gains the paragraph of the design after "The limits": the calls that wait for a resource take turns in the order in which they began to wait; a call takes a free lock only when no live call waits before it, so a call that asks while others wait goes behind them; a call that is gone loses its turn; `<resource>.queue` holds one file per waiting call, named by its turn and holding `<pid> <factory folder>`, linked from the call's own file `.<resource>.queue.<pid>` of the lock folder; a file of either kind whose process is not a waiting `with-lock.sh` can be removed by hand, and while the lock is free the waiting line names the first file that the calls wait for; a call of an older `with-lock.sh` does not see the queue. The sentence on the files of the lock folder names `<resource>.queue` and `.<resource>.queue.<pid>`.
+    - `CHANGELOG.md`, under `[Unreleased]`, `### Changed`: one line that says that `bin/with-lock.sh` gives a busy lock to the call that has waited longest, that a call that releases a lock and asks for it again waits behind the calls already waiting, that a waiting call that has ended loses its turn, and that a factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`. The second step looks for that line anywhere in the file, so item D's rename of `[Unreleased]` to `[0.3.1]` keeps it (design, Shared files).
+    - The third step is the feature's own end-to-end proof: the whole file, the checks of before, the sixteen functions of `R13` and the seven of `R15`, which prints the line of `R15.AC7` last and exits 0 only when every check passed (about 110 seconds). It is not the whole suite. The steps of tasks 20 and 22, which expect the lines of `R13.AC11` and `R13.AC16`, still hold.
