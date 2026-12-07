@@ -8,8 +8,6 @@ approved_fingerprint:
 
 # Requirements Document
 
-<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-07 -->
-
 ## Introduction
 
 Today an agent of the factory changes the state of a round by typing Markdown: a row of the Items table, a log line with a time it typed, a closing line such as `DONE A round 0 @ walden-factory=66fed9d: 0 blocker, 0 major, 4 minor`, a question with a number it chose. Seven programs read those lines with three different rules, and nothing checks a line when it is written: a time without a date, a reviewer that signs with another's name, counts that disagree with the findings, a commit that does not exist. A handover of one step takes the orchestrator about fourteen edits and prompts.
