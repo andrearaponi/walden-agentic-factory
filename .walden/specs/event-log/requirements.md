@@ -29,6 +29,7 @@ In this document:
 - *a review step* is `round0`, `review`, `delta` or `integration`: a step that a reviewer closes with a `review.round`, never with a `step.done`;
 - *the scope* of an `item.assigned`, `step.done`, `step.blocked` or `step.paused` is its item, or, when it has no item, the round step that its `step` names; the scope of a `review.round`, `finding.closed` or `finding.left` is its item, or `integration` when it has none;
 - *the open step* of a scope is the step of its last `item.assigned`, from that event until a `step.done` of that step, a `review.round` of the scope when the step is a review step, a new `item.assigned` of the scope, or the end of the item (`item.dropped`);
+- *the checks of R4 and R5* apply to each append and to each event read from the log, except `R4.AC8` and `R4.AC9`, which apply to the event that a caller gives to an append: a `log.opened` or `log.repaired` read from the log, with the fields that the binary set, passes them;
 - *a new factory folder*, in the acceptance checks, is a folder that holds empty `board/` and `state/` folders and no `factory.env`;
 - *a commit map* is a JSON object whose keys are the short names of repositories and whose values are commit hashes: 7 to 40 lowercase hexadecimal characters;
 - *an agent name* and *an item id* are strings of 1 to 64 characters, made of letters, digits, `.`, `_` and `-`, that start with a letter or a digit;
@@ -43,9 +44,9 @@ In this document:
 <!-- assumed: the version of the binary is the `metadata.version` of the SKILL.md of the tree it is built from, embedded by a package at the root of the module, since `go:embed` cannot reach a parent folder. A release then changes no Go file, and CONTRIBUTING.md keeps one list of places that hold the version. -->
 <!-- assumed (decision 6 of the round, 2026-12-07): the review of the integration and the manual test are round steps, written with the same step events as an item's steps and no item, so that their closing lines become events too. The review of the integration closes with a `review.round` with no item; its findings belong to the scope `integration`. -->
 <!-- assumed: a review step closes with its `review.round` (review finding 0.1 of round 0), so the reviewer runs one command per round and the item's open step never outlives the round. A `review.round` of a scope whose open step is not a review step is refused: a round always answers an assignment. -->
-<!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion; a missing or empty value gives the name of the factory folder, as `scripts/status.py` does, so the binary's own first event always has a round. -->
-<!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects or removes the lines that `factory log verify` names. It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
-<!-- assumed: after `round.closed`, only `note` and `signal` are accepted: the retrospective writes signals after the close, and nothing else changes the state of a closed round. -->
+<!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion, and as `scripts/status.py` and the shell read it: spaces before the key and a `# …` after the value are ignored (review finding 0.15); a missing or empty value gives the name of the factory folder, as `scripts/status.py` does, so the binary's own first event always has a round. -->
+<!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line, since removing one would shift the `seq` of every later line and break every `ref` that names them (review finding 0.12). It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
+<!-- assumed: after `round.closed`, only `note`, `signal`, `agent.stopped`, `lock.run` and `lock.incident` are accepted: the retrospective writes signals after the close, today's close stops the agents after a first close (`scripts/close.py`), and a lock can still run; nothing else changes the state of a closed round. -->
 <!-- assumed: the minimum Go version of go.mod is 1.22 (PLAN.md lets item A choose it, at most the one CI installs; Go 1.26 is on the machine of the round). It is a constraint, C2. -->
 
 ## Requirements
@@ -72,8 +73,8 @@ In this document:
    - Acceptance check: the first append to a factory folder whose `factory.env` has `ROUND="wf-test"` produces two lines: `seq` 1 is `log.opened` with `{"format": 1, "round": "wf-test", "version": <the version of SKILL.md>}`, and `seq` 2 is the appended event.
 8. `R1.AC8` The system SHALL never change or remove a line of the log that ends with a newline.
    - Acceptance check: the bytes of the log up to its last newline before any append are a prefix of the log after it, for every append, refused or not.
-9. `R1.AC9` The system SHALL take the round of `log.opened` from the last line of `factory.env` that starts with `ROUND=`, with one pair of double or single quotes around the value removed and no expansion, or, when there is no such file, no such line or an empty value, from the name of the factory folder.
-   - Acceptance check: in a factory folder named `r7`, the round is `wf-x` for `ROUND='wf-x'`, `$HOME` for `ROUND="$HOME"`, `r7` for `ROUND=""`, and `r7` without `factory.env`.
+9. `R1.AC9` The system SHALL take the round of `log.opened` from the last line of `factory.env` that starts with `ROUND=` after any spaces, as the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`, with no expansion; and, when there is no such file, no such line or an empty value, from the name of the factory folder.
+   - Acceptance check: in a factory folder named `r7`, the round is `wf-x` for `ROUND='wf-x'`, `wf-x` for `  ROUND="wf-x"  # the round`, `wf-y` for `ROUND=wf-y # c`, `$HOME` for `ROUND="$HOME"`, `r7` for `ROUND=""`, and `r7` without `factory.env`.
 
 ### R2 Appending
 
@@ -95,8 +96,8 @@ In this document:
    - Acceptance check: a follow-up that returns an error makes the append return that error, and the log still ends with the event.
 7. `R2.AC7` IF the folder `board/` or `state/` of the factory folder does not exist, THEN the system SHALL refuse the append and say which folder is missing.
    - Acceptance check: an append in a folder without `state/` returns an error that names `state/`, and creates no file.
-8. `R2.AC8` IF the log has a line that is not a valid event, THEN the system SHALL refuse every append with a message that names the first such line, the command `factory log verify`, and the remedy: the assistant corrects or removes the lines that the command names.
-   - Acceptance check: after a line of the log is replaced by hand with `{"seq": 2}` followed by a newline, an append returns an error naming line 2, `factory log verify` and the assistant, and the log is unchanged.
+8. `R2.AC8` IF the log has a line that is not a valid event, THEN the system SHALL refuse every append with a message that names the first such line, the command `factory log verify`, and the remedy: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line.
+   - Acceptance check: after a line of the log is replaced by hand with `{"seq": 2}` followed by a newline, an append returns an error naming line 2, `factory log verify`, the assistant and the `note` that keeps the `seq`, and the log is unchanged; after line 2 is replaced as the remedy says, `factory log verify` exits 0 and the append is accepted.
 
 ### R3 A line cut by a crash
 
@@ -177,7 +178,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 4. `R4.AC4` IF a field of an append has a value outside what the table of R4 allows for it, THEN the system SHALL refuse it and name the field.
    - Acceptance check: an `item.assigned` with `step` `"coding"`, a `review.round` whose finding has severity `"critical"`, and a `step.paused` whose `commits` value is `"xyz"` are each refused with the name of the wrong field.
 5. `R4.AC5` IF an append gives an `item` to a type whose `item` is "none", or none to a type whose `item` is "required", THEN the system SHALL refuse it.
-   - Acceptance check: a `decision` with item `A` is accepted; a `question.answered` with item `A` and a `step.done` without an item are refused.
+   - Acceptance check: a `decision` with item `A` is accepted; a `question.answered` with item `A` and a `step.done` of `design` without an item are refused.
 6. `R4.AC6` IF the `text` of an append is longer than 65,536 bytes, or its `data` takes more than 65,536 bytes as written in the line, THEN the system SHALL refuse it.
    - Acceptance check: a note with a text of 65,536 bytes is accepted and one of 65,537 bytes is refused, with an error that gives the limit.
 7. `R4.AC7` IF the `text` or a string of the data of an append is not valid UTF-8, or the actor is not an agent name, `assistant`, `operator` or `factory`, THEN the system SHALL refuse it.
@@ -225,8 +226,10 @@ The types and the fields of their `data`. A name followed by `?` may be left out
     - Acceptance check: a `review.round` of item `A` while `A` holds `implementation` is refused, and accepted after `item.assigned` of `review`; a `review.round` with no item and no open `integration` step is refused.
 15. `R5.AC15` IF a `review.round` has `round` 0 while the open step of its scope is not `round0`, or a `round` other than 0 while it is `round0`, THEN the system SHALL refuse it.
     - Acceptance check: with `round0` open, a round 1 is refused and a round 0 accepted; with `review` open, a round 0 is refused.
-16. `R5.AC16` IF an event other than `note` or `signal` comes after a `round.closed`, THEN the system SHALL refuse it.
-    - Acceptance check: after `round.closed`, an `item.assigned` is refused and a `signal` is accepted.
+16. `R5.AC16` IF an event other than `note`, `signal`, `agent.stopped`, `lock.run` or `lock.incident` comes after a `round.closed`, THEN the system SHALL refuse it.
+    - Acceptance check: after `round.closed`, an `item.assigned` and a `question.asked` are refused, and a `signal` and an `agent.stopped` are accepted.
+17. `R5.AC17` IF the first event of the log is not a `log.opened`, or a `log.opened` stands anywhere else, THEN the system SHALL refuse that event.
+    - Acceptance check: `Fold` of a log whose first event is a `note` returns an error naming `seq` 1; of a log with a second `log.opened` at `seq` 4, an error naming `seq` 4; `factory log verify` reports the same lines.
 
 ### R6 Values that the binary sets
 
@@ -312,15 +315,15 @@ The events of a round step have no item, and give no phase.
 1. `R9.AC1` WHEN `factory log verify` reads a log in which every line is an event that passes the checks of R1, R4 and R5 against the events before it, the system SHALL print the number of events and the last `seq`, and exit 0.
    - Acceptance check: on a log of 12 valid events the command prints `log: 12 events, last seq 12` and exits 0.
 2. `R9.AC2` IF a line of the log is not one JSON object in valid UTF-8 whose keys are the eight names of R1, each once, in the order and the case of R1, or has a `seq` that is not its line number, or an `at` earlier than that of the last line that passed, or fails a check of R4 or R5 against the lines before it that passed, THEN `factory log verify` SHALL print one line for each such line, with its line number and what is wrong, and exit 1.
-   - Acceptance check: a log of valid notes in which line 3 has `seq` 5 and line 7 is a `step.done` of a step that is not open prints exactly two problem lines, one naming line 3 and `seq`, one naming line 7 and the step; a log whose lines 2 to 5 hold, one each, the key `"SEQ"` for `seq`, the key `text` twice, the keys `seq` and `at` swapped, and a raw byte 0xFF in `text`, prints exactly four problem lines, naming lines 2 to 5; each exits 1.
+   - Acceptance check: a log of `log.opened` and valid notes in which line 3 has `seq` 5 and line 7 is a `step.done` of `test` with no item and no open `test` step prints exactly two problem lines, one naming line 3 and `seq`, one naming line 7 and the step; a log whose lines 2 to 5 hold, one each, the key `"SEQ"` for `seq`, the key `text` twice, the keys `seq` and `at` swapped, and a raw byte 0xFF in `text`, prints exactly four problem lines, naming lines 2 to 5; each exits 1.
 3. `R9.AC3` IF the log ends with a cut line, THEN `factory log verify` SHALL print the number of its bytes and that the next append removes it, and exit 1.
    - Acceptance check: on a valid log followed by 30 cut bytes, the command names the 30 bytes and exits 1, and the log is unchanged.
 4. `R9.AC4` WHEN the log does not exist or is empty, `factory log verify` SHALL print that the log has no events and exit 0.
    - Acceptance check: in a factory folder without `board/events.jsonl`, the command prints `log: no events` and exits 0.
 5. `R9.AC5` The system SHALL leave the log, its lock and every other file unchanged when it runs `factory log verify`.
    - Acceptance check: the bytes and modification times of the files of the factory folder are the same before and after the command, on a valid, an invalid and a cut log.
-6. `R9.AC6` WHEN `factory log verify` reports a line that is not a valid event, the system SHALL end its output with the remedy: the assistant corrects or removes the lines named, then runs `factory log verify` again.
-   - Acceptance check: the last line of the output on a log with one invalid line names the assistant and `factory log verify`; on a log that is only cut, it does not.
+6. `R9.AC6` WHEN `factory log verify` reports a line that is not a valid event, the system SHALL end its output with the remedy: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line, then runs `factory log verify` again.
+   - Acceptance check: the last line of the output on a log with one invalid line names the assistant, the `note` that keeps the `seq`, and `factory log verify`; on a log that is only cut, there is no such line.
 
 ### R10 The command line
 

@@ -72,7 +72,7 @@ The step words are one more table in the same file, `steps`: for each step, the 
 Four functions of `internal/board`, and no other path changes a `State`:
 
 - `Prepare(s *State, in Event) (Event, error)` turns what a caller asks for into the event that will be written. It refuses a caller type that is not in the table or whose `caller` is false (`R4.AC1`, `R4.AC9`), a `Seq` other than 0 or an `At` other than `""`, and any field marked `bySystem` (`R4.AC8`). It then sets those fields from the state: each finding's `id`, `<round>.<n>` with `n` after the findings of the same scope and round (`R6.AC1`); `counts` (`R6.AC2`); the question `number` (`R6.AC3`). `seq` and `at` are set by `eventlog`, which owns the clock.
-- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), and after `round.closed` only `note` and `signal` pass (`R5.AC16`). An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
+- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), after `round.closed` only `note`, `signal`, `agent.stopped`, `lock.run` and `lock.incident` pass (`R5.AC16`), and a `log.opened` stands at `seq` 1 and nowhere else (`R5.AC17`). `Prepare` refuses the types and fields that only the binary writes (`R4.AC8`, `R4.AC9`); `Check` accepts them, so the events that the binary wrote pass when the log is read again. An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
 - `Apply(s *State, e Event) error` calls `Check`, and changes the state only when it passes, so a refused event leaves the state as it was.
 - `Fold(events []Event) (*State, error)` starts from an empty state and calls `Apply` for each event in turn. The first refusal ends it, with an error that names the `seq` and the check (`R7.AC10`).
 
@@ -135,7 +135,7 @@ func (l *Log) Append(in board.Event, followUp func(board.Event, *board.State) er
 func Verify(dir string) Report
 ```
 
-`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line, says to run `factory log verify`, and gives the remedy: the assistant corrects or removes the lines it names (`R2.AC8`).
+`Read` reads the whole file without a lock. The bytes after the last newline are the cut line: `Read` returns their count and decodes only the lines before them (`R3.AC1`). A line that does not decode, or a `Fold` that fails, is an error that names the line, says to run `factory log verify`, and gives the remedy: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq` and takes the `at` of the line before it, and never removes a line (`R2.AC8`).
 
 `Append`, in this order:
 
@@ -149,7 +149,7 @@ func Verify(dir string) Report
 
 The lock file and the log are two files: a reader opens the log without the lock, and a writer never replaces the log, so the inode a reader holds is the one writers append to.
 
-`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=`, and removes one pair of double or single quotes around the value. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
+`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=` after any spaces. The value is the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`; a comment after the closing quote is ignored. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
 
 ### Verify
 
@@ -208,7 +208,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **A crash in the middle of the write** leaves a cut line. Readers skip it, the next append removes it and says so (R3). A crash after the write and before the sync can lose the line, and the caller got no success, so it can append again.
 - **A crash after the sync and before the follow-up ends** leaves the event without its views: item C writes the views again at the next append. The caller sees the error of the follow-up, not a success.
 - **A full disk** fails the `Write`, or leaves a part of a line. The append returns the error; the part is a cut line.
-- **A log edited by hand** makes every append refuse, and names the line and `factory log verify` (`R2.AC8`). The binary repairs only a cut line, never a line in the middle: what to do with a bad line is a decision for a person.
+- **A log edited by hand** makes every append refuse, and names the line, `factory log verify` and the remedy (`R2.AC8`). The binary repairs only a cut line, never a line in the middle: what to do with a bad line is a decision for a person. The remedy keeps every `seq`: a line replaced by a `note` loses its event, and the lines after it that depended on it are named by the next verify in turn.
 - **`fsync` on macOS** syncs to the drive's cache, not through it (`F_FULLFSYNC` would). A power cut can lose the last events on macOS. Accepted: the factory runs on the operator's machine, and a lost event can be appended again.
 - **The clock going back** stamps the previous `at` (`R1.AC5`), so for a while several events have the same time. Accepted, so that no write is refused for a clock the caller does not control.
 - **A reader during a repair** can read the log while it is being truncated, and see the cut line one more time. It skips it either way.
@@ -240,7 +240,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R1.AC6` | append with no item, ref, data, text | the line | stated value | example | inner loop | none |
 | `R1.AC7` | first append, `factory.env` with `ROUND="wf-test"` | lines 1 and 2 | stated; version from the test's own read of `SKILL.md` | example | inner loop | none |
 | `R1.AC8` | appends accepted and refused | bytes before and after | invariant: prefix | property over a list of mixed appends | inner loop | none |
-| `R1.AC9` | `Open` in a folder `r7` with four `factory.env` variants | `Log.Round`; `log.opened` of a first append | stated: `wf-x`, `$HOME`, `r7`, `r7` | example | inner loop | none |
+| `R1.AC9` | `Open` in a folder `r7` with six `factory.env` variants | `Log.Round`; `log.opened` of a first append | stated: `wf-x`, `wf-x`, `wf-y`, `$HOME`, `r7`, `r7` | example | inner loop | none |
 | `R2.AC1` | test holds `flock`, append in a goroutine | `beforeLock`/`afterLock` hooks; log size | invariant: no write while held | example | inner loop | blocking inside `flock` is invisible: closed by the two hooks |
 | `R2.AC2` | one append | wrapped file system: one `Write`, then `Sync`, before return | stated order | example | inner loop | sync invisible: closed by the file-system seam |
 | `R2.AC3` | 8 child processes × 25 appends | the log; `Verify` | stated: seq 1..201, 0 problems | example | inner loop | concurrency: child processes of the test binary |
@@ -248,7 +248,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R2.AC5` | follow-up that tries `flock(LOCK_NB)` | the follow-up's result and arguments | stated: `EWOULDBLOCK`; event and state include it | example | inner loop | none |
 | `R2.AC6` | follow-up returns an error | `Append` error; last line | stated | example | inner loop | none |
 | `R2.AC7` | folder without `state/` | error; files of the folder | stated: names `state/`; no file | example | inner loop | none |
-| `R2.AC8` | line 2 replaced by `{"seq": 2}` | error; bytes | stated: line 2 and `factory log verify` | example | inner loop | none |
+| `R2.AC8` | line 2 replaced by `{"seq": 2}`; then replaced by the remedy's `note` | error; bytes; then verify and append | stated: line 2, verify, the assistant, the `note`; then exit 0 and accepted | example | inner loop | none |
 | `R3.AC1` | 4 lines + 30 bytes | `Read` then `Fold`, compared with the 4 lines alone | differential: the same log without the cut | example | inner loop | none |
 | `R3.AC2` | append on that log | the file | stated: no line holds the cut bytes | example | inner loop | none |
 | `R3.AC3` | the same append | lines 5 and 6 | stated: `log.repaired` 30, then the event | example | inner loop | none |
@@ -277,7 +277,8 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R5.AC13` | `step.done` of `round0` after its assignment | error text | stated: names `review.round` | example | inner loop | none |
 | `R5.AC14` | `review.round` with `implementation` open, with `review` open, with no item and no `integration` | error or nil | stated | example | inner loop | none |
 | `R5.AC15` | round 1 and 0 with `round0` open; round 0 with `review` open | error or nil | stated | example | inner loop | none |
-| `R5.AC16` | `item.assigned` and `signal` after `round.closed` | error or nil | stated | example | inner loop | none |
+| `R5.AC16` | `item.assigned`, `question.asked`, `signal`, `agent.stopped` after `round.closed` | error or nil | stated | example | inner loop | none |
+| `R5.AC17` | `Fold` of a log starting with a `note`; with a second `log.opened` at `seq` 4 | error | stated: `seq` 1; `seq` 4 | example | inner loop | none |
 | `R6.AC1` | `Prepare` after rounds 0 of A (5, then 2 findings) and of B | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC2` | `Prepare` after a round with major, minor, minor, nit | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC3` | `Prepare` after three `question.asked` | the prepared event | stated: written by hand | example | inner loop | none |
