@@ -6,6 +6,8 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Changed
 
 - `bin/with-lock.sh` gives a busy lock to the call that has waited longest. A call that releases a lock and asks for it again waits behind the calls already waiting, and a waiting call that has ended loses its turn. A factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`.
@@ -42,7 +44,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Fixed
 
-- `bin/with-lock.sh` keeps its limits. A `--timeout` shorter than `--poll` now ends the wait at the limit: each sleep is at most the time left, where it used to last a whole poll. At `--run-timeout` the wrapper ends the whole process group of the command, `SIGTERM` and then `SIGKILL` after 5 seconds, so a child such as `walden verify` can no longer outlive the limit and the lock. Under `--run-timeout`, a `SIGTERM`, `SIGINT`, or `SIGHUP` sent to the wrapper ends the group the same way. The limits take whole seconds. Anything else exits 2 before the lock is taken. Under `--run-timeout`, if the wrapper is killed with `SIGKILL` while processes of its command run, the lock stays held, and the next call says which process group holds it (`references/running.md` has the row). Without `--run-timeout` the wrapper keeps no record of the group, and the next call removes the lock of a dead holder.
+- `bin/with-lock.sh` keeps its limits. A `--timeout` shorter than `--poll` now ends the wait at the limit: each sleep is at most the time left, where it used to last a whole poll. At `--run-timeout` the wrapper ends the whole process group of the command, `SIGTERM` and then `SIGKILL` after 5 seconds, so a child such as `walden verify` can no longer outlive the limit and the lock. Under `--run-timeout`, a `SIGTERM`, `SIGINT`, or `SIGHUP` sent to the wrapper ends the group the same way. The limits take whole seconds. Anything else exits 2 before the lock is taken. Under `--run-timeout`, if the wrapper is killed with `SIGKILL` while processes of its command run, the lock stays held, and the next call says which process group holds it (`references/running.md` has the row). Without `--run-timeout` the wrapper keeps no record of the group, and the next call removes the lock of a dead holder, or marks the resource dirty when a post hook was owed.
 - `bin/metrics.py` takes the first time an item was logged ready, not the last: an item that went back to review and was logged ready again no longer adds the rework to its hours to ready (issue #17). A ready line is the one that the template asks for, `<item> ready`: a line such as `A10 starts once A1 is ready` or `A1 not ready` is not one. `tests/metrics.test.sh` logs an item ready twice, and logs both of those lines before the real one.
 - `bin/agents.py up` prints no raw `[Errno 2] ...` line when telemetry is on and `bin/telemetry.py` is missing: it prints the one line that says the daemon did not start, and the team starts. `agents.py add` and `remove` print `agents: telemetry: no bin/telemetry.py` once, not the raw error.
 - `bin/view.py` serves as soon as it listens: it no longer asks a resolver for the name of `127.0.0.1`, which took 35 seconds on the macOS runners of CI. The mock collector of the tests does the same, so its checks no longer give up on macOS.

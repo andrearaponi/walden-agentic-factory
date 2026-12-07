@@ -10,7 +10,7 @@ import sys
 
 
 NAME = "walden-agentic-factory"
-VERSION = "0.3.0"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
+VERSION = "0.3.1"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
 # The script that the person ran, not this module: ROOT is its factory, and --daemon starts it again.
 ENTRY = os.path.abspath(getattr(sys.modules["__main__"], "__file__", None) or __file__)
 ROOT = os.path.dirname(os.path.dirname(ENTRY))
