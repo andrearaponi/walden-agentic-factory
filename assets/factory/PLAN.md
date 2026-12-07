@@ -9,6 +9,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 - **Outcome:** <one sentence: what is true when the round is over>
 - **Why now:** <what depends on it>
 - **Done for the round:** <for example: every item merged on the base branch; a release candidate published>
+- **Release:** <none, or the version, the files that carry it, and the item of the Queue that releases it, with each specification that it revises>
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
 - **Operator:** <name>. Speaks <language>. Available <hours and days>. Reach them with `bin/notify.sh`.

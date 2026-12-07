@@ -76,7 +76,7 @@ Walk the rounds in order, one focused topic per turn. Give every question the an
 ### Round A: the goal
 
 1. **The outcome,** in one sentence. Propose it from what you read.
-2. **What "done" means for the round.** Items ready locally, pull requests open, merged on the base branch, or a release candidate published. It decides where the round stops and what you report at the end.
+2. **What "done" means for the round.** Items ready locally, pull requests open, merged on the base branch, or a release candidate published. It decides where the round stops and what you report at the end. Ask too: does this round release, and which files carry the version? Propose the files you find, such as a manifest, a changelog or a constant in the code. When the round releases, the release is an item of the Queue from the start, with the revision of every specification that pins the version or the heading of the unreleased changes. In one round the version bump was left to the delivery. At integration it broke two acceptance criteria, and fixing them took about 1 h 30 min at the end of the round.
 3. **What is out of scope,** even if it comes up. Agents find adjacent problems all the time: they are recorded as follow-ups, not worked.
 4. **The time box and the budget,** and what happens when the budget is reached. Recommend: stop and ask. On a subscription the budget is its usage limit, which the operator's own sessions spend too: say what is left, when it resets, and what the round does when it is reached.
 5. **The measures of success** for the retrospective. Default: items ready, defects found after the merge, duration, cost per agent, the operator's time.

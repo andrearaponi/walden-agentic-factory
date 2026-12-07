@@ -6,6 +6,12 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Changed
+
+- The delivery has one order: the documentation, the reviewer's reading of it and its fixes, the final verify, then `bin/preflight-delivery.sh`.
+- The setup interview asks whether the round releases and which files carry the version. A release is an item of the Queue from the start, and the plan template has a `Release` line. `scripts/factory-init.sh --update-product <product-dir>` brings the line into the plan of a product.
+- The integration worktree only receives merges. A specification or a fix that has to change after integration starts goes to an item, an existing one or a new one branched from the integration head. A fix for two items that do not build together is no longer committed in the integration worktree.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

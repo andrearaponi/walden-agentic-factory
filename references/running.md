@@ -33,6 +33,8 @@ To watch the board for what only you can do, run `bin/status.py --for assistant`
 - Read the phase to check that the findings of round 0 are closed. Do not read it in place of round 0. In one round you approved three times before round 0, and round 0 then found 1 blocker and 9 majors in those texts. Your reading had found one problem, in part.
 - Round 0 runs the proofs, builds what the design describes, and reads the code of a library. That is how it found those problems: a reading of the text had not shown them.
 
+**The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head ([integration-and-delivery.md](integration-and-delivery.md), section 2). `bin/approve.sh` refuses to approve a specification in the integration worktree. In one round a revision was first written there: it moved to a new item, and one round of questions was lost.
+
 ## 2. Status reports
 
 Lead with the count and with what you need from the operator. Then the items by state, in a table. Then the questions.

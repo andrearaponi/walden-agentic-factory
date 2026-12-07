@@ -28,6 +28,7 @@ bin/worktree.sh integration <repo> <checkout>     # wt/<repo>/_integration, loca
 ```
 
 - **Never push an integration branch.** It has no upstream on purpose.
+- **The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head, with `bin/worktree.sh add <repo> <checkout> <feature> --base <integration branch>`. `bin/approve.sh` approves no specification in the integration worktree.
 - **Predict the conflicts first,** read-only: `git merge-tree --write-tree <branch-a> <branch-b>` for each pair of item branches. The table tells who must talk to whom. Start from the files that the boards name under "Shared files": two items that change one file were known before either was built.
 - **Merge in the order of delivery:** the repository that owns a contract before the ones that consume it; inside a repository, an item before the items based on it.
 - **One merge per item,** with recorded resolutions:
@@ -36,7 +37,7 @@ bin/worktree.sh integration <repo> <checkout>     # wt/<repo>/_integration, loca
 - **Never merge under a run.** Before a merge, look at "Exclusive resources" in `bin/status.py`: it shows the folder of each command that holds a lock. Wait for the one that runs in the integration worktree. In one round a merge moved the head a minute after the end-to-end suite had started there, and the suite ran on a tree that changed under it. `bin/status.py` lists such a worktree under Attention while the lock is held.
 - **Reinstall the dependencies** when a merge changes the lockfile.
 - **Record every merge** in `board/integration.md`: the result, the files in conflict, how each was resolved, and which item must carry the resolution.
-- **Record what git does not see:** two items that merge cleanly and do not build together. Fix each in its own commit, `fix(integration): …`, right after the merge that needs it, and name the item that must carry it.
+- **Record what git does not see:** two items that merge cleanly and do not build together. Name the item that must carry each fix. Commit the fix on that item, or on a new item branched from the integration head when it needs both sides, as `fix(integration): …`. Merge its branch right after the merge that needs it.
 - **No Walden evidence on the integration branch while items still change.** `walden validate` read-only is fine as a check. `walden release check` is not: Walden binds a proof to the whole tree, so on the merged tree it reports the evidence of an item as stale as soon as the code of another item is there. In one round five features of six were stale at the first complete integration, and nobody had looked. The evidence of the delivery is produced once, at the end (section 6).
 - **The reviewer checks the resolutions:** does each keep the intent of both items, and does a test hold it?
 - **When an item gets a fix,** merge its branch again.
@@ -95,14 +96,16 @@ A disposable environment is safer. The operator's own has their real data, which
 **Prepare,** without pushing, in this order:
 1. a release branch from each integration branch, on top of the current base;
 2. every change that the repository still gets: the documentation, its screenshots and other images, and the ticks of the roadmap or the changelog in a commit of their own. The plan names the last of them, under "Integration and delivery";
-3. the specifications validated with the CI's Walden: `bin/validate-ci-walden.sh <worktree>`. Run locally whatever else the CI checks and is cheap to run. A CI job that checks the evidence of every feature can fail for a feature the pull request never touched;
-4. the final verify: the Walden evidence, as the last commit of the head. An implementer runs `walden verify <feature>` through the lock for each feature that `walden release check` reports stale, in a worktree at that head, and commits what it writes;
-5. `bin/preflight-delivery.sh <worktree> --all` on that head. It refuses a tracked file that names this machine or the factory folder, a worktree that differs from its head, and stale evidence, and says what was committed after the evidence of each feature. When the base already holds features that were not releasable before the round, name the features of the round in place of `--all`, and say so in the description. It does not read commit messages;
-6. the descriptions, from the repository's template, in `board/pr-<repo>.md`. They are files of the factory, so they change nothing in the repository.
+3. the reviewer's reading of those changes, and the fixes of what it finds. It comes before the final verify, because a fix of the text after the verify makes the evidence stale;
+4. the specifications validated with the CI's Walden: `bin/validate-ci-walden.sh <worktree>`. Run locally whatever else the CI checks and is cheap to run. A CI job that checks the evidence of every feature can fail for a feature the pull request never touched;
+5. the final verify: the Walden evidence, as the last commit of the head. An implementer runs `walden verify <feature>` through the lock for each feature that `walden release check` reports stale, in a worktree at that head, and commits what it writes;
+6. `bin/preflight-delivery.sh <worktree> --all` on that head. It refuses a tracked file that names this machine or the factory folder, a worktree that differs from its head, and stale evidence, and says what was committed after the evidence of each feature. When the base already holds features that were not releasable before the round, name the features of the round in place of `--all`, and say so in the description. It does not read commit messages;
+7. the descriptions, from the repository's template, in `board/pr-<repo>.md`. They are files of the factory, so they change nothing in the repository.
 
-**Nothing is committed after the final verify.** Walden judges every commit that follows the evidence, not the files that a feature names. A commit that corrects a sentence of a document makes every proof stale. So does a commit that touches no file of any feature ([issue 92 of Walden](https://github.com/andrearaponi/walden/issues/92)). Two rounds paid for it:
+**Nothing is committed after the final verify.** Walden judges every commit that follows the evidence, not the files that a feature names. A commit that corrects a sentence of a document makes every proof stale. So does a commit that touches no file of any feature ([issue 92 of Walden](https://github.com/andrearaponi/walden/issues/92)). Three rounds paid for it:
 - in one, a corrected sentence cost a second run of 57 minutes;
-- in the other, three screenshots of the README, taken again after the verify, cost a second run of about two hours. The repository had six features to verify, with proofs that drive a browser. The plan had counted one hour, from the round before.
+- in another, three screenshots of the README, taken again after the verify, cost a second run of about two hours. The repository had six features to verify, with proofs that drive a browser. The plan had counted one hour, from the round before;
+- in a third, the reviewer read the documentation after the final verify of five features, and found a major in the release notes. The fix changed only text, and the second run took about 55 minutes.
 
 Time the first verify of a round, and write the time in the plan. Before a commit that would come after the verify, say what one more run costs.
 
