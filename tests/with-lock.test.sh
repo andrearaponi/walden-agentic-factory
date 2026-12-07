@@ -546,9 +546,115 @@ chain"
   queue_empty q2
   end_crit
 }
-r15_ac3() { begin_crit R15.AC3; fail "not written yet"; end_crit; }
-r15_ac4() { begin_crit R15.AC4; fail "not written yet"; end_crit; }
-r15_ac5() { begin_crit R15.AC5; fail "not written yet"; end_crit; }
+# "${STAMP[@]}" <file>: a command that writes the test's clock to the file.
+STAMP=(python3 -B -c 'import sys, time; open(sys.argv[1], "w").write("%r\n" % time.time())')
+# gone_ahead <resource>: behind a holder, call A, then B with --timeout 2, then C, each once the
+# one before waits. A is killed and B gives up; then the holder ends. B_RC and C_RC are the
+# statuses, T_GO the clock before the holder is told to end, and C writes the time its command
+# started to <resource>.stamp. A's command appends to <resource>.order.
+B_RC=""; C_RC=""; T_GO=""
+gone_ahead() {
+  local res=$1 d="$SCRATCH/q${CRIT#R15.AC}" a b c
+  gate "$res" || return 1
+  start_bg "$d/$res.A.out" "$d/$res.A.err" "$WITH_LOCK" "$res" --poll 1 -- sh -c 'echo A >> "$1"' sh "$d/$res.order"
+  a=$BGPID; waits "$d/$res.A.err"
+  start_bg "$d/$res.B.out" "$d/$res.B.err" "$WITH_LOCK" "$res" --timeout 2 --poll 1 -- true
+  b=$BGPID; waits "$d/$res.B.err"
+  start_bg "$d/$res.C.out" "$d/$res.C.err" "$WITH_LOCK" "$res" --poll 1 -- "${STAMP[@]}" "$d/$res.stamp"
+  c=$BGPID; waits "$d/$res.C.err"
+  kill -KILL -- "-$a" 2> /dev/null
+  await_end "$a" 20
+  await_end "$b" 20; B_RC=$?
+  T_GO=$(clock)
+  : > "$d/go"
+  await_end "$c" 20; C_RC=$?
+  ends "the holder of $res" "$GATE" 0
+  queue_empty "$res"
+}
+r15_ac3() {
+  begin_crit R15.AC3
+  local d="$SCRATCH/q3" port
+  if gone_ahead q3; then
+    expect_eq "B gives up: exits 75" "$B_RC" "75"
+    # The pattern that scripts/telemetry_commands.py reads for lock_busy.
+    expect_grep "and its line says that the lock is still held" '^with-lock: q3 is still held after [0-9]+s' "$d/q3.B.err"
+    expect_eq "C, behind a killed call and one that gave up, exits 0" "$C_RC" "0"
+    expect_exists "and its command ran" "$d/q3.stamp"
+    expect_eq "the command of the killed call did not run" "$(cat "$d/q3.order" 2> /dev/null)" ""
+  fi
+  # A call that ends by itself removes its files. Each waits alone, so no call behind it can
+  # remove them: it gives up without telemetry and with it, and it is signalled with it.
+  port=$(python3 -B -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  gate q3b || { end_crit; return; }
+  within 10 "$d/off.out" "$d/off.err" "$WITH_LOCK" q3b --timeout 1 --poll 1 -- true
+  expect_eq "telemetry disabled, gives up: exits 75" "$?" "75"
+  queue_empty q3b
+  within 10 "$d/on.out" "$d/on.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" q3b --timeout 1 --poll 1 -- true
+  expect_eq "telemetry enabled, gives up: exits 75" "$?" "75"
+  queue_empty q3b
+  start_bg "$d/term.out" "$d/term.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" q3b --poll 1 -- true
+  waits "$d/term.err"
+  kill -TERM "$BGPID" 2> /dev/null
+  ends "telemetry enabled, SIGTERM while it waits: the call" "$BGPID" 143
+  queue_empty q3b
+  : > "$d/go"
+  ends "the holder of q3b" "$GATE" 0
+  end_crit
+}
+r15_ac4() {
+  begin_crit R15.AC4
+  local d="$SCRATCH/q4" t0
+  gate q4 || { end_crit; return; }
+  start_bg "$d/call.out" "$d/call.err" "$WITH_LOCK" q4 --poll 1 -- "${STAMP[@]}" "$d/stamp"
+  waits "$d/call.err"
+  t0=$(clock)
+  : > "$d/go"
+  ends "a call that waits alone" "$BGPID" 0
+  if between "$t0" "$(cat "$d/stamp" 2> /dev/null)" 0 2; then pass "its command starts under 2 seconds after the holder ended"
+  else fail "its command starts under 2 seconds after the holder ended" "told to end at $t0, started at $(cat "$d/stamp" 2> /dev/null)"; fi
+  ends "the holder of q4" "$GATE" 0
+  queue_empty q4
+  if gone_ahead q4b; then
+    expect_eq "C, behind two calls that are gone, exits 0" "$C_RC" "0"
+    if between "$T_GO" "$(cat "$d/q4b.stamp" 2> /dev/null)" 0 2; then pass "and its command starts under 2 seconds after the holder ended"
+    else fail "and its command starts under 2 seconds after the holder ended" "told to end at $T_GO, started at $(cat "$d/q4b.stamp" 2> /dev/null)"; fi
+  fi
+  end_crit
+}
+r15_ac5() {
+  begin_crit R15.AC5
+  local d="$SCRATCH/q5" a b t0 t1 rc
+  gate q5 || { end_crit; return; }
+  start_bg "$d/A.out" "$d/A.err" "$WITH_LOCK" q5 --poll 1 -- true
+  a=$BGPID; waits "$d/A.err"
+  start_bg "$d/B.out" "$d/B.err" "$WITH_LOCK" q5 --poll 1 -- true
+  b=$BGPID; waits "$d/B.err"
+  kill -KILL -- "-$a" "-$b" 2> /dev/null
+  await_end "$a" 20
+  await_end "$b" 20
+  : > "$d/go"
+  ends "the holder of q5" "$GATE" 0
+  t0=$(clock)
+  within 5 "$d/out" "$d/err" "$WITH_LOCK" q5 --poll 30 -- touch "$d/marker"
+  rc=$?; t1=$(clock)
+  expect_eq "a free resource with only killed calls in its queue: exits 0" "$rc" "0"
+  expect_exists "and the command ran" "$d/marker"
+  if between "$t0" "$t1" 0 2; then pass "without waiting"; else fail "without waiting" "started at $t0, ended at $t1"; fi
+  queue_empty q5
+  # The system gives the pid of a call that is gone to the next call: a file of the queue, in the
+  # form the usage comment documents, holds the pid that exec keeps. The call must not wait for itself.
+  t0=$(clock)
+  # shellcheck disable=SC2016  # expanded by the shell that becomes the call
+  within 5 "$d/b.out" "$d/b.err" sh -c 'mkdir -p "$1" && echo "$$ /gone" > "$1/1" && exec "$2" q5b --poll 30 -- touch "$3"' \
+    sh "$LOCKS/q5b.queue" "$WITH_LOCK" "$d/marker.b"
+  rc=$?; t1=$(clock)
+  expect_eq "its own pid left in the queue: exits 0" "$rc" "0"
+  expect_exists "its own pid left in the queue: the command ran" "$d/marker.b"
+  if between "$t0" "$t1" 0 2; then pass "its own pid left in the queue: without waiting"
+  else fail "its own pid left in the queue: without waiting" "started at $t0, ended at $t1"; fi
+  queue_empty q5b
+  end_crit
+}
 r15_ac6() {
   begin_crit R15.AC6
   local d="$SCRATCH/q6" other="$SCRATCH/factory2" second first

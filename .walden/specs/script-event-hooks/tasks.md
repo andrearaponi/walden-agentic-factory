@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T11:22:38Z
-last_modified: 2026-12-07T11:28:01Z
+last_modified: 2026-12-07T11:29:06Z
 approved_fingerprint: sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7
 source_design_approved_at: 2026-12-07T08:04:18Z
 source_design_fingerprint: sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905
@@ -771,7 +771,7 @@ Conventions of every task below:
       - `r15_ac6`: a second scratch factory made as `c_R3_AC20` of `tests/hooks.test.sh` makes it (`scripts/factory-init.sh`, then `LOCK_DIR` of its `factory.env` set to `$LOCKS`); `gate q6` from the first; a call of the second with `--poll 3` appending `second`; once it waits and one second has passed, a call of the first with `--poll 1` appending `first`; `go`. Both exit 0, `order` (`$SCRATCH/q6/order`) holds `second`, then `first`, and `queue_empty q6` holds. Today: `first`, `second`.
     - `R13.AC3` keeps its check (the lock becomes the turn of the only waiting call when the holder ends); its step holds today and guards the condition `AHEAD is 0` of the loop. The task fails today through the three other steps.
 
-- [ ] 24. Pass the turn of a call that is gone, take a free lock at once, and remove the files of a call when it ends
+- [x] 24. Pass the turn of a call that is gone, take a free lock at once, and remove the files of a call when it ends
   - Requirements: `R15.AC3`, `R15.AC4`, `R15.AC5`, `NFR10`
   - Design: Architecture ("The queue of a resource": `queue_ahead`, `queue_leave`, "The end of a call that did not take the lock"), Failure Modes And Tradeoffs ("a pid used again", "two calls remove the file of one call that is gone", "a dirty resource"), Verification Plan (revision `lock-queue`: `gone_ahead`, `r15_ac3`, `r15_ac4`, `r15_ac5`), Testability Matrix (rows `R15.AC3` to `R15.AC5`, gap lines `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC4`, `R15.AC5`)
   - Verification:
