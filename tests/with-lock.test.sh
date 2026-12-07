@@ -48,12 +48,13 @@ stop() { kill "-$1" "$C" "$W" 2> /dev/null; wait "$W" 2> /dev/null; }
 dead_pid() { sh -c 'exit 0' & wait "$!" 2> /dev/null; echo "$!"; }
 lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 
-# --- The frame of the checks of R13 (script-event-hooks, revision lock-timeouts) ---------
-# `bash tests/with-lock.test.sh R13.AC1 R13.AC6` runs only those criteria, and skips the checks
-# of before. A criterion is one function, r13_ac<n>. While it runs, CRIT names it, and the name
-# of each check ends with the marker `(script-event-hooks <criterion>)`; the function ends with
-# `ok    criterion holds (...)` only when a check ran and none failed.
+# --- The frame of the checks of R13 and R15 (script-event-hooks) -------------------------
+# `bash tests/with-lock.test.sh R13.AC1 R15.AC2` runs only those criteria, and skips the checks
+# of before. A criterion is one function, r13_ac<n> or r15_ac<n>. While it runs, CRIT names it,
+# and the name of each check ends with the marker `(script-event-hooks <criterion>)`; the
+# function ends with `ok    criterion holds (...)` only when a check ran and none failed.
 CRITERIA="R13.AC1 R13.AC2 R13.AC3 R13.AC4 R13.AC5 R13.AC6 R13.AC7 R13.AC8 R13.AC9 R13.AC10 R13.AC11 R13.AC12 R13.AC13 R13.AC14 R13.AC15 R13.AC16"
+CRITERIA="$CRITERIA R15.AC1 R15.AC2 R15.AC3 R15.AC4 R15.AC5 R15.AC6 R15.AC7"
 CRIT=""; CRIT_P0=0; CRIT_F0=0
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s%s\n' "$1" "${CRIT:+ (script-event-hooks $CRIT)}"; }
 fail() {
@@ -63,7 +64,14 @@ fail() {
     if [ -n "$detail" ]; then printf '%s\n' "$detail" | sed 's/^/        /'; fi
   done
 }
-begin_crit() { CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED; mkdir -p "$SCRATCH/r${1#R13.AC}"; }
+# The folder of a criterion is $SCRATCH/r<n> for R13 and $SCRATCH/q<n> for R15.
+begin_crit() {
+  CRIT=$1; CRIT_P0=$PASSED; CRIT_F0=$FAILED
+  case "$1" in
+    R15.*) mkdir -p "$SCRATCH/q${1#R15.AC}" ;;
+    *) mkdir -p "$SCRATCH/r${1#R13.AC}" ;;
+  esac
+}
 end_crit() {
   local id=$CRIT
   CRIT=""
@@ -455,6 +463,341 @@ r13_ac16() {
   end_crit
 }
 
+# --- R15: a busy lock goes to the call that has waited longest ----------------------------
+# Each criterion has its folder $SCRATCH/q<n> and resources of its own. Every file a check
+# names is in that folder, and a command gets it by its absolute path. The test starts a call
+# once the one before says that it waits, so the order in which the waits begin is the test's.
+#
+# gate <resource>: a holder, GATE, whose command creates `started` and ends once the test creates
+# `go` (or the folder is gone). Returns once `started` exists.
+GATE=""
+gate() {
+  local d="$SCRATCH/q${CRIT#R15.AC}"
+  rm -f "$d/started" "$d/go"
+  # shellcheck disable=SC2016  # expanded by the shell of the command
+  start_bg "$d/gate.out" "$d/gate.err" "$WITH_LOCK" "$1" -- \
+    sh -c 'touch "$1"; while [ ! -e "$2" ] && [ -d "$3" ]; do sleep 0.1; done' sh "$d/started" "$d/go" "$d"
+  GATE=$BGPID
+  if ! wait_for "$d/started"; then fail "a holder of $1 starts" "$(cat "$d/gate.err")"; return 1; fi
+}
+# waits <err file> [text]: returns once the file has a line with the text, `waiting` by default.
+waits() {
+  local n=0
+  while ! grep -q -e "${2:-waiting}" "$1" 2> /dev/null; do
+    n=$((n + 1))
+    if [ "$n" -gt 100 ]; then fail "a line with '${2:-waiting}' within 10 seconds" "$(cat "$1" 2> /dev/null)"; return 1; fi
+    sleep 0.1
+  done
+}
+# tries_again <err file>: returns once the call has printed two more waiting lines, so that one
+# of its tries began after this moment.
+tries_again() {
+  local n=0 want
+  want=$(($(grep -c 'waiting' "$1") + 2))
+  while [ "$(grep -c 'waiting' "$1")" -lt "$want" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 100 ]; then fail "two more tries within 10 seconds" "$(cat "$1")"; return 1; fi
+    sleep 0.1
+  done
+}
+# "${APPEND[@]}" <file> <word>: a command that appends the word to the file, as one line.
+# shellcheck disable=SC2016  # expanded by the shell of the command
+APPEND=(sh -c 'echo "$2" >> "$1"' sh)
+# ends <name> <pid> <status>: the call ends within 20 seconds, with that status.
+ends() {
+  await_end "$2" 20
+  expect_eq "$1 exits $3" "$?" "$3"
+}
+# queue_empty <resource>: no call waits, so its queue folder holds no file, and the lock folder
+# no own file of a call.
+queue_empty() {
+  expect_eq "the queue of $1 is empty" \
+    "$(find "$LOCKS/$1.queue" -mindepth 1 2> /dev/null; find "$LOCKS" -maxdepth 1 -name ".$1.queue.*")" ""
+}
+
+r15_ac1() {
+  begin_crit R15.AC1
+  local d="$SCRATCH/q1" call name pids=""
+  gate q1 || { end_crit; return; }
+  # The earlier the call, the longer its poll: without a queue, the first call tries last.
+  for call in W1:5 W2:2 W3:1; do
+    name=${call%:*}
+    if [ -n "$pids" ]; then sleep 1; fi
+    start_bg "$d/$name.out" "$d/$name.err" "$WITH_LOCK" q1 --poll "${call#*:}" -- \
+      sh -c "echo $name >> \"\$1\"; sleep 1" sh "$d/order"
+    pids="$pids $name:$BGPID"
+    waits "$d/$name.err"
+  done
+  : > "$d/go"
+  for call in $pids; do ends "${call%:*}" "${call#*:}" 0; done
+  ends "the holder" "$GATE" 0
+  expect_eq "the calls get the lock in the order in which they began to wait" "$(cat "$d/order")" "W1
+W2
+W3"
+  queue_empty q1
+  end_crit
+}
+r15_ac2() {
+  begin_crit R15.AC2
+  local d="$SCRATCH/q2" chain waiter
+  # A call that releases the lock and asks for it again at once.
+  cat > "$d/chain.sh" <<'EOF'
+#!/bin/sh
+"$1" q2 --poll 1 -- sh -c 'touch "$1"; sleep 3; echo chain >> "$2"' sh "$2" "$3" || exit
+"$1" q2 --poll 1 -- sh -c 'echo chain >> "$1"' sh "$3"
+EOF
+  start_bg "$d/chain.out" "$d/chain.err" sh "$d/chain.sh" "$WITH_LOCK" "$d/started" "$d/order"
+  chain=$BGPID
+  if ! wait_for "$d/started"; then fail "the first call of the chain starts" "$(cat "$d/chain.err")"; end_crit; return; fi
+  sleep 1
+  start_bg "$d/waiter.out" "$d/waiter.err" "$WITH_LOCK" q2 --poll 2 -- "${APPEND[@]}" "$d/order" waiter
+  waiter=$BGPID
+  ends "the chain" "$chain" 0
+  ends "the waiting call" "$waiter" 0
+  expect_eq "the call that asks again goes behind the one that waits" "$(cat "$d/order")" "chain
+waiter
+chain"
+  queue_empty q2
+  # A turn that has left is not given again while later calls wait: W4, which asks while the
+  # command of W1 runs, goes behind W2 and W3, not into the place that W1 left.
+  local call name pids=""
+  gate q2b || { end_crit; return; }
+  # shellcheck disable=SC2016  # expanded by the shell of the command
+  start_bg "$d/W1.out" "$d/W1.err" "$WITH_LOCK" q2b --poll 1 -- \
+    sh -c 'echo W1 >> "$1"; while [ ! -e "$2" ] && [ -d "$3" ]; do sleep 0.1; done' sh "$d/order.b" "$d/go.b" "$d"
+  pids="W1:$BGPID"
+  waits "$d/W1.err"
+  for name in W2 W3; do
+    start_bg "$d/$name.out" "$d/$name.err" "$WITH_LOCK" q2b --poll 1 -- "${APPEND[@]}" "$d/order.b" "$name"
+    pids="$pids $name:$BGPID"
+    waits "$d/$name.err"
+  done
+  : > "$d/go"
+  if ! wait_for "$d/order.b"; then fail "the command of W1 starts" "$(cat "$d/W1.err")"; fi
+  start_bg "$d/W4.out" "$d/W4.err" "$WITH_LOCK" q2b --poll 1 -- "${APPEND[@]}" "$d/order.b" W4
+  pids="$pids W4:$BGPID"
+  waits "$d/W4.err"
+  : > "$d/go.b"
+  for call in $pids; do ends "${call%:*}" "${call#*:}" 0; done
+  ends "the holder of q2b" "$GATE" 0
+  expect_eq "a call that asks after a turn has left goes behind the calls that wait" "$(cat "$d/order.b")" "W1
+W2
+W3
+W4"
+  queue_empty q2b
+  end_crit
+}
+# "${STAMP[@]}" <file>: a command that writes the test's clock to the file.
+STAMP=(python3 -B -c 'import sys, time; open(sys.argv[1], "w").write("%r\n" % time.time())')
+# gone_ahead <resource>: behind a holder, call A, then B with --timeout 2, then C, each once the
+# one before waits. A is killed and B gives up; then the holder ends. B_RC and C_RC are the
+# statuses, T_GO the clock before the holder is told to end, and C writes the time its command
+# started to <resource>.stamp. A's command appends to <resource>.order.
+B_RC=""; C_RC=""; T_GO=""
+gone_ahead() {
+  local res=$1 d="$SCRATCH/q${CRIT#R15.AC}" a b c
+  gate "$res" || return 1
+  start_bg "$d/$res.A.out" "$d/$res.A.err" "$WITH_LOCK" "$res" --poll 1 -- "${APPEND[@]}" "$d/$res.order" A
+  a=$BGPID; waits "$d/$res.A.err"
+  start_bg "$d/$res.B.out" "$d/$res.B.err" "$WITH_LOCK" "$res" --timeout 2 --poll 1 -- true
+  b=$BGPID; waits "$d/$res.B.err"
+  start_bg "$d/$res.C.out" "$d/$res.C.err" "$WITH_LOCK" "$res" --poll 1 -- "${STAMP[@]}" "$d/$res.stamp"
+  c=$BGPID; waits "$d/$res.C.err"
+  kill -KILL -- "-$a" 2> /dev/null
+  await_end "$a" 20
+  await_end "$b" 20; B_RC=$?
+  T_GO=$(clock)
+  : > "$d/go"
+  await_end "$c" 20; C_RC=$?
+  ends "the holder of $res" "$GATE" 0
+  queue_empty "$res"
+}
+r15_ac3() {
+  begin_crit R15.AC3
+  local d="$SCRATCH/q3" port
+  if gone_ahead q3; then
+    expect_eq "B gives up: exits 75" "$B_RC" "75"
+    # The pattern that scripts/telemetry_commands.py reads for lock_busy.
+    expect_grep "and its line says that the lock is still held" '^with-lock: q3 is still held after [0-9]+s' "$d/q3.B.err"
+    expect_eq "C, behind a killed call and one that gave up, exits 0" "$C_RC" "0"
+    expect_exists "and its command ran" "$d/q3.stamp"
+    expect_eq "the command of the killed call did not run" "$(cat "$d/q3.order" 2> /dev/null)" ""
+  fi
+  # A call that ends by itself removes its files. Each waits alone, so no call behind it can
+  # remove them: it gives up without telemetry and with it, and it is signalled with it.
+  port=$(python3 -B -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  gate q3b || { end_crit; return; }
+  within 10 "$d/off.out" "$d/off.err" "$WITH_LOCK" q3b --timeout 1 --poll 1 -- true
+  expect_eq "telemetry disabled, gives up: exits 75" "$?" "75"
+  queue_empty q3b
+  within 10 "$d/on.out" "$d/on.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" q3b --timeout 1 --poll 1 -- true
+  expect_eq "telemetry enabled, gives up: exits 75" "$?" "75"
+  queue_empty q3b
+  start_bg "$d/term.out" "$d/term.err" env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$WITH_LOCK" q3b --poll 1 -- true
+  waits "$d/term.err"
+  kill -TERM "$BGPID" 2> /dev/null
+  ends "telemetry enabled, SIGTERM while it waits: the call" "$BGPID" 143
+  queue_empty q3b
+  : > "$d/go"
+  ends "the holder of q3b" "$GATE" 0
+  end_crit
+}
+r15_ac4() {
+  begin_crit R15.AC4
+  local d="$SCRATCH/q4" t0
+  gate q4 || { end_crit; return; }
+  start_bg "$d/call.out" "$d/call.err" "$WITH_LOCK" q4 --poll 1 -- "${STAMP[@]}" "$d/stamp"
+  waits "$d/call.err"
+  t0=$(clock)
+  : > "$d/go"
+  ends "a call that waits alone" "$BGPID" 0
+  if between "$t0" "$(cat "$d/stamp" 2> /dev/null)" 0 2; then pass "its command starts under 2 seconds after the holder ended"
+  else fail "its command starts under 2 seconds after the holder ended" "told to end at $t0, started at $(cat "$d/stamp" 2> /dev/null)"; fi
+  ends "the holder of q4" "$GATE" 0
+  queue_empty q4
+  if gone_ahead q4b; then
+    expect_eq "C, behind two calls that are gone, exits 0" "$C_RC" "0"
+    if between "$T_GO" "$(cat "$d/q4b.stamp" 2> /dev/null)" 0 2; then pass "and its command starts under 2 seconds after the holder ended"
+    else fail "and its command starts under 2 seconds after the holder ended" "told to end at $T_GO, started at $(cat "$d/q4b.stamp" 2> /dev/null)"; fi
+  fi
+  end_crit
+}
+r15_ac5() {
+  begin_crit R15.AC5
+  local d="$SCRATCH/q5" a b t0 t1 rc
+  gate q5 || { end_crit; return; }
+  start_bg "$d/A.out" "$d/A.err" "$WITH_LOCK" q5 --poll 1 -- true
+  a=$BGPID; waits "$d/A.err"
+  start_bg "$d/B.out" "$d/B.err" "$WITH_LOCK" q5 --poll 1 -- true
+  b=$BGPID; waits "$d/B.err"
+  kill -KILL -- "-$a" "-$b" 2> /dev/null
+  await_end "$a" 20
+  await_end "$b" 20
+  : > "$d/go"
+  ends "the holder of q5" "$GATE" 0
+  t0=$(clock)
+  within 5 "$d/out" "$d/err" "$WITH_LOCK" q5 --poll 30 -- touch "$d/marker"
+  rc=$?; t1=$(clock)
+  expect_eq "a free resource with only killed calls in its queue: exits 0" "$rc" "0"
+  expect_exists "and the command ran" "$d/marker"
+  if between "$t0" "$t1" 0 2; then pass "without waiting"; else fail "without waiting" "started at $t0, ended at $t1"; fi
+  queue_empty q5
+  # The system gives the pid of a call that is gone to the next call: a file of the queue, in the
+  # form the usage comment documents, holds the pid that exec keeps. The call must not wait for itself.
+  t0=$(clock)
+  # shellcheck disable=SC2016  # expanded by the shell that becomes the call
+  within 5 "$d/b.out" "$d/b.err" sh -c 'mkdir -p "$1" && echo "$$ /gone" > "$1/1" && exec "$2" q5b --poll 30 -- touch "$3"' \
+    sh "$LOCKS/q5b.queue" "$WITH_LOCK" "$d/marker.b"
+  rc=$?; t1=$(clock)
+  expect_eq "its own pid left in the queue: exits 0" "$rc" "0"
+  expect_exists "its own pid left in the queue: the command ran" "$d/marker.b"
+  if between "$t0" "$t1" 0 2; then pass "its own pid left in the queue: without waiting"
+  else fail "its own pid left in the queue: without waiting" "started at $t0, ended at $t1"; fi
+  queue_empty q5b
+  end_crit
+}
+r15_ac6() {
+  begin_crit R15.AC6
+  local d="$SCRATCH/q6" other="$SCRATCH/factory2" second first
+  # A second factory that shares the lock folder.
+  if ! "$SKILL/scripts/factory-init.sh" "$other" --name "other round" --prefix u > "$d/init.out" 2>&1; then
+    fail "a second factory" "$(cat "$d/init.out")"; end_crit; return
+  fi
+  cp "$F/bin/notify.sh" "$other/bin/notify.sh"
+  grep -v '^LOCK_DIR=' "$other/factory.env" > "$other/factory.env.new"
+  printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$other/factory.env.new"
+  mv "$other/factory.env.new" "$other/factory.env"
+  gate q6 || { end_crit; return; }
+  start_bg "$d/second.out" "$d/second.err" "$other/bin/with-lock.sh" q6 --poll 3 -- "${APPEND[@]}" "$d/order" second
+  second=$BGPID
+  waits "$d/second.err"
+  sleep 1
+  start_bg "$d/first.out" "$d/first.err" "$WITH_LOCK" q6 --poll 1 -- "${APPEND[@]}" "$d/order" first
+  first=$BGPID
+  waits "$d/first.err"
+  : > "$d/go"
+  ends "the call of the second factory" "$second" 0
+  ends "the call of the first factory" "$first" 0
+  ends "the holder" "$GATE" 0
+  expect_eq "the call of the other factory, which has waited longer, goes first" "$(cat "$d/order")" "second
+first"
+  queue_empty q6
+  end_crit
+}
+r15_ac7() {
+  begin_crit R15.AC7
+  local d="$SCRATCH/q7" n pids="" call x y
+  gate q7 || { end_crit; return; }
+  for n in 1 2 3; do
+    start_bg "$d/$n.out" "$d/$n.err" "$WITH_LOCK" q7 --poll 1 -- true
+    pids="$pids $n:$BGPID"
+    waits "$d/$n.err"
+  done
+  : > "$d/go"
+  for call in $pids; do ends "call ${call%:*}" "${call#*:}" 0; done
+  ends "the holder of q7" "$GATE" 0
+  expect_grep "the third call says that 2 calls wait before it" '^with-lock: .*; 2 calls wait before this one;' "$d/3.err"
+  expect_grep "the second call says that 1 call waits before it" '^with-lock: .*; 1 call waits before this one;' "$d/2.err"
+  queue_empty q7
+  # A free lock whose turn is that of a stopped call, which is live: the calls behind it name it.
+  gate q7b || { end_crit; return; }
+  start_bg "$d/x.out" "$d/x.err" "$WITH_LOCK" q7b --poll 1 -- true
+  x=$BGPID; waits "$d/x.err"
+  kill -STOP "$x" 2> /dev/null
+  : > "$d/go"
+  ends "the holder of q7b" "$GATE" 0
+  within 10 "$d/z.out" "$d/z.err" "$WITH_LOCK" q7b --timeout 1 --poll 1 -- true
+  expect_eq "a call that gives up on a free lock exits 75" "$?" "75"
+  expect_grep "and its line names the first call" \
+    "^with-lock: q7b is still held after [0-9]+s \(1 call waits before this one; the first is $x " "$d/z.err"
+  start_bg "$d/y.out" "$d/y.err" "$WITH_LOCK" q7b --poll 1 -- true
+  y=$BGPID; waits "$d/y.err" 'is free'
+  kill -CONT "$x" 2> /dev/null
+  expect_grep "the waiting line of a free lock names the first call" \
+    "^with-lock: q7b is free; 1 call waits before this one; the first is $x " "$d/y.err"
+  ends "the stopped call" "$x" 0
+  ends "the call behind it" "$y" 0
+  queue_empty q7b
+  # The file of a waiting call is removed by hand, as the usage comment allows: its next try
+  # links its turn again, so the call that asks later counts it.
+  gate q7c || { end_crit; return; }
+  start_bg "$d/c1.out" "$d/c1.err" "$WITH_LOCK" q7c --poll 1 -- "${APPEND[@]}" "$d/order.c" first
+  x=$BGPID; waits "$d/c1.err"
+  rm -f "$LOCKS/q7c.queue/"*
+  tries_again "$d/c1.err"
+  start_bg "$d/c2.out" "$d/c2.err" "$WITH_LOCK" q7c --poll 1 -- "${APPEND[@]}" "$d/order.c" second
+  y=$BGPID; waits "$d/c2.err"
+  expect_grep "a call whose file was removed is still counted" '^with-lock: .*; 1 call waits before this one;' "$d/c2.err"
+  : > "$d/go"
+  ends "the call whose file was removed" "$x" 0
+  ends "the call that asked later" "$y" 0
+  ends "the holder of q7c" "$GATE" 0
+  expect_eq "and it gets the lock first" "$(cat "$d/order.c")" "first
+second"
+  queue_empty q7c
+  # The same, but another call asks before the next try and gets the place left free: the first
+  # call takes a turn after it, and says so.
+  gate q7d || { end_crit; return; }
+  start_bg "$d/d1.out" "$d/d1.err" "$WITH_LOCK" q7d --poll 1 -- "${APPEND[@]}" "$d/order.d" first
+  x=$BGPID; waits "$d/d1.err"
+  kill -STOP "$x" 2> /dev/null
+  rm -f "$LOCKS/q7d.queue/"*
+  start_bg "$d/d2.out" "$d/d2.err" "$WITH_LOCK" q7d --poll 1 -- "${APPEND[@]}" "$d/order.d" second
+  y=$BGPID; waits "$d/d2.err"
+  kill -CONT "$x" 2> /dev/null
+  waits "$d/d1.err" '1 call waits before this one'
+  expect_grep "a call whose place was taken waits behind the one that took it" \
+    '^with-lock: .*; 1 call waits before this one;' "$d/d1.err"
+  : > "$d/go"
+  ends "the call whose place was taken" "$x" 0
+  ends "the call that took it" "$y" 0
+  ends "the holder of q7d" "$GATE" 0
+  expect_eq "and gets the lock after it" "$(cat "$d/order.d")" "second
+first"
+  queue_empty q7d
+  end_crit
+}
+
 # --- What holds today -------------------------------------------------------------------
 before_checks() {
 
@@ -695,7 +1038,7 @@ expect_gone "signal during release(): the lock is still removed" "$LOCKS/slowpos
 expect_gone "signal during release(): the resource is not left dirty" "$LOCKS/slowpost.dirty"
 }
 
-# With no argument: the checks of before, then the eleven criteria of R13.
+# With no argument: the checks of before, then the criteria of R13 and of R15.
 if [ $# -eq 0 ]; then
   before_checks
   # shellcheck disable=SC2086
@@ -703,7 +1046,11 @@ if [ $# -eq 0 ]; then
 fi
 for id in "$@"; do
   case " $CRITERIA " in
-    *" $id "*) "r13_ac${id#R13.AC}" ;;
+    *" $id "*)
+      case "$id" in
+        R13.*) "r13_ac${id#R13.AC}" ;;
+        *) "r15_ac${id#R15.AC}" ;;
+      esac ;;
     *) fail "unknown criterion: $id" ;;
   esac
 done

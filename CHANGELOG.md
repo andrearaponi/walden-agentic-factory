@@ -8,6 +8,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
+- `bin/with-lock.sh` gives a busy lock to the call that has waited longest. A call that releases a lock and asks for it again waits behind the calls already waiting, and a waiting call that has ended loses its turn. A factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`.
 - The delivery has one order: the documentation, the reviewer's reading of it and its fixes, the final verify, then `bin/preflight-delivery.sh`.
 - The setup interview asks whether the round releases and which files carry the version. A release is an item of the Queue from the start, and the plan template has a `Release` line.
 - The integration worktree only receives merges. A specification or a fix that has to change after integration starts goes to an item, an existing one or a new one branched from the integration head. A fix for two items that do not build together is no longer committed in the integration worktree. The release branch has a worktree of its own.
