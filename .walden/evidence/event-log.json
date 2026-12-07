@@ -1,0 +1,222 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "event-log",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:ba726e73e3b5e74c7423a90d7db66ae58aa176cc16fb3c14a175b7fd78bb2ba4",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b2c7e99d62376d8609f527d81e72adb9c0a2da80854f6e1e31fc2d33745055f8"
+      },
+      "requirements_fingerprint": "sha256:ee22d386d4a170cf23c7d913bb144db28daaf0209dbb05c897559d303ba972cf",
+      "design_fingerprint": "sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3",
+      "tasks_fingerprint": "sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd",
+      "code_identity": "sha256:b2c7e99d62376d8609f527d81e72adb9c0a2da80854f6e1e31fc2d33745055f8",
+      "tree": {
+        "commit": "3f961104a0a646624790119cac999656ff6fe9e3",
+        "paths": {
+          "go.mod": "100644:6bd751daa17b1955a77424ba5674d868425c5899",
+          "internal/board/board_imports_test.go": "100644:4c3467e287396f8c44aaba05f2115fa937183c5a",
+          "internal/board/event.go": "100644:c9ceac062f4b95596215ee3bbaddfb8ba496cae5",
+          "internal/board/fields.go": "100644:f0a3971cae8eb3ce3bcbf3db6846c5665c5deb85",
+          "internal/board/helpers_test.go": "100644:f2e20df713667c43d1172f5eba9d01cce9b10b57",
+          "internal/board/prepare.go": "100644:ac30f83400d6d0da53978f5f92469d4c4b4b8fe5",
+          "internal/board/state.go": "100644:700edea7ad2ddf790dcaa1e71a46fe1a2113bdc7",
+          "internal/board/types.go": "100644:33a5842d67762efe337cb0bb3d80d32a17692ac3",
+          "internal/board/types_test.go": "100644:b35745a54a330b17763fdf0e48e114aa2cc0f29d"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:921d1baa1da754bef87f9b3e8166791f7f2ccfd2be50352d241111c7844c1ffa",
+          "C2": "sha256:40f83b36ecd06ca768c869a91b753e26346b5cf6d471174778d4b5eeb4ca6e54",
+          "NFR1": "sha256:37535edc71ebdf5936af09926981bfe9886ea1b980bd9559fc1b9339b3bf9838",
+          "NFR5": "sha256:fd15868a55c4125aeecac6c248e94b33efa7bbe91f5d72766fe35fbf4fde055d",
+          "R4.AC1": "sha256:d2f9a71c619c3927b8e1b29a286cb612908a51a863b1a05071c15671f9a8aee2",
+          "R4.AC10": "sha256:30adc2fa5292d7e2b77015d60476510e916311d03914f4f686aaed0662cb321a",
+          "R4.AC2": "sha256:549231d70bbf2c6150b1e170e83062980b80081b172a4d6e9acba030ebcb4ba7",
+          "R4.AC3": "sha256:947a199a6251d3ffd70851da98c29b934ed2381e7d14891722af1f74d8c3a007",
+          "R4.AC4": "sha256:d0ee75caf4ed4fc9b53c49054321d99d6350d7ce0469828cc221c425c3bea47f",
+          "R4.AC6": "sha256:0cc9774ac48c012fabdf57a055cc90d9574bbc68f01707a6f779f65c64ffa068",
+          "R4.AC7": "sha256:f57330da2ef4c0d2453bb78de99d03e93492402c3562916cc9e75e1577fe4c01",
+          "R4.AC8": "sha256:f9946fa9ff4736ac2991425afda54fe9532bc15c28e66db533de50e163f79320",
+          "R4.AC9": "sha256:ccdfe4f3ee6237ef6f828fb080eefe9bb8177398c4cb681bd1779f83381dee45"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC1_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:789d3385327645fa60dc5adf93e6f94f9b3a80545d86565e1161560b9c563650",
+          "duration_ms": 125
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC2_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:65dc8865070c8027ea17df25ed9467fdb0cf1af70ceab4cab98b61a2904bf3ab",
+          "duration_ms": 127
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC3_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e88dc358d2d51405cd13327b580d403db379562b3dbdceb470362f9a1e43914d",
+          "duration_ms": 124
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC4_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6ef11d65a00938a37d529bd586256c42776ab485bd63cf3c9d73978eeeb7e997",
+          "duration_ms": 126
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC6_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:afc34d51e0c8ed9e78f350f80edcd5d7bbfb3b582faadabe12446069c45ace02",
+          "duration_ms": 132
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC7_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7685a66232e8a40a54e0521ac80a2dd7b711a3de076ddca37bd6517e9c670862",
+          "duration_ms": 124
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC8_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ec91f9699b3de1f3dfefea04edc54258994dc176bb2410935a53c0e71f0bca73",
+          "duration_ms": 126
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC9_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:03b01bb00fbcf55bfb04367220a144ab4a0e4ff7f3b5940a4037ecd7ca302e69",
+          "duration_ms": 128
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC10_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:07c2c011a0ea0af243cd0a814f271a7ac9ca52e1d7e0dcb4938485b35ccbfb28",
+          "duration_ms": 128
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_NFR1_BoardImports",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7e23374b06118ce66b4e68ce3704884132ad6e8437059ef079f210f62670f06b",
+          "duration_ms": 129
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -qx 'go 1.22' go.mod \u0026\u0026 ! grep -q 'require' go.mod \u0026\u0026 echo 'go.mod: go 1.22, no require'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0c5794db22922d0ca4b5900db5672d438c75e5afda56ca5a36d03ef834c86760",
+          "duration_ms": 3
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-07T20:20:52Z"
+    }
+  }
+}
