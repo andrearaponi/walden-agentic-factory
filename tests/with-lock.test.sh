@@ -489,6 +489,17 @@ waits() {
     sleep 0.1
   done
 }
+# tries_again <err file>: returns once the call has printed two more waiting lines, so that one
+# of its tries began after this moment.
+tries_again() {
+  local n=0 want
+  want=$(($(grep -c 'waiting' "$1") + 2))
+  while [ "$(grep -c 'waiting' "$1")" -lt "$want" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 100 ]; then fail "two more tries within 10 seconds" "$(cat "$1")"; return 1; fi
+    sleep 0.1
+  done
+}
 # "${APPEND[@]}" <file> <word>: a command that appends the word to the file, as one line.
 # shellcheck disable=SC2016  # expanded by the shell of the command
 APPEND=(sh -c 'echo "$2" >> "$1"' sh)
@@ -547,6 +558,33 @@ EOF
 waiter
 chain"
   queue_empty q2
+  # A turn that has left is not given again while later calls wait: W4, which asks while the
+  # command of W1 runs, goes behind W2 and W3, not into the place that W1 left.
+  local call name pids=""
+  gate q2b || { end_crit; return; }
+  # shellcheck disable=SC2016  # expanded by the shell of the command
+  start_bg "$d/W1.out" "$d/W1.err" "$WITH_LOCK" q2b --poll 1 -- \
+    sh -c 'echo W1 >> "$1"; while [ ! -e "$2" ] && [ -d "$3" ]; do sleep 0.1; done' sh "$d/order.b" "$d/go.b" "$d"
+  pids="W1:$BGPID"
+  waits "$d/W1.err"
+  for name in W2 W3; do
+    start_bg "$d/$name.out" "$d/$name.err" "$WITH_LOCK" q2b --poll 1 -- "${APPEND[@]}" "$d/order.b" "$name"
+    pids="$pids $name:$BGPID"
+    waits "$d/$name.err"
+  done
+  : > "$d/go"
+  if ! wait_for "$d/order.b"; then fail "the command of W1 starts" "$(cat "$d/W1.err")"; fi
+  start_bg "$d/W4.out" "$d/W4.err" "$WITH_LOCK" q2b --poll 1 -- "${APPEND[@]}" "$d/order.b" W4
+  pids="$pids W4:$BGPID"
+  waits "$d/W4.err"
+  : > "$d/go.b"
+  for call in $pids; do ends "${call%:*}" "${call#*:}" 0; done
+  ends "the holder of q2b" "$GATE" 0
+  expect_eq "a call that asks after a turn has left goes behind the calls that wait" "$(cat "$d/order.b")" "W1
+W2
+W3
+W4"
+  queue_empty q2b
   end_crit
 }
 # "${STAMP[@]}" <file>: a command that writes the test's clock to the file.
@@ -720,6 +758,43 @@ r15_ac7() {
   ends "the stopped call" "$x" 0
   ends "the call behind it" "$y" 0
   queue_empty q7b
+  # The file of a waiting call is removed by hand, as the usage comment allows: its next try
+  # links its turn again, so the call that asks later counts it.
+  gate q7c || { end_crit; return; }
+  start_bg "$d/c1.out" "$d/c1.err" "$WITH_LOCK" q7c --poll 1 -- "${APPEND[@]}" "$d/order.c" first
+  x=$BGPID; waits "$d/c1.err"
+  rm -f "$LOCKS/q7c.queue/"*
+  tries_again "$d/c1.err"
+  start_bg "$d/c2.out" "$d/c2.err" "$WITH_LOCK" q7c --poll 1 -- "${APPEND[@]}" "$d/order.c" second
+  y=$BGPID; waits "$d/c2.err"
+  expect_grep "a call whose file was removed is still counted" '^with-lock: .*; 1 call waits before this one;' "$d/c2.err"
+  : > "$d/go"
+  ends "the call whose file was removed" "$x" 0
+  ends "the call that asked later" "$y" 0
+  ends "the holder of q7c" "$GATE" 0
+  expect_eq "and it gets the lock first" "$(cat "$d/order.c")" "first
+second"
+  queue_empty q7c
+  # The same, but another call asks before the next try and gets the place left free: the first
+  # call takes a turn after it, and says so.
+  gate q7d || { end_crit; return; }
+  start_bg "$d/d1.out" "$d/d1.err" "$WITH_LOCK" q7d --poll 1 -- "${APPEND[@]}" "$d/order.d" first
+  x=$BGPID; waits "$d/d1.err"
+  kill -STOP "$x" 2> /dev/null
+  rm -f "$LOCKS/q7d.queue/"*
+  start_bg "$d/d2.out" "$d/d2.err" "$WITH_LOCK" q7d --poll 1 -- "${APPEND[@]}" "$d/order.d" second
+  y=$BGPID; waits "$d/d2.err"
+  kill -CONT "$x" 2> /dev/null
+  waits "$d/d1.err" '1 call waits before this one'
+  expect_grep "a call whose place was taken waits behind the one that took it" \
+    '^with-lock: .*; 1 call waits before this one;' "$d/d1.err"
+  : > "$d/go"
+  ends "the call whose place was taken" "$x" 0
+  ends "the call that took it" "$y" 0
+  ends "the holder of q7d" "$GATE" 0
+  expect_eq "and gets the lock after it" "$(cat "$d/order.d")" "second
+first"
+  queue_empty q7d
   end_crit
 }
 
