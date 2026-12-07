@@ -292,7 +292,7 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 
 ## Several factories on one machine
 
-Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds.
+Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds. The calls that wait for a lock get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn.
 
 One page shows them all. Name the other folders after the command, `bin/view.py --open <factory-dir> <factory-dir>`, or run the script of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/view.py --open <factory-dir> <factory-dir>`. It reads each folder with its own `status.py`, so a factory that an older skill made is shown too, and nothing in that folder changes.
 

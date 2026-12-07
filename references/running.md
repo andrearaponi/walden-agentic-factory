@@ -33,7 +33,7 @@ To watch the board for what only you can do, run `bin/status.py --for assistant`
 - Read the phase to check that the findings of round 0 are closed. Do not read it in place of round 0. In one round you approved three times before round 0, and round 0 then found 1 blocker and 9 majors in those texts. Your reading had found one problem, in part.
 - Round 0 runs the proofs, builds what the design describes, and reads the code of a library. That is how it found those problems: a reading of the text had not shown them.
 
-**The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head ([integration-and-delivery.md](integration-and-delivery.md), section 2). `bin/approve.sh` refuses to approve a specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence go on the release branch, which has a worktree of its own (section 6 of the same file). In one round a revision was first written there: it moved to a new item, and one round of questions was lost.
+**The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head ([integration-and-delivery.md](integration-and-delivery.md), section 2). `bin/approve.sh` refuses to approve a specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence go on the release branch, which has a worktree of its own (section 6 of the same file). In one round a revision was first written in the integration worktree: it moved to a new item, and one round of questions was lost.
 
 ## 2. Status reports
 
@@ -174,7 +174,7 @@ Its own:
 - its assistant: you answer for one factory. Run the scripts of the factory you are asked about, from its folder.
 
 Shared:
-- **the exclusive resources.** Their locks are machine-wide. `bin/status.py` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
+- **the exclusive resources.** Their locks are machine-wide. The calls that wait for a lock get it first come, first served, whichever factory they come from. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. A factory with an older `bin/with-lock.sh` does not join the queue and can take the lock before the calls that wait. `bin/status.py` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
 - **the capacity.** Suites and builds of every factory run on the same cores and the same disk;
 - **the repositories,** when two factories work on the same ones. `bin/worktree.sh` refuses a branch name already in use; items that change the same files will meet at delivery;
 - **the operator.** Their attention is one. Notifications carry the round's name, so that they know which factory asks.
