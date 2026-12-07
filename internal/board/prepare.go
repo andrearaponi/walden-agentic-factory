@@ -7,8 +7,8 @@ import (
 
 // Prepare turns what a caller asks for into the event that will be written: it
 // refuses what only the binary writes and what the checks of one event refuse,
-// and writes the data with its keys sorted. The seq and the time are set by
-// whoever appends.
+// sets the values that the binary owns, and writes the data with its keys
+// sorted. The seq and the time are set by whoever appends.
 func Prepare(s *State, in Event) (Event, error) {
 	rule, ok := types[in.Type]
 	if !ok {
@@ -33,6 +33,7 @@ func Prepare(s *State, in Event) (Event, error) {
 	if err := checkShape(in, data, rule, false); err != nil {
 		return Event{}, err
 	}
+	setValues(s, in, data)
 	out := in
 	if out.Data, err = json.Marshal(data); err != nil {
 		return Event{}, refuse("data", "%v", err)

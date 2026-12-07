@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:20:52Z
+last_modified: 2026-12-07T20:23:29Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -63,7 +63,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
     - command: ["sh", "-c", "grep -qx 'go 1.22' go.mod && ! grep -q 'require' go.mod && echo 'go.mod: go 1.22, no require'"]
       expect_output: "go.mod: go 1.22, no require"
-- [ ] 2. Check an event against the state, and set the values that the binary owns
+- [x] 2. Check an event against the state, and set the values that the binary owns
   - Requirements: `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R5.AC14`, `R5.AC15`, `R5.AC16`, `R5.AC17`, `R6.AC1`, `R6.AC2`, `R6.AC3`
   - Design: Architecture ("Prepare, Check, Apply, Fold", "The state"), Verification Plan
   - Verification:
