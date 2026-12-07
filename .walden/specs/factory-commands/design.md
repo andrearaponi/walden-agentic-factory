@@ -21,9 +21,19 @@ This feature adds the commands of the Introduction to the binary of `event-log`.
 | `internal/walden` | `Client`, the interface of `walden status` and `walden review approve`; `CLI`, on the `walden` command line | standard library |
 | `internal/walden/waldentest` | `Fake`, a `Client` that behaves as Walden v0.16.1 (`NFR2`) | `internal/walden` |
 | `internal/git` | the git calls of the commands, on the `git` command line: `Resolve`, `Head`, `TopLevel`, `Show`, `Tree`, `Parents`, `MergeTree` | standard library |
-| `internal/cli` | the twenty commands, the actor, the table of who may run what, the text options, the commit options, the prompts, `show` and `help` | `internal/board`, `internal/eventlog`, the three packages above |
+| `internal/cli` | the twenty commands, the actor, the table of who may run what, the text options, the commit options, the prompts, `show` and `help` | `internal/board`, `internal/eventlog`, the three packages above, and the package of `board-views` that gives its views and the text of a board (`C6`) |
 
-Git has no fake: the tests make real repositories in `t.TempDir()` (`NFR2`). The real `herdr` and `walden` are never run by a test of `internal/cli`.
+Git has no fake: the tests make real repositories in `t.TempDir()` (`NFR2`). The real `herdr` and `walden` are never run by a test of `internal/cli`: the harness gives every call both fakes, and sets `PATH` to a folder of the test that holds only a link to `git` (Verification Plan), so a fake left out fails with "not found" instead of reaching the machine's Herdr.
+
+### What this feature needs from `board-views`
+
+Item C (`board-views`) writes the views and the text of a board; this feature calls them in two places and writes neither (`C6`). Its design names the package; this design needs two functions of it, with these meanings:
+
+- the views as the follow-up of an append, the `func(board.Event, *board.State) error` that `eventlog.Log.Append` takes (`event-log` R2.AC5). Its error, after the event is written, is the view error of C's R1.AC6;
+- the text of a board, from the events of the log and the scope (an item, or a round step), with no generated line, or the error of `event-log` for a log that does not read (C's R9);
+- the closing line of a `review.round` as written (C's R5.AC4). `review submit` prints the line that this function gives for the event that the append returned, so the terminal and the board print one line by construction (`R6.AC5`, `C6`).
+
+If C's design gives them other names or arguments, `append.go` and `show.go` call those: the meanings above are what this design rests on.
 
 ### What this feature adds to `internal/cli` of `event-log`
 
@@ -40,7 +50,7 @@ type Env struct {
 
 `After` is the clock of the time limits of `R1.AC7`, `R10.AC7` and `R8.AC14`: a call to Herdr or to Walden runs in a goroutine, and the command waits on its result and on `After(limit)`. When `After` fires first, the command cancels the call's `context.Context`, which kills the child process (`exec.CommandContext`), and goes on as the criterion says. A test passes an `After` that records the limit it is asked for and returns a channel that the test closes: no test waits for 10 or 30 seconds.
 
-`cli` gets one more kind of error, `Wrong(format, args...)`, for a wrong call found by `Run` after the flags are parsed (`R1.AC5`, `R4.AC9`, `R4.AC13`, `R4.AC16`, `R5.AC4`, `R9.AC6`, `R11.AC8`, `R13.AC1`). `Main` prints it on standard error with the usage line, and returns 2, as it does for a parse error (`event-log` R10.AC2). A refusal is `Refuse` of `event-log`, with one more argument: the command to run instead (`R12.AC2`).
+`cli` gets one more kind of error, `Wrong(format, args...)`, for a wrong call found by `Run` after the flags are parsed (`R1.AC5`, `R4.AC9`, `R4.AC13`, `R4.AC16`, `R5.AC4`, `R9.AC6`, `R11.AC8`, `R13.AC1`). `Main` prints it on standard error with the usage line, and returns 2, as it does for a parse error (`event-log` R10.AC2). A refusal of this feature is made by a new function, `RefuseNext(next, format string, args ...any) error`: an error that `Main` treats as `Refuse` of `event-log` (exit 1), with a last line `next: <next>`, the command to run instead (`R12.AC2`). `Refuse` of `event-log` keeps its approved signature and its callers.
 
 Every command that appends goes through one function of `internal/cli`:
 
@@ -48,7 +58,12 @@ Every command that appends goes through one function of `internal/cli`:
 func (c *Context) append(ev board.Event) (board.Event, error)
 ```
 
-It calls `c.log.Append(ev, nil)`. `c.log` is an unexported interface with the one method `Append` of `eventlog.Log`; `Main` sets it to the `eventlog.Log` of the factory folder, and an unexported test hook of the package wraps it, so that a test can make the second append of a call fail (`R12.AC5`). The follow-up is nil here: item C passes its views in this function.
+It calls `c.log.Append(ev, f)`, where `f` wraps the follow-up `c.views`, the views of `board-views`: `f` calls it, keeps its error in a variable of this call of `append`, and returns it, so `eventlog` returns it too (`event-log` R2.AC6). `append` then tells the two errors apart by that variable, not by the text: an error that is the follow-up's is a view error, and the event is written; any other error appended nothing.
+
+- **A view error** (`R12.AC6`, C's R1.AC6): `append` returns the event with no error, and adds a warning to the call: `factory: event <seq> is written and must not be written again; the views were not: <the view error>`. `Main` prints the warnings on standard error at the end of the call, and they do not change its exit status. The call goes on: a prompt is sent, and `approve` appends its `question.answered`.
+- **Any other error** is returned, and the call ends as before (`R12.AC1`, `R12.AC5`).
+
+`c.log` is an unexported interface with the one method `Append` of `eventlog.Log`; `Main` sets it to the `eventlog.Log` of the factory folder, and `c.views` to the views of `board-views`. An unexported test hook of the package can wrap `c.log`, so that a test makes the second append of a call fail (`R12.AC5`), and can replace `c.views` by a function that returns an error naming a file (`R12.AC6`).
 
 ### The actor
 
@@ -89,11 +104,12 @@ These checks run on the state that the command reads before it appends; `eventlo
 
 - `--text <text>` and `--file <path>` give the `text` of the event; `--file -` reads `Env.Stdin`. The bytes are stored as they are read (`R5.AC1`, `R5.AC2`), and the event holds them, not the path (`R5.AC3`). Both options, or a path that cannot be read, are a wrong call that names the path (`R5.AC4`).
 - `review submit` and `ask` take a JSON file. The file holds the `data` fields of the type and, optionally, `text`, the text of the event.
-  <!-- assumed: the JSON file of a round or a question may carry `text`, the field of every event, since a review round is mostly prose (design §5 of the round, its example) and `--text` with `--file` is a wrong call (R5.AC4); any other field outside the type is refused (R5.AC5). --> `decodeStrict` reads it with `json.Decoder.UseNumber` and `DisallowUnknownFields` on a struct of the type's fields, then decodes each element of `findings` on its own, so that every message names a path such as `findings[1].severity` (`R5.AC5`). A `json.SyntaxError` gives its offset as a line and a column. A field that the binary sets (`findings[i].id`, `counts`, `number`) is refused by name before the other checks (`R6.AC2`, `R7.AC7`).
+  <!-- assumed: the JSON file of a round or a question may carry `text`, the field of every event, since a review round is mostly prose (design §5 of the round, its example) and `--text` with `--file` is a wrong call (R5.AC4); any other field outside the type is refused (R5.AC5). --> `decodeFile` reads it with `json.Decoder.UseNumber` into a `map[string]any`, never into a struct: a struct gives a missing `blocking` the value `false` and a missing `round` the value `0`, which the types accept, while a map has no key for them (`event-log` design, Options Considered, rejects structs for the same reason). A file that is not one JSON object is refused, and a `json.SyntaxError` gives its offset as a line and a column. `decodeFile` takes `text` out of the map, and refuses by name a field that the binary sets (`findings[i].id`, `counts`, `number`) before any other check (`R6.AC2`, `R7.AC7`). The rest of the map is the `data` of the event, and the checks of its fields are those of `event-log`: `board.Prepare` and `board.Check` on the state read by the command refuse an unknown field, a missing field and a field of the wrong kind, and their `*board.Error` names it with its path, such as `data.findings[1].severity` (`R5.AC5`). The command runs them before its own checks of git, so a file is judged whole before any git call, and prints the field of the error. The same checks run again in the append.
 - `--commit` is repeatable, `<sha>` or `<repo>=<sha>`. The value must match `^([A-Za-z0-9][A-Za-z0-9._-]*=)?[0-9a-fA-F]{7,40}$` before any git call, or the call is wrong (`R3.AC4`). `<sha>` alone needs a scope with one worktree; a repository that the scope does not have is refused, naming the repositories of the scope (`R3.AC8`). Each commit is resolved with `git -C <worktree> rev-parse --verify --quiet <sha>^{commit}`; no answer is a refusal (`R3.AC1`, `R3.AC2`), and the answer, 40 digits, is what the event holds (`R3.AC5`).
+- The values of `commits` of a round file go through the same steps: each key must be a repository of the scope and each value must match `^[0-9a-fA-F]{7,40}$` before any git call, or the round is refused naming `commits.<repo>`; each value is resolved with `rev-parse` in that repository's worktree of the scope, a value that does not resolve is refused naming it (`R3.AC2`), and the event holds the 40-digit names (`R3.AC5`, `NFR3`).
 - The worktrees of a scope are the `worktrees` of the item's `item.added`, as paths under the factory folder, or, for a round step, every `wt/<repo>/_integration` of the factory folder (`R3.AC7`, `R3.AC1`).
 
-`item add` checks each `--worktree <repo>=<path>`: a last folder that starts with `_` is refused (`R3.AC6`); a path that exists and is not the top of a git worktree (`git -C <path> rev-parse --show-toplevel`, compared after `filepath.EvalSymlinks`) is refused (`R3.AC3`); a path that does not exist is accepted. `--branch` is the branch of every worktree, by default the last folder of the first path; `--base` is their base, by default `origin/main`. `--feature` must match `^[a-z0-9][a-z0-9-]*$`, or the call is wrong, so that a feature never reaches Walden or git as an option (`NFR3`).
+`item add` checks each `--worktree <repo>=<path>`: the path, cleaned with `filepath.Clean`, must be relative and have exactly three parts `wt`, `<repo>` and a name, or the call is refused and names `wt/<repo>/<name>` (`R3.AC9`); so `..`, an absolute path, another repository's folder and a deeper folder never reach the log. A last folder that starts with `_` is refused (`R3.AC6`); a path that exists and is not the top of a git worktree (`git -C <path> rev-parse --show-toplevel`, compared after `filepath.EvalSymlinks`) is refused (`R3.AC3`); a path that does not exist is accepted. `--branch` is the branch of every worktree, by default the last folder of the first path; `--base` is their base, by default `origin/main`. `--feature` must match `^[a-z0-9][a-z0-9-]*$`, or the call is wrong, so that a feature never reaches Walden or git as an option (`NFR3`).
 <!-- assumed: Walden names features in kebab-case, so the pattern refuses no feature that Walden can hold; it is a shape check of NFR3, like the pattern of R3.AC4 for commits. -->
 
 ### The commands
@@ -134,12 +150,12 @@ Each row says what the command appends; the checks are those of R2, R3 and the t
 In this order; the first check that fails ends the call (R8, `C4`):
 
 1. The actor is `assistant` (`R2.AC4`). The phase is `requirements`, `design` or `tasks`, or the call is wrong. The item exists and has a feature.
-2. A worktree of the item whose last folder starts with `_`: refused (`R8.AC1`).
+2. For each worktree of the item, as `scripts/approve.sh` does: its real path (`filepath.EvalSymlinks` of `git -C <path> rev-parse --show-toplevel`) must be `<real factory folder>/wt/<repo>/<name>`, with `<repo>` the worktree's repository and one folder `<name>`, or the call is refused and names the worktree and `wt/<repo>/<name>` (`R8.AC15`). The real paths make a factory folder reached through a symbolic link pass, as on macOS. Then a worktree whose last folder starts with `_`: refused (`R8.AC1`). `item add` already refuses both (`R3.AC9`, `R3.AC6`); `approve` checks again because the log may hold an `item.added` written before, or by hand.
 3. The log has an `approval` of the item and the phase whose `commits` are the `HEAD` of each worktree: append only the `question.answered` of the open question, if there is one, and end (`R8.AC13`).
 4. The round 0 of the phase: the last `review.round` of the item with `round` 0 and `on` equal to the phase. None for a design or a task plan: refused, the message says that the reviewer has not read that phase (`R8.AC3`). None for the requirements: steps 5 to 7 are skipped (`R8.AC2`).
 5. Its `counts` have a blocker or a major: refused (`R8.AC4`). For each worktree, its `commits` name no commit of the worktree's repository, or one that `git` does not find: refused, naming the repository (`R8.AC12`).
 6. For each worktree and each document of the phase (`requirements.md`; and `design.md`; and `tasks.md`): the document is not at `HEAD` (`git cat-file -e`), or its body in the worktree differs from its body at `HEAD`: refused, naming the document (`R8.AC5`).
-7. The body in the worktree differs from the body at the commit that the round 0 names for that repository: refused, naming the document (`R8.AC6`). The body is the text after the front matter, by the rule of `scripts/approve.sh`: when line 1 is `---`, everything after the next `---` line; when that line never comes, the whole file.
+7. The body in the worktree differs from the body at the commit that the round 0 names for that repository: refused, naming the document (`R8.AC6`). The body is the text after the front matter, by the rule of `scripts/approve.sh` (`^---[[:space:]]*$`): when line 1 is `---` followed only by spaces or tabs, everything after the next such line; when that line never comes, the whole file.
 8. For each worktree, in the order of `worktrees`: `walden status <feature> --json` with a limit of 30 seconds on `Env.After`. Missing, failing, late, or without the document of the phase: exit 2, "could not check", naming the worktree, before any approval (`R8.AC14`). The status of every worktree is read before the first approval, so a failing status approves nothing.
 9. For each worktree, in the same order: when the status reports the document of the phase `approved` and `fresh`, Walden is not called and the worktree's text is `walden status: approved_at <t>, approved_fingerprint <f>`; otherwise `walden review approve <feature> --phase <phase>` runs in the worktree, and its trimmed output, at most 1,024 bytes, is the worktree's text (`R8.AC7`). A refusal stops the loop: the call is refused, names the worktrees approved so far, and says to run `factory approve <item> <phase>` again once the refusal is fixed (`R8.AC9`). Walden approves without a time limit: it validates the specification, and no criterion bounds it.
 10. Append `approval`: `feature`, `phase`, `commits` the full `HEAD` of each worktree, `walden` the texts of step 9, one line per worktree as `<repo>: <text>`, and `ref` the `seq` of the round 0 when there is one (`R8.AC8`).
@@ -157,7 +173,7 @@ Nothing in these steps commits, checks out or resets: `HEAD` stays where it was 
 
 When any repository conflicts, the call is refused before any append, and names the files and says to merge the integration head into the item's branch (`R9.AC2`). Otherwise, for each repository whose log has no `merge.requested` of the item with the same `commit` and `against` (`R9.AC7`), append `merge.requested` with `repo`, `branch`, `commit`, `against` and `tree` (`R9.AC1`). `git merge-tree --write-tree` needs git 2.38 or later; an older git fails the call with git's message.
 
-`merge done <item> [--repo <repo>]`: with more than one repository and no `--repo`, the call is wrong and names them (`R9.AC6`). The request is the item's last `merge.requested` of that repository; none is refused (`R9.AC5`). The merge commit is the `HEAD` of `wt/<repo>/_integration`; `git rev-list --parents -n 1` must give it two parents or more, one of them the requested `commit`, or the call is refused (`R9.AC5`). `as_predicted` is whether `git rev-parse <merge>^{tree}` equals the request's `tree` (`R9.AC4`).
+`merge done <item> [--repo <repo>]`: with more than one repository and no `--repo`, the call is wrong and names them (`R9.AC6`). The request is the item's last `merge.requested` of that repository; none is refused (`R9.AC5`). The merge commit is the merge of the request: `git -C wt/<repo>/_integration rev-list --first-parent --parents <against>..<integration head>`, read from the oldest line to the newest, gives each commit of the first-parent chain after `against` with its parents; the first whose parents after the first include the requested `commit` is the merge. None is refused (`R9.AC5`). Walking the first-parent chain finds the item's merge also when another item was merged after it, since the assistant merges an independent item as soon as it is ready (PLAN, Integration), and `_integration` only moves forward. `as_predicted` is whether `git rev-parse <merge>^{tree}` equals the request's `tree` (`R9.AC4`).
 
 ### Prompts and notifications
 
@@ -176,16 +192,7 @@ The orchestrator is the first row of `team.tsv` with the role `orchestrator`. Ev
 
 ### `factory show` and `factory help`
 
-`show` reads the log with `eventlog.Read` and folds it with `board.Fold`: it takes no lock and writes no file (`R11.AC2`). It prints:
-
-```
-A — <title>
-phase: spec · holder: wf-spec (design, working)
---- seq 12 · 2026-12-07T19:51:02.114Z · wf-orchestrator · item.assigned
-<text>
-```
-
-The head, then each event of the scope in `seq` order, with its `text` when it has one (`R11.AC1`). The events of a round step are those with no item whose `step` is that round step, and, for `integration`, the `review.round`, `finding.closed` and `finding.left` with no item (`R11.AC7`). An unknown item is refused with the list of items (`R11.AC3`); an item with `--step`, or a `--step` that is not a round step, is wrong and names `integration` and `test` (`R11.AC8`). `at` is printed as stored, in UTC, so the output does not depend on the zone of the machine.
+`show` reads the log with `eventlog.Read` and folds it with `board.Fold`: it takes no lock and writes no file (`R11.AC2`). It checks its arguments first: an item with `--step`, or a `--step` that is not a round step, is wrong and names `integration` and `test` (`R11.AC8`); an item that the state does not have is refused with the list of items (`R11.AC3`). It then prints, as it is, the text of the board of the scope that `board-views` gives for the events read: the board of the item (`R11.AC1`), or of the round step (`R11.AC7`). It computes nothing of the board itself, so the terminal and the file `board/<item>-<feature>.md` cannot disagree (C's R9.AC3), and a removed or stale board file changes nothing. An error of `board-views` for a log that does not read is a refusal that prints it and names `factory log verify`.
 
 `help <role>` prints, for each command that the table of "Who may run what" admits for the role, its usage and one example (`R11.AC4`, `R11.AC5`). The examples are a table of `help.go`, with three overrides: for `reviewer`, `factory paused A --text "…"` without `--commit`; for `tester`, `done`, `blocked` and `paused` with `--step test` and no item. Another role is wrong and names the six (`R11.AC6`).
 
@@ -195,14 +202,14 @@ Every refusal ends with a line `next: <command>`, chosen in this order (`R12.AC2
 
 1. the command that does what the caller tried: `factory review submit` for `R2.AC7`;
 2. `factory show <scope>`, when the call names a scope that the log has: the holder and step refusals, the git and disk refusals of R3 except at `item add`, the refusals of R8 and R9, and the checks of `event-log` that `R12.AC1` reports;
-3. `factory <command> --help` for a file that does not fit (`R5.AC5`, `R6.AC2` to `R6.AC4`, `R7.AC7`) and for `item add` (`R3.AC3`, `R3.AC6`);
-4. otherwise `factory help <role of the actor>`, `factory help assistant` for the assistant, and `factory help` for a caller without a role or in a foreign pane.
+3. `factory <command> --help` for a file that does not fit (`R5.AC5`, `R6.AC2` to `R6.AC4`, `R7.AC7`) and for `item add` (`R3.AC3`, `R3.AC6`, `R3.AC9`);
+4. otherwise `factory help <role of the actor>`, `factory help assistant` for the assistant, and `factory --help` for a caller without a role or in a foreign pane (`event-log` R10.AC1: `factory help` alone is a wrong call, `R11.AC6`).
 
 The test table of `R12.AC2` holds the case and the command expected, written by hand.
 
 ### Writes that need two appends
 
-`approve` and `merge request` append one event at a time, in the order of `NFR4`. When an append fails after another succeeded, the call returns 1 with a message that names the `seq` of each event written and says to run the same command again (`R12.AC5`). The second run skips what is there: `R8.AC13` for an approval, `R9.AC7` for a request.
+`approve` and `merge request` append one event at a time, in the order of `NFR4`. When an append fails after another succeeded, the call returns 1 with a message that names the `seq` of each event written and says to run the same command again (`R12.AC5`). The second run skips what is there: `R8.AC13` for an approval, `R9.AC7` for a request. A view error is not such a failure: the event is written, the call goes on to its second append, and exits 0 with the warning of `R12.AC6`.
 
 ## Options Considered
 
@@ -212,11 +219,14 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **The question of an approval found by its `question` string (chosen), or by a new field of `question.asked` (rejected).** The type of `event-log` has no such field; adding one is a revision of `event-log`. The string is written by the binary in one place, and matched whole.
 - **Git through its command line (chosen), or a Go git library (rejected).** A library is an external dependency (`NFR1`), and the factory runs git today.
 - **Walden stops at its first refusal (chosen), or runs in every worktree and reports all (rejected).** The rerun of `R8.AC9` only needs the worktrees approved so far, and stopping approves less when the problem is shared.
-- **`factory show` prints the events in `seq` order, as `R11.AC1` says (chosen), or prints the item's board of `board-views` (not taken here).** `board-views` (item C) proposes the second in its own `R9`. This feature is merged first and keeps its approved criterion; Shared files says how the two meet.
+- **`factory show` prints the text of the board that `board-views` gives (chosen, STATUS q.19), or its own list of the texts in `seq` order (the approved R11.AC1 before this revision).** Design §7 of the round says that `show` gives the board's text; two renderings of one item would disagree on order and on marks, and the reader would not know which one the generated board holds. The cost: this feature now needs C's package, so C's views and text are merged into this worktree before the tasks of `show`, of the views in `append`, of `R12.AC6` and of the closing line of `R6.AC5` (Shared files).
+- **The merge of a request found on the first-parent chain after `against` (chosen), or the integration head (rejected).** The head is the item's merge only until the next merge; the assistant merges independent items as soon as they are ready, so `merge done` of the first would be refused for ever. The chain stops at `against`, so a merge of the same commit before the request is not taken.
+- **Round and question files decoded into a map and judged by the checks of `event-log` (chosen), or into structs (rejected).** A struct cannot tell a missing boolean or integer from its zero value. The checks of `event-log` already name every field with its path; checking the fields a second time here would be a second table to keep equal.
+- **A view error as a warning with exit 0 (chosen), or as a refusal (rejected).** A refusal means nothing was written (`R12.AC1`); an agent that retries after it writes the event twice, or a question with a new number.
 
 ## Simplicity And Elegance Review
 
-- One table says who may run what, and it gives both the refusals and the help. One function appends, so item C adds its views in one place.
+- One table says who may run what, and it gives both the refusals and the help. One function appends, so the views of item C are passed in one place, and a view error is told apart in one place.
 - Three packages talk to the three outside programs; nothing else starts a process. Herdr and Walden each have one fake, written once, that the tests share.
 - The checks of the log stay in `event-log`. This feature adds only what the log cannot know: the pane, the roles, git, the disk, Walden and Herdr.
 - No goroutine outlives a call: the only goroutines wait on Herdr or Walden under a limit.
@@ -232,18 +242,20 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **`git` older than 2.38** has no `merge-tree --write-tree`; `merge request` then fails with git's message. The Ubuntu and macOS runners of CI have newer ones.
 - **`team.tsv` missing** gives no agent a role: every command of the orchestrator and the reviewer is refused, and the message names `factory help`.
 - **A pane forged by an agent** writes in that pane's name (`NFR5`), as with `bin/approve.sh` today.
-- **`factory show` and `board-views`.** If item C makes `show` print the board, the order across sections is not `seq` order, and `R11.AC1` changes by a revision of this feature.
+- **`board-views` is late or changes its functions.** The tasks of `show`, of the views in `append` and of `R12.AC6` wait for C's implementation; the other tasks do not. A name or an argument that C's design changes moves only `append.go` and `show.go` (Architecture, "What this feature needs from `board-views`").
+- **A view error** leaves the views behind the log until the next append writes them (C's NFR3). The call exits 0 and says which `seq` is written, so the agent does not write it again (`R12.AC6`).
+- **A merge made by fast-forward** has no merge commit with the requested commit as a parent, so `merge done` refuses it (`R9.AC5`). The plan merges with `--no-ff`.
 
 ## Verification Plan
 
 Every criterion is proven by a Go test that calls `cli.Main` in the test's process, with buffers for the streams, a fixed `Now`, a controlled `After`, `herdrtest.Fake` and `waldentest.Fake`. Each test is named `TestCommands_R<n>_AC<m>_<What>`, so the line `--- PASS: TestCommands_R<n>_AC<m>_…` is the proof's marker and cannot come from a test of `event-log`, whose tests in the same package are named `TestR<n>_AC<m>_…`. The proofs run `go test -count=1 -run '^TestCommands_R<n>_AC<m>_' -v ./internal/cli`.
 
-- **The fixture.** `harness_test.go` makes a factory folder in `t.TempDir()`: `board/`, `state/`, a `team.tsv` and a `state/panes.tsv` written by the test, and git repositories made with `git init`, commits and `git worktree add`, with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` set so that the machine's git configuration plays no part. Earlier events are written by the test through `eventlog.Append`, as the acceptance checks say. `run(t, pane, args...)` sets `HERDR_PANE_ID` with `t.Setenv` and returns the exit status, standard output and standard error.
+- **The fixture.** `harness_test.go` makes a factory folder in `t.TempDir()`: `board/`, `state/`, a `team.tsv` and a `state/panes.tsv` written by the test, and git repositories made with `git init`, commits and `git worktree add`, with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` set so that the machine's git configuration plays no part. Earlier events are written by the test through `eventlog.Append`, as the acceptance checks say. `run(t, pane, args...)` sets `HERDR_PANE_ID` with `t.Setenv` on every call, to the pane given or to the empty string, never leaving the value of the pane that runs `go test`; it sets `PATH` to a folder of the test that holds only a link to `git` (found once with `exec.LookPath`); it always gives `Env.Herdr` and `Env.Walden` a fake, the test's or a fresh one; and it returns the exit status, standard output and standard error. So no test of `internal/cli` can reach the real `herdr` or `walden`, in a Herdr pane or on CI.
 - **The oracles are written by hand:** the events expected, the messages, the closing lines, the commands of the test table of `R12.AC2`, the lists of `factory help` per role. A full commit name and a predicted tree come from the test's own `git rev-parse` and `git merge-tree`, never from `internal/git`.
 - **"The log does not grow"** is a comparison of the bytes of `board/events.jsonl` before and after the call.
 - **The fakes.** `herdrtest.Fake` records each call with its arguments; it can return an error, block until its context ends, or run a function of the test when called (`R10.AC5`: the function takes a non-blocking `flock` on `state/events.lock` and reads the log). `waldentest.Fake` approves by rewriting `status`, `approved_at`, `last_modified` and `approved_fingerprint` of the front matter and committing nothing, reports in `Status` what the front matter says, and refuses an approval of an approved document; a test can make its status fail, block, or omit a document in a given worktree, and make its approval refuse in a given worktree.
-- **The real command lines** are proven by contract tests of `internal/herdr` and `internal/walden`: each puts a small `herdr` or `walden` shell script in a temporary folder first on `PATH`, which records its arguments and prints the JSON recorded from Herdr 0.9.3 and Walden v0.16.1 on 2026-12-07; the test checks the arguments of each call and the values read (`C3`, `NFR1`). `internal/git` has tests on repositories of the test.
-- **The end-to-end proof** builds the binary with `go build -o <tmp>/bin/factory ./cmd/factory` and runs a handover in a factory folder of the test with the script `herdr` and `walden` on `PATH`: `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify` exits 0 and the log has the expected types in order. It is a Go test, `TestCommands_EndToEnd_Handover`, run with `go test -count=1 -run '^TestCommands_EndToEnd_Handover$' -v ./internal/cli`.
+- **The real command lines** are proven by contract tests of `internal/herdr` and `internal/walden`: each puts a small `herdr` or `walden` shell script in a temporary folder, sets `PATH` to that folder and the folder of `sh` alone, and clears `HERDR_PANE_ID`; the script records its arguments and prints the JSON recorded from Herdr 0.9.3 and Walden v0.16.1 on 2026-12-07; the test checks the arguments of each call and the values read (`C3`, `NFR1`). `internal/git` has tests on repositories of the test.
+- **The end-to-end proof** builds the binary with `go build -o <tmp>/bin/factory ./cmd/factory` and runs a handover in a factory folder of the test. Each child gets an environment built whole, not inherited: `PATH` is the test's `bin/` (the script `herdr` and `walden`) and the folders of `git` and `sh`, `HERDR_PANE_ID` is set to the pane of the step's agent or to the empty string, `HOME` is a folder of the test, and `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` are set as in the fixture. The test checks at its start that the scripts are in `bin/`. The handover: `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify` exits 0 and the log has the expected types in order. It is a Go test, `TestCommands_EndToEnd_Handover`, run with `go test -count=1 -run '^TestCommands_EndToEnd_Handover$' -v ./internal/cli`.
 
 ### Testability Matrix
 
@@ -275,6 +287,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R3.AC6` | `item add` with `wt/walden-factory/_integration` | exit, log bytes | stated | example | inner loop | none |
 | `R3.AC7` | `assign C` of `requirements` and `preparation` before and after the worktree; `assign` of `integration` without `_integration` | exit, stderr, log | stated: names the path | example | inner loop | none |
 | `R3.AC8` | two-repository item, `--commit 66fed9d`, `--commit other=66fed9d` | exit, stderr, log bytes | stated: names both repositories | example | inner loop | none |
+| `R3.AC9` | `item add` with `../walden-factory`, an absolute path, `wt/walden/x`, `wt/walden-factory/a/b`; with `wt/walden-factory/x` | exit, stderr, log bytes, last type | stated: 1 naming `wt/walden-factory/<name>`; `item.added` | example | inner loop | none |
 | `R4.AC1` | `item add A` twice | last event, then exit and log bytes | stated | example | inner loop | none |
 | `R4.AC2` | `assign A --to wf-reviewer --step round0 --on design --commit … --text …` | last event; state through `board.Fold` of the log read back | stated | example | inner loop | none |
 | `R4.AC3` | `--to reviewer` with one reviewer | `to` of the event | stated: that name | example | inner loop | none |
@@ -295,12 +308,12 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R5.AC2` | the same content on `Env.Stdin` with `--file -` | `text` | reference: the same bytes | example | inner loop | none |
 | `R5.AC3` | append from a file, then remove it | log read back; `show` output | reference: the original bytes | example | inner loop | none |
 | `R5.AC4` | `--text` and `--file`; an unreadable path | exit, stderr, log bytes | stated: 2, names the path | example | inner loop | none |
-| `R5.AC5` | four JSON files: wrong kind, unknown field, missing field, broken JSON | exit, stderr, log bytes | stated: `findings[1].severity`, the field, the line and column | example | inner loop | none |
+| `R5.AC5` | JSON files: wrong kind (`findings[1].severity`), unknown field, a question without `blocking`, a round without `round`, broken JSON | exit, stderr, log bytes | stated: `findings[1].severity`, the unknown field, `blocking`, `round`, the line and column | example | inner loop | none: the two missing fields are those whose zero value the types accept |
 | `R6.AC1` | round 0 of A with three findings after one with two | stdout | stated: `0.3`, `0.4`, `0.5` with severities and titles | example | inner loop | none |
 | `R6.AC2` | round file with `findings[0].id`; with `counts` | exit, stderr, log bytes | stated | example | inner loop | none |
 | `R6.AC3` | second finding with an empty owner | exit, stderr, log bytes | stated: `findings[1].owner` | example | inner loop | none |
 | `R6.AC4` | `closes` `0.9` on A; `0.1` twice; `1.9` with no item | exit, stderr, log bytes | stated | example | inner loop | none |
-| `R6.AC5` | five rounds: round 0, round 0 with `delta`, round 1 over two repositories, a clean delta, a round with no item | stdout | stated: the five lines of the check | example | inner loop | none |
+| `R6.AC5` | six rounds: round 0, round 0 with `delta`, round 1 over two repositories, a clean delta, a delta with one minor, a round with no item | stdout | stated: the six lines of the check, the delta with a minor as `DONE A review @ …: 0 blocker, 0 major, 1 minor` | example | inner loop | none |
 | `R6.AC6` | `finding leave A 0.2 --reason … --question 6`; `finding leave 1.1` | last event; finding state from `board.Fold` | stated | example | inner loop | none |
 | `R7.AC1` | `ask` after questions 1 to 4 | stdout | stated: `question 5` | example | inner loop | none |
 | `R7.AC2` | `ask --approval A design` | the event | stated: audience, text with `factory approve A design` | example | inner loop | none |
@@ -323,11 +336,12 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R8.AC12` | round 0 naming only `walden-factory` for a two-repository item | exit, stderr, fake calls | stated: names `walden` | example | inner loop | none |
 | `R8.AC13` | an `approval` at the current heads and an open question | events appended; fake calls | stated: only `question.answered`, no call | example | inner loop | none |
 | `R8.AC14` | fake status failing, blocking (the test fires `After`), and without `design.md` | exit, stderr, fake calls, log bytes; `After`'s limit | stated: 2, 30 s | example | inner loop | clock: seam `Env.After` |
+| `R8.AC15` | `item.added` naming `../outside/repo` (through `eventlog.Append`), a clean round 0; a factory folder reached through a symbolic link | exit, stderr, fake calls, log bytes | stated: 1, names the path, no call; the link case approves | example | inner loop | none |
 | `R9.AC1` | `merge request` on a clean merge; on a two-repository item | the events | reference: the test's `git merge-tree --write-tree` | example | inner loop | none |
 | `R9.AC2` | both branches change one line of `CHANGELOG.md` | exit, stderr, log bytes | stated: names `CHANGELOG.md` | example | inner loop | none |
 | `R9.AC3` | no `wt/<repo>/_integration` | exit, stderr, log bytes | stated | example | inner loop | none |
-| `R9.AC4` | merge the requested commit; merge after another branch went in | `as_predicted` | stated: `true`, `false` | example | inner loop | none |
-| `R9.AC5` | `merge done B` with no request; with a plain commit at the integration head | exit, log bytes | stated | example | inner loop | none |
+| `R9.AC4` | merge the requested commit; merge after another branch went in; merge, then another branch merged, then `merge done` | `as_predicted`; the merge commit of the event | stated: `true`, `false`, `true`; reference: the item's merge commit from the test's `git rev-parse` at the time of its merge, not the head | example | inner loop | none |
+| `R9.AC5` | `merge done B` with no request; with only a plain commit added after the request | exit, log bytes | stated | example | inner loop | none |
 | `R9.AC6` | `merge done A` on two repositories; with `--repo walden` | exit, stderr; last event | stated | example | inner loop | none |
 | `R9.AC7` | a log with the request of `walden` only; run twice | events appended; exit | stated | example | inner loop | none |
 | `R10.AC1` | `assign` to an agent; to `wf-tester` for `test` | fake Herdr prompts | stated texts | example | inner loop | Herdr: seam `Env.Herdr` |
@@ -338,19 +352,20 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R10.AC6` | one call of each other appending command | fake records | stated: none | example | inner loop | none |
 | `R10.AC7` | fake failing; fake blocking, the test fires `After` | exit, stderr, log; `After`'s limit | stated: 0, names the agent, 10 s | example | inner loop | clock: seam `Env.After` |
 | `R10.AC8` | `assign C --step preparation` to the caller | fake records | stated: none | example | inner loop | none |
-| `R11.AC1` | `show A` on four events of A and one of B | stdout | stated: A's head and texts in order, not B's | example | inner loop | none |
+| `R11.AC1` | four events of A with a text and one of B, appended through the commands with the views of `board-views`; `show A`; the board file removed, `show A` again | stdout | differential: `board/A-<feature>.md` after its first line, written by the views; stated: A's four texts present, B's absent; the same output after the removal | example | inner loop | needs C's views and text: merged before this task (Shared files) |
 | `R11.AC2` | `show` and `help` | bytes of `board/events.jsonl` and `state/cursors/` | invariant: unchanged | example | inner loop | none |
 | `R11.AC3` | `show Z` | exit, stderr | stated: each item id | example | inner loop | none |
 | `R11.AC4` | `help reviewer`, `help tester` | stdout | stated | example | inner loop | none |
 | `R11.AC5` | `help <role>` for the six roles | stdout | stated: the six lists written in the test, checked against R2 by hand | example | inner loop | oracle: the lists are written by hand, not read from the table of the code |
 | `R11.AC6` | `help operator` | exit, stderr | stated | example | inner loop | none |
-| `R11.AC7` | `show --step test` on assign, a note on A, `step.paused` | stdout | stated order | example | inner loop | none |
+| `R11.AC7` | `show --step test` on assign, a note on A, `step.paused`, appended with the views | stdout | differential: `board/test.md` after its first line; stated: `wf-tester`, the instructions and the handover present, the note on A absent | example | inner loop | needs C's views and text, as `R11.AC1` |
 | `R11.AC8` | `show A --step test`; `show --step design` | exit, stderr | stated | example | inner loop | none |
 | `R12.AC1` | `note Z --text x` | exit, stderr, log bytes | stated: names `Z` | example | inner loop | none |
 | `R12.AC2` | each refusal case of R1 to R13 | stderr `next:` line | stated: the test table | example | inner loop | oracle: the table is written by hand |
 | `R12.AC3` | the twenty commands with `--help` | exit, stdout, log bytes | stated: 0, `usage: factory` | example | inner loop | none |
 | `R12.AC4` | `done A --stepp design`, `done`, `signal a b --source c` | exit, stderr, log bytes | stated: 2, usage | example | inner loop | none |
 | `R12.AC5` | `merge request` on two repositories with the second append made to fail; then again | exit, stderr, events | stated | example | inner loop | disk failure on the second append: seam, the test hook of `Context.log` |
+| `R12.AC6` | views replaced by a function that returns an error naming `board/A-event-log.md`; `note A`, `assign A … round0`, `approve A design` after `ask --approval` | exit, stderr, events, fake Herdr records | stated: 0, the `seq`, the file, "not be written again"; the prompt sent; `approval` then `question.answered` | example | inner loop | a view that fails after the write: seam, the test hook of `Context.views` |
 | `R13.AC1` | `hold --text …`; `hold` | last event; state; exit | stated | example | inner loop | none |
 | `R13.AC2` | `resume` after a hold; a second `resume` | last event; state; exit, log bytes | stated | example | inner loop | none |
 
@@ -361,6 +376,8 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 - `R10.AC5`: when the lock is released leaves no trace. Change: none in the product; `herdrtest.Fake` runs a function of the test at the call, which takes `flock(LOCK_NB)` on `state/events.lock` and reads the log. Accepted.
 - `R11.AC5`, `R12.AC2`: an oracle read from the code's own tables would pass any table. Change: none; the tests hold their own lists, written by hand from R2. Accepted.
 - `R12.AC5`: a failing second append needs a disk failure at one precise write. Change: the unexported interface `Context.log` and a test hook that wraps it (Architecture, "What this feature adds to `internal/cli`"). Accepted. A read-only log was rejected: it fails the first append as well.
+- `R12.AC6`: a view that fails after the event is written needs a failure inside the follow-up. Change: the views are the field `Context.views`, which the same test hook replaces. Accepted. A read-only `board/` was rejected: whether the views or the log fail first would depend on C's code.
+- `R11.AC1`, `R11.AC7`: an oracle written by hand for a whole board would restate C's views. Change: none in the product; the oracle is the board file that the views wrote in the same test, a second path through C's code, plus texts stated by hand that must be present or absent, and the same output after the file is removed. Accepted.
 
 ## Requirement Coverage
 
@@ -376,8 +393,8 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R8` | `approve.go`, the twelve steps of "`factory approve`", `waldentest.Fake`; tests `TestCommands_R8_*` |
 | `R9` | `merge.go` and `internal/git.MergeTree`, `Parents`, `Tree`; tests on repositories with an `_integration` worktree |
 | `R10` | `prompt.go` after `append` returns, `herdrtest.Fake`; tests `TestCommands_R10_*` |
-| `R11` | `show.go` on `eventlog.Read` and `board.Fold`; `help.go` from `perm.go`; tests `TestCommands_R11_*` |
-| `R12` | `Wrong` and `Refuse` with a `next:` line in `internal/cli`; the hook of `Context.log`; tests `TestCommands_R12_*` |
+| `R11` | `show.go` on `eventlog.Read`, `board.Fold` and the text of a board of `board-views`; `help.go` from `perm.go`; tests `TestCommands_R11_*` |
+| `R12` | `Wrong` and `RefuseNext` with a `next:` line in `internal/cli`; the hooks of `Context.log` and `Context.views`; the warning of a view error in `append`; tests `TestCommands_R12_*` |
 | `R13` | the rows `hold` and `resume`; tests `TestCommands_R13_*` |
 | `NFR1` | only the standard library; `herdr`, `walden` and `git` through `os/exec`; the contract tests of `internal/herdr` and `internal/walden` |
 | `NFR2` | `Env.Herdr`, `Env.Walden`, `Env.After`, the two fakes, git repositories in `t.TempDir()`; no test sleeps |
@@ -387,12 +404,12 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `C1` | the commands are rows of `internal/cli` of `event-log` and append through `eventlog.Log.Append` |
 | `C2` | `internal/herdr` and `internal/walden`, each with a fake in a `…test` package |
 | `C3` | `herdr.CLI` and `walden.CLI` call the commands as they are; contract tests on recorded output |
-| `C4` | `factory approve` keeps the checks of `scripts/approve.sh` (steps 2 and 4 to 7); no script changes |
+| `C4` | `factory approve` keeps the checks of `scripts/approve.sh` (steps 2 and 4 to 7, the `wt/<repo>/<name>` check on real paths included); no script changes |
 | `C5` | `gofmt -l .`, `go vet ./...`, `go test ./...` before each commit; no binary in the tree |
+| `C6` | `append.go` passes the views of `board-views` and reports its view error; `show.go` prints its text of a board; `review submit` prints its closing line (Architecture, "What this feature needs from `board-views`") |
 
 ### Shared files
 
-- `internal/cli/` of `event-log` (item A): this feature adds the fields `Herdr`, `Walden` and `After` to `Env`, the error `Wrong` with its exit 2 in `Main`, the `next:` line of `Refuse`, and twenty rows to `commands.go`. A is merged first; this worktree already has A's approved design (merge 993b2a1), and the implementation starts on A's implementation.
-- `internal/cli/append.go` (the function `append`): item C (`board-views`) passes its views there as the follow-up. B is merged first.
-- `internal/cli/show.go`: item C's `R9` proposes that `factory show` print the item's board, which differs from `R11.AC1` of this feature. B is merged first and keeps `R11.AC1`; if C keeps its `R9`, it goes through a revision of `R11.AC1` of this feature. The orchestrator settles it before C's design.
-- `internal/cli/prompt.go` and `internal/herdr`: item D (`factory-wait`) adds a condition to the prompts (no prompt to an agent whose wait runs) and the call `herdr agent wait` to `herdr.Client`. B is merged first, as D's `C2` says.
+- `internal/cli/` of `event-log` (item A): this feature adds the fields `Herdr`, `Walden` and `After` to `Env`, the error `Wrong` with its exit 2 in `Main`, the new function `RefuseNext` (A's `Refuse` unchanged), and twenty rows to `commands.go`. A is merged first; this worktree already has A's approved design (merge 993b2a1), and the implementation starts on A's implementation.
+- The package of `board-views` (item C): this feature calls its views, its text of a board and its closing line of a round, and changes none of its files; C changes no file of `internal/cli`. **C is merged first** for these: C's implementation of its views, R9 and R5.AC4 is merged into this worktree (`git merge --no-ff`, recorded in both boards) before the tasks of `show` (`R11.AC1`, `R11.AC7`), of the views in `append` (`R12.AC6`), of the closing line (`R6.AC5`) and of the end-to-end proof. B's other tasks do not wait for C. This reverses the order that both designs assumed before STATUS q.19 (B first, C passing its views in `append.go`): B now depends on C.
+- `internal/cli/prompt.go` and `internal/herdr`: item D (`factory-wait`) changes the prompts of `R10.AC1` to `R10.AC3` three ways: no prompt to an agent whose wait runs (D's R7.AC3); a record of a delivered prompt under `state/cursors/`, written by the prompting command (D's R7.AC5); the check, the prompt and the record under the addressee's lock `state/cursors/<agent>.lock`, with the folder made when missing and a prompt sent anyway when the lock is not taken (D's R7.AC6 to R7.AC9). It adds `herdr agent wait` and `herdr agent get` to `herdr.Client` and its fake. **B is merged first**, as D's `C2` says. `R11.AC2` of this feature (`show` and `help` leave `state/cursors/` as it was) does not forbid the record: it is written by the commands that prompt, not by `show` or `help`.
