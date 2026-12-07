@@ -1,15 +1,16 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T10:50:52Z
-last_modified: 2026-12-06T10:50:52Z
-approved_fingerprint: sha256:01297c48287862081146ff07668b5da532713fa02902dbdf6b43419b9dee017e
+approved_at: 2026-12-07T07:26:38Z
+last_modified: 2026-12-07T07:26:38Z
+approved_fingerprint: sha256:06ca1107d6bede2a6f89eb093846b79a73c77fcfeebd45813d132073cfb99ded
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision lock-and-git-telemetry -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-07, for the revision lock-queue -->
 
 ## Introduction
 
@@ -33,6 +34,8 @@ The code review of the revision found one more path to the same defect (round `w
 
 **Revision `item-id-records` (2026-12-06).** A record of this feature that names an item goes into the trace of that item, but it does not carry the attribute `factory.item.id`, which the spans of sessions, the board logs and the points of the metrics carry. A backend that filters on that attribute finds the sessions of an item and not its runs under a lock, its approvals, its preflights, the incidents of its locks or its commits (round `wf-otel-r2`, manual test, "observations that no step asked for"). This revision adds `R14`: each of those records carries `factory.item.id` with its item, and a record of no item carries none.
 
+**Revision `lock-queue` (2026-12-07).** `bin/with-lock.sh` gives a busy lock to the call that tries first after the holder releases it. A waiting call tries once after each sleep of `--poll` seconds, 30 by default, so a call that releases the lock and asks for it again at once takes it back before any call that waits. In round `wf-r3` two verifies waited 51 and 41 minutes for `wf-suite` behind a chain of five verifies run one after the other. Checked on `origin/main` 4eaf1d5: the wait loop of `scripts/with-lock.sh` tries `mkdir` of the lock after each sleep, and nothing records which calls wait. This revision adds `R15`: the calls that wait for a resource form one queue, shared by every factory that shares the lock folder. A released lock goes to the live call that began to wait first, a call that is gone loses its turn, and a call that asks while others wait goes behind them, also when the lock is free at that moment. `R13.AC3` now says that a call takes a free lock only at its turn. `--timeout`, `--poll`, `--run-timeout`, the guard of a holder's process group, the exit statuses and the `lock.run` records keep their meaning.
+
 A script that writes a record only appends one line to a local file. It never talks to the collector and never changes its own exit status or output for telemetry. `bin/close.py` is the one script that runs the exporter: it sends what is left in the spool when the round closes, and stops the exporter's daemon.
 
 In this document:
@@ -43,7 +46,7 @@ In this document:
 - *the worktree of a call* is the top folder of the git worktree that a call of `bin/with-lock.sh` was started in, or that `bin/approve.sh` or `bin/preflight-delivery.sh` was given;
 - *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item of the row of `board/STATUS.md`, "## Items", whose Feature cell starts with `<name>`, as `bin/approve.sh` finds it today;
 - *the agent of a call* is the agent whose row of `state/panes.tsv` names, as its pane, the value of `HERDR_PANE_ID` in the environment of the call; a call whose environment has no `HERDR_PANE_ID`, or whose pane no row names, has no agent;
-- *the holder found by a call* of `bin/with-lock.sh` is the call that held the lock of the resource when the call first tried to take it and failed;
+- *the holder found by a call* of `bin/with-lock.sh` is the call that held the lock of the resource the first time the call found the lock held by a holder that runs or has not signed its journal yet; before the revision `lock-queue` that was always the first try that failed;
 - *a sample* and *the sampler* have the meanings that the requirements of `factory-metrics-and-lifecycle` give them: one run of the reading of the factory that `bin/telemetry.py --sample` does, and that the daemon does at each sample interval;
 - *a worktree of the factory* is a folder `wt/<repo>/<name>` of the factory folder that is the top folder of a git worktree, other than `wt/<repo>/_main`;
 - *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier sample of the factory recorded, from that worktree or from another;
@@ -51,6 +54,9 @@ In this document:
 - *the worktree of a new commit* is the worktree of the factory whose `HEAD` reaches the commit by first parents only, or, when no worktree does, the first worktree in the order of their paths whose `HEAD` reaches it; when several reach it by first parents, the first of those in the order of their paths;
 - *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them;
 - *the wait* of a call of `bin/with-lock.sh` is the time from its first try to take the lock that fails to the moment it takes the lock or gives up; *the limit of the wait* is the value of `--timeout`, in seconds, when it is greater than 0;
+- *a try fails* when the lock is held, or when a live waiting call has a turn before the call's (revision `lock-queue`);
+- *a waiting call* of a resource is a call of `bin/with-lock.sh` in run mode whose wait has begun and that has not taken the lock; it is *gone* when its process no longer runs, because it gave up, was interrupted or was killed, and *live* otherwise;
+- *the turn* of a waiting call is its place among the waiting calls of the resource, in the order in which their waits began; the lock *becomes the turn* of a waiting call when the lock is free and every call whose wait began before its own has taken the lock or is gone;
 - *the process group of the command* is the process group in which `bin/with-lock.sh`, given `--run-timeout`, starts its command: the command and the processes it starts, unless one of them moves to a process group of its own.
 
 <!-- assumed: the "<1 ms" of PLAN.md, Queue row B, is the cost of the append itself: one write of one line to a local file, with no network, no lock and no fsync. Bash 3.2 has no clock finer than a second without starting a process, so building a record with times finer than a second can start one process while telemetry is enabled. While it is disabled a hook adds no process. The requirements state these properties (NFR2, NFR4) and prove that a hook sends nothing to a collector that does not answer (R2.AC6); they state no measured time for the append. -->
@@ -66,6 +72,12 @@ In this document:
 <!-- assumed (revision lock-timeouts): the command gets a process group only with `--run-timeout`, the one mode in which the call stops it. Without `--run-timeout` the command runs in the foreground, in the process group of the call, as today: a Ctrl-C in a terminal reaches it, and nothing changes for the calls that do not ask for a limit. -->
 <!-- assumed (revision item-id-records): `factory.item.id` holds the same item that gives the record its trace (`R2.AC9`, `R11.AC9`), so the attribute and the trace never disagree; the PLAN of the round names `lock.run` and `factory.git.commit`, and the other records of this feature that name an item (`walden.approve`, `delivery.preflight`, the logs of incidents) get it too, because the goal of the round is the attribute on every record of an item (source: `scripts/telemetry.py`, `emit_record`, which sets the item of every hooked record from `item-of` and adds no attribute). -->
 <!-- assumed: the holder that counts is the first one found, the call that held the resource when the call arrived; a call that waits behind several holders in turn names that first one. -->
+<!-- assumed (revision lock-queue): the order is the order in which waits began, as PLAN.md of round wf-r4 asks ("the live caller that has waited longest"). A call's wait begins at its first try that fails, so a call that finds the resource free and nobody waiting takes the lock at once, as today (`R15.AC5`). Two calls whose waits begin at the same moment get one order between them, and each its own turn. -->
+<!-- assumed (revision lock-queue): a waiting call is gone when its process no longer runs, the rule the script already applies to a holder. A waiting call that is stopped (`SIGSTOP`) runs, and keeps its turn. How a call that is gone is told from a live one when its pid is given to another process is a question for the design. -->
+<!-- assumed (revision lock-queue): the queue belongs to the lock, so it is shared by every factory that names the resource and shares the lock folder (usage comment of `scripts/with-lock.sh`: "the same name means the same resource to every factory"). -->
+<!-- assumed (revision lock-queue): a dirty resource ends every waiting call with 76 at its next try, as today, so a dirty mark empties the queue; `--clear` and `--recover` do not touch the queue. `--timeout` counts the wait as today, behind a queue as behind a holder. -->
+<!-- assumed (revision lock-queue): the records do not change (PLAN.md of round wf-r4, Queue row 1). `lock.contended` and the holder found keep their meaning: a holder that the call found running. A call that waited only behind waiting calls while the lock was free found no holder, so it is not contended; its `wait_ms` still gives its wait (`R3.AC5`). -->
+<!-- assumed (revision lock-queue): the waiting line names how many calls wait before the call (`R15.AC7`). Item C of round wf-r4 changes the same line after this revision, to name the holder in a short form, and merges this revision first. -->
 <!-- assumed: the histograms and the counters are made by `bin/telemetry.py` from the `lock.run` spans and the `factory.git.commit` logs that an export cycle sends, so a hook still appends one line and the spool keeps its record version 1 with gauges only (NFR4, NFR5). The temporality is delta: each export cycle sends what it read, once. -->
 <!-- assumed: commits are found by the sampler, which reads each worktree of the factory with `git`, not by a git hook: the worktrees share the hooks and the configuration of the operator's checkout, which the factory never changes (PLAN.md, "Worktrees"). The agent of a commit is the one holder of its item at the sample that finds it, because a commit carries the operator's identity and no agent name; the time of its log is the time of the commit, not of the sample. -->
 <!-- assumed: the names of the commit log follow the OpenTelemetry semantic conventions for VCS, `vcs.ref.head.name` and `vcs.ref.head.revision`, rather than the audit's `git.branch` and `git.commit.sha`; the counts take the prefix `factory.git.` and the counters `factory.code.`, as the audit names them. -->
@@ -356,7 +368,8 @@ In this document:
    - Acceptance check: behind a holder that keeps the resource for 10 seconds, a call with `--timeout 1` and the default `--poll` exits 75, and its duration, measured by the test, is at least 1 second and under 2 seconds.
 2. `R13.AC2` IF a call gives up after the limit of its wait, THEN the system SHALL not run its command, also when the holder releases the lock before the sleep of `--poll` would have ended.
    - Acceptance check: behind a holder that releases the resource 3 seconds after the call starts, a call with `--timeout 1 --poll 30` whose command creates a file exits 75, and the file does not exist 5 seconds after the call started.
-3. `R13.AC3` WHEN the holder releases the lock before the call has waited the limit of its wait, the system SHALL take the lock and run the command.
+3. `R13.AC3` WHEN the lock becomes the turn of a call before the call has waited the limit of its wait, the system SHALL take the lock and run the command.
+   - Acceptance check: a call with `--timeout 3 --poll 1`, the only call that waits, behind a holder that ends once the call says it waits, exits 0 and its command has run.
    - Acceptance check: behind a holder that releases the resource about 1 second after the call starts, a call with `--timeout 3 --poll 1` whose command creates a file exits 0 and the file exists.
 4. `R13.AC4` IF `--timeout` or `--poll` is not a whole number of seconds, or `--poll` is 0, THEN the system SHALL exit with status 2 without running the command.
    - Acceptance check: with the resource held, calls with `--timeout nope`, `--timeout 1.5`, `--timeout ""`, `--poll 0.5`, `--poll 0` and `--poll -1`, each with a command that creates a file, exit 2 within 1 second, the file does not exist, and the holder's lock is still there with its owner.
@@ -400,6 +413,27 @@ In this document:
 3. `R14.AC3` WHEN the system writes a record of this feature that names no item, the system SHALL export the record without the attribute `factory.item.id`.
    - Acceptance check: a call of `bin/with-lock.sh` started outside any git worktree, one started in a worktree that no row of `board/STATUS.md` names, a call of `bin/notify.sh`, the `agent.lifecycle` log of `bin/agents.py add`, the `round.closed` log, and the log of a commit of `wt/repo/_integration` carry no `factory.item.id`.
 
+### R15 A busy lock goes to the call that has waited longest
+
+**User Story:** As an agent that waits for a resource behind other agents, I want the lock to go to the waiting calls in the order in which they began to wait, so that a chain of calls by one agent cannot keep the resource from me.
+
+#### Acceptance Criteria
+
+1. `R15.AC1` WHEN the lock of a resource is released while live calls wait for it, the system SHALL give the lock to the live waiting call whose wait began first.
+   - Acceptance check: a holder keeps a resource while three calls, started one second apart with `--poll` 3, 2 and 1, wait for it; each command appends the name of its call to one file and sleeps 1 second. Once the three calls have exited 0, the file holds their names in the order in which they were started.
+2. `R15.AC2` WHILE live calls wait for a resource, WHEN another call asks for the resource, the system SHALL give that call a turn after theirs, also when the lock is free at that moment.
+   - Acceptance check: a script runs two calls with `--poll 1` for one resource, one after the other, each of whose commands appends `chain` to a file, the first sleeping 3 seconds before it does; a call with `--poll 2`, started one second after the script, appends `waiter`. Once all have exited 0, the file holds `chain`, `waiter`, `chain`, in this order.
+3. `R15.AC3` IF a waiting call is gone before it takes the lock, THEN the system SHALL give its turn to the next live waiting call.
+   - Acceptance check: behind a holder, a first waiting call is killed with `SIGKILL` and a second gives up with `--timeout 2` and exits 75; a third call with `--poll 1`, started after both, exits 0 once the holder has ended, and its command has run.
+4. `R15.AC4` WHEN the lock of a resource becomes the turn of a waiting call, the system SHALL take the lock for that call before `--poll` seconds and one more have passed.
+   - Acceptance check: with `--poll 1`, the command of a call that waits alone behind a holder, and the command of the third call of `R15.AC3`, each start less than 2 seconds after the holder ended, by the test's clock.
+5. `R15.AC5` WHEN a call asks for a free resource for which no live call waits, the system SHALL take the lock without waiting.
+   - Acceptance check: after two calls that waited for a resource were killed with `SIGKILL` and its holder has ended, a call with `--poll 30` exits 0 in less than 2 seconds, and its command has run.
+6. `R15.AC6` The system SHALL keep one queue of the waiting calls of a resource for all the factory folders that share its lock folder.
+   - Acceptance check: two scratch factories share one `LOCK_DIR`; behind a holder of the first, a call of the second with `--poll 3` and then, one second later, a call of the first with `--poll 1` wait for the same resource. The file their commands append to holds the call of the second factory first.
+7. `R15.AC7` WHILE a call waits behind live waiting calls, the system SHALL print on standard error a line that gives the number of live calls that wait before it.
+   - Acceptance check: the error output of the third call of `R15.AC1` has a line that starts with `with-lock:` and gives 2 as the number of calls that wait before it.
+
 ## Non-Functional Requirements
 
 - `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
@@ -412,6 +446,7 @@ In this document:
 - `NFR7` History over current state: a commit is logged at its own time, and the holder of a lock is the one the call found, not the one that holds the lock when the record is exported. Bridged by `R3.AC18`, `R3.AC19` and `R11.AC2`.
 - `NFR8` Low cardinality: the attributes of the points of the histograms and counters are names of resources, outcomes, items and agents, never a path, a commit or a command. Bridged by `R10.AC3` and `R12.AC2`.
 - `NFR9` Limits that hold: a call of `bin/with-lock.sh` never runs its command after it has given up, never waits more than one second past its limit, never leaves a process of its command's group running once it has released a lock that `--run-timeout` or a signal made it give up, and never runs its command beside a process of the group of a holder that is gone. Bridged by `R13.AC1`, `R13.AC2`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC12`, `R13.AC13` and `R13.AC15`.
+- `NFR10` A fair lock: no call whose wait began later passes a live waiting call, from any factory that shares the lock folder, and a call that is gone delays the calls behind it by at most one poll of theirs. Bridged by `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC6`.
 
 ## Constraints And Dependencies
 
@@ -426,6 +461,7 @@ In this document:
 - `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
 - `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/status.py` and `bin/close.py` do not read it. `references/running.md` gains one row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5). Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
 - `C11` For the revision `item-id-records`, the attribute is added where the records of this feature are written or exported in `scripts/telemetry.py`; the spool record version 1 does not change, and the bash hooks do not change. The checks go in `tests/hooks.test.sh`.
+- `C12` For the revision `lock-queue`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`; `CHANGELOG.md` gains one line under `[Unreleased]`. The queue of a resource is kept in the lock folder, beside its lock. The exit statuses keep their meanings, no record or attribute changes, and the files of the lock journal that `bin/status.py` and `bin/close.py` read do not change. The queue uses Bash 3.2 builtins and the commands that the script already starts, and leaves no process running after its call ends.
 
 ## Out Of Scope
 
@@ -437,7 +473,10 @@ In this document:
 - A span for a call of `bin/with-lock.sh` that is killed with `SIGKILL`, or for `--recover` and `--clear`: their incidents are logged (`R4`), not timed.
 - A measured time for the append of a record; see the note on "<1 ms" in the Introduction.
 - Renaming `lock.resource`, `wait_ms`, `hold_ms` or `exit_code` to the audit's `factory.lock.*` or to `process.exit_code`.
-- Every holder that a call waited behind after the first one, and a queue of the calls waiting for a resource.
+- Every holder that a call waited behind after the first one.
+- Revision `lock-queue`: calls of a `bin/with-lock.sh` older than the revision, from a factory of the machine that shares the lock folder. They do not join the queue, and can take a free lock before the calls that wait in it.
+- Revision `lock-queue`: priorities between calls, and a turn kept by a call after it gave up or ended.
+- Revision `lock-queue`: the queue in `bin/status.py`, in `bin/close.py` and in the records: no record or attribute gives a turn or the length of a queue.
 - Commits outside the worktrees of the factory, such as those of the operator's checkout, and commits made after the last sample of the round.
 - The author or committer identity of a commit, and any change to how agents commit.
 - The skills that a session loaded (`factory.skills.loaded`): the revision `tool-call-diagnostics` of `agent-session-tracing`.
