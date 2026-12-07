@@ -140,7 +140,9 @@ class Round:
         return text_of(path) if os.path.isfile(path) else None
 
     def is_script_of_the_skill(self, rel):
-        return os.path.dirname(rel) == "bin" and os.path.exists(os.path.join(self.skill, "scripts", os.path.basename(rel)))
+        # bin/factory is the skill's also where the skill has only its source, and no script of that name.
+        name = os.path.basename(rel)
+        return os.path.dirname(rel) == "bin" and (name == "factory" or os.path.exists(os.path.join(self.skill, "scripts", name)))
 
     def unfilled(self, text, template=None, markdown=False):
         """(text, homes): the text with its placeholders back, and how many times it named the home."""

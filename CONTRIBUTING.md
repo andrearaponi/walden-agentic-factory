@@ -12,7 +12,7 @@ One person maintains this project. Issues and pull requests are welcome, and an 
 
 ## What a change needs
 
-- **The checks pass.** `tests/run.sh` runs all of them, and `tests/run.sh status` runs only the files whose name contains that word. They need bash, python3 and git, they use shellcheck when it is installed, and they start no agent. The same checks run on Ubuntu and on macOS for every pull request.
+- **The checks pass.** `tests/run.sh` runs all of them, and `tests/run.sh status` runs only the files whose name contains that word. They need bash, python3, git and Go, they use shellcheck when it is installed, and they start no agent. For the Go code, `gofmt -l .` prints nothing, and `go vet ./...` and `go test ./...` pass. All of these run on Ubuntu and on macOS for every pull request.
 - **A script has a test.** A change in what a script does comes with a check that fails without it. `tests/formats.test.sh` binds what a template or a role tells an agent to write to what a script reads: when a format changes, it changes there too.
 - **A rule has something that holds it.** A rule of `SKILL.md`, "What holds a factory together", needs its row in section 11 of `references/lessons.md`. The row says which script or check holds the rule, and what is left to text. `tests/lint.sh` fails without it.
 - **A lesson has its evidence.** A lesson goes in `references/lessons.md` with the numbers of the round that taught it. Keep one only when it will still hold in six months and would change what an agent does. Leave out the names of people, products and repositories.
