@@ -27,11 +27,11 @@ Git has no fake: the tests make real repositories in `t.TempDir()` (`NFR2`). The
 
 ### What this feature needs from `board-views`
 
-Item C (`board-views`) writes the views and the text of a board; this feature calls them in two places and writes neither (`C6`). Its design names the package; this design needs two functions of it, with these meanings:
+Item C (`board-views`) writes the views and the text of a board; this feature calls them in two places and writes neither (`C6`). Its design names the package; this design needs three things of it, with these meanings:
 
-- the views as the follow-up of an append, the `func(board.Event, *board.State) error` that `eventlog.Log.Append` takes (`event-log` R2.AC5). Its error, after the event is written, is the view error of C's R1.AC6;
+- the views as the follow-up of an append, the `func(board.Event, *board.State) error` that `eventlog.Log.Append` takes (`event-log` R2.AC5), built by `Main` with the factory folder and `Env.Stderr`, where the views say which file they kept (C's R8.AC3); C's design takes them as arguments of the function that builds the views, and reads no `os.Stderr` of its own, so the in-process tests of both items see the notice. Their error, after the event is written, is the view error of C's R1.AC6;
 - the text of a board, from the events of the log and the scope (an item, or a round step), with no generated line, or the error of `event-log` for a log that does not read (C's R9);
-- the closing line of a `review.round` as written (C's R5.AC4). `review submit` prints the line that this function gives for the event that the append returned, so the terminal and the board print one line by construction (`R6.AC5`, `C6`).
+- the closing line of a `review.round` as written (C's R5.AC4). `review submit` prints the line that this function gives for the event as written (its `seq`, ids and counts), which `append` returns also on a view error, so the terminal and the board print one line by construction (`R6.AC5`, `C6`).
 
 If C's design gives them other names or arguments, `append.go` and `show.go` call those: the meanings above are what this design rests on.
 
@@ -58,12 +58,12 @@ Every command that appends goes through one function of `internal/cli`:
 func (c *Context) append(ev board.Event) (board.Event, error)
 ```
 
-It calls `c.log.Append(ev, f)`, where `f` wraps the follow-up `c.views`, the views of `board-views`: `f` calls it, keeps its error in a variable of this call of `append`, and returns it, so `eventlog` returns it too (`event-log` R2.AC6). `append` then tells the two errors apart by that variable, not by the text: an error that is the follow-up's is a view error, and the event is written; any other error appended nothing.
+It calls `c.log.Append(ev, f)`, where `f` wraps the follow-up `c.views`, the views of `board-views`: `f` calls it, keeps in variables of this call of `append` the event it receives, which is the event as written with its `seq`, ids and counts (`event-log` R2.AC5), and the error it returns, and returns that error, so `eventlog` returns it too (`event-log` R2.AC6). `append` then tells the two errors apart by that variable, not by the text: an error that is the follow-up's is a view error, and the event is written; any other error appended nothing. It does not rely on the event that `eventlog.Append` returns with an error, which `event-log` does not promise.
 
-- **A view error** (`R12.AC6`, C's R1.AC6): `append` returns the event with no error, and adds a warning to the call: `factory: event <seq> is written and must not be written again; the views were not: <the view error>`. `Main` prints the warnings on standard error at the end of the call, and they do not change its exit status. The call goes on: a prompt is sent, and `approve` appends its `question.answered`.
+- **A view error** (`R12.AC6`, C's R1.AC6): `append` returns the event that `f` kept, with no error, and adds a warning to the call: `factory: event <seq>: <the view error>`, where C's error says which file was not written and that the event is in the log and must not be written again (C's R1.AC6). `Main` prints the warnings on standard error at the end of the call, and they do not change its exit status. The call goes on: a prompt is sent, and `approve` appends its `question.answered`.
 - **Any other error** is returned, and the call ends as before (`R12.AC1`, `R12.AC5`).
 
-`c.log` is an unexported interface with the one method `Append` of `eventlog.Log`; `Main` sets it to the `eventlog.Log` of the factory folder, and `c.views` to the views of `board-views`. An unexported test hook of the package can wrap `c.log`, so that a test makes the second append of a call fail (`R12.AC5`), and can replace `c.views` by a function that returns an error naming a file (`R12.AC6`).
+`c.log` is an unexported interface with the one method `Append` of `eventlog.Log`; `Main` sets it to the `eventlog.Log` of the factory folder, and `c.views` to the views of `board-views`, built with the factory folder and `Env.Stderr`. An unexported test hook of the package can wrap `c.log`, so that a test makes the second append of a call fail (`R12.AC5`), and can replace `c.views` by a function that returns an error naming a file (`R12.AC6`).
 
 ### The actor
 

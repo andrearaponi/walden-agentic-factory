@@ -50,7 +50,7 @@ In this document:
 - *the specification documents of a phase* are, under `.walden/specs/<feature>/` of a worktree, `requirements.md` for the requirements, `requirements.md` and `design.md` for a design, and those two with `tasks.md` for a task plan; *the body* of a document is its text below its front matter;
 - *the round 0 of a phase* of an item is the last `review.round` event of that item whose `round` is 0 and whose `on` is that phase;
 - *the integration head* of a repository is the `HEAD` of `wt/<repo>/_integration` of the factory folder;
-- *the merge of a request* is the first commit, walking the first parents from the integration head back to the `against` of a `merge.requested`, whose parents include the `commit` of that request;
+- *the merge of a request* is the oldest commit of the first-parent chain of the integration head that comes after the `against` of a `merge.requested`, whose parents other than the first include the `commit` of that request; a request whose commit went in by a fast-forward has none;
 - *the text of a board* is the text that the feature `board-views` gives for the board of an item or of a round step, computed from the log (its R9);
 - *a view error* is the error that the views of `board-views` return when they cannot write a file after the event is in the log (its R1.AC6): it names the file and the `seq` of the event.
 
@@ -347,7 +347,7 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
    - Acceptance check: `factory done A --stepp design`, `factory done` and `factory signal a b --source c` each exit 2, print the usage, and the log does not grow.
 5. `R12.AC5` IF an append of a call fails after an earlier append of the same call succeeded, THEN the system SHALL exit 1 with a message that names the events already written and says to run the same command again.
    - Acceptance check: with an append that the test makes fail at the second event, `factory merge request` for an item with two worktrees exits 1, the log ends with one `merge.requested`, and the output names its `seq` and the command; the command run again appends the second one (`R9.AC7`).
-6. `R12.AC6` IF an append of a call returns a view error, THEN the system SHALL go on with the call as if the append had succeeded, print a warning that gives the `seq` of the event, says that the event is written and must not be written again, and gives the view error, and exit 0 when nothing else fails.
+6. `R12.AC6` IF an append of a call returns a view error, THEN the system SHALL go on with the call as if the append had succeeded, print a warning that gives the `seq` of the event and the view error, which says that the event is in the log and must not be written again, and exit 0 when nothing else fails.
    - Acceptance check: with views that the test makes fail and name `board/A-event-log.md`, `factory note A --text "x"` exits 0, the log ends with the note, and standard error names its `seq`, `board/A-event-log.md` and "not be written again"; `factory assign A --to wf-reviewer --step round0 --on design` in the same case exits 0 and the fake Herdr records its prompt; `factory approve A design` in the same case appends both the `approval` and the `question.answered`.
 
 ### R13 Holding the round
