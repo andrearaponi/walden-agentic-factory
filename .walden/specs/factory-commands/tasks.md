@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:40:15Z
-last_modified: 2026-12-07T20:45:56Z
+last_modified: 2026-12-07T20:48:21Z
 approved_fingerprint: sha256:6403e18e98ae72ed8dcd60df5355d77c59a5821c193bb14092622eeb39cea371
 source_design_approved_at: 2026-12-07T20:40:15Z
 source_design_fingerprint: sha256:376960f0f15f64ed6199d93fefd807e00a88489f8793b9289687e120b2e82eec
@@ -45,7 +45,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/git ./internal/herdr/... ./internal/walden/...) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'outside programs: standard library only'"]
       expect_output: "outside programs: standard library only"
 
-- [ ] 2. Resolve the actor, take long text, and append `note` and `signal` through one `append`
+- [x] 2. Resolve the actor, take long text, and append `note` and `signal` through one `append`
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC6`, `R1.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R5.AC1`, `R5.AC2`, `R5.AC4`, `R12.AC1`, `NFR2`, `NFR3`, `NFR5`, `C1`
   - Design: Architecture ("What this feature adds to `internal/cli`", "The actor", "Text, files and commits", "The commands"), Verification Plan ("The fixture")
   - Verification:

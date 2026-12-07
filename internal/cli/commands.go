@@ -24,6 +24,12 @@ var commands = []Command{
 	},
 }
 
+// The commands of the agents follow those of the log. init adds them, because
+// their help reads the table.
+func init() {
+	commands = append(commands, noteCommand, signalCommand)
+}
+
 func version(c *Context) error {
 	fmt.Fprintf(c.Env.Stdout, "factory %s\n", skill.Version())
 	return nil
