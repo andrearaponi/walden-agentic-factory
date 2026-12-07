@@ -44,7 +44,9 @@ type Set struct {
 	Signals []string // the lines of the Signals block, markers excluded
 }
 type File struct { Path string; Bytes []byte } // Path relative to the factory folder
+// Set also holds the path errors of "Writing the files", step 0
 type Error struct { Seq int64; Files []FileError } // R1.AC6
+type NoBoardError struct { Item, RoundStep string } // Text: no board for that scope
 type FileError struct { Path string; Err error }
 ```
 
@@ -54,7 +56,7 @@ These are the three things that the approved design of `factory-commands` takes 
 
 A view needs two kinds of fact. The lines that list events (log lines, closing lines, carried texts, review rounds, decisions, signals) come from the events, one per event. The facts that follow from several events (phase, holder, open step, the state of a finding, open questions) come from the state of `event-log` (`NFR1`). One of them must be taken at the time of an event, not at the end: the section of a `fixes` text is the phase that `event-log` R8 gave the item for that event (R3's table), so that a text never moves.
 
-`walk` starts from `board.Fold(nil)`, the empty state of `event-log`, and calls `board.Apply` for each event in turn. After each event it keeps, in a `journal` entry, the event, its `data` decoded with `json.Decoder.UseNumber` into a `map[string]any`, its scope (the item, or the round step that `event-log` gives it), and the phase of its item after it. At the end it keeps the final state. `walk` computes no state of its own: every fact it keeps is a field of `board.State` read after `Apply`. A refusal of `Apply` is returned as it is, with the `seq` that `event-log` names (R9.AC4).
+`walk` starts from `board.Fold(nil)`, the empty state of `event-log`, and calls `board.Apply` for each event in turn. After each event it keeps, in a `journal` entry, the event, its `data` decoded with `json.Decoder.UseNumber` into a `map[string]any`, its scope (the item, or the round step that `event-log` gives it; for a `question.answered`, which has no item in `event-log`, the item of its question in `State.Questions`, or none for a question without an item), and the phase of its item after it. At the end it keeps the final state. `walk` computes no state of its own: every fact it keeps is a field of `board.State` read after `Apply`. A refusal of `Apply` is returned as it is, with the `seq` that `event-log` names (R9.AC4).
 
 ### Render
 
@@ -74,30 +76,34 @@ A second pause or block of a step leaves that step open (`event-log`: a `step.pa
 
 ### Carried text
 
-`text.go` writes every carried string through one of three functions, so a string cannot reach a view unmarked:
+`text.go` writes every carried string through one of three functions, each given the place where the string is written, so a string cannot reach a view unmarked:
 
-- `quote(text) []string`: each line of the text, marked, preceded by `> `; an empty line is `>` (`R10.AC1`).
-- `inline(s) string`: the line breaks (`\r\n`, `\n`, `\r`) written as one space, then marked (`R10.AC4`). It writes a carried string inside a generated line: a log line, a closing line, a head line, a question or decision line, a signal line.
-- `cell(s) string`: `inline`, then each `|` written `&#124;` (`R10.AC4`).
+- `quote(text, place) []string`: each line of the text, marked, preceded by `> `; an empty line is `>` (`R10.AC1`).
+- `inline(s, place) string`: the line breaks (`\r\n`, `\n`, `\r`) written as one space, then marked (`R10.AC4`). It writes a carried string inside a generated line: a log line, a closing line, a head line, a question or decision line, a signal line.
+- `cell(s, place) string`: `inline`, then each `|` written `&#124;` (`R10.AC4`).
 
-Marking, on the text as it will be written (`R10.AC2`): first each `&#` becomes `&#38;#`, so that every reference in the view is one that R10 wrote; then each reader phrase of R10's table gets its mark, its first character written `&#<code point>;`, with the code point of the character as it stands (`D` is `&#68;`, `f` is `&#102;`, `F` is `&#70;`):
+Marking, on the text as it will be written (`R10.AC2`): first each `&#` becomes `&#38;#`, wherever the string is written, so that every reference in the view is one that R10 wrote; then each reader phrase gets its mark, its first character written `&#<code point>;`, with the code point of the character as it stands (`D` is `&#68;`, `f` is `&#102;`, `F` is `&#70;`), only in the places where a reader of 0.3.1 matches it, the column "Where it is matched" of R10's table. A mark anywhere else would break the readers that parse a cell as a name: a worktree `release-ready` in the Feature cell is read as `release-ready` by `scripts/approve.sh`, `scripts/status.py`, `item_of` and `read_items`, and `release-&#114;eady` is not (design round 0, finding 0.27).
 
-| Phrase | Matched |
-| --- | --- |
-| `DONE`, `BLOCKED`, `PAUSED` | in upper case, when the rune before it is not a letter, a digit or `_` by `unicode.IsLetter` and `unicode.IsDigit`, as Python's `\b` decides on a `str`; Go's `\b` is ASCII only, so it is not used |
-| `factory paused`, `factory resumed`, `decided by default`, `(as recommended)`, `(changed)`, `(asked ` | anywhere, case folded with `(?i)` |
-| `ready` | as a word, case folded |
-| `question` | as the first word of the string, case folded |
-| `·` | between two spaces: its mark is `&#183;` |
+| Place | Phrases marked there | Matched |
+| --- | --- | --- |
+| any line of the board of an item or of a round step | `DONE`, `BLOCKED`, `PAUSED` | in upper case, when the rune before it is not a letter, a digit or `_` by `unicode.IsLetter` and `unicode.IsDigit`, as Python's `\b` decides on a `str`; Go's `\b` is ASCII only, so it is not used |
+| a line under `## Log` of `STATUS.md`: a log line and the text quoted below it | `factory paused`, `factory resumed` | anywhere, case folded with `(?i)` |
+| a log line of `STATUS.md` itself | `ready` | as a word, case folded |
+| a line under `## Decisions` | `(as recommended)`, `(changed)`, `(asked ` | anywhere, case folded |
+| the text of a `decision` without an item, under `## Decisions` | `question` | as the first word after any white space, case folded: `read_decisions` skips the white space after `—`, and `inline` writes a leading line break as a space (finding 0.28) |
+| a question line under `### Non-blocking` | `decided by default` | anywhere, case folded |
+| a line of the Signals block | `·` | between two spaces: its mark is `&#183;` |
+| any other place of `STATUS.md`: the cells of the Items table, a question line under `### Blocking` | none | |
 
 Go's case folding matches a few strings that Python's `lower()` does not (`ſ` for `s`). A phrase marked in excess changes no reader, and `R10.AC5` reads it back; it is accepted.
 
-The `detail` of a finding goes through `quote`, its `title`, `place`, `owner` and a blocked reason through `cell` or `inline` by where they stand. A short commit list and a time are written by the binary; the repository names of a commit map are carried strings and go through `inline`.
+The `detail` of a finding goes through `quote`, its `title`, `place`, `owner` and a blocked reason through `cell` or `inline` by where they stand; the same string gets the marks of each place it is written in, so a blocked reason `factory paused` is marked in the STATUS log line and not in the closing line of the item's board. A short commit list and a time are written by the binary; the repository names of a commit map are carried strings and go through `inline`.
 
 ### Writing the files
 
 `FollowUp(e, s)` runs under the lock of the log (`event-log` R2.AC5). It reads the log again with `(&eventlog.Log{Dir: v.Dir}).Read()`, because the texts of notes and steps are in the events and not in the state; under the lock the last event read is `e`, and a different last `seq` is an error. It calls `Render`, then for each file of the `Set`, in order:
 
+0. The paths are checked before any file is touched. `Render` builds a board's path from caller strings: the item id, which `event-log` checks, and the name of the item, the Walden feature or the last folder of a worktree path, which `event-log` does not. A name that is not one path element (empty, `.`, `..`, or holding `/` or NUL) gives no `File` but a path error in the `Set`; two views with the same path (item `A` with feature `b-c`, item `A-b` with feature `c`) give no `File` for either, and a path error for that path. `FollowUp` reports each as the error of R1.AC6 and writes the other files (design round 0, finding 0.30). A path is joined with `filepath.Join` only after this check, so no view can name a file outside `board/` (`R8.AC6`).
 1. `os.Lstat` of the path. Missing: write it. A regular file: read it. Anything else, a folder or a symbolic link included: leave it, and record the error of R1.AC6 for that path (`R8.AC5`).
 2. A file that starts with the generated line: when its bytes and its mode `0444` equal the new ones, leave it, with its inode and its time (`R1.AC2`); otherwise write it (`R8.AC1`).
 3. A file that does not start with the generated line: `board/STATUS.md` with no row in Items and no line that starts with `- ` under Decisions, Waiting on the operator and Log is written over (`R8.AC4`); any other file is renamed to `<path>.orig-<seq>` with `seq` the last of the log, and a line on `v.Stderr` names both paths (`R8.AC2`, `R8.AC3`). When `<path>.orig-<seq>` exists, nothing is renamed and the path gets the error of R1.AC6.
@@ -109,7 +115,7 @@ Every file is attempted; the errors are collected. One or more give a `*view.Err
 
 ### The text of a board
 
-`Text(item, roundStep)` reads the log with `eventlog.Log.Read`, without the lock, calls `Render`, and returns the bytes of that board after its first line (`R9.AC1`, `R9.AC2`). It writes no file and reads no file of `board/` but the log (`R9.AC3`). An error of `Read` or of `walk` is returned as it is, with the line or `seq` that `event-log` names, and no text (`R9.AC4`). An item or round step that has no board is an error that names it; `factory show` checks its arguments before it calls `Text`.
+`Text(item, roundStep)` reads the log with `eventlog.Log.Read`, without the lock, calls `Render`, and returns the bytes of that board after its first line (`R9.AC1`, `R9.AC2`). It writes no file and reads no file of `board/` but the log (`R9.AC3`). An error of `Read` or of `walk` is returned as it is, with the line or `seq` that `event-log` names, and no text (`R9.AC4`). An item or a round step that has no board, a round step with no event yet among them, gives a `*view.NoBoardError` that names it, a type of its own, so that `factory show` tells it apart from a log that does not read: it refuses with "the round step has no event yet", not with the advice to run `factory log verify` (design round 0, finding 0.32; `factory-commands`' `show.go` handles that type).
 
 ### The zone
 
@@ -152,7 +158,7 @@ The test data, in `internal/view/testdata/`:
 - `fixture_test.go` writes *the fixture round* through `eventlog.Append` in a temporary factory folder, with a clock that moves one minute per event from `2026-12-07 09:00` UTC and a `factory.env` with `ROUND=wf-fixture`. A flag gives *the plain fixture round*. The tests that need only some events write their own small logs the same way.
 - `round/kept/`: *the kept views* of the fixture round in the zone `Europe/Rome`, written by hand.
 - `round/hand/`: *the hand-written boards* of the plain fixture round, typed from the templates of 0.3.1 with their explanations; no round-step board (the requirements' definition).
-- `templates/`: a copy of `assets/factory/board/STATUS.md` and `assets/factory/RETRO.md` of 0.3.1, so that item F's changes to the templates do not change these proofs (`R7.AC3`, `R8.AC4`).
+- `templates/`: a copy of `assets/factory/board/STATUS.md` and `assets/factory/RETRO.md` of 0.3.1. The tests of `R7.AC3` and `R8.AC4` run on this copy and also on `assets/factory/board/STATUS.md` and `assets/factory/RETRO.md` of the tree under test, with each `{{…}}` filled with a word: the copy keeps the criterion of 0.3.1, and the tree's files show on the integrated tree whether item F's templates still give a `STATUS.md` that is replaced without a copy and a `RETRO.md` whose block lands under its `## Signals` (design round 0, finding 0.33).
 - `probe.py`: run as `python3 -B testdata/probe.py <factory>/bin <function> <file>…`, it puts `<factory>/bin` first on `sys.path`, calls one of `read_item_rows`, `read_questions`, `read_decisions`, `read_findings`, `read_signals`, `read_items`, `item_of` or `board_files`, and prints its result as JSON (`R11.AC6`, `R11.AC7`, `R4.AC3`).
 
 The readers run in a temporary factory folder whose `bin/` holds a copy of `scripts/` of the tree, with a `PATH` that the test builds: `python3`, `bash`, `git` and the coreutils, and no `herdr` (`NFR5`). The tests import `time/tzdata`, so the zones `Europe/Rome`, `UTC` and `Asia/Tokyo` load on every machine. No test sleeps; the concurrent tests wait on child processes and channels.
@@ -173,9 +179,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R1.AC2` | a `note` on A after other events | inode and mtime of B's board and `RETRO.md` | invariant: unchanged | example | inner loop | none |
 | `R1.AC3` | 200 appends in one goroutine; a reader goroutine reads `STATUS.md` in a loop | each read; each `STATUS.md` read after an append returned | invariant: every read is one of the files read between appends | property | inner loop | none |
 | `R1.AC4` | appends of an item, a round step, a signal | `Lstat` mode, first line | stated: `-r--r--r--`, the generated line; `RETRO.md` mode kept | example | inner loop | none |
-| `R1.AC5` | `item.added` of A, of E; `item.assigned` of `test` | files of `board/` | stated paths | example | inner loop | none |
+| `R1.AC5` | `item.added` of A, of E; `item.assigned` of `test`; a feature `walden/cli`, a feature `..`, items `A` (feature `b-c`) and `A-b` (feature `c`) | files of `board/`; the error | stated paths; for the bad names and the shared path, no file and a `*view.Error` naming the path, nothing outside `board/` | example | inner loop | none |
 | `R1.AC6` | a folder at `board/A-event-log.md`, then `item.assigned` of A; folder removed; one more append | `Append`'s error (`errors.As *view.Error`); the log; `STATUS.md`; A's board | stated: path, `seq`, "must not be written again", not a `*board.Error`; the line present; A's board with the assignment | example | inner loop | none |
-| `R1.AC7` | the fixture written in two folders; zone `UTC`; child processes with `TZ=UTC` and `TZ=Asia/Tokyo` and no zone set | the bytes of every view and the block | differential: equal; equal with times masked | example | inner loop | zone: closed by `Views.Zone` and `Render`'s argument |
+| `R1.AC7` | the fixture written in two folders; zone `UTC`; child processes with `TZ=UTC` and `TZ=Asia/Tokyo` and no zone set; a child with no `TZ` in its environment | the bytes of every view and the block; `MachineZone()` | differential: equal; equal with times masked; reference: `time.Local` of the child at 2026-01-15 and 2026-07-15 12:00 UTC | example | inner loop | zone: closed by `Views.Zone` and `Render`'s argument; oracle of `MachineZone`: `time.Local` without `TZ` |
 | `R2.AC1` | the fixture | headings of `STATUS.md` | stated: seven lines, `wf-fixture` | example | inner loop | none |
 | `R2.AC2` | `item.added` of B then A | rows | stated | example | inner loop | none |
 | `R2.AC3` | three items of the check | Feature cells | stated | example | inner loop | none |
@@ -190,9 +196,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R3.AC2` | a fixture item with two worktrees | head lines; `- Phase:` against the Phase cell | stated; equal to the cell | example | inner loop | none |
 | `R3.AC3` | round 0 with `0.1`, `0.2`; round 0 closing `0.1`; `finding.left` | Findings rows | stated | example | inner loop | none |
 | `R3.AC4` | the fixture | `## Review` of A | the kept view | example | inner loop | none |
-| `R3.AC5` | the fixture | sections of A's texts | stated: each text under its section, the note after the design's text | example | inner loop | none |
+| `R3.AC5` | the fixture, with an answer with a text to a question of A | sections of A's texts | stated: each text under its section, the note after the design's text, the answer under `## Questions for the operator` | example | inner loop | none |
 | `R3.AC6` | question 5 of A asked, answered `yes` | `## Questions for the operator` | stated | example | inner loop | none |
-| `R3.AC7` | the fixture | `## Log` of A | stated: one line per event of A, time and actor | example | inner loop | none |
+| `R3.AC7` | the fixture | `## Log` of A | stated: one line per event of A, the answer to A's question included, time and actor | example | inner loop | none |
 | `R4.AC1` | integration review with one finding; `test` paused then done | `board/step@integration.md`, `board/step@test.md` | stated sections and lines | example | inner loop | none |
 | `R4.AC2` | the fixture | `step@test.md`, `STATUS.md`, item boards | stated: present, present, absent | example | inner loop | none |
 | `R4.AC3` | item `step` of feature `integration`, its design done; an integration review | both files; `board_files("step")` through `probe.py` | stated: two boards, the item's only | example | inner loop | none |
@@ -205,21 +211,21 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R6.AC2` | each event of the fixture | the line diff of the views before and after | invariant: removed or changed lines are state lines | property over events | inner loop | none |
 | `R7.AC1` | two signals | block lines; `read_signals` through `probe.py` | stated | example | inner loop | none |
 | `R7.AC2` | `RETRO.md` with text around the block and hand signals above; 10 appends | bytes outside the block | stated: equal | example | inner loop | none |
-| `R7.AC3` | the 0.3.1 template copy; a file without `## Signals`; one signal | the file | stated: block after the section's last line; heading and block at the end | example | inner loop | none |
+| `R7.AC3` | the 0.3.1 template copy and the tree's `assets/factory/RETRO.md`; a file without `## Signals`; one signal | the file | stated: block after the section's last line, one `## Signals`; heading and block at the end | example | inner loop | none |
 | `R7.AC4` | a signal with no `RETRO.md` | file; `read_signals` | stated | example | inner loop | none |
 | `R7.AC5` | end marker deleted; a signal | bytes, log, error | stated: unchanged; event present; error names the file and the marker | example | inner loop | none |
 | `R8.AC1` | a view chmodded `0644` and edited | bytes, mode after an append | `Render` of the log read back; `0444` | example | inner loop | none |
 | `R8.AC2` | hand-written `board/A-event-log.md`; append of seq 7 | `.orig-7` bytes; the view | stated: the hand bytes; generated line | example | inner loop | none |
 | `R8.AC3` | the same | `Views.Stderr` | stated: both paths named | example | inner loop | stream: closed by `Views.Stderr` |
-| `R8.AC4` | template copy with `{{NAME}}` filled; one with an Items row | files | stated: replaced and no `.orig-*`; kept as R8.AC2 | example | inner loop | none |
+| `R8.AC4` | the 0.3.1 template copy and the tree's `assets/factory/board/STATUS.md`, placeholders filled; one with an Items row | files | stated: replaced and no `.orig-*`; kept as R8.AC2 | example | inner loop | none |
 | `R8.AC5` | a folder holding `x`; a link to a file outside `board/` | the folder, `x`, the link and its target; `board/`; the error | stated: unchanged; no `.orig-*`; `*view.Error` naming the path | example | inner loop | none |
 | `R8.AC6` | `integration.md` 0644 with a merge table, `checklist.md`, `outcome.md` with `DONE test (3/0/0)`; the fixture | bytes and modes; `board/*.orig-*`; round-step paths | stated | example | inner loop | none |
 | `R9.AC1` | the fixture | `Text` of each item | differential: the file after its first line | example | inner loop | none |
 | `R9.AC2` | the fixture | `Text("", "test")` | differential: `step@test.md` after its first line | example | inner loop | none |
 | `R9.AC3` | A's board removed | `Text` of A; `board/` and `RETRO.md` | stated: same text; unchanged listing and bytes | example | inner loop | none |
-| `R9.AC4` | line 2 replaced by `{"seq": 2}` | `Text`'s result | stated: empty, error naming line 2 | example | inner loop | none |
+| `R9.AC4` | line 2 replaced by `{"seq": 2}`; `Text("", "integration")` before any event of the integration | `Text`'s result | stated: empty, error naming line 2; a `*view.NoBoardError`, not a read error | example | inner loop | none |
 | `R10.AC1` | note `first\n\nsecond` | lines | stated | example | inner loop | none |
-| `R10.AC2` | the eight strings of the check | the lines written | stated | example | inner loop | none |
+| `R10.AC2` | the strings of the check, in an item board and in `STATUS.md`; a worktree `release-ready` held by `wf-ready`; a decision `\nquestion 4 is moot` | the lines written | stated: marks only where matched; cells unmarked | example | inner loop | none |
 | `R10.AC3` | the fixture and the plain fixture | the R11 values, `metrics.py`, `wait.py 0` twice | differential: equal values; lists line for line | differential | inner loop | none |
 | `R10.AC4` | finding title `a \| b\nc` | What cell; rows through `status.py --json` and `read_findings` | stated: `a &#124; b c`; five cells | example | inner loop | none |
 | `R10.AC5` | the fixture | words of each text in the views, `> ` removed, `&#n;` decoded by the test's own regexp | reference: `strings.Fields` of the log's text | example | inner loop | none |
@@ -232,6 +238,8 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R11.AC7` | `probe.py` with `read_items` and `item_of` on both folders with worktree folders | JSON | stated by hand | differential | inner loop | none |
 
 - `R1.AC7`, `R6.AC1`: the zone of the machine is a source the proof cannot drive, and a test that changed `/etc/localtime` would touch the machine. Change: `Views.Zone` and the `zone` argument of `Render` (Architecture, "What other packages call", "The zone"); the third part of `R1.AC7` and of `R6.AC1` uses the default, `MachineZone`, in child processes with different `TZ`, which passes on any machine zone because `UTC` and `Asia/Tokyo` differ by nine hours. Accepted.
+- `R1.AC7` (finding 0.29): every default-zone proof compares two outputs of `MachineZone`, so one that always returns `time.UTC` passes them. Change: none in the product; `TestBoardViews_R1_AC7_MachineZone` starts a child process whose environment has no `TZ`, where Go loads `time.Local` from the machine through the runtime's own path, and requires `MachineZone()` and `time.Local` to give the same offset at 2026-01-15 12:00 and 2026-07-15 12:00 UTC. Accepted.
+- `R10.AC3` (finding 0.27): the fixture has a worktree whose last folder is `release-ready`, so the parity of `R11.AC2`, `R11.AC4` and `R11.AC7` covers a name that holds a reader phrase. No design change.
 - `R8.AC3`: the notice goes to a stream. Change: `Views.Stderr`, which `factory-commands` sets to `Env.Stderr`. Accepted.
 - `R11.AC5` (review finding 0.24 of the requirements): `wait.py` prints the same whether the view writes a repeated `PAUSED test test` or drops it, so its output alone is not an oracle for `R5.AC1`. Change: none in the product; the proof also reads `board/step@test.md` and requires `PAUSED test test` twice, each the line after the log line of its pause, for two pauses with no assignment between them (finding 0.25) and for two with an assignment. Accepted.
 - `R11.AC6`, `R11.AC7`, `R4.AC3`, `R7.AC1`: the telemetry readers are Python functions, not programs. Change: none in the product; `testdata/probe.py` calls them and prints JSON. Accepted.
@@ -267,4 +275,5 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 
 - `internal/board`, `internal/eventlog` (item A, `event-log`): read, not changed. **A is merged first:** the tasks of this feature start on A's implementation (`event-log` @ d5767db or the commit its review leaves), merged into this worktree with `git merge --no-ff` and recorded in both boards.
 - `internal/view` (this feature) is imported by item B (`factory-commands`): `append.go`, `show.go` and `review submit` call `New`, `FollowUp`, `Text` and `ClosingLine`. **C is merged first**, as B's approved design says (its "Shared files"). This feature changes no file of `internal/cli`.
-- `scripts/` and `assets/factory/` are read by the tests: the readers run from a copy of `scripts/`, and the templates of 0.3.1 are copied into `testdata/templates/`, so item F's changes to `assets/factory/board/` and the roles do not change these proofs. An item that changes a reader of `scripts/` changes what `R11` compares; none of the Queue does in this round.
+- `internal/view` is also called by item D (`factory-wait`): `wait.Lines` takes `ClosingLine`. D should take the local time of its lines from `view.MachineZone()`, not from `time.Local`, which follows `TZ`: otherwise `factory wait` and the board show one event at two local times in a pane where `TZ` is set (design round 0, finding 0.34; D's design, for its holder through the orchestrator). C is merged before D.
+- `scripts/` and `assets/factory/` are read by the tests: the readers run from a copy of `scripts/`; the templates are read both from the 0.3.1 copy in `testdata/templates/` and from the tree, so item F's templates are checked on the integrated tree (finding 0.33). An item that changes a reader of `scripts/` changes what `R11` compares; none of the Queue does in this round.
