@@ -9,6 +9,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 - **Outcome:** <one sentence: what is true when the round is over>
 - **Why now:** <what depends on it>
 - **Done for the round:** <for example: every item merged on the base branch; a release candidate published>
+- **Release:** <none, or the version, the files that carry it, and the item of the Queue that releases it, with each specification that it revises>
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
 - **Operator:** <name>. Speaks <language>. Available <hours and days>. Reach them with `bin/notify.sh`.
@@ -201,10 +202,10 @@ Whoever approves, a design and a task plan are approved after the reviewer's rou
 
 ## Integration and delivery
 
-- **Integration:** <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery. Nobody merges there while a command holds a lock in that worktree. The integration branch is never pushed.
+- **Integration:** <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery. Nobody merges there while a command holds a lock in that worktree. Nothing but merges is committed there: a fix or a specification goes to an item. The integration branch is never pushed.
 - **Checks on the whole,** in the integration worktree: <lint, types, unit tests>, then the build and the end-to-end suite in one call of the lock: `bin/with-lock.sh <resource> -- sh -c '<build> && <end-to-end>'`.
 - **Manual test:** <a disposable environment | the operator's environment, after a backup and only with the operator's go>. The `tester` follows `board/checklist.md`.
-- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/preflight-delivery.sh <worktree> --all` passes on that head, and nothing more is committed.
+- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/preflight-delivery.sh <worktree> --all` passes on that head, and nothing more is committed.
 - **Pull requests:** <one per repository, from the integration branch | one per item and repository>. <Merge commit | squash>. Issues are referenced with "Refs". The operator sees the descriptions before the push, and merges.
 - **After the merge:** <what proves that the base branch is what was tested: for example the end-to-end suite on the base, when CI does not run it>.
 - **Then:** <the release procedure this round hands over to, or nothing>.
