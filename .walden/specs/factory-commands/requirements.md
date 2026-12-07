@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-07T20:40:15Z
-last_modified: 2026-12-07T20:40:15Z
-approved_fingerprint: sha256:7ad3b04101978e9619ee4312eb9326ed85ebf09489c7c54fd83ea915952591aa
+status: in-review
+approved_at: 
+last_modified: 2026-12-07T21:34:31Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -44,7 +44,7 @@ In this document:
 - *the actor* of a call is the agent whose row of `state/panes.tsv` names the pane of the caller in its second column, or `assistant` when the caller has no pane, or a pane that is neither named by a row nor a foreign pane;
 - *the role of the actor* is the role of that agent in `team.tsv`, `assistant` for the actor `assistant`, and none for an agent that has no row in `team.tsv`;
 - *a worktree of the item* is an entry of `worktrees` of the `item.added` event of the item, with its repository, its path in the factory folder, its branch and its base; *the worktrees of a scope* are those of its item, or, for a round step, the folders `wt/<repo>/_integration` of the factory folder;
-- *a commit given* to a command is a value of the option `--commit`, written `<sha>` or `<repo>=<sha>`; the option may be repeated, once per repository; `<sha>` alone names the repository of the scope's only worktree; *a commit of the scope* is a commit that the git repository of a worktree of the scope has;
+- *a commit given* to a command is a value of the option `--commit`, written `<sha>` or `<repo>=<sha>`; the option may be repeated, once per repository; `<sha>` alone names the repository of the scope's only worktree; *a commit of the scope* in a repository is, for an item, a commit that the git repository of the item's worktree in that repository has, and, for a round step, a commit in the history of the integration head of that repository (the head itself or one of its ancestors): an item worktree and `wt/<repo>/_integration` are worktrees of one repository and hold the same objects, so only the history tells an item commit that is not integrated from one that is;
 - *a review step* is one of the steps `round0`, `review`, `delta` and `integration`, as `event-log` names them;
 - *a prompt to an agent* is a call of `herdr agent prompt <agent> <text>`, made through the one package of the binary that calls Herdr;
 - *the specification documents of a phase* are, under `.walden/specs/<feature>/` of a worktree, `requirements.md` for the requirements, `requirements.md` and `design.md` for a design, and those two with `tasks.md` for a task plan; *the body* of a document is its text below its front matter;
@@ -108,10 +108,10 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R3.AC1` IF a commit given to `factory assign`, `factory done` or `factory paused` is not a commit of the repository it names among the worktrees of the scope, THEN the system SHALL refuse the call.
-   - Acceptance check: `factory done A --step design --commit 0123abc` with `0123abc` absent from the repository of A's worktree exits 1 and the log does not grow; with the `HEAD` of A's worktree it appends `step.done`; for the round step `integration`, a commit of an item branch that `_integration` does not have is refused and the `HEAD` of `_integration` is accepted.
-2. `R3.AC2` IF a commit that a round file names for a repository is not a commit of that repository's worktree of the scope, THEN the system SHALL refuse `factory review submit` with a message that names that commit.
-   - Acceptance check: a round file whose `commits` name a sha that the worktree's repository does not have exits 1, the log does not grow, and the output names that sha.
+1. `R3.AC1` IF a commit given to `factory assign`, `factory done` or `factory paused` is not a commit of the scope in the repository it names, THEN the system SHALL refuse the call.
+   - Acceptance check: `factory done A --step design --commit 0123abc` with `0123abc` absent from the repository of A's worktree exits 1 and the log does not grow; with the `HEAD` of A's worktree it appends `step.done`; for the round step `integration`, a commit of an item branch that is not merged into `_integration` is refused, although the repository of `_integration` has it as an object, and the `HEAD` of `_integration` and an earlier commit of its history are accepted.
+2. `R3.AC2` IF a commit that a round file names for a repository is not a commit of the scope in that repository, THEN the system SHALL refuse `factory review submit` with a message that names that commit.
+   - Acceptance check: a round file whose `commits` name a sha that the worktree's repository does not have exits 1, the log does not grow, and the output names that sha; a round with no item whose `commits` name a commit of an item branch that is not merged into `_integration` exits 1 the same way, and one that names the `HEAD` of `_integration` is appended.
 3. `R3.AC3` IF the path of a worktree given to `factory item add` exists and is not the top folder of a git worktree, THEN the system SHALL refuse the call.
    - Acceptance check: `factory item add` naming an existing plain folder `wt/walden-factory/plain` exits 1 and the log does not grow; naming a path that does not exist yet, or a worktree made with `git worktree add`, it appends `item.added`.
 4. `R3.AC4` IF a value given as a commit is not 7 to 40 hexadecimal digits, optionally preceded by a repository name and `=`, THEN the system SHALL treat the call as a wrong call and run no git command with that value.
@@ -282,8 +282,8 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
    - Acceptance check: `factory merge done B` with no request, and with only a plain commit added to `_integration` after the request, each exit 1 and the log does not grow.
 6. `R9.AC6` IF the item has worktrees in more than one repository and `factory merge done` is not given `--repo`, THEN the system SHALL treat the call as a wrong call and name the repositories of the item.
    - Acceptance check: for an item with worktrees in `walden-factory` and `walden`, `factory merge done A` exits 2 and names both; with `--repo walden` it appends `merge.done` of `walden`.
-7. `R9.AC7` WHEN `factory merge request <item>` is run and the log already has, for a repository of the item, a `merge.requested` of that item with the same commit and the same integration head, the system SHALL append no new `merge.requested` for that repository.
-   - Acceptance check: for an item with two worktrees whose log has the request of `walden` only, the call appends one `merge.requested`, for `walden-factory`; run again, it appends none and exits 0.
+7. `R9.AC7` WHEN `factory merge request <item>` is run and the log already has, for a repository of the item, a `merge.requested` of that item with the same commit and the same integration head, and no `item.assigned` of that item after it, the system SHALL append no new `merge.requested` for that repository.
+   - Acceptance check: for an item with two worktrees whose log has the request of `walden` only, the call appends one `merge.requested`, for `walden-factory`; run again, it appends none and exits 0; after an `item.assigned` of a delta to the item and its `review.round`, with no new commit, the call appends one `merge.requested` per repository again, and `factory merge done` is then accepted by the checks of `event-log`.
 
 ### R10 Prompts and notifications through Herdr
 
