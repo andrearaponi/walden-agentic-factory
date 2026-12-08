@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:35:07Z
-approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
-source_design_approved_at: 2026-12-08T07:08:59Z
-source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
+status: draft
+approved_at: 
+last_modified: 2026-12-08T08:04:05Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -23,6 +23,7 @@ Conventions of every task below:
 - **Timing.** No test sleeps (`NFR5`). The concurrent tests (`R1.AC1`, `R1.AC3`, `R1.AC7`, `R6.AC1`) wait on child processes of the test binary (`os.Args[0] -test.run=^TestHelperAppend$`) and on channels; a limit on a child is a deadline that only a failing run reaches, marked `// NFR5 bound`, and task 7's guard fails on any other `time.Second`, `time.Minute` or `time.Hour` in a `_test.go` file of `internal/view`, and on any `time.Sleep`, marked or not (round 0 of the tasks, finding 0.47). The steps of the concurrent tests and of the readers declare `timeout: 10m`; each runs in seconds on a warm build cache.
 - **No whole suite.** No step runs `tests/run.sh` or `go test ./...`. Each step runs the tests of its criterion in `./internal/view`; task 7 adds `gofmt`, `go vet ./...`, which compiles and runs no test, and three guards. The whole suite runs at integration, on the merged tree.
 - **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code. The tasks are in the order of what each needs: the walk and `STATUS.md` (task 1), the boards and closing lines on the same walk (task 2), the marks of carried text (task 3: the tests of tasks 1 and 2 check placement, shape and stated lines, which hold without marks, and the tests of task 3, `R5.AC5` among them, fail until the marks exist), the files and the follow-up (task 4), the Signals and the files the views did not write (task 5), the text of a board (task 6), the readers on the views and the kept views (task 7, with `R3.AC4`, whose oracle is the kept view).
+- **Code review findings settled here.** Task 8 carries finding 1.1 of code review round 1: an answered question's fields stayed in no view, and `R10.AC5`'s test skipped that case. Task 7's guard of `C4` and `C1` carries 0.50 and 0.51.
 - **Review findings settled here.** `R10.AC2`'s test adds, besides the requirement's strings, a non-blocking question whose text is `ılk: decided by default`, which gives a question line that ends with `ılk: &#100;ecided by default`: a mark placed at the byte index of the copy where `ı` is mapped to `i`, and not at the index of the rune, fails it (round 0 of the design, finding 0.43). `R11.AC5`'s test requires `PAUSED test test` twice in `board/step@test.md`, each the line after the log line of its pause, for two pauses with no assignment between them and for two with an assignment (findings 0.24, 0.25).
 - **Proofs run when this plan was written.** See the board of the item: how this factory runs them is not part of the specification.
 
@@ -229,7 +230,7 @@ Conventions of every task below:
 - [x] 7. Run the readers of 0.3.1 on the views of the fixture round, and keep the tree clean
   - Requirements: `R3.AC4`, `R10.AC3`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `NFR5`, `C3`, `C4`, `C5`
   - Design: Verification Plan, Testability Matrix
-  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the scripts that run a round of 0.3.1 (design, Verification Plan). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. `R11.AC4` makes its own small round with real commits in a git repository of `t.TempDir()` and a stand-in `walden`, as `tests/approve.test.sh` does. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49).
+  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the scripts that run a round of 0.3.1 (design, Verification Plan). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. `R11.AC4` makes its own small round with real commits in a git repository of `t.TempDir()` and a stand-in `walden`, as `tests/approve.test.sh` does. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). `git show --no-renames` names both paths of a move, so a file moved out of `scripts/` into `internal/view/` fails it (finding 0.50). The guard sees only committed changes and only the commits that touch `internal/view`: a commit of this branch that changes only `scripts/`, or an edit not committed, passes it. That part of `C4` and `C1` is the code review's, on `git diff <base>...HEAD` of the branch (finding 0.51). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R3_AC4_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R3_AC4_"
@@ -272,9 +273,35 @@ Conventions of every task below:
     - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR5 bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"]
       expect_output: "no test of internal/view sleeps, skips or waits whole seconds"
       covers: ["NFR5"]
-    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do files=$(git show --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view change no file outside it and .walden'"]
+    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view change no file outside it and .walden'"]
       expect_output: "the commits of internal/view change no file outside it and .walden"
       covers: ["C4", "C1"]
     - command: ["sh", "-c", "[ -d internal/view/testdata ] || { echo 'no testdata'; exit 1; }; hits=$(grep -rnE '/home/|/Users/|[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$hits\" ]; then printf '%s\\n' \"$hits\"; exit 1; fi; echo 'internal/view names no machine path or address'"]
       expect_output: "internal/view names no machine path or address"
       covers: ["C5"]
+- [ ] 8. Keep the fields of a question below its log line, and prove every carried string in a view
+  - Requirements: `R2.AC10`, `R10.AC5`, `NFR4`
+  - Design: Architecture ("Render"), Failure Modes And Tradeoffs ("Strings that no view shows"), Verification Plan
+  - Notes: This task follows code review round 1, finding 1.1, on the code of tasks 1 to 7. Below the log line of a `question.asked` in `board/STATUS.md`, the quoted line of the question and its fields comes before the event's `text`, built by the function that writes the tail of the question line of `R2.AC8`. `TestBoardViews_R2_AC10_QuestionFields` states by hand the lines of `R2.AC10`'s check, before and after the answer. `TestBoardViews_R10_AC5_EveryString` decodes each event's `data` from the log as JSON and takes every string in it, the options one by one, leaving out only the strings that `R10.AC5` names and those of `log.opened`, which the binary sets; it lists no keys by hand and skips no `seq`, and the skip of seq 42 in `TestBoardViews_R10_AC5_Words` goes. The fixture's answered question without an item gets every optional field of `question.asked` (requirements, the fixture round). The kept `board/STATUS.md` in `testdata/round/kept/` is typed again by hand with the new lines, and the hand-written `STATUS.md` in `testdata/round/hand/` gets the same quoted lines if `R11.AC6` compares that part. The tests of `R10.AC3`, `R11.AC1` and `R6.AC2` run again because the new lines are in the views they read. Code needed: tasks 1 to 7, in this worktree; nothing of `factory-commands`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R2_AC10_QuestionFields", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R2_AC10_QuestionFields"
+      covers: ["R2.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R10_AC5_EveryString", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R10_AC5_EveryString"
+      covers: ["R10.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R10_AC5_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R10_AC5_"
+      covers: ["R10.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R6_AC2_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R6_AC2_"
+      covers: ["R6.AC2"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R10_AC3_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R10_AC3_"
+      covers: ["R10.AC3"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC1_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R11_AC1_"
+      covers: ["R11.AC1"]
+      timeout: 10m

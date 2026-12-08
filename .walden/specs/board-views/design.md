@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:08:59Z
-approved_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
-source_requirements_approved_at: 2026-12-08T07:08:59Z
-source_requirements_fingerprint: sha256:885a7051cfdb06440e4bbdb7a565478799fa062a3f40ee89f9e8b1a294420178
+status: draft
+approved_at: 
+last_modified: 2026-12-08T08:04:05Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -62,7 +62,7 @@ A view needs two kinds of fact. The lines that list events (log lines, closing l
 
 `Render` is a function of the events and the zone (`NFR2`, `R1.AC7`). It calls `walk`, then writes each view whole into a `bytes.Buffer`:
 
-- `board/STATUS.md` (R2): the generated line, the heading with `State.Round`, then the sections of `R2.AC1`. The Items rows come from `State.Items`; the Phase cell is the item's phase and, when `Step` is not nil, its step, `on` and status (`R2.AC4`); Holder and Waiting for come from `Step` and the open questions of the item (`R2.AC5`, `R2.AC6`). Decisions come from the journal entries of `question.answered` and `decision`, newest first, with the time asked of the question from `State.Questions` (`R2.AC7`). The two lists of Waiting on the operator come from the open questions of `State.Questions`, highest number first (`R2.AC8`). The Log has one line per journal entry of a type of R2's table, with its carried text quoted below it (`R2.AC9`, `R2.AC10`).
+- `board/STATUS.md` (R2): the generated line, the heading with `State.Round`, then the sections of `R2.AC1`. The Items rows come from `State.Items`; the Phase cell is the item's phase and, when `Step` is not nil, its step, `on` and status (`R2.AC4`); Holder and Waiting for come from `Step` and the open questions of the item (`R2.AC5`, `R2.AC6`). Decisions come from the journal entries of `question.answered` and `decision`, newest first, with the time asked of the question from `State.Questions` (`R2.AC7`). The two lists of Waiting on the operator come from the open questions of `State.Questions`, highest number first (`R2.AC8`). The Log has one line per journal entry of a type of R2's table, with its carried text quoted below it (`R2.AC9`, `R2.AC10`). Below the line of a `question.asked` come first one quoted line with the question and its fields, built by the same function as the tail of the question line of `R2.AC8` (from `<question>` on, through `inline`), then the event's `text`; the line is written with the event and never changes, so the fields of a question stay in the view once it is answered and leaves Waiting on the operator (code review round 1, finding 1.1).
 - The board of an item, `board/<item>-<name>.md` (R3): the generated line, the heading, the head of `R3.AC2` from `Item` and its `Step`, the sections in the order of `R3.AC1`. Each journal entry of the item is placed by one function, `sectionOf(entry)`, which implements R3's table: for a `fixes` step it reads the phase kept in the entry, never the final phase. `## Review` lists `Track.Rounds` with the findings of each round from the `review.round` entry (place, detail), `### Findings` lists `Track.Findings` with their final state (`R3.AC3`, `R3.AC4`). `## Log` has, per entry in `seq` order, its log line (`R3.AC7`), then its closing line when it is a closing event (`R5.AC1`), then its carried text when R3's table sends the text to `## Log`.
 - The board of a round step, `board/step@<step>.md` (R4): the same functions on `State.RoundSteps[step]`, with the heading `# <step> — <round>`, the line `- Holds:` and the sections `## Review` with `### Findings`, `## Handover` and `## Log` (`R4.AC1`). A round step has a board from the first event of that step (`R1.AC5`). Its entries go to no item board (`R4.AC2`). The path has `@`, which no item id holds (`event-log`: letters, digits, `.`, `_`, `-`), and every item board has a `-` after its id, so no item board can have this path (`R4.AC3`).
 
@@ -144,6 +144,7 @@ Every file is attempted; the errors are collected. One or more give a `*view.Err
 - **A hand edit of a view** is replaced at the next append (`R8.AC1`); a file that somebody wrote at a view's path is kept under `.orig-<seq>` (`R8.AC2`).
 - **The cost grows with the log.** Each append reads and walks the whole log. A round of `wf-r3`'s size, some thousand events, stays in milliseconds; stage 2 may keep a state on disk if a round outgrows it.
 - **`wait.py` does not list a closing line that its board already holds** (the requirements' `assumed:` on the tester's lines, `R11.AC5`): a second `PAUSED test test` wakes the orchestrator through the change of the tester's state in Herdr only. Accepted by STATUS q.29 and q.31.
+- **Strings that no view shows** (`R10.AC5`, `NFR4`): the `resource` of a `lock.run`, and the `text` of a `lock.run` or a `signal` without an item (with an item, that text is under the item's `## Log`, R3's table). A `lock.run` is the telemetry of the lock, one per proof run, and stays out of the boards (`R2.AC9`); a `signal`'s content is its fact and source, in the Signals block, and no command of `factory-commands` writes a text for it. Every other carried string is in a view: an answered question's fields are kept below its log line (`R2.AC10`) rather than dropped as 0.3.1 dropped them when a person moved the line to Decisions, since the record of what was asked and recommended is what the retrospective reads against the answer (finding 1.1).
 - **A reader run with another `TZ`** compares the times of the views with a clock of its zone. Accepted in the requirements.
 - **Summer time** gives one hour twice a year (requirements' `assumed:`); accepted.
 - **Case folding** marks a few phrases that no reader matches. They read back whole (`R10.AC5`).
@@ -191,7 +192,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R2.AC7` | question 3 asked and answered, then a decision on C | lines of `## Decisions` | stated: two lines in order | example | inner loop | none |
 | `R2.AC8` | blocking question 5 with options, recommendation, reason; then its answer | lines of `### Blocking` | stated | example | inner loop | none |
 | `R2.AC9` | the fixture | `## Log` of `STATUS.md` | stated: count per type, none of the excluded types; time and actor | example | inner loop | none |
-| `R2.AC10` | `round.hold` with text `weekly limit` | `## Log` | stated: two lines | example | inner loop | none |
+| `R2.AC10` | `round.hold` with text `weekly limit`; a `question.asked` without an item with options, recommendation, reason and text, then its answer | `## Log` | stated: the lines of the check, before and after the answer | example | inner loop | none |
 | `R3.AC1` | the fixture | headings of each item board | stated | example | inner loop | none |
 | `R3.AC2` | a fixture item with two worktrees | head lines; `- Phase:` against the Phase cell | stated; equal to the cell | example | inner loop | none |
 | `R3.AC3` | round 0 with `0.1`, `0.2`; round 0 closing `0.1`; `finding.left` | Findings rows | stated | example | inner loop | none |
@@ -228,7 +229,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R10.AC2` | the strings of the check, in an item board and in `STATUS.md`; a worktree `release-ready` held by `wf-ready`; a decision `\nquestion 4 is moot` | the lines written | stated: marks only where matched; cells unmarked | example | inner loop | none |
 | `R10.AC3` | the fixture and the plain fixture | the R11 values, `metrics.py`, `wait.py 0` twice | differential: equal values; lists line for line | differential | inner loop | none |
 | `R10.AC4` | finding title `a \| b\nc` | What cell; rows through `status.py --json` and `read_findings` | stated: `a &#124; b c`; five cells | example | inner loop | none |
-| `R10.AC5` | the fixture | words of each text in the views, `> ` removed, `&#n;` decoded by the test's own regexp | reference: `strings.Fields` of the log's text | example | inner loop | none |
+| `R10.AC5` | the fixture | words of each carried string, every string of `data` taken from the log's JSON, in the views or the Signals block, `> ` removed, `&#n;` decoded by the test's own regexp | reference: `strings.Fields` of the log's string; only the exceptions of `R10.AC5` left out | example | inner loop | none |
 | `R11.AC1` | the fixture in `Europe/Rome` | every view and `RETRO.md` | the kept views | example | inner loop | none |
 | `R11.AC2` | `status.py --json` on the two folders | the named keys | differential, and stated A `integrated`, audience `operator` | differential | inner loop | none |
 | `R11.AC3` | `metrics.py` on the two folders | stdout | differential, and A's row stated | differential | inner loop | none |
@@ -264,7 +265,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `NFR1` | `walk` takes every fact of several events from `board.Apply` and `board.State`; no state of its own |
 | `NFR2` | `Render(events, zone)`: no clock, git, Herdr, `TZ` or file; `R1.AC7`, `R6.AC1`, `R11.AC1` |
 | `NFR3` | rename of complete files under the lock; `*view.Error` and the catch-up at the next append; `R1.AC1`, `R1.AC3`, `R1.AC6`, `R8.AC5` |
-| `NFR4` | every carried string through `quote`, `inline` or `cell`; `R10.AC2` to `R10.AC5`, `R5.AC5` |
+| `NFR4` | every carried string through `quote`, `inline` or `cell`; the fields of a question below its log line; `R2.AC10`, `R10.AC2` to `R10.AC5`, `R5.AC5` |
 | `NFR5` | no sleep; readers with `python3 -B` and `bash`; `R11.AC2` to `R11.AC7` |
 | `C1` | `internal/view` imports `board` and `eventlog` and defines no event, step or state |
 | `C2` | `New(...).FollowUp`, `Views.Text` and `ClosingLine`, called by `factory-commands`' `append.go`, `show.go` and `review submit` |
