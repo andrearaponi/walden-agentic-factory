@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:13:19Z
+last_modified: 2026-12-08T06:59:23Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -255,7 +255,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R13_AC2_"
       covers: ["R13.AC2"]
 
-- [ ] 6. Approve a phase with the checks of `bin/approve.sh`, reading round 0 from the log
+- [x] 6. Approve a phase with the checks of `bin/approve.sh`, reading round 0 from the log
   - Requirements: `R1.AC3`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R8.AC6`, `R8.AC7`, `R8.AC8`, `R8.AC9`, `R8.AC10`, `R8.AC11`, `R8.AC12`, `R8.AC13`, `R8.AC14`, `R8.AC15`, `R10.AC3`, `NFR4`, `C4`
   - Design: Architecture ("`factory approve`", "Writes that need two appends")
   - Verification:

@@ -30,7 +30,8 @@ func init() {
 	commands = append(commands, noteCommand, signalCommand,
 		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand,
 		reviewSubmitCommand, findingLeaveCommand,
-		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand)
+		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand,
+		approveCommand)
 }
 
 func version(c *Context) error {
