@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T03:07:35Z
-last_modified: 2026-12-08T03:07:35Z
-approved_fingerprint: sha256:63f3281b2faf37ea52f6a09b1b87d09a06ece281e18bcc5f41216fda5e6faa5a
+status: in-review
+approved_at: 
+last_modified: 2026-12-08T07:03:18Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -192,8 +192,8 @@ The section of an event is fixed by the event itself and the events before it, s
    - Acceptance check: a `step.blocked` of A with the reason `needs the design of B` gives `BLOCKED A needs the design of B`; a `step.paused` of `implementation` at `walden-factory=1a2b3c4…` gives `PAUSED A implementation @ walden-factory=1a2b3c4`; a `step.paused` of `test` without commits gives `PAUSED test test`, and its handover is quoted under `## Handover` of `board/step@test.md`.
 4. `R5.AC4` The system SHALL write the closing line of a `review.round` as `DONE <scope> delta @ <short commit list>: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise as `DONE <scope> <label> @ <short commit list>: <n> blocker, <n> major, <n> minor` with the counts of the round, where `<scope>` is the item or `integration`, and `<label>` is `round 0` when `round` is 0 and `review` otherwise, a delta with findings included.
    - Acceptance check: a round 0 of A at `walden-factory=66fed9d…` with one major gives `DONE A round 0 @ walden-factory=66fed9d: 0 blocker, 1 major, 0 minor`; a round 1 with `delta` true and no finding gives `DONE A delta @ walden-factory=66fed9d: clean`; a round 1 with `delta` true and one minor gives `DONE A review @ walden-factory=66fed9d: 0 blocker, 0 major, 1 minor`; a round 1 over `walden` and `walden-factory` gives `DONE A review @ walden=<sha7> walden-factory=<sha7>: …`; a round of the integration gives `DONE integration review @ …`.
-5. `R5.AC5` The system SHALL write no line that holds the word `DONE`, `BLOCKED` or `PAUSED` followed by a space and the scope of an event, other than the closing lines of closing events.
-   - Acceptance check: in the views of the fixture round, the lines that match `\b(DONE|BLOCKED|PAUSED)\s+<scope>(?![\w.-])` for any item or round step are exactly the closing lines of its closing events, one per event.
+5. `R5.AC5` The system SHALL write in the boards of items and of round steps no line that holds the word `DONE`, `BLOCKED` or `PAUSED` followed by a space and the scope of an event, other than the closing lines of closing events.
+   - Acceptance check: in the boards of items and of round steps of the fixture round, the lines that match `\b(DONE|BLOCKED|PAUSED)\s+<scope>(?![\w.-])` for any item or round step are exactly the closing lines of its closing events, one per event.
 
 ### R6 Lines that stay as they were written
 

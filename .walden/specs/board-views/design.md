@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T03:07:35Z
-last_modified: 2026-12-08T03:07:35Z
-approved_fingerprint: sha256:2790b990cde844d0b375318361f7cb97148c7dfeb941c42014fa82534053f25b
-source_requirements_approved_at: 2026-12-08T03:07:35Z
-source_requirements_fingerprint: sha256:63f3281b2faf37ea52f6a09b1b87d09a06ece281e18bcc5f41216fda5e6faa5a
+status: draft
+approved_at: 
+last_modified: 2026-12-08T07:02:42Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -70,7 +70,7 @@ A time is the `at` of an event parsed as `2006-01-02T15:04:05.000Z`, put in the 
 
 ### Closing lines
 
-`ClosingLine` is the line of R5 for a `step.done`, `step.blocked`, `step.paused` or `review.round`, and `""` for any other type. It reads only the event: scope, step, reason, commits, `round`, `delta`, `counts` and the findings of the round. A `review.round` gives `DONE <scope> delta @ …: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise the label `round 0` or `review` with the counts (`R5.AC4`). The round step `test` gets no special case: its lines are `DONE test test` and `PAUSED test test`, and its text is quoted below them (the requirements' `assumed:` of STATUS q.29). R5.AC5 holds because no other line that the views write starts a closing word followed by a scope: every carried string is marked (R10), and the generated lines name a scope after other words (`<scope> <step> done`).
+`ClosingLine` is the line of R5 for a `step.done`, `step.blocked`, `step.paused` or `review.round`, and `""` for any other type. It reads only the event: scope, step, reason, commits, `round`, `delta`, `counts` and the findings of the round. A `review.round` gives `DONE <scope> delta @ …: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise the label `round 0` or `review` with the counts (`R5.AC4`). The round step `test` gets no special case: its lines are `DONE test test` and `PAUSED test test`, and its text is quoted below them (the requirements' `assumed:` of STATUS q.29). R5.AC5 holds in the boards of items and of round steps, the place where the readers of 0.3.1 match these words (R10's table): every carried string written there gets the marks of `DONE`, `BLOCKED` and `PAUSED`, and the generated lines name a scope after other words (`<scope> <step> done`). `board/STATUS.md` may hold such a word in a carried text, unmarked, since `wait.py` and `metrics.py` skip it (round 0 of the tasks, finding 0.44).
 
 A second pause or block of a step leaves that step open (`event-log`: a `step.paused` or `step.blocked` does not end the open step), so a round step can write `PAUSED test test` twice with no `item.assigned` between them; a second `DONE test test` needs a new `item.assigned`. The `assumed:` of the requirements on the tester's lines names only the second case (review finding 0.25 of the requirements): the views write a closing line for every closing event either way (`R5.AC1`), and the proof of `R11.AC5` covers both.
 
@@ -206,7 +206,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log`), standard `
 | `R5.AC2` | `step.done` of A's `design` with a commit; of `test` with text `3/1/0` | `ClosingLine`; `step@test.md` | stated | example | inner loop | none |
 | `R5.AC3` | `step.blocked` of A; `step.paused` of A and of `test` | `ClosingLine`; `step@test.md` | stated | example | inner loop | none |
 | `R5.AC4` | the five rounds of the check | `ClosingLine` | stated | example | inner loop | none |
-| `R5.AC5` | the fixture | every line of every view | stated: the matching lines are the closing lines, one per closing event | example | inner loop | none |
+| `R5.AC5` | the fixture | every line of the boards of items and of round steps | stated: the matching lines are the closing lines, one per closing event | example | inner loop | none |
 | `R6.AC1` | every prefix of the fixture; appends alternating between children with `TZ=UTC` and `TZ=Asia/Tokyo` | the four kinds of line in each prefix's views | invariant: each is a line of the whole round's views | property over prefixes | inner loop | none |
 | `R6.AC2` | each event of the fixture | the line diff of the views before and after | invariant: removed or changed lines are state lines | property over events | inner loop | none |
 | `R7.AC1` | two signals | block lines; `read_signals` through `probe.py` | stated | example | inner loop | none |
