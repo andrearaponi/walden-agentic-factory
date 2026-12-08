@@ -754,14 +754,26 @@ func TestWait_R4_AC10_TwoSteps(t *testing.T) {
 }
 
 func TestWait_R4_AC11_Unknown(t *testing.T) {
-	f := held(t)
-	w := f.start(pOrch)
-	w.advance(15 * time.Minute) // NFR4 bound
-	f.becomes(w, "wf-spec", "unknown", 301)
-	w.advance(10 * time.Minute) // NFR4 bound
-	w.goesOn()
-	f.becomes(w, "wf-spec", "idle", 302)
-	reportsAt(w, clockTime(21, 35), stalled)
+	// For 25 minutes it is past the limit of a stall: a measure kept while the
+	// status is unknown would be reported then.
+	for name, c := range map[string]struct {
+		unknown time.Duration
+		due     time.Time
+	}{
+		"for less than the limit": {10 * time.Minute, clockTime(21, 35)}, // NFR4 bound
+		"for more than the limit": {25 * time.Minute, clockTime(21, 50)}, // NFR4 bound
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := held(t)
+			w := f.start(pOrch)
+			w.advance(15 * time.Minute) // NFR4 bound
+			f.becomes(w, "wf-spec", "unknown", 301)
+			w.advance(c.unknown)
+			w.goesOn()
+			f.becomes(w, "wf-spec", "idle", 302)
+			reportsAt(w, c.due, stalled)
+		})
+	}
 }
 
 func TestWait_R4_AC12_BadWatchState(t *testing.T) {
@@ -1582,4 +1594,79 @@ func TestWait_EndToEnd_Orchestrator(t *testing.T) {
 	if code := inbox.status(); code != 0 || !strings.HasPrefix(inbox.stdout.String(), "nothing new") {
 		t.Fatalf("inbox: %d %q %q", code, inbox.stdout.String(), inbox.stderr.String())
 	}
+}
+
+func TestWait_Help_WaitAndInbox(t *testing.T) {
+	f := newFixture(t)
+	for _, role := range []string{"orchestrator", "spec", "implementer", "reviewer", "tester", "assistant"} {
+		names, _, example := listed(t, f, role)
+		for _, name := range []string{"inbox", "wait"} {
+			if !contains(names, name) || !strings.HasPrefix(example[name], "factory "+name) {
+				t.Errorf("help %s: no %s with an example: %v", role, name, names)
+			}
+		}
+	}
+}
+
+func TestWait_R6_AC3_NoAnswerInTime(t *testing.T) {
+	f := waiting(t)
+	f.herdr.Hang("wf-spec")
+	f.clock = clocktest.New(fixtureNow)
+	w := f.launch(pOrch, "wait")
+	until(t, "the limit of the first reading", func() bool {
+		return f.clock.Count(10*time.Second) == 1 // NFR4 bound
+	})
+	w.goesOn()
+	f.done()
+	f.clock.Advance(10 * time.Second) // NFR4 bound
+	r := w.result()
+	if r.code != 0 || !strings.Contains(r.stdout, doneLine) || !strings.Contains(r.stdout, " wf-spec=not asked ") {
+		t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestWait_R1_AC5_TakenAtThePrint(t *testing.T) {
+	f := waiting(t)
+	reached := make(chan string, 4)
+	f.lockHooks = LockHooks{BeforeLock: func(a string) { reached <- a }}
+	w := f.start(pOrch, "--limit", "60")
+	release := hold(t, f.lockFile(orch))
+	f.done()
+	before := f.clock.Count(tick)
+	f.clock.Advance(tick)
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second): // NFR4 bound
+		t.Fatal("the wait did not go to print the event")
+	}
+	// Another reader of the same actor takes the event first.
+	f.setCursor(orch, strconv.FormatInt(f.seq(), 10)+"\n")
+	release()
+	w.ticked(before)
+	w.goesOn()
+	w.advance(time.Minute - tick) // NFR4 bound
+	w.result().want(t, 0, "nothing new after 60 s\n"+allWorking, "")
+}
+
+func TestWait_R4_AC14_NoFirstAnswer(t *testing.T) {
+	f := held(t)
+	f.herdr.Set("wf-spec", "done", 300, pSpec)
+	first := f.start(pOrch)
+	first.advance(3 * time.Minute) // NFR4 bound
+	first.signals <- syscall.SIGTERM
+	first.result()
+
+	// It worked and stopped again between the two waits, and the second one has
+	// no first reading of it: only the call that waits for a change answers.
+	f.herdr.Set("wf-spec", "idle", 305, pSpec)
+	f.herdr.Hang("wf-spec")
+	f.clock = clocktest.New(clockTime(20, 53))
+	w := f.launch(pOrch, "wait")
+	until(t, "the limit of the first reading", func() bool {
+		return f.clock.Count(10*time.Second) == 1 // NFR4 bound
+	})
+	f.clock.Advance(10 * time.Second) // NFR4 bound
+	w.ticked(0)
+	f.listening("wf-spec")
+	reportsAt(w, clockTime(21, 13).Add(10*time.Second), stalled) // NFR4 bound
 }

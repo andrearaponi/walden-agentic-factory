@@ -36,6 +36,7 @@ type agent struct {
 	is      herdr.Agent
 	missing bool
 	failing bool
+	hanging bool
 	blocked []*[]string // the until of each call of AgentWait that waits
 }
 
@@ -138,6 +139,10 @@ func (f *Fake) Fail(name string) {
 	f.change(name, func(a *agent) { a.missing, a.failing = false, true })
 }
 
+// Hang makes AgentGet of an agent answer nothing: the call ends only with its
+// context. AgentWait answers as before.
+func (f *Fake) Hang(name string) { f.change(name, func(a *agent) { a.hanging = true }) }
+
 var errFailing = errors.New("herdrtest: this call fails")
 
 // answer is what a call about an agent answers now. The caller holds the mutex.
@@ -170,8 +175,14 @@ func (f *Fake) AgentGet(ctx context.Context, name string) (herdr.Agent, error) {
 		return herdr.Agent{}, err
 	}
 	f.mu.Lock()
+	a := f.locked(name)
+	if a.hanging {
+		f.mu.Unlock()
+		<-ctx.Done()
+		return herdr.Agent{}, ctx.Err()
+	}
 	defer f.mu.Unlock()
-	return f.locked(name).answer()
+	return a.answer()
 }
 
 // AgentWait answers once the agent has one of the statuses until, is not found

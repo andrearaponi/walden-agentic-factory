@@ -168,7 +168,8 @@ func Run(ctx context.Context, c Config, d Deps) error {
 		case <-limit:
 			limit = nil
 		case a := <-w.answers:
-			w.take(a, true)
+			// Without a first reading, this is the first answer about it.
+			w.take(a, w.herdrSaw[a.name] != "")
 		case signal := <-d.Signals:
 			return w.end(stoppedBy(signal))
 		case <-ctx.Done():
