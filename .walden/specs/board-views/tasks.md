@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:27:16Z
+last_modified: 2026-12-08T07:27:53Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -166,7 +166,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R6_AC2_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R6_AC2_"
       covers: ["R6.AC2"]
-- [ ] 5. Keep `RETRO.md` outside its Signals block, and keep every file of `board/` that the views did not write
+- [x] 5. Keep `RETRO.md` outside its Signals block, and keep every file of `board/` that the views did not write
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R8.AC6`
   - Design: Architecture ("Writing the files"), Verification Plan
   - Notes: `R7.AC3` and `R8.AC4` run on the copy of the 0.3.1 templates in `testdata/templates/` and on `assets/factory/RETRO.md` and `assets/factory/board/STATUS.md` of the tree, each `{{…}}` filled with a word (finding 0.33). `R8.AC3` reads the notice from `Views.Stderr`.

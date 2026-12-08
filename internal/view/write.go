@@ -99,8 +99,9 @@ func (v *Views) zone() *time.Location {
 	return MachineZone()
 }
 
-// writeView puts a view in its place, and leaves alone a file that already
-// holds it and whatever is not a regular file.
+// writeView puts a view in its place. It leaves alone a file that already holds
+// the view and whatever is not a regular file, and keeps under another name a
+// file that somebody else wrote.
 func (v *Views) writeView(file File, seq int64) error {
 	full := filepath.Join(v.Dir, filepath.FromSlash(file.Path))
 	info, err := os.Lstat(full)
@@ -115,13 +116,63 @@ func (v *Views) writeView(file File, seq int64) error {
 		if err != nil {
 			return err
 		}
-		if bytes.HasPrefix(content, []byte(generated+"\n")) {
+		switch {
+		case bytes.HasPrefix(content, []byte(generated+"\n")):
 			if bytes.Equal(content, file.Bytes) && info.Mode().Perm() == viewMode {
 				return nil
+			}
+		case file.Path != "board/STATUS.md" || !untouched(content):
+			if err := v.keep(full, file.Path, seq); err != nil {
+				return err
 			}
 		}
 	}
 	return replace(full, file.Bytes, viewMode, false)
+}
+
+// keep renames a file that stands where a view goes, and says so.
+func (v *Views) keep(full, path string, seq int64) error {
+	suffix := fmt.Sprintf(".orig-%d", seq)
+	switch _, err := os.Lstat(full + suffix); {
+	case err == nil:
+		return fmt.Errorf("factory did not write it, and %s%s is there already: it is left as it is", path, suffix)
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if err := os.Rename(full, full+suffix); err != nil {
+		return err
+	}
+	if v.Stderr != nil {
+		fmt.Fprintf(v.Stderr, "factory: %s was not written by factory: it is kept as %s%s\n", path, path, suffix)
+	}
+	return nil
+}
+
+// untouched says whether a STATUS.md that factory did not write holds nothing
+// that somebody typed in it, as the template that a factory starts with: no row
+// of Items, and no line of a list under the other headings.
+func untouched(content []byte) bool {
+	section := ""
+	for _, line := range strings.Split(string(content), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			section = strings.ToLower(strings.TrimSpace(line[3:]))
+			continue
+		}
+		switch section {
+		case "items":
+			if !strings.HasPrefix(line, "|") || strings.Trim(line, "|-: \t\r") == "" {
+				continue // not a row, or the line under the header
+			}
+			if cells := strings.Split(line, "|"); len(cells) < 3 || !strings.EqualFold(strings.TrimSpace(cells[2]), "item") {
+				return false
+			}
+		case "decisions", "waiting on the operator", "log":
+			if strings.HasPrefix(line, "- ") {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 const viewMode fs.FileMode = 0o444
