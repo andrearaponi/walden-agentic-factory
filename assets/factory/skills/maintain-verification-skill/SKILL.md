@@ -9,7 +9,7 @@ A feature map rots the moment the app changes. This skill is the upkeep loop for
 
 ## In the factory
 
-- **Who edits.** The agent that holds the item's worktree. An implementer runs this pass as a maintenance item, and commits the corrections locally. A reviewer edits nothing in the worktree: it runs the same pass, tries each correction in a `git clone` of the worktree, and writes the proven ones in the item's board as findings of a review round, with the command and what it printed. An implementer applies them.
+- **Who edits.** The agent that holds the item's worktree. An implementer runs this pass as a maintenance item, and commits the corrections locally. A reviewer edits nothing in the worktree: it runs the same pass, tries each correction in a `git clone` of the worktree, and submits the proven ones as findings of a review round (`{{FACTORY}}/bin/factory review submit <item> --file <round.json>`), with the command and what it printed. An implementer applies them.
 - **No sub-agents.** Read the features one after the other. A worker of the factory does not delegate.
 - **No pull request.** `changed` ends with local commits in the worktree. The pull request is the assistant's, after the operator's OK.
 - **The lock.** An instance that takes something that exists once on the machine lives inside the lock of its resource, from launch to cleanup: PLAN.md, "Exclusive resources".
@@ -29,7 +29,7 @@ Only edit the verification skill's own directory (its SKILL.md, features/, and a
 
 ## Pass
 
-0. **Locate the target.** Find the verification skill to maintain: the path that PLAN.md, "Repositories", gives for the repository (usually `.agents/skills/verify-*/`), read from the item's worktree. It is the skill whose body has launch/drive sections and a feature map. None → stop with `BLOCKED <item> the repository has no verify skill` instead of inventing a target: creating one follows `{{FACTORY}}/skills/create-verification-skill/SKILL.md`.
+0. **Locate the target.** Find the verification skill to maintain: the path that PLAN.md, "Repositories", gives for the repository (usually `.agents/skills/verify-*/`), read from the item's worktree. It is the skill whose body has launch/drive sections and a feature map. None → stop with `{{FACTORY}}/bin/factory blocked <item> --reason "the repository has no verify skill"` instead of inventing a target: creating one follows `{{FACTORY}}/skills/create-verification-skill/SKILL.md`.
 
 1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
 
@@ -39,8 +39,8 @@ Only edit the verification skill's own directory (its SKILL.md, features/, and a
 
 4. **Live pass.** Required even when source looks clean. Follow the verification skill's own launch model — one long-lived instance driven serially for servers and UIs, or a fresh isolated session per drive for short-lived CLIs (the skill's Launch section decides, not this one). Exercise every feature at least once, and hold three invariants the whole pass, whatever the failure: (1) never drive an instance you haven't health-checked since it last did something surprising — doctor before first drive, doctor on each fresh session where sessions are the unit, doctor again after any failed drive, and where doctor can't see the failure (a wedged UI state on a healthy process), reset to a known state or relaunch rather than hoping; (2) evidence captured so far survives every cleanup, checked at its named location, not assumed; (3) nothing a drive started outlives that drive's usefulness — failed-iteration residue is cleaned whether the session is stuck, exited, or shared (for a shared instance, clean the residue, not the instance). A doctor failure caused by skill drift is drift: fix it under edit scope and retry once — restart whatever the fix invalidated, nothing more — before calling the pass `blocked`. A feature that can't be reached is `verified-unreachable` only with the concrete prerequisite (auth, entitlement, OS, external state) and the route attempted; if the map omits that prerequisite, that's drift. Any harness fix from triage gets re-driven live before it ships. Final teardown happens after the last drive of the run — including those re-proofs — so nothing outlives the run (evidence stays, per the skill).
 
-5. **Triage.** Wrong or missing user-POV description → doc drift, fix it. Working behavior the harness can't drive → harness gap, fix it; a harness fix follows the same helpers rule as generation (scripts executable, invocation documented in the skill body). App behavior that's actually broken → product gap; record it in the item's board, keep it out of these commits.
+5. **Triage.** Wrong or missing user-POV description → doc drift, fix it. Working behavior the harness can't drive → harness gap, fix it; a harness fix follows the same helpers rule as generation (scripts executable, invocation documented in the skill body). App behavior that's actually broken → product gap; record it with `{{FACTORY}}/bin/factory note <item> --text "<…>"`, keep it out of these commits.
 
 6. **Ship or stop.** For changed: re-read every changed file first, then commit the proven corrections locally. For clean or blocked: no commit, report the outcome and the coverage honestly.
 
-Keep concise run notes (features covered, unreachable prerequisites, confirmed drift, outcome) in the item's board; don't commit them.
+Keep concise run notes (features covered, unreachable prerequisites, confirmed drift, outcome) on the item's board, with `{{FACTORY}}/bin/factory note <item> --file <notes>`; don't commit them.
