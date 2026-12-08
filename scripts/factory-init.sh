@@ -9,7 +9,9 @@
 #   factory-init.sh --update-product <product-dir>
 #
 # Creates <factory-dir> with PLAN.md, RETRO.md, team.tsv, factory.env, roles/, board/,
-# hooks/, checks/ and skills/ from assets/factory, and bin/ with the runtime scripts. In the
+# hooks/, checks/ and skills/ from assets/factory, and bin/ with the runtime scripts and the
+# factory command, bin/factory. install.sh builds that command into the skill it installs. A
+# skill that has its source, such as a clone, builds it here with go. In the
 # copied files {{FACTORY}} becomes the folder's absolute path, {{NAME}} the round's name, and
 # {{PREFIX}} the prefix of the agent names followed by a hyphen.
 #
@@ -305,7 +307,8 @@ fi
 if [ -n "$PRODUCT" ]; then
   stale=""; older=""; unresolved=""; shadows=""
   # The names of the skill's scripts, in small letters: some disks do not tell Bin/ from bin/.
-  scripts_there=" $(for script in "$SKILL"/scripts/*; do basename "$script"; done | tr '[:upper:]' '[:lower:]' | tr '\n' ' ')"
+  # bin/factory is the skill's too, also where it is built and not among the scripts.
+  scripts_there=" factory $(for script in "$SKILL"/scripts/*; do basename "$script"; done | tr '[:upper:]' '[:lower:]' | tr '\n' ' ')"
   while IFS= read -r -d '' own; do
     rel=${own#"$PRODUCT/factory/"}
     lower=$(printf '%s' "$rel" | tr '[:upper:]' '[:lower:]')
@@ -356,6 +359,23 @@ if [ -n "$PRODUCT" ]; then
   if [ -n "$open" ]; then
     die "a round of this product is not closed:$open run its bin/close.py, which keeps what stays of it, or start this one with --with-open-rounds"
   fi
+fi
+
+# A skill that has the source of the factory command: it is built now, before anything is
+# made, so that a build that fails leaves nothing behind. A scripts/factory next to the source
+# is a build of some earlier day, and is not taken.
+built=""
+if [ -d "$SKILL/cmd/factory" ] && { [ "$UPDATE" = 1 ] || [ ! -e "$DIR/bin/factory" ]; }; then
+  if ! command -v go > /dev/null 2>&1; then
+    die "no go in PATH: $SKILL has the source of the factory command, and go builds it. Install Go, or install the skill with its install.sh on a machine that has it"
+  fi
+  built=$(mktemp -d "${TMPDIR:-/tmp}/factory-build.XXXXXX")
+  trap 'rm -rf "$built"' EXIT
+  # The same settings as in install.sh: none of the caller's reaches the build.
+  (cd "$SKILL" && GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 \
+    GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
+    go build -trimpath -buildvcs=false -o "$built/factory" ./cmd/factory) \
+    || die "go could not build the factory command from $SKILL: nothing was made"
 fi
 
 made=0; if [ ! -e "$DIR" ]; then made=1; fi
@@ -450,18 +470,28 @@ if [ -n "$PRODUCT" ]; then
 fi
 
 scripts=0
+# to_bin <file>: into bin/, as a new file that takes the place of the old one. A command that
+# is running, such as bin/factory wait, keeps the file it started from: writing into it fails
+# on Linux, and macOS kills a program whose file changed.
+to_bin() {
+  local dst new
+  dst="$DIR/bin/$(basename "$1")"
+  if [ -e "$dst" ] && [ "$UPDATE" = 0 ]; then return 0; fi
+  new="$dst.new.$$"
+  { cp "$1" "$new" && chmod +x "$new" && mv "$new" "$dst"; } \
+    || { rm -f "$new"; die "$dst could not be copied from $1: this can be run again"; }
+  scripts=$((scripts + 1))
+}
 for src in "$SKILL"/scripts/*; do
   # A folder there is not a script: Python leaves one, __pycache__, when a script is imported.
   if [ ! -f "$src" ]; then continue; fi
   base=$(basename "$src")
   # factory-init.sh and factory-adopt.py make factories: they are not the scripts of a round.
   case "$base" in factory-*) continue ;; esac
-  dst="$DIR/bin/$base"
-  if [ -e "$dst" ] && [ "$UPDATE" = 0 ]; then continue; fi
-  cp "$src" "$dst"
-  chmod +x "$dst"
-  scripts=$((scripts + 1))
+  if [ "$base" = factory ] && [ -d "$SKILL/cmd/factory" ]; then continue; fi  # built from the source
+  to_bin "$src"
 done
+if [ -n "$built" ]; then to_bin "$built/factory"; fi
 
 echo "factory-init: $DIR"
 if inside=$(git -C "$DIR" rev-parse --show-toplevel 2> /dev/null) && [ -n "$inside" ]; then
