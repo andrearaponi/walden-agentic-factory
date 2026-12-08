@@ -1,0 +1,139 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "factory-wait",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:eb94cb377a6b329ab406f5b3319f0a7f8dad9d94c11e69759cbe92ca2ae44f15",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:99b36fb75a6f106836f1c9db3c26f17cf627574e3d5ac22145ccce6fcdada32e"
+      },
+      "requirements_fingerprint": "sha256:747850b0fea7d9e42199602122ac9037c2a8c292ca175b15c3c0b4849d092db4",
+      "design_fingerprint": "sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333",
+      "tasks_fingerprint": "sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789",
+      "code_identity": "sha256:99b36fb75a6f106836f1c9db3c26f17cf627574e3d5ac22145ccce6fcdada32e",
+      "tree": {
+        "commit": "57a3348cc0d0bded14472cfa204829078ac7bef1",
+        "paths": {
+          "internal/clocktest/clock.go": "100644:1d89d98c088aaf860a78f6c4bbf361c54cada89c",
+          "internal/clocktest/clock_test.go": "100644:d7778b96e16599b66cd27be17a24915201edc18a",
+          "internal/cursors/cursors.go": "100644:1ac48592d7cc04d8170179bd0e2d05fd8c8a6525",
+          "internal/cursors/cursors_test.go": "100644:2e2ff7d13941f0960011e103187a12df2d080e55"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:71a27eee2666ae84cf12d122002e068f6b9b88cc70d97b10bfe14dcb14e0afae",
+          "NFR5": "sha256:6d0b439f39799a38dd21dcab1692e7bdfcb4881a730444c985c327df67370b7a",
+          "R1.AC7": "sha256:1c7aeefbf61d709af7bbd4883f9dee4cc7d64300b58d8ee9fe93a3fb80abfe1e",
+          "R1.AC8": "sha256:3662d53f495aeb270e3361ce3141567b92049c5ef993909a7247aeca806332f8",
+          "R7.AC7": "sha256:b4a27a8c17a7cecc963f325ddeae6492ddbf785a65056c0ff90517e6f107842f",
+          "R7.AC9": "sha256:f5a0b3a2557addb54b1c92006ffdc8edf140dd0ad5c9aab8fc83d44dd5731f7e"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_NFR5_Clock$",
+            "./internal/clocktest"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:eee3c3735443f48ea56fd0353da17841a09fdf972302a0c6ae3604d3c0e5ff48",
+          "duration_ms": 124
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC7_NeverLower$",
+            "./internal/cursors"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:da579e6ea6b65bdeb093cf0c0abdb69597802ba34c84f482a82769b614c076f4",
+          "duration_ms": 125
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC8_LockHooks$",
+            "./internal/cursors"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:eeedf773204b6e3a0b4b4d392668a41a0ede15742ed15aa70781619f84480699",
+          "duration_ms": 324
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R7_AC7_LockedAfterUnlock$",
+            "./internal/cursors"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e8bb57b47f0f68921378eb35b7f7d6c67a084f10eb108af146416b81e6df1184",
+          "duration_ms": 120
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R7_AC9_LockLimit$",
+            "./internal/cursors"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:99676b6448f72b65bb234fc35af966e5d2f1dc2d5c9f8f1f6bc1ee89bf126bac",
+          "duration_ms": 123
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R7_AC9_FreeLockAsksNoClock$",
+            "./internal/cursors"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a5e5c0112578026a391f7214762a5c8d1aef60d9d2923a8c73a0eb281f38586a",
+          "duration_ms": 124
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:31:53Z"
+    }
+  }
+}

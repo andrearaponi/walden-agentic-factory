@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:28:46Z
+last_modified: 2026-12-08T07:31:53Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -52,7 +52,7 @@ Conventions of every task below:
 - **Shared files.** `internal/cli/commands.go` and `Env` with `event-log` and `factory-commands` (merged first); `internal/cli/prompt.go`, `internal/herdr`, `herdrtest`, `harness_test.go` and `herdr.CLI` with `factory-commands` (merged first; its tests unchanged); the package of `board-views`, called and never changed (merged before task 11).
 - **Proofs run when this plan was written.** Every proof was run once on this worktree at `258b3e0` (approved design; the implementation of `event-log` merged, no code of `factory-commands`, of `board-views` or of this feature). The 17 steps whose package does not exist yet (`internal/clocktest`, `internal/cursors`, `internal/wait`, `internal/herdr`, `internal/herdr/herdrtest`) printed `stat …: directory not found` and `FAIL\t./internal/<package> [setup failed]`, and exited 1. The 73 steps of `internal/cli`, the guard of task 9 included, printed `testing: warning: no tests to run` and no `--- PASS:` line, and exited 0, so their `expect_output` is not met. The step of the fallback printed `no wait_test.go` and exited 1; the step of the standard library printed `factory does not build internal/wait` and exited 1. The step of `gofmt` and `go vet` printed `gofmt and go vet: clean`: it holds today, as a guard must, and task 11 fails through its other steps. After round 0 of these tasks (review findings 0.58 to 0.62) every step was run again at `fa5e287` with the revised text: the same results, with the new step `TestWait_R7_AC9_FreeLockAsksNoClock` failing as `[setup failed]`, and the step of the whole seconds, which now names the test files of this feature, printing `missing internal/clocktest` and exiting 1. Once `factory-commands` is merged, the steps of `internal/herdr` fail with `no tests to run` until their test exists, and the guard of task 9 passes. The form of a step was checked in a scratch module outside the repository: with `TestWait_R4_AC1_Blocked` and `TestWait_R4_AC10_TwoSteps`, the step of `^TestWait_R4_AC1_Blocked$` printed only `--- PASS: TestWait_R4_AC1_Blocked`, and the step of `^TestWait_R4_AC1_Other$` printed `testing: warning: no tests to run`. In a scratch folder holding the eight test paths of the guard, each with a line marked `NFR4 bound`, and a file of `internal/view` with a line marked `NFR5 bound`, the guard printed `no test waits whole seconds`; with `x := 3 * time.Second` added to `internal/cli/wait_test.go` it printed that line and exited 1; with `internal/cli/deliver_test.go` removed it printed `missing internal/cli/deliver_test.go` and exited 1. In the scratch module, the step of the fallback printed the name of a Go file holding `state/wait-state.json` and exited 1, and passed once that file was removed.
 
-- [ ] 1. Add the clock of the tests and the cursor files of an actor
+- [x] 1. Add the clock of the tests and the cursor files of an actor
   - Requirements: `R1.AC7`, `R1.AC8`, `R7.AC7`, `R7.AC9`, `NFR3`, `NFR5`
   - Design: Architecture (the table of packages, "The files of `state/cursors/`"), Verification Plan
   - Verification:
