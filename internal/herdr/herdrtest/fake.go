@@ -208,24 +208,30 @@ func (f *Fake) AgentWait(ctx context.Context, name string, until []string, timeo
 	return a.answer()
 }
 
-// Waiting returns once a call of AgentWait for an agent waits for a change that
-// has not come. It gives up, and says so, after a bounded time.
+// Blocked says whether a call of AgentWait for an agent waits for a change that
+// has not come.
+func (f *Fake) Blocked(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a := f.locked(name)
+	for _, until := range a.blocked {
+		if a.blocks(*until) {
+			return true
+		}
+	}
+	return false
+}
+
+// Waiting returns once Blocked holds. It gives up, and says so, after a bounded
+// time.
 func (f *Fake) Waiting(name string) bool {
 	limit := time.After(5 * time.Second)
-	for {
-		f.mu.Lock()
-		a := f.locked(name)
-		for _, until := range a.blocked {
-			if a.blocks(*until) {
-				f.mu.Unlock()
-				return true
-			}
-		}
-		f.mu.Unlock()
+	for !f.Blocked(name) {
 		select {
 		case <-limit:
 			return false
 		case <-time.After(time.Millisecond):
 		}
 	}
+	return true
 }
