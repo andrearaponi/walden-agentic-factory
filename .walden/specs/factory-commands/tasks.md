@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T06:59:23Z
+last_modified: 2026-12-08T07:01:39Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -311,7 +311,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R10_AC3_"
       covers: ["R10.AC3"]
 
-- [ ] 7. Request a merge with the tree that `git merge-tree` predicts, and record the merge
+- [x] 7. Request a merge with the tree that `git merge-tree` predicts, and record the merge
   - Requirements: `R2.AC1`, `R2.AC4`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R12.AC5`, `NFR4`
   - Design: Architecture ("Merges", "Who may run what", "Writes that need two appends")
   - Verification:
