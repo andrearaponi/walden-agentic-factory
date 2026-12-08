@@ -42,6 +42,7 @@ type Deps struct {
 
 const (
 	logEvery  = 200 * time.Millisecond // between two checks of the log
+	probeEach = 10 * time.Second       // between two probes of the orchestrator's wait
 	readLimit = 10 * time.Second       // for the first reading of an agent
 	// A call that waits for an agent ends with its wait. Its own time limit,
 	// past that of the wait, ends the child of a wait that was killed.
@@ -90,6 +91,11 @@ type waiter struct {
 	answers  chan answer       // what the calls that wait for a change say
 	calls    sync.WaitGroup
 
+	// For the assistant: whether the orchestrator had a wait running at the
+	// last probe, nil before one, and when to probe again.
+	orchWaits *bool
+	nextProbe time.Time
+
 	prompted map[int64]bool // as read under the lock the last time
 	events   []board.Event  // the log as read the last time
 	state    *board.State
@@ -135,6 +141,7 @@ func Run(ctx context.Context, c Config, d Deps) error {
 		if err := w.look(); err != nil {
 			return err
 		}
+		w.probe(now)
 		due, next := w.due(now)
 		cursor, err := d.Store.PeekCursor(c.Actor)
 		if passed || len(due) > 0 || err != nil || len(Fresh(For(w.events, c.Actor, c.Role), cursor, w.prompted)) > 0 {
@@ -220,7 +227,24 @@ func (w *waiter) due(now time.Time) ([]Report, time.Time) {
 		}
 	}
 	w.watch.Log(w.state, resumed, now)
-	return w.watch.Due(w.state, w.c, nil, now)
+	return w.watch.Due(w.state, w.c, w.orchWaits, now)
+}
+
+// probe looks, for the assistant, whether the orchestrator has a wait running.
+// A busy lock skips this probe: the assistant's wait never waits for it.
+func (w *waiter) probe(now time.Time) {
+	if w.c.Role != Assistant || w.c.Orchestrator == "" || now.Before(w.nextProbe) {
+		return
+	}
+	w.nextProbe = now.Add(probeEach)
+	locked, err := w.d.Store.Lock(w.c.Orchestrator, -1, nil)
+	if err != nil {
+		return
+	}
+	defer locked.Unlock()
+	if _, running, err := locked.Running(); err == nil {
+		w.orchWaits = &running
+	}
 }
 
 // lock takes the lock of the actor, unless a signal comes first.
@@ -404,6 +428,9 @@ func notInstalled(err error) bool {
 // take gives the watch an answer. inWait says that this wait had one before
 // about the same agent.
 func (w *waiter) take(a answer, inWait bool) {
+	if a.name == w.c.Orchestrator { // what the last probe found is old now
+		w.orchWaits, w.nextProbe = nil, time.Time{}
+	}
 	o := Obs{Agent: a.name, Status: a.agent.Status, Change: a.agent.Change}
 	switch {
 	case errors.Is(a.err, herdr.ErrNotFound):

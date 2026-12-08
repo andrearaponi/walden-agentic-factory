@@ -1022,3 +1022,151 @@ func TestWait_R10_AC4_HerdrFails(t *testing.T) {
 		}
 	})
 }
+
+const noWait = "agent wf-orchestrator: free for 45 min with no wait running"
+
+// asked is a fixture whose question 4, blocking, was asked at 20:00 and already
+// shown to the assistant; the clock stands there.
+func asked(t *testing.T) *fixture {
+	t.Helper()
+	f := waiting(t)
+	f.questions(clockTime(20, 0), 4)
+	f.ok(noPane, "inbox")
+	f.clock = clocktest.New(clockTime(20, 0))
+	return f
+}
+
+func TestWait_R5_AC1_Stall45(t *testing.T) {
+	f := held(t)
+	reportsAt(f.start(noPane), clockTime(21, 35), "agent wf-spec: free for 45 min, holds A design since 20:41")
+}
+
+func TestWait_R5_AC2_OrchestratorNoWait(t *testing.T) {
+	idle := func() *fixture {
+		f := waiting(t)
+		f.herdr.Set(orch, "idle", 200, pOrch)
+		f.clock = clocktest.New(clockTime(20, 0))
+		return f
+	}
+	t.Run("no wait of its own", func(t *testing.T) {
+		f := idle()
+		reportsAt(f.start(noPane), clockTime(20, 45), noWait)
+	})
+	t.Run("its wait runs", func(t *testing.T) {
+		f := idle()
+		its := f.start(pOrch, "--limit", "86400")
+		mine := f.start(noPane, "--limit", "3600")
+		for range [59]int{} {
+			before := f.clock.Count(tick)
+			f.clock.Advance(time.Minute) // NFR4 bound
+			until(t, "both waits to look again", func() bool { return mine.ended() || f.clock.Count(tick) >= before+2 })
+			mine.goesOn()
+		}
+		f.clock.Advance(time.Minute) // NFR4 bound
+		r := mine.result()
+		if r.code != 0 || len(reportsOf(r.stdout)) != 0 || !strings.HasPrefix(r.stdout, "nothing new after 3600 s\n") {
+			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
+		}
+		its.goesOn()
+	})
+	t.Run("measured from the end of its wait", func(t *testing.T) {
+		f := idle()
+		its := f.start(pOrch, "--limit", "86400")
+		mine := f.start(noPane)
+		// Ended with the clock still: the assistant has probed only at 20:00,
+		// when the wait ran.
+		its.signals <- syscall.SIGTERM
+		its.result()
+		mine.advance(10 * time.Minute) // NFR4 bound
+		reportsAt(mine, clockTime(20, 55), noWait)
+	})
+}
+
+func TestWait_R5_AC3_Question(t *testing.T) {
+	f := asked(t)
+	reportsAt(f.start(noPane), clockTime(20, 30), "question 4: open for 30 min, for operator")
+}
+
+func TestWait_R5_AC4_Once(t *testing.T) {
+	t.Run("a question", func(t *testing.T) {
+		f := asked(t)
+		reportsAt(f.start(noPane), clockTime(20, 30), "question 4: open for 30 min, for operator")
+		f.quiet(noPane)
+	})
+	t.Run("no wait running", func(t *testing.T) {
+		f := waiting(t)
+		f.herdr.Set(orch, "idle", 200, pOrch)
+		f.clock = clocktest.New(clockTime(20, 0))
+		reportsAt(f.start(noPane), clockTime(20, 45), noWait)
+		f.quiet(noPane)
+	})
+}
+
+func TestWait_R5_AC5_Options(t *testing.T) {
+	f := asked(t)
+	f.assignedAt(clockTime(20, 0), "A", "wf-spec", "design")
+	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	reportsAt(f.start(noPane, "--stall", "3", "--question-age", "10"), clockTime(20, 3),
+		"agent wf-spec: free for 3 min, holds A design since 20:00")
+	reportsAt(f.start(noPane, "--stall", "3", "--question-age", "10"), clockTime(20, 10),
+		"question 4: open for 10 min, for operator")
+	for _, bad := range [][]string{{"--question-age", "0"}, {"--question-age", "1441"}, {"--stall", "1441"}} {
+		f.wrong(noPane, append([]string{"wait"}, bad...), bad[0], "usage: factory wait")
+	}
+	f.wrong(pOrch, args("wait --question-age 10"), "--question-age", "usage: factory wait")
+	f.wrong(pSpec, args("wait --question-age 10"), "--question-age", "usage: factory wait")
+}
+
+func TestWait_R5_AC6_NoBlockedNoGone(t *testing.T) {
+	f := waiting(t)
+	f.herdr.Set("wf-spec", "blocked", 410, pSpec)
+	f.herdr.NotFound("wf-reviewer")
+	f.quiet(noPane)
+}
+
+func TestWait_R5_AC7_Held(t *testing.T) {
+	f := asked(t)
+	f.assignedAt(clockTime(20, 0), "A", "wf-spec", "design")
+	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	f.herdr.Set(orch, "idle", 200, pOrch)
+	f.putAt(clockTime(20, 0), "assistant", "round.hold", "", map[string]any{}, "")
+	f.ok(pOrch, "inbox")
+	f.quiet(noPane)
+	f.quiet(pOrch)
+	w := f.start(pOrch)
+	f.becomes(w, "wf-spec", "blocked", 301)
+	if r := w.result(); !reflect.DeepEqual(reportsOf(r.stdout), []string{"agent wf-spec: blocked"}) {
+		t.Fatalf("held, blocked: %q %q", r.stdout, r.stderr)
+	}
+}
+
+// holdAndResume holds the round for an hour, from 21:00, with no wait running,
+// and shows both events to the actor of a pane.
+func holdAndResume(f *fixture, pane string) {
+	f.t.Helper()
+	f.putAt(clockTime(21, 0), "assistant", "round.hold", "", map[string]any{}, "")
+	f.putAt(clockTime(22, 0), "assistant", "round.resume", "", map[string]any{}, "")
+	f.ok(pane, "inbox")
+	f.clock = clocktest.New(clockTime(22, 0))
+}
+
+func TestWait_R5_AC8_Resume(t *testing.T) {
+	t.Run("a stalled holder", func(t *testing.T) {
+		f := held(t)
+		first := f.start(pOrch)
+		first.advance(5 * time.Minute) // NFR4 bound
+		first.signals <- syscall.SIGTERM
+		first.result()
+		holdAndResume(f, pOrch)
+		reportsAt(f.start(pOrch), clockTime(22, 20), stalled)
+	})
+	t.Run("a question", func(t *testing.T) {
+		f := asked(t)
+		first := f.start(noPane)
+		first.advance(5 * time.Minute) // NFR4 bound
+		first.signals <- syscall.SIGTERM
+		first.result()
+		holdAndResume(f, noPane)
+		reportsAt(f.start(noPane), clockTime(22, 30), "question 4: open for 150 min, for operator")
+	})
+}

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:43:12Z
+last_modified: 2026-12-08T07:44:48Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -266,7 +266,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R10_AC4_HerdrFails$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R10_AC4_HerdrFails"
       covers: ["R10.AC4"]
-- [ ] 8. Watch for the assistant: its stall limit, the orchestrator with no wait, the questions and the held round
+- [x] 8. Watch for the assistant: its stall limit, the orchestrator with no wait, the questions and the held round
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`
   - Design: Architecture ("The watch of the agents and the questions", step 4 "Loop"), Verification Plan
   - Verification:
