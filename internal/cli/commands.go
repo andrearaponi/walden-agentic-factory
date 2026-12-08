@@ -32,7 +32,7 @@ func init() {
 		reviewSubmitCommand, findingLeaveCommand,
 		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand,
 		approveCommand, mergeRequestCommand, mergeDoneCommand,
-		showCommand, helpCommand, inboxCommand)
+		showCommand, helpCommand, inboxCommand, waitCommand)
 }
 
 func version(c *Context) error {

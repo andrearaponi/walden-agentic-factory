@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:36:40Z
+last_modified: 2026-12-08T07:39:34Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -154,7 +154,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC3_ShowLine$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R9_AC3_ShowLine"
       covers: ["R9.AC3"]
-- [ ] 6. Add `factory wait`: the start, the check of the log, the limit, the print and the end, without the watch of the agents
+- [x] 6. Add `factory wait`: the start, the check of the log, the limit, the print and the end, without the watch of the agents
   - Requirements: `R1.AC4`, `R1.AC5`, `R1.AC8`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R6.AC4`, `R7.AC1`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC5`, `NFR1`, `NFR4`
   - Design: Architecture ("`factory wait [--limit <s>] [--stall <min>] [--question-age <min>]`", steps 1 to 6), Verification Plan
   - Verification:

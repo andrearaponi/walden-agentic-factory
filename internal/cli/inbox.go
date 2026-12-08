@@ -6,7 +6,6 @@ package cli
 import (
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,50 +59,7 @@ func closingLine(board.Event) string { return "" }
 func readError(err error) error { return RefuseNext("factory log verify", "%v", err) }
 
 // cursorError is the refusal of a cursor that cannot be one of this log.
-func cursorError(actor string, last int64, why string) error {
-	return RefuseNext("factory inbox --since 0",
-		"factory: %s; the last seq of the log is %d. Remove state/cursors/%s to read from the start", why, last, actor)
-}
-
-// checkCursor refuses a cursor that cannot be read, or that is past the log.
-func checkCursor(actor string, cursor int64, err error, events []board.Event) error {
-	var last int64
-	if n := len(events); n > 0 {
-		last = events[n-1].Seq
-	}
-	if err != nil {
-		return cursorError(actor, last, err.Error())
-	}
-	if cursor > last {
-		return cursorError(actor, last, "state/cursors/"+actor+" holds "+strconv.FormatInt(cursor, 10))
-	}
-	return nil
-}
-
-// fresh are the events after a seq for which no prompt was delivered.
-func fresh(events []board.Event, after int64, prompted map[int64]bool) []board.Event {
-	var out []board.Event
-	for _, e := range events {
-		if e.Seq > after && !prompted[e.Seq] {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// printEvents writes the range, the line of each event and how to read their
-// scopes.
-func printEvents(w io.Writer, events []board.Event, after, last int64, zone *time.Location) {
-	fmt.Fprintf(w, "events #%d..#%d\n", after+1, last)
-	for _, e := range events {
-		for _, line := range wait.Lines(e, zone, closingLine) {
-			fmt.Fprintln(w, line)
-		}
-	}
-	if show := wait.ShowLine(events); show != "" {
-		fmt.Fprintln(w, show)
-	}
-}
+func cursorError(err error) error { return RefuseNext("factory inbox --since 0", "%v", err) }
 
 func inbox(c *Context) error {
 	var since int64
@@ -125,7 +81,7 @@ func inbox(c *Context) error {
 		if err != nil {
 			return readError(err)
 		}
-		printInbox(c, fresh(wait.For(events, name, role), since, nil), since, events)
+		printInbox(c, wait.Fresh(wait.For(events, name, role), since, nil), since, events)
 		return nil
 	}
 
@@ -139,18 +95,15 @@ func inbox(c *Context) error {
 	if err != nil {
 		return readError(err)
 	}
-	if err := checkCursor(name, cursor, cursorErr, events); err != nil {
-		return err
+	if err := wait.CheckCursor(name, cursor, cursorErr, events); err != nil {
+		return cursorError(err)
 	}
 	prompted, err := locked.Prompted()
 	if err != nil {
 		return Refuse("%v", err)
 	}
-	printInbox(c, fresh(wait.For(events, name, role), cursor, prompted), cursor, events)
-	if n := len(events); n > 0 {
-		cursor = events[n-1].Seq
-	}
-	if err := locked.SetCursor(cursor); err != nil {
+	printInbox(c, wait.Fresh(wait.For(events, name, role), cursor, prompted), cursor, events)
+	if err := locked.SetCursor(wait.LastSeq(events)); err != nil {
 		return Refuse("%v", err)
 	}
 	return nil
@@ -162,5 +115,5 @@ func printInbox(c *Context, found []board.Event, after int64, events []board.Eve
 		fmt.Fprintln(c.Env.Stdout, "nothing new")
 		return
 	}
-	printEvents(c.Env.Stdout, found, after, events[len(events)-1].Seq, c.zone())
+	wait.Print(c.Env.Stdout, found, after, wait.LastSeq(events), c.zone(), closingLine)
 }

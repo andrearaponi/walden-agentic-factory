@@ -103,6 +103,12 @@ type unchecked string
 
 func (u unchecked) Error() string { return string(u) }
 
+// exitStatus is the end of a command that exits with a status of its own and
+// says nothing more, as a wait that a signal stopped.
+type exitStatus int
+
+func (s exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(s)) }
+
 // Main runs one call of the binary and returns its exit status.
 func Main(env Env) int {
 	command, group, rest := lookup(env.Args)
@@ -161,10 +167,13 @@ func Main(env Env) int {
 		bad    wrongCall
 		cannot unchecked
 		next   *refusalNext
+		status exitStatus
 	)
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &status):
+		return int(status)
 	case errors.As(err, &bad):
 		return wrong(env, usage, "%s", string(bad))
 	case errors.As(err, &cannot):
