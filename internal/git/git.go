@@ -123,3 +123,13 @@ func MergeTree(dir, ours, theirs string) (tree string, conflicts []string, err e
 	}
 	return fields[0], conflicts, nil
 }
+
+// IsAncestor says whether a commit is in the history of another: the other
+// itself, or one of its ancestors.
+func IsAncestor(dir, rev, of string) (bool, error) {
+	_, status, err := run(dir, "merge-base", "--is-ancestor", rev, of)
+	if status == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}

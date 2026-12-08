@@ -125,3 +125,20 @@ func TestCommands_Git_ParentsAndMergeTree(t *testing.T) {
 		t.Errorf("Parents, oldest first: %v, %v; want %v", got, err, wanted)
 	}
 }
+
+func TestCommands_Git_IsAncestor(t *testing.T) {
+	dir, base := repository(t)
+	own(t, dir, "checkout", "-q", "-b", "side")
+	side := commit(t, dir, "b", "side\n")
+	own(t, dir, "checkout", "-q", "main")
+	head := commit(t, dir, "c", "main\n")
+
+	for rev, want := range map[string]bool{base: true, head: true, side: false} {
+		if got, err := IsAncestor(dir, rev, "HEAD"); err != nil || got != want {
+			t.Errorf("IsAncestor(%s): %v, %v; want %v", rev, got, err, want)
+		}
+	}
+	if _, err := IsAncestor(dir, "0123abc", "HEAD"); err == nil {
+		t.Error("IsAncestor of an absent commit: no error")
+	}
+}

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:07:34Z
+last_modified: 2026-12-08T03:10:42Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -84,7 +84,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R12_AC1_"
       covers: ["R12.AC1"]
 
-- [ ] 3. Add items and run their steps: `item add`, `assign`, `done`, `blocked`, `paused`, with the checks of git and the disk and the prompt of an assignment
+- [x] 3. Add items and run their steps: `item add`, `assign`, `done`, `blocked`, `paused`, with the checks of git and the disk and the prompt of an assignment
   - Requirements: `R2.AC2`, `R2.AC7`, `R2.AC8`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC15`, `R4.AC16`, `R10.AC1`, `R10.AC5`, `R10.AC7`, `R10.AC8`, `R12.AC4`, `NFR3`
   - Design: Architecture ("Who may run what", "Text, files and commits", "The commands", "Prompts and notifications")
   - Verification:

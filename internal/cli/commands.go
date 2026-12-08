@@ -27,7 +27,8 @@ var commands = []Command{
 // The commands of the agents follow those of the log. init adds them, because
 // their help reads the table.
 func init() {
-	commands = append(commands, noteCommand, signalCommand)
+	commands = append(commands, noteCommand, signalCommand,
+		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand)
 }
 
 func version(c *Context) error {
