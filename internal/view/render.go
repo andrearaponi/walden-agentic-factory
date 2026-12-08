@@ -41,5 +41,6 @@ func Render(events []board.Event, zone *time.Location) (*Set, error) {
 			set.Files = append(set.Files, File{Path: "board/step@" + step + ".md", Bytes: j.roundBoard(step, t, zone)})
 		}
 	}
+	set.Signals = j.signals(zone)
 	return set, nil
 }

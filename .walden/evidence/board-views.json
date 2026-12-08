@@ -469,6 +469,124 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T07:18:17Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:94f42439ea737d19a550076840b1afb36d7d9890d8a44ef885b372e2de899fce",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b07b784179e4003207f9e27f6d4c5c50647d9bb6fff4d0f4f0941d4b77fc34b9"
+      },
+      "requirements_fingerprint": "sha256:885a7051cfdb06440e4bbdb7a565478799fa062a3f40ee89f9e8b1a294420178",
+      "design_fingerprint": "sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7",
+      "tasks_fingerprint": "sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103",
+      "code_identity": "sha256:b07b784179e4003207f9e27f6d4c5c50647d9bb6fff4d0f4f0941d4b77fc34b9",
+      "tree": {
+        "commit": "b9b19ccac0230d1ae6eca52a4f5820ed7b2558b1",
+        "paths": {
+          "internal/view/render.go": "100644:9baf5a25c7ff0a77a3e5dbe04f33fd331d7fb3cb",
+          "internal/view/signals.go": "100644:26d572c9cd3c1f59685341b9803601b4b8ba5695",
+          "internal/view/text.go": "100644:9e64a126682562dd4a9556cb2a181cefd9ec662f",
+          "internal/view/text_test.go": "100644:082d8f85d84aedeab6137624ccbdaa2993cf2373"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR4": "sha256:8ec3926a4250d36c20daefab9e7c7a636fe2c12274b671cca1672a55b7584312",
+          "R10.AC1": "sha256:5287ef4619d89b32ad3cb09bcca91f21c51f16b8e2fe26da49df000cd3d83139",
+          "R10.AC2": "sha256:90eabcecf06f8555290cb177517c7672a5a62bd5720f9de17fab39705e54ec47",
+          "R10.AC4": "sha256:e6650ede62881c5f4b3eae56b4ec7aebb8087bb1a87bcfe04fc64d834a0b8dbe",
+          "R10.AC5": "sha256:9783515957e60aff2e94eb6f09d966bf2190e7d0a94e4c2be418e63d9d530ec5",
+          "R5.AC5": "sha256:81c2d26b27c78d383890c7b6b47fb5cda8de4eaf840b6f03c03538f92c2be8dc"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a6e3d62ba07f5ac8b4a970bc0ac7d780f0bd1255b1441e61c64128192b175c80",
+          "duration_ms": 143
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC2_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e35b9bde4a2967bde38e9c2f2c2b095162aead41344a2574828f3695cad6d1c7",
+          "duration_ms": 146
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC4_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d15c234018f6f6e6649d82fe6b1387e26eca3b10f0b1f18d465b9b0255a0f6f5",
+          "duration_ms": 192
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7e2cca9ab3dd2f97466d8d39a90b2105c8cda2bb016bbe37d8fc141e204b101e",
+          "duration_ms": 190
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R5_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:133deefe0910a62ed50e6b4e288c0372dfa2f867722585c0a372e3df80ec953a",
+          "duration_ms": 185
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:20:27Z"
     }
   }
 }

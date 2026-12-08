@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:18:17Z
+last_modified: 2026-12-08T07:20:27Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -109,7 +109,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R5_AC4_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R5_AC4_"
       covers: ["R5.AC4"]
-- [ ] 3. Write carried text whole, quoted, on one line or in a cell, with the marks where a reader of 0.3.1 matches a phrase
+- [x] 3. Write carried text whole, quoted, on one line or in a cell, with the marks where a reader of 0.3.1 matches a phrase
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC4`, `R10.AC5`, `R5.AC5`, `NFR4`
   - Design: Architecture ("Carried text")
   - Notes: `R5.AC5` is here and not in task 2: it scans the item and round-step boards of the fixture round, whose carried texts hold `DONE A review @ …` and need the marks of this task (round 0 of the tasks, finding 0.46). `R10.AC2` holds every string of the requirement's check, each in an item board and in `STATUS.md` as the check places it, and the string of finding 0.43. `R10.AC4` reads the row with `scripts/status.py --json` and with `read_findings` through `probe.py`.
