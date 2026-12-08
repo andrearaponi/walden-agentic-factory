@@ -336,3 +336,17 @@ func TestCommands_R9_AC7_AfterTheMerge(t *testing.T) {
 	f.ok(noPane, "merge", "done", "A")
 	wantDone(t, f, "walden-factory", merge, integration, true)
 }
+
+func TestCommands_R9_AC7_TheIntegrationHeadMoved(t *testing.T) {
+	f, item, integration := merging(t)
+	f.ok(pOrch, "merge", "request", "A")
+	// Another item is merged first: the same commit is tried against a new head.
+	f.mergeInto(integration, f.otherBranch("walden-factory", "other"))
+
+	before := f.seq()
+	f.ok(pOrch, "merge", "request", "A")
+	if got := f.types(before); !reflect.DeepEqual(got, []string{"merge.requested"}) {
+		t.Fatalf("events %v", got)
+	}
+	wantRequest(t, f, f.last(), "walden-factory", item, integration)
+}
