@@ -17,7 +17,7 @@ To have your coding agent install everything, give this prompt to pi or to Claud
 ```text
 Install the Walden Agentic Factory skill on this machine, with what a factory needs: Herdr, the walden CLI, three more skills, and Herdr's integration for the agent CLI that you are.
 
-1. Check that git, python3 and npx run. If one is missing, stop and tell me: install none of them yourself.
+1. Check that git, python3, go and npx run. If one is missing, stop and tell me: install none of them yourself.
 2. Read "Before you start" and "Getting started" in the README of https://github.com/andrearaponi/walden-agentic-factory (fetch it directly or clone it if you need to read it locally).
 3. Check what "Check what you need" and "Install the skill" list. Make the list of what is missing, each with the exact command that installs it, including npx skills add andrearaponi/walden-agentic-factory --global --agent <your-cli> --yes (where <your-cli> is pi or claude-code, matching the CLI that you are) and the matching npx skills add commands for the three required skills. Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
 4. After my OK, install everything on the list. If a command refuses, change nothing and tell me what it said.
@@ -125,6 +125,7 @@ Ready items are merged in a local integration branch and tested together. They l
 ### 1. Check what you need
 
 - `git`, `bash`, and `python3`, version 3.9 or later.
+- [Go](https://go.dev/doc/install), the version that `go.mod` names or later. It builds the `factory` command of the skill from its source. The command has no dependency outside the standard library of Go.
 - Herdr, and a pane inside it when you start a round. The factory needs panes that it can prompt and read. The [install page of Herdr](https://herdr.dev/tui/docs/install/) has the commands.
 - The `walden` CLI, version 0.16.1 or later: the check before a delivery uses `walden release check`. The [README of Walden](https://github.com/andrearaponi/walden#install) says how to install it.
 - An agent CLI: [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), or both in one team. `herdr integration status` shows whether Herdr's integration is installed for each kind, `pi` and `claude` among them. `herdr integration install <kind>` installs one, and changes the settings of that CLI.
@@ -150,7 +151,7 @@ Install the skill globally with the [Skills CLI](https://skills.sh):
 npx skills add andrearaponi/walden-agentic-factory --global
 ```
 
-Add `--agent pi` or `--agent claude-code` to target a specific CLI, and `--yes` to skip confirmations. The CLI copies the skill into `~/.agents/skills/walden-agentic-factory` (and links it into `~/.claude/skills/` for Claude Code), keeping executable permissions on `scripts/`. Update later with `npx skills update`.
+Add `--agent pi` or `--agent claude-code` to target a specific CLI, and `--yes` to skip confirmations. The CLI copies the skill into `~/.agents/skills/walden-agentic-factory` (and links it into `~/.claude/skills/` for Claude Code), keeping executable permissions on `scripts/`. This copy has the source of the `factory` command and not the command itself: `factory-init.sh` builds it when it creates a factory. Update later with `npx skills update`.
 
 To install from a local clone instead (for example to pin a tag, work on the repository, or run `tests/run.sh`), use `install.sh`:
 
@@ -160,11 +161,11 @@ cd walden-agentic-factory
 ./install.sh
 ```
 
-The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
+The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
 `main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.3.1` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
-A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/` and overwrites nothing else. During a round it is a change of the process, so it is your decision.
+A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
 ### 3. Start a round
 
@@ -281,7 +282,7 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 | `board/STATUS.md` | the state of every item, your decisions, the questions that wait on you, and the log |
 | `board/<item>-<feature>.md` | one file per item, where each agent writes its section |
 | `roles/` | the role of each agent, given to its CLI as a system prompt |
-| `bin/` | the scripts. Each prints its usage with `--help` |
+| `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
 | `checks/` | the checks that only this product needs: `bin/status.py` and `bin/preflight-delivery.sh` run them |
 | `skills/` | procedures that a role reads by its path |
@@ -344,7 +345,7 @@ Section 10 of the lessons has the whole list.
 | `install.sh` | installs the skill for your user: the four parts above, as they are committed |
 | `tests/` | the checks of this repository |
 
-Run `tests/run.sh` before a commit. `tests/run.sh status` runs only the files whose name contains that word. The tests need bash, python3, and git, and they use shellcheck when it is installed. They start no agent.
+Run `tests/run.sh` before a commit. `tests/run.sh status` runs only the files whose name contains that word. The tests need bash, python3, git, and Go, and they use shellcheck when it is installed. They start no agent. For a change to the Go code, `gofmt -l .` prints nothing, and `go vet ./...` and `go test ./...` pass.
 
 A lesson of a round goes in `references/lessons.md` with its evidence. A rule of `SKILL.md`, "What holds a factory together", needs a row in section 11 of that file. The row says which script or check holds the rule, and `tests/lint.sh` fails without it.
 

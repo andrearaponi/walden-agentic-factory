@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:18:24Z
+last_modified: 2026-12-07T20:33:02Z
 approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
 source_design_approved_at: 2026-12-07T20:18:23Z
 source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
@@ -28,7 +28,7 @@ Conventions of every task below:
 - **The end-to-end test,** `TestEventLog_EndToEnd_` in `internal/cli` (task 7): it builds the binary into `<tmp>/bin/factory`, makes a factory folder in `<tmp>` with `board/`, `state/` and `factory.env`, appends events with `eventlog.Append`, and runs the binary from another folder: `factory log verify` exits 0 on that log, 1 after a line is edited by hand, and 1 after 30 bytes are added without a newline, with the log's bytes unchanged by each run. It asserts the exit codes and the unchanged bytes; the fields of `log.opened` and the count of problem lines are asserted by the tests of `R1.AC7` and `R9.AC2`, so its step does not cover them (review finding 0.32).
 - **Proofs run when this plan was written.** Every proof was run once on this worktree at `b680c56` (approved design, no Go code), again at `d948166` after round 0 of the tasks moved them and changed three steps, and the step of `R3.AC1` once more at `5b3c79b` in task 4 (it printed `go: go.mod file not found` and exited 1): the 77 steps of `go test` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `go.mod` exited 2 (`grep: go.mod: No such file or directory`); the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of `NFR4` printed `no test waits whole seconds` and holds today, as a guard must, and task 7 fails through its other steps. On a scratch folder outside the repository the step of `NFR4` exited 1 and printed the line of a test holding `time.Sleep(time.Duration(n) * time.Second)`, `<-time.After(3 * time.Second)` and `d := time.Second`, and passed over a line marked `NFR4 bound`; the step of the tracked binary exited 1 where `git ls-files` fails. Task 6: `tests/install.test.sh` ended `73 passed, 0 failed` without the line of the step (1 second), and `tests/init.test.sh` printed the line of its guard (1.3 seconds). On a clone of this branch with the change that builds the command merged, `tests/install.test.sh` printed `skip  this tree has no cmd/factory yet` and ended `94 passed, 0 failed`, so the step fails until the command exists and its copy builds. The form of a `go test` step was checked in a scratch module outside the repository: with only `TestEventLog_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestEventLog_R4_AC1_UnknownType` added, it printed `--- PASS: TestEventLog_R4_AC1_UnknownType`. The step of `R5.AC16` in `internal/cli`, added by the revision of `R5.AC16`, was run once at `60c4061` with the revised text: it printed `go: go.mod file not found` and exited 1, as did the unchanged step of `R5.AC16` in `internal/board`.
 
-- [ ] 1. Add the Go module, the event and the table of types, with `Prepare` and the checks of one event
+- [x] 1. Add the Go module, the event and the table of types, with `Prepare` and the checks of one event
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR5`, `C1`, `C2`
   - Design: Architecture ("The event in Go", "The table of types", "Prepare, Check, Apply, Fold"), Verification Plan
   - Verification:
@@ -63,7 +63,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
     - command: ["sh", "-c", "grep -qx 'go 1.22' go.mod && ! grep -q 'require' go.mod && echo 'go.mod: go 1.22, no require'"]
       expect_output: "go.mod: go 1.22, no require"
-- [ ] 2. Check an event against the state, and set the values that the binary owns
+- [x] 2. Check an event against the state, and set the values that the binary owns
   - Requirements: `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R5.AC14`, `R5.AC15`, `R5.AC16`, `R5.AC17`, `R6.AC1`, `R6.AC2`, `R6.AC3`
   - Design: Architecture ("Prepare, Check, Apply, Fold", "The state"), Verification Plan
   - Verification:
@@ -130,7 +130,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R6_AC3_", "./internal/board"]
       expect_output: "--- PASS: TestEventLog_R6_AC3_"
       covers: ["R6.AC3"]
-- [ ] 3. Fold the events into the state, with the phase of every item and the round steps
+- [x] 3. Fold the events into the state, with the phase of every item and the round steps
   - Requirements: `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `R7.AC10`, `R7.AC11`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `NFR1`
   - Design: Architecture ("The state", "Prepare, Check, Apply, Fold"), Verification Plan
   - Verification:
@@ -173,7 +173,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC3_", "./internal/board"]
       expect_output: "--- PASS: TestEventLog_R8_AC3_"
       covers: ["R8.AC3"]
-- [ ] 4. Give every command one rule for help, usage and exit status, with `factory version`, the factory folder, and `factory log verify` over `eventlog.Read` and `Verify`
+- [x] 4. Give every command one rule for help, usage and exit status, with `factory version`, the factory folder, and `factory log verify` over `eventlog.Read` and `Verify`
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R5.AC17`, `R3.AC1`, `NFR5`, `C1`
   - Design: Architecture ("The command line", the package `skill`, "Verify", `Read` in "The files and the append"), Verification Plan
   - Verification:
@@ -213,7 +213,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R3_AC1_", "./internal/eventlog"]
       expect_output: "--- PASS: TestEventLog_R3_AC1_"
       covers: ["R3.AC1"]
-- [ ] 5. Append to the log on disk: the lock, the sync, the repair of a cut line, `ROUND`
+- [x] 5. Append to the log on disk: the lock, the sync, the repair of a cut line, `ROUND`
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R1.AC8`, `R1.AC9`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R3.AC2`, `R3.AC3`, `R7.AC1`, `R4.AC9`, `R5.AC16`, `NFR2`, `NFR3`, `NFR4`, `NFR5`
   - Design: Architecture ("The files and the append"), Failure Modes And Tradeoffs, Verification Plan
   - Verification:
@@ -280,7 +280,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC1_", "./internal/eventlog"]
       expect_output: "--- PASS: TestEventLog_R7_AC1_"
       covers: ["R7.AC1"]
-- [ ] 6. Copy the root package `skill.go` into the trees that the install and init tests build
+- [x] 6. Copy the root package `skill.go` into the trees that the install and init tests build
   - Requirements: `C1`
   - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
   - Verification:
@@ -290,7 +290,7 @@ Conventions of every task below:
     - command: ["bash", "tests/init.test.sh"]
       expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
       timeout: 15m
-- [ ] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
+- [x] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
   - Requirements: `R9.AC1`, `R9.AC3`, `R10.AC5`, `NFR4`, `C3`, `C4`
   - Design: Verification Plan
   - Verification:
