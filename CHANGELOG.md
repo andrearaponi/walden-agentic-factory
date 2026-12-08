@@ -6,6 +6,21 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- A `factory` command, written in Go with the standard library only. It keeps the state of a round in a log of typed events, `board/events.jsonl`. `bin/factory log verify` checks every line of the log and says how to repair a bad one.
+- Commands that write to the log: `item add`, `assign`, `done`, `blocked`, `paused`, `note`, `signal`, `review submit`, `finding leave`, `ask`, `answer`, `decide`, `drop`, `hold`, `resume`, `approve`, `merge request` and `merge done`. `bin/factory show` prints a board, and `bin/factory help <role>` lists the commands of a role. The command knows who calls it from the Herdr pane, and sends a Herdr prompt to the agent that an event is for. A refused call writes nothing and names a command to run instead.
+- `bin/factory inbox` prints what is new for the caller, once. `bin/factory wait` ends when something concerns the caller. A wait of the orchestrator also ends for an agent that is blocked or gone, or that has been free for 20 minutes with its step open. A wait of the assistant also ends for an agent that has been free for 45 minutes with its step open, for an orchestrator that has been free that long with no wait running, and for a blocking question that has been open for 30 minutes. An agent that is waiting gets no prompt.
+- Generated boards. Each write to the log also writes `board/STATUS.md`, the board of each item and round step, and the Signals block of `RETRO.md`, in the shapes that `bin/status.py`, `bin/metrics.py` and `bin/approve.sh` read. The boards are read-only, and their first line says that they are generated. A board with text written by hand is kept as `<file>.orig-<seq>` before the generated one takes its place.
+
+### Changed
+
+- The skill needs Go, in the version that `go.mod` names or later, to install it, to create a factory from a clone or from an `npx skills add` copy, and to run the tests. `install.sh` builds `factory` from the commit it installs. `scripts/factory-init.sh` puts it in the `bin/` of a factory, and builds it where the skill has only the source.
+- The roles, the templates of the plan and of the boards, and the references run a round through `bin/factory`. No agent edits `board/STATUS.md` or an item board. The orchestrator waits with `bin/factory wait`, and `bin/wait.py` stays as the fallback. The assistant records its answers, approvals and merges with commands. An approval that a spec agent gives by delegation still goes through `bin/approve.sh` and is not in the log. The tester closes its step like every other agent, with the counts in its text.
+- `scripts/factory-init.sh <factory-dir> --update-scripts` gives an earlier factory `bin/factory`, but not the new roles and templates: its agents still write the boards by hand. It now replaces each file of `bin/` by rename, so you can run it while a script or `bin/factory wait` is running. For the factory of a product, `--update-product` merges the template changes into the files of the product.
+
 ## [0.3.1] - 2026-12-07
 
 ### Changed
