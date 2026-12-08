@@ -279,8 +279,9 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 | `PLAN.md` | the contract of the round. Every agent reads it before its first item |
 | `team.tsv` | one row per agent: its role, its CLI, its model, and the skills it may use |
 | `factory.env` | the name of the round, the branch prefix, the label of the tab, and the prefix of the agent names |
-| `board/STATUS.md` | the state of every item, your decisions, the questions that wait on you, and the log |
-| `board/<item>-<feature>.md` | one file per item, where each agent writes its section |
+| `board/events.jsonl` | the state of the round, one event per line, written only by `bin/factory` |
+| `board/STATUS.md` | the state of every item, your decisions, the questions that wait on you, and the log: written from the events |
+| `board/<item>-<feature>.md` | one file per item, with a section for each phase: written from the events |
 | `roles/` | the role of each agent, given to its CLI as a system prompt |
 | `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |

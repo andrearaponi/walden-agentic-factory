@@ -15,25 +15,34 @@ Contents:
 
 ## 1. Your part
 
-After `bin/agents.py up` the factory works by itself. You are not the orchestrator: you do not hand out items and you do not review them. You act when:
+After `bin/agents.py up` the factory works by itself. You are not the orchestrator: you do not hand out items and you do not review them.
+
+The state of the round is a log of events, `board/events.jsonl`. Only `bin/factory` writes it, and `board/STATUS.md`, the item boards and the signals of `RETRO.md` are views that each command writes again: never edit them. `bin/factory help assistant` lists your commands, and `bin/factory show <item>` prints a board. The command takes you for the assistant when you run it outside the panes of the factory; it refuses a pane in which Herdr names an agent that is not of this factory. A refused command changes nothing, and says what is wrong.
+
+You act when:
 
 - the operator asks something: report the status;
-- the operator answers something: carry it to the orchestrator;
+- the operator answers something: record it with `bin/factory answer`;
 - the status shows something under Attention: a stall, a blocked agent, a full disk;
 - a step needs the operator's OK, and only you may take it: a push, a pull request, anything on the operator's own environment;
-- the plan gives you the phase approvals, and the orchestrator asks for one.
+- the plan gives you the phase approvals, and the orchestrator asks for one;
+- the orchestrator asks for a merge.
+
+**Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting. An orchestrator that waits with the fallback `bin/wait.py` has no wait that the command can see, and is reported as free with no wait running while it works as it should.
 
 Look at `bin/status.py` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
 
-To watch the board for what only you can do, run `bin/status.py --for assistant` (`--for operator` lists the operator's), or read `audience` of each question in `bin/status.py --json`: the orchestrator writes `for operator:` or `for assistant:` after the bracket of every question line. A line without the field is in neither list. Do not match the wording of a question: in one round a pattern on the text missed two of the three shapes the orchestrator used, and a merge waited 1 h 47 min.
+To see what is open and only you can do, run `bin/status.py --for assistant` (`--for operator` lists the operator's), or read `audience` of each question in `bin/status.py --json`. Do not match the wording of a question: in one round a pattern on the text missed two of the three shapes the orchestrator used, and a merge waited 1 h 47 min.
 
-**An approval reads what round 0 left.** The order of an item's phases is: a phase in review, the reviewer's round 0, the correction of its findings, then the approval. Approve with `bin/approve.sh <feature> <phase> <worktree>`, and never with a bare `walden review approve`. The script approves the requirements as they are. It approves a design or a task plan only after a round 0 that found no blocker and no major, and only the text that round 0 read. Commit nothing: the spec agent commits the approval.
+**An approval reads what round 0 left.** The order of an item's phases is: a phase in review, the reviewer's round 0, the correction of its findings, then the approval. Approve with `bin/factory approve <item> <phase>`, `--by operator` when the decision is theirs, and never with a bare `walden review approve`. The command approves the requirements as they are. It approves a design or a task plan only after a round 0 that found no blocker and no major, and only the text that round 0 read, in every worktree of the item. It records the approval, answers the question that asked for it and tells the orchestrator. Commit nothing: the spec agent commits the approval.
 
-- When the script refuses, tell the orchestrator what it printed. The phase goes to the reviewer first.
+- When the command refuses, tell the orchestrator what it printed. The phase goes to the reviewer first.
 - Read the phase to check that the findings of round 0 are closed. Do not read it in place of round 0. In one round you approved three times before round 0, and round 0 then found 1 blocker and 9 majors in those texts. Your reading had found one problem, in part.
 - Round 0 runs the proofs, builds what the design describes, and reads the code of a library. That is how it found those problems: a reading of the text had not shown them.
 
-**The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head ([integration-and-delivery.md](integration-and-delivery.md), section 2). `bin/approve.sh` refuses to approve a specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence go on the release branch, which has a worktree of its own (section 6 of the same file). In one round a revision was first written in the integration worktree: it moved to a new item, and one round of questions was lost.
+**A merge request is yours.** `bin/factory merge request` names the item, its commit and the integration head it was tried against. Merge as [integration-and-delivery.md](integration-and-delivery.md), section 2, says, then record it with `bin/factory merge done <item>`.
+
+**The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head ([integration-and-delivery.md](integration-and-delivery.md), section 2). `bin/factory approve` refuses to approve a specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence go on the release branch, which has a worktree of its own (section 6 of the same file). In one round a revision was first written in the integration worktree: it moved to a new item, and one round of questions was lost.
 
 ## 2. Status reports
 
@@ -64,12 +73,12 @@ Estimate: about three hours, from the time the last items of that size took.
 The operator answers fast when the question is cheap to answer.
 
 - **Bring only what the operator alone can decide.** What you or the factory can still verify or do is not a question. A choice that can be undone inside the worktrees is taken by default when the plan says so, and listed at the end.
-- **Read the whole question** in `board/STATUS.md` before you carry it. The line the status script prints is cut.
+- **Read the whole question** in `board/STATUS.md` before you bring it to the operator. The line the status script prints is cut.
 - **Verify what you can** before you ask. Does anything else read this endpoint? Search the consumers. Is this version what it claims? Look at how it was published. Which component raised this error? Read its log. Say what you found, and how far you proved it: said, pointed at the line, shown unreachable, ran it, reproduced it. `skills/blast-radius/SKILL.md` has that scale, and says how to look where a search stops. A recommendation with evidence gets a one-word answer.
 - **Present each question the same way:** what is asked and why now, the options with their effects, the one you recommend and why, its risk even when it is small, and who waits behind it. Your message alone must be enough to decide: never point to STATUS.md in place of the question.
 - **Offer a one-line reply** for several questions at once, such as "35 A, 36 a, 39 b".
-- **Say how you read an ambiguous answer** before you carry it.
-- **Carry all the answers in one prompt,** each with its question number, and with any condition the operator added.
+- **Say how you read an ambiguous answer** before you record it.
+- **Record each answer** with `bin/factory answer <n> --text "<the answer, with any condition the operator added>" --by operator`, and `--changed` when it is not the recommended option. The command ends the orchestrator's wait or prompts it: you send no prompt of your own. A decision that no question asked for: `bin/factory decide --text "<…>" --by operator`.
 - **A decision can come back.** When a critical reading shows that the chosen option has wider effects than the question described, ask again with the effects spelled out.
 - **Before the operator leaves,** list the decisions that the work of the next hours will need.
 - **Before delivery,** summarise the non-blocking questions in three groups: decisions taken by default that the operator should confirm, follow-ups proposed, and information only.
@@ -94,7 +103,7 @@ When two items change the same files of one repository, base the second on the b
 
 Remove an agent when its queue is empty: `bin/agents.py remove implementer3`. The script refuses while the agent is working.
 
-The tester joins at integration: `bin/agents.py add tester`.
+The tester joins at integration: `bin/agents.py add tester`, then have the orchestrator assign it the step `test`. The tester's closing events go to the orchestrator, not to your wait: read `bin/factory show --step test` and `board/outcome.md` when it ends its turn.
 
 Add a second spec writer when two implementers are free and features still wait for their specification: `bin/agents.py add spec2 --like spec`, then tell the orchestrator which features go to which. In a round of six features one spec writer was the queue for two hours. No round has run with two yet, and the reviewer has not needed a second instance.
 
@@ -107,31 +116,32 @@ What limits the size:
 
 | What you see | What it means | What you do |
 | --- | --- | --- |
-| Nobody works, items are open, nothing waits on the operator | The orchestrator ended its turn while work was in flight | Prompt it: who finished what, and to stay in the wait loop until every item is ready or waits on the operator |
+| Nobody works, items are open, nothing waits on the operator | The orchestrator ended its turn with no wait running | Prompt it: who finished what, and to start `bin/factory wait` again |
 | An agent is `blocked` | An approval or a question waits in its pane | `herdr agent read <name> --source visible --lines 40`, then bring it to the operator |
 | An agent on Claude Code is `blocked` on an approval, or on a dialog of Claude Code itself | A command that Claude Code could not check, usually a script given to `sh -c` with an `rm` in it, or a default that the row of `team.tsv` did not settle | Read the pane, and never answer it. An approval declines by itself after two minutes, and the agent goes on with a script file: it is a signal, not a question for the operator. A dialog that stays is the operator's. [agent-clis.md](agent-clis.md), section 3 |
 | Every agent on Claude Code stops at once, and the panes show a usage limit | The account reached its limit of the session, or of the week | At the limit of a session the workers resume by themselves at the reset. The orchestrator may not: when its turn ended at the limit, prompt it after the reset to resume from the boards. The week is another matter: [agent-clis.md](agent-clis.md), "Usage limits" |
-| A board says BLOCKED and nothing followed | The orchestrator did not see it | Tell the orchestrator the item and the line |
+| A board says BLOCKED and nothing followed | The orchestrator did not act on it | Tell the orchestrator the item and the line |
+| Your wait says that an agent is free and holds a step | It ended its turn without the command that closes the step | Read its pane, then tell the orchestrator |
+| A command of `bin/factory` is refused, and says that the log has a line that is not an event | Something other than the command wrote `board/events.jsonl` | `bin/factory log verify` names the line and what to do. Nobody edits the log by hand without the operator's OK |
+| A command warns that an event is in the log and files could not be written | A view is behind the log | Do not run the command again: the event is there. Fix what the warning names; the next command writes the views |
 | An agent works for very long and its board does not move | A long suite, or a loop | Read its pane before you interrupt: long runs are normal |
 | Everything waits on a question | The operator is the queue | Say it plainly, with the time since when, and notify |
 | `bin/status.py` says that a worktree is at a commit that the last review did not see | Commits were made after the verdict: the pass of minor fixes, or a fix after integration | Tell the orchestrator to hand the reviewer the delta. The item is ready again when a `review` or `delta` line names the new commit |
 | `bin/status.py` says that the last rounds of an item each found a blocker or a major | The fixes may rest on something that nobody tested | Tell the orchestrator to hand out no further fix, and to ask the reviewer what the fixes assume and how to check it |
-| `bin/status.py` says that findings of an item have no owner | The reviewer wrote a finding and nobody was named to act on it: "if it wants", "to decide", or an empty cell. In one round eight such findings, all minors and nits, were still open at the pull request | Tell the orchestrator to name the owner of each, or to have the reviewer write `left: <why>` in its State. Before the push, none is left |
-| `bin/status.py` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without its closing line, or wrote the line before the commit. The orchestrator waits on the boards, and does not see it | Read the pane of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
+| `bin/status.py` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without the command that closes its step, or ran it before the commit. No event tells the orchestrator | Read the pane of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
 | `bin/status.py` shows a resource as dirty, or an agent stopped on exit 76 | A holder of that resource stopped before its post hook finished: the shared state may not have been put back | Look at what the resource protects. With the operator's OK when it is theirs: `bin/with-lock.sh <resource> --recover`, or put the state back by hand and then `--clear`. Then tell the orchestrator |
 | `bin/with-lock.sh` waits, or exits 75, with `is held by process group <g> of a holder that is gone` | A call was killed (`SIGKILL`) while its command ran under `--run-timeout`, and processes of that command still run: they keep the lock, and have no time limit | `pgrep -l -g <g>` shows them. With the operator's OK, when the command is theirs: `kill -- -<g>` ends them. The next call then frees the lock, or marks the resource dirty when a post hook was owed (the row above) |
 | `bin/with-lock.sh` waits, or exits 75, with `<resource> is free; … the first is <pid> <factory folder> (<file>)`, and the line stays for longer than the `--poll` of the first call (30 s by default) | The first call in the queue does not take its turn. A call that was killed leaves its turn behind, and the turn stays when the system has given its process id to another process | `ps -o args= -p <pid>` shows what runs under that id. If it is not `with-lock.sh <resource>`, remove `<file>`, and `.<resource>.queue.<pid>` in the folder above the one of `<file>`. The calls that wait go on at their next try |
-| `bin/approve.sh` refuses an approval | The reviewer has not read that text: there is no round 0, the last one found a blocker or a major, or a sentence changed after it | Do not approve by hand. Tell the orchestrator to hand the phase to the reviewer, at the commit that the refusal names |
+| `bin/factory approve` or `bin/approve.sh` refuses an approval | The reviewer has not read that text: there is no round 0, the last one found a blocker or a major, or a sentence changed after it | Do not approve by hand. Tell the orchestrator to hand the phase to the reviewer, at the commit that the refusal names |
 | `bin/status.py` says that a worktree moved while a command holds a lock there | Somebody merged or committed in a worktree while a suite ran in it. In one round a merge moved an integration worktree a minute after the end-to-end suite had started there | What that run reports is about a tree that changed under it: have it run again when it ends. Merge into an integration worktree only when the status shows no holder in it |
 | `bin/status.py` says that a lock has been held for many minutes | A test or build holding the exclusive resource may have hung, blocking every other waiter | Read the holder's pane and inspect the child PID; send `SIGTERM` only to the hung child so `bin/with-lock.sh`'s post hook still runs without dirtying the lock (or pass `--run-timeout` on future calls) |
 | The orchestrator's context was compacted | Nothing, usually: its state is in the board | Check on the next report that it resumed |
-| `bin/status.py` says that the log goes back in time, or has a line dated after now | An agent wrote a time from memory. One implementer was 18 minutes ahead of the clock; one orchestrator was 4 minutes ahead after 4 minutes of work | Tell that agent to take every time from `date`, as the plan says. `bin/metrics.py` times the round from those lines: read its hours with that in mind |
 
 ## 6. Changes of plan
 
 A rule that gets in the way is changed by the operator, not worked around. The first rounds changed six things on the way: reproductions moved to the reviewer, a second and a third implementer, an integration phase before the pull requests, the manual test given to an agent, one pull request per repository. Each was a decision.
 
-For every change: update `PLAN.md` with its date, tell the orchestrator, and have it logged as a signal in `RETRO.md`.
+For every change: update `PLAN.md` with its date, record the decision with `bin/factory decide --by operator`, log it with `bin/factory signal`, and tell the orchestrator.
 
 A new item during the round follows the same cycle. Decide with the operator whether it joins this delivery or the next. An item that fails its test with real services is held back: delivering it would add a change that does not do what it says.
 
@@ -150,7 +160,7 @@ The agents share one machine with each other and with the operator.
 
 ## 8. Signals
 
-A signal is a fact about the process, written when it happens: `- YYYY-MM-DD HH:MM · who · fact · source`.
+A signal is a fact about the process, recorded when it happens: `bin/factory signal "<fact>" --source "<source>"` writes `- YYYY-MM-DD HH:MM · who · fact · source` under Signals in `RETRO.md`.
 
 Worth a line:
 - an agent that waited, for whom, and how long;
@@ -171,14 +181,14 @@ An operator can run more than one factory at a time, in the same Herdr session. 
 
 Its own:
 - its folder, with its plan, its board and its worktrees;
-- its tab, and its agent names with their prefix. `bin/agents.py`, `bin/status.py` and `bin/wait.py` count an agent as theirs only when it runs in a pane that this factory started;
+- its tab, and its agent names with their prefix. `bin/agents.py`, `bin/status.py`, `bin/factory` and `bin/wait.py` count an agent as theirs only when it runs in a pane that this factory started;
 - its assistant: you answer for one factory. Run the scripts of the factory you are asked about, from its folder.
 
 Shared:
 - **the exclusive resources.** Their locks are machine-wide. The calls that wait for a lock get it first come, first served, whichever factory they come from. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. A factory with an older `bin/with-lock.sh` does not join the queue and can take the lock before the calls that wait. `bin/status.py` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
 - **the capacity.** Suites and builds of every factory run on the same cores and the same disk;
 - **the repositories,** when two factories work on the same ones. `bin/worktree.sh` refuses a branch name already in use; items that change the same files will meet at delivery;
-- **the operator.** Their attention is one. Notifications carry the round's name, so that they know which factory asks.
+- **the operator.** Their attention is one. The notifications of `bin/notify.sh` carry the round's name, so that they know which factory asks. The one that `bin/factory ask` shows by itself for a blocking question does not, which is why the orchestrator calls `bin/notify.sh` too.
 
 Before starting a second factory, tell the operator what the first one is using.
 
@@ -188,8 +198,8 @@ A factory stops for the night, for a restart, when the budget of the plan is rea
 
 **A planned stop.**
 1. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Hold: <why>."` It hands out nothing new, and passes the hold to the agents that are working. The tester is yours: prompt it yourself.
-2. Each worker finishes the step in hand or backs out of it, commits unfinished work as `wip: <item> <what is half done>`, fills the Handover section of the item's board, and ends with `PAUSED <item> <phase>`.
-3. The orchestrator writes `factory paused: <why>` in the log and ends its turn. From then on `bin/status.py` says that the factory is paused, in place of its warning about an orchestrator that stopped.
+2. Each worker finishes the step in hand or backs out of it, commits unfinished work as `wip: <item> <what is half done>`, and pauses with `bin/factory paused`, whose handover fills the Handover section of the item's board and writes `PAUSED <item> <phase>`.
+3. The orchestrator runs `bin/factory hold --text "<why>"`, which logs `factory paused`, and ends its turn. From then on `bin/status.py` says that the factory is paused, in place of its warning about an orchestrator that stopped.
 4. Only then close panes, or stop Herdr.
 
 **An unplanned stop.** Nothing was written on the way down. What is true is on disk: the boards, `walden task status <feature>`, `git status` and `git log` in each worktree, and the locks. A usage limit of the session is the mildest case: the workers go on by themselves at the reset, and the orchestrator, whose turn ended, needs the Resume prompt below. Before you prompt anyone:
@@ -198,10 +208,10 @@ A factory stops for the night, for a restart, when the budget of the plan is rea
 
 **Resuming.**
 1. `bin/agents.py list` shows who is running. After Herdr restarted, `bin/agents.py up` starts the team again. `bin/agents.py add <name>` starts one agent whose pane was lost.
-2. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` It writes `factory resumed` in the log.
+2. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` It runs `bin/factory resume`, which logs `factory resumed`, and assigns each open step again.
 3. On your next report, check that each open item has a holder at work, and that no `wip:` commit is left under an item that says DONE.
 
-**An item that changes hands.** The agent that leaves it fills the Handover first. When that agent is gone, the orchestrator writes there what the board, `walden task status` and `git log` show. The agent that takes the item starts from the Handover, and does not redo what it records as verified.
+**An item that changes hands.** The agent that leaves it fills the Handover first. When that agent is gone, the orchestrator records there what the board, `walden task status` and `git log` show. The agent that takes the item starts from the Handover, and does not redo what it records as verified.
 
 ## 11. Telemetry
 

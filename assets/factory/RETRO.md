@@ -73,4 +73,4 @@ The output of `bin/metrics.py`, and what each agent cost.
 
 ## Signals
 
-One line per signal, appended as it happens: `- YYYY-MM-DD HH:MM · who · fact · source`.
+One line per signal, as it happens: `bin/factory signal "<fact>" --source "<source>"` adds `- YYYY-MM-DD HH:MM · who · fact · source` between two marker lines below. Do not write between the markers; the rest of this file is written by hand.
