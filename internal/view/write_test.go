@@ -132,7 +132,7 @@ func TestHelperAppend(t *testing.T) {
 // empty. The deadline is only reached by a run that fails.
 func child(t *testing.T, tz string, job helperJob) (*exec.Cmd, *strings.Builder) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // NFR5 bound
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // NFR4 bound, NFR5 bound
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHelperAppend$")
 	cmd.Env = []string{"BOARD_VIEWS_JOB=" + encode(t, job)}
