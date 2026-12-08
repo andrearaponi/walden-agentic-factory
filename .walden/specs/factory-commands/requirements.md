@@ -101,8 +101,8 @@ In this document:
    - Acceptance check: with `wf-spec` holding the step `design` of A, `factory done A --step tasks` exits 1, the log does not grow, and the output names the step `design`.
 9. `R2.AC9` IF the actor of a call of `factory finding leave` is neither an agent whose role is `reviewer` nor one whose role is `orchestrator`, THEN the system SHALL refuse the call.
    - Acceptance check: `factory finding leave A 0.2 --reason "…"` from the pane of a spec agent and by the assistant exits 1 and the log does not grow; from the pane of a reviewer and of the orchestrator it appends `finding.left`.
-10. `R2.AC10` IF the scope of a call of `factory review submit` has an open step whose holder is not the actor, THEN the system SHALL refuse the call with a message that names that holder; a scope without an open step is left to the check of `event-log` (its R5.AC14).
-    - Acceptance check: with round 0 of A held by `wf-reviewer`, a valid round file submitted from the pane of a second reviewer, `wf-reviewer2`, exits 1, the log does not grow, and the output names `wf-reviewer`; with nothing assigned on A, a submit from the pane of `wf-reviewer` exits 1 with the refusal of `event-log` that A has no open review step, and the log does not grow.
+10. `R2.AC10` IF the actor of a call of `factory review submit` is an agent whose role is `reviewer` and its scope has an open step whose holder is not the actor, THEN the system SHALL refuse the call with a message that names that holder; a scope without an open step is left to the check of `event-log` (its R5.AC14).
+    - Acceptance check: with round 0 of A held by `wf-reviewer`, a valid round file submitted from the pane of a second reviewer, `wf-reviewer2`, exits 1, the log does not grow, and the output names `wf-reviewer`; with nothing assigned on A, a submit from the pane of `wf-reviewer` exits 1 with the refusal of `event-log` that A has no open review step, and the log does not grow. An actor of another role gets the refusal of `R2.AC3`, which names no holder.
 
 ### R3 Checks against git and the disk
 
