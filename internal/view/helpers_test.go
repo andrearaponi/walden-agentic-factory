@@ -17,6 +17,9 @@ import (
 // start is the time of the first event of every log of these tests.
 var start = time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 
+// minute is a step of the clock of these tests: nothing waits for it.
+const minute = time.Duration(60e9)
+
 const (
 	sha1 = "66fed9d0000000000000000000000000000000a1"
 	sha2 = "8e20abf0000000000000000000000000000000b2"
@@ -86,7 +89,7 @@ func event(actor, typ, item, data string, text ...string) board.Event {
 // try appends an event and gives what Append gives.
 func (f *factory) try(e board.Event) (board.Event, error) {
 	written, err := f.log.Append(e, f.follow)
-	f.now = f.now.Add(time.Minute) // NFR5 bound
+	f.now = f.now.Add(minute)
 	return written, err
 }
 

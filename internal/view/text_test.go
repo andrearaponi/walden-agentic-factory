@@ -144,16 +144,22 @@ func TestBoardViews_R10_AC4_OneLineAndCell(t *testing.T) {
 	f.assign("A", "round0", "wf-reviewer", `"on":"design"`)
 	f.add("wf-reviewer", "review.round", "A", `{"round":0,"on":"design",`+commit(sha1)+`,"findings":[`+
 		`{"severity":"major","owner":"wf-spec","title":"a | b\nc","place":"p"},`+
-		`{"severity":"nit","owner":"wf-spec","title":"x | -","place":"p"}]}`)
+		`{"severity":"nit","owner":"wf-spec","title":"x | -","place":"p"},`+
+		`{"severity":"nit","owner":"wf-spec","title":"d\r\n","place":"p"}]}`)
 	views := f.render(time.UTC)
-	row := "| 0.1 | major | a &#124; b c | wf-spec | open |"
-	if !has(section(t, views["board/A-event-log.md"], "### Findings"), row) {
-		t.Errorf("no row %q in:\n%s", row, views["board/A-event-log.md"])
+	for _, row := range []string{
+		"| 0.1 | major | a &#124; b c | wf-spec | open |",
+		"| 0.3 | nit | d  | wf-spec | open |", // the break at the end is the first of the two spaces
+	} {
+		if !has(section(t, views["board/A-event-log.md"], "### Findings"), row) {
+			t.Errorf("no row %q in:\n%s", row, views["board/A-event-log.md"])
+		}
 	}
 	writeViews(t, f.dir, views)
 	installReaders(t, f.dir)
 	got := probe(t, f.dir, "read_findings", filepath.Join(f.dir, "board", "A-event-log.md"))
-	want := [][]string{{"0.1", "major", "wf-spec", "open", "a &#124; b c"}, {"0.2", "nit", "wf-spec", "open", "x &#124; -"}}
+	want := [][]string{{"0.1", "major", "wf-spec", "open", "a &#124; b c"}, {"0.2", "nit", "wf-spec", "open", "x &#124; -"},
+		{"0.3", "nit", "wf-spec", "open", "d"}}
 	if encode(t, got) != encode(t, want) {
 		t.Errorf("read_findings: %s", encode(t, got))
 	}

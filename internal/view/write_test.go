@@ -510,7 +510,7 @@ func TestBoardViews_R1_AC7_Bytes(t *testing.T) {
 	for _, tz := range []string{"UTC", "Asia/Tokyo"} {
 		dir := newFolder(t)
 		write(t, filepath.Join(dir, "board", "events.jsonl"), log)
-		cmd, out := child(t, tz, helperJob{Dir: dir, At: []time.Time{start.Add(3 * time.Hour)}, // NFR5 bound
+		cmd, out := child(t, tz, helperJob{Dir: dir, At: []time.Time{start.Add(180 * minute)},
 			Events: []board.Event{event("wf-spec", "note", "", "", "the last")}})
 		wait(t, cmd, out)
 		views = append(views, encode(t, disk(t, dir)))
@@ -593,7 +593,7 @@ func TestBoardViews_R6_AC1_LinesStay(t *testing.T) {
 		// one child for each append, in turn with one TZ and with the other
 		for i, e := range round(false) {
 			cmd, out := child(t, []string{"UTC", "Asia/Tokyo"}[i%2],
-				helperJob{Dir: dir, At: []time.Time{start.Add(time.Duration(i) * time.Minute)}, // NFR5 bound
+				helperJob{Dir: dir, At: []time.Time{start.Add(time.Duration(i) * minute)},
 					Events: []board.Event{e}})
 			wait(t, cmd, out)
 			snapshots = append(snapshots, disk(t, dir))

@@ -133,11 +133,11 @@ func TestBoardViews_R2_AC7_Decisions(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		f.add("wf-orchestrator", "question.asked", "", `{"audience":"operator","blocking":true,"question":"q"}`)
 	}
-	f.now = start.Add(62 * time.Minute) // NFR5 bound
+	f.now = start.Add(62 * minute)
 	f.add("wf-orchestrator", "question.asked", "A", `{"audience":"operator","blocking":true,"question":"q"}`)
-	f.now = start.Add(75 * time.Minute) // NFR5 bound
+	f.now = start.Add(75 * minute)
 	f.add("assistant", "question.answered", "", `{"number":3,"answer":"Take the first","by":"operator"}`)
-	f.now = start.Add(80 * time.Minute) // NFR5 bound
+	f.now = start.Add(80 * minute)
 	f.add("assistant", "decision", "C", `{"decision":"Keep the shapes","by":"operator"}`)
 	equalLines(t, "Decisions", section(t, f.status(), "## Decisions"), []string{
 		"- 2026-12-07 10:20 — C: Keep the shapes",
@@ -155,7 +155,7 @@ func TestBoardViews_R2_AC8_Questions(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		f.add("wf-orchestrator", "question.asked", "", `{"audience":"assistant","blocking":false,"question":"small?"}`)
 	}
-	f.now = start.Add(62 * time.Minute) // NFR5 bound
+	f.now = start.Add(62 * minute)
 	f.add("wf-orchestrator", "question.asked", "A", `{"audience":"operator","blocking":true,"question":"Which one?",`+
 		`"options":["first","second"],"recommended":"first","reason":"it is simpler"}`)
 	equalLines(t, "Blocking", section(t, f.status(), "### Blocking"), []string{

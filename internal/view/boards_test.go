@@ -179,7 +179,7 @@ func TestBoardViews_R3_AC6_Questions(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		f.add("wf-orchestrator", "question.asked", "", `{"audience":"operator","blocking":true,"question":"q"}`)
 	}
-	f.now = start.Add(62 * time.Minute) // NFR5 bound
+	f.now = start.Add(62 * minute)
 	f.add("wf-orchestrator", "question.asked", "A", `{"audience":"operator","blocking":true,"question":"Rotate the log?"}`)
 	questions := func() []string {
 		return section(t, f.render(time.UTC)["board/A-event-log.md"], "## Questions for the operator")
