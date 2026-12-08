@@ -29,6 +29,51 @@ func New(dir string, stderr io.Writer) *Views {
 	return &Views{Dir: dir, Zone: MachineZone(), Stderr: stderr}
 }
 
+// Text is the board of an item or of a round step, one of the two names empty,
+// as its view gives it without the generated line. It comes from the log alone,
+// and writes nothing.
+func (v *Views) Text(item, roundStep string) (string, error) {
+	events, _, err := (&eventlog.Log{Dir: v.Dir}).Read()
+	if err != nil {
+		return "", err
+	}
+	set, err := Render(events, v.zone())
+	if err != nil {
+		return "", err
+	}
+	scope := item
+	if item == "" {
+		scope = "@" + roundStep
+	}
+	path, found := set.scopes[scope]
+	if !found {
+		return "", &NoBoardError{Item: item, RoundStep: roundStep}
+	}
+	for _, file := range set.Files {
+		if file.Path == path {
+			_, text, _ := strings.Cut(string(file.Bytes), "\n")
+			return text, nil
+		}
+	}
+	for i := range set.PathErrors {
+		if set.PathErrors[i].Path == path {
+			return "", &set.PathErrors[i]
+		}
+	}
+	return "", &NoBoardError{Item: item, RoundStep: roundStep}
+}
+
+// NoBoardError is a scope that has no board: a round step with no event yet, or
+// a name that the log does not have.
+type NoBoardError struct{ Item, RoundStep string }
+
+func (e *NoBoardError) Error() string {
+	if e.Item != "" {
+		return "the log has no item " + e.Item
+	}
+	return "the round step " + e.RoundStep + " has no event yet"
+}
+
 // Error says which files could not be written after an event. The event is in
 // the log: unlike every other error of an append, this one must not be answered
 // by writing the event again.

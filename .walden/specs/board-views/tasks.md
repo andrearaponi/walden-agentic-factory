@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:27:53Z
+last_modified: 2026-12-08T07:28:12Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -206,7 +206,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R8_AC6_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R8_AC6_"
       covers: ["R8.AC6"]
-- [ ] 6. Give the text of a board from the log alone, for `factory show`
+- [x] 6. Give the text of a board from the log alone, for `factory show`
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `C2`
   - Design: Architecture ("The text of a board", "What other packages call")
   - Notes: `R9.AC4` also asks `Text("", "integration")` before any event of the integration and requires a `*view.NoBoardError` (finding 0.32), and an item whose path step 0 refused gives that path error (finding 0.39). `TestBoardViews_C2_API` assigns `New(dir, w).FollowUp` to a `func(board.Event, *board.State) error`, `Views.Text` to a `func(string, string) (string, error)` and `ClosingLine` to a `func(board.Event) string`, the three that `factory-commands` calls, and appends one `review.round` with that follow-up: the closing line in the board equals `ClosingLine` of the event that `Append` returned.
