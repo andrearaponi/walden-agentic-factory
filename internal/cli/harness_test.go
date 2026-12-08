@@ -8,6 +8,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,9 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden/waldentest"
 )
@@ -57,6 +60,14 @@ type fixture struct {
 	stdin  string
 	git    string // the git of the test itself
 	path   string // the PATH of every call
+
+	// What the tests of a wait set. With none set, a call gets what it got.
+	clock     *clocktest.Clock // Now and After of every call
+	zone      *time.Location
+	lockHooks LockHooks
+	signals   <-chan os.Signal
+	herdrPath string // the real herdr.CLI with this executable, not the fake
+	herdrNil  bool   // no client: Main resolves herdr on the PATH of the call
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -114,12 +125,28 @@ func (f *fixture) run(pane string, args ...string) result {
 	f.t.Setenv("HERDR_PANE_ID", pane)
 	f.t.Setenv("PATH", f.path)
 	var stdout, stderr bytes.Buffer
-	code := Main(Env{
-		Args: args, Stdout: &stdout, Stderr: &stderr, Stdin: strings.NewReader(f.stdin),
+	code := Main(f.env(args, &stdout, &stderr))
+	return result{code, stdout.String(), stderr.String()}
+}
+
+// env is what a call of run gets from outside.
+func (f *fixture) env(args []string, stdout, stderr io.Writer) Env {
+	env := Env{
+		Args: args, Stdout: stdout, Stderr: stderr, Stdin: strings.NewReader(f.stdin),
 		Exe: f.at("bin", "factory"), Now: func() time.Time { return fixtureNow },
 		Herdr: f.herdr, Walden: f.walden, After: f.after,
-	})
-	return result{code, stdout.String(), stderr.String()}
+		Zone: f.zone, LockHooks: f.lockHooks, Signals: f.signals,
+	}
+	if f.clock != nil {
+		env.Now, env.After = f.clock.Now, f.clock.After
+	}
+	if f.herdrPath != "" {
+		env.Herdr = herdr.CLI{Path: f.herdrPath}
+	}
+	if f.herdrNil {
+		env.Herdr = nil
+	}
+	return env
 }
 
 // ok runs a call that must succeed.

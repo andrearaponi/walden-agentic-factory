@@ -223,7 +223,7 @@ func assign(c *Context) error {
 		if s.item == nil {
 			read = "factory show --step " + s.step
 		}
-		c.prompt(to, "factory: "+s.name()+" "+step+" is assigned to you by "+c.actor.name+". Read it with: "+read)
+		c.deliver(to, "factory: "+s.name()+" "+step+" is assigned to you by "+c.actor.name+". Read it with: "+read)
 	}
 	return nil
 }

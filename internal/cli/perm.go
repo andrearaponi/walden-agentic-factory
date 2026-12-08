@@ -39,6 +39,8 @@ var permissions = map[string][]string{
 	"approve":       {assistant},
 	"merge request": {orchestrator},
 	"merge done":    {assistant},
+	"inbox":         {anyone},
+	"wait":          {anyone},
 	"show":          {anyone},
 	"help":          {anyone},
 }

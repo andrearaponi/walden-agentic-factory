@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,25 +17,50 @@ import (
 type Agent struct {
 	Name   string `json:"name"` // empty for an agent that was given none
 	PaneID string `json:"pane_id"`
+	Status string `json:"agent_status"`     // idle, working, blocked, done or unknown
+	Change int64  `json:"state_change_seq"` // grows at each change of status
 }
+
+var (
+	// ErrNotFound is the answer for a name that Herdr does not know.
+	ErrNotFound = errors.New("herdr: agent not found")
+	// ErrTimeout is the answer of a wait whose time limit passed.
+	ErrTimeout = errors.New("herdr: timed out")
+)
 
 // Client is what the commands ask of Herdr. A call ends when its context does.
 type Client interface {
 	Agents(ctx context.Context) ([]Agent, error)
 	Prompt(ctx context.Context, target, text string) error
 	Notify(ctx context.Context, title, body string) error
+	AgentGet(ctx context.Context, name string) (Agent, error)
+	// AgentWait answers once the agent has one of the statuses until.
+	AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (Agent, error)
 }
 
 // CLI is Herdr on its command line.
-type CLI struct{}
+type CLI struct {
+	// Path is the executable. Empty: the herdr of PATH at each call.
+	Path string
+}
 
-func run(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "herdr", args...)
+func (c CLI) run(ctx context.Context, args ...string) ([]byte, error) {
+	name := c.Path
+	if name == "" {
+		name = "herdr"
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
 	// A child of herdr that holds the output open does not hold the command.
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		switch errorCode(stderr.Bytes()) {
+		case "agent_not_found":
+			return nil, fmt.Errorf("herdr %s %s: %w", args[0], args[1], ErrNotFound)
+		case "timeout":
+			return nil, fmt.Errorf("herdr %s %s: %w", args[0], args[1], ErrTimeout)
+		}
 		if message := strings.TrimSpace(stderr.String()); message != "" {
 			return nil, fmt.Errorf("herdr %s %s: %w: %s", args[0], args[1], err, message)
 		}
@@ -42,9 +69,20 @@ func run(ctx context.Context, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// Agents is `herdr agent list`.
-func (CLI) Agents(ctx context.Context) ([]Agent, error) {
-	out, err := run(ctx, "agent", "list")
+// errorCode is the error.code of an answer of Herdr, or nothing.
+func errorCode(stderr []byte) string {
+	var answer struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(stderr, &answer)
+	return answer.Error.Code
+}
+
+// Agents is `herdr agent list`: the names and the panes.
+func (c CLI) Agents(ctx context.Context) ([]Agent, error) {
+	out, err := c.run(ctx, "agent", "list")
 	if err != nil {
 		return nil, err
 	}
@@ -56,18 +94,57 @@ func (CLI) Agents(ctx context.Context) ([]Agent, error) {
 	if err := json.Unmarshal(out, &answer); err != nil {
 		return nil, fmt.Errorf("herdr agent list: %w", err)
 	}
-	return answer.Result.Agents, nil
+	agents := answer.Result.Agents
+	for i := range agents {
+		agents[i] = Agent{Name: agents[i].Name, PaneID: agents[i].PaneID}
+	}
+	return agents, nil
+}
+
+// one reads the agent that `agent get` and `agent wait` answer with.
+func (c CLI) one(ctx context.Context, args ...string) (Agent, error) {
+	out, err := c.run(ctx, args...)
+	if err != nil {
+		return Agent{}, err
+	}
+	var answer struct {
+		Result struct {
+			Agent Agent `json:"agent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(out, &answer); err != nil {
+		return Agent{}, fmt.Errorf("herdr %s %s: %w", args[0], args[1], err)
+	}
+	if answer.Result.Agent.Status == "" {
+		return Agent{}, fmt.Errorf("herdr %s %s: the answer holds no agent", args[0], args[1])
+	}
+	return answer.Result.Agent, nil
+}
+
+// AgentGet is `herdr agent get <name>`.
+func (c CLI) AgentGet(ctx context.Context, name string) (Agent, error) {
+	return c.one(ctx, "agent", "get", name)
+}
+
+// AgentWait is `herdr agent wait <name> --until <status>... --timeout <ms>`.
+// The process ends with the context.
+func (c CLI) AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (Agent, error) {
+	args := []string{"agent", "wait", name}
+	for _, status := range until {
+		args = append(args, "--until", status)
+	}
+	return c.one(ctx, append(args, "--timeout", strconv.FormatInt(timeout.Milliseconds(), 10))...)
 }
 
 // Prompt is `herdr agent prompt <target> <text>`. Herdr reads no separator
 // before them, so neither may start like an option.
-func (CLI) Prompt(ctx context.Context, target, text string) error {
-	_, err := run(ctx, "agent", "prompt", target, text)
+func (c CLI) Prompt(ctx context.Context, target, text string) error {
+	_, err := c.run(ctx, "agent", "prompt", target, text)
 	return err
 }
 
 // Notify is `herdr notification show <title> --body <text>`.
-func (CLI) Notify(ctx context.Context, title, body string) error {
-	_, err := run(ctx, "notification", "show", title, "--body", body)
+func (c CLI) Notify(ctx context.Context, title, body string) error {
+	_, err := c.run(ctx, "notification", "show", title, "--body", body)
 	return err
 }

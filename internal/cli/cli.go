@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -28,7 +30,14 @@ type Env struct {
 	Herdr  herdr.Client                         // nil: herdr.CLI{}
 	Walden walden.Client                        // nil: walden.CLI{}
 	After  func(time.Duration) <-chan time.Time // the clock of the time limits; nil: time.After
+
+	Signals   <-chan os.Signal // what stops a wait; nil: wait asks the system for SIGTERM and SIGINT
+	LockHooks LockHooks        // set by tests only
+	Zone      *time.Location   // the zone of the times that wait and inbox print; nil: the machine's
 }
+
+// LockHooks let a test see a command wait for the lock of a cursor.
+type LockHooks struct{ BeforeLock, AfterLock func(actor string) }
 
 // Command is one command of the binary.
 type Command struct {
@@ -96,6 +105,12 @@ type unchecked string
 
 func (u unchecked) Error() string { return string(u) }
 
+// exitStatus is the end of a command that exits with a status of its own and
+// says nothing more, as a wait that a signal stopped.
+type exitStatus int
+
+func (s exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(s)) }
+
 // Main runs one call of the binary and returns its exit status.
 func Main(env Env) int {
 	command, group, rest := lookup(env.Args)
@@ -127,7 +142,13 @@ func Main(env Env) int {
 		*factory = filepath.Dir(filepath.Dir(env.Exe))
 	}
 	if env.Herdr == nil {
-		env.Herdr = herdr.CLI{}
+		// Found once: a wait calls the same program from its start to its end.
+		// Without one, each call looks it up and fails.
+		path, err := exec.LookPath("herdr")
+		if err != nil {
+			path = ""
+		}
+		env.Herdr = herdr.CLI{Path: path}
 	}
 	if env.Walden == nil {
 		env.Walden = walden.CLI{}
@@ -149,10 +170,13 @@ func Main(env Env) int {
 		bad    wrongCall
 		cannot unchecked
 		next   *refusalNext
+		status exitStatus
 	)
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &status):
+		return int(status)
 	case errors.As(err, &bad):
 		return wrong(env, usage, "%s", string(bad))
 	case errors.As(err, &cannot):

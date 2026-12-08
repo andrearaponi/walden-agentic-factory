@@ -30,6 +30,8 @@ var examples = []struct{ name, call string }{
 	{"approve", `factory approve A design`},
 	{"merge request", `factory merge request A`},
 	{"merge done", `factory merge done A --repo walden-factory`},
+	{"inbox", `factory inbox`},
+	{"wait", `factory wait --limit 3600`},
 	{"show", `factory show A`},
 	{"help", `factory help reviewer`},
 }

@@ -175,7 +175,7 @@ func (c *Context) promptAnswer(events []board.Event, number int64, by, answer st
 		first, _, _ := strings.Cut(answer, "\n")
 		text += "The answer: " + first
 	}
-	c.prompt(to, text)
+	c.deliver(to, text)
 }
 
 var answerCommand = Command{

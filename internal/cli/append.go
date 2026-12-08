@@ -114,8 +114,9 @@ func command(run func(*Context) error) func(*Context) error {
 			bad    wrongCall
 			cannot unchecked
 			next   *refusalNext
+			status exitStatus
 		)
-		if err == nil || errors.As(err, &bad) || errors.As(err, &cannot) {
+		if err == nil || errors.As(err, &bad) || errors.As(err, &cannot) || errors.As(err, &status) {
 			return err
 		}
 		if !errors.As(err, &next) {
