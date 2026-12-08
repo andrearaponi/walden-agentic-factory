@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:08:59Z
+last_modified: 2026-12-08T07:15:38Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -26,7 +26,7 @@ Conventions of every task below:
 - **Review findings settled here.** `R10.AC2`'s test adds, besides the requirement's strings, a non-blocking question whose text is `ılk: decided by default`, which gives a question line that ends with `ılk: &#100;ecided by default`: a mark placed at the byte index of the copy where `ı` is mapped to `i`, and not at the index of the rune, fails it (round 0 of the design, finding 0.43). `R11.AC5`'s test requires `PAUSED test test` twice in `board/step@test.md`, each the line after the log line of its pause, for two pauses with no assignment between them and for two with an assignment (findings 0.24, 0.25).
 - **Proofs run when this plan was written.** See the board of the item: how this factory runs them is not part of the specification.
 
-- [ ] 1. Walk the log through the state of `event-log` and write `board/STATUS.md`
+- [x] 1. Walk the log through the state of `event-log` and write `board/STATUS.md`
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R2.AC10`, `NFR1`, `C1`, `C3`
   - Design: Architecture ("One walk of the log", "Render"), Verification Plan
   - Notes: `TestBoardViews_NFR1_Imports` parses the files of `internal/view` that are not `_test.go` files with `go/parser` and fails on an import other than `internal/board`, `internal/eventlog` and the standard library, and on any file that calls `board.Fold` with events (the walk starts from `board.Fold(nil)` and calls `board.Apply`).

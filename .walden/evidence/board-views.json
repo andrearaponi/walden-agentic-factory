@@ -1,0 +1,225 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "board-views",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:0434f281ffb15e0edcc015fb139f61412192c3c7f2fdcf542ff4c1a037f0a668",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:46b0a870af54e17ff9045d422d649b4b1dd02005ef44ea4f71d98b248f5cc33d"
+      },
+      "requirements_fingerprint": "sha256:885a7051cfdb06440e4bbdb7a565478799fa062a3f40ee89f9e8b1a294420178",
+      "design_fingerprint": "sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7",
+      "tasks_fingerprint": "sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103",
+      "code_identity": "sha256:46b0a870af54e17ff9045d422d649b4b1dd02005ef44ea4f71d98b248f5cc33d",
+      "tree": {
+        "commit": "8b08bfd2df3d7bce09b2dbfb3e5b69735a9ea7c8",
+        "paths": {
+          "internal/view/closing.go": "100644:e9a4bdb623f6e5fb2da47f82a63765ee5fc04f6a",
+          "internal/view/fixture_test.go": "100644:2ae31e7c3501549134116443a40f3b54f48fcee1",
+          "internal/view/helpers_test.go": "100644:59f09aa68c225696be31ab62e91e0827947e58c4",
+          "internal/view/render.go": "100644:db9e45e4392377fad104a0e65f0002761e2683a0",
+          "internal/view/status.go": "100644:ed65537e6ad8c0516ec7c39803e958c5030187e7",
+          "internal/view/status_test.go": "100644:a4fa8f1e08a6e80bb515c6e8ad64a9f59bb146fd",
+          "internal/view/text.go": "100644:b572c939615682f5558e644f53b132a311e18fe5",
+          "internal/view/walk.go": "100644:043e7efd83eae9170dd12489855451a4d05f33e3"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:5a2ad27c12b5f32897e3ff7866869b09075d6ad4329af3a1653a30e062861bbe",
+          "C3": "sha256:392b0a488369d02412bcba3b075572b80268a80176dfc8e04ab9366350535f8f",
+          "NFR1": "sha256:7e097469824cb337feb1ac0f414af4bf29caf9f553e69a9723adbc9e8f49b95a",
+          "R2.AC1": "sha256:f03c3b41e0b5675afa6e9185e502a68a53a1bc3433eea882fa29ec8f7fd99ee9",
+          "R2.AC10": "sha256:4f5a4d55b366adf6eccd2644e292d5fe3f9046acde14610ecf311caa7e4ac208",
+          "R2.AC2": "sha256:eb5c15050d6fe1a7c18ec5d2adbf81216e45ef11947cd6193913731b1e70ad4d",
+          "R2.AC3": "sha256:066e37c93dd6034c6b512110af2127f87fd32f188404df72a8a78e56b5ce1b34",
+          "R2.AC4": "sha256:e760229d599672a55a21a67129cd54a9cad939d1d587294a9a5d17e28baf8b46",
+          "R2.AC5": "sha256:1aaec6b5c3988a90c085bee47ae9ebf78726c489db303338e2ee7faf623af20e",
+          "R2.AC6": "sha256:2395ad5b57ed4c77c444025651f598beb77f05efaebee2190efa4cfa973abbcb",
+          "R2.AC7": "sha256:de63ed70bbdc08902c60c3d8020d045f484db38fff393ebd4e97ba9f76a81a0f",
+          "R2.AC8": "sha256:f5e173905a949e5a68892084f80b306046eb6ca1531d8340e5dc4a2eda4f2264",
+          "R2.AC9": "sha256:cf6d830a8db4565eeddce792a98f858fc6d0bbf1a8e8e24964637fda748b8e8b"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4cfdbf73a72be9fdbdeafa278cab19036591409468068bbb1f39c337771d1409",
+          "duration_ms": 312
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC2_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:625fe950904048c4e2024cf9df639ad951b304f4b56ab89c6892c4729a1241dd",
+          "duration_ms": 130
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC3_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ada4295009a3883b40863df666b82eacf1effdf222115b74083295d0fe809080",
+          "duration_ms": 135
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC4_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d1de5dd25f36fb10dffae3be57cb80cd3a05002c40ebb87219adefcff56ba434",
+          "duration_ms": 140
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:020df8a1eb77ef31514d94739f65df1f4fbd55517194df90fd381bd34d26a851",
+          "duration_ms": 128
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC6_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7e43298c2306dfd91898a799f5ef1195aa53a69d2d5ced92511c6cb75f3fd103",
+          "duration_ms": 128
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC7_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:edc568eb899fb9154b3420513a86a7d603d60592a59ea2f31bcf741b3a39ba40",
+          "duration_ms": 129
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC8_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c35af6bd4eb7c3da2405523445a1f4a84c7d27a2cb12b31cc0bacd04b0fcf947",
+          "duration_ms": 136
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC9_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0e552285d3d1d18367dc67af06a96b298d2c43289d721c6967144cf0150d3c57",
+          "duration_ms": 190
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R2_AC10_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:de3c239dfcc8df48c1727153cf8995e27e4218e34c1eeafa654352fa986f9e61",
+          "duration_ms": 132
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_NFR1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:05775f7fd0bd6fb85df34f8fdf6d7c1768a33b5501e7e1ac08a822aa10a69eb2",
+          "duration_ms": 131
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:15:38Z"
+    }
+  }
+}
