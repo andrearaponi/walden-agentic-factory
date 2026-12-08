@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T07:39:29Z
-last_modified: 2026-12-08T07:39:29Z
-approved_fingerprint: sha256:ed5a88041620369437c3816d63872a24f99630bf9e37f9410c3b6754f4408f9e
+status: in-review
+approved_at: 
+last_modified: 2026-12-08T08:34:44Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -51,6 +51,7 @@ In this document:
 - *the round 0 of a phase* of an item is the last `review.round` event of that item whose `round` is 0 and whose `on` is that phase;
 - *the integration head* of a repository is the `HEAD` of `wt/<repo>/_integration` of the factory folder;
 - *the merge of a request* is the oldest commit of the first-parent chain of the integration head that comes after the `against` of a `merge.requested`, whose parents other than the first include the `commit` of that request; a request whose commit went in by a fast-forward has none;
+- *the board path* of an item is `board/<id>-<name>.md`, where `<name>` is its feature or, when it has none, the last folder of the path of its first worktree, as `board-views` writes the board of an item (its R1.AC5); for the item of a call of `factory item add` it is made from the id, the `--feature` and the first `--worktree` of the call;
 - *the text of a board* is the text that the feature `board-views` gives for the board of an item or of a round step, computed from the log (its R9);
 - *a view error* is the error that the views of `board-views` return when they cannot write a file after the event is in the log (its R1.AC6): it names the file and the `seq` of the event.
 
@@ -128,6 +129,8 @@ In this document:
    - Acceptance check: for an item with worktrees in `walden-factory` and `walden`, `--commit 66fed9d` and `--commit other=66fed9d` each exit 1, the log does not grow, and the output names `walden-factory` and `walden`.
 9. `R3.AC9` IF the path of a worktree given to `factory item add` as `<repo>=<path>` is not `wt/<repo>/<name>` of the factory folder, with one folder `<name>` below `wt/<repo>`, THEN the system SHALL refuse the call with a message that names `wt/<repo>/<name>`.
    - Acceptance check: `--worktree walden-factory=../walden-factory`, `--worktree walden-factory=/tmp/x`, `--worktree walden-factory=wt/walden/x` and `--worktree walden-factory=wt/walden-factory/a/b` each exit 1, the log does not grow, and the output names `wt/walden-factory/<name>`; `--worktree walden-factory=wt/walden-factory/x` appends `item.added`.
+10. `R3.AC10` IF the board path of the item of a call of `factory item add` is, ignoring case, the board path of an item of the log with another id, dropped or not, THEN the system SHALL refuse the call with a message that names that item and its board path.
+    - Acceptance check: with item `A` of feature `event-log` in the log, `factory item add A-event --feature log …`, `factory item add a --feature event-log …` and `factory item add a-event --worktree walden-factory=wt/walden-factory/log …` without `--feature` each exit 1, the log does not grow, and the output names `A` and `board/A-event-log.md`; the second call is refused the same way after an `item.dropped` of `A`; `factory item add A-event --feature other …` appends `item.added`; `factory item add A --feature event-log …`, the same id, gets the refusal of `R4.AC1`, from the check of `event-log`.
 
 ### R4 The events of the items
 
@@ -378,7 +381,7 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
 - `C3` **Contracts that stay.** `state/panes.tsv` (name, pane, tab, separated by TABs), `team.tsv` (name, role, kind, skills, arguments; `#off ` and `#` lines are not rows), the Herdr commands `herdr agent list`, `herdr agent prompt <target> <text>` and `herdr notification show <title> --body <text>`, `walden review approve <feature> --phase <phase>`, and `walden status <feature> --json` with its `status` and `fresh` per document are read and called as they are. Walden refuses a second approval of a phase that is approved (checked with v0.16.1 on 2026-12-07).
 - `C4` **`bin/approve.sh` stays** in this release, unchanged. `factory approve` keeps its checks: the worktree is `wt/<repo>/<name>` of the factory, compared on real paths (`R8.AC15`), the `_` worktree, the round 0 without a blocker or a major, the round 0 that names a commit of each repository, the committed text, the same body as round 0 read, and nothing committed. It adds one: the requirements, when they have a round 0, are held to it as a design is.
 - `C5` **Go rules of the repository.** `gofmt -l` prints nothing, and `go vet ./...` and `go test ./...` pass; the binary is never committed.
-- `C6` **On `board-views`.** The views that every append writes, the text of a board (its R9), the closing line of a round (its R5.AC4) and the view error (its R1.AC6) come from `board-views`. The commands pass its views to each append, print its text in `factory show`, and report its view error as `R12.AC6` says. The closing line that `factory review submit` prints (`R6.AC5`) equals the one of its R5.AC4.
+- `C6` **On `board-views`.** The views that every append writes, the board path of an item and the rule that two board paths equal ignoring case are one path, for which its views write neither board (its R1.AC5), the text of a board (its R9), the closing line of a round (its R5.AC4) and the view error (its R1.AC6) come from `board-views`. The commands pass its views to each append, print its text in `factory show`, and report its view error as `R12.AC6` says. The closing line that `factory review submit` prints (`R6.AC5`) equals the one of its R5.AC4.
 
 ## Out Of Scope
 
