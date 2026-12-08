@@ -10,6 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
+	"github.com/andrearaponi/walden-agentic-factory/internal/walden"
 )
 
 // Env is what a call of the binary gets from outside.
@@ -19,6 +24,10 @@ type Env struct {
 	Stdin          io.Reader
 	Exe            string // the path of the executable, for the default factory folder
 	Now            func() time.Time
+
+	Herdr  herdr.Client                         // nil: herdr.CLI{}
+	Walden walden.Client                        // nil: walden.CLI{}
+	After  func(time.Duration) <-chan time.Time // the clock of the time limits; nil: time.After
 }
 
 // Command is one command of the binary.
@@ -37,7 +46,18 @@ type Context struct {
 	Factory string        // the factory folder
 	Flags   *flag.FlagSet // the options, parsed
 	Args    []string      // the arguments that are not options
+
+	log      appender
+	views    func(board.Event, *board.State) error // what every append writes after the event
+	actor    *actor
+	show     string        // "factory show <scope>", once the log is known to have it
+	again    string        // the command that finishes a call of several writes
+	written  []board.Event // the events that the call appended
+	warnings []string      // printed on standard error when the call ends
 }
+
+// testHook lets a test of this package replace what a command writes with.
+var testHook func(*Context)
 
 // The exit statuses.
 const (
@@ -52,6 +72,29 @@ func (r refusal) Error() string { return string(r) }
 
 // Refuse is the error of a command that will not do what it was asked.
 func Refuse(format string, a ...any) error { return refusal(fmt.Sprintf(format, a...)) }
+
+type refusalNext struct{ message, next string }
+
+func (r *refusalNext) Error() string { return r.message }
+
+// RefuseNext is a refusal that ends with the command to run instead.
+func RefuseNext(next, format string, a ...any) error {
+	return &refusalNext{message: fmt.Sprintf(format, a...), next: next}
+}
+
+type wrongCall string
+
+func (w wrongCall) Error() string { return string(w) }
+
+// Wrong is the error of a call that the command finds to be wrong after its
+// options are read: it exits 2 with the usage.
+func Wrong(format string, a ...any) error { return wrongCall(fmt.Sprintf(format, a...)) }
+
+// unchecked is the error of a command that could not check what it must: it
+// exits 2, as scripts/approve.sh does.
+type unchecked string
+
+func (u unchecked) Error() string { return string(u) }
 
 // Main runs one call of the binary and returns its exit status.
 func Main(env Env) int {
@@ -83,11 +126,44 @@ func Main(env Env) int {
 	if *factory == "" {
 		*factory = filepath.Dir(filepath.Dir(env.Exe))
 	}
-	if err := command.Run(&Context{Env: env, Factory: *factory, Flags: fs, Args: args}); err != nil {
-		fmt.Fprintln(env.Stderr, err)
-		return exitRefused
+	if env.Herdr == nil {
+		env.Herdr = herdr.CLI{}
 	}
-	return exitOK
+	if env.Walden == nil {
+		env.Walden = walden.CLI{}
+	}
+	if env.After == nil {
+		env.After = time.After
+	}
+	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args}
+	c.log = roundLog{dir: *factory, now: env.Now}
+	c.views = view.New(*factory, env.Stderr).FollowUp
+	if testHook != nil {
+		testHook(c)
+	}
+	err = command.Run(c)
+	for _, warning := range c.warnings {
+		fmt.Fprintln(env.Stderr, warning)
+	}
+	var (
+		bad    wrongCall
+		cannot unchecked
+		next   *refusalNext
+	)
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.As(err, &bad):
+		return wrong(env, usage, "%s", string(bad))
+	case errors.As(err, &cannot):
+		fmt.Fprintf(env.Stderr, "factory: %s\n", string(cannot))
+		return exitWrong
+	case errors.As(err, &next):
+		fmt.Fprintf(env.Stderr, "%s\nnext: %s\n", next.message, next.next)
+	default:
+		fmt.Fprintln(env.Stderr, err)
+	}
+	return exitRefused
 }
 
 // mainGroup answers a call that names no command: help for a group of commands,
