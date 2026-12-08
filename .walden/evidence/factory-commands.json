@@ -1814,6 +1814,173 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T07:01:39Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:97ab43991a35a989c00aebe69dce778cf62ea957a8f178a927f1e1c574b4f93c",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:7bbeab2e272f403ce41e97fa1786149b478af651aae9b49a2fe965e0f9a0c7d9"
+      },
+      "requirements_fingerprint": "sha256:6d41e9122eb9968c05be21e0130510df508e7672542ef72f676050bea8ce3e45",
+      "design_fingerprint": "sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab",
+      "tasks_fingerprint": "sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94",
+      "code_identity": "sha256:7bbeab2e272f403ce41e97fa1786149b478af651aae9b49a2fe965e0f9a0c7d9",
+      "tree": {
+        "commit": "3fc3fd78e74e3c2d6e0abcc0b503e5c2694c3ba8",
+        "paths": {
+          "internal/cli/commands.go": "100644:40dcf9533691875ba7564627111cae55facbf48d",
+          "internal/cli/help.go": "100644:d5aa3a39404469dd5a523ced38994f89488e22a9",
+          "internal/cli/help_test.go": "100644:1d241c7cb879db72d00549811ab66573d898c77f",
+          "internal/cli/items.go": "100644:8d3d031ffbde3e750ddb2a49972b2f16ee828e13",
+          "internal/cli/scope.go": "100644:dd06e074a530f39ddcd65e014b11031f565a560c",
+          "internal/cli/show.go": "100644:0a00824df5e22b1fbb914984151f62ca0eaaa601"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R10.AC6": "sha256:82231cc03b2c7f29f78516836767deaf4d4463820de0c91a8917322c66b6f622",
+          "R11.AC3": "sha256:24621447597bfe0483f96e14b592563178541522d8b499fcea5d729b4c0307d8",
+          "R11.AC4": "sha256:45639a3a5a098befdbd551bb8119ffa49b59f800f78bfb032c2b9022330c3299",
+          "R11.AC5": "sha256:a6fcec66367e114a5cffa75963dbeaedb543f6128a7b6fd2ee3cb05b1c32aed4",
+          "R11.AC6": "sha256:da79d947b4b9e88934672e8b2d31efed86ec614fb96c8636ab5c87642b33e8dd",
+          "R11.AC8": "sha256:39e58e89e1fb1344446acab6986bad9013fcf17d98b8ba8dffc011f7c8004a4a",
+          "R12.AC2": "sha256:27eb8726021c36e1de216b6c7ec4bbfd8ad26048979bbb15f4acc95755853cb0",
+          "R12.AC3": "sha256:8fd297ea359ad7b81468cec7c872152bb04435258ae2665ac06b66d5940b23e3"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R10_AC6_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:857a16bc3a5a6288dfc1ae2f8f9426920866921ed8326de4105f06f6e1561971",
+          "duration_ms": 229
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC3_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e588f5b7187d9ab4b619af25f162e227fefb93a0bea209224f244d66133519d6",
+          "duration_ms": 143
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC4_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:84af9b966b2195332fc36a5fdf16de87e68e637d1e71b2a8e862bb5d9dbd8b27",
+          "duration_ms": 142
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC5_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:24673acf22b69e192da1ecb1876cfb7a8ee5113265bdffa5f4eef4085ec3c8cb",
+          "duration_ms": 140
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC6_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a1c294f642ea0001207d6e20c588f6aee347d3c8f5ce5814d9d9aa3ae8ca7856",
+          "duration_ms": 145
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC8_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6919dadd66a1249f7776c5373413eca5b1588a7b43605a97ac8468d86848f8a0",
+          "duration_ms": 161
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R12_AC2_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d7dbc59cb14b7e76b3df21344a683f0eff93ab751c5ebb26135d01823a09442a",
+          "duration_ms": 240
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R12_AC3_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e519171db92d36bc5c1c429a84f70eaf8a8ecd46f83e6a0e1d73f2ce9bdfb08f",
+          "duration_ms": 156
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:02:22Z"
     }
   }
 }

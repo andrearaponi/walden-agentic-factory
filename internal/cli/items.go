@@ -264,8 +264,11 @@ func (c *Context) held(command string) (scope, string, error) {
 	}
 	step := track.Step.Step
 	if command == "done" && board.ReviewStep(step) {
-		return scope{}, "", RefuseNext("factory review submit",
-			"factory done: %s is a review step: it closes with factory review submit", step)
+		refused := Refuse("factory done: %s is a review step: it closes with factory review submit", step)
+		if c.actor.role == reviewer {
+			refused = RefuseNext("factory review submit", "%v", refused)
+		}
+		return scope{}, "", refused
 	}
 	if named != "" && named != step {
 		return scope{}, "", Refuse("factory %s: the step you hold of %s is %s, not %s", command, s.name(), step, named)

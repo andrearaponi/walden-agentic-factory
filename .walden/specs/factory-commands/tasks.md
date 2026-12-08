@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T07:01:39Z
+last_modified: 2026-12-08T07:02:22Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -346,7 +346,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R12_AC5_"
       covers: ["R12.AC5"]
 
-- [ ] 8. Check the arguments of `show`, print `help` per role, and name the command to run instead
+- [x] 8. Check the arguments of `show`, print `help` per role, and name the command to run instead
   - Requirements: `R10.AC6`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC8`, `R12.AC2`, `R12.AC3`
   - Design: Architecture ("`factory show` and `factory help`", "The command to run instead", "Who may run what")
   - Verification:

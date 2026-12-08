@@ -29,7 +29,7 @@ type scope struct {
 // scope finds the scope of an item id, or of the round step when there is none,
 // and sends a later refusal of the call to read it.
 func (c *Context) scope(state *board.State, id, roundStep string) (scope, error) {
-	if id == "" {
+	if id == "" && roundStep != "" {
 		c.show = "factory show --step " + roundStep
 		return scope{step: roundStep}, nil
 	}
