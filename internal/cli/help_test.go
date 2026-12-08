@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"reflect"
 	"strconv"
@@ -51,6 +52,14 @@ func TestCommands_R11_AC3_UnknownItem(t *testing.T) {
 	f.addItem("B", "factory-commands", "factory-commands", "walden-factory")
 	f.addItem("E", "", "go-build", "walden-factory")
 	f.refused(pSpec, args("show Z"), "Z", "A, B, E", "next: factory help spec")
+	// A command that only reads does not resolve the actor: for a pane that
+	// no row names, that would ask Herdr.
+	f.refused("w9:p9", args("show Z"), "next: factory --help")
+	f.refused(noPane, args("show Z"), "next: factory help assistant")
+	f.refused("w9:p9", args("show A"), "next: factory --help")
+	if got := f.herdr.Calls(); len(got) != 0 {
+		t.Fatalf("a read asked Herdr: %v", got)
+	}
 	f.write(f.at("board", "events.jsonl"), "not a log\n")
 	f.refused(pSpec, args("show A"), "next: factory log verify")
 }
@@ -282,6 +291,83 @@ func TestCommands_R12_AC2_TheCommandToRunInstead(t *testing.T) {
 		if r := f.refused(pOrch, c.call); !strings.HasSuffix(r.stderr, "\nnext: "+c.next+"\n") {
 			t.Errorf("%v: %q", c.call, r.stderr)
 		}
+	}
+	refusalsOfApprovals(t)
+}
+
+// refusalsOfApprovals are the rows of R12.AC2 that need a state of their own:
+// the refusals of an approval, and a call that fails after its first write.
+func refusalsOfApprovals(t *testing.T) {
+	t.Helper()
+	// read is item A, specified, with a clean round 0 of the design.
+	read := func(t *testing.T) (*fixture, string) {
+		f, dir := approvable(t)
+		f.readRound("design", at(f.head(dir)))
+		return f, dir
+	}
+	for _, c := range []struct {
+		criterion string
+		state     func(t *testing.T) *fixture
+		says      string // what tells this refusal from another
+	}{
+		{"R8.AC1", func(t *testing.T) *fixture {
+			f := newFixture(t)
+			f.worktree("walden-factory", "_integration")
+			f.addItem("A", feature, "_integration", "walden-factory")
+			return f
+		}, "not the worktree of an item"},
+		{"R8.AC4", func(t *testing.T) *fixture {
+			f, dir := read(t)
+			f.readRound("design", at(f.head(dir)), "major")
+			return f
+		}, "1 major"},
+		{"R8.AC5", func(t *testing.T) *fixture {
+			f, dir := read(t)
+			replaceIn(f, spec(dir, "design.md"), "The design.md.", "Another sentence.")
+			return f
+		}, "not committed"},
+		{"R8.AC6", func(t *testing.T) *fixture {
+			f, dir := read(t)
+			replaceIn(f, spec(dir, "design.md"), "The design.md.", "Another sentence.")
+			f.gitIn(dir, "commit", "-q", "-a", "-m", "change")
+			return f
+		}, "changed after round 0"},
+		{"R8.AC9", func(t *testing.T) *fixture {
+			f, dir := read(t)
+			f.walden.Refuses = map[string]error{dir: errors.New("no proof")}
+			return f
+		}, "Walden did not approve"},
+		{"R8.AC12", func(t *testing.T) *fixture {
+			f, _ := approvable(t)
+			f.readRound("design", at("0123abc"))
+			return f
+		}, "which round 0 names"},
+		{"R8.AC15", func(t *testing.T) *fixture {
+			f := newFixture(t)
+			f.put("wf-orchestrator", "item.added", "A", map[string]any{"title": "t", "kind": "feature", "source": "s",
+				"feature": feature, "worktrees": []any{map[string]any{"repo": "walden-factory", "path": "../outside",
+					"branch": "main", "base": "origin/main"}}}, "")
+			return f
+		}, "of this factory"},
+	} {
+		f := c.state(t)
+		r := f.refused(noPane, args("approve A design"), c.says)
+		if !strings.HasSuffix(r.stderr, "\nnext: factory show A\n") {
+			t.Errorf("%s:\n%swant next: factory show A", c.criterion, r.stderr)
+		}
+	}
+
+	f, first, second := both(t)
+	f.worktree("walden-factory", "_integration")
+	f.worktree("walden", "_integration")
+	f.commit(first, "a.txt", "a\n")
+	f.commit(second, "b.txt", "b\n")
+	left := 1
+	testHook = func(c *Context) { c.log = failingLog{appender: c.log, left: &left} }
+	defer func() { testHook = nil }()
+	r := f.run(pOrch, "merge", "request", "A")
+	if r.code != 1 || !strings.HasSuffix(r.stderr, "\nnext: factory merge request A\n") {
+		t.Errorf("R12.AC5: exit %d\n%s", r.code, r.stderr)
 	}
 }
 

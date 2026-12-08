@@ -100,22 +100,44 @@ func (c *Context) resolveActor() error {
 	if err != nil {
 		return err
 	}
-	c.actor = &actor{name: name, role: assistant}
-	if name == assistant {
-		return nil
-	}
-	team, err := c.team()
+	role, err := c.roleOf(name)
 	if err != nil {
 		return err
 	}
-	c.actor.role = ""
+	c.actor = &actor{name: name, role: role}
+	return nil
+}
+
+// roleOf is the role of an actor: the assistant's own, or the one of its row of
+// team.tsv, or none.
+func (c *Context) roleOf(name string) (string, error) {
+	if name == assistant {
+		return assistant, nil
+	}
+	team, err := c.team()
+	if err != nil {
+		return "", err
+	}
 	for _, m := range team {
 		if m.name == name {
-			c.actor.role = m.role
-			break
+			return m.role, nil
 		}
 	}
-	return nil
+	return "", nil
+}
+
+// rowOfPane is the agent that state/panes.tsv names for a pane, or nothing.
+func (c *Context) rowOfPane(pane string) (string, error) {
+	rows, err := c.rows("state", "panes.tsv")
+	if err != nil {
+		return "", err
+	}
+	for _, row := range rows {
+		if len(row) >= 2 && row[1] == pane && row[0] != "" {
+			return row[0], nil
+		}
+	}
+	return "", nil
 }
 
 // paneAgent is the name of the agent of the pane of the caller. A pane that no
@@ -126,14 +148,8 @@ func (c *Context) paneAgent() (string, error) {
 	if pane == "" {
 		return assistant, nil
 	}
-	rows, err := c.rows("state", "panes.tsv")
-	if err != nil {
-		return "", err
-	}
-	for _, row := range rows {
-		if len(row) >= 2 && row[1] == pane && row[0] != "" {
-			return row[0], nil
-		}
+	if name, err := c.rowOfPane(pane); err != nil || name != "" {
+		return name, err
 	}
 	agents, err := within(c, herdrLimit, func(ctx context.Context) ([]herdr.Agent, error) {
 		return c.Env.Herdr.Agents(ctx)

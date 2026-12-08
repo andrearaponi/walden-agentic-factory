@@ -42,10 +42,11 @@ func show(c *Context) error {
 			found = found || item.ID == id
 		}
 		if !found {
-			return Refuse("factory show: no item %q. The items of the log are: %s", id, strings.Join(ids, ", "))
+			return RefuseNext(c.helpOfPane(), "factory show: no item %q. The items of the log are: %s",
+				id, strings.Join(ids, ", "))
 		}
 	}
 	// The text of a board comes from the package of the views, which is not
 	// part of the binary yet.
-	return Refuse("factory show: this build cannot print a board yet")
+	return RefuseNext(c.helpOfPane(), "factory show: this build cannot print a board yet")
 }

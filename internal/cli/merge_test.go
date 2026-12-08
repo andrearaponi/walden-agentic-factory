@@ -174,6 +174,10 @@ func TestCommands_R9_AC5_NoMergeOfTheRequest(t *testing.T) {
 	f.ok(pOrch, "merge", "request", "A")
 	f.gitIn(integration, "merge", "-q", "--ff-only", f.head(item))
 	f.refused(noPane, args("merge done A"))
+	// The next merge has the item's commit as its first parent: it is not the
+	// merge of the request.
+	f.mergeInto(integration, f.otherBranch("walden-factory", "other"))
+	f.refused(noPane, args("merge done A"), "no merge of")
 }
 
 func TestCommands_R9_AC6_WhichRepository(t *testing.T) {

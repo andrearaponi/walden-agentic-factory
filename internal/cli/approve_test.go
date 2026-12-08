@@ -181,6 +181,16 @@ func TestCommands_R8_AC5_TextThatIsNotCommitted(t *testing.T) {
 	replaceIn(f, spec(dir, "design.md"), "last_modified:", "last_modified: now")
 	f.ok(noPane, "approve", "A", "design")
 
+	// The text that round 0 read, put back over a later commit and not
+	// committed: it is what the reviewer read, and still not a commit.
+	f, dir = approvable(t)
+	f.readRound("design", at(f.head(dir)))
+	replaceIn(f, spec(dir, "design.md"), "The design.md.", "Another sentence.")
+	f.gitIn(dir, "commit", "-q", "-a", "-m", "change")
+	replaceIn(f, spec(dir, "design.md"), "Another sentence.", "The design.md.")
+	f.refused(noPane, args("approve A design"), "design.md", "not committed")
+	noWalden(t, f)
+
 	// A document that the commit does not have.
 	f, dir = approvable(t)
 	f.gitIn(dir, "rm", "-q", "--cached", spec(dir, "design.md"))
@@ -230,6 +240,22 @@ func TestCommands_R8_AC7_ApprovesWhereItIsNot(t *testing.T) {
 		if !strings.Contains(text, line) {
 			t.Errorf("walden does not hold %q:\n%s", line, text)
 		}
+	}
+	staleApproval(t)
+}
+
+// staleApproval is the case of R8.AC7 of a document approved and then changed.
+func staleApproval(t *testing.T) {
+	f, dir := approvable(t)
+	approveBefore(t, dir, "design")
+	f.gitIn(dir, "commit", "-q", "-a", "-m", "approved")
+	replaceIn(f, spec(dir, "design.md"), "The design.md.", "Another sentence.")
+	f.gitIn(dir, "commit", "-q", "-a", "-m", "change")
+	f.readRound("design", at(f.head(dir)))
+	// The fake refuses a document that its front matter says is approved.
+	f.refused(noPane, args("approve A design"), "Walden did not approve")
+	if got := approvalsIn(f); !reflect.DeepEqual(got, []string{dir}) {
+		t.Fatalf("approvals in %v", got)
 	}
 }
 
@@ -397,6 +423,7 @@ func TestCommands_R8_AC15_AWorktreeOfTheFactory(t *testing.T) {
 func TestCommands_R10_AC3_PromptTheOrchestrator(t *testing.T) {
 	f, dir := approvable(t)
 	f.readRound("design", at(f.head(dir)))
+	f.write(f.at("team.tsv"), "wf-spec\tspec\tclaude\tnone\t-\n"+fixtureTeam)
 	f.ok(noPane, "approve", "A", "design")
 	wantSent(t, f, sent("agent prompt", "wf-orchestrator",
 		"factory: the design of A is approved. Read it with: factory show A"))
