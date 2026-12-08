@@ -29,7 +29,8 @@ var commands = []Command{
 func init() {
 	commands = append(commands, noteCommand, signalCommand,
 		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand,
-		reviewSubmitCommand, findingLeaveCommand)
+		reviewSubmitCommand, findingLeaveCommand,
+		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand)
 }
 
 func version(c *Context) error {

@@ -17,6 +17,13 @@ func (c *Context) prompt(agent, text string) {
 	})
 }
 
+// notify shows a notification for someone who has no pane to prompt.
+func (c *Context) notify(who, title, body string) {
+	c.send(fmt.Sprintf("notify %s of %q", who, body), func(ctx context.Context) error {
+		return c.Env.Herdr.Notify(ctx, title, body)
+	})
+}
+
 func (c *Context) send(what string, call func(context.Context) error) {
 	_, err := within(c, herdrLimit, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, call(ctx)

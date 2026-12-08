@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:12:36Z
+last_modified: 2026-12-08T03:13:19Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -193,7 +193,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R6_AC6_"
       covers: ["R6.AC6"]
 
-- [ ] 5. Ask, answer and decide; drop an item; hold and resume the round
+- [x] 5. Ask, answer and decide; drop an item; hold and resume the round
   - Requirements: `R1.AC4`, `R1.AC5`, `R2.AC5`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R5.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R10.AC2`, `R10.AC4`, `R13.AC1`, `R13.AC2`
   - Design: Architecture ("The actor": `--by`; "Text, files and commits"; "The commands"; "Prompts and notifications")
   - Verification:
