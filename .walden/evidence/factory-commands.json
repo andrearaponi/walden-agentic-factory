@@ -136,6 +136,123 @@
       "result": "passed",
       "verified_at": "2026-12-07T20:45:56Z"
     },
+    "11": {
+      "task_fingerprint": "sha256:f082c23a819f0336ed8bcf4c47f6db7c2456d7a8c786a6268ca20e9b0823ca19",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:081ecca91b2379d026e7006dd5e4dc3cd2d5568e82011fc3d10e8a994311b327"
+      },
+      "requirements_fingerprint": "sha256:ed5a88041620369437c3816d63872a24f99630bf9e37f9410c3b6754f4408f9e",
+      "design_fingerprint": "sha256:0b20702d8b0f4a51aaa69a7bf93ac313319e10768d1ca1267c72caa37c228d8b",
+      "tasks_fingerprint": "sha256:2e35fad2c19482a64ee90fdde176c899d2f367b8af0e894f98874fc02afd70a5",
+      "code_identity": "sha256:081ecca91b2379d026e7006dd5e4dc3cd2d5568e82011fc3d10e8a994311b327",
+      "tree": {
+        "commit": "4ca56fda2b878cacf8edcf56fb159c2772841791",
+        "paths": {
+          "internal/cli/help_test.go": "100644:0f906f8781ff0756e75eadb2c95e2a60e6efaabe",
+          "internal/cli/merge.go": "100644:deade6bb1e806b76741edaff89951d66234fbab5",
+          "internal/cli/merge_test.go": "100644:f81914e3ffbe1143eb97a394f7a84211e7d4532a",
+          "internal/cli/review.go": "100644:30aadac4e402cb166cb18b83550e04c13a148654",
+          "internal/cli/review_test.go": "100644:0b6b4df088163f3e43859c60c79ca8f3af00532d"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R12.AC2": "sha256:27eb8726021c36e1de216b6c7ec4bbfd8ad26048979bbb15f4acc95755853cb0",
+          "R2.AC10": "sha256:d1190e8190f2e6f4dc07bc94604e04cd701ab722145a4b4c75cca0946751b229",
+          "R9.AC5": "sha256:ef6d18e5b789c351d670fb79cbc1afaf2a826959fca822b4e4f99f177055d863",
+          "R9.AC7": "sha256:6b86627ca82526dd1b6b1ec1f432f9ff788ff8a80d22efed48d78b3ce9cf3325"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R2_AC10_OnlyTheHolder",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:626f5cc3e8bc506c832dbae52c22c74f63b6b1e9c2032610a90c58cd2fa5fb5d",
+          "duration_ms": 203
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R9_AC5_SecondMergeDone",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f3003c2c9fc8ba0a4094e779270a152df717333595ae67c8e322839952959a98",
+          "duration_ms": 195
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R9_AC7_OnlyTheLastRequest",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fb9c5d54b9fbbb131de1a961ab06d9bb263a3bf390ac2b5a8abb0f714c14d5bf",
+          "duration_ms": 213
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R9_AC7_AfterTheMerge",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e67caad58fd7ad1a6d4f804fb6bc346f39097b01f6dc456c1aa0d718971514b4",
+          "duration_ms": 246
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R12_AC2_NotTheHolder",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b773147709decd99d6034e3771a0af22a96f1fdb2bbb524908d92f4fec57147c",
+          "duration_ms": 164
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:41:45Z"
+    },
     "2": {
       "task_fingerprint": "sha256:cc61e9a62cfd8f2c61f0c06d370f93ebcb4c68aa2c7551019449be392124041b",
       "task_fingerprint_scheme": "walden/task-definition/v2",

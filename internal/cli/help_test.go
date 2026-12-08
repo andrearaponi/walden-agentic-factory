@@ -402,3 +402,12 @@ func readFile(t *testing.T, path string) string {
 	}
 	return string(content)
 }
+
+func TestCommands_R12_AC2_NotTheHolder(t *testing.T) {
+	f, dir := reviewing(t)
+	second := f.secondReviewer()
+	r := f.refused(second, submit(f.roundFile(round(0, f.head(dir))), "A"), "wf-reviewer holds")
+	if !strings.HasSuffix(r.stderr, "\nnext: factory show A\n") {
+		t.Errorf("stderr %q", r.stderr)
+	}
+}

@@ -39,6 +39,12 @@ func reviewSubmit(c *Context) error {
 	if err != nil {
 		return err
 	}
+	// A second reviewer, or a wrong item id, must not close another reviewer's
+	// step. With no open step there is no holder, and the check of the log answers.
+	if track := s.track(state); track != nil && track.Step != nil && track.Step.Holder != c.actor.name {
+		return Refuse("factory review submit: %s holds the open step of %s, not %s",
+			track.Step.Holder, s.name(), c.actor.name)
+	}
 	data, text, err := c.decodeFile("review submit")
 	if err != nil {
 		return err

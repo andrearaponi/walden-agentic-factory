@@ -277,3 +277,62 @@ func TestCommands_R12_AC5_SecondAppendFails(t *testing.T) {
 		t.Errorf("repo %v", got)
 	}
 }
+
+func TestCommands_R9_AC5_SecondMergeDone(t *testing.T) {
+	f, item, integration := merging(t)
+	f.ok(pOrch, "merge", "request", "A")
+	f.mergeInto(integration, f.head(item))
+	f.ok(noPane, "merge", "done", "A")
+	f.refused(noPane, args("merge done A"), "already recorded", "next: factory show A")
+}
+
+func TestCommands_R9_AC7_OnlyTheLastRequest(t *testing.T) {
+	f, item, integration := merging(t)
+	x := f.head(item)
+	f.ok(pOrch, "merge", "request", "A")
+	f.commit(item, "b.txt", "later\n")
+	f.ok(pOrch, "merge", "request", "A")
+	f.gitIn(item, "reset", "-q", "--hard", x)
+
+	before := f.seq()
+	f.ok(pOrch, "merge", "request", "A")
+	if got := f.types(before); !reflect.DeepEqual(got, []string{"merge.requested"}) {
+		t.Fatalf("events %v", got)
+	}
+	wantRequest(t, f, f.last(), "walden-factory", item, integration)
+}
+
+func TestCommands_R9_AC7_AfterTheMerge(t *testing.T) {
+	f, item, integration := merging(t)
+	f.ok(pOrch, "merge", "request", "A")
+	f.mergeInto(integration, f.head(item))
+	f.ok(noPane, "merge", "done", "A")
+
+	nothing := func() {
+		t.Helper()
+		before := f.seq()
+		f.ok(pOrch, "merge", "request", "A")
+		if got := f.types(before); len(got) != 0 {
+			t.Fatalf("events %v", got)
+		}
+		if phase := f.item("A").Phase; phase != "integrated" {
+			t.Fatalf("phase %q", phase)
+		}
+	}
+	nothing()
+	// A commit that nobody was assigned to make asks for nothing either.
+	f.commit(item, "b.txt", "later\n")
+	nothing()
+
+	// Assigned again, the item can be asked for again.
+	f.assigned("A", "wf-implementer", "fixes", "code")
+	before := f.seq()
+	f.ok(pOrch, "merge", "request", "A")
+	if got := f.types(before); !reflect.DeepEqual(got, []string{"merge.requested"}) {
+		t.Fatalf("events %v", got)
+	}
+	// The new request has no merge.done of its own yet.
+	merge := f.mergeInto(integration, f.head(item))
+	f.ok(noPane, "merge", "done", "A")
+	wantDone(t, f, "walden-factory", merge, integration, true)
+}

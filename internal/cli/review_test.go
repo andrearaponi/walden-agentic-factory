@@ -188,3 +188,38 @@ func TestCommands_R6_AC6_LeaveAFinding(t *testing.T) {
 	f.ok(pOrch, "finding", "leave", "1.1", "--reason", "later")
 	wantEvent(t, f.last(), "finding.left", "wf-orchestrator", "", `{"finding":"1.1","reason":"later"}`)
 }
+
+// secondReviewer adds a reviewer with a pane of its own to the team.
+func (f *fixture) secondReviewer() (pane string) {
+	f.write(f.at("team.tsv"), fixtureTeam+"wf-reviewer2\treviewer\tclaude\tnone\t-\n")
+	f.write(f.at("state", "panes.tsv"), fixturePanes+"wf-reviewer2\tw1:p6\tw1:t1\n")
+	return "w1:p6"
+}
+
+func TestCommands_R2_AC10_OnlyTheHolder(t *testing.T) {
+	f, dir := reviewing(t)
+	second := f.secondReviewer()
+	file := f.roundFile(round(0, f.head(dir), finding("minor", "One")))
+	f.refused(second, submit(file, "A"), "wf-reviewer holds")
+	// Another role gets the refusal of its role, which names no holder.
+	if r := f.refused(pOrch, submit(file, "A")); strings.Contains(r.stderr, "wf-reviewer") {
+		t.Errorf("stderr %q names the holder", r.stderr)
+	}
+	f.ok(pRev, submit(file, "A")...)
+	wantType(t, f, "review.round")
+
+	// With no open step there is no holder: the check of the log answers.
+	f = newFixture(t)
+	dir = f.itemA()
+	f.refused(pRev, submit(f.roundFile(round(0, f.head(dir))), "A"), "has no open review step")
+
+	// The integration review has no item, and a holder all the same.
+	f = newFixture(t)
+	integration := f.worktree("walden-factory", "_integration")
+	second = f.secondReviewer()
+	f.assigned("", "wf-reviewer", "integration", "")
+	content := round(1, f.head(integration))
+	content["on"] = "code"
+	f.refused(second, submit(f.roundFile(content)), "wf-reviewer holds")
+	f.ok(pRev, submit(f.roundFile(content))...)
+}
