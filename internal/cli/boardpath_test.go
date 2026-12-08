@@ -26,6 +26,8 @@ func TestCommands_R3_AC10_SharedBoardPath(t *testing.T) {
 		newItem("A-event", "log", "z"),
 		newItem("a", "event-log", "z"),
 		newItem("a-event", "", "log"),
+		// Of several worktrees the first names the board.
+		append(newItem("a-event", "", "log"), "--worktree", "walden=wt/walden/x"),
 	}
 	for _, call := range shared {
 		f.refused(pOrch, call, "item A ", "board/A-event-log.md")
