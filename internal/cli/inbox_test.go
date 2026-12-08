@@ -410,15 +410,21 @@ func TestWait_R9_AC1_MachineZone(t *testing.T) {
 	f.assigned("A", "wf-spec", "design", "")
 	f.putAt(at, "wf-spec", "step.done", "A", map[string]any{"step": "design"}, "")
 	s := processes(t, f)
-	inbox := s.command(pOrch, "inbox")
-	inbox.Env = append(inbox.Env, "TZ="+tz)
-	p := s.start(inbox)
-	if code := p.status(); code != 0 {
-		t.Fatalf("%d %q", code, p.stderr.String())
-	}
 	want := " " + at.In(machine).Format("15:04") + " wf-spec step.done A design\n"
-	if got := p.stdout.String(); !strings.Contains(got, want) {
-		t.Fatalf("with TZ=%s: %q, want a line with %q", tz, got, want)
+	// A wait and then an inbox, each with the event new for it.
+	for _, name := range []string{"wait", "inbox"} {
+		cmd := s.command(pOrch, name)
+		cmd.Env = append(cmd.Env, "TZ="+tz)
+		p := s.start(cmd)
+		if code := p.status(); code != 0 {
+			t.Fatalf("%s: %d %q", name, code, p.stderr.String())
+		}
+		if got := p.stdout.String(); !strings.Contains(got, want) {
+			t.Fatalf("%s with TZ=%s: %q, want a line with %q", name, tz, got, want)
+		}
+		if err := os.Remove(f.cursorFile(orch)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -433,8 +439,18 @@ func TestWait_R9_AC1_ReviewRound(t *testing.T) {
 	if !strings.HasPrefix(closing, "DONE A review @ walden-factory=") {
 		t.Fatalf("the closing line that submit printed: %q", closing)
 	}
-	got := f.ok(pOrch, "inbox").stdout
-	if want := " wf-reviewer review.round A " + closing + "\n"; !strings.Contains(got, want) {
+	want := " wf-reviewer review.round A " + closing + "\n"
+	if got := f.ok(pOrch, "inbox").stdout; !strings.Contains(got, want) {
 		t.Fatalf("inbox: %q, want a line with %q", got, want)
+	}
+	// The same event, new again, for a wait, which no agent gives a report.
+	for name, pane := range paneOf {
+		f.herdr.Set(name, "working", 100, pane)
+	}
+	if err := os.Remove(f.cursorFile(orch)); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.launch(pOrch, "wait").result(); r.code != 0 || !strings.Contains(r.stdout, want) {
+		t.Fatalf("wait: %d %q %q, want a line with %q", r.code, r.stdout, r.stderr, want)
 	}
 }
