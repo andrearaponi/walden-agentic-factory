@@ -259,4 +259,39 @@ func TestCommands_R12_AC6_ViewError(t *testing.T) {
 	if got := f.herdr.Sent(); len(got) != prompts+1 || got[prompts].Method != "agent prompt" || got[prompts].Args[0] != "wf-reviewer" {
 		t.Errorf("the prompt of the assignment: %v", got[prompts:])
 	}
+
+	// An event that got a view error is among those already written when a
+	// later append of the same call fails.
+	f, dir = approvable(t)
+	f.readRound("design", at(f.head(dir)))
+	testHook = nil
+	f.ok(pOrch, "ask", "--approval", "A", "design")
+	if err := os.Remove(f.at("board", "A-event-log.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.mkdir("board", "A-event-log.md"); err != nil {
+		t.Fatal(err)
+	}
+	left := 1
+	testHook = func(c *Context) { c.log = failingLog{appender: c.log, left: &left} }
+	seq := f.seq()
+	r := f.run(noPane, "approve", "A", "design")
+	if r.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s", r.code, r.stderr)
+	}
+	number := strconv.FormatInt(seq+1, 10)
+	wantHolds(t, r.stderr, []string{"factory: event " + number + ": ", "already written: approval at seq " + number,
+		"run the same command again: factory approve A design"})
+}
+
+// A log that holds two items on one board path, which item add refuses to
+// write, leaves neither a board to show.
+func TestCommands_R11_AC1_NoPathForTheBoard(t *testing.T) {
+	f := newFixture(t)
+	f.addItem("A", "event-log", "event-log", "walden-factory")
+	f.addItem("A-event", "log", "log", "walden-factory")
+	r := f.refused(pSpec, args("show A"), "board/A-event-log.md")
+	if !strings.HasSuffix(r.stderr, "\nnext: factory help spec\n") {
+		t.Errorf("%swant next: factory help spec", r.stderr)
+	}
 }

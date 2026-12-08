@@ -45,16 +45,16 @@ func Render(events []board.Event, zone *time.Location) (*Set, error) {
 	// written.
 	shared := map[string]int{}
 	for _, it := range j.state.Items {
-		shared[strings.ToLower(itemPath(it))]++
+		shared[pathKey(BoardPath(it))]++
 	}
 	for _, it := range j.state.Items {
-		path := itemPath(it)
+		path := BoardPath(it)
 		set.scopes[it.ID] = path
 		switch n := name(it); {
 		case n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00"):
 			set.PathErrors = append(set.PathErrors, FileError{Path: path,
 				Err: fmt.Errorf("%q, the name of item %s, is not the name of a file", n, it.ID)})
-		case shared[strings.ToLower(path)] > 1:
+		case shared[pathKey(path)] > 1:
 			set.PathErrors = append(set.PathErrors, FileError{Path: path,
 				Err: fmt.Errorf("item %s shares this path with the board of another item", it.ID)})
 		default:
@@ -70,6 +70,14 @@ func Render(events []board.Event, zone *time.Location) (*Set, error) {
 	return set, nil
 }
 
-// itemPath is the path of the board of an item. No item id holds "@", so no
+// BoardPath is the path of the board of an item. No item id holds "@", so no
 // item has the path of a round step.
-func itemPath(it *board.Item) string { return "board/" + it.ID + "-" + name(it) + ".md" }
+func BoardPath(it *board.Item) string { return "board/" + it.ID + "-" + name(it) + ".md" }
+
+// SamePath says whether two board paths are one, for which neither board is
+// written.
+func SamePath(a, b string) bool { return pathKey(a) == pathKey(b) }
+
+// pathKey is what two paths of one file share, on a file system that does not
+// tell upper from lower case too.
+func pathKey(path string) string { return strings.ToLower(path) }

@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-08T07:39:29Z
-last_modified: 2026-12-08T07:39:29Z
-approved_fingerprint: sha256:0b20702d8b0f4a51aaa69a7bf93ac313319e10768d1ca1267c72caa37c228d8b
-source_requirements_approved_at: 2026-12-08T07:39:29Z
-source_requirements_fingerprint: sha256:ed5a88041620369437c3816d63872a24f99630bf9e37f9410c3b6754f4408f9e
+approved_at: 2026-12-08T08:39:03Z
+last_modified: 2026-12-08T08:39:03Z
+approved_fingerprint: sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e
+source_requirements_approved_at: 2026-12-08T08:39:03Z
+source_requirements_fingerprint: sha256:24e63d28bb5b63d45f86749bc7a4af8ba90dd11e5e6fe481254eb145597b91b3
 ---
 
 # Feature Design
@@ -27,11 +27,12 @@ Git has no fake: the tests make real repositories in `t.TempDir()` (`NFR2`). The
 
 ### What this feature needs from `board-views`
 
-Item C (`board-views`) writes the views and the text of a board; this feature calls them in two places and writes neither (`C6`). Its design names the package; this design needs three things of it, with these meanings:
+Item C (`board-views`) writes the views and the text of a board; this feature calls them and writes neither (`C6`). Its design names the package; this design needs four things of it, with these meanings:
 
 - the views as the follow-up of an append, the `func(board.Event, *board.State) error` that `eventlog.Log.Append` takes (`event-log` R2.AC5), built by `Main` with the factory folder and `Env.Stderr`, where the views say which file they kept (C's R8.AC3); C's design takes them as arguments of the function that builds the views, and reads no `os.Stderr` of its own, so the in-process tests of both items see the notice. Their error, after the event is written, is the view error of C's R1.AC6;
 - the text of a board, from the events of the log and the scope (an item, or a round step), with no generated line, or the error of `event-log` for a log that does not read (C's R9);
-- the closing line of a `review.round` as written (C's R5.AC4). `review submit` prints the line that this function gives for the event as written (its `seq`, ids and counts), which `append` returns also on a view error, so the terminal and the board print one line by construction (`R6.AC5`, `C6`).
+- the closing line of a `review.round` as written (C's R5.AC4). `review submit` prints the line that this function gives for the event as written (its `seq`, ids and counts), which `append` returns also on a view error, so the terminal and the board print one line by construction (`R6.AC5`, `C6`);
+- the board path of an item and the rule by which two board paths are one, for which its views write neither board (`internal/view/render.go`: `itemPath`, and the count of `strings.ToLower` of each path in `Render`). C's package keeps them unexported; this feature exports them as `BoardPath(*board.Item) string` (the former `itemPath`) and `SamePath(a, b string) bool` (the lower-case comparison), and `Render` counts its shared paths through `SamePath`'s key, so `item add` and the views cannot disagree on which paths collide (`R3.AC10`). It is the one change of this feature to a file of `board-views`, and it changes no behaviour of C (Shared files).
 
 If C's design gives them other names or arguments, `append.go` and `show.go` call those: the meanings above are what this design rests on.
 
@@ -109,7 +110,7 @@ These checks run on the state that the command reads before it appends; `eventlo
 - The values of `commits` of a round file go through the same steps: each key must be a repository of the scope and each value must match `^[0-9a-fA-F]{7,40}$` before any git call, or the round is refused naming `commits.<repo>`; each value is resolved with `rev-parse` in that repository's worktree of the scope, and for a round with no item checked with `IsAncestor` against the integration head; a value that does not resolve or is not integrated is refused naming it (`R3.AC2`), and the event holds the 40-digit names (`R3.AC5`, `NFR3`).
 - The worktrees of a scope are the `worktrees` of the item's `item.added`, as paths under the factory folder, or, for a round step, every `wt/<repo>/_integration` of the factory folder (`R3.AC7`, `R3.AC1`).
 
-`item add` checks each `--worktree <repo>=<path>`: the path, cleaned with `filepath.Clean`, must be relative and have exactly three parts `wt`, `<repo>` and a name, or the call is refused and names `wt/<repo>/<name>` (`R3.AC9`); so `..`, an absolute path, another repository's folder and a deeper folder never reach the log. A last folder that starts with `_` is refused (`R3.AC6`); a path that exists and is not the top of a git worktree (`git -C <path> rev-parse --show-toplevel`, compared after `filepath.EvalSymlinks`) is refused (`R3.AC3`); a path that does not exist is accepted. `--branch` is the branch of every worktree, by default the last folder of the first path; `--base` is their base, by default `origin/main`. `--feature` must match `^[a-z0-9][a-z0-9-]*$`, or the call is wrong, so that a feature never reaches Walden or git as an option (`NFR3`).
+`item add` checks each `--worktree <repo>=<path>`: the path, cleaned with `filepath.Clean`, must be relative and have exactly three parts `wt`, `<repo>` and a name, or the call is refused and names `wt/<repo>/<name>` (`R3.AC9`); so `..`, an absolute path, another repository's folder and a deeper folder never reach the log. A last folder that starts with `_` is refused (`R3.AC6`); a path that exists and is not the top of a git worktree (`git -C <path> rev-parse --show-toplevel`, compared after `filepath.EvalSymlinks`) is refused (`R3.AC3`); a path that does not exist is accepted. `--branch` is the branch of every worktree, by default the last folder of the first path; `--base` is their base, by default `origin/main`. `--feature` must match `^[a-z0-9][a-z0-9-]*$`, or the call is wrong, so that a feature never reaches Walden or git as an option (`NFR3`). After it reads the state, `item add` makes the board path of the new item with `BoardPath` from a `board.Item` holding only the id, the `--feature` and the worktrees of the call, and walks the items of the state, dropped ones included, since the views write a board for each of them: an item with another id whose `BoardPath` is the same by `SamePath` refuses the call, with a message that names that item and its board path, and `next: factory show <that item>` (`R3.AC10`). An item with the same id is left to the check of `event-log` (`R4.AC1`), which says that the id exists. The check runs before the append, as every check of this feature, so two `item add` at the same instant could both pass it (Failure Modes).
 <!-- assumed: Walden names features in kebab-case, so the pattern refuses no feature that Walden can hold; it is a shape check of NFR3, like the pattern of R3.AC4 for commits. -->
 
 ### The commands
@@ -201,7 +202,7 @@ The orchestrator is the first row of `team.tsv` with the role `orchestrator`. Ev
 Every refusal ends with a line `next: <command>`, chosen in this order (`R12.AC2`):
 
 1. the command that does what the caller tried: `factory review submit` for `R2.AC7`;
-2. `factory show <scope>`, when the call names a scope that the log has: the holder and step refusals, the git and disk refusals of R3 except at `item add`, the refusals of R8 and R9, and the checks of `event-log` that `R12.AC1` reports;
+2. `factory show <scope>`, when the call names a scope that the log has: the holder and step refusals, the git and disk refusals of R3 except at `item add`, the refusals of R8 and R9, `factory show <the other item>` for the shared board path of `R3.AC10`, and the checks of `event-log` that `R12.AC1` reports;
 3. `factory <command> --help` for a file that does not fit (`R5.AC5`, `R6.AC2` to `R6.AC4`, `R7.AC7`) and for `item add` (`R3.AC3`, `R3.AC6`, `R3.AC9`);
 4. otherwise `factory help <role of the actor>`, `factory help assistant` for the assistant, and `factory --help` for a caller without a role or in a foreign pane (`event-log` R10.AC1: `factory help` alone is a wrong call, `R11.AC6`).
 
@@ -222,6 +223,7 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **`factory show` prints the text of the board that `board-views` gives (chosen, STATUS q.19), or its own list of the texts in `seq` order (the approved R11.AC1 before this revision).** Design §7 of the round says that `show` gives the board's text; two renderings of one item would disagree on order and on marks, and the reader would not know which one the generated board holds. The cost: this feature now needs C's package, so C's views and text are merged into this worktree before the tasks of `show`, of the views in `append`, of `R12.AC6` and of the closing line of `R6.AC5` (Shared files).
 - **The merge of a request found on the first-parent chain after `against` (chosen), or the integration head (rejected).** The head is the item's merge only until the next merge; the assistant merges independent items as soon as they are ready, so `merge done` of the first would be refused for ever. The chain stops at `against`, so a merge of the same commit before the request is not taken.
 - **Round and question files decoded into a map and judged by the checks of `event-log` (chosen), or into structs (rejected).** A struct cannot tell a missing boolean or integer from its zero value. The checks of `event-log` already name every field with its path; checking the fields a second time here would be a second table to keep equal.
+- **A shared board path refused by `item add` through C's exported path rule (chosen), a copy of the rule in `internal/cli` (rejected), or C's views run on the log with the new event, looking for a path error (rejected).** A copy is a second rule that can drift from the one the views apply (`C1`, `C6`): the case that the views refuse and `item add` accepts is the defect of review finding 3.1. Running the views renders every board for one check, and their error names the path, not the other item that `R3.AC10` asks for.
 - **A view error as a warning with exit 0 (chosen), or as a refusal (rejected).** A refusal means nothing was written (`R12.AC1`); an agent that retries after it writes the event twice, or a question with a new number.
 
 ## Simplicity And Elegance Review
@@ -244,6 +246,7 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **A pane forged by an agent** writes in that pane's name (`NFR5`), as with `bin/approve.sh` today.
 - **`board-views` is late or changes its functions.** The tasks of `show`, of the views in `append` and of `R12.AC6` wait for C's implementation; the other tasks do not. A name or an argument that C's design changes moves only `append.go` and `show.go` (Architecture, "What this feature needs from `board-views`").
 - **A view error** leaves the views behind the log until the next append writes them (C's NFR3). The call exits 0 and says which `seq` is written, so the agent does not write it again (`R12.AC6`).
+- **A shared board path already in the log.** An `item.added` written before `R3.AC10`, by hand, or by two `item add` that read the state at the same instant leaves two items on one board path: the views write neither board, and every append warns (C's R1.AC5, `R12.AC6`). The log removes no item, so the round lives with it; `R3.AC10` stops only new calls. Accepted: the ids of a round are few and chosen by the orchestrator.
 - **A merge made by fast-forward** has no merge commit with the requested commit as a parent, so `merge done` refuses it (`R9.AC5`). The plan merges with `--no-ff`.
 
 ## Verification Plan
@@ -289,6 +292,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R3.AC7` | `assign C` of `requirements` and `preparation` before and after the worktree; `assign` of `integration` without `_integration` | exit, stderr, log | stated: names the path | example | inner loop | none |
 | `R3.AC8` | two-repository item, `--commit 66fed9d`, `--commit other=66fed9d` | exit, stderr, log bytes | stated: names both repositories | example | inner loop | none |
 | `R3.AC9` | `item add` with `../walden-factory`, an absolute path, `wt/walden/x`, `wt/walden-factory/a/b`; with `wt/walden-factory/x` | exit, stderr, log bytes, last type | stated: 1 naming `wt/walden-factory/<name>`; `item.added` | example | inner loop | none |
+| `R3.AC10` | `item.added` of A with feature `event-log` by `eventlog.Append`; `item add A-event --feature log`, `item add a --feature event-log`, `item add a-event` with worktree `wt/walden-factory/log` and no feature; the second again after an `item.dropped` of A; `item add A-event --feature other`; `item add A --feature event-log` | exit, stderr, log bytes, last type | stated: 1 naming `A` and `board/A-event-log.md` for the three and after the drop; `item.added` for `other`; 1 with the message of `event-log`'s id check for the same id | example | inner loop | needs `BoardPath` and `SamePath` exported from C's package (Architecture) |
 | `R4.AC1` | `item add A` twice | last event, then exit and log bytes | stated | example | inner loop | none |
 | `R4.AC2` | `assign A --to wf-reviewer --step round0 --on design --commit … --text …` | last event; state through `board.Fold` of the log read back | stated | example | inner loop | none |
 | `R4.AC3` | `--to reviewer` with one reviewer | `to` of the event | stated: that name | example | inner loop | none |
@@ -386,7 +390,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | --- | --- |
 | `R1` | `actor.go`: `resolveActor` from `HERDR_PANE_ID`, `state/panes.tsv` and Herdr's `agent list` under `Env.After`; `--by`; tests `TestCommands_R1_*` |
 | `R2` | `perm.go`, the table of who may run what, and the holder checks of `done`, `blocked`, `paused`; tests `TestCommands_R2_*` |
-| `R3` | `--commit` parsing, `internal/git.Resolve` and, for a round step, `internal/git.IsAncestor`; the worktree checks of `item add` and `assign`; tests on git repositories of the test |
+| `R3` | `--commit` parsing, `internal/git.Resolve` and, for a round step, `internal/git.IsAncestor`; the worktree checks of `item add` and `assign`; the board-path check of `item add` with `BoardPath` and `SamePath` of `board-views`; tests on git repositories of the test |
 | `R4` | the rows `item add`, `assign`, `done`, `blocked`, `paused`, `note`, `signal`, `drop`; tests `TestCommands_R4_*` |
 | `R5` | `--text`, `--file`, `--file -` and `decodeStrict`; tests `TestCommands_R5_*` |
 | `R6` | `review submit`, its printed ids and closing line, `finding leave`; tests `TestCommands_R6_*` |
@@ -412,5 +416,5 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 ### Shared files
 
 - `internal/cli/` of `event-log` (item A): this feature adds the fields `Herdr`, `Walden` and `After` to `Env`, the error `Wrong` with its exit 2 in `Main`, the new function `RefuseNext` (A's `Refuse` unchanged), and twenty rows to `commands.go`. A is merged first; this worktree already has A's approved design (merge 993b2a1), and the implementation starts on A's implementation.
-- The package of `board-views` (item C): this feature calls its views, its text of a board and its closing line of a round, and changes none of its files; C changes no file of `internal/cli`. **C is merged first** for these: C's implementation of its views, R9 and R5.AC4 is merged into this worktree (`git merge --no-ff`, recorded in both boards) before the tasks of `show` (`R11.AC1`, `R11.AC7`), of the views in `append` (`R12.AC6`), of the closing line (`R6.AC5`) and of the end-to-end proof. B's other tasks do not wait for C. This reverses the order that both designs assumed before STATUS q.19 (B first, C passing its views in `append.go`): B now depends on C.
+- The package of `board-views` (item C): this feature calls its views, its text of a board, its closing line of a round and its board path; C changes no file of `internal/cli`. This feature changes one file of C, `internal/view/render.go`, for `R3.AC10` (review finding 3.1): `itemPath` becomes the exported `BoardPath`, `SamePath` is added, and `Render` counts shared paths through it; C's tests are unchanged and pass. C is already integrated, so the change travels in this branch, merged after C; C's evidence goes stale with it and is verified again in the final verify, as after 0f8fb65. Item D (`factory-wait`) changes no file of `internal/view`. **C is merged first** for these: C's implementation of its views, R9 and R5.AC4 is merged into this worktree (`git merge --no-ff`, recorded in both boards) before the tasks of `show` (`R11.AC1`, `R11.AC7`), of the views in `append` (`R12.AC6`), of the closing line (`R6.AC5`) and of the end-to-end proof. B's other tasks do not wait for C. This reverses the order that both designs assumed before STATUS q.19 (B first, C passing its views in `append.go`): B now depends on C.
 - `internal/cli/prompt.go` and `internal/herdr`: item D (`factory-wait`) changes the prompts of `R10.AC1` to `R10.AC3` three ways: no prompt to an agent whose wait runs (D's R7.AC3); a record of a delivered prompt under `state/cursors/`, written by the prompting command (D's R7.AC5); the check, the prompt and the record under the addressee's lock `state/cursors/<agent>.lock`, with the folder made when missing and a prompt sent anyway when the lock is not taken (D's R7.AC6 to R7.AC9). It adds `herdr agent wait` and `herdr agent get` to `herdr.Client` and its fake. **B is merged first**, as D's `C2` says. `R11.AC2` of this feature (`show` and `help` leave `state/cursors/` as it was) does not forbid the record: it is written by the commands that prompt, not by `show` or `help`.
