@@ -47,11 +47,23 @@ func event(typ, item string, data map[string]any, text string) (board.Event, err
 }
 
 // append writes one event in the name of the caller, through the checks and the
-// lock of the log, and returns it as written.
+// lock of the log, then the views, and returns the event as written. A view
+// that cannot be written is a warning of the call: the event is in the log.
 func (c *Context) append(e board.Event) (board.Event, error) {
 	e.Actor = c.actor.name
-	written, err := c.log.Append(e, nil)
-	if err != nil {
+	var (
+		seen    board.Event // the event that the views got
+		viewErr error
+	)
+	written, err := c.log.Append(e, func(w board.Event, s *board.State) error {
+		seen, viewErr = w, c.views(w, s)
+		return viewErr
+	})
+	switch {
+	case viewErr != nil:
+		c.warnings = append(c.warnings, fmt.Sprintf("factory: event %d: %v", seen.Seq, viewErr))
+		written = seen
+	case err != nil:
 		return board.Event{}, err
 	}
 	c.written = append(c.written, written)

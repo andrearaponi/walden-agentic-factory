@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 // reviewScope is the round step of a review or a finding with no item.
@@ -39,6 +41,12 @@ func reviewSubmit(c *Context) error {
 	if err != nil {
 		return err
 	}
+	// A second reviewer, or a wrong item id, must not close another reviewer's
+	// step. With no open step there is no holder, and the check of the log answers.
+	if track := s.track(state); track != nil && track.Step != nil && track.Step.Holder != c.actor.name {
+		return Refuse("factory review submit: %s holds the open step of %s, not %s",
+			track.Step.Holder, s.name(), c.actor.name)
+	}
 	data, text, err := c.decodeFile("review submit")
 	if err != nil {
 		return err
@@ -69,6 +77,8 @@ func reviewSubmit(c *Context) error {
 	for _, f := range round.Findings {
 		fmt.Fprintf(c.Env.Stdout, "%s %s %s\n", f.ID, f.Severity, strings.ReplaceAll(f.Title, "\n", " "))
 	}
+	// The line that the board of the scope holds for this round.
+	fmt.Fprintln(c.Env.Stdout, view.ClosingLine(written))
 	return nil
 }
 

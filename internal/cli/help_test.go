@@ -56,7 +56,7 @@ func TestCommands_R11_AC3_UnknownItem(t *testing.T) {
 	// no row names, that would ask Herdr.
 	f.refused("w9:p9", args("show Z"), "next: factory --help")
 	f.refused(noPane, args("show Z"), "next: factory help assistant")
-	f.refused("w9:p9", args("show A"), "next: factory --help")
+	f.ok("w9:p9", args("show A")...)
 	if got := f.herdr.Calls(); len(got) != 0 {
 		t.Fatalf("a read asked Herdr: %v", got)
 	}
@@ -401,4 +401,13 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+func TestCommands_R12_AC2_NotTheHolder(t *testing.T) {
+	f, dir := reviewing(t)
+	second := f.secondReviewer()
+	r := f.refused(second, submit(f.roundFile(round(0, f.head(dir))), "A"), "wf-reviewer holds")
+	if !strings.HasSuffix(r.stderr, "\nnext: factory show A\n") {
+		t.Errorf("stderr %q", r.stderr)
+	}
 }

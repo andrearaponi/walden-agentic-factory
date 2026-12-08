@@ -110,16 +110,31 @@ func assignedLast(events []board.Event, item string) int64 {
 	return last
 }
 
-// requested says whether the log has this request since the last assignment: an
-// older one no longer lets the merge be recorded.
-func requested(item *board.Item, assigned int64, request map[string]any) bool {
-	for _, m := range item.Merges {
-		if !m.Done && m.Seq > assigned && m.Repo == request["repo"] && m.Commit == request["commit"] &&
-			m.Against == request["against"] {
-			return true
+// lastRequest is the last merge.requested of a repository, or nil, and whether
+// a merge.done of that repository follows it.
+func lastRequest(item *board.Item, repo any) (request *board.Merge, done bool) {
+	for i := range item.Merges {
+		switch m := &item.Merges[i]; {
+		case m.Repo != repo:
+		case m.Done:
+			done = true
+		default:
+			request, done = m, false
 		}
 	}
-	return false
+	return request, done
+}
+
+// requested says whether the last request of the repository leaves nothing to
+// ask. One older than the last assignment no longer lets a merge be recorded.
+// Otherwise a recorded merge is final, and only the same commit against the same
+// head is the same request.
+func requested(item *board.Item, assigned int64, request map[string]any) bool {
+	last, done := lastRequest(item, request["repo"])
+	if last == nil || last.Seq < assigned {
+		return false
+	}
+	return done || last.Commit == request["commit"] && last.Against == request["against"]
 }
 
 var mergeDoneCommand = Command{
@@ -147,14 +162,12 @@ func mergeDone(c *Context) error {
 		return Refuse("factory merge done: item %s has no worktree in %s: its repositories are %s",
 			s.id(), repo, repositories(all))
 	}
-	var request *board.Merge
-	for i := range s.item.Merges {
-		if m := &s.item.Merges[i]; !m.Done && m.Repo == repo {
-			request = m
-		}
-	}
+	request, done := lastRequest(s.item, repo)
 	if request == nil {
 		return Refuse("factory merge done: item %s has no merge.requested for %s", s.id(), repo)
+	}
+	if done {
+		return Refuse("factory merge done: the merge of item %s in %s is already recorded", s.id(), repo)
 	}
 	integration, head, err := c.integrationHead(repo)
 	if err != nil {

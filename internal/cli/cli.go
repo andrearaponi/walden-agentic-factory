@@ -15,6 +15,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden"
 )
 
@@ -56,6 +57,7 @@ type Context struct {
 	Args    []string      // the arguments that are not options
 
 	log      appender
+	views    func(board.Event, *board.State) error // what every append writes after the event
 	actor    *actor
 	show     string        // "factory show <scope>", once the log is known to have it
 	again    string        // the command that finishes a call of several writes
@@ -156,6 +158,7 @@ func Main(env Env) int {
 	}
 	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args}
 	c.log = roundLog{dir: *factory, now: env.Now}
+	c.views = view.New(*factory, env.Stderr).FollowUp
 	if testHook != nil {
 		testHook(c)
 	}
