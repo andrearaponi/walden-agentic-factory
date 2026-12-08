@@ -4,10 +4,13 @@ package cli
 // the log, takes no lock and writes no file.
 
 import (
+	"errors"
 	"flag"
+	"io"
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 var showCommand = Command{
@@ -46,7 +49,19 @@ func show(c *Context) error {
 				id, strings.Join(ids, ", "))
 		}
 	}
-	// The text of a board comes from the package of the views, which is not
-	// part of the binary yet.
-	return RefuseNext(c.helpOfPane(), "factory show: this build cannot print a board yet")
+	// The text is the one of the views, so that the terminal and the file of
+	// the board cannot disagree.
+	text, err := view.New(c.Factory, c.Env.Stderr).Text(id, step)
+	var (
+		none *view.NoBoardError
+		path *view.FileError
+	)
+	switch {
+	case errors.As(err, &none), errors.As(err, &path):
+		return RefuseNext(c.helpOfPane(), "factory show: %v", err)
+	case err != nil:
+		return RefuseNext("factory log verify", "factory show: %v", err)
+	}
+	_, err = io.WriteString(c.Env.Stdout, text)
+	return err
 }

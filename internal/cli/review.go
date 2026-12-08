@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 // reviewScope is the round step of a review or a finding with no item.
@@ -75,6 +77,8 @@ func reviewSubmit(c *Context) error {
 	for _, f := range round.Findings {
 		fmt.Fprintf(c.Env.Stdout, "%s %s %s\n", f.ID, f.Severity, strings.ReplaceAll(f.Title, "\n", " "))
 	}
+	// The line that the board of the scope holds for this round.
+	fmt.Fprintln(c.Env.Stdout, view.ClosingLine(written))
 	return nil
 }
 

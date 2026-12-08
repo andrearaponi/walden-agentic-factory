@@ -56,7 +56,7 @@ func TestCommands_R11_AC3_UnknownItem(t *testing.T) {
 	// no row names, that would ask Herdr.
 	f.refused("w9:p9", args("show Z"), "next: factory --help")
 	f.refused(noPane, args("show Z"), "next: factory help assistant")
-	f.refused("w9:p9", args("show A"), "next: factory --help")
+	f.ok("w9:p9", args("show A")...)
 	if got := f.herdr.Calls(); len(got) != 0 {
 		t.Fatalf("a read asked Herdr: %v", got)
 	}

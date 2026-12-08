@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:39:30Z
-last_modified: 2026-12-08T07:41:45Z
+last_modified: 2026-12-08T08:19:36Z
 approved_fingerprint: sha256:2e35fad2c19482a64ee90fdde176c899d2f367b8af0e894f98874fc02afd70a5
 source_design_approved_at: 2026-12-08T07:39:29Z
 source_design_fingerprint: sha256:0b20702d8b0f4a51aaa69a7bf93ac313319e10768d1ca1267c72caa37c228d8b
@@ -395,7 +395,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC2_NotTheHolder", "./internal/cli"]
       expect_output: "--- PASS: TestCommands_R12_AC2_NotTheHolder"
       covers: ["R12.AC2"]
-- [ ] 9. Pass the views of `board-views` to every append, report a view error, print the text of a board and the closing line of a round
+- [x] 9. Pass the views of `board-views` to every append, report a view error, print the text of a board and the closing line of a round
   - Requirements: `R2.AC6`, `R5.AC3`, `R6.AC5`, `R11.AC1`, `R11.AC2`, `R11.AC7`, `R12.AC6`, `NFR4`, `C6`
   - Design: Architecture ("What this feature needs from `board-views`", "What this feature adds to `internal/cli`": `append` and the view error, "`factory show` and `factory help`"), Shared files
   - Verification:
