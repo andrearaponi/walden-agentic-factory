@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:34:59Z
+last_modified: 2026-12-08T07:36:40Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -114,7 +114,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestWait_C3_HerdrPath"
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_NFR5_HerdrFake$", "./internal/herdr/herdrtest"]
       expect_output: "--- PASS: TestWait_NFR5_HerdrFake"
-- [ ] 5. Add `factory inbox` with the cursor of the actor, and the fields of `Env` and of the fixture
+- [x] 5. Add `factory inbox` with the cursor of the actor, and the fields of `Env` and of the fixture
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC6`, `R1.AC9`, `R2.AC1`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R9.AC1`, `R9.AC3`, `NFR3`
   - Design: Architecture ("`factory inbox [--since <seq>]`", "What a wait and an inbox print"), Verification Plan
   - Verification:

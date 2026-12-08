@@ -416,6 +416,237 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T07:34:59Z"
+    },
+    "5": {
+      "task_fingerprint": "sha256:c6f62c15ca8b7c6353537bb6824ad065e0a86c582757be6fcfe40f091e8e19b3",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:0909efe462311dbf8c4efb3e0f4a94be61ebee13d127585a2fa6855eeefd67ca"
+      },
+      "requirements_fingerprint": "sha256:747850b0fea7d9e42199602122ac9037c2a8c292ca175b15c3c0b4849d092db4",
+      "design_fingerprint": "sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333",
+      "tasks_fingerprint": "sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789",
+      "code_identity": "sha256:0909efe462311dbf8c4efb3e0f4a94be61ebee13d127585a2fa6855eeefd67ca",
+      "tree": {
+        "commit": "c86e7a599bda64f34b872b5e79e547028a1b9338",
+        "paths": {
+          "internal/cli/cli.go": "100644:ce01b87e9586d4e322a01f5faf60bb372741047a",
+          "internal/cli/commands.go": "100644:d660a9b2c64bc35a5fa9afdd5ccb88934d7c5a80",
+          "internal/cli/harness_test.go": "100644:5a9108c49b9958417be176b0f76d0c93823b00ca",
+          "internal/cli/inbox.go": "100644:c448192d46f978c95941460c124941da395c8129",
+          "internal/cli/inbox_test.go": "100644:bb37d2100c57068e3930e429fb2e447f5dab6016"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR3": "sha256:71a27eee2666ae84cf12d122002e068f6b9b88cc70d97b10bfe14dcb14e0afae",
+          "R1.AC1": "sha256:20296bcac0dcd7d7dc4c06838c4c0c4fdc0fa562cb274be7e4eba3db5d8aa89a",
+          "R1.AC2": "sha256:908d7a6096888b8da1989dc37b3f610f8fd1c24f3569b46c0701309e1749a315",
+          "R1.AC3": "sha256:1c0fb278d813c5c291928bb786a574b262b3e0b6cd9659a8a92b3c69e1b39ccf",
+          "R1.AC6": "sha256:9b213e5c07062c76f53272558953f8b208be94de9a2d519d06ebac82bfd2f22d",
+          "R1.AC9": "sha256:6a3d43ac101b0383d414bf59d4a323831dbaf2d78235838d2a00e9d7e78653c1",
+          "R2.AC1": "sha256:65751400743e5efbd06bfaff27b894dfbed189e36765d605f102b7e78ce75c5a",
+          "R8.AC1": "sha256:545b7b9204acd59e90f5bb9f2316ff56def57990d797ccb876c92f5dc434c1ea",
+          "R8.AC2": "sha256:f8f786be4a944711624f42679242316a4d8949095e865e56e6affbdc3ebcebf6",
+          "R8.AC3": "sha256:2594b93d873fc9f6c33f342cd5a26c88974820acc669e808fe9fae20728e0999",
+          "R8.AC4": "sha256:0ba40ea6bb8f4e0b89cac6319bc072ec9123385f7bfc5aed798b0210f95364dc",
+          "R9.AC1": "sha256:570c620073579a3e07d96961f8718f97fe5f7d2e198225928481dc55c2305a45",
+          "R9.AC3": "sha256:19e1081e497eb8197d22a6dee150733477d7520fd07786a694d6ff28e7c59be5"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC1_Inbox$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a4266695c90ed9ed9c8cd35251c14edc4defc3979d1027fa53ab1db96ae46816",
+          "duration_ms": 139
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC2_CursorsFolder$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:996cbec5c5a3be65716b8583ee10e720eb28896b847ddaeba045463092ee815a",
+          "duration_ms": 143
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC3_ThreeInboxes$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b9305a3a6439e1bb42a9f3b4ee2898fa41ece9b5d210aadc3357ad19157dc219",
+          "duration_ms": 146
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC6_BadCursor$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:184db61c0485ad88cac7078e15b7b05e748dd7eca1ffe265a44ae4d0cda6a474",
+          "duration_ms": 148
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R1_AC9_RangeLine$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:75671415a09e859301e50d2683a92f02387d88b4f845a56dc7661106ea4423e9",
+          "duration_ms": 145
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R2_AC1_Inbox$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c69096c9b5f8b9765a95dd3be8768054ad69e60c91ff732c5ef1367e2f94405f",
+          "duration_ms": 163
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R8_AC1_Inbox$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8e9963f776df1164bcdd39d61cf16cbfe882bea8eeefd9344df655563e681435",
+          "duration_ms": 148
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R8_AC2_NothingNew$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:54be2afd400f740bdd923cff80449cea083c26b86099ed4a1aa85b944bc3b47e",
+          "duration_ms": 143
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R8_AC3_NoHerdr$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:123c32cc8214e0d96efad08549676870514c66fdceed4e32585fa0884f9e39b9",
+          "duration_ms": 148
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R8_AC4_Since$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:de29f4bdef9fdc1341c8d69ce6c61f433b4fd41d676e016be089cfe120ff0c72",
+          "duration_ms": 144
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R9_AC1_Inbox$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0bac52f383bd21d613d8d2b06ed32a1fd5a3bc7f289df2bb2da2c2b89021dd66",
+          "duration_ms": 148
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R9_AC3_ShowLine$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b800a10ce32a775cabde04e97eb78b44b61a27c48e5a0cffdf17fba2c6f4e68f",
+          "duration_ms": 149
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:36:40Z"
     }
   }
 }
