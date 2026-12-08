@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T08:10:15Z
-last_modified: 2026-12-08T08:10:15Z
+last_modified: 2026-12-08T08:12:37Z
 approved_fingerprint: sha256:a0cc917fda63a73d0397a8d8d309a34cf0fc076b0d44ea8ad43aee83510a6254
 source_design_approved_at: 2026-12-08T08:10:15Z
 source_design_fingerprint: sha256:559fc78c62905df6e023c8ce17f5bbac943fcacc71bd01b1722ec5df6a2fd428
@@ -279,7 +279,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "[ -d internal/view/testdata ] || { echo 'no testdata'; exit 1; }; hits=$(grep -rnE '/home/|/Users/|[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$hits\" ]; then printf '%s\\n' \"$hits\"; exit 1; fi; echo 'internal/view names no machine path or address'"]
       expect_output: "internal/view names no machine path or address"
       covers: ["C5"]
-- [ ] 8. Keep the fields of a question below its log line, and prove every carried string in a view
+- [x] 8. Keep the fields of a question below its log line, and prove every carried string in a view
   - Requirements: `R2.AC10`, `R10.AC5`, `NFR4`
   - Design: Architecture ("Render"), Failure Modes And Tradeoffs ("Strings that no view shows"), Verification Plan
   - Notes: This task follows code review round 1, finding 1.1, on the code of tasks 1 to 7. Below the log line of a `question.asked` in `board/STATUS.md`, the quoted line of the question and its fields comes before the event's `text`, built by the function that writes the tail of the question line of `R2.AC8`. The quoted line is written with the place of a quote under STATUS `## Log`, not the place of the question's list, so `factory paused` in it is marked (reading 0.53). `TestBoardViews_R2_AC10_QuestionFields` states by hand the lines of `R2.AC10`'s check, before and after the answer, `&#102;actory paused` included. `TestBoardViews_R10_AC5_FreeText` decodes each event's `data` from the log as JSON and takes the free texts of `R10.AC5`'s list by type and key, written once in the test as that list, the options and the findings one by one; it skips no `seq`, and the skip of seq 42 in `TestBoardViews_R10_AC5_Words` goes. Commits, worktree paths and the other strings that the shapes write in their own form or not at all are not in the list (reading 0.52). The fixture's answered question without an item gets every optional field of `question.asked` (requirements, the fixture round). The kept `board/STATUS.md` in `testdata/round/kept/` is typed again by hand with the new lines, and the hand-written `STATUS.md` in `testdata/round/hand/` gets the same quoted lines if `R11.AC6` compares that part. The tests of `R10.AC3`, `R11.AC1` and `R6.AC2` run again because the new lines are in the views they read. Code needed: tasks 1 to 7, in this worktree; nothing of `factory-commands`.

@@ -209,12 +209,6 @@ func TestBoardViews_R10_AC5_Words(t *testing.T) {
 		}
 		carried := []string{e.Text}
 		for _, key := range []string{"title", "reason", "question", "answer", "decision", "fact", "source"} {
-			// A question stays in the view while it is open, and in the board of its
-			// item. Question 4, of seq 42, has no item and is answered: the shapes of
-			// R2.AC7 and R2.AC8 keep its answer only.
-			if key == "question" && e.Seq == 42 {
-				continue
-			}
 			carried = append(carried, fmt.Sprint(orNothing(data[key])))
 		}
 		for _, text := range carried {
@@ -242,6 +236,95 @@ func orNothing(value any) any {
 		return ""
 	}
 	return value
+}
+
+// freeTexts is the list of R10.AC5: the keys of the data of each type whose
+// strings a view keeps. A review.round has them in each of its findings.
+var freeTexts = map[string][]string{
+	"item.added":        {"title", "source", "scope"},
+	"step.blocked":      {"reason"},
+	"finding.left":      {"reason"},
+	"review.round":      {"title", "place", "detail"},
+	"question.asked":    {"question", "options", "recommended", "reason", "risk", "waiting", "default"},
+	"question.answered": {"answer"},
+	"decision":          {"decision"},
+	"lock.incident":     {"incident"},
+	"signal":            {"fact", "source"},
+}
+
+// keptFreeTexts looks in the views and in the Signals block for every free text
+// of the log, and notes in seen the type and key of each one.
+func keptFreeTexts(t *testing.T, f *factory, seen map[string]bool) {
+	t.Helper()
+	set, err := Render(f.events(), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []string{decoded(strings.Join(set.Signals, "\n"))}
+	for _, file := range set.Files {
+		all = append(all, decoded(string(file.Bytes)))
+	}
+	for _, e := range f.events() {
+		var data map[string]any
+		if len(e.Data) > 0 {
+			if err := json.Unmarshal(e.Data, &data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		look := func(key string, value any) {
+			values, list := value.([]any)
+			if !list {
+				values = []any{value}
+			}
+			for _, v := range values {
+				text, _ := v.(string)
+				words := strings.Join(strings.Fields(text), " ")
+				if words == "" {
+					continue
+				}
+				seen[e.Type+" "+key] = true
+				kept := false
+				for _, view := range all {
+					kept = kept || strings.Contains(view, words)
+				}
+				if !kept {
+					t.Errorf("seq %d %s: no view keeps %s %q", e.Seq, e.Type, key, text)
+				}
+			}
+		}
+		if !((e.Type == "lock.run" || e.Type == "signal") && e.Item == nil) {
+			look("text", e.Text)
+		}
+		objects := []any{data}
+		if e.Type == "review.round" {
+			objects, _ = data["findings"].([]any)
+		}
+		for _, object := range objects {
+			fields, _ := object.(map[string]any)
+			for _, key := range freeTexts[e.Type] {
+				look(key, fields[key])
+			}
+		}
+	}
+}
+
+func TestBoardViews_R10_AC5_FreeText(t *testing.T) {
+	seen := map[string]bool{}
+	keptFreeTexts(t, fixtureRound(t, false), seen)
+	// the fixture round has no scope of an item and no incident of the lock
+	f := newFactory(t)
+	f.add("wf-orchestrator", "item.added", "S", `{"title":"t","kind":"maintenance","source":"s",`+
+		`"scope":"nothing beyond the views","worktrees":[{"repo":"walden-factory","path":"wt/walden-factory/s",`+
+		`"branch":"s","base":"a477c97"}]}`)
+	f.add("assistant", "lock.incident", "", `{"resource":"wf-suite","incident":"the holder died"}`)
+	keptFreeTexts(t, f, seen)
+	for typ, keys := range freeTexts {
+		for _, key := range keys {
+			if !seen[typ+" "+key] {
+				t.Errorf("no %s of a %s was looked for", key, typ)
+			}
+		}
+	}
 }
 
 // closingWord matches a line that a reader of 0.3.1 could take for the closing

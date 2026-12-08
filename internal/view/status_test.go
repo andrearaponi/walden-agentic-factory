@@ -299,6 +299,31 @@ func TestBoardViews_R2_AC9_Log(t *testing.T) {
 	})
 }
 
+// The fields of a question stay below its log line, answered or not.
+func TestBoardViews_R2_AC10_QuestionFields(t *testing.T) {
+	f := newFactory(t)
+	f.add("wf-orchestrator", "question.asked", "", `{"audience":"operator","blocking":true,`+
+		`"question":"Was the factory paused overnight?","options":["yes","later"],"recommended":"yes",`+
+		`"reason":"two readings"}`, "see the review")
+	f.add("wf-orchestrator", "question.asked", "", `{"audience":"assistant","blocking":false,`+
+		`"question":"Keep the old file?","default":"keep it","risk":"low","waiting":"the release"}`)
+	want := []string{
+		"- 2026-12-07 09:00 — wf-orchestrator: question 1 for operator",
+		"> Was the &#102;actory paused overnight? Options: yes; later. Recommended: yes, because two readings.",
+		"> see the review",
+		"- 2026-12-07 09:01 — wf-orchestrator: question 2 for assistant",
+		"> Keep the old file? Decided by default: keep it. Risk: low. Waiting behind it: the release.",
+	}
+	equalLines(t, "the log of the open questions", section(t, f.status(), "## Log")[1:], want)
+	f.add("assistant", "question.answered", "", `{"number":1,"answer":"later","by":"operator","changed":true}`)
+	f.add("assistant", "question.answered", "", `{"number":2,"answer":"keep it","by":"assistant"}`)
+	got := section(t, f.status(), "## Log")[1:]
+	if len(got) < len(want) {
+		t.Fatalf("the log after the answers: %q", got)
+	}
+	equalLines(t, "the log after the answers", got[:len(want)], want)
+}
+
 func TestBoardViews_R2_AC10_LogText(t *testing.T) {
 	f := newFactory(t)
 	f.add("assistant", "round.hold", "", "", "weekly limit")

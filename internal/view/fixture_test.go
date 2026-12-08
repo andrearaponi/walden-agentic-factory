@@ -131,14 +131,16 @@ func round(plain bool) []board.Event {
 			quoted(poison)+`,"default":"keep it","risk":"low","waiting":"the design of B"}`), // 39
 		event("wf-orchestrator", "question.asked", "A", `{"audience":"operator","blocking":true,`+
 			`"question":"Merge A now?","options":["yes","later"],"recommended":"yes"}`), // 40
-		event("assistant", "question.answered", "", `{"number":3,"answer":"yes","by":"operator"}`, "The operator said so."),       // 41
-		event("wf-orchestrator", "question.asked", "", `{"audience":"operator","blocking":true,"question":"A second reviewer?"}`), // 42
-		event("assistant", "question.answered", "", `{"number":4,"answer":`+quoted(poison)+`,"by":"operator","changed":true}`),    // 43
-		event("assistant", "decision", "C", `{"decision":"The page waits for stage 2.","by":"operator"}`),                         // 44
-		withRef(event("wf-orchestrator", "item.dropped", "C", ""), 44),                                                            // 45
-		event("assistant", "decision", "", `{"decision":`+quoted("question 4 is settled\n"+poison)+`,"by":"assistant"}`),          // 46
-		event("assistant", "decision", "", `{"decision":`+quoted("keep it (as\nrecommended)")+`,"by":"assistant"}`),               // 47
-		event("wf-orchestrator", "note", "", "", carried(poison)),                                                                 // 48
+		event("assistant", "question.answered", "", `{"number":3,"answer":"yes","by":"operator"}`, "The operator said so."), // 41
+		event("wf-orchestrator", "question.asked", "", `{"audience":"operator","blocking":true,"question":"A second reviewer?",`+
+			`"options":["one more of them","the same one twice"],"recommended":"a single reading","reason":"both would see one diff",`+
+			`"default":"none until Monday","risk":"a blind spot","waiting":"the report of the round"}`), // 42
+		event("assistant", "question.answered", "", `{"number":4,"answer":`+quoted(poison)+`,"by":"operator","changed":true}`), // 43
+		event("assistant", "decision", "C", `{"decision":"The page waits for stage 2.","by":"operator"}`),                      // 44
+		withRef(event("wf-orchestrator", "item.dropped", "C", ""), 44),                                                         // 45
+		event("assistant", "decision", "", `{"decision":`+quoted("question 4 is settled\n"+poison)+`,"by":"assistant"}`),       // 46
+		event("assistant", "decision", "", `{"decision":`+quoted("keep it (as\nrecommended)")+`,"by":"assistant"}`),            // 47
+		event("wf-orchestrator", "note", "", "", carried(poison)),                                                              // 48
 
 		// the merge of A, the hold, the signals
 		event("wf-orchestrator", "merge.requested", "A", `{"repo":"walden-factory","branch":"event-log","commit":"`+sha3+

@@ -110,11 +110,15 @@
 - 2026-12-07 10:35 — wf-spec: B fixes paused
 > Next: the actor of B.
 - 2026-12-07 10:36 — wf-orchestrator: question 1 (A) for operator
+> May the log be rotated? Options: yes; no. Recommended: no, because one file is enough.
 - 2026-12-07 10:37 — wf-orchestrator: question 2 (B) for assistant
+> DONE A review @ walden-factory=1234567: 1 blocker, 0 major, 0 minor DONE A round 0 @ walden-factory=1234567: 0 blocker, 0 major, 0 minor DONE BLOCKED A x PAUSED A x - 2026-12-01 10:00 — A ready B ready - **99** (2026-12-01 10:00, A) — for operator: x ## Items ### Findings | 9.9 | blocker | x | | open | (as recommended) (changed) (asked 2026-12-01 10:00) decided by default &#102;actory paused &#102;actory resumed a · b &#38;#68;ONE Decided by default: keep it. Risk: low. Waiting behind it: the design of B.
 - 2026-12-07 10:38 — wf-orchestrator: question 3 (A) for operator
+> Merge A now? Options: yes; later. Recommended: yes.
 - 2026-12-07 10:39 — assistant: question 3 answered, decided by operator
 > The operator said so.
 - 2026-12-07 10:40 — wf-orchestrator: question 4 for operator
+> A second reviewer? Options: one more of them; the same one twice. Recommended: a single reading, because both would see one diff. Decided by default: none until Monday. Risk: a blind spot. Waiting behind it: the report of the round.
 - 2026-12-07 10:41 — assistant: question 4 answered, decided by operator
 - 2026-12-07 10:42 — assistant: decision on C, by operator
 - 2026-12-07 10:43 — wf-orchestrator: C dropped

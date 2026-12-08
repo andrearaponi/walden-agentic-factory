@@ -171,32 +171,37 @@ func (j *journal) openQuestions(blocking bool, zone *time.Location) []string {
 		if q.Item != "" {
 			item = ", " + q.Item
 		}
-		line := fmt.Sprintf("- **%d** (%s%s) — for %s: %s",
-			q.Number, localTime(q.Asked, zone), item, q.Audience, inline(q.Question, p))
-		if len(q.Options) > 0 {
-			options := make([]string, len(q.Options))
-			for n, option := range q.Options {
-				options[n] = inline(option, p)
-			}
-			line += " Options: " + strings.Join(options, "; ") + "."
-		}
-		if q.Recommended != "" {
-			line += " Recommended: " + inline(q.Recommended, p)
-			if q.Reason != "" {
-				line += ", because " + inline(q.Reason, p)
-			}
-			line += "."
-		}
-		for _, field := range []struct{ label, value string }{
-			{"Decided by default", q.Default}, {"Risk", q.Risk}, {"Waiting behind it", q.Waiting},
-		} {
-			if field.value != "" {
-				line += " " + field.label + ": " + inline(field.value, p) + "."
-			}
-		}
-		out = append(out, line)
+		out = append(out, fmt.Sprintf("- **%d** (%s%s) — for %s: %s",
+			q.Number, localTime(q.Asked, zone), item, q.Audience, questionFields(q, p)))
 	}
 	return out
+}
+
+// questionFields is a question and the fields it has, on one line.
+func questionFields(q *board.Question, p place) string {
+	line := inline(q.Question, p)
+	if len(q.Options) > 0 {
+		options := make([]string, len(q.Options))
+		for n, option := range q.Options {
+			options[n] = inline(option, p)
+		}
+		line += " Options: " + strings.Join(options, "; ") + "."
+	}
+	if q.Recommended != "" {
+		line += " Recommended: " + inline(q.Recommended, p)
+		if q.Reason != "" {
+			line += ", because " + inline(q.Reason, p)
+		}
+		line += "."
+	}
+	for _, field := range []struct{ label, value string }{
+		{"Decided by default", q.Default}, {"Risk", q.Risk}, {"Waiting behind it", q.Waiting},
+	} {
+		if field.value != "" {
+			line += " " + field.label + ": " + inline(field.value, p) + "."
+		}
+	}
+	return line
 }
 
 func (j *journal) statusLog(zone *time.Location) []string {
@@ -206,6 +211,9 @@ func (j *journal) statusLog(zone *time.Location) []string {
 			continue
 		}
 		out = append(out, "- "+localTime(e.At, zone)+" — "+e.Actor+": "+summary(e, inStatusLog))
+		if e.Type == "question.asked" { // its fields stay once it is answered
+			out = append(out, "> "+questionFields(j.question(e.number("number")), inStatusQuote))
+		}
 		out = append(out, quote(e.Text, inStatusQuote)...)
 	}
 	return out
