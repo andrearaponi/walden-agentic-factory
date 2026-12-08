@@ -125,6 +125,101 @@
       "result": "passed",
       "verified_at": "2026-12-08T07:42:02Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:3a64585aecf1588cec3f1dbaaf84f70667c7162700a15f33017345e47365ffb8",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:0b0a0b9808d3b1eb9fd67e85edce78a1b56069287bd09acbb8cedc9b741c1549"
+      },
+      "requirements_fingerprint": "sha256:ed5a88041620369437c3816d63872a24f99630bf9e37f9410c3b6754f4408f9e",
+      "design_fingerprint": "sha256:0b20702d8b0f4a51aaa69a7bf93ac313319e10768d1ca1267c72caa37c228d8b",
+      "tasks_fingerprint": "sha256:2e35fad2c19482a64ee90fdde176c899d2f367b8af0e894f98874fc02afd70a5",
+      "code_identity": "sha256:0b0a0b9808d3b1eb9fd67e85edce78a1b56069287bd09acbb8cedc9b741c1549",
+      "tree": {
+        "commit": "0f8fb652810e7d64831e9328f96922fe74ba08bb"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:3fbd993110fc68e4f0be44c134a9b6185936c91d8e93960e284d38686c7223fe",
+          "C5": "sha256:d7a566d83da5d5a14b4bffb99034183b68d684f4552dd1085bb9fcaef7c9e2e6",
+          "NFR1": "sha256:b59a560499e1ca40031ec842c2c8a7f382e24743159613c5eac4bd1593e147d1",
+          "NFR2": "sha256:58eb53defad5f2682bc5232c3ccb98287c4c02975f712722fd251d350c90686c",
+          "NFR3": "sha256:e276eb5ef5bc26bc9bde92524ac2e5ca7db0864e0530dfbcb38b34b243db7cd4"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_EndToEnd_Handover",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9bdbb0958d33d92713ab28654b8b4f09fe48ed2d57c657e665f6cec3852dfa6c",
+          "duration_ms": 405
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'factory: standard library only'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:72709475d485437ed14d07b04e0eb3f6ed4cef668172e443b7e42a2068899641",
+          "duration_ms": 18
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(gofmt -l .) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./... \u0026\u0026 echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c0270e43f223135edafcb35263a08402ce2811843a11b95758bc0acb9dba65b3",
+          "duration_ms": 137
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:56fe7138e1e1464b3fadf6438401fe29e5743de3249d9cd19f1704d6f85ff1c7",
+          "duration_ms": 6
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b06936fd6676f7be7695f4cf9c40f49c2368a11b4badb3070b8e845d41892d1f",
+          "duration_ms": 4
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T08:22:42Z"
+    },
     "11": {
       "task_fingerprint": "sha256:f082c23a819f0336ed8bcf4c47f6db7c2456d7a8c786a6268ca20e9b0823ca19",
       "task_fingerprint_scheme": "walden/task-definition/v2",

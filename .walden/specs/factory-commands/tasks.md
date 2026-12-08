@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:39:30Z
-last_modified: 2026-12-08T08:19:36Z
+last_modified: 2026-12-08T08:22:42Z
 approved_fingerprint: sha256:2e35fad2c19482a64ee90fdde176c899d2f367b8af0e894f98874fc02afd70a5
 source_design_approved_at: 2026-12-08T07:39:29Z
 source_design_fingerprint: sha256:0b20702d8b0f4a51aaa69a7bf93ac313319e10768d1ca1267c72caa37c228d8b
@@ -421,7 +421,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R12_AC6_"
       covers: ["R12.AC6"]
 
-- [ ] 10. Prove a whole handover with the built binary, and keep the Go tree clean
+- [x] 10. Prove a whole handover with the built binary, and keep the Go tree clean
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `C1`, `C5`
   - Design: Verification Plan ("The end-to-end proof")
   - Verification:
