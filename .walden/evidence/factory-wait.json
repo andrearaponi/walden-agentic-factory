@@ -316,6 +316,106 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T07:33:32Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:d272d26b2b9ae33d3ae49f424adc16b9d42faf72f4cf256c8aafeed3387b916f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:d663abaf7e26348de1010f9ba6094414a84b56baf473047f800eecedc914b5a1"
+      },
+      "requirements_fingerprint": "sha256:747850b0fea7d9e42199602122ac9037c2a8c292ca175b15c3c0b4849d092db4",
+      "design_fingerprint": "sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333",
+      "tasks_fingerprint": "sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789",
+      "code_identity": "sha256:d663abaf7e26348de1010f9ba6094414a84b56baf473047f800eecedc914b5a1",
+      "tree": {
+        "commit": "516ec457414029f8981b8be2b67f82182f4a4029",
+        "paths": {
+          "internal/herdr/agent_test.go": "100644:a19b85c0d4270f29ec13cd7d657b2a5832f13fd2",
+          "internal/herdr/herdr.go": "100644:51a2e14d0531f194458a43f25674a140ba21a964",
+          "internal/herdr/herdrtest/agent_test.go": "100644:ff1edf9e70a505b5bb3ea1c1c27a707c1f8271ee",
+          "internal/herdr/herdrtest/fake.go": "100644:87868f7539d03d51d81e2e4567ed57c12d937ada"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:e886ed7d0bf027117a53b941eea6b8637c35cc6eb6dbc37dcf7d2767063cf178",
+          "NFR2": "sha256:7594ef7fe1c8ad726b32ad5ec0d6ac9de1dfe94bae91e732d274883d003f7e34",
+          "NFR5": "sha256:6d0b439f39799a38dd21dcab1692e7bdfcb4881a730444c985c327df67370b7a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_C3_AgentGet$",
+            "./internal/herdr"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5dbdb4d8905c43c15ecf2edc2902395fe32f9fba8cd078365e607bf6c18e0073",
+          "duration_ms": 128
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_C3_AgentWait$",
+            "./internal/herdr"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:638f7fe722c15ca1c63ab01187eceb76b88484d16e2500153ca797235975190c",
+          "duration_ms": 135
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_C3_HerdrPath$",
+            "./internal/herdr"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e4ccca0eb58cffb8c83b726982c58e11db1cccb17968d9aff63f903620f5123f",
+          "duration_ms": 130
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_NFR5_HerdrFake$",
+            "./internal/herdr/herdrtest"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fea049a35f3ee4278bd8c53c406fd98bba2f741632d39f9dc316c3dfaa429f19",
+          "duration_ms": 130
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:34:59Z"
     }
   }
 }
