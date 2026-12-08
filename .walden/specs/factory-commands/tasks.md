@@ -1,0 +1,418 @@
+---
+walden_schema_version: v1alpha1
+status: approved
+approved_at: 2026-12-08T03:07:34Z
+last_modified: 2026-12-08T07:02:22Z
+approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
+source_design_approved_at: 2026-12-08T03:07:34Z
+source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
+---
+
+# Implementation Plan
+
+Conventions of every task below:
+
+- **Where the work starts.** This plan starts on the implementation of `event-log`: its branch is merged into this worktree with `git merge --no-ff` before task 1, and recorded in both boards. `go.mod`, `internal/board`, `internal/eventlog`, `internal/cli` (with `Main`, `Env`, `Refuse`, the table of commands) and `cmd/factory` come from there. Task 9 needs the implementation of `board-views` as well: its branch is merged in the same way before task 9 starts, and not earlier (design, Shared files). Tasks 1 to 8 pass no views to the append.
+- **Files.** New: `internal/git`, `internal/herdr` with `internal/herdr/herdrtest`, `internal/walden` with `internal/walden/waldentest`, and, in `internal/cli`, the files of the design (`actor.go`, `perm.go`, `append.go`, `prompt.go`, `approve.go`, `merge.go`, `show.go`, `help.go`, the rows of the twenty commands) with their `_test.go` files and `harness_test.go`. Changed: `internal/cli` of `event-log` (`Env` gets `Herdr`, `Walden`, `After`; `Wrong` and `RefuseNext`; rows of `commands.go`), never `Refuse` or `eventlog.Append`. No script of `scripts/`, no template, no `CHANGELOG.md`: the changelog line goes in the board, under Implementation.
+- **The test of a criterion.** Each criterion has one Go test function whose name starts with `TestCommands_R<n>_AC<m>_`, followed by a few words of its own (`TestCommands_R8_AC9_RerunAfterRefusal`), in `internal/cli`. The prefix keeps them apart from the tests of `event-log` in the same package (`TestEventLog_…`), and the underscore after the number keeps `R4_AC1_` apart from `R4_AC10_`. A test may hold subtests, one per case of the acceptance check. Its proof runs `go test -count=1 -v -run '^TestCommands_R<n>_AC<m>_' ./internal/cli` and matches `--- PASS: TestCommands_R<n>_AC<m>_`. With no such test, `go test` prints `testing: warning: no tests to run` and no `--- PASS:` line, so a missing or renamed test cannot pass; a failing one exits 1. `-count=1` keeps Go from reusing a cached result. The tests of task 1 follow the same rule with the names that their steps give.
+- **Expected values.** Literals written in the test by hand: the fields of the events, the messages, the exit codes, the closing lines, the prompts, the lists of `factory help` per role, the commands of the table of `R12.AC2`, as the requirements' checks and the design's matrix state them. No test computes an expected value with `internal/git`, `internal/cli`, `perm.go` or `help.go`. Values that come from outside the code under test: a 40-digit commit, a `HEAD` and a predicted tree come from the test's own `git rev-parse` and `git merge-tree` run with `os/exec`; the state of an item comes from `board.Fold` of `event-log` over the log read back, as the checks of `R4.AC2`, `R4.AC11` and `R6.AC6` ask; in task 9 the text of a board comes from the file that the views of `board-views` wrote in the same test (design, matrix rows of `R11.AC1` and `R11.AC7`).
+- **The harness.** `harness_test.go` makes the factory folder of the test in `t.TempDir()`: `board/`, `state/`, `team.tsv`, `state/panes.tsv`, the git repositories with `git worktree add`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` set. Earlier events are written with `eventlog.Append`. Every call of `run(t, pane, args...)` sets `HERDR_PANE_ID` (the pane, or the empty string), sets `PATH` to a folder of the test holding only a link to `git`, gives `Env.Herdr` and `Env.Walden` a fake, and `Env.After` the test's clock (design, Verification Plan, review finding 0.37).
+- **The seams.** `Env.Herdr`, `Env.Walden` and `Env.After`; the unexported test hook of `internal/cli` that wraps `Context.log` (`R12.AC5`) and replaces `Context.views` (`R12.AC6`). The limits of 10 and 30 seconds are asserted as the durations that the code asks `Env.After` for, and the test fires the channel itself.
+- **"The log does not grow"** is a comparison of the bytes of `board/events.jsonl` before and after the call, in every check that says so.
+- **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again.
+- **Timing.** No test sleeps. A duration written in a test, such as the limit that `Env.After` is asked for (`10 * time.Second`), carries the comment `NFR4 bound`, which the guard of `event-log` (task 10's step) lets pass: it is a value given to or read from the test's clock, never waited. The tests of task 1 and the end-to-end test run small shell scripts as `herdr` and `walden`; the end-to-end test runs `go build` once, a few seconds with a warm build cache.
+- **No whole suite.** No step runs `tests/run.sh` or `go test ./...`: each step runs the test of its criterion, and task 10 the end-to-end test, `go list`, `gofmt -l` and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
+- **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code.
+- **The revision of `R3.AC1`, `R3.AC2` and `R9.AC7`** (found by the implementer before task 3, walden-factory @ d1146ab): task 3 adds `IsAncestor` to `internal/git`, which task 1 delivered without it; its test is the test of `R3.AC1`, whose `integration` case gives a commit that the repository has as an object and that is not in the history of `_integration`. The test of `R3.AC2` (task 4) and of `R9.AC7` (task 7) gain the cases of their revised checks. Tasks 1 and 2 are unchanged.
+- **The order of the tasks.** Each task needs only the code of the tasks before it, so every test fails first on the code as it is: the packages of the outside programs (task 1); the actor, the text options and the commands that anyone runs (task 2); the items and their steps (task 3); the review rounds (task 4); questions, decisions, drops and holds (task 5); `approve`, which needs rounds and questions (task 6); the merges (task 7), where the last of the five commands of `R2.AC1` and the four of `R2.AC4` exist; the checks of `show`, `help` and the table of refusals, which need every command (task 8); then what needs `board-views` (task 9) and the end-to-end test (task 10). `R5.AC5` is in task 5 because its check uses a question file; `R1.AC4` and `R1.AC5` in task 5 because they use `factory answer`; `R1.AC3` in task 6 because it uses `factory approve`. `R12.AC4` is in task 3, and its test is written before the row of `done`: until then `factory done A --stepp design` and `factory done` are an unknown word to the parser of `event-log` and print no `usage: factory done`, so the test fails first; in task 8 the parser of `event-log` and the rows of tasks 2 and 3 would make it pass at its first run (review finding 0.47). `R10.AC6` (no prompt for any other event) is a property that no code adds, so its test cannot fail first on the code as it is: the implementer checks it by a mutation instead, a prompt added for a moment to the row of `note`, which must make the test fail, then removed (review finding 0.47). The test of `R11.AC4` asserts that `factory help tester` gives the example `factory done --step test --text "3/0/1"` (passed/failed/not tested), where the tester's counts go (design, "`factory show` and `factory help`"; review finding 0.48).
+- **Task 9 and `board-views`.** `R2.AC6` (`factory show` exits 0 for any caller), `R5.AC3` (`factory show` prints the text), `R11.AC2` (`show` leaves the log and `state/cursors/` alone) and `R6.AC5` (the closing line, printed through the function of `board-views`) need the code of `board-views`, so they are in task 9. The test of `R12.AC6` replaces the views by a function that returns the view error that the code of `board-views` builds for `board/A-event-log.md` (its constructor, or its views run on a file they cannot write), never a text written by the test: the phrase "not be written again" of the check then comes from `board-views`, and the test asserts that standard error holds `factory: event <seq>: ` followed by the whole text of that error (review finding 0.45). The board of the round step `test` that `R11.AC7` compares with is `board/step@test.md`, the path that the check of `R11.AC7` names after its revision, after `board-views` R4.AC3 (review finding 0.46).
+- **Shared files.** `internal/cli/commands.go` and `Env` with `event-log` (merged first); the package of `board-views`, called and never changed (merged first, before task 9); `internal/cli/prompt.go` and `internal/herdr` with `factory-wait`, which this feature precedes.
+- **The end-to-end test,** `TestCommands_EndToEnd_Handover` in `internal/cli` (task 10): it builds `./cmd/factory` into `<tmp>/bin/factory`, puts the scripts `herdr` and `walden` in `<tmp>/bin/`, and checks at its start that they are there. Each child gets an environment built whole: `PATH` the test's `bin/` and the folders of `git` and `sh`, `HERDR_PANE_ID` the pane of the step's agent or the empty string, `HOME` a folder of the test, the git configuration of the fixture. It runs `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify`, and asserts the exit codes, the types of the events in order, the closing line that `review submit` printed, the arguments that the script `herdr` recorded for the prompts, and an exit 0 of `log verify`. It covers no criterion of its own: each criterion has its test.
+- **Proofs run when this plan was written.** Every proof was run once on this worktree at the merge of the approved specification of `event-log` (`fe699f5`, no Go code): the 111 steps of `go test` and the two steps of `go list` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of the whole seconds printed `no test waits whole seconds` and holds today, as a guard must, and task 10 fails through its other steps. Once `event-log` is merged, the steps of `go test` fail with `testing: warning: no tests to run` and no `--- PASS:` line until their test exists. The form of a step was checked in a scratch module outside the repository: with only `TestCommands_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestCommands_R4_AC1_ItemAdd` added, it printed `--- PASS: TestCommands_R4_AC1_ItemAdd`. The guard of whole seconds printed the line `want := 10 * time.Second` and passed over `10 * time.Second // NFR4 bound`.
+- [x] 1. Reach git, Herdr and Walden through one package each, with a fake for Herdr and for Walden
+  - Requirements: `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`
+  - Design: Architecture (the table of packages), Verification Plan ("The fakes", "The real command lines")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_Git_", "./internal/git"]
+      expect_output: "--- PASS: TestCommands_Git_"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_C3_HerdrCLI", "./internal/herdr"]
+      expect_output: "--- PASS: TestCommands_C3_HerdrCLI"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_C3_WaldenCLI", "./internal/walden"]
+      expect_output: "--- PASS: TestCommands_C3_WaldenCLI"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_NFR2_HerdrFake", "./internal/herdr/herdrtest"]
+      expect_output: "--- PASS: TestCommands_NFR2_HerdrFake"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_NFR2_WaldenFake", "./internal/walden/waldentest"]
+      expect_output: "--- PASS: TestCommands_NFR2_WaldenFake"
+    - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/git ./internal/herdr/... ./internal/walden/...) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'outside programs: standard library only'"]
+      expect_output: "outside programs: standard library only"
+
+- [x] 2. Resolve the actor, take long text, and append `note` and `signal` through one `append`
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC6`, `R1.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R5.AC1`, `R5.AC2`, `R5.AC4`, `R12.AC1`, `NFR2`, `NFR3`, `NFR5`, `C1`
+  - Design: Architecture ("What this feature adds to `internal/cli`", "The actor", "Text, files and commits", "The commands"), Verification Plan ("The fixture")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC1_"
+      covers: ["R1.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC2_"
+      covers: ["R1.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC6_"
+      covers: ["R1.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC7_"
+      covers: ["R1.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC8_"
+      covers: ["R4.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC9_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC9_"
+      covers: ["R4.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC10_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC10_"
+      covers: ["R4.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R5_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R5_AC1_"
+      covers: ["R5.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R5_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R5_AC2_"
+      covers: ["R5.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R5_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R5_AC4_"
+      covers: ["R5.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC1_"
+      covers: ["R12.AC1"]
+
+- [x] 3. Add items and run their steps: `item add`, `assign`, `done`, `blocked`, `paused`, with the checks of git and the disk and the prompt of an assignment
+  - Requirements: `R2.AC2`, `R2.AC7`, `R2.AC8`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC15`, `R4.AC16`, `R10.AC1`, `R10.AC5`, `R10.AC7`, `R10.AC8`, `R12.AC4`, `NFR3`
+  - Design: Architecture ("Who may run what", "Text, files and commits", "The commands", "Prompts and notifications")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC2_"
+      covers: ["R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC7_"
+      covers: ["R2.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC8_"
+      covers: ["R2.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC1_"
+      covers: ["R3.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC3_"
+      covers: ["R3.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC4_"
+      covers: ["R3.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC5_"
+      covers: ["R3.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC6_"
+      covers: ["R3.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC7_"
+      covers: ["R3.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC8_"
+      covers: ["R3.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC9_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC9_"
+      covers: ["R3.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC1_"
+      covers: ["R4.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC2_"
+      covers: ["R4.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC3_"
+      covers: ["R4.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC4_"
+      covers: ["R4.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC5_"
+      covers: ["R4.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC6_"
+      covers: ["R4.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC7_"
+      covers: ["R4.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC15_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC15_"
+      covers: ["R4.AC15"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC16_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC16_"
+      covers: ["R4.AC16"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC1_"
+      covers: ["R10.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC5_"
+      covers: ["R10.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC7_"
+      covers: ["R10.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC8_"
+      covers: ["R10.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC4_"
+      covers: ["R12.AC4"]
+
+- [x] 4. Submit review rounds and leave findings: `review submit`, `finding leave`
+  - Requirements: `R2.AC3`, `R2.AC9`, `R3.AC2`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC6`
+  - Design: Architecture ("Text, files and commits": `decodeFile` and the `commits` of a round file; "The commands")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC3_"
+      covers: ["R2.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC9_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC9_"
+      covers: ["R2.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC2_"
+      covers: ["R3.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC1_"
+      covers: ["R6.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC2_"
+      covers: ["R6.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC3_"
+      covers: ["R6.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC4_"
+      covers: ["R6.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC6_"
+      covers: ["R6.AC6"]
+
+- [x] 5. Ask, answer and decide; drop an item; hold and resume the round
+  - Requirements: `R1.AC4`, `R1.AC5`, `R2.AC5`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R5.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R10.AC2`, `R10.AC4`, `R13.AC1`, `R13.AC2`
+  - Design: Architecture ("The actor": `--by`; "Text, files and commits"; "The commands"; "Prompts and notifications")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC4_"
+      covers: ["R1.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC5_"
+      covers: ["R1.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC5_"
+      covers: ["R2.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC11_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC11_"
+      covers: ["R4.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC12_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC12_"
+      covers: ["R4.AC12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC13_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC13_"
+      covers: ["R4.AC13"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC14_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC14_"
+      covers: ["R4.AC14"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R5_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R5_AC5_"
+      covers: ["R5.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC1_"
+      covers: ["R7.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC2_"
+      covers: ["R7.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC3_"
+      covers: ["R7.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC4_"
+      covers: ["R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC5_"
+      covers: ["R7.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC6_"
+      covers: ["R7.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R7_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R7_AC7_"
+      covers: ["R7.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC2_"
+      covers: ["R10.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC4_"
+      covers: ["R10.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R13_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R13_AC1_"
+      covers: ["R13.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R13_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R13_AC2_"
+      covers: ["R13.AC2"]
+
+- [x] 6. Approve a phase with the checks of `bin/approve.sh`, reading round 0 from the log
+  - Requirements: `R1.AC3`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R8.AC6`, `R8.AC7`, `R8.AC8`, `R8.AC9`, `R8.AC10`, `R8.AC11`, `R8.AC12`, `R8.AC13`, `R8.AC14`, `R8.AC15`, `R10.AC3`, `NFR4`, `C4`
+  - Design: Architecture ("`factory approve`", "Writes that need two appends")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R1_AC3_"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC1_"
+      covers: ["R8.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC2_"
+      covers: ["R8.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC3_"
+      covers: ["R8.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC4_"
+      covers: ["R8.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC5_"
+      covers: ["R8.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC6_"
+      covers: ["R8.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC7_"
+      covers: ["R8.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC8_"
+      covers: ["R8.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC9_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC9_"
+      covers: ["R8.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC10_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC10_"
+      covers: ["R8.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC11_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC11_"
+      covers: ["R8.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC12_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC12_"
+      covers: ["R8.AC12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC13_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC13_"
+      covers: ["R8.AC13"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC14_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC14_"
+      covers: ["R8.AC14"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R8_AC15_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R8_AC15_"
+      covers: ["R8.AC15"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC3_"
+      covers: ["R10.AC3"]
+
+- [x] 7. Request a merge with the tree that `git merge-tree` predicts, and record the merge
+  - Requirements: `R2.AC1`, `R2.AC4`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R12.AC5`, `NFR4`
+  - Design: Architecture ("Merges", "Who may run what", "Writes that need two appends")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC1_"
+      covers: ["R2.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC4_"
+      covers: ["R2.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC1_"
+      covers: ["R9.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC2_"
+      covers: ["R9.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC3_"
+      covers: ["R9.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC4_"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC5_"
+      covers: ["R9.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC6_"
+      covers: ["R9.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R9_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R9_AC7_"
+      covers: ["R9.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC5_"
+      covers: ["R12.AC5"]
+
+- [x] 8. Check the arguments of `show`, print `help` per role, and name the command to run instead
+  - Requirements: `R10.AC6`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC8`, `R12.AC2`, `R12.AC3`
+  - Design: Architecture ("`factory show` and `factory help`", "The command to run instead", "Who may run what")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC6_"
+      covers: ["R10.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC3_"
+      covers: ["R11.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC4_"
+      covers: ["R11.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC5_"
+      covers: ["R11.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC6_"
+      covers: ["R11.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC8_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC8_"
+      covers: ["R11.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC2_"
+      covers: ["R12.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC3_"
+      covers: ["R12.AC3"]
+
+- [ ] 9. Pass the views of `board-views` to every append, report a view error, print the text of a board and the closing line of a round
+  - Requirements: `R2.AC6`, `R5.AC3`, `R6.AC5`, `R11.AC1`, `R11.AC2`, `R11.AC7`, `R12.AC6`, `NFR4`, `C6`
+  - Design: Architecture ("What this feature needs from `board-views`", "What this feature adds to `internal/cli`": `append` and the view error, "`factory show` and `factory help`"), Shared files
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC6_"
+      covers: ["R2.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R5_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R5_AC3_"
+      covers: ["R5.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R6_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R6_AC5_"
+      covers: ["R6.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC1_"
+      covers: ["R11.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC2_"
+      covers: ["R11.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC7_"
+      covers: ["R11.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC6_"
+      covers: ["R12.AC6"]
+
+- [ ] 10. Prove a whole handover with the built binary, and keep the Go tree clean
+  - Requirements: `NFR1`, `NFR2`, `NFR3`, `C1`, `C5`
+  - Design: Verification Plan ("The end-to-end proof")
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_EndToEnd_Handover", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_EndToEnd_Handover"
+      timeout: 15m
+    - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'factory: standard library only'"]
+      expect_output: "factory: standard library only"
+    - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+      expect_output: "gofmt and go vet: clean"
+    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+      expect_output: "no test waits whole seconds"
+    - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
+      expect_output: "no built binary tracked"
