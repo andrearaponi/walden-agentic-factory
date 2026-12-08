@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:28:12Z
+last_modified: 2026-12-08T07:35:07Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -226,7 +226,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_C2_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_C2_"
       covers: ["C2"]
-- [ ] 7. Run the readers of 0.3.1 on the views of the fixture round, and keep the tree clean
+- [x] 7. Run the readers of 0.3.1 on the views of the fixture round, and keep the tree clean
   - Requirements: `R3.AC4`, `R10.AC3`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `NFR5`, `C3`, `C4`, `C5`
   - Design: Verification Plan, Testability Matrix
   - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the scripts that run a round of 0.3.1 (design, Verification Plan). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. `R11.AC4` makes its own small round with real commits in a git repository of `t.TempDir()` and a stand-in `walden`, as `tests/approve.test.sh` does. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49).
