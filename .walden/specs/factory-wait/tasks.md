@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T08:39:42Z
-last_modified: 2026-12-08T08:39:42Z
+last_modified: 2026-12-08T08:40:36Z
 approved_fingerprint: sha256:4d83e7483b04156809d9db72e073a2b254f4dfa2954646cf1a556f2611ecc06d
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -357,7 +357,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_EndToEnd_Orchestrator$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_EndToEnd_Orchestrator"
       timeout: 15m
-- [ ] 11. Take the zone of the machine and the closing line of a round from `board-views`, and keep the Go tree clean
+- [x] 11. Take the zone of the machine and the closing line of a round from `board-views`, and keep the Go tree clean
   - Requirements: `R9.AC1`, `NFR5`, `C1`, `C4`, `C5`
   - Design: Architecture ("What a wait and an inbox print"), Failure Modes And Tradeoffs ("The time of the line of an event"), Verification Plan ("The built binary")
   - Verification:

@@ -289,6 +289,116 @@
       "result": "passed",
       "verified_at": "2026-12-08T08:33:48Z"
     },
+    "11": {
+      "task_fingerprint": "sha256:380e1b2b3946e23e29ab9ce14242f1f401cf4d1ad00e16ebb17bc91a7a80c9f1",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:26282815ef32d5d33e423c7e3313724bac0187a3a8fc37c5a1d8803137ede5c7"
+      },
+      "requirements_fingerprint": "sha256:747850b0fea7d9e42199602122ac9037c2a8c292ca175b15c3c0b4849d092db4",
+      "design_fingerprint": "sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333",
+      "tasks_fingerprint": "sha256:4d83e7483b04156809d9db72e073a2b254f4dfa2954646cf1a556f2611ecc06d",
+      "code_identity": "sha256:26282815ef32d5d33e423c7e3313724bac0187a3a8fc37c5a1d8803137ede5c7",
+      "tree": {
+        "commit": "3b52d3577947c6dc27bdc53f9b6bdfdef53962d7"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:61a1ecb571a5a2ce4e9d0093f070fcb04b2386a39a874af893cfc8913083d4a0",
+          "C4": "sha256:988c3e9c72a1394c077950c08ff6979a2729a493bf4a628b6dad823e9990c7e4",
+          "C5": "sha256:51af8a778cdf0e59723721cbd5f9d1fabab3a9f2b92f4fcb8cc59772dbde33a4",
+          "NFR5": "sha256:6d0b439f39799a38dd21dcab1692e7bdfcb4881a730444c985c327df67370b7a",
+          "R9.AC1": "sha256:570c620073579a3e07d96961f8718f97fe5f7d2e198225928481dc55c2305a45"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R9_AC1_MachineZone$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:20e8f9bf48b1950830f125ada8077a53f7d9295f685bb7580233ea92a1cbd020",
+          "duration_ms": 302
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestWait_R9_AC1_ReviewRound$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:159b5aeefa20e1c8d4664f6069cb797979a035b6a4014cdf9f0b147aeeab2910",
+          "duration_ms": 169
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "files='internal/clocktest internal/cursors internal/wait internal/herdr/agent_test.go internal/herdr/herdrtest/agent_test.go internal/cli/inbox_test.go internal/cli/deliver_test.go internal/cli/wait_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:56fe7138e1e1464b3fadf6438401fe29e5743de3249d9cd19f1704d6f85ff1c7",
+          "duration_ms": 5
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "for f in internal/cli/wait.go internal/cli/inbox.go; do [ -f \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rlE 'wait-state\\.json|wait\\.py' --include='*.go' internal cmd); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go$' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no Go file of the binary names the fallback of the wait'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4cfbf66af7cae5348e7adaedadef0980f82bf9a17484639aa22f966567b36d9e",
+          "duration_ms": 6
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; printf '%s\\n' \"$out\" | grep -qx 'github.com/andrearaponi/walden-agentic-factory/internal/wait' || { echo 'factory does not build internal/wait'; exit 1; }; echo 'factory: standard library only'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:72709475d485437ed14d07b04e0eb3f6ed4cef668172e443b7e42a2068899641",
+          "duration_ms": 19
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(gofmt -l .) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./... \u0026\u0026 echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c0270e43f223135edafcb35263a08402ce2811843a11b95758bc0acb9dba65b3",
+          "duration_ms": 100
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T08:40:36Z"
+    },
     "2": {
       "task_fingerprint": "sha256:82a62c1a39fda69e10f08447ac1ded818b1c6ef3a1483be20741375731385477",
       "task_fingerprint_scheme": "walden/task-definition/v2",
