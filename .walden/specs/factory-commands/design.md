@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:07:34Z
-approved_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
-source_requirements_approved_at: 2026-12-08T03:07:34Z
-source_requirements_fingerprint: sha256:6d41e9122eb9968c05be21e0130510df508e7672542ef72f676050bea8ce3e45
+status: draft
+approved_at: 
+last_modified: 2026-12-08T07:20:56Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -90,13 +90,13 @@ One table in `perm.go` decides both the refusals of R2 and the lists of `factory
 | --- | --- |
 | `item add`, `assign`, `ask`, `drop`, `merge request` | an agent of role `orchestrator` |
 | `done`, `blocked`, `paused` | the holder of the scope: an agent of any role of `team.tsv` |
-| `review submit` | an agent of role `reviewer` |
+| `review submit` | an agent of role `reviewer` that is the holder of the scope |
 | `finding leave` | an agent of role `reviewer` or `orchestrator` |
 | `answer`, `decide`, `approve`, `merge done` | `assistant` |
 | `hold`, `resume` | `assistant`, or an agent of role `orchestrator` |
 | `note`, `signal`, `show`, `help` | anyone, an agent without a role included |
 
-The role check runs before any other check of the state, git or Walden. For `done`, `blocked` and `paused` the check is the holder of the scope in the state (`R2.AC2`), then the step it holds: a review step refuses `done` and names `factory review submit` (`R2.AC7`); a `--step` other than the held step is refused and names the held step (`R2.AC8`).
+The role check runs before any other check of the state, git or Walden. For `done`, `blocked` and `paused` the check is the holder of the scope in the state (`R2.AC2`), then the step it holds: a review step refuses `done` and names `factory review submit` (`R2.AC7`); a `--step` other than the held step is refused and names the held step (`R2.AC8`). For `review submit` the check is the role, then the holder of the scope: a reviewer that does not hold it is refused, and the message names the holder (`R2.AC3`), so a second reviewer, or a wrong item id, cannot close another reviewer's step; `event-log` then refuses a round whose scope holds no review step (its R5.AC14).
 
 These checks run on the state that the command reads before it appends; `eventlog.Append` then runs the checks of `event-log` again under its lock. Failure Modes says what the gap between the two costs.
 
@@ -171,9 +171,9 @@ Nothing in these steps commits, checks out or resets: `HEAD` stays where it was 
 1. `wt/<repo>/_integration` must exist, or the call is refused and names it (`R9.AC3`).
 2. `git -C wt/<repo>/_integration merge-tree --write-tree --name-only --no-messages <integration head> <item head>`, both as full names. Exit 0 gives the tree on line 1; exit 1 gives the tree and the files in conflict. The two worktrees are of one repository, so the item's commit is known there.
 
-When any repository conflicts, the call is refused before any append, and names the files and says to merge the integration head into the item's branch (`R9.AC2`). Otherwise, for each repository whose log has no `merge.requested` of the item with the same `commit` and `against` after the item's last `item.assigned` (`R9.AC7`; `event-log` refuses a `merge.done` of an item assigned again after its last request, so a request older than the assignment does not count), append `merge.requested` with `repo`, `branch`, `commit`, `against` and `tree` (`R9.AC1`). `git merge-tree --write-tree` needs git 2.38 or later; an older git fails the call with git's message.
+When any repository conflicts, the call is refused before any append, and names the files and says to merge the integration head into the item's branch (`R9.AC2`). Otherwise, for each repository whose last `merge.requested` of the item does not have the same `commit` and `against`, or is followed by an `item.assigned` of the item (`R9.AC7`; only the last request counts, since `merge done` reads the last one; `event-log` refuses a `merge.done` of an item assigned again after its last request, so a request older than the assignment does not count), append `merge.requested` with `repo`, `branch`, `commit`, `against` and `tree` (`R9.AC1`). `git merge-tree --write-tree` needs git 2.38 or later; an older git fails the call with git's message.
 
-`merge done <item> [--repo <repo>]`: with more than one repository and no `--repo`, the call is wrong and names them (`R9.AC6`). The request is the item's last `merge.requested` of that repository; none is refused (`R9.AC5`). The merge commit is the merge of the request: `git -C wt/<repo>/_integration rev-list --first-parent --parents <against>..<integration head>`, read from the oldest line to the newest, gives each commit of the first-parent chain after `against` with its parents; the first whose parents after the first include the requested `commit` is the merge. None is refused (`R9.AC5`). Walking the first-parent chain finds the item's merge also when another item was merged after it, since the assistant merges an independent item as soon as it is ready (PLAN, Integration), and `_integration` only moves forward. `as_predicted` is whether `git rev-parse <merge>^{tree}` equals the request's `tree` (`R9.AC4`).
+`merge done <item> [--repo <repo>]`: with more than one repository and no `--repo`, the call is wrong and names them (`R9.AC6`). The request is the item's last `merge.requested` of that repository; none is refused, and so is a request that a `merge.done` of that repository already follows, since `event-log` records a `merge.done` as an entry of its own and never marks the request as done (`R9.AC5`). The merge commit is the merge of the request: `git -C wt/<repo>/_integration rev-list --first-parent --parents <against>..<integration head>`, read from the oldest line to the newest, gives each commit of the first-parent chain after `against` with its parents; the first whose parents after the first include the requested `commit` is the merge. None is refused (`R9.AC5`). Walking the first-parent chain finds the item's merge also when another item was merged after it, since the assistant merges an independent item as soon as it is ready (PLAN, Integration), and `_integration` only moves forward. `as_predicted` is whether `git rev-parse <merge>^{tree}` equals the request's `tree` (`R9.AC4`).
 
 ### Prompts and notifications
 
@@ -272,7 +272,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R1.AC7` | fake Herdr that blocks on `agent list`; the test fires `After` | `After`'s recorded limit; the call has not returned before the fire; `actor` | stated: 10 s, `assistant` | example | inner loop | clock: seam `Env.After` |
 | `R2.AC1` | the five commands from a reviewer's pane, without pane, and from the orchestrator's | exit, log bytes, last type | stated | example | inner loop | none |
 | `R2.AC2` | `done A` from `wf-implementer` and `wf-spec`; `done --step test` from `wf-spec` and `wf-tester` | exit, log bytes, last event | stated | example | inner loop | none |
-| `R2.AC3` | a valid round file from the orchestrator and from a reviewer | exit, log bytes, last type | stated | example | inner loop | none |
+| `R2.AC3` | a valid round file from the orchestrator, from the reviewer that holds round 0 of A, and from a second reviewer that does not | exit, log bytes, last type | stated | example | inner loop | none |
 | `R2.AC4` | the four commands from the orchestrator, a spec agent, no pane | exit, log bytes, last type | stated | example | inner loop | Walden: seam `Env.Walden` |
 | `R2.AC5` | `hold` from a reviewer, the orchestrator, no pane | exit, log bytes, last type | stated | example | inner loop | none |
 | `R2.AC6` | `note`, `signal` from each role, a pane without a role, no pane; `show`, `help` from the same | actor of each event; exit | stated | example | inner loop | none |
@@ -341,9 +341,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R9.AC2` | both branches change one line of `CHANGELOG.md` | exit, stderr, log bytes | stated: names `CHANGELOG.md` | example | inner loop | none |
 | `R9.AC3` | no `wt/<repo>/_integration` | exit, stderr, log bytes | stated | example | inner loop | none |
 | `R9.AC4` | merge the requested commit; merge after another branch went in; merge, then another branch merged, then `merge done` | `as_predicted`; the merge commit of the event | stated: `true`, `false`, `true`; reference: the item's merge commit from the test's `git rev-parse` at the time of its merge, not the head | example | inner loop | none |
-| `R9.AC5` | `merge done B` with no request; with only a plain commit added after the request | exit, log bytes | stated | example | inner loop | none |
+| `R9.AC5` | `merge done B` with no request; with only a plain commit added after the request; a second `merge done B` after the first | exit, log bytes | stated | example | inner loop | none |
 | `R9.AC6` | `merge done A` on two repositories; with `--repo walden` | exit, stderr; last event | stated | example | inner loop | none |
-| `R9.AC7` | a log with the request of `walden` only; run twice; then an `item.assigned` of a delta and its round, no new commit, run again, then `merge done` | events appended; exit | stated | example | inner loop | none |
+| `R9.AC7` | a log with the request of `walden` only; run twice; then an `item.assigned` of a delta and its round, no new commit, run again, then `merge done`; requests at X then Y on one head, the branch moved back to X, run again | events appended; exit | stated | example | inner loop | none |
 | `R10.AC1` | `assign` to an agent; to `wf-tester` for `test` | fake Herdr prompts | stated texts | example | inner loop | Herdr: seam `Env.Herdr` |
 | `R10.AC2` | `answer` of a question asked by the orchestrator | fake prompts | stated | example | inner loop | none |
 | `R10.AC3` | a successful `approve` | fake prompts | stated: to the orchestrator, item and phase | example | inner loop | none |

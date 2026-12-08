@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T07:02:22Z
-approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
-source_design_approved_at: 2026-12-08T03:07:34Z
-source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
+status: draft
+approved_at: 
+last_modified: 2026-12-08T07:20:56Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -24,6 +24,7 @@ Conventions of every task below:
 - **No whole suite.** No step runs `tests/run.sh` or `go test ./...`: each step runs the test of its criterion, and task 10 the end-to-end test, `go list`, `gofmt -l` and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
 - **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code.
 - **The revision of `R3.AC1`, `R3.AC2` and `R9.AC7`** (found by the implementer before task 3, walden-factory @ d1146ab): task 3 adds `IsAncestor` to `internal/git`, which task 1 delivered without it; its test is the test of `R3.AC1`, whose `integration` case gives a commit that the repository has as an object and that is not in the history of `_integration`. The test of `R3.AC2` (task 4) and of `R9.AC7` (task 7) gain the cases of their revised checks. Tasks 1 and 2 are unchanged.
+- **The revision of `R2.AC3`, `R9.AC5` and `R9.AC7`** (code review round 1, findings 1.6 to 1.8, walden-factory @ f9c9693): tasks 4 and 7 are done, and their tests of `R2.AC3`, `R9.AC5` and `R9.AC7` gain the cases of the revised checks, each seen failing on the code of f9c9693 before the code changes: a second reviewer's round is appended there, a second `merge done` appends a second `merge.done`, and a branch moved back to an earlier requested commit gets no new request. The table of `R12.AC2` gains the refusal of `R2.AC3` for a reviewer that is not the holder, with `factory show A` as its command.
 - **The order of the tasks.** Each task needs only the code of the tasks before it, so every test fails first on the code as it is: the packages of the outside programs (task 1); the actor, the text options and the commands that anyone runs (task 2); the items and their steps (task 3); the review rounds (task 4); questions, decisions, drops and holds (task 5); `approve`, which needs rounds and questions (task 6); the merges (task 7), where the last of the five commands of `R2.AC1` and the four of `R2.AC4` exist; the checks of `show`, `help` and the table of refusals, which need every command (task 8); then what needs `board-views` (task 9) and the end-to-end test (task 10). `R5.AC5` is in task 5 because its check uses a question file; `R1.AC4` and `R1.AC5` in task 5 because they use `factory answer`; `R1.AC3` in task 6 because it uses `factory approve`. `R12.AC4` is in task 3, and its test is written before the row of `done`: until then `factory done A --stepp design` and `factory done` are an unknown word to the parser of `event-log` and print no `usage: factory done`, so the test fails first; in task 8 the parser of `event-log` and the rows of tasks 2 and 3 would make it pass at its first run (review finding 0.47). `R10.AC6` (no prompt for any other event) is a property that no code adds, so its test cannot fail first on the code as it is: the implementer checks it by a mutation instead, a prompt added for a moment to the row of `note`, which must make the test fail, then removed (review finding 0.47). The test of `R11.AC4` asserts that `factory help tester` gives the example `factory done --step test --text "3/0/1"` (passed/failed/not tested), where the tester's counts go (design, "`factory show` and `factory help`"; review finding 0.48).
 - **Task 9 and `board-views`.** `R2.AC6` (`factory show` exits 0 for any caller), `R5.AC3` (`factory show` prints the text), `R11.AC2` (`show` leaves the log and `state/cursors/` alone) and `R6.AC5` (the closing line, printed through the function of `board-views`) need the code of `board-views`, so they are in task 9. The test of `R12.AC6` replaces the views by a function that returns the view error that the code of `board-views` builds for `board/A-event-log.md` (its constructor, or its views run on a file they cannot write), never a text written by the test: the phrase "not be written again" of the check then comes from `board-views`, and the test asserts that standard error holds `factory: event <seq>: ` followed by the whole text of that error (review finding 0.45). The board of the round step `test` that `R11.AC7` compares with is `board/step@test.md`, the path that the check of `R11.AC7` names after its revision, after `board-views` R4.AC3 (review finding 0.46).
 - **Shared files.** `internal/cli/commands.go` and `Env` with `event-log` (merged first); the package of `board-views`, called and never changed (merged first, before task 9); `internal/cli/prompt.go` and `internal/herdr` with `factory-wait`, which this feature precedes.

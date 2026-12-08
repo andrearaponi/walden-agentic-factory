@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:07:34Z
-approved_fingerprint: sha256:6d41e9122eb9968c05be21e0130510df508e7672542ef72f676050bea8ce3e45
+status: in-review
+approved_at: 
+last_modified: 2026-12-08T07:20:56Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -87,8 +87,8 @@ In this document:
    - Acceptance check: each of the five commands, run from the pane of a reviewer and by the assistant, exits 1 and the log does not grow; run from the pane of the orchestrator with the same arguments, it appends its event.
 2. `R2.AC2` IF the actor of a call of `factory done`, `factory blocked` or `factory paused` is not the holder of its scope, THEN the system SHALL refuse the call.
    - Acceptance check: with item A held by `wf-spec`, `factory done A …` from the pane of `wf-implementer` exits 1 and the log does not grow; from the pane of `wf-spec` it appends `step.done`; with the round step `test` held by `wf-tester`, `factory done --step test` from the pane of `wf-spec` exits 1 and from the pane of `wf-tester` appends `step.done` with no item.
-3. `R2.AC3` IF the role of the actor of a call of `factory review submit` is not `reviewer`, THEN the system SHALL refuse the call.
-   - Acceptance check: a valid round file submitted from the pane of the orchestrator exits 1 and the log does not grow; from the pane of a reviewer it appends `review.round`.
+3. `R2.AC3` IF the role of the actor of a call of `factory review submit` is not `reviewer`, or the actor is not the holder of its scope, THEN the system SHALL refuse the call with a message that names the holder of the scope.
+   - Acceptance check: a valid round file submitted from the pane of the orchestrator exits 1 and the log does not grow; from the pane of `wf-reviewer`, which holds round 0 of A, it appends `review.round`; with round 0 of A held by `wf-reviewer`, the same file submitted from the pane of a second reviewer, `wf-reviewer2`, exits 1, the log does not grow, and the output names `wf-reviewer`.
 4. `R2.AC4` IF the actor of a call of `factory answer`, `factory decide`, `factory approve` or `factory merge done` is not `assistant`, THEN the system SHALL refuse the call.
    - Acceptance check: each of the four commands run from the pane of the orchestrator and from the pane of a spec agent exits 1 and the log does not grow; run without a pane, with the other conditions met, it appends its event.
 5. `R2.AC5` IF the actor of a call of `factory hold` or `factory resume` is neither `assistant` nor an agent whose role is `orchestrator`, THEN the system SHALL refuse the call.
@@ -278,12 +278,12 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
    - Acceptance check: without `wt/<repo>/_integration`, the call exits 1, the log does not grow, and the output names that path.
 4. `R9.AC4` WHEN the assistant runs `factory merge done <item>` for a repository of the item, the system SHALL append one `merge.done` event with that repository, the merge of the item's last `merge.requested` of that repository as the merge commit, its tree, and whether that tree equals the tree that the request predicted.
    - Acceptance check: merging the requested commit into an `_integration` that has not moved since the request records `as_predicted` `true`; merging it after another branch was merged into `_integration` following the request records `false`; merging it, then merging another branch, then running `factory merge done` records the merge of the item, not the integration head, with `as_predicted` `true`.
-5. `R9.AC5` IF the item has no `merge.requested` for the repository, or the request has no merge, THEN the system SHALL refuse `factory merge done`.
-   - Acceptance check: `factory merge done B` with no request, and with only a plain commit added to `_integration` after the request, each exit 1 and the log does not grow.
+5. `R9.AC5` IF the item has no `merge.requested` for the repository, or its last `merge.requested` of the repository has no merge, or a `merge.done` of that repository already follows that request, THEN the system SHALL refuse `factory merge done`.
+   - Acceptance check: `factory merge done B` with no request, with only a plain commit added to `_integration` after the request, and a second time after a first `factory merge done B` appended its `merge.done`, each exit 1 and the log does not grow.
 6. `R9.AC6` IF the item has worktrees in more than one repository and `factory merge done` is not given `--repo`, THEN the system SHALL treat the call as a wrong call and name the repositories of the item.
    - Acceptance check: for an item with worktrees in `walden-factory` and `walden`, `factory merge done A` exits 2 and names both; with `--repo walden` it appends `merge.done` of `walden`.
-7. `R9.AC7` WHEN `factory merge request <item>` is run and the log already has, for a repository of the item, a `merge.requested` of that item with the same commit and the same integration head, and no `item.assigned` of that item after it, the system SHALL append no new `merge.requested` for that repository.
-   - Acceptance check: for an item with two worktrees whose log has the request of `walden` only, the call appends one `merge.requested`, for `walden-factory`; run again, it appends none and exits 0; after an `item.assigned` of a delta to the item and its `review.round`, with no new commit, the call appends one `merge.requested` per repository again, and `factory merge done` is then accepted by the checks of `event-log`.
+7. `R9.AC7` WHEN `factory merge request <item>` is run and the last `merge.requested` of that item for a repository has the same commit and the same integration head, and no `item.assigned` of that item follows it, the system SHALL append no new `merge.requested` for that repository.
+   - Acceptance check: for an item with two worktrees whose log has the request of `walden` only, the call appends one `merge.requested`, for `walden-factory`; run again, it appends none and exits 0; after an `item.assigned` of a delta to the item and its `review.round`, with no new commit, the call appends one `merge.requested` per repository again, and `factory merge done` is then accepted by the checks of `event-log`; after a request at commit X and then one at commit Y against the same integration head, with the item's branch moved back to X, the call appends a `merge.requested` at X.
 
 ### R10 Prompts and notifications through Herdr
 
