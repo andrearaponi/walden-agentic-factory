@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:46:56Z
+last_modified: 2026-12-08T07:50:43Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -321,7 +321,7 @@ Conventions of every task below:
       covers: ["R7.AC9"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^(TestCommands_R10_|TestCommands_R1_AC7_HerdrDoesNotAnswer$)", "./internal/cli"]
       expect_output: "--- PASS: TestCommands_R10_AC7_HerdrCannotSend"
-- [ ] 10. Prove with real processes the end of the Herdr children, the signals, a killed wait and the run in the background, and the whole flow end to end
+- [x] 10. Prove with real processes the end of the Herdr children, the signals, a killed wait and the run in the background, and the whole flow end to end
   - Requirements: `R3.AC7`, `R6.AC1`, `R6.AC4`, `R7.AC2`, `R7.AC4`, `R7.AC7`, `NFR3`
   - Design: Verification Plan ("The built binary", "A positive control before every oracle of a process's end", "The end-to-end proof")
   - Verification:

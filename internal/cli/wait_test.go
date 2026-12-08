@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1169,4 +1171,415 @@ func TestWait_R5_AC8_Resume(t *testing.T) {
 		holdAndResume(f, noPane)
 		reportsAt(f.start(noPane), clockTime(22, 30), "question 4: open for 150 min, for operator")
 	})
+}
+
+// What follows needs real processes: the binary of this tree, and a herdr that
+// is a script. The script names every program by its absolute path, so it runs
+// under any PATH.
+
+type scripted struct {
+	f       *fixture
+	herdr   string // the script, in bin/ of the factory folder
+	binary  string
+	pids    string // "<pid> <agent>" of each `agent wait`, which then sleeps
+	prompts string // the arguments of every `agent prompt`
+	sh, ps  string
+	path    string // the PATH of the binary
+	seen    []int  // every child that waited, to leave none behind
+}
+
+func programs(t *testing.T, names ...string) []string {
+	t.Helper()
+	out := make([]string, len(names))
+	for i, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out[i], err = filepath.Abs(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+// newScripted writes the herdr of a fixture. It must be made before the first call
+// of the fixture, which narrows the PATH of the test.
+func newScripted(f *fixture) *scripted {
+	f.t.Helper()
+	p := programs(f.t, "sh", "sleep", "cat", "ps")
+	sh, sleep, cat := p[0], p[1], p[2]
+	s := &scripted{f: f, herdr: f.at("bin", "herdr"), binary: f.at("bin", "factory"),
+		pids: f.at("pids"), prompts: f.at("prompts"), sh: sh, ps: p[3]}
+	s.path = strings.Join([]string{f.at("bin"), filepath.Dir(f.git), filepath.Dir(sh)}, string(os.PathListSeparator))
+
+	var panes, list []string
+	for _, name := range []string{orch, "wf-spec", "wf-implementer", "wf-reviewer", "wf-tester"} {
+		panes = append(panes, fmt.Sprintf("%s) pane=%s ;;", name, paneOf[name]))
+		list = append(list, fmt.Sprintf(`{"agent":"claude","agent_status":"working","name":%q,"pane_id":%q}`, name, paneOf[name]))
+	}
+	listed := f.write(f.at("agents.json"),
+		`{"id":"cli:agent:list","result":{"agents":[`+strings.Join(list, ",")+`],"type":"agent_list"}}`+"\n")
+	body := "#!" + sh + `
+case "$1 $2" in
+"agent get")
+	case "$3" in ` + strings.Join(panes, " ") + ` esac
+	printf '{"id":"cli:agent:get","result":{"agent":{"agent":"claude","agent_status":"working","name":"%s","pane_id":"%s","state_change_seq":100},"type":"agent_info"}}\n' "$3" "$pane" ;;
+"agent wait")
+	echo "$$ $3" >> '` + s.pids + `'
+	exec '` + sleep + `' 600 ;;
+"agent prompt")
+	echo "$@" >> '` + s.prompts + `'
+	echo '{"id":"cli:agent:prompt","result":{"type":"ok"}}' ;;
+"agent list")
+	'` + cat + `' '` + listed + `' ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(s.herdr, []byte(body), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() {
+		// A killed wait leaves its children, by design.
+		for pid := range s.recorded() {
+			s.seen = append(s.seen, pid)
+		}
+		for _, pid := range s.seen {
+			if s.sleeps(pid) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	return s
+}
+
+// recorded are the processes that wait for an agent, with its name.
+func (s *scripted) recorded() map[int]string {
+	content, _ := os.ReadFile(s.pids)
+	out := map[int]string{}
+	for _, line := range strings.SplitAfter(string(content), "\n") {
+		var pid int
+		var name string
+		if _, err := fmt.Sscanf(line, "%d %s\n", &pid, &name); err == nil && strings.HasSuffix(line, "\n") {
+			out[pid] = name
+		}
+	}
+	return out
+}
+
+func (s *scripted) sleeps(pid int) bool {
+	out, err := exec.Command(s.ps, "-o", "comm=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && filepath.Base(strings.TrimSpace(string(out))) == "sleep"
+}
+
+// waitingOn is the positive control before every oracle of the end of a
+// process: one process for each agent, and each of them runs sleep.
+func (s *scripted) waitingOn() map[int]string {
+	s.f.t.Helper()
+	var got map[int]string
+	until(s.f.t, "one sleeping child for each watched agent", func() bool {
+		got = s.recorded()
+		names := map[string]bool{}
+		for pid, name := range got {
+			if !s.sleeps(pid) {
+				return false
+			}
+			names[name] = true
+		}
+		return len(got) == 4 && len(names) == 4
+	})
+	for pid := range got {
+		s.seen = append(s.seen, pid)
+	}
+	return got
+}
+
+// ended expects every process to be gone, and forgets them.
+func (s *scripted) ended(pids map[int]string) {
+	s.f.t.Helper()
+	for pid, name := range pids {
+		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			s.f.t.Errorf("the child %d for %s lives on: %v", pid, name, err)
+		}
+	}
+	if err := os.Remove(s.pids); err != nil {
+		s.f.t.Fatal(err)
+	}
+}
+
+// command is a call of the built binary from a pane, with an environment built
+// whole.
+func (s *scripted) command(pane string, args ...string) *exec.Cmd {
+	cmd := exec.Command(s.binary, args...)
+	cmd.Dir = s.f.dir
+	cmd.Env = []string{"PATH=" + s.path, "HERDR_PANE_ID=" + pane, "HOME=" + s.f.dir}
+	return cmd
+}
+
+// process is a started command and its end.
+type process struct {
+	t              *testing.T
+	cmd            *exec.Cmd
+	stdout, stderr bytes.Buffer
+	done           chan error
+}
+
+func (s *scripted) start(cmd *exec.Cmd) *process {
+	s.f.t.Helper()
+	p := &process{t: s.f.t, cmd: cmd, done: make(chan error, 1)}
+	if cmd.Stdout == nil {
+		cmd.Stdout = &p.stdout
+	}
+	cmd.Stderr = &p.stderr
+	if err := cmd.Start(); err != nil {
+		s.f.t.Fatal(err)
+	}
+	go func() { p.done <- cmd.Wait() }()
+	s.f.t.Cleanup(func() { _ = cmd.Process.Kill() })
+	return p
+}
+
+// status is the exit status of a process, -1 after a signal.
+func (p *process) status() int {
+	p.t.Helper()
+	select {
+	case <-p.done:
+	case <-time.After(5 * time.Second): // NFR4 bound
+		p.t.Fatalf("the process did not end: %q %q", p.stdout.String(), p.stderr.String())
+	}
+	return p.cmd.ProcessState.ExitCode()
+}
+
+// binaryWait starts the orchestrator's wait of the built binary and returns once
+// it waits on every agent.
+func (s *scripted) binaryWait() (*process, map[int]string) {
+	s.f.t.Helper()
+	p := s.start(s.command(pOrch, "wait"))
+	return p, s.waitingOn()
+}
+
+// processes is a fixture with the built binary and the script.
+func processes(t *testing.T, f *fixture) *scripted {
+	t.Helper()
+	s := newScripted(f)
+	build(t, s.binary)
+	return s
+}
+
+func TestWait_R6_AC1_HerdrChildren(t *testing.T) {
+	f := waiting(t)
+	s := newScripted(f)
+	f.herdrPath = s.herdr
+
+	t.Run("for an event", func(t *testing.T) {
+		s.f.t = t
+		w := f.start(pOrch)
+		pids := s.waitingOn()
+		f.done()
+		w.clock.Advance(tick)
+		if r := w.result(); r.code != 0 || !strings.Contains(r.stdout, doneLine) {
+			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
+		}
+		s.ended(pids)
+	})
+	t.Run("at the limit", func(t *testing.T) {
+		s.f.t = t
+		w := f.start(pOrch, "--limit", "60")
+		pids := s.waitingOn()
+		w.advance(time.Minute) // NFR4 bound
+		if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
+			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
+		}
+		s.ended(pids)
+	})
+	t.Run("by a refusal", func(t *testing.T) {
+		s.f.t = t
+		w := f.start(pOrch)
+		pids := s.waitingOn()
+		f.appendRaw("not an event\n")
+		w.clock.Advance(tick)
+		if r := w.result(); r.code != 1 {
+			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
+		}
+		s.ended(pids)
+	})
+}
+
+func TestWait_R6_AC1_Sigterm(t *testing.T) {
+	s := processes(t, waiting(t))
+	p, pids := s.binaryWait()
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if code := p.status(); code != 143 {
+		t.Fatalf("%d %q", code, p.stderr.String())
+	}
+	s.ended(pids)
+}
+
+func TestWait_R6_AC4_Binary(t *testing.T) {
+	s := processes(t, waiting(t))
+	for _, c := range []struct {
+		signal syscall.Signal
+		code   int
+	}{{syscall.SIGTERM, 143}, {syscall.SIGINT, 130}} {
+		p, pids := s.binaryWait()
+		if err := p.cmd.Process.Signal(c.signal); err != nil {
+			t.Fatal(err)
+		}
+		if code := p.status(); code != c.code {
+			t.Fatalf("%v: %d %q, want %d", c.signal, code, p.stderr.String(), c.code)
+		}
+		s.ended(pids)
+	}
+}
+
+// kill ends a process as nothing can catch.
+func kill(p *process) {
+	p.t.Helper()
+	if err := p.cmd.Process.Kill(); err != nil {
+		p.t.Fatal(err)
+	}
+	p.status()
+}
+
+func TestWait_R7_AC2_Sigkill(t *testing.T) {
+	f := waiting(t)
+	s := processes(t, f)
+	p, _ := s.binaryWait()
+	// The positive control: its mark is held now.
+	f.refused(pOrch, []string{"wait"}, strconv.Itoa(p.cmd.Process.Pid), "kill ")
+	kill(p)
+	w := f.start(pOrch)
+	w.goesOn()
+	w.signals <- syscall.SIGTERM
+	w.result().want(t, 143, "", "")
+}
+
+func TestWait_R7_AC4_AfterKill(t *testing.T) {
+	f := asking(t)
+	s := processes(t, f)
+	p, _ := s.binaryWait()
+	kill(p)
+	f.ok(noPane, answerThree...).want(t, 0, "", "")
+	if n := promptsTo(f, orch); n != 1 {
+		t.Fatalf("%d prompts after the kill", n)
+	}
+}
+
+// hasOpen returns once a process has a file open, on a system that lists the
+// open files of a process under /proc, and at once on any other. It only makes
+// the kill below likely to find the wait in its lock: that a wait marks itself
+// under the lock is proven in process.
+func hasOpen(t *testing.T, pid int, file string) {
+	t.Helper()
+	folder := fmt.Sprintf("/proc/%d/fd", pid)
+	if _, err := os.Stat(folder); err != nil {
+		return
+	}
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the process to open "+file, func() bool {
+		entries, _ := os.ReadDir(folder)
+		for _, e := range entries {
+			if target, err := os.Readlink(filepath.Join(folder, e.Name())); err == nil && target == real {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestWait_R7_AC7_KilledBeforeRelease(t *testing.T) {
+	f := asking(t)
+	s := processes(t, f)
+	release := hold(t, f.lockFile(orch))
+	p := s.start(s.command(pOrch, "wait"))
+	hasOpen(t, p.cmd.Process.Pid, f.lockFile(orch))
+	kill(p)
+	release()
+	f.ok(noPane, answerThree...).want(t, 0, "", "")
+	if n := promptsTo(f, orch); n != 1 {
+		t.Fatalf("%d prompts", n)
+	}
+	f.showsNothing(pOrch)
+}
+
+func TestWait_R3_AC7_Background(t *testing.T) {
+	f := waiting(t)
+	s := processes(t, f)
+	f.done()
+	f.putAt(fixtureNow, "assistant", "decision", "", map[string]any{"decision": "d", "by": "operator"}, "")
+
+	file, err := os.Create(f.at("out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	// Only a shell can start a program with no standard input at all.
+	closed := s.command(pOrch)
+	closed.Path = s.sh
+	closed.Args = []string{s.sh, "-c", `exec "$0" wait <&-`, s.binary}
+	closed.Stdout = file
+	first := s.start(closed)
+	if code := first.status(); code != 0 {
+		t.Fatalf("no standard input: %d %q", code, first.stderr.String())
+	}
+	toFile := f.bytesOf(f.at("out"))
+
+	if err := os.Remove(f.cursorFile(orch)); err != nil {
+		t.Fatal(err)
+	}
+	open := s.command(pOrch, "wait")
+	stdin, err := open.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	second := s.start(open)
+	if code := second.status(); code != 0 {
+		t.Fatalf("an open pipe: %d %q", code, second.stderr.String())
+	}
+	if got := second.stdout.String(); got != toFile || !strings.Contains(got, "step.done") || !strings.Contains(got, "decision") {
+		t.Fatalf("to a file %q\nto a pipe %q", toFile, got)
+	}
+}
+
+func TestWait_EndToEnd_Orchestrator(t *testing.T) {
+	f := asking(t)
+	s := processes(t, f)
+
+	out, err := os.Create(f.at("out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	background := s.command(pOrch)
+	background.Path = s.sh
+	background.Args = []string{s.sh, "-c", `exec "$0" wait <&-`, s.binary}
+	background.Stdout = out
+	w := s.start(background)
+	pids := s.waitingOn()
+
+	answer := s.start(s.command(noPane, answerThree...))
+	if code := answer.status(); code != 0 {
+		t.Fatalf("answer: %d %q", code, answer.stderr.String())
+	}
+	if code := w.status(); code != 0 {
+		t.Fatalf("wait: %d %q", code, w.stderr.String())
+	}
+	if got := f.bytesOf(f.at("out")); !strings.Contains(got, " assistant question.answered - question 3 by assistant\n    yes\n") {
+		t.Fatalf("the wait printed %q", got)
+	}
+	if got := f.bytesOf(s.prompts); got != "(no file)" {
+		t.Fatalf("a prompt to a waiting agent: %q", got)
+	}
+	s.ended(pids)
+
+	inbox := s.start(s.command(pOrch, "inbox"))
+	if code := inbox.status(); code != 0 || !strings.HasPrefix(inbox.stdout.String(), "nothing new") {
+		t.Fatalf("inbox: %d %q %q", code, inbox.stdout.String(), inbox.stderr.String())
+	}
 }
