@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:20:27Z
+last_modified: 2026-12-08T07:27:16Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -130,7 +130,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R5_AC5_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R5_AC5_"
       covers: ["R5.AC5"]
-- [ ] 4. Write the views as the follow-up of every append: whole, by rename, read-only, in the zone of the machine, and stable line by line
+- [x] 4. Write the views as the follow-up of every append: whole, by rename, read-only, in the zone of the machine, and stable line by line
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R6.AC1`, `R6.AC2`, `NFR2`, `NFR3`
   - Design: Architecture ("What other packages call", "Writing the files", "The zone"), Failure Modes And Tradeoffs
   - Notes: `R1.AC5` includes the paths that step 0 refuses: a feature `walden/cli`, a feature `..`, items `A` and `A-b` with features `b-c` and `c`, items `A` and `a` with feature `x` (findings 0.30, 0.38). `R1.AC6` tells `*view.Error` apart from `*board.Error` with `errors.As`. `R1.AC7` has two tests: the bytes in two folders and in two zones and in children with `TZ=UTC` and `TZ=Asia/Tokyo`, and `MachineZone` against `time.Local` in a child with no `TZ`, at 2026-01-15 and 2026-07-15 12:00 UTC.

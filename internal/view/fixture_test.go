@@ -176,6 +176,7 @@ func withRef(e board.Event, ref int64) board.Event {
 func fixtureRound(t *testing.T, plain bool) *factory {
 	t.Helper()
 	f := newFactory(t)
+	f.follow = (&Views{Dir: f.dir, Zone: zone(t, "Europe/Rome"), Stderr: &f.stderr}).FollowUp
 	for _, e := range round(plain) {
 		f.append(e)
 	}

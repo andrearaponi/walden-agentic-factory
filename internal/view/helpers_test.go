@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -227,3 +228,11 @@ func has(lines []string, want string) bool {
 	}
 	return false
 }
+
+var (
+	// a line that starts with the time of an event
+	dated     = regexp.MustCompile(`^- \d{4}-\d\d-\d\d \d\d:\d\d `)
+	timeShown = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d`)
+)
+
+var placeholder = regexp.MustCompile(`\{\{[^}]*\}\}`)

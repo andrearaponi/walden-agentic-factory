@@ -587,6 +587,195 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T07:20:27Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:c01ddb4b2c7735b905ab42199fdc963a615436e2c403677c859eede643aa24b3",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:861516a9e517185051184c64ea43f5acb275d9252f7a074ad286428ada38ea78"
+      },
+      "requirements_fingerprint": "sha256:885a7051cfdb06440e4bbdb7a565478799fa062a3f40ee89f9e8b1a294420178",
+      "design_fingerprint": "sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7",
+      "tasks_fingerprint": "sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103",
+      "code_identity": "sha256:861516a9e517185051184c64ea43f5acb275d9252f7a074ad286428ada38ea78",
+      "tree": {
+        "commit": "920d1f2afd33bb30e45d83133ae877efc7e460f7",
+        "paths": {
+          "internal/view/fixture_test.go": "100644:3c9d0f2d0797ec135e05d148f2ddf398ee4747c5",
+          "internal/view/helpers_test.go": "100644:03df79e844b77730be4750d6fca62e4f20477e13",
+          "internal/view/render.go": "100644:e970792ea42d3afbb47d1193e070c95066cdca49",
+          "internal/view/signals.go": "100644:c7c0f5a2e0168a01730cc0f0a988f2baaa1f7d73",
+          "internal/view/signals_test.go": "100644:aa6c99811c9314ab3c146e332055575ba46b63e8",
+          "internal/view/testdata/templates/RETRO.md": "100644:914510ca68d1941dbd73f77445585dbe1854157e",
+          "internal/view/testdata/templates/STATUS.md": "100644:dcc21d3dd3e69eff05058784efe8ef4cbd0b0534",
+          "internal/view/write.go": "100644:3e762b930b56ae0d29ac2f21409fcbe58b6ae085",
+          "internal/view/write_test.go": "100644:ba0f63732197cb325dc6d81d7035690a5ba7bda1",
+          "internal/view/zone.go": "100644:205bb5c7421e125cd42fc0762188321d61936155"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR2": "sha256:7ff8c40b63088a1d47b46d712d4c0f7c008ccc02bec3360ccb0ff8f1774f8700",
+          "NFR3": "sha256:7f6cb6d01621938134e189bcb4809807cc3e111c4ad1abedd76a0ffc8e423ca5",
+          "R1.AC1": "sha256:6ebf3f14ec2a1e9ce86b72468a514ea68c43082651e913c60fc30f2b3ff7baa4",
+          "R1.AC2": "sha256:b4e8f61e272fba06e863dcc435a047808d8bbf32cf2f2ce7bab106f1ac60edca",
+          "R1.AC3": "sha256:fdd110188d982ebed35078a379c53c28e78889b1486f7afe3035b408a41b865a",
+          "R1.AC4": "sha256:e2dd3366a2d4018ff7effc40bcf23e3fa342a9c470f1d83034f72e10826570a2",
+          "R1.AC5": "sha256:addf6525371a6c7c00352ac60ef4769a692d3559d87b6c08e2e634652bcc3c10",
+          "R1.AC6": "sha256:236e494f16c22e20f076730dc1fbac7a1d267a6af622e94bacdc1d91f6485de3",
+          "R1.AC7": "sha256:023b89d1aad4198cca6bf6eb19ff8b93932441df38022cc8490fd3e8655193a3",
+          "R6.AC1": "sha256:078b6250dff2d1196e59e6aed99413e6de335713510e58bf2032ac24451cc8b1",
+          "R6.AC2": "sha256:874725f2de2da6f4864b00559920b837db5565449de182ef1b686609f5ddc7a4"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:04e62048cfe42b7d31bf3ad8e5c5c2ce445f8e06cf1eb77874770b1212dccd13",
+          "duration_ms": 546
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC2_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cd6990dfba9e1f3c38835c36981703c9583bb10a832bfef84497754b35f9d48a",
+          "duration_ms": 143
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC3_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bf2922f698b6dffda5615d5909a432f1a2ac06095fdd5540d6e8ac09fb27d711",
+          "duration_ms": 695
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC4_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:79c280116d840a6b529071b98d569a065581da2bb68ebe5977191f643bfd8928",
+          "duration_ms": 140
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c7f7c29a1b0307676b5b2ca7483f2daba859a954709e70edb4766b57cb5fd941",
+          "duration_ms": 142
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC6_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:33960304178f555fc7b5b2807054dcefd70f4ffff91caa2a5d77edbe857ecaca",
+          "duration_ms": 140
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC7_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:631235ec1b3a9557b25a3d3e4d833a189124f25531a33c9aa93ebf7b32210e73",
+          "duration_ms": 729
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R6_AC1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7308dacf71a183f398acd1b5c48c173d78bb8730d3533e6dc0ab430e5cf3611d",
+          "duration_ms": 728
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R6_AC2_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:264de6036f05c3be90477ddb36ace184ffeec4114e52cd584b479619a5c7ecc9",
+          "duration_ms": 318
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T07:27:16Z"
     }
   }
 }
