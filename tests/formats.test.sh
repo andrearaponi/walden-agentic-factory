@@ -408,7 +408,7 @@ expect_grep "close.py reads the checkout of a row written that way, and takes it
 # command. Each one that a document names between backticks is a command of the binary, and
 # each option it is given there is an option of that command.
 
-grep -h -o -E '`([^` ]*/)?bin/factory [^`]*`' "$F/PLAN.md" "$F/RETRO.md" "$F"/roles/*.md "$F"/board/*.md \
+grep -h -o -E '`([^` ]*/)?bin/factory [^`]*`' "$F/PLAN.md" "$F/RETRO.md" "$F"/roles/*.md "$F"/board/*.md "$F"/skills/*/SKILL.md \
   "$SKILL/SKILL.md" "$SKILL/README.md" "$SKILL"/references/*.md | tr -d '`' | sed 's|^[^ ]*bin/factory ||' | sort -u > "$SCRATCH/named"
 unknown=""; count=0
 while IFS= read -r line; do
@@ -431,6 +431,13 @@ while IFS= read -r line; do
   done < <(printf '%s\n' "$line" | grep -o -E -- '(^| )\(?--[a-z-]+' | grep -o -E -- '--[a-z-]+')
 done < "$SCRATCH/named"
 expect_eq "each of the $count commands that the documents name is one that bin/factory has, with its options" "$unknown" ""
+# A board is written by the command alone: no skill of the factory sends an agent to write there.
+grep -n -E '(End|end|stop) with `(DONE|BLOCKED|PAUSED) |([Ww]rite|[Rr]ecord|[Kk]eep|name it)[^.:]* in the (item.s )?board|(Write|go) in the item.s board' \
+  "$F"/skills/*/SKILL.md > "$SCRATCH/by-hand"
+expect_eq "no skill tells an agent to write on a board by hand" "$(cat "$SCRATCH/by-hand")" ""
+# Whoever approves the requirements, their step is closed before the design is a step.
+expect_grep "the spec agent closes the requirements whoever approves them" \
+  '^4\. \*\*Requirements\.\*\*.* Whoever approves, commit, close `requirements` and end your turn' "$F/roles/spec.md"
 
 # --- A round, run with what the roles give: roles, bin/factory, bin/status.py, bin/approve.sh ---
 # The commands and the two JSON files are taken from the roles, filled in, and run in a
@@ -475,16 +482,34 @@ run() {
 }
 fills() { sed -e 's/<item>/A1/g' -e 's/<id>/A1/g' -e 's/<repo>/lib/g' -e 's/<name>/feat-b/g' -e 's/<feature>/feat-b/g' "$@"; }
 
-run "the orchestrator's command adds an item" p1 "$(named orchestrator 'item add' |
-  fills -e 's/<title>/Title/' -e 's/<kind>/feature/' -e 's/<source>/PLAN.md/')"
-mkdir -p "$WT/.walden/specs/feat-b"
-printf '%s\n' "---" "status: approved" "---" "The requirements." > "$WT/.walden/specs/feat-b/requirements.md"
-printf '%s\n' "---" "status: in-review" "---" "The design." > "$WT/.walden/specs/feat-b/design.md"
-tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "design in review"
+ADD=$(named orchestrator 'item add')
+add() { printf '%s\n' "$ADD" | sed -e "s/<id>/$1/" -e "s/<name>/$2/g" -e "s/<feature>/$2/g" -e 's/<repo>/lib/g' \
+  -e 's/<title>/Title/' -e 's/<kind>/feature/' -e 's/<source>/PLAN.md/'; }
+run "the orchestrator's command adds an item" p1 "$(add A1 feat-b)"
+run "and one of the Queue whose worktrees are not made yet, as at Start" p1 "$(add B1 feat-later)"
+# document <name> <status>: a document of the specification, committed.
+document() {
+  mkdir -p "$WT/.walden/specs/feat-b"
+  printf '%s\n' "---" "status: $2" "---" "The $1." > "$WT/.walden/specs/feat-b/$1.md"
+  tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "$1 $2"
+}
+approve_b() { ( cd "$WT" && PATH="$SCRATCH/standin:$PATH" "$F/bin/approve.sh" feat-b "${1:-design}" ) > "$SCRATCH/approve.out" 2>&1; }
 ASSIGN=$(named orchestrator 'assign <item>')
 assign() { printf '%s\n' "$ASSIGN" | fills -e "s/<agent>/$1/" -e "s/<step>/$2/"; }
-run "and hands out a step" p1 "$(assign t-spec design)"
-run "the spec agent's command closes it" p2 "$(named spec 'done' | fills -e 's/<step>/design/' -e "s/<sha>/$(sha)/")"
+close_spec() { named spec 'done' | fills -e "s/<step>/$1/" -e "s/<sha>/$(sha)/"; }
+
+# The approvals are delegated to the spec agent: it approves, and still closes the step.
+run "and hands out a step" p1 "$(assign t-spec requirements)"
+document requirements in-review
+approve_b requirements
+expect_eq "the spec agent approves the requirements it holds" "$?" "0"
+document requirements approved
+as p2 "done" A1 --step design --text "too early"
+expect_eq "a design cannot be closed while the step is the requirements" "$?" "1"
+run "the spec agent's command closes the requirements" p2 "$(close_spec requirements)"
+run "the orchestrator assigns the design" p1 "$(assign t-spec design)"
+document design in-review
+run "and the same command closes it" p2 "$(close_spec design)"
 expect_grep "the board that the command wrote has its closing line, with the commit" "^DONE A1 design @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 
 # The reviewer's round file, filled in.
@@ -499,7 +524,6 @@ if sys.argv[4] == "none": d["findings"] = []
 print(json.dumps(d))' "$@" > "$SCRATCH/round.json"
 }
 SUBMIT=$(named reviewer 'review submit <item>' | fills -e "s|<round.json>|$SCRATCH/round.json|")
-approve_b() { ( cd "$WT" && PATH="$SCRATCH/standin:$PATH" "$F/bin/approve.sh" feat-b design ) > "$SCRATCH/approve.out" 2>&1; }
 
 run "the orchestrator hands the design to the reviewer" p1 "$(assign t-reviewer round0) --on design"
 round_file 0 design "" all
@@ -535,14 +559,47 @@ expect_no_grep "status.py reads the line of the resume" 'the factory is paused' 
 run "the orchestrator's command records a signal" p1 "$(named orchestrator signal | sed -e 's/<fact>/a proof could not run/' -e 's/<source>/board of A1/')"
 expect_grep "RETRO.md has it, in the shape of the template" '^- [0-9-]+ [0-9:]+ · t-orchestrator · a proof could not run · board of A1$' "$F/RETRO.md"
 
-run "an implementation is handed out" p1 "$(assign t-implementer implementation)"
-echo "the change" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the change"
 printf 'The record.\n' > "$SCRATCH/record"
+# stopped <role> <command> : the line of a role that stops a step, filled in.
+stopped() {
+  named "$1" "$2 <item>" | fills -e "s/<sha>/$(sha)/" -e 's/<one line>/a proof cannot run/' -e 's/<the question>/which contract/' \
+    -e 's/<where you stopped, what is still to read>/the tests are left/' \
+    -e "s|<what you found>|$SCRATCH/record|" -e "s|<the options and the one you recommend>|$SCRATCH/record|" \
+    -e "s|<handover>|$SCRATCH/record|"
+}
+run "a step is handed to the spec agent" p1 "$(assign t-spec tasks)"
+run "its command says that it is blocked" p2 "$(stopped spec blocked)"
+expect_grep "which the board shows" '^BLOCKED A1 which contract$' "$F/board/A1-feat-b.md"
+run "its command pauses the step" p2 "$(stopped spec paused)"
+expect_grep "which the board shows too" "^PAUSED A1 tasks @ lib=$(sha)$" "$F/board/A1-feat-b.md"
+
+run "an implementation is handed out" p1 "$(assign t-implementer implementation)"
+run "the implementer's command says that it is blocked" p3 "$(stopped implementer blocked)"
+expect_grep "with its reason on the board" '^BLOCKED A1 a proof cannot run$' "$F/board/A1-feat-b.md"
+run "it is handed out again" p1 "$(assign t-implementer implementation)"
+run "the implementer's command pauses it" p3 "$(stopped implementer paused)"
+expect_grep "with the commit to go on from" "^PAUSED A1 implementation @ lib=$(sha)$" "$F/board/A1-feat-b.md"
+run "and handed out once more" p1 "$(assign t-implementer implementation)"
+echo "the change" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the change"
 run "the implementer's command closes it" p3 "$(named implementer 'done <item> --step implementation' |
   fills -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
 run "its review is handed out" p1 "$(assign t-reviewer review)"
-round_file 1 code "" none
-run "the reviewer submits a round without findings" p4 "$SUBMIT"
+run "the reviewer's command pauses it" p4 "$(stopped reviewer paused)"
+expect_grep "as a pause of the review" "^PAUSED A1 review @ lib=$(sha)$" "$F/board/A1-feat-b.md"
+run "the review is handed out again" p1 "$(assign t-reviewer review)"
+round_file 1 code "" all
+run "the reviewer submits a round with a major" p4 "$SUBMIT"
+run "the fixes are handed out" p1 "$(assign t-implementer fixes)"
+echo "the fix" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the fix"
+run "and closed" p3 "$(named implementer 'done <item> --step implementation' |
+  fills -e 's/--step implementation/--step fixes/' -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
+run "a delta pass is handed out" p1 "$(assign t-reviewer delta)"
+# The key of a delta pass is the one the role gives, in its words.
+DELTA_KEY=$(grep -o '`"delta[^`]*`' "$F/roles/reviewer.md" | head -n 1 | tr -d '`')
+round_file 2 code "1.1" none
+sed "s/^{/{$DELTA_KEY, /" "$SCRATCH/round.json" > "$SCRATCH/round.new" && mv "$SCRATCH/round.new" "$SCRATCH/round.json"
+run "the reviewer submits it with the key of the role" p4 "$SUBMIT"
+expect_grep "which writes the closing line of a delta pass as the role gives it" "^DONE A1 delta @ lib=$(sha): clean$" "$F/board/A1-feat-b.md"
 run "the orchestrator's command asks for the merge" p1 "$(named orchestrator 'merge request' | fills)"
 data
 expect_eq "status.py reads the item as ready" "$(json 'd["items"][0]["step"]')" "ready"

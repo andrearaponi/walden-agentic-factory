@@ -14,7 +14,7 @@ Every round, a clean one too, ends your step with `bin/factory review submit <it
 
 `{"round": 1, "on": "code", "commits": {"<repo>": "<sha>"}, "closes": ["<id>"], "findings": [{"severity": "major", "owner": "<agent>", "place": "<file:line>", "title": "<one line>", "detail": "<why it matters, what you ran and what it printed, the smallest fix>"}], "text": "<the rest of the round>"}`
 
-`on` is `requirements`, `design`, `tasks` or `code`; `round` is 0 for a critical reading, then 1, 2 and so on. The `<sha>` is `git -C <worktree> rev-parse --short HEAD`, with one entry of `commits` for each worktree of the item. The command numbers each finding, writes the finding's row of the board's Findings table, counts the findings and writes the closing line. The counts are those of the findings in the file: a blocker or a major that is still open goes in `closes` and again in `findings`, or the round reads as clean.
+`on` is `requirements`, `design`, `tasks` or `code`; `round` is 0 for a critical reading, then 1, 2 and so on. The `<sha>` is `git -C <worktree> rev-parse --short HEAD`, with one entry of `commits` for each worktree of the item. The command numbers each finding, writes the finding's row of the board's Findings table, counts the findings and writes the closing line. The counts are those of the findings in the file: a blocker or a major that is still open goes in `closes` and again in `findings`, with a title that names the id it carries (`still open: 1.1 …`), or the round reads as clean.
 
 ## Critical reading of a specification (round 0, before its approval and before any code)
 

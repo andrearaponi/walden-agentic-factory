@@ -13,13 +13,13 @@ Creating a verify skill is a maintenance item. Its board, its worktree, and your
 
 - **Where it goes.** `.agents/skills/verify-<app>/` in the item's worktree, unless PLAN.md, "Repositories", names another place for this repository. Commit it locally. The pull request is the assistant's, after the operator's OK.
 - **It belongs to the repository.** People and agents outside this factory will read it. Write no path of the factory in it, and no lock.
-- **What exists once on the machine.** When two instances cannot run side by side, the generated skill says what one instance takes for itself: ports, image tags, a data folder. Write the same in the item's board, and also what a run overwrites that someone else uses, such as an image tag. The assistant adds the resource to PLAN.md, "Exclusive resources", when it is not listed, and writes the hooks that put such state back. A port alone needs no hook.
+- **What exists once on the machine.** When two instances cannot run side by side, the generated skill says what one instance takes for itself: ports, image tags, a data folder. Record the same on the item's board (`{{FACTORY}}/bin/factory note <item> --section implementation --text "<…>"`), and also what a run overwrites that someone else uses, such as an image tag. The assistant adds the resource to PLAN.md, "Exclusive resources", when it is not listed, and writes the hooks that put such state back. A port alone needs no hook.
 - **Such an instance lives inside the lock, and the lock wraps one command.** `{{FACTORY}}/bin/with-lock.sh` frees the resource when its command returns: a launch that returns while the instance still runs frees it with the resource in use. So the generated skill ships a helper that runs a whole session as one command: launch, doctor, drive, evidence, cleanup. The helper takes the folder for its evidence from its caller. In the factory the caller wraps it: `{{FACTORY}}/bin/with-lock.sh <resource> -- <the helper>`. Step 4 is that command.
-- **The evidence of a run stays in the factory:** give the helper `{{FACTORY}}/board/<item>-evidence/`, and name it in the board. Run output is not committed to the repository.
+- **The evidence of a run stays in the factory:** give the helper `{{FACTORY}}/board/<item>-evidence/`, and name it in the record of step 5. Run output is not committed to the repository.
 - **The doctor tells which build is running,** not only that something answers: the revision or the build time of what the instance serves, compared with the worktree. A commit hash says nothing about uncommitted changes: compare what was built as well. A restart that puts the old build back starts, passes its health checks, and serves the old code.
 - **Never the operator's running environment.** Drive only an instance that you started from the worktree.
-- **A checkout that does not build or start** is not repaired inside this item. End with `BLOCKED <item> <what fails>`, with the command and its output in the board.
-- **What you cannot observe** you ask through the item's board, as your role says.
+- **A checkout that does not build or start** is not repaired inside this item. End with `{{FACTORY}}/bin/factory blocked <item> --reason "<what fails>" --file <the command and its output>`.
+- **What you cannot observe** you ask: `{{FACTORY}}/bin/factory blocked <item> --reason "<the question>"` when you cannot go on without the answer, a line in the record of step 5 otherwise.
 
 ## 1. Interview the repo, not the user
 
@@ -54,4 +54,4 @@ Run its own instructions end to end once: launch, doctor, drive ONE mapped featu
 
 ## 5. Hand it over
 
-Write in the item's board: the path of the skill, what one instance takes for itself, the feature you drove and where its evidence is, and what stayed unverified. In the Implementation section, the end-to-end is the run of step 4: its command and its result. `{{FACTORY}}/skills/maintain-verification-skill/SKILL.md` keeps the map honest as the app changes.
+Close the step with `{{FACTORY}}/bin/factory done <item> --step implementation --commit <sha> --file <record>`. The record has the path of the skill, what one instance takes for itself, the feature you drove and where its evidence is, and what stayed unverified. Its end-to-end is the run of step 4: the command and its result. `{{FACTORY}}/skills/maintain-verification-skill/SKILL.md` keeps the map honest as the app changes.

@@ -99,7 +99,7 @@ Tell the orchestrator how to split the queue:
 - different repositories for implementers that work at the same time, when the queue allows;
 - on its first item, the new agent is told to read the rules of the plan.
 
-When two items change the same files of one repository, base the second on the branch of the first, and write it in both boards. Checks of the second item that compare with the base branch must compare with the first item's branch instead.
+When two items change the same files of one repository, base the second on the branch of the first, and record it on both boards with `bin/factory note`. Checks of the second item that compare with the base branch must compare with the first item's branch instead.
 
 Remove an agent when its queue is empty: `bin/agents.py remove implementer3`. The script refuses while the agent is working.
 

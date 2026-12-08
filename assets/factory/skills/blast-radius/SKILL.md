@@ -43,6 +43,6 @@ Step 4 is usually one small script that imports the same library the app ships a
 
 Cite real code, and strip anything private before it goes anywhere public.
 
-In the factory this goes in the Review section of the item's board. The fact, and the step you got it to, go on the line Reach. Each risk you confirmed is a finding of the round, with its severity.
+In the factory this goes in the `text` of your review round, which `{{FACTORY}}/bin/factory review submit` writes in the Review section of the item's board. The fact, and the step you got it to, go on a line Reach. Each risk you confirmed is a finding of the round, with its severity.
 
 **Reply:** the writeup above, with the one safety fact either proven or marked unproven.
