@@ -347,7 +347,7 @@ func (a *approval) promptOrchestrator() error {
 	}
 	for _, m := range team {
 		if m.role == orchestrator {
-			a.c.prompt(m.name, fmt.Sprintf("factory: the %s of %s is approved. Read it with: factory show %s",
+			a.c.deliver(m.name, fmt.Sprintf("factory: the %s of %s is approved. Read it with: factory show %s",
 				a.phase, a.item.ID, a.item.ID))
 			break
 		}

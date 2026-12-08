@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:44:48Z
+last_modified: 2026-12-08T07:46:56Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -294,7 +294,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R5_AC8_Resume$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R5_AC8_Resume"
       covers: ["R5.AC8"]
-- [ ] 9. Send the prompts of `factory-commands` under the cursor lock of the addressee, with the record and the fallback
+- [x] 9. Send the prompts of `factory-commands` under the cursor lock of the addressee, with the record and the fallback
   - Requirements: `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `NFR3`, `C2`
   - Design: Architecture ("The prompts of `factory-commands`", step 2 "Start"), Verification Plan ("A positive control before every oracle of a process's end")
   - Verification:
