@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T03:07:34Z
-last_modified: 2026-12-08T03:10:42Z
+last_modified: 2026-12-08T03:12:36Z
 approved_fingerprint: sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94
 source_design_approved_at: 2026-12-08T03:07:34Z
 source_design_fingerprint: sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab
@@ -164,7 +164,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestCommands_R12_AC4_"
       covers: ["R12.AC4"]
 
-- [ ] 4. Submit review rounds and leave findings: `review submit`, `finding leave`
+- [x] 4. Submit review rounds and leave findings: `review submit`, `finding leave`
   - Requirements: `R2.AC3`, `R2.AC9`, `R3.AC2`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC6`
   - Design: Architecture ("Text, files and commits": `decodeFile` and the `commits` of a round file; "The commands")
   - Verification:

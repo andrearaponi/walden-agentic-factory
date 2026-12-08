@@ -801,6 +801,171 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-08T03:10:42Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:a201784c0eaf203214235ff436f827bcbcfcfb78c1849890df88a05fe112b774",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:e0677d39ff1d88c0831cc07fb0b7b62755ec50e9fd4cf0e7d3c65ec27100bb64"
+      },
+      "requirements_fingerprint": "sha256:6d41e9122eb9968c05be21e0130510df508e7672542ef72f676050bea8ce3e45",
+      "design_fingerprint": "sha256:767db41ceb9c73b9a1c111ac31b290f8594753c5ba0319722462aa803626deab",
+      "tasks_fingerprint": "sha256:f31739a075281bb25433bcb043bdc69e8664bf0061341935f084372dffe6dd94",
+      "code_identity": "sha256:e0677d39ff1d88c0831cc07fb0b7b62755ec50e9fd4cf0e7d3c65ec27100bb64",
+      "tree": {
+        "commit": "6f4ba4bbda16a16a5e96c12e68f36fe609ead829",
+        "paths": {
+          "internal/cli/commands.go": "100644:db69e18a763d2d5b54ad5f16b910a0e99fb3a268",
+          "internal/cli/file.go": "100644:ff3bb7a92f13cba74a153f21f78e0ef4104a7d05",
+          "internal/cli/review.go": "100644:414b74c150ab5983b9b279e153bcf084474c0ddb",
+          "internal/cli/review_test.go": "100644:75be5646d93b86614d659bf479836198827a46f2"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R2.AC3": "sha256:0be030cdbcfb2bb06ba99cc51947cfbb081100ab28ae9cafa95aedbac08ce65f",
+          "R2.AC9": "sha256:85f9ddf8d268d0582694d268ffdd88af2e06836ab15936ca17b71b9916ec5c56",
+          "R3.AC2": "sha256:f78268b57d47641bed608671845ac2f8ea1cf96a10ddefad2542c9c49de8e89c",
+          "R6.AC1": "sha256:ea34592ebe163ee232865e89a16cd67cec03adc6ffd2da4a0ce739daec7a107a",
+          "R6.AC2": "sha256:0bcfdba382d7cdfe7f21a8fafbb557a5b54ee400a7d27712b4b4ddca5f0a9558",
+          "R6.AC3": "sha256:69c344b42544ac5dc499ba6bea2a7b93dd61647d928049126a28cab679bfb4c2",
+          "R6.AC4": "sha256:50ad2a20280e1b85997ab1b0b9a0281c1c783e6821051ef4fecaca9a83424d74",
+          "R6.AC6": "sha256:c549365c19daa3ab1993891e09a750e2ab26880b9c943403db835b7f7f1d323f"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R2_AC3_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b8f0093f13260dc9c77d3d5417d637b6b43bd6b27631fd4ebdb0e9d0536d81a4",
+          "duration_ms": 162
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R2_AC9_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ff0f773511d8ff59c506ad4cd53d5a6233e4f300448cc919d5a54613117cd7c6",
+          "duration_ms": 157
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R3_AC2_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ab295b8e81a681cb756ccba19e9e63161b87987ed8dabb3b751f0a41d43a0c5e",
+          "duration_ms": 191
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R6_AC1_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4c66a23ea47c8b36fcf405d78f23c7bca93b9db6ce9f0d0b7ce9ef5f1b1ec791",
+          "duration_ms": 164
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R6_AC2_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5cb4f1318213e03cea343fba3c5448bfb9be90f0d647180bb3a6d5bebe2bc19a",
+          "duration_ms": 151
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R6_AC3_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:527b860892d1c988817ae1b90230b6edf22a0a30a835ea5bb6d8661ca4d4d5b8",
+          "duration_ms": 162
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R6_AC4_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5a6b8a5c7a8f45ec2c448af09c43c9e49b4a23a3ec3a030c7d7aebd4cabf3233",
+          "duration_ms": 175
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R6_AC6_",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7a3e295daecdf6e6fae9b490b6e03c64e292cc634e76050f03db98c691a4099c",
+          "duration_ms": 180
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T03:12:36Z"
     }
   }
 }

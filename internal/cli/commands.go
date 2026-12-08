@@ -28,7 +28,8 @@ var commands = []Command{
 // their help reads the table.
 func init() {
 	commands = append(commands, noteCommand, signalCommand,
-		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand)
+		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand,
+		reviewSubmitCommand, findingLeaveCommand)
 }
 
 func version(c *Context) error {
