@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 )
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
@@ -49,6 +51,39 @@ func (e *entry) atCommits(p place) string {
 func (e *entry) counts() (blocker, major, minor, nit int64) {
 	counts, _ := e.data["counts"].(map[string]any)
 	return num(counts, "blocker"), num(counts, "major"), num(counts, "minor"), num(counts, "nit")
+}
+
+// ClosingLine is the line with which a closing event ends a turn, and "" for
+// any other event.
+func ClosingLine(e board.Event) string {
+	en, err := newEntry(e)
+	if err != nil {
+		return ""
+	}
+	return closingLine(en)
+}
+
+func closingLine(e *entry) string {
+	switch e.Type {
+	case "step.done":
+		return "DONE " + e.scope() + " " + e.text("step") + e.atCommits(inBoard)
+	case "step.blocked":
+		return "BLOCKED " + e.scope() + " " + inline(e.text("reason"), inBoard)
+	case "step.paused":
+		return "PAUSED " + e.scope() + " " + e.text("step") + e.atCommits(inBoard)
+	case "review.round":
+		if e.flag("delta") && e.number("round") != 0 && len(e.objects("findings")) == 0 {
+			return "DONE " + e.scope() + " delta" + e.atCommits(inBoard) + ": clean"
+		}
+		label := "review"
+		if e.number("round") == 0 {
+			label = "round 0"
+		}
+		blocker, major, minor, _ := e.counts()
+		return fmt.Sprintf("DONE %s %s%s: %d blocker, %d major, %d minor",
+			e.scope(), label, e.atCommits(inBoard), blocker, major, minor)
+	}
+	return ""
 }
 
 // summary is what a log line says of an event.

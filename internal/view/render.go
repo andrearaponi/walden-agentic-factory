@@ -32,5 +32,14 @@ func Render(events []board.Event, zone *time.Location) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Set{Files: []File{{Path: "board/STATUS.md", Bytes: j.status(zone)}}}, nil
+	set := &Set{Files: []File{{Path: "board/STATUS.md", Bytes: j.status(zone)}}}
+	for _, it := range j.state.Items {
+		set.Files = append(set.Files, File{Path: "board/" + it.ID + "-" + name(it) + ".md", Bytes: j.itemBoard(it, zone)})
+	}
+	for _, step := range roundSteps {
+		if t := j.state.RoundSteps[step]; t != nil {
+			set.Files = append(set.Files, File{Path: "board/step@" + step + ".md", Bytes: j.roundBoard(step, t, zone)})
+		}
+	}
+	return set, nil
 }

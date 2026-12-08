@@ -9,7 +9,28 @@ import "strings"
 // that a script of the round matches there.
 type place uint
 
-const noMarks place = 0
+// The groups of reader phrases.
+const (
+	markClosing  place = 1 << iota // DONE, BLOCKED, PAUSED
+	markFactory                    // factory paused, factory resumed
+	markReady                      // ready
+	markDecision                   // (as recommended), (changed), (asked
+	markQuestion                   // a leading question
+	markDefault                    // decided by default
+	markDot                        // the separator of a signal
+)
+
+// The places where carried text is written.
+const (
+	noMarks        place = 0 // a cell of the Items table, a blocking question
+	inBoard              = markClosing
+	inStatusLog          = markFactory | markReady
+	inStatusQuote        = markFactory
+	inDecision           = markDecision
+	inBareDecision       = markDecision | markQuestion // a decision with no item
+	inNonBlocking        = markDefault
+	inSignal             = markDot
+)
 
 // quote writes a text as a Markdown quotation.
 func quote(text string, p place) []string {

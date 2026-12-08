@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:08:59Z
-last_modified: 2026-12-08T07:15:38Z
+last_modified: 2026-12-08T07:18:17Z
 approved_fingerprint: sha256:e1616245fcfd2af18588186592a3504a235a8c2ef8bfbd29a32f3e27eb69d103
 source_design_approved_at: 2026-12-08T07:08:59Z
 source_design_fingerprint: sha256:8f9fadfc7eb10f8cd26433fc81d92f10559d81c81abf1591c9c7cbe0009e80f7
@@ -64,7 +64,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_NFR1_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_NFR1_"
       covers: ["NFR1", "C1", "C3"]
-- [ ] 2. Write the boards of the items and of the round steps, with their closing lines
+- [x] 2. Write the boards of the items and of the round steps, with their closing lines
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`
   - Design: Architecture ("Render", "Closing lines"), Verification Plan
   - Notes: `R3.AC5` and `R3.AC7` include an answer with a text to a question of A (design finding 0.31). `R4.AC3` calls `board_files("step")` through `testdata/probe.py`. `R5.AC2` and `R5.AC3` also call `ClosingLine` on the events as written.
