@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T07:28:46Z
-last_modified: 2026-12-08T07:31:53Z
+last_modified: 2026-12-08T07:32:33Z
 approved_fingerprint: sha256:30418152ddeee12781fe4471f8d28456b3a7d912207d615fc52cfbf02589d789
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
@@ -73,7 +73,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R7_AC9_FreeLockAsksNoClock$", "./internal/cursors"]
       expect_output: "--- PASS: TestWait_R7_AC9_FreeLockAsksNoClock"
       covers: ["R7.AC9"]
-- [ ] 2. Choose the events for an actor and write the line of each
+- [x] 2. Choose the events for an actor and write the line of each
   - Requirements: `R2.AC1`, `R2.AC2`, `R9.AC1`, `R9.AC2`
   - Design: Architecture ("What a wait and an inbox print"), Verification Plan
   - Verification:
