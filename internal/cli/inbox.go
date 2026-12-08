@@ -13,6 +13,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/cursors"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
 )
 
@@ -44,16 +45,14 @@ func (c *Context) store() *cursors.Store {
 		BeforeLock: c.Env.LockHooks.BeforeLock, AfterLock: c.Env.LockHooks.AfterLock}
 }
 
-// zone is the zone of the times that wait and inbox print.
+// zone is the zone of the local times that a wait and an inbox print: that of
+// the machine, as the views have it.
 func (c *Context) zone() *time.Location {
 	if c.Env.Zone != nil {
 		return c.Env.Zone
 	}
-	return time.UTC
+	return view.MachineZone()
 }
-
-// closingLine is the closing line of a review round.
-func closingLine(board.Event) string { return "" }
 
 // readError is the refusal of a log that has a line that is not an event.
 func readError(err error) error { return RefuseNext("factory log verify", "%v", err) }
@@ -115,5 +114,5 @@ func printInbox(c *Context, found []board.Event, after int64, events []board.Eve
 		fmt.Fprintln(c.Env.Stdout, "nothing new")
 		return
 	}
-	wait.Print(c.Env.Stdout, found, after, wait.LastSeq(events), c.zone(), closingLine)
+	wait.Print(c.Env.Stdout, found, after, wait.LastSeq(events), c.zone(), view.ClosingLine)
 }

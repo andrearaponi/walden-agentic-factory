@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
 )
 
@@ -109,7 +110,7 @@ func waitFor(c *Context) error {
 	}
 	err = wait.Run(context.Background(), config, wait.Deps{
 		Now: c.Env.Now, After: c.Env.After, Herdr: c.Env.Herdr, Store: c.store(),
-		Log: &eventlog.Log{Dir: c.Factory}, Closing: closingLine, Panes: panes,
+		Log: &eventlog.Log{Dir: c.Factory}, Closing: view.ClosingLine, Panes: panes,
 		Stdout: c.Env.Stdout, Stderr: c.Env.Stderr, Signals: signals, Zone: c.zone(),
 	})
 

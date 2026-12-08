@@ -2,7 +2,9 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 // putAt appends an event with a time of the test's choice.
@@ -357,5 +360,81 @@ func TestWait_R9_AC3_ShowLine(t *testing.T) {
 	r := f.ok(pOrch, "inbox")
 	if !strings.HasSuffix(r.stdout, "    d\nfactory show B; factory show A; factory show --step test\n") {
 		t.Errorf("%q", r.stdout)
+	}
+}
+
+// zoneOffset is the offset of a zone at a time, in seconds.
+func zoneOffset(at time.Time, zone *time.Location) int {
+	_, offset := at.In(zone).Zone()
+	return offset
+}
+
+// atForZone makes this test binary, started again with a TZ, say the offset of
+// its time.Local and do nothing else.
+const atForZone = "WAIT_ZONE_AT"
+
+func TestWait_R9_AC1_MachineZone(t *testing.T) {
+	at := time.Date(2026, 12, 7, 19, 41, 5, 0, time.UTC)
+	if os.Getenv(atForZone) != "" {
+		fmt.Printf("offset=%d\n", zoneOffset(at, time.Local))
+		return
+	}
+	machine := view.MachineZone()
+	var tz string
+	for _, name := range []string{"Asia/Tokyo", "America/New_York"} {
+		zone, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if zoneOffset(at, zone) != zoneOffset(at, machine) {
+			tz = name
+			break
+		}
+	}
+
+	// The positive control: a process started with that TZ has a time.Local at
+	// another offset, so a command on time.Local would print another hour.
+	child := exec.Command(os.Args[0], "-test.run=^TestWait_R9_AC1_MachineZone$")
+	child.Env = append(os.Environ(), "TZ="+tz, atForZone+"=1")
+	out, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var offset int
+	if _, err := fmt.Sscanf(string(out), "offset=%d", &offset); err != nil || offset == zoneOffset(at, machine) {
+		t.Fatalf("positive control with TZ=%q: %q, the machine is at %d", tz, out, zoneOffset(at, machine))
+	}
+
+	f := newFixture(t)
+	f.addItem("A", "event-log", "event-log", "walden-factory")
+	f.assigned("A", "wf-spec", "design", "")
+	f.putAt(at, "wf-spec", "step.done", "A", map[string]any{"step": "design"}, "")
+	s := processes(t, f)
+	inbox := s.command(pOrch, "inbox")
+	inbox.Env = append(inbox.Env, "TZ="+tz)
+	p := s.start(inbox)
+	if code := p.status(); code != 0 {
+		t.Fatalf("%d %q", code, p.stderr.String())
+	}
+	want := " " + at.In(machine).Format("15:04") + " wf-spec step.done A design\n"
+	if got := p.stdout.String(); !strings.Contains(got, want) {
+		t.Fatalf("with TZ=%s: %q, want a line with %q", tz, got, want)
+	}
+}
+
+func TestWait_R9_AC1_ReviewRound(t *testing.T) {
+	f := newFixture(t)
+	f.zone = time.UTC
+	dir := f.itemA()
+	f.assigned("A", "wf-reviewer", "review", "code")
+	content := round(1, f.head(dir), finding("major", "One"))
+	content["on"] = "code"
+	closing := lastLine(f.ok(pRev, submit(f.roundFile(content), "A")...).stdout)
+	if !strings.HasPrefix(closing, "DONE A review @ walden-factory=") {
+		t.Fatalf("the closing line that submit printed: %q", closing)
+	}
+	got := f.ok(pOrch, "inbox").stdout
+	if want := " wf-reviewer review.round A " + closing + "\n"; !strings.Contains(got, want) {
+		t.Fatalf("inbox: %q, want a line with %q", got, want)
 	}
 }
