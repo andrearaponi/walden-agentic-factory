@@ -405,7 +405,7 @@ if README:
 if CHANGES:
     texts["CHANGELOG.md"] = CHANGES
 texts["SKILL.md"] = "\n".join(p for p in re.split(r"\n\s*\n", SKILL) if "OTEL_EXPORTER_OTLP_ENDPOINT" in p)
-question = re.search(r"^20\. .*$", INTERVIEW, re.M)
+question = re.search(r"^\d+\. \*\*Telemetry\.\*\*.*$", INTERVIEW, re.M)
 texts["references/interview.md"] = question.group(0) if question else ""
 env = TEXT.get("assets/factory/factory.env", "")
 texts["assets/factory/factory.env"] = env[env.index("# Telemetry:"):] if "# Telemetry:" in env else ""
