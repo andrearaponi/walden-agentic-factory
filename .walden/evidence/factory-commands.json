@@ -331,6 +331,90 @@
       "result": "passed",
       "verified_at": "2026-12-08T08:22:47Z"
     },
+    "12": {
+      "task_fingerprint": "sha256:ec4d4cb88d459e30f961c8d48566cf9c91b60d7f9abf3ef33de080610dc70e3f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:a79858c54509712adb20ccb7c5418da442f19a53571853bf938153b3e293b9ed"
+      },
+      "requirements_fingerprint": "sha256:24e63d28bb5b63d45f86749bc7a4af8ba90dd11e5e6fe481254eb145597b91b3",
+      "design_fingerprint": "sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e",
+      "tasks_fingerprint": "sha256:02ec0763d8b4df2ddb6985115f652883e5f6c947a62fe4597b62edc757c6f5d6",
+      "code_identity": "sha256:a79858c54509712adb20ccb7c5418da442f19a53571853bf938153b3e293b9ed",
+      "tree": {
+        "commit": "60328831f042a0e200d332ada56317ea426b7851",
+        "paths": {
+          "internal/cli/boardpath_test.go": "100644:3fb6cd06db3d087017647e9f56395a0d411d5e50",
+          "internal/cli/items.go": "100644:f9e2e062ed6182a06ef1fbf3914c40fb063cfe93",
+          "internal/view/render.go": "100644:83af440284ba52884d236d5a30c56e6a86a6e0e1"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C6": "sha256:ab340064d7f1b3233267fb91e94b406bc2a6202aae046cb952e113a187a6e6b1",
+          "R12.AC2": "sha256:27eb8726021c36e1de216b6c7ec4bbfd8ad26048979bbb15f4acc95755853cb0",
+          "R3.AC10": "sha256:4f7f68f32095f1fddc259407505680ef352755d73190b8911296163e337e48c6"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R3_AC10_SharedBoardPath",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:19f292630a9cbd8c78308fc352ba076c4f083d37207142f954824b7cda22757c",
+          "duration_ms": 145
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R12_AC2_SharedBoardPath",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0197ddf14924b725f914dc6ac9ca5c375bb1cec86a636417f03bf00a5f8cff04",
+          "duration_ms": 147
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c7f7c29a1b0307676b5b2ca7483f2daba859a954709e70edb4766b57cb5fd941",
+          "duration_ms": 144
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-08T08:41:21Z"
+    },
     "2": {
       "task_fingerprint": "sha256:cc61e9a62cfd8f2c61f0c06d370f93ebcb4c68aa2c7551019449be392124041b",
       "task_fingerprint_scheme": "walden/task-definition/v2",

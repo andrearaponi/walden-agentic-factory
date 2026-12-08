@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-08T08:39:04Z
-last_modified: 2026-12-08T08:39:04Z
+last_modified: 2026-12-08T08:41:21Z
 approved_fingerprint: sha256:02ec0763d8b4df2ddb6985115f652883e5f6c947a62fe4597b62edc757c6f5d6
 source_design_approved_at: 2026-12-08T08:39:03Z
 source_design_fingerprint: sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e
@@ -437,7 +437,7 @@ Conventions of every task below:
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
-- [ ] 12. Refuse at `item add` a board path that another item has, ignoring case, by the path rule of `board-views`
+- [x] 12. Refuse at `item add` a board path that another item has, ignoring case, by the path rule of `board-views`
   - Requirements: `R3.AC10`, `R12.AC2`, `C6`
   - Design: Architecture ("What this feature needs from `board-views`", "Text, files and commits", "The command to run instead"), Shared files
   - Verification:

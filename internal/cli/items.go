@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 const preparation = "preparation"
@@ -61,12 +62,18 @@ func itemAdd(c *Context) error {
 	}
 
 	branch := c.option("branch")
-	var worktrees []any
+	var (
+		worktrees []any
+		first     string // the path of the first worktree, which can name the board
+	)
 	for _, p := range places {
 		repo, place := p[0], p[1]
 		clean, err := c.placeOfWorktree(repo, place)
 		if err != nil {
 			return err
+		}
+		if first == "" {
+			first = clean
 		}
 		if branch == "" {
 			branch = path.Base(clean)
@@ -79,6 +86,10 @@ func itemAdd(c *Context) error {
 		return err
 	}
 	c.known(state, c.arg(0))
+	if err := freeBoardPath(state, &board.Item{ID: c.arg(0), Feature: feature,
+		Worktrees: []board.Worktree{{Path: first}}}); err != nil {
+		return err
+	}
 	data := map[string]any{"title": c.option("title"), "kind": c.option("kind"), "source": c.option("source"),
 		"worktrees": worktrees}
 	if feature != "" {
@@ -89,6 +100,20 @@ func itemAdd(c *Context) error {
 	}
 	_, err = c.write("item.added", c.arg(0), data, "")
 	return err
+}
+
+// freeBoardPath refuses a new item whose board would have the path of another
+// item's board: the views would then write neither. A dropped item keeps its
+// board. The same id is for the check of the log to refuse.
+func freeBoardPath(state *board.State, added *board.Item) error {
+	wanted := view.BoardPath(added)
+	for _, it := range state.Items {
+		if it.ID != added.ID && view.SamePath(view.BoardPath(it), wanted) {
+			return RefuseNext("factory show "+it.ID, "factory item add: item %s has the board %s: choose another id or feature",
+				it.ID, view.BoardPath(it))
+		}
+	}
+	return nil
 }
 
 // placeOfWorktree checks the path of a worktree of a new item: wt/<repo>/<name>,
