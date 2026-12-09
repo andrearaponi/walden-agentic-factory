@@ -1,18 +1,19 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T13:09:52Z
-last_modified: 2026-12-06T13:09:52Z
-approved_fingerprint: sha256:8140b4d1e47697aa583cb0d28f1929a230e86f3f895d783639b6ea9ccf856a46
+approved_at: 2026-12-09T22:50:57Z
+last_modified: 2026-12-09T22:50:57Z
+approved_fingerprint: sha256:1611eda5a192504b4313c141b255a37ec4b0056c0759451c08a01d106f9ec4e5
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 
 ## Introduction
 
-Four features add OpenTelemetry to a factory. `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of the spool `state/telemetry/events.jsonl` over OTLP/HTTP JSON. `script-event-hooks` makes six scripts write records to that spool, and adds `bin/telemetry-hook.sh`, which the bash scripts source. `agent-session-tracing` makes `bin/telemetry.py` read the session files of pi and Claude Code. `factory-metrics-and-lifecycle` makes it sample the boards and `bin/status.py --json`, start its daemon from `bin/agents.py up`, and show its lag in `bin/status.py`.
+Four features add OpenTelemetry to a factory. `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of the spool `state/telemetry/events.jsonl` over OTLP/HTTP JSON. `script-event-hooks` makes hooked scripts and commands write records to that spool, and adds `bin/telemetry-hook.sh`, which the bash scripts source. `agent-session-tracing` makes `bin/telemetry.py` read the session files of pi and Claude Code. `factory-metrics-and-lifecycle` makes it sample the boards and `bin/factory status --json`, start its daemon from `bin/agents.py up`, and show its lag in `bin/factory status`.
 
 None of them documents what it added, and each one checks its own source alone. This feature does three things:
 
@@ -23,6 +24,8 @@ None of them documents what it added, and each one checks its own source alone. 
 **Revision `telemetry-modules` (round `wf-r3`, 2026-12-06).** The code of `bin/telemetry.py` moved into modules next to it, `scripts/telemetry_*.py`, which `scripts/telemetry.py` imports and nobody runs. `SKILL.md` names them in the row of `bin/telemetry.py` of its Scripts table, not one row each. `tests/lint.sh` exempts them from `R4.AC5`, but it exempts every name of `scripts/` that starts with `telemetry_`, whatever its extension, so a script such as `scripts/telemetry_extra.sh`, which a user could run, passes unlisted. The revision states which files are exempt (`R4.AC5`) and adds that case to `tests/lint.test.sh`.
 
 **Revision `changelog-release` (round `wf-r3`, 2026-12-06).** The round releases the skill as `0.3.0` (decision 44 of round `wf-r3`): `SKILL.md` gets that version, and the entries under `## [Unreleased]` of `CHANGELOG.md` move under `## [0.3.0] - 2026-12-06`. Two criteria of this feature did not allow it. `R3.AC13` wanted the telemetry under `## [Unreleased]`, which a release leaves empty, so `tests/lint.sh` fails after it. The acceptance check of `R3.AC14` wanted the version to stay `0.2.1`, and so did the step of its proof. This revision lets the telemetry be described under `## [Unreleased]` or under a numbered entry, and checks that the two versions are equal without naming one (decision 45 of round `wf-r3`).
+
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py`, `scripts/view.py`, `scripts/metrics.py`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh` and `scripts/close.py`, replacing them with commands of `bin/factory`. The telemetry section (`R3.AC6`), the end-to-end round (`R6.AC8`, `R6.AC10`) and `C4` now name `bin/factory status`, `bin/factory approve`, `bin/factory preflight` and `bin/factory close` in place of those removed scripts.
 
 In this document:
 
@@ -35,14 +38,14 @@ In this document:
 - *the round of the end-to-end check* is one scratch factory, made by `tests/lib.sh#new_factory`, with item `A` whose worktree is `wt/app/feat`, item `B`, a stand-in Herdr, a scratch `HOME` and `CLAUDE_CONFIG_DIR`, and the mock collector, in which these happen in order:
   1. `bin/agents.py up` starts a team of two agents;
   2. `bin/with-lock.sh` runs a command in `wt/app/feat` that exits 0, then one that `--run-timeout` stops, then one whose post hook fails, so the resource is dirty;
-  3. `bin/approve.sh` is run for the feature of item `A`, given `wt/app/feat`, and `bin/preflight-delivery.sh` on that worktree;
+  3. `bin/factory approve` is run for item `A` (whose worktree is `wt/app/feat`), and `bin/factory preflight` on that worktree;
   4. `bin/notify.sh` notifies the operator;
-  5. with item `A` in `spec` and a question of item `A` and one of item `B` in `board/STATUS.md`, `bin/telemetry.py --sample` runs;
-  6. the boards change: item `A` moves to `round 0`; `board/STATUS.md` gets the decision of the question of item `A`; the board of item `A` gets a finding; `RETRO.md` gets a signal;
+  5. with item `A` in `spec` and a question of item `A` and one of item `B` in the round (`board/events.jsonl` and its generated `board/STATUS.md`), `bin/telemetry.py --sample` runs;
+  6. the round moves on: item `A` moves to `round 0`; the question of item `A` is answered in `board/STATUS.md`; item `A` gets a finding; `RETRO.md` gets a signal;
   7. a pi session of the factory holds a prompt `Item A: …`, a response with a tool call and its result, and a compaction; a Claude Code session of the factory holds a prompt that names no item, a response whose tool call reads a file under `wt/app/feat`, its result, and a prompt after it;
   8. `bin/telemetry.py --sample` runs again, while `bin/with-lock.sh` holds another resource of the factory;
   9. `bin/agents.py remove` removes one agent;
-  10. `bin/close.py` closes the round;
+  10. `bin/factory close` closes the round;
 - *the received records* are the spans, logs and metric points that the mock collector received in that round.
 
 <!-- assumed: the catalog of what the factory exports (span names, log events, metrics) goes in a section of references/running.md, not in a new reference file: PLAN.md, Queue row E, lists the files to change, and running.md is where the assistant reads how to run a round (source: PLAN.md, Queue row E). -->
@@ -101,8 +104,8 @@ In this document:
    - Acceptance check: the section names the eight settings; a reader finds for each one what it changes.
 5. `R3.AC5` The telemetry section SHALL say that a setting in the environment wins over `factory.env`, so that an endpoint exported in the operator's shell turns telemetry on.
    - Acceptance check: the section has a sentence that says so, naming `factory.env` and the environment.
-6. `R3.AC6` The telemetry section SHALL say how the daemon is run: started by `bin/agents.py up`, shown by `bin/telemetry.py --status` and the `telemetry:` line of `bin/status.py`, stopped by `bin/telemetry.py --stop`, and flushed and stopped by `bin/close.py`.
-   - Acceptance check: the section names `bin/agents.py up`, `--status`, `bin/status.py`, `--stop` and `bin/close.py`, each with what it does to the daemon.
+6. `R3.AC6` The telemetry section SHALL say how the daemon is run: started by `bin/agents.py up`, shown by `bin/telemetry.py --status` and the `telemetry:` line of `bin/factory status`, stopped by `bin/telemetry.py --stop`, and flushed and stopped by `bin/factory close`.
+   - Acceptance check: the section names `bin/agents.py up`, `--status`, `bin/factory status`, `--stop` and `bin/factory close`, each with what it does to the daemon.
 7. `R3.AC7` The telemetry section SHALL say what `full` capture adds, that secrets are replaced by `[REDACTED]`, and that each text is cut at 64 KB with `truncated` set.
    - Acceptance check: the section names `full`, `[REDACTED]`, 64 KB and `truncated`.
 8. `R3.AC8` The telemetry section SHALL say that each item has a trace of its own, that the records of no item are in the trace of the round, and that the response spans of an item link to the trace of the round.
@@ -183,12 +186,12 @@ In this document:
    - Acceptance check: every received resource has `factory.round.id` equal to the value that the test computes for the scratch factory.
 7. `R6.AC7` WHILE that round runs, the system SHALL export a point of each of the metrics `factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb` and `factory.attention.count`.
    - Acceptance check: the received metrics hold at least one point of each name.
-8. `R6.AC8` WHEN `bin/close.py` returns at the end of that round, the system SHALL leave no daemon of the factory running and no byte of the spool unexported.
-   - Acceptance check: after `bin/close.py` returns, the pid that `bin/agents.py up` printed for the daemon is no longer a running process, and `bin/telemetry.py --status` shows 0 bytes pending.
+8. `R6.AC8` WHEN `bin/factory close` returns at the end of that round, the system SHALL leave no daemon of the factory running and no byte of the spool unexported.
+   - Acceptance check: after `bin/factory close` returns, the pid that `bin/agents.py up` printed for the daemon is no longer a running process, and `bin/telemetry.py --status` shows 0 bytes pending.
 9. `R6.AC9` The telemetry section SHALL name every span name, every value of `event.name` and every metric name received in that round.
    - Acceptance check: the set of names received in the round run with `full` capture is a subset of the names that the table of the telemetry section holds; a name removed from that table makes the check fail and name it.
 10. `R6.AC10` IF the collector answers every request with HTTP 503 during that round and with 200 after it, THEN the system SHALL deliver every span of the round in a request answered 200, once.
-    - Acceptance check: with the mock collector answering 503 until `bin/close.py` has returned, then 200 and one `bin/telemetry.py --once`: each `spanId` received in any request is received in exactly one request answered 200, and the spans received in requests answered 200 include each span name of `R6.AC1`.
+    - Acceptance check: with the mock collector answering 503 until `bin/factory close` has returned, then 200 and one `bin/telemetry.py --once`: each `spanId` received in any request is received in exactly one request answered 200, and the spans received in requests answered 200 include each span name of `R6.AC1`.
 
 ### R7 Capture and off, across every source
 
@@ -222,7 +225,7 @@ In this document:
 - `C1` This feature depends on `otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing` and `factory-metrics-and-lifecycle`: their scripts, their record names, their usage of `bin/telemetry.py`, and their test helpers (`tests/mock-collector.py`, the stand-ins of `tests/lib.sh`). All four are merged into this worktree, in that order, before the design of this feature is written.
 - `C2` The files changed are the documents and templates named in the Introduction, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh`, `tests/formats.test.sh`, and one new test file for the end-to-end check. No file of `scripts/` changes: a defect that the checks find in a script goes back to the item that owns it. The one exception is the constant `VERSION` of `scripts/telemetry_core.py`, which the release of revision `changelog-release` sets to the new version (`C8`).
 - `C3` The roles of `assets/factory/roles/` do not change, so their limits of lines in `tests/lint.sh` hold as they are. The rules under "What holds a factory together" of `SKILL.md` do not change, so `references/lessons.md` needs no new row.
-- `C4` No environment variable is added, and the meaning of none changes. The public contract (`OTEL_EXPORTER_OTLP_*`, `FACTORY_OTEL_CAPTURE`, format 1 of `bin/status.py --json`) is the operator's.
+- `C4` No environment variable is added, and the meaning of none changes. The public contract (`OTEL_EXPORTER_OTLP_*`, `FACTORY_OTEL_CAPTURE`, format 1 of `bin/factory status --json`) is the operator's.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C7` The revision `telemetry-modules` changes `tests/lint.sh` and `tests/lint.test.sh` only. The settings of telemetry, which `R4.AC1`, `R4.AC2` and `R1.AC2` compare with the documents, are the same tuple `SETTINGS`, now read from the file of `scripts/telemetry.py` or of its modules that assigns it.
@@ -230,7 +233,7 @@ In this document:
 
 ## Out Of Scope
 
-- Any change to the behaviour of `bin/telemetry.py`, the hooked scripts, `bin/agents.py` or `bin/status.py`.
+- Any change to the behaviour of `bin/telemetry.py`, the hooked scripts, `bin/agents.py` or `bin/factory status`.
 - A check against a real collector or backend, dashboards, queries or alerts of any backend, and the manual test of the round (`board/checklist.md` of the factory).
 - Changes to the roles, to the rules of `SKILL.md`, and to `references/lessons.md`.
 - Choosing a version number, a tag, or a GitHub release: they are the operator's. The checks of this feature hold with the telemetry under `## [Unreleased]` and after it moves under a numbered entry.

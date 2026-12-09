@@ -1,20 +1,23 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T20:18:23Z
-last_modified: 2026-12-07T20:18:23Z
-approved_fingerprint: sha256:ee22d386d4a170cf23c7d913bb144db28daaf0209dbb05c897559d303ba972cf
+approved_at: 2026-12-09T22:50:56Z
+last_modified: 2026-12-09T22:50:56Z
+approved_fingerprint: sha256:49d129fd742a964426f9d344e17f4679831489745410f14e709e422c6971ab8c
 ---
 
 # Requirements Document
 
 <!-- assumed: the phases of this specification are approved by the operator's assistant, after the reviewer's reading (decision of the round, 2026-12-07). A first approval of these requirements, given by the spec agent before it knew that decision, is replaced by the approval of this revision. -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 
 ## Introduction
 
 Today the state of a round lives in Markdown that agents type: the Items table of `board/STATUS.md`, the closing lines, the questions, the decisions and the Findings tables of the item boards. Seven programs read the Items table with three rules, four lists of phase words disagree, and the times are typed by hand. The design that the operator accepted on 2026-12-07 (`board/design-go-runtime.md` of the round) moves that state into a log of typed events, written by one Go binary, `factory`.
 
 This feature is the first piece of stage 1. It adds the Go module of the repository, the log file and the way to append to it, the types of event and their checks, the one function that turns the log into the state of the round, the command `factory log verify`, and the rule that every command of the binary follows for its help, its usage and its exit status. The commands with which agents write events (`board` commands), the Markdown views and `factory wait` are three other features of the round, and they build on this one.
+
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 replaces the legacy Python and Bash readers (`status.py`, `view.py`, `metrics.py`, `approve.sh`, `preflight-delivery.sh`, `validate-ci-walden.sh`, `close.py`) with commands of `bin/factory` (`factory-status`, `factory-metrics`, `factory-checks`, `factory-close`) that read `board/events.jsonl` directly through this feature's state function. `R8.AC3` keeps its exact eleven phase words, and its acceptance check no longer reads `PHASES` from the removed `scripts/status.py`.
 
 In this document:
 
@@ -44,9 +47,9 @@ In this document:
 <!-- assumed: the version of the binary is the `metadata.version` of the SKILL.md of the tree it is built from, embedded by a package at the root of the module, since `go:embed` cannot reach a parent folder. A release then changes no Go file, and CONTRIBUTING.md keeps one list of places that hold the version. -->
 <!-- assumed (decision 6 of the round, 2026-12-07): the review of the integration and the manual test are round steps, written with the same step events as an item's steps and no item, so that their closing lines become events too. The review of the integration closes with a `review.round` with no item; its findings belong to the scope `integration`. -->
 <!-- assumed: a review step closes with its `review.round` (review finding 0.1 of round 0), so the reviewer runs one command per round and the item's open step never outlives the round. A `review.round` of a scope whose open step is not a review step is refused: a round always answers an assignment. -->
-<!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion, and, for the forms the template writes, as `scripts/status.py` and the shell read it: spaces or tabs before the key and a `# …` after the value are ignored (review finding 0.15); a missing or empty value gives the name of the factory folder, as `scripts/status.py` does, so the binary's own first event always has a round. -->
+<!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion, and, for the forms the template writes, as `factory status` and the shell read it: spaces or tabs before the key and a `# …` after the value are ignored (review finding 0.15); a missing or empty value gives the name of the factory folder, as `factory status` does, so the binary's own first event always has a round. -->
 <!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line; line 1 is always corrected into a `log.opened` with format 1, the round and the version, never replaced by a note, since removing one would shift the `seq` of every later line and break every `ref` that names them (review finding 0.12). It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
-<!-- assumed: after `round.closed`, only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` are accepted: the retrospective writes signals after the close, today's close stops the agents after a first close (`scripts/close.py`), and a lock can still run; `log.repaired` records a repair of the file that an accepted append makes (`R3.AC3`), and refusing it would refuse every later append of the closed round (the implementer's finding of 2026-12-07); nothing else changes the state of a closed round. -->
+<!-- assumed: after `round.closed`, only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` are accepted: the retrospective writes signals after the close, `factory close` stops the agents after a first close, and a lock can still run; `log.repaired` records a repair of the file that an accepted append makes (`R3.AC3`), and refusing it would refuse every later append of the closed round (the implementer's finding of 2026-12-07); nothing else changes the state of a closed round. -->
 <!-- assumed: the minimum Go version of go.mod is 1.22 (PLAN.md lets item A choose it, at most the one CI installs; Go 1.26 is on the machine of the round). It is a constraint, C2. -->
 
 ## Requirements
@@ -304,7 +307,7 @@ The events of a round step have no item, and give no phase.
 2. `R8.AC2` WHEN a `delivery.merged` is appended, the system SHALL set to `delivered` the phase of every item whose phase is `integrated`, and of no other.
    - Acceptance check: with item `A` integrated and item `B` in review, after `delivery.merged` `A` is delivered and `B` is still in review.
 3. `R8.AC3` The system SHALL give as phase only the words `queued`, `preparation`, `reproduction`, `spec`, `round 0`, `implementation`, `review`, `ready`, `integrated`, `delivered` and `dropped`.
-   - Acceptance check: the phases that the test of R8.AC1 meets are exactly those eleven words, and each is a phase word of `PHASES` in `scripts/status.py`, so that the Phase cell of item C is read by today's script.
+   - Acceptance check: the phases that the test of R8.AC1 meets are exactly those eleven words, and the state function produces no other phase word.
 
 ### R9 `factory log verify`
 
