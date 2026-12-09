@@ -388,7 +388,7 @@ func TestCommands_R8_AC14_CannotCheck(t *testing.T) {
 		clock := holdClock(f)
 		before := f.logBytes()
 		r, limit := clock.pass(t, func() result { return f.run(noPane, "approve", "A", "design") })
-		if limit != 30*time.Second { // NFR4 bound
+		if limit != 30*time.Second { // clock-bound
 			t.Errorf("limit %v", limit)
 		}
 		check(t, f, "wt/walden-factory/event-log", r, before)

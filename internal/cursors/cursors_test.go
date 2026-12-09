@@ -199,11 +199,11 @@ func TestWait_R7_AC9_LockLimit(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Lock("wf-orchestrator", 10*time.Second, clock.After) // NFR4 bound
+		_, err := s.Lock("wf-orchestrator", 10*time.Second, clock.After) // clock-bound
 		result <- err
 	}()
 	clock.BlockUntil(1)
-	if asked := clock.Asked(); asked[0] != 10*time.Second { // NFR4 bound
+	if asked := clock.Asked(); asked[0] != 10*time.Second { // clock-bound
 		t.Errorf("asked %v", asked)
 	}
 	select {
@@ -211,14 +211,14 @@ func TestWait_R7_AC9_LockLimit(t *testing.T) {
 		t.Fatalf("returned before the limit: %v", err)
 	default:
 	}
-	clock.Advance(10 * time.Second) // NFR4 bound
+	clock.Advance(10 * time.Second) // clock-bound
 	if err := <-result; err == nil {
 		t.Fatal("took a lock that was held")
 	}
 
 	// The abandoned call gives the lock back as soon as it gets it.
 	held.Unlock()
-	deadline := time.Now().Add(5 * time.Second) // NFR4 bound
+	deadline := time.Now().Add(5 * time.Second) // clock-bound
 	for {
 		l, err := s.Lock("wf-orchestrator", -1, nil)
 		if err == nil {
@@ -235,14 +235,14 @@ func TestWait_R7_AC9_LockLimit(t *testing.T) {
 	if err := os.WriteFile(plain.Dir, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := plain.Lock("wf-orchestrator", 10*time.Second, clock.After); err == nil || errors.Is(err, ErrBusy) { // NFR4 bound
+	if _, err := plain.Lock("wf-orchestrator", 10*time.Second, clock.After); err == nil || errors.Is(err, ErrBusy) { // clock-bound
 		t.Errorf("Lock under a plain file: %v", err)
 	}
 }
 
 func TestWait_R7_AC9_FreeLockAsksNoClock(t *testing.T) {
 	s := newStore(t)
-	l, err := s.Lock("wf-orchestrator", 10*time.Second, func(d time.Duration) <-chan time.Time { // NFR4 bound
+	l, err := s.Lock("wf-orchestrator", 10*time.Second, func(d time.Duration) <-chan time.Time { // clock-bound
 		t.Errorf("a free lock asked the clock for %v", d)
 		return nil
 	})
