@@ -20,13 +20,13 @@ This feature adds one new internal package (`internal/checks`) for `factory pref
 
 | Package | Responsibility | Consumed by |
 | --- | --- | --- |
-| `internal/checks` (new) | Read-only delivery preflight (`Preflight`, local-path scanning, Walden release evidence + post-evidence diff, `checks/*.delivery.sh` runner and byte sanitizer), CI-version validation (`ValidateCI`, workflow pin discovery, `Installer` interface + `GoInstaller`), and input validators (`ValidFeatureName`, `ValidVersion`). | `internal/cli` (`approve`, `preflight`, `validate-ci`). |
+| `internal/checks` (new) | Delivery preflight (`Preflight`, local-path scanning, Walden release evidence + post-evidence diff, `checks/*.delivery.sh` runner and byte sanitizer), CI-version validation (`ValidateCI`, workflow pin discovery, `Installer` interface + `GoInstaller`), OpenTelemetry spool record v1 span emission (`EmitSpan`, `ItemOfWorktree`, `TelemetryEnabled`, `NewSpanID`), and input validators (`ValidFeatureName`, `ValidVersion`). | `internal/cli` (`approve`, `preflight`, `validate-ci`). |
 | `internal/walden` | Adds `ErrUnavailable`, optional `CLI.Path`, and `Client` methods `ReleaseCheck`, `Validate`, `Version`, and `LookPath` so every Walden invocation stays in one package (`C5`). | `internal/cli`, `internal/checks`. |
 | `internal/walden/waldentest` | Extends `Fake` with `Unavailable`, `PathBinary`, `ReleaseChecks`, `Validations`, `Versions`, and corresponding `Call` recordings for inner-loop tests without touching existing `Status`/`Approve` behavior. | Tests of `internal/checks` and `internal/cli`. |
 | `internal/git` | Adds read-only `--no-optional-locks` helpers: `ShortHead`, `StatusPorcelain`, `TrackedFiles`, `LastCommitForPath`, `RevListCount`, and `DiffNamesExcluding`. | `internal/checks`. |
-| `internal/cli` | Extends `approve.go` (`spec` holder permission, `--feature`, `--by` caller check, `internal/round` log reading, confirmation output), adds `preflight.go` and `validate_ci.go`, adds `GoInstaller` to `Env`, updates `commands.go`, `perm.go`, `help.go`, `help_test.go`, and `merge_test.go`. | `cmd/factory`. |
+| `internal/cli` | Extends `approve.go` (`spec` holder permission, `--feature`, `--by` caller check, `internal/round` log reading, `walden.approve` spool span emission, confirmation output), adds `preflight.go` (forwarding `Env.Now`) and `validate_ci.go`, adds `GoInstaller` to `Env`, updates `commands.go`, `perm.go`, `help.go`, `help_test.go`, and `merge_test.go`. | `cmd/factory`. |
 
-Existing packages `internal/board`, `internal/eventlog`, `internal/view`, and `internal/herdr` are not modified. `factory approve` reads the round log and factory real path through `internal/round` (imported under the alias `roundpkg` in `internal/cli/approve.go` so it does not collide with `func round` in `internal/cli/review_test.go`), using `roundpkg.Open`, `Folder.ReadLog`, and `Snapshot.RequireClean` defined in `factory-status`.
+Existing packages `internal/board`, `internal/eventlog`, `internal/view`, and `internal/herdr` are not modified. `factory approve` and `internal/checks` read the round log, factory real path, and telemetry settings (`TelemetryEnabled`) through `internal/round` (imported under the alias `roundpkg` in `internal/cli/approve.go` so it does not collide with `func round` in `internal/cli/review_test.go`), using `roundpkg.Open`, `Folder.ReadLog`, `Snapshot.RequireClean`, `Folder.TelemetryEnabled`, and `WorktreeName` defined in `factory-status`.
 
 ### Input validators (`internal/checks/validate_input.go`)
 
@@ -112,10 +112,11 @@ func DiffNamesExcluding(dir, from, to, exclude string) ([]string, error)        
    - Flags: `--feature` (`"the Walden feature (default: the item's feature)"`) and `--by` (`"operator, when you carry the operator's word"`).
    - `perm.go`: adds `const specRole = "spec"` (avoiding collision with `func spec` in `internal/cli/approve_test.go`), uses `specRole` in `roles`, and sets `permissions["approve"] = []string{assistant, specRole}`.
    - `help.go`: adds `ofRole[specRole]["approve"] = entry{"approve <item> <phase> [--feature <feature>]", "factory approve A design"}` so `factory help spec` lists `approve` without `--by`, while `factory help assistant` lists `approve` with `--by`, and the other four roles omit `approve` (`R7.AC2`).
-2. **Validation and execution pipeline inside `approve(c *Context)`:**
+2. **Validation and execution pipeline inside `approve(c *Context) (retErr error)`:**
    1. Validate `<phase>` (`phaseArgument` -> exit 2).
    2. If `--feature` was given, validate `checks.ValidFeatureName(c.option("feature"))` (`R1.AC8` -> `Wrong(...)`, exit 2 with usage on stderr).
    3. Validate `--by` value (`c.decider()` -> exit 2 if given and not `"operator"`).
+   - *Telemetry arming (`R8.AC1`–`R8.AC3`, `R8.AC6`):* steps 1–3 return `Wrong(...)` before arming telemetry so rejected CLI arguments emit no `walden.approve` span (`R8.AC3`). Once steps 1–3 pass, capture `start := now()` (using `c.Env.Now`, defaulting to `time.Now`) and register a `defer` that emits one `walden.approve` spool span via `checks.EmitSpan(c.Factory, ..., c.Env.Stderr)` unless `retErr` is `wrongCall`: `exit_code` (`0` for `nil`, `2` for `unchecked`, `1` otherwise), `status` (`"ok"` for 0, `"error"` otherwise), `approve.outcome` (`"approved"`/`"refused"`/`"unchecked"`), `walden.phase`, `walden.feature` (initialized from `--feature` and updated once resolved), `approve.reason` (on exit 1: first line of `retErr.Error()` with any leading `"factory approve: "` or `"REFUSED "` prefix stripped), `worktree` and full `commit_sha` (populated from the first resolved worktree and its `HEAD` SHA, or updated to the specific failing worktree on refusal/unchecked error), and `item` plus `factory.item.id` (set once `s.item` is resolved in step 7).
    4. Resolve caller and check role via `c.caller("approve")`: foreign panes refuse naming Herdr's agent and `state/panes.tsv` (`R1.AC4`), and roles other than `assistant`/`spec` refuse with exit 1 (`R1.AC3`).
    5. If `c.given("by") && c.actor.name != assistant`, refuse with exit 1 (`R1.AC5`).
    6. Open factory folder and read folded log via `roundpkg.Open(c.Factory)` (`internal/round` imported as `roundpkg` to avoid colliding with `func round` in `internal/cli/review_test.go`) -> `folder.ReadLog()` -> `snap.RequireClean()` (ignoring `board/STATUS.md` and `board/<item>-*.md`, `R2.AC1`; on corrupt log, return `RefuseNext("factory log verify", ...)`).
@@ -140,27 +141,29 @@ func DiffNamesExcluding(dir, from, to, exclude string) ([]string, error)        
 package checks
 
 type PreflightOptions struct {
-	Factory  string        // factory folder path (normalized via filepath.Abs)
-	Worktree string        // target worktree directory
-	Features []string      // validated feature names (mutually exclusive with All)
-	All      bool          // --all
-	Walden   walden.Client // nil: walden.CLI{}
-	Home     string        // empty: os.Getenv("HOME")
-	User     string        // empty: os.Getenv("USER"), fallback user.Current().Username
+	Factory  string           // factory folder path (normalized via filepath.Abs)
+	Worktree string           // target worktree directory
+	Features []string         // validated feature names (mutually exclusive with All)
+	All      bool             // --all
+	Walden   walden.Client    // nil: walden.CLI{}
+	Home     string           // empty: os.Getenv("HOME")
+	User     string           // empty: os.Getenv("USER"), fallback user.Current().Username
+	Now      func() time.Time // nil: time.Now (used for delivery.preflight span timestamps)
 	Stdout   io.Writer
 	Stderr   io.Writer
 }
 
 // Preflight runs clean-worktree, local-path, Walden release-check, and
-// checks/*.delivery.sh checks read-only, writing formatted reports to Stdout/Stderr
-// and returning exit status 0 (pass), 1 (refused), or 2 (could not check).
-func Preflight(ctx context.Context, opts PreflightOptions) int
+// checks/*.delivery.sh checks, appending one delivery.preflight spool span when
+// telemetry is enabled and returning exit status 0 (pass), 1 (refused), or 2 (could not check).
+func Preflight(ctx context.Context, opts PreflightOptions) (exitCode int)
 ```
 
 Execution flow inside `Preflight`:
 
-1. **Entry validation (`R4.AC5`, `NFR3`):** if `opts.All && len(opts.Features) > 0`, or if any entry in `opts.Features` fails `ValidFeatureName`, write an error to `Stderr` and return 2 before invoking git, Walden, or delivery checks. (`internal/cli/preflight.go` also validates these via `Wrong(...)` to emit usage on stderr.)
-2. **Worktree check (`R3.AC5`):** `os.Stat(opts.Worktree)` must be a directory; `git.TopLevel(opts.Worktree)` must succeed (`top`); `git.ShortHead(top)` must succeed (`headShort`). Any failure writes to `Stderr` and returns 2.
+1. **Entry validation (`R4.AC5`, `R8.AC5`, `NFR3`):** if `opts.All && len(opts.Features) > 0`, or if any entry in `opts.Features` fails `ValidFeatureName`, write an error to `Stderr` and return 2 before arming telemetry or invoking git, Walden, or delivery checks (zero `delivery.preflight` span on rejected arguments). (`internal/cli/preflight.go` also validates these via `Wrong(...)` to emit usage on stderr.)
+   - *Telemetry arming (`R8.AC1`, `R8.AC4`, `R8.AC6`):* once Step 1 passes, capture `start := now()` (using `opts.Now`, defaulting to `time.Now`) and register a `defer` that emits one `delivery.preflight` span via `EmitSpan(absFactory, ..., opts.Stderr)` with `exit_code: exitCode`, `status` (`"ok"` on 0, `"error"` otherwise), `delivery.outcome` (`"passed"`/`"refused"`/`"unchecked"`), `delivery.findings: findings`, `delivery.features` (`"--all"` when `opts.All`, space-joined `opts.Features` when non-empty, omitted otherwise), `worktree: top` (when resolved), `commit_sha: fullHead` (when resolved), and `item` plus `factory.item.id` from `ItemOfWorktree(absFactory, realFactory, top)` (when `top` belongs to an item in `board/events.jsonl`).
+2. **Worktree check (`R3.AC5`):** `os.Stat(opts.Worktree)` must be a directory; `git.TopLevel(opts.Worktree)` must succeed (`top`); `git.ShortHead(top)` (`headShort`) and `git.Head(top)` (`fullHead`) must succeed. Any failure writes to `Stderr` and returns 2.
 3. **Clean worktree check (`R3.AC2`):** `git.StatusPorcelain(top)`. If non-empty, increment `findings`, print `REFUSED uncommitted: <N> path(s) differ from the head. Commit them or remove them: Walden counts each as a change`, and print up to 8 paths formatted with `detail` (`"  "` prefix, truncated at 220 bytes). Continue to remaining checks.
 4. **Local-path scan (`R3.AC3`, `R3.AC4`):**
    - Get `tracked, err := git.TrackedFiles(top)` and build `trackedSet` plus `isSkill := trackedSet["scripts/factory-init.sh"]` and `hasCmdFactory` (any tracked file equal to `"cmd/factory"` or prefixed `"cmd/factory/"`).
@@ -239,10 +242,42 @@ Execution flow inside `ValidateCI`:
    - Otherwise run `out, ok, err := opts.Walden.Validate(ctx, bin, wt, feature)` (`CI=true`). If `err != nil`, fail closed (`bad++`, append `feature` to `failed`, print `--- <feature>:` and the error line, and continue). If `!ok`, increment `bad`, append `feature` to `failed`, print `--- <feature>:` and up to 12 lines of output, and continue. Otherwise increment `okCount`.
 5. **Summary (`R6.AC5`):** resolve `shortHead` via `git.ShortHead(wt)` (falling back to `"?"` outside git), fetch `verLine` via `opts.Walden.Version(ctx, bin)` (treating errors as `""`), print `factory validate-ci: <wt> @ <shortHead> with <verLine>: <ok> valid, <bad> invalid[ (<failed...>)]`, and return 0 when `bad == 0` or 1 when `bad > 0`.
 
+### Telemetry spool writer (`internal/checks/telemetry.go`)
+
+```go
+package checks
+
+type Span struct {
+	Name   string
+	Start  time.Time
+	End    time.Time
+	SpanID string         // empty: generated via NewSpanID()
+	Status string         // "ok" or "error"
+	Item   string         // empty: round-level span (omits item and factory.item.id)
+	Attrs  map[string]any // attribute map (copied before adding factory.item.id)
+}
+
+func TelemetryEnabled(factoryDir string) bool
+func NewSpanID() string
+func ItemOfWorktree(absFactory, realFactory, worktreeTop string) string
+func EmitSpan(factoryDir string, span Span, stderr io.Writer)
+```
+
+Key behaviors of `internal/checks/telemetry.go` (`R8.AC1`–`R8.AC7`, `C6`):
+
+1. `TelemetryEnabled(factoryDir)` normalizes `absFactory`/`realFactory` and delegates directly to `(&round.Folder{Dir: absFactory, RealDir: realFactory}).TelemetryEnabled()` (reusing A's `internal/round` implementation: reads environment variables before `<factory>/factory.env`, allows an explicitly empty environment variable to override `factory.env`, checks `OTEL_SDK_DISABLED` case-insensitively, requires non-empty `OTEL_EXPORTER_OTLP_ENDPOINT`, works even when `team.tsv` is absent, and starts zero subprocesses).
+2. `ItemOfWorktree(absFactory, realFactory, worktreeTop)` resolves `realTop` via `filepath.EvalSymlinks` (falling back to `worktreeTop`), checks that `filepath.Rel(realFactory, realTop)` has exact 3 slash segments `wt/<repo>/<name>` with non-empty `<repo>`/`<name>` and `!strings.HasPrefix(name, "_")`, then reads `(&round.Folder{Dir: absFactory, RealDir: realFactory}).ReadLog()` (never reading `board/STATUS.md`, returning `""` on missing/empty/unreadable log). It returns the ID of the item in `snap.State.Items` whose `Worktrees[repo] == "wt/"+repo+"/"+name` (falling back to `round.WorktreeName(it) == name`), or `""` if none matches.
+3. `NewSpanID()` reads 8 bytes from `crypto/rand`, hex-encodes them as 16 lowercase hex characters, and replaces `"0000000000000000"` with `"0000000000000001"` so it is never all zero.
+4. `EmitSpan(factoryDir, span, stderr)`:
+   - Calls `TelemetryEnabled(factoryDir)` first; when `false`, returns immediately without creating `state/telemetry/`, opening any file, starting any process, or sending any network request (`R8.AC1`).
+   - Builds a spool record version 1 JSON object (`v: 1`, `kind: "span"`, `name`, `start` and `end` as Unix epoch seconds rounded to microseconds with `end >= start`, `span_id`, `status`, optional `item`, and `attrs` including `"factory.item.id": span.Item` whenever `span.Item != ""`), matching `scripts/telemetry_record.py#parse_line` and `script-event-hooks` R2/R5/R6/R14.
+   - Marshals the object with `json.Marshal`, appends `'\n'`, creates `<absFactory>/state/telemetry` (`0o755`), opens `<absFactory>/state/telemetry/events.jsonl` with `os.O_WRONLY|os.O_APPEND|os.O_CREAT` (`0o644`), writes the entire line in one `f.Write` call (`R8.AC7`, atomic append), and closes the file.
+   - On any I/O error (e.g., `state/telemetry` is a regular file or unwritable), prints one line `"factory telemetry: cannot write state/telemetry: <err>\n"` to `stderr` (if non-nil) and returns without affecting exit status or standard output (`R8.AC6`).
+
 ### CLI wiring and `factory-commands` test coordination (`internal/cli`)
 
 - `internal/cli/cli.go`: add `GoInstaller checks.Installer` to `Env`.
-- `internal/cli/preflight.go`: registers `preflightCommand` (`Args: [2]int{1, math.MaxInt}`, `--all` bool flag); validates `--all` vs feature args and `checks.ValidFeatureName` via `Wrong(...)` (exit 2 with usage on stderr, `R4.AC5`, `R7.AC4`); never calls `c.resolveActor()` or Herdr (`R7.AC3`); calls `checks.Preflight` and maps non-zero exit codes via `exitStatus(code)`.
+- `internal/cli/preflight.go`: registers `preflightCommand` (`Args: [2]int{1, math.MaxInt}`, `--all` bool flag); validates `--all` vs feature args and `checks.ValidFeatureName` via `Wrong(...)` (exit 2 with usage on stderr, `R4.AC5`, `R7.AC4`, `R8.AC5`); never calls `c.resolveActor()` or Herdr (`R7.AC3`); calls `checks.Preflight` forwarding `Now: c.Env.Now` and maps non-zero exit codes via `exitStatus(code)`.
 - `internal/cli/validate_ci.go`: registers `validateCICommand` (`Args: [2]int{1, 2}`); validates optional `<version>` via `checks.ValidVersion` (`Wrong(...)`, exit 2, `R6.AC6`); never calls `c.resolveActor()` or Herdr (`R7.AC3`); calls `checks.ValidateCI` and maps non-zero exit codes via `exitStatus(code)`.
 - `internal/cli/commands.go`, `perm.go`, `help.go`: register `preflight` and `validate-ci` under `anyone` with examples `factory preflight wt/app/feat-a --all` and `factory validate-ci wt/app/feat-a`; open `approve` to `{assistant, specRole}` with `ofRole[specRole]["approve"]` omitting `--by` (`R7.AC2`).
 - **Coordinated updates to stage-1 tests (`C2`):**
@@ -272,13 +307,16 @@ Execution flow inside `ValidateCI`:
    - Chosen: extend `internal/walden.Client` (`ReleaseCheck`, `Validate`, `Version`, `LookPath`) and `waldentest.Fake`.
    - Alternative rejected: running `exec.Command("walden", ...)` directly inside `internal/checks`. That would violate `C5` ("Herdr and Walden are reached exclusively through `internal/herdr` and `internal/walden`, each with a fake in tests") and duplicate subprocess handling.
 4. **Adding `--feature` and `spec` holder support to `internal/cli/approve.go` vs creating a separate `internal/checks/approve.go` package.**
-   - Chosen: extend existing `internal/cli/approve.go` (consuming `internal/round` for log reading and `internal/checks.ValidFeatureName` for validation).
-   - Alternative rejected: moving `approve.go` into `internal/checks`. `approve` is tightly coupled to `cli.Context` (`append`, `scope`, `worktrees`, `heads`, `caller`, `deliver`, `within`, `again`); keeping it in `internal/cli` avoids artificial adapter interfaces while `internal/checks` stays strictly read-only (`preflight`, `validate-ci`, validators).
+   - Chosen: extend existing `internal/cli/approve.go` (consuming `internal/round` for log reading and `internal/checks` for `ValidFeatureName` and `EmitSpan`).
+   - Alternative rejected: moving `approve.go` into `internal/checks`. `approve` is tightly coupled to `cli.Context` (`append`, `scope`, `worktrees`, `heads`, `caller`, `deliver`, `within`, `again`); keeping it in `internal/cli` avoids artificial adapter interfaces while `internal/checks` stays focused on `preflight`, `validate-ci`, telemetry spool emission, and validators.
+5. **Pure-Go spool record version 1 writer (`internal/checks/telemetry.go`) vs shelling out to `scripts/telemetry.py --emit`.**
+   - Chosen: pure-Go spool writer reusing `round.Folder.TelemetryEnabled()` and `round.Folder.ReadLog()`.
+   - Alternative rejected: invoking `<factory>/bin/telemetry.py --now` and `--emit` via Python subprocesses. `telemetry_emit.py`'s `item-of` parses `board/STATUS.md` (violating stage 2's log-only reader contract), requires Python and `bin/telemetry.py` to exist in every factory, spawns two subprocesses per invocation, and cannot use injected Go clocks in tests. Writing spool record version 1 directly in Go takes ~70 lines of stdlib code, reads items strictly from `board/events.jsonl`, uses injected `Now`, adds zero overhead when disabled, and produces JSON lines accepted verbatim by `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once`.
 
 ## Simplicity And Elegance Review
 
-- **Zero changes to `internal/board`, `internal/eventlog`, `internal/view`, or `internal/herdr`.** Reusing `internal/round` (from A) for folded log reading and keeping `internal/checks` focused on `preflight` and `validate-ci` keeps blast radius minimal.
-- **One Walden package and two tiny new seams.** Extending `internal/walden.Client` covers all Walden interactions, while only `checks.Installer` (wired through `cli.Env.GoInstaller`) and `PreflightOptions.Home`/`User` (for deterministic path scanning) are added as new seams.
+- **Zero changes to `internal/board`, `internal/eventlog`, `internal/view`, or `internal/herdr`.** Reusing `internal/round` (from A) for folded log reading and telemetry settings keeps blast radius minimal.
+- **One Walden package and minimal new seams.** Extending `internal/walden.Client` covers all Walden interactions, while only `checks.Installer` (wired through `cli.Env.GoInstaller`) and `PreflightOptions.Home`/`User`/`Now` are added as new seams.
 - **No-conflict test layout.** Placing new `approve` tests in `internal/cli/approve_checks_test.go` and new `preflight`/`validate-ci` CLI tests in `internal/cli/checks_test.go` avoids touching `internal/cli/approve_test.go` (edited by item M).
 - **Raw-byte sanitizer.** Processing delivery-check output as raw `[]byte` (filtering control bytes, capping at 20,000 bytes, splitting on `\n`, cutting at 300/220 bytes) handles invalid UTF-8 bytes without corruption or extra dependencies.
 
@@ -290,6 +328,8 @@ Execution flow inside `ValidateCI`:
 - **Deleted or symlinked tracked files during dirty-worktree preflight (`R3.AC2`, `R3.AC3`).** `Preflight` uses `os.Lstat` and skips missing or non-regular tracked paths during local-path scanning so a worktree with a deleted tracked file or broken tracked symlink still reports the `uncommitted` finding cleanly without aborting with exit 2.
 - **Real `go install` network access (`R6.AC2`, `NFR2`).** Automated tests never hit the Go module proxy; `ValidateCI` tests use a fake `checks.Installer`, and a dedicated offline contract test exercises `checks.GoInstaller` against a stub `go` shell script on `PATH` asserting `GOBIN`, `GOFLAGS=-mod=mod`, argv, and `.log` capture.
 - **Strict `--no-optional-locks` git queries (`R3.AC6`, `R6.AC7`).** Every new helper in `internal/git` passes `--no-optional-locks` so read-only checks never modify `.git/index` timestamps inside `<worktree>`.
+- **Unwritable telemetry spool (`R8.AC6`).** If `state/telemetry` is a regular file or read-only while telemetry is enabled, `EmitSpan` logs one warning naming `state/telemetry` on `Stderr` and never alters the command's exit status or standard output.
+- **Multi-worktree `walden.approve` span (`R8.AC2`).** Spool record version 1 carries a single `worktree` and `commit_sha` string attribute; for a multi-worktree item, `factory approve` records the failing worktree on refusal/error or the first worktree in sorted repo order on success (identical to single-worktree behavior for single-repo items).
 
 ## Verification Plan
 
@@ -300,14 +340,15 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
    - `internal/walden`: contract tests for `CLI.ReleaseCheck`, `CLI.Validate` (verifying `CI=true` and `validate <feature> --all --json`), `CLI.Version`, and `CLI.LookPath` (including `ErrUnavailable` on empty `PATH`), plus `internal/walden/waldentest` tests for the extended `Fake`.
    - `internal/checks`:
      - `ValidFeatureName` and `ValidVersion` boundary cases;
-     - `Preflight` tests covering clean worktree, other-user example paths, dirty worktree (modified/staged/deleted/untracked, > 8 paths, continues remaining checks), local paths (`$HOME`, `<factory>`, `<real-factory>`, `<factory-base>/`, `/home/<user>`, `/Users/<user>`, binary NUL skip, > 20 hits + `…`, 220-byte truncation), `bin/<name>` token boundaries and tracked/skill exceptions (including self-check of the repository's tracked files), missing/non-dir/non-git/empty-git exit 2, read-only & lock-free execution under `flock`, Walden evidence (`--all` with no specs, named features, `--all` with features, stale evidence with post-evidence commit/file diff, unknown feature, `ErrUnavailable` exit 2), and `checks/*.delivery.sh` (C-locale order, `ROOT`/`pwd`/args/`/dev/null` stdin, hidden & `.status.sh` ignored, exit 1 reason/300 B/11 lines/220 B/more count/stderr/silent/controls/20 KB/non-UTF-8, broken symlink & dir & exit 2/7/126/127 unchecked exit 2, finding precedence exit 1 over unchecked, background child non-blocking + zero leftover temp files in `TMPDIR`);
-     - `ValidateCI` tests covering missing `.walden/specs`, workflow pin discovery in sorted lexical relative-path order, cache hit vs miss, explicit `<version>` override, `GoInstaller` offline contract test with stub `go` script (`GOBIN`, `GOFLAGS=-mod=mod`, `.log`), fallback on missing pin / `ErrGoUnavailable` / install error with `NOT the CI's version` warning, unavailable fallback exit 2, `.walden/specs/*/` sorted validation skipping plain files with `CI=true`, 12-line failure cap, summary line inside and outside git (`?`), invalid worktree/version exit 2, and read-only & lock-free execution under `flock`.
+     - `Preflight` tests covering clean worktree, other-user example paths, dirty worktree (modified/staged/deleted/untracked, > 8 paths, continues remaining checks), local paths (`$HOME`, `<factory>`, `<real-factory>`, `<factory-base>/`, `/home/<user>`, `/Users/<user>`, binary NUL skip, > 20 hits + `…`, 220-byte truncation), `bin/<name>` token boundaries and tracked/skill exceptions (including self-check of the repository's tracked files), missing/non-dir/non-git/empty-git exit 2, read-only & lock-free execution under `flock` (disabled and enabled telemetry), Walden evidence (`--all` with no specs, named features, `--all` with features, stale evidence with post-evidence commit/file diff, unknown feature, `ErrUnavailable` exit 2), and `checks/*.delivery.sh` (C-locale order, `ROOT`/`pwd`/args/`/dev/null` stdin, hidden & `.status.sh` ignored, exit 1 reason/300 B/11 lines/220 B/more count/stderr/silent/controls/20 KB/non-UTF-8, broken symlink & dir & exit 2/7/126/127 unchecked exit 2, finding precedence exit 1 over unchecked, background child non-blocking + zero leftover temp files in `TMPDIR`);
+     - `ValidateCI` tests covering missing `.walden/specs`, workflow pin discovery in sorted lexical relative-path order, cache hit vs miss, explicit `<version>` override, `GoInstaller` offline contract test with stub `go` script (`GOBIN`, `GOFLAGS=-mod=mod`, `.log`), fallback on missing pin / `ErrGoUnavailable` / install error with `NOT the CI's version` warning, unavailable fallback exit 2, `.walden/specs/*/` sorted validation skipping plain files with `CI=true`, 12-line failure cap, summary line inside and outside git (`?`), invalid worktree/version exit 2, and read-only & lock-free execution under `flock`;
+     - `telemetry_test.go`: tests covering disabled telemetry no-op (unset, `factory.env` overridden by empty env var, `OTEL_SDK_DISABLED=true`, `R8.AC1`), `delivery.preflight` spool spans for exit 0/1/2 via env and `factory.env` with `item` and `factory.item.id` resolved solely from `board/events.jsonl` (ignoring conflicting `board/STATUS.md`) and omitted for `_integration`/external repos (`R8.AC4`), no span on rejected arguments (`R8.AC5`), unwritable `state/telemetry` warning preserving exit status and stdout (`R8.AC6`), concurrent whole-line appends under `-race` (`R8.AC7`), and a contract test parsing emitted lines with `scripts/telemetry_record.py#parse_line` (`C6`).
    - `internal/cli`:
-     - `internal/cli/approve_checks_test.go`: delegated `spec` approval (`R1.AC1`–`R1.AC10`), round 0 & worktree guards for `spec` and `assistant` reading solely from `board/events.jsonl` via `internal/round` (`R2.AC1`–`R2.AC10`);
-     - `internal/cli/checks_test.go`: CLI wiring for `factory preflight` and `factory validate-ci`, `--help`/`-h`, wrong calls exit 2, `factory --help` and `factory help <role>` for all 6 roles, and any-pane/foreign-pane/no-pane access with zero Herdr calls (`R7.AC1`–`R7.AC4`);
+     - `internal/cli/approve_checks_test.go`: delegated `spec` approval (`R1.AC1`–`R1.AC10`), round 0 & worktree guards for `spec` and `assistant` reading solely from `board/events.jsonl` via `internal/round` (`R2.AC1`–`R2.AC10`), and `walden.approve` telemetry spans (`R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC6`);
+     - `internal/cli/checks_test.go`: CLI wiring for `factory preflight` and `factory validate-ci`, `--help`/`-h`, wrong calls exit 2, `factory --help` and `factory help <role>` for all 6 roles, any-pane/foreign-pane/no-pane access with zero Herdr calls (`R7.AC1`–`R7.AC4`), and CLI `delivery.preflight` rejected-argument no-span check (`R8.AC5`);
      - Updated stage-1 tests `TestCommands_R2_AC4_OnlyTheAssistant` (`merge_test.go`), `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`, and `TestCommands_R12_AC2_TheCommandToRunInstead` (`help_test.go`).
 2. **Built-binary end-to-end test (`internal/cli`, checkpoint):**
-   - `TestChecks_EndToEnd_Binary`: builds `./cmd/factory` into `t.TempDir()`, exercises `factory approve` (as holding `spec` with `--feature`), `factory preflight` (clean, dirty, local-path leak, real `checks/*.delivery.sh`, and stub `walden` on `PATH` with stale evidence), and `factory validate-ci` (workflow pin + cached binary + stub `walden` verifying `CI=true`), verifying read-only tree snapshots and exit codes 0, 1, and 2.
+   - `TestChecks_EndToEnd_Binary`: builds `./cmd/factory` into `t.TempDir()`, exercises `factory approve` (as holding `spec` with `--feature`), `factory preflight` (clean, dirty, local-path leak, real `checks/*.delivery.sh`, and stub `walden` on `PATH` with stale evidence), and `factory validate-ci` (workflow pin + cached binary + stub `walden` verifying `CI=true`), verifying read-only tree snapshots (disabled telemetry), valid `walden.approve` and `delivery.preflight` spool spans (enabled telemetry), and exit codes 0, 1, and 2.
 3. **Static hygiene guards:**
    - `gofmt -l .` clean, `go vet ./...` passes, stdlib-only check via `go list -deps`, no tracked binary, no private paths, and any fail-safe test deadline marked `// clock-bound`.
 
@@ -342,7 +383,7 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | `R3.AC3` | Tracked files with `$HOME/...`, `<factory>/...`, `<real-factory>/...`, `../<factory-base>/...`, `/home/<user>/...`, `/Users/<user>/...`, binary NUL + `$HOME`, `/home/other/...`, 25 hits + > 220 B line | Exit code, stdout | Exit 1 with `REFUSED local paths:`, sorted `file:line:` hits (max 20 + `…`, <= 220 B); exit 0 for binary & other user | example | inner loop | `Home` / `User` config fields (accepted) |
 | `R3.AC4` | Factory `bin/` files tested against ordinary repo, repo tracking `bin/<name>`, skill repo (`scripts/factory-init.sh` + `scripts/<name>` + `cmd/factory/main.go`), untracked `bin/wait.py`, absolute `<factory>/bin/<name>`, longer identifiers | Exit code, stdout | Exact exit 0/1 and `REFUSED local paths: 1 line` per case | example | inner loop | none |
 | `R3.AC5` | `factory preflight` on missing path, regular file, non-git dir, and `git init` repo with 0 commits | Exit code, stderr | Exit 2 naming the problem on stderr | example | inner loop | none |
-| `R3.AC6` | Passing, refused, and failed `factory preflight` while test holds `flock` on `state/events.lock` | Non-blocking return and file path/size/mtime snapshots of `<wt>` and `<factory>` | Identical tree snapshots before and after | example | inner loop | none |
+| `R3.AC6` | Passing, refused, and failed `factory preflight` (with telemetry disabled and with telemetry enabled) while test holds `flock` on `state/events.lock` | Non-blocking return and file path/size/mtime snapshots of `<wt>` and `<factory>` | Identical `<wt>` and `<factory>` snapshots when disabled; identical `<wt>` snapshot and only `state/telemetry/events.jsonl` touched in `<factory>` when enabled | example | inner loop | none |
 | `R4.AC1` | `factory preflight <wt> --all` on repo without `.walden/specs` and with empty `.walden/specs` | Exit code, stdout, `waldentest.Fake.Calls()` | Exit 0, 0 Walden calls, `no Walden feature in this repository` | example | inner loop | `walden.Client` extension (accepted) |
 | `R4.AC2` | `factory preflight <wt> feat-a` and `--all` with fake Walden OK; plus `walden.CLI.ReleaseCheck` with stub script | Exit code, stdout, recorded calls/cwd/argv | `release check feat-a` / `release check` in `<top>`, `walden release check: RELEASABLE for ...` | contract | inner loop | `walden.Client` extension (accepted) |
 | `R4.AC3` | Commit `docs/running.md` after `.walden/evidence/feat-a.json` with fake Walden exiting 1 (`Summary: NOT RELEASABLE`, `evidence=FAIL`); plus unknown feature error | Exit code, stdout | Exit 1, `REFUSED evidence:`, `<feat-a>: its evidence is of <sha>; 1 commit(s) after it changed 1 file(s): docs/running.md`, guidance line; error line for unknown feature | example | inner loop | `walden.Client` extension (accepted) |
@@ -364,12 +405,20 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | `R7.AC2` | `factory --help` and `factory help <role>` for all 6 roles + `--help` on every example | Stdout and exit codes | `preflight` & `validate-ci` in all 6 roles; `approve` in `spec` (no `--by`) and `assistant` (with `--by`), omitted from other 4; all examples pass `--help` | example | inner loop | none |
 | `R7.AC3` | `factory preflight` and `factory validate-ci` from `pSpec`, foreign pane `"w9:p9"`, and `noPane` | Exit codes, `herdrtest.Fake.Calls()` | Exit 0 on valid inputs and 0 Herdr calls | example | inner loop | `herdr.Client` seam (existing) |
 | `R7.AC4` | Unknown flags, missing args, extra args on `approve`, `preflight`, `validate-ci` | Exit code, stdout, stderr, folder/worktree snapshots | Exit 2, `usage: factory ...` on stderr, empty stdout, unchanged files | example | inner loop | none |
+| `R8.AC1` | `factory approve` and `factory preflight` with endpoint unset, `factory.env` endpoint overridden to `""` in env, and `OTEL_SDK_DISABLED=true` | `state/telemetry/` existence and contents | `state/telemetry/` untouched / absent, 0 processes started, 0 network requests | example | inner loop | none |
+| `R8.AC2` | `factory approve` with telemetry enabled (env and `factory.env`) for exit 0 (approved), exit 1 (major in round 0), exit 2 (failing `walden status`), and unknown item | `state/telemetry/events.jsonl` JSON lines + `scripts/telemetry_record.py#parse_line` | 1 valid spool v1 `walden.approve` line per call with exact `start <= end`, non-zero 16-hex `span_id`, `status`, `exit_code`, `approve.outcome`, `walden.phase`, `walden.feature`, `approve.reason` on exit 1, `worktree`, full `commit_sha`, and `item`/`factory.item.id` (omitted on unknown item) | contract | inner loop | `cli.Env.Now` (existing) |
+| `R8.AC3` | `factory approve` with telemetry enabled given missing args, `--help`, `--unknown`, phase `bogus`, `--feature -bad`, `--by nope` | `state/telemetry/events.jsonl` | Absent or unchanged (0 `walden.approve` lines appended) | example | inner loop | none |
+| `R8.AC4` | `factory preflight` with telemetry enabled (env and `factory.env`) for exit 0 (clean), exit 1 (2 findings, `feat-a feat-b`), exit 2 (`--all`, delivery check exit 3), item worktree with conflicting `board/STATUS.md`, and `_integration`/external repo | `state/telemetry/events.jsonl` JSON lines + `scripts/telemetry_record.py#parse_line` | 1 valid spool v1 `delivery.preflight` line per call with exact `start <= end`, non-zero 16-hex `span_id`, `status`, `exit_code`, `delivery.outcome`, `delivery.findings`, `delivery.features`, `worktree`, full `commit_sha`, and `item`/`factory.item.id` from `board/events.jsonl` only (omitted for `_integration`/external repo) | contract | inner loop | `PreflightOptions.Now` (accepted) |
+| `R8.AC5` | `factory preflight` with telemetry enabled given no args, `--help`, `--unknown`, `<wt> feat-a --all`, `<wt> a/b` | `state/telemetry/events.jsonl` | Absent or unchanged (0 `delivery.preflight` lines appended) | example | inner loop | none |
+| `R8.AC6` | `factory approve` and `factory preflight` (passing and refused) with telemetry enabled and `state/telemetry` replaced by a regular file | Exit code, stdout, stderr | Identical exit code and stdout as disabled telemetry; stderr has 1 warning line naming `state/telemetry` | example | inner loop | none |
+| `R8.AC7` | Concurrent goroutines calling `EmitSpan` / `Preflight` on the same factory folder under `go test -race` | Every line of `state/telemetry/events.jsonl` | Exact expected line count, every line valid JSON spool record v1 ending in `\n` with zero interleaving | property | inner loop | none |
 
 #### Gap lines
 
 - `R3.AC3`: controllability gap on ambient `$HOME` and current username. Proposed change: accept `Home` and `User` fields on `internal/checks/preflight.go#PreflightOptions` (defaulting to `os.Getenv("HOME")` and `os.Getenv("USER")` / `user.Current().Username`), alongside `t.Setenv` in CLI tests. **Accepted.**
 - `R4.AC1`–`R4.AC4`, `R6.AC3`–`R6.AC5`: controllability gap on external `walden` binary availability, release-check verdicts, `CI=true` validation, and version output. Proposed change: extend `internal/walden/walden.go#Client` with `ReleaseCheck`, `Validate`, `Version`, `LookPath`, and `ErrUnavailable`, implement them in `internal/walden/walden.go#CLI` (verified by offline stub-script contract tests in `internal/walden/walden_test.go`) and `internal/walden/waldentest/fake.go#Fake`. **Accepted.**
 - `R6.AC2`, `R6.AC3`: controllability gap on `go install` and network access. Proposed change: introduce `internal/checks/validate.go#Installer` interface and `GoInstaller` adapter (verified by an offline stub-`go` contract test), injected via `internal/checks/validate.go#ValidateCIOptions.Installer` and `internal/cli/cli.go#Env.GoInstaller`. **Accepted.**
+- `R8.AC4`: controllability gap on wall-clock timestamps in `checks.Preflight`. Proposed change: add `Now func() time.Time` (nil: `time.Now`) on `internal/checks/preflight.go#PreflightOptions`, forwarded from existing `internal/cli/cli.go#Env.Now`. **Accepted.**
 - Characterization check: `internal/cli/approve.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/walden/walden.go`, and `internal/git/git.go` are all already exercised by `approve_test.go`, `help_test.go`, `merge_test.go`, `walden_test.go`, and `git_test.go` (verified by `rg`); no untested existing symbol is modified.
 
 ## Requirement Coverage
@@ -383,13 +432,15 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | `R5` | `internal/checks/delivery.go` (C-locale order, `bash`, `ROOT`, `<top>` cwd, `/dev/null` stdin, temp `*os.File` capture, raw-byte sanitizer, exit 0/1/other precedence); `internal/checks/delivery_test.go` (`R5.AC1`–`R5.AC5`) |
 | `R6` | `internal/checks/validate.go` (`.walden/specs` check, workflow pin walk, `tools/walden-<ver>` cache, `Installer`/`GoInstaller`, PATH fallback, `CI=true` validation loop, summary line), `internal/checks/validate_input.go#ValidVersion`, `internal/cli/validate_ci.go`; `internal/checks/validate_test.go` (`R6.AC1`–`R6.AC7`) |
 | `R7` | `internal/cli/cli.go`, `commands.go`, `perm.go`, `help.go`, `preflight.go`, `validate_ci.go`, `help_test.go`, `merge_test.go`, `checks_test.go` (`R7.AC1`–`R7.AC4`) |
+| `R8` | `internal/checks/telemetry.go` (`TelemetryEnabled`, `ItemOfWorktree`, `NewSpanID`, `EmitSpan`), `internal/cli/approve.go` (`walden.approve`), `internal/checks/preflight.go` (`delivery.preflight`); `internal/checks/telemetry_test.go`, `internal/cli/approve_checks_test.go`, `internal/cli/checks_test.go` (`R8.AC1`–`R8.AC7`) |
 | `NFR1` | Go 1.22 stdlib only (`go.mod` no `require`), no GNU-only flags, `gofmt -l .`, `go vet ./...`, `go list -deps` |
-| `NFR2` | Injected `clocktest.Clock`, `herdrtest.Fake`, `waldentest.Fake`, `checks.Installer`, `PreflightOptions.Home`/`User`, offline stub-script contract tests, `// clock-bound` on any fail-safe deadline |
+| `NFR2` | Injected `clocktest.Clock`, `PreflightOptions.Now`, `herdrtest.Fake`, `waldentest.Fake`, `checks.Installer`, `PreflightOptions.Home`/`User`, offline stub-script contract tests, `// clock-bound` on any fail-safe deadline |
 | `NFR3` | `ValidFeatureName`, `ValidVersion`, leading-`-` guard on workflow module pins, no shell interpolation, `--` separators in `git` calls |
-| `NFR4` | Lock-free `--no-optional-locks` `preflight` and `validate-ci` (writing only to `<factory>/tools/` on CI binary install), temp capture files in `TMPDIR` removed immediately, `approve` appends nothing on exit 1/2 and commits nothing |
+| `NFR4` | Lock-free `--no-optional-locks` `preflight` (writing nothing in `<worktree>`, and touching only `state/telemetry/events.jsonl` in `<factory>` when telemetry is enabled) and `validate-ci` (writing only to `<factory>/tools/` on CI binary install), temp capture files in `TMPDIR` removed immediately, `approve` appends nothing to `board/events.jsonl` on exit 1/2 and commits nothing |
 | `NFR5` | Fail-closed exit status in `checks.Preflight`: findings (exit 1) take precedence over unchecked delivery checks (exit 2), exit 0 only when zero findings and zero unchecked checks |
 | `C1` | Reads folded log and factory real path through `internal/round` defined in `factory-status` (item A); builds on `event-log`, `factory-commands`, and `board-views` |
 | `C2` | Coordinated updates to `TestCommands_R2_AC4_OnlyTheAssistant` (`merge_test.go`), `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`, and `TestCommands_R12_AC2_TheCommandToRunInstead` (`help_test.go`) |
 | `C3` | Full `checks/*.delivery.sh` contract preserved in `internal/checks/delivery.go` (`$ROOT`, cwd, positional args, `/dev/null`, exit 0/1/other, 300 B reason, 11 lines at 220 B, 20 KB cap, control stripping, no timeout, C-locale order, non-regular exit 2) |
 | `C4` | Existing `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, templates, roles, and docs left untouched |
 | `C5` | All Herdr and Walden calls remain exclusively in `internal/herdr` and `internal/walden` with fakes; zero local paths, host names, or factory script paths in tracked files |
+| `C6` | Pure-Go spool record version 1 writer in `internal/checks/telemetry.go` reusing `round.Folder.TelemetryEnabled()` and `round.Folder.ReadLog()`, verified against `scripts/telemetry_record.py#parse_line` with no new environment variables |

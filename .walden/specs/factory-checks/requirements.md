@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:10:57Z
-last_modified: 2026-12-09T22:10:57Z
-approved_fingerprint: sha256:f657c357d48451cb310a122cb350c28ba180709ea04c03ff3c8209ecd3b727cf
+approved_at: 2026-12-09T22:32:27Z
+last_modified: 2026-12-09T22:32:27Z
+approved_fingerprint: sha256:73ae57e96995bc50e244b906d10740dbdb0f890d2f317268cf2f794eab3d4b99
 ---
 
 # Requirements Document
@@ -23,12 +23,13 @@ In this document:
 - *a valid feature name* is a non-empty string matching `^[a-z0-9]+(-[a-z0-9]+)*$` (kebab-case without `/` or leading `-`);
 - *a path token* in tracked-file scanning is a match bounded at its start and end by start-of-line, end-of-line, or a character outside `[A-Za-z0-9_.-]`, so a longer identifier or file name does not match;
 - *a delivery check* is an entry in `checks/` of the factory folder whose base name ends with `.delivery.sh` and does not start with `.`;
+- *telemetry is enabled*, *telemetry is disabled*, *the spool* (`state/telemetry/events.jsonl`), and *spool record version 1* have the meanings given in `otel-core-and-exporter` and `script-event-hooks` (enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is non-empty and `OTEL_SDK_DISABLED` is not `true` case-insensitively, reading environment variables before `factory.env`, where an explicitly empty environment variable overrides `factory.env`);
 - *a refusal* is an exit with status 1; *a wrong call* or *could not check* is an exit with status 2, matching `event-log` R10 and `factory-commands` R8.
 
 <!-- assumed: a spec agent may run factory approve only when it holds the open step of the item, matching the one-writer-per-worktree rule of the factory and preventing a second spec agent or an unassigned caller from modifying another holder's worktree. The assistant holds no open step and keeps its existing permission to approve any item. -->
 <!-- assumed: when a spec agent runs factory approve, it appends an approval event with its own agent name as actor, writes no question.answered event (only the assistant answers questions), and sends no Herdr prompt to the orchestrator (the spec agent still holds the open step and closes it with factory done after committing the approval). -->
 <!-- assumed: factory approve adds optional --feature <feature> so revision items whose Walden feature differs from the item's default feature, or multi-feature revision items added without a single feature, can approve each revised feature individually at the same worktree commit. -->
-<!-- assumed: factory preflight is strictly read-only and appends no event to board/events.jsonl; delivery events and OpenTelemetry span emission remain out of scope for stage 2. -->
+<!-- assumed: factory preflight appends no event to board/events.jsonl; while telemetry is disabled it writes nothing anywhere, and while telemetry is enabled factory approve and factory preflight append only spool record version 1 lines (walden.approve and delivery.preflight) to state/telemetry/events.jsonl as required by R8 (preserving the script-event-hooks telemetry catalog without talking to an OTLP collector). -->
 <!-- assumed: --help and -h on factory approve, factory preflight, and factory validate-ci exit 0 with usage on standard output, following the uniform command-line rule of event-log R10 rather than the legacy exit 2 of scripts/preflight-delivery.sh and scripts/validate-ci-walden.sh. -->
 
 ## Requirements
@@ -103,8 +104,8 @@ In this document:
    - Acceptance check: referencing `bin/with-lock.sh` in an ordinary repository exits 1 (while `combined-with-lock.sh` and `sbin/with-lock.sh.old` exit 0); tracking `bin/with-lock.sh` makes it exit 0; in a repository tracking `scripts/factory-init.sh`, referencing `bin/with-lock.sh` with `scripts/with-lock.sh` tracked and referencing `bin/factory` with `cmd/factory/main.go` tracked exit 0, while referencing an untracked `bin/wait.py` or an absolute `<factory>/bin/with-lock.sh` exits 1.
 5. `R3.AC5` IF `<worktree>` does not exist, is not a directory, is not inside a git worktree, or has no commit (`HEAD`), THEN `factory preflight` SHALL exit 2 with an error message on standard error naming the problem.
    - Acceptance check: a missing path, a non-git folder, and a newly initialized git repository with zero commits each exit 2 with an informative message on standard error.
-6. `R3.AC6` WHEN `factory preflight` runs, the system SHALL take no log lock and create, modify, and remove no file in `<worktree>` or the factory folder.
-   - Acceptance check: file paths, sizes, and modification times across `<worktree>` and `<factory>` are identical before and after passing, refused, and failed `factory preflight` runs, even while another process holds `state/events.lock`.
+6. `R3.AC6` WHEN `factory preflight` runs, the system SHALL take no log lock, create, modify, and remove no file in `<worktree>`, and while telemetry is disabled create, modify, and remove no file in the factory folder (while telemetry is enabled, touching only `state/telemetry/events.jsonl` in the factory folder).
+   - Acceptance check: while telemetry is disabled, file paths, sizes, and modification times across `<worktree>` and `<factory>` are identical before and after passing, refused, and failed `factory preflight` runs, even while another process holds `state/events.lock`; while telemetry is enabled, `<worktree>` is identical before and after and only `state/telemetry/events.jsonl` changes in `<factory>`.
 
 ### R4 `factory preflight`: Walden evidence checks
 
@@ -176,12 +177,33 @@ In this document:
 4. `R7.AC4` IF `factory approve`, `factory preflight`, or `factory validate-ci` is given an unknown option, lacks a required positional argument, or receives an extra positional argument, THEN the system SHALL treat the call as a wrong call (exit 2) and print its usage on standard error without modifying the factory folder or worktree.
    - Acceptance check: `factory preflight`, `factory preflight <wt> --unknown`, `factory validate-ci`, and `factory validate-ci <wt> v0.16.1 extra` each exit 2 with `usage: factory ...` on standard error and empty standard output.
 
+### R8 Telemetry spool spans (`walden.approve` and `delivery.preflight`)
+
+**User Story:** As an operator using OpenTelemetry observability, I want `factory approve` and `factory preflight` to keep writing the `walden.approve` and `delivery.preflight` spans defined by `script-event-hooks` when telemetry is enabled, so that removing the legacy shell scripts preserves the telemetry catalog unchanged.
+
+#### Acceptance Criteria
+
+1. `R8.AC1` WHILE telemetry is disabled, WHEN `factory approve` or `factory preflight` runs, the system SHALL leave `state/telemetry/` unchanged (creating, modifying, and removing no file or directory there), start no telemetry process, and send no network request.
+   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset, set in `factory.env` and overridden to empty in the environment, or with `OTEL_SDK_DISABLED=true`, neither `factory approve` nor `factory preflight` creates `state/telemetry/` or modifies any file there.
+2. `R8.AC2` WHILE telemetry is enabled, WHEN a call of `factory approve` that accepted its arguments ends, the system SHALL append one valid spool record version 1 span named `walden.approve` to `state/telemetry/events.jsonl` (creating `state/telemetry/` if absent) with `start` and `end` timestamps (`start <= end`), a non-zero 16-hex `span_id`, `status` (`ok` on exit 0, `error` otherwise), `walden.phase`, `exit_code`, `approve.outcome` (`approved` for 0, `refused` for 1, `unchecked` for 2), `walden.feature` when resolved, `approve.reason` (first refusal line without prefix) on exit 1, `worktree` and full `commit_sha` when resolved, and `item` plus `factory.item.id` when the item is resolved from `board/events.jsonl`.
+   - Acceptance check: with telemetry enabled via environment or `factory.env`, approved (exit 0), refused (exit 1, e.g. round 0 with major), and unchecked (exit 2, e.g. failing `walden status`) calls each append one JSON line to `state/telemetry/events.jsonl` accepted by spool record version 1 carrying those exact fields, `factory.item.id` equal to `item`, and `start <= end`, sending zero network requests; a call naming an unknown item omits `item` and `factory.item.id`.
+3. `R8.AC3` WHILE telemetry is enabled, WHEN `factory approve` rejects its arguments, the system SHALL append no `walden.approve` span to `state/telemetry/events.jsonl`.
+   - Acceptance check: calls with missing or extra arguments, `--help`/`-h`, unknown option, phase `bogus`, `--feature -bad`, or `--by nope` leave `state/telemetry/events.jsonl` absent or unchanged.
+4. `R8.AC4` WHILE telemetry is enabled, WHEN a call of `factory preflight` that accepted its arguments ends, the system SHALL append one valid spool record version 1 span named `delivery.preflight` to `state/telemetry/events.jsonl` (creating `state/telemetry/` if absent) with `start` and `end` timestamps (`start <= end`), a non-zero 16-hex `span_id`, `status` (`ok` on exit 0, `error` otherwise), `exit_code`, `delivery.outcome` (`passed` for 0, `refused` for 1, `unchecked` for 2), `delivery.findings` (count of `REFUSED` findings), `delivery.features` (`--all` or space-joined features, omitted when none given), `worktree` and full `commit_sha` when resolved, and `item` plus `factory.item.id` resolved from `board/events.jsonl` when the worktree belongs to an item (omitted otherwise).
+   - Acceptance check: with telemetry enabled via environment or `factory.env`, passing (exit 0), refused (exit 1 with 2 findings and `feat-a feat-b`), and unchecked (exit 2 with `--all` and a delivery check exiting 3) calls each append one JSON line to `state/telemetry/events.jsonl` accepted by spool record version 1 carrying those exact fields, setting `item` and `factory.item.id` solely from `board/events.jsonl` (ignoring `board/STATUS.md`) for an item worktree and omitting both for `_integration` or an external repository, with zero network requests.
+5. `R8.AC5` WHILE telemetry is enabled, WHEN `factory preflight` rejects its arguments, the system SHALL append no `delivery.preflight` span to `state/telemetry/events.jsonl`.
+   - Acceptance check: calls with no arguments, `--help`/`-h`, `--unknown`, `<wt> feat-a --all`, or `<wt> a/b` leave `state/telemetry/events.jsonl` absent or unchanged.
+6. `R8.AC6` IF `factory approve` or `factory preflight` cannot write `state/telemetry/events.jsonl` while telemetry is enabled, THEN the system SHALL print one warning line naming `state/telemetry` on standard error without changing the command's exit status or standard output.
+   - Acceptance check: with `state/telemetry` replaced by a regular file while telemetry is enabled, passing and refused calls of `factory approve` and `factory preflight` each return the exact same exit status and standard output as with telemetry disabled while printing one warning line naming `state/telemetry` on standard error.
+7. `R8.AC7` WHEN several calls of `factory approve` or `factory preflight` append telemetry spans concurrently, the system SHALL keep each spool record whole on its own newline-terminated line.
+   - Acceptance check: concurrent appends to `state/telemetry/events.jsonl` produce one valid JSON spool record per line with zero interleaved or truncated lines.
+
 ## Non-Functional Requirements
 
 - `NFR1` **Standard library only and portability.** The Go implementation uses only the Go standard library (`go.mod` has no `require`), uses no GNU-only CLI flags, and passes `gofmt -l .`, `go vet ./...`, and `go test ./...` on Linux and macOS. Bridges: all criteria.
-- `NFR2` **Fast, deterministic, offline tests.** Every criterion is proven by Go tests that inject the clock, Herdr, Walden, and installer seams, use temporary git repositories, make zero network requests, and never sleep for whole seconds; any deadline constant in `*_test.go` carries the `// clock-bound` marker. Bridges: `R2.AC8`, `R5.AC5`, `R6.AC2`, `R6.AC3`, `R6.AC5`.
+- `NFR2` **Fast, deterministic, offline tests.** Every criterion is proven by Go tests that inject the clock, Herdr, Walden, and installer seams, use temporary git repositories, make zero network requests, and never sleep for whole seconds; any deadline constant in `*_test.go` carries the `// clock-bound` marker. Bridges: `R2.AC8`, `R5.AC5`, `R6.AC2`, `R6.AC3`, `R6.AC5`, `R8.AC2`, `R8.AC4`, `R8.AC7`.
 - `NFR3` **Untrusted input is carried, never interpreted as shell or flags.** Arguments, feature names, version strings, and tracked file content are never passed through a shell (product delivery checks `checks/<name>.delivery.sh` are executed directly with `bash` by argv) and are validated or separated with `--` before invoking `git`, `walden`, or `go`. Bridges: `R1.AC8`, `R3.AC3`, `R3.AC4`, `R4.AC5`, `R5.AC1`, `R6.AC6`.
-- `NFR4` **Read-only checks and atomic approval writes.** `factory preflight` writes nothing in `<worktree>` or `<factory>`; `factory validate-ci` writes nothing in `<worktree>` (writing only to `<factory>/tools/` when installing a pinned CI binary); `factory approve` commits nothing and appends no event on exit 1 or exit 2. Bridges: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC5`, `R2.AC8`, `R2.AC9`, `R3.AC6`, `R6.AC7`.
+- `NFR4` **Read-only checks and atomic approval writes.** `factory preflight` writes nothing in `<worktree>` and writes nothing in `<factory>` while telemetry is disabled (appending only one spool line to `state/telemetry/events.jsonl` while enabled); `factory validate-ci` writes nothing in `<worktree>` (writing only to `<factory>/tools/` when installing a pinned CI binary); `factory approve` commits nothing and appends no event to `board/events.jsonl` on exit 1 or exit 2. Bridges: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC5`, `R2.AC8`, `R2.AC9`, `R3.AC6`, `R6.AC7`, `R8.AC1`, `R8.AC2`, `R8.AC4`, `R8.AC6`.
 - `NFR5` **Delivery-gate fail-closed security.** As required by `SECURITY.md`, `factory preflight` never returns exit 0 when any check fails or cannot check, and a refusal (exit 1) takes precedence over an unchecked delivery check (exit 2). Bridges: `R3.AC2`, `R3.AC3`, `R3.AC4`, `R4.AC3`, `R4.AC4`, `R5.AC2`, `R5.AC3`, `R5.AC4`.
 
 ## Constraints And Dependencies
@@ -191,11 +213,12 @@ In this document:
 - `C3` **Preserved product contract (`checks/*.delivery.sh`).** The `checks/*.delivery.sh` contract in `design-go-runtime.md` §10 and `assets/factory/checks/README.md` (`$ROOT`, worktree cwd, positional args, `/dev/null` stdin, exit 0, 1, or other, 300-byte reason, 11 detail lines, 20,000-byte output cap, control-byte stripping, no timeout, C-locale order, non-regular-file exit 2) stays unchanged.
 - `C4` **Legacy scripts stay until item E.** `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, templates, roles, and docs are not removed or repointed in this feature; `tests/lint.sh` and existing tests keep passing.
 - `C5` **One package per external CLI and public repository hygiene.** Herdr and Walden are reached exclusively through `internal/herdr` and `internal/walden`, each with a fake in tests. No private paths, host names, LAN addresses, vendor names, or local factory script paths appear in any tracked file.
+- `C6` **Preserved telemetry catalog (`script-event-hooks`).** Spool records written by `factory approve` (`walden.approve`) and `factory preflight` (`delivery.preflight`) conform to spool record version 1 (`otel-core-and-exporter` and `script-event-hooks`) so `scripts/telemetry.py --once` exports them unchanged; item lookup reads `board/events.jsonl` rather than `board/STATUS.md`, and no new environment variable is added.
 
 ## Out Of Scope
 
 - Removing `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, and `references/` (item E).
-- Emitting OpenTelemetry spans (`walden.approve`, `delivery.preflight`) to `state/telemetry/events.jsonl` or OTLP (stage 4).
+- Exporting spans directly to an OTLP/HTTP collector from `bin/factory` or replacing `scripts/telemetry.py` (stage 4); `factory approve` and `factory preflight` only append spool record version 1 lines to `state/telemetry/events.jsonl` when telemetry is enabled.
 - Appending `delivery.preflight` events to `board/events.jsonl` during `factory preflight`.
 - `factory status` and `factory view` (item A), `factory metrics` (item B), and `factory close` (item D).
 - Scanning git commit messages for local paths in `factory preflight`.
