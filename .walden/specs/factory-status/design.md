@@ -25,7 +25,7 @@ This feature adds three internal Go packages (`internal/round`, `internal/status
 | `internal/web` | Local-only HTTP server (`127.0.0.1`), reading cache, security headers and SHA-256 CSP, Walden HTML page renderer, `Age` formatter, and `/status.json`. | `internal/cli` (`factory view`). |
 | `internal/herdr` | Preserves `Status` and `Change` returned by `herdr agent list` in `CLI.Agents`. | `internal/status`, `internal/cli`, and future `factory-close` (D). |
 | `internal/git` | Adds `HeadCommit(dir)` returning `(shortHash string, commitTime time.Time, err error)` via `git -C <dir> log -1 --format=%h %ct`. | `internal/status`. |
-| `internal/cli` | Registers `factory status` and `factory view` in `commands.go`, `perm.go`, and `help.go`; adds `OpenURL` and `ViewReader` test seams to `Env`. | `cmd/factory`. |
+| `internal/cli` | Registers `factory status` and `factory view` in `commands.go`, `perm.go`, and `help.go`, updates `help_test.go` (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`), and adds `OpenURL` and `ViewReader` test seams to `Env`. | `cmd/factory`. |
 
 Existing packages `internal/board`, `internal/eventlog`, and `internal/view` are not modified. `internal/web` is kept separate from `internal/view` so `board-views` and its commit history guard on `internal/view` stay completely untouched.
 
@@ -84,10 +84,11 @@ Pure helper functions exported by `internal/round` for A, B, C, and D:
 Key behaviors of `internal/round`:
 
 1. `Open(dir)` resolves `absDir` and checks that `<absDir>/team.tsv` exists as a regular file (`os.Stat` succeeds and `!info.IsDir()`). Otherwise it returns an error naming `absDir` and `team.tsv`.
-2. `ReadLog()` reads `board/events.jsonl` directly without acquiring `state/events.lock`. If the file does not exist (`fs.ErrNotExist`), it returns an empty `Snapshot` with an initialized `&board.State{Status: "open"}` and zero `Report`. Any other OS error (such as `board/events.jsonl` being a directory or unreadable) returns an error naming `board/events.jsonl`. When the file exists, `ReadLog()` splits complete lines and trailing cut bytes, decodes each complete line with `board.DecodeLine`, and applies it with `board.Apply` (setting `state.LastSeq = int64(i)` before `Apply` just like `eventlog.Verify`, so one invalid line is recorded in `Report.Problems` without cascading sequence failures to later valid lines). All valid events are collected in `Snapshot.Events`.
+2. `ReadLog()` reads `board/events.jsonl` directly without acquiring `state/events.lock`. If the file does not exist (`fs.ErrNotExist`) or is 0 bytes, it returns an empty `Snapshot` with an initialized `&board.State{Status: "open"}` and zero `Report`. Any other OS error (such as `board/events.jsonl` being a directory or unreadable) returns an error naming `board/events.jsonl`. When the file is non-empty, `ReadLog()` splits complete lines and trailing cut bytes, decodes each complete line with `board.DecodeLine`, and applies it with `board.Apply` (setting `state.LastSeq = int64(i)` before `Apply` just like `eventlog.Verify`, so one invalid line is recorded in `Report.Problems` without cascading sequence failures to later valid lines). After the loop (including when the final line fails decode or apply), `ReadLog()` sets `state.LastSeq = report.LastSeq` so `State.LastSeq` matches `Report.LastSeq`. All valid events are collected in `Snapshot.Events`. `Snapshot.RequireClean()` returns `nil` whenever `len(s.Report.Problems) == 0` (skipping any trailing cut line `s.Report.Cut > 0`, matching `design-go-runtime.md §5` and `eventlog.Log.Read()`), and returns an error naming the first invalid line and `factory log verify` when `len(s.Report.Problems) > 0`.
 3. `Setting(key)` parses `factory.env` line by line; the last line matching optional leading spaces/tabs followed by `KEY=` wins. Double-quoted and single-quoted values take the content up to the closing quote with no `$VAR` expansion; unquoted values stop at the first space, tab, `\r`, or `#`.
 4. `LockDir()` returns `Setting("LOCK_DIR")` (expanding a leading `~` or `~/` using `os.Getenv("HOME")`), or else `$XDG_STATE_HOME/agentic-factory/locks` when `XDG_STATE_HOME` is non-empty, or else `$HOME/.local/state/agentic-factory/locks`.
-5. `EventSummary(e)` and `QuestionText(q)` produce plain, unescaped text directly from event data (no HTML character entities such as `&#100;`), keeping `R3.AC3` and `R3.AC5` faithful to the event log without Markdown escaping artifacts.
+5. `ReadLockHead(lockDir, name)` reads `root`, `head` (line 1 `worktree`, line 2 `commit`), and `owner` (`pid`) from `<lockDir>/<name>.lock` and returns `ok = true` whenever `worktree != ""` and `pid > 0` (leaving `root` and `commit` empty when absent), so `factory-close` (D) can list lock holders without requiring `root` or `commit`, while `internal/status` (`moved_under_lock`, `R5.AC4`) additionally checks `root != "" && commit != ""`.
+6. `EventSummary(e)` and `QuestionText(q)` produce plain, unescaped text directly from event data (no HTML character entities such as `&#100;`), keeping `R3.AC3` and `R3.AC5` faithful to the event log without Markdown escaping artifacts.
 
 ### Status computation, checks, and formatting (`internal/status`)
 
@@ -164,18 +165,20 @@ All slice fields (`Agents`, `Items`, `Waiting.Blocking`, `Waiting.NonBlocking`, 
 
 ```go
 type Options struct {
-	Audience     string                               // "", "operator", or "assistant"
-	Now          func() time.Time                     // nil: time.Now
-	After        func(time.Duration) <-chan time.Time // nil: time.After
-	Zone         *time.Location                       // nil: view.MachineZone()
-	Herdr        herdr.Client                         // nil: herdr.CLI{}
-	HerdrEnv     bool                                 // true only when HERDR_ENV == "1"
-	DiskFree     func(dir string) (float64, error)    // nil: statfs bytes/1e9
-	CheckSeconds int                                  // default 10 (from FACTORY_CHECK_SECONDS)
-	LowDiskGB    int                                  // default 20 (from FACTORY_LOW_DISK_GB)
-	LockStaleMin int                                  // default 15 (from FACTORY_LOCK_STALE_MIN)
-	WithTelemetry bool                                // true for text mode, false for --json
+	Audience      string                               // "", "operator", or "assistant"
+	Now           func() time.Time                     // nil: time.Now
+	After         func(time.Duration) <-chan time.Time // nil: time.After
+	Zone          *time.Location                       // nil: view.MachineZone()
+	Herdr         herdr.Client                         // nil: herdr.CLI{}
+	HerdrEnv      bool                                 // true only when HERDR_ENV == "1"
+	DiskFree      func(dir string) (float64, error)    // nil: statfs bytes/1e9
+	CheckSeconds  int                                  // <= 0: default 10 (from FACTORY_CHECK_SECONDS)
+	LowDiskGB     int                                  // < 0: default 20; 0: disabled; > 0: threshold (FACTORY_LOW_DISK_GB)
+	LockStaleMin  int                                  // < 0: default 15; 0: disabled; > 0: threshold (FACTORY_LOCK_STALE_MIN)
+	WithTelemetry bool                                 // true for text mode, false for --json
 }
+
+func DefaultOptions() Options // returns Options{CheckSeconds: 10, LowDiskGB: 20, LockStaleMin: 15}
 
 type Result struct {
 	Data      *Data
@@ -195,7 +198,7 @@ func FormatJSON(w io.Writer, data *Data) error
 3. If `snap.Report` has invalid lines or cut bytes (`R1.AC5`), append Attention lines naming the first broken line(s) or cut byte count and `factory log verify`.
 4. Query Herdr if `opts.HerdrEnv` is true using a 10-second timeout driven by `opts.After(10 * time.Second)` (`R2.AC1`–`R2.AC5`). Map each `team.tsv` agent against `state/panes.tsv` and Herdr's list; count `working` agents and append Attention lines for `blocked` agents and `taken_by_pane` collisions.
 5. Build `Data.Items` in `item.added` order (`R3.AC2`), checking each item for:
-   - `moved_after_review` when `IsReviewed(it.Phase)` and `LastVerdict(it) != nil` (`R6.AC1`, `R6.AC2`);
+   - `moved_after_review` when `IsReviewed(it.Phase)` and `LastVerdict(it) != nil` (`R6.AC1`, `R6.AC2`): iterate `it.Worktrees` sorted by `Repo` (skipping worktrees absent on disk), compare `HEAD` against `LastVerdict(it).Commits[repo]`, and shorten both commit hashes to 7 characters (`board/events.jsonl` stores 40-char hashes per `factory-commands` R3.AC5);
    - `FailingStreak(it) >= 3` when `IsOpen(it.Phase)` (`R6.AC3`);
    - quiet commit (`git.HeadCommit` timestamp strictly after `LastItemEventTime` and `now.Sub(commitAt) >= 15*time.Minute`) when `IsOpen(it.Phase)`, `it.Phase != "queued"`, and round is not held (`R6.AC4`).
 6. Build open questions highest number first (`R3.AC3`). Count total blocking questions (`allBlocking`) before applying `opts.Audience` filter (`R4.AC2`).
@@ -210,14 +213,14 @@ func FormatJSON(w io.Writer, data *Data) error
 
 For each non-hidden `*.status.sh` entry in `checks/`:
 
-1. Check `os.Stat` (follows symlinks): if it errors or `info.IsDir()`, emit the `"not a file"` Attention line (`R7.AC6`) and continue.
+1. Check `os.Stat` (follows symlinks): if it errors or `!info.Mode().IsRegular()`, emit the `"not a file"` Attention line (`R7.AC6`) and continue.
 2. Start `exec.Command("bash", scriptPath)` with `Dir: f.Dir`, `Stdin: nil`, `Env: append(os.Environ(), "ROOT="+f.Dir)`, and `SysProcAttr: &syscall.SysProcAttr{Setpgid: true}` (`R7.AC1`).
-3. Attach explicit `os.Pipe()` pairs for stdout and stderr (closing write ends in the parent right after `Start()`). Two reader goroutines drain stdout and stderr into buffers while tracking combined bytes via an atomic counter; crossing `65536` bytes signals a `byteLimitCh` channel (`R7.AC3`).
+3. Attach explicit `os.Pipe()` pairs for stdout and stderr (closing write ends in the parent right after `Start()`). Two reader goroutines drain stdout and stderr in chunks, atomically accumulating `totalBytes`, buffering at most `65536` combined bytes (discarding excess bytes once the cap is reached), and signaling `byteLimitCh` once `totalBytes > 65536` (`R7.AC3`).
 4. A waiter goroutine calls `cmd.Wait()` and closes `waitDone`.
 5. `select` waits on `ctx.Done()` (OS signal `SIGTERM`/`SIGHUP`/`SIGINT`), the timeout timer (`CheckSeconds`), `byteLimitCh`, or `waitDone`:
-   - On `ctx.Done()`: `syscall.Kill(-pid, syscall.SIGKILL)`, close pipe read ends, reap `waitDone`, and stop running checks (`R7.AC7`).
-   - On timeout or byte limit: record `stopped` reason, `syscall.Kill(-pid, syscall.SIGKILL)`, close pipe read ends, and reap `waitDone` (`R7.AC3`).
-   - On normal `waitDone`: `bash` has exited. Set a short read deadline (`time.Now().Add(50 * time.Millisecond)`) on both pipe read ends so any already-buffered bytes drain immediately while any leaked background child holding the pipe open does not block `factory status` (`R7.AC5`). Close pipe read ends and join the two reader goroutines.
+   - On `ctx.Done()`: `syscall.Kill(-pid, syscall.SIGKILL)`, close both pipe read ends, join both reader goroutines (`wg.Wait()`), reap `<-waitDone`, and return `ctx.Err()` immediately from `status.Read` without running further checks; `internal/cli/status.go` maps signal cancellation to `exitStatus(128 + int(sig))` with no partial stdout (`R7.AC7`).
+   - On timeout or byte limit: record `stopped` reason, `syscall.Kill(-pid, syscall.SIGKILL)`, close both pipe read ends, join both reader goroutines (`wg.Wait()`), and reap `<-waitDone` (`R7.AC3`), ensuring no goroutine touches buffers after step 5 returns.
+   - On normal `waitDone`: `bash` has exited. Set a short read deadline (`time.Now().Add(50 * time.Millisecond)`) on both pipe read ends, **first join both reader goroutines (`wg.Wait()`)** so already-buffered bytes drain cleanly while any leaked background child holding the pipe open exits with `i/o timeout` after 50 ms (`R7.AC5`), and **then close both pipe read ends**. After `wg.Wait()`, if `totalBytes > 65536`, record the byte-limit `stopped` reason (handling the race where `waitDone` and `byteLimitCh` fire together).
 6. Clean stdout lines: replace invalid UTF-8 with `\uFFFD` (`strings.ToValidUTF8`), replace `\t` with space, strip control characters (`0x00..0x08`, `0x0B..0x1F`, `0x7F..0x9F`), trim whitespace, drop empty lines, keep at most 20 lines (each cut at 299 runes + `…`), and append the omitted-count line when more than 20 lines were printed (`R7.AC2`).
 7. If `stopped != ""`, append the stopped Attention line (`R7.AC3`). Else if exit code is non-zero, append the non-zero status Attention line with the first non-empty cleaned stderr line cut at 120 runes (`R7.AC4`). Ignore stderr on exit 0 (`R7.AC8`).
 
@@ -236,15 +239,17 @@ type Reader func(ctx context.Context, folder string) (*status.Data, error)
 
 type Config struct {
 	Folders     []string
-	Every       int                                  // seconds, clamped >= 2
-	Keep        time.Duration                        // default 5s; 0 disables cache
-	ReadTimeout time.Duration                        // default 120s
+	Every       int                                  // <= 0: default 20; clamped >= 2
+	Keep        time.Duration                        // < 0: default 5s; 0: disables cache; > 0: cache TTL
+	ReadTimeout time.Duration                        // <= 0: default 120s
 	Now         func() time.Time                     // nil: time.Now
 	After       func(time.Duration) <-chan time.Time // nil: time.After
 	Zone        *time.Location                       // nil: view.MachineZone()
 	Home        string                               // for ~ shortening
-	Read        Reader                               // nil: status.Read in-process
+	Read        Reader                               // nil: status.Read in-process with DefaultOptions()
 }
+
+func DefaultConfig() Config // returns Config{Every: 20, Keep: 5 * time.Second, ReadTimeout: 120 * time.Second}
 
 type Server struct { ... }
 
@@ -260,15 +265,16 @@ Key behaviors of `internal/web`:
 
 1. **Loopback bind only (`R8.AC1`, `R8.AC4`):** `net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))`. Derives `allowedHosts := []string{fmt.Sprintf("127.0.0.1:%d", actualPort), fmt.Sprintf("localhost:%d", actualPort)}`. Calls `onListen(url)` once bound (before blocking in `Serve`), so stdout prints `view: http://127.0.0.1:<port>/ ...` and `--open` runs only after listening succeeds (`R8.AC6`).
 2. **Shutdown (`R8.AC5`):** cancels on `ctx.Done()` (triggered by `SIGINT`, `SIGTERM`, `SIGHUP`), calling `httpServer.Close()` so the port is freed immediately and `factory view` exits 0.
-3. **Caching (`R8.AC7`, `R8.AC10`):** `Server.reading()` guards cached `(entries, clock, readAt)` with a `sync.Mutex`. On a cache miss (first call, `Keep == 0`, or `now.Sub(readAt) > Keep`), it reads each folder sequentially with a per-folder timeout context (`ReadTimeout`, driven by `After` so tests can simulate timeouts deterministically without sleeping). A missing `team.tsv`, reader error, or timeout produces `Entry{Folder: folder, Error: ...}` and never aborts the other folders (`R8.AC8`).
+3. **Caching (`R8.AC7`, `R8.AC10`):** `Server.reading()` guards cached `(entries, clock, readAt)` with a `sync.Mutex`. On a cache miss (first call, `Keep == 0`, or `now.Sub(readAt) > Keep`), it reads each folder sequentially with a per-folder timeout context (`ReadTimeout`, driven by `After` so tests can simulate timeouts deterministically without sleeping). A missing `team.tsv`, reader error, or timeout produces `Entry{Folder: folder, Error: ...}` (naming `factory status`, never the legacy Python `status.py` or `view.py` script names) and never aborts the other folders (`R8.AC8`).
 4. **HTTP security (`R9.AC1`–`R9.AC7`):**
+   - `ListenAndServe` assigns `s.Handler(allowedHosts)` directly to `http.Server.Handler` (never wrapped in `http.ServeMux`, which redirects `GET /../factory.env` with `301 Moved Permanently` instead of `404 Not Found` required by `R9.AC4`).
    - Every response sets `Server: factory-view`, `Cache-Control: no-store`, `Content-Security-Policy: <CSP()>`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Content-Type`, and `Content-Length`.
    - `Host` check runs first: if `r.Host` is not in `allowedHosts`, return `403 Forbidden` with `This view answers at 127.0.0.1:<port> alone.\n`.
    - Method check runs second: only `GET` and `HEAD` are allowed; all others return `405 Method Not Allowed`.
    - Route check runs third: only `r.URL.Path == "/"` and `r.URL.Path == "/status.json"` are served; all others return `404 Not Found` (no `http.FileServer`, no filesystem lookup by URL path).
    - For `HEAD`, write headers (including exact `Content-Length`) and zero body bytes (`R9.AC3`).
    - `CSP()` computes SHA-256 base64 digests of the exact `Style` and `Script` constants at init time (`R9.AC5`).
-5. **HTML rendering (`R10.AC2`–`R10.AC5`):** ports the exact Walden paper/ink/pine CSS, inline refresh script, SVG data-URI favicon, `<noscript>` meta refresh, `#stale` alert, `<title>` prefix rules, 6-state panel priority (`is-broken`, `is-waiting`, `is-attention`, `is-paused`, `is-working`, `is-quiet`), `Age(asked, at)` formatter, `STEPS` item sorting, and `html.EscapeString` on every dynamic field.
+5. **HTML rendering (`R10.AC2`–`R10.AC5`):** ports the Walden paper/ink/pine CSS, inline refresh script, SVG data-URI favicon, `<noscript>` meta refresh, `#stale` alert, `<title>` prefix rules, 6-state panel priority (`is-broken`, `is-waiting`, `is-attention`, `is-paused`, `is-working`, `is-quiet`), `Age(asked, at)` formatter, `STEPS` item sorting, and `html.EscapeString` on every dynamic field. All user-facing HTML strings (Herdr-unreachable note, `#stale` alert, and footer) name `factory view` and `factory status` instead of the legacy Python `view.py` and `status.py` scripts (`C5`, so delivery preflight passes after item E deletes `scripts/view.py` and `scripts/status.py`).
 
 ### CLI integration (`internal/cli`)
 
@@ -276,17 +282,18 @@ Key behaviors of `internal/web`:
   - `Usage: "status [--json] [--for operator|assistant] [--factory <folder>]"`
   - `Args: [2]int{0, 0}`
   - Validates `--for` (if given, must be `"operator"` or `"assistant"`, else `Wrong(...)` -> exit 2).
-  - Parses `FACTORY_CHECK_SECONDS`, `FACTORY_LOW_DISK_GB`, `FACTORY_LOCK_STALE_MIN` (`R5.AC7` -> `Refuse(...)` exit 1).
-  - Wires `Env.Signals` (or `signal.Notify` for `SIGTERM`, `SIGHUP`, `SIGINT`) to a cancellable context passed to `status.Read` (`R7.AC7`).
+  - Starts from `status.DefaultOptions()` and applies `status.ParseEnvLimits(os.Getenv)` for `FACTORY_CHECK_SECONDS`, `FACTORY_LOW_DISK_GB`, `FACTORY_LOCK_STALE_MIN` (`R5.AC7` -> `Refuse(...)` exit 1).
+  - Wires `Env.Signals` (or `signal.Notify` for `SIGTERM`, `SIGHUP`, `SIGINT`) to a cancellable context passed to `status.Read`; on signal cancellation, returns `exitStatus(128 + int(sig))` without writing partial stdout (`R7.AC7`).
   - Does not call `c.resolveActor()` so any caller (any pane, foreign pane, or no pane) can run `factory status` (`R11.AC2`).
 - `internal/cli/view.go`: defines `viewCommand`:
   - `Usage: "view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]"`
   - `Args: [2]int{0, math.MaxInt}`
   - Validates `--port` (`0..65535`, default `4780`) and `--every` (positive integer, default `20`, clamped `>= 2`), returning `Wrong(...)` (exit 2) on invalid values (`R8.AC2`, `R8.AC3`).
-  - Resolves folder list: if `c.given("factory")`, prepend `c.Factory`; else if `filepath.Base(filepath.Dir(c.Env.Exe)) == "bin"` and `<parent>/team.tsv` is a regular file, prepend `<parent>`; append positional `c.Args`. Deduplicate by canonical path (`filepath.EvalSymlinks` with fallback `filepath.Abs`), keeping first-seen order (`R8.AC1`). If empty, return `Wrong(...)` (exit 2) (`R8.AC2`).
-  - Parses `FACTORY_VIEW_KEEP` (non-negative float seconds, default `5`) and `FACTORY_VIEW_SECONDS` (positive int seconds, default `120`).
+  - Resolves folder list: if `c.given("factory")`, prepend `c.Factory`; else if `filepath.Base(filepath.Dir(c.Env.Exe)) == "bin"` and `<parent>/team.tsv` is a regular file, prepend `<parent>`; append positional `c.Args`. Normalize every entry with `filepath.Abs` before storing in `web.Config.Folders` and deduplicate by canonical path (`filepath.EvalSymlinks` with fallback `filepath.Abs`), keeping first-seen order (`R8.AC1`). If empty, return `Wrong(...)` (exit 2) (`R8.AC2`).
+  - Starts from `web.DefaultConfig()` and validates `FACTORY_VIEW_KEEP` (non-negative finite float seconds, default `5`, `0` disables caching) and `FACTORY_VIEW_SECONDS` (positive integer seconds, default `120`), refusing invalid non-empty values with exit 1 (`Refuse(...)`, naming the variable).
+  - When `c.Env.ViewReader == nil`, builds the default `web.Config.Read` around `status.Read` using `status.DefaultOptions()` overridden by `status.ParseEnvLimits(os.Getenv)` (refusing invalid `FACTORY_LOW_DISK_GB`, `FACTORY_LOCK_STALE_MIN`, or `FACTORY_CHECK_SECONDS` with exit 1), `Herdr: c.Env.Herdr`, `HerdrEnv: os.Getenv("HERDR_ENV") == "1"`, `Now: c.Env.Now`, `After: c.Env.After`, `Zone: c.Env.Zone`, and `WithTelemetry: false`, so `factory view` inside Herdr and with env limits matches `factory status --json`.
   - Uses `c.Env.OpenURL` when `--open` is given (defaulting to `open` on macOS / `xdg-open` on Linux) (`R8.AC6`, `R8.AC9`), and `c.Env.ViewReader` when non-nil (`R8.AC7`, `R8.AC8`).
-- `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`: register `status` and `view` for `anyone`, with examples `factory status` and `factory view` (`R11.AC1`, `R11.AC2`).
+- `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/help_test.go`: register `status` and `view` for `anyone`, with examples `factory status` and `factory view` (`R11.AC1`, `R11.AC2`), and update `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` in `internal/cli/help_test.go` to include `status` and `view` for all six roles (as stage 1 did for `inbox` and `wait`, keeping `C4` green; editing `help_test.go` alongside `herdr_test.go` makes `factory-commands` evidence stale so it is re-verified at final verify).
 - `internal/herdr/herdr.go` and `internal/herdr/herdr_test.go`: remove the 3-line loop in `CLI.Agents` that stripped `Status` and `Change`, and update `want` in `TestCommands_C3_HerdrCLI` to include `Status: "done"` and `Status: "idle"` (matching the recorded Herdr 0.9.3 `agentList` fixture already in `herdr_test.go`).
 
 ### Shared files and merge order
@@ -294,10 +301,10 @@ Key behaviors of `internal/web`:
 | File | Also touched by | Merge order |
 | --- | --- | --- |
 | `internal/round/*` (new) | Imported by B (`factory-metrics`), C (`factory-checks`), D (`factory-close`) | **A merges first** (B, C, D merge A's branch before implementing) |
-| `internal/cli/cli.go`, `commands.go`, `perm.go`, `help.go` | B, C, D (registering new commands and flags) | **A merges first** |
+| `internal/cli/cli.go`, `commands.go`, `perm.go`, `help.go`, `help_test.go` | B, C, D (registering new commands, flags, and `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` lists) | **A merges first** |
 | `internal/git/git.go`, `internal/git/git_test.go` | C and D (adding git helpers for preflight/close) | **A merges first** |
 | `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go` | D (reads live agents via `Herdr.Agents`) | **A merges first** |
-| Existing `*_test.go` files of stage 1 | M (`one-marker`, unifying `// clock-bound`) | **Independent:** A edits none of M's files. A's new test files use `time.Date` and milliseconds where possible, and `// clock-bound` for any fail-safe test deadline (if M merges before A, both agree; A does not modify stage-1 test files except `herdr_test.go`, which contains no `time.Second`/`Minute`/`Hour`). |
+| Existing `*_test.go` files of stage 1 | M (`one-marker`, unifying `// clock-bound`) | **Independent:** A edits none of M's files (`herdr_test.go` and `help_test.go` contain zero `time.Second`/`Minute`/`Hour` references). A's new test files use `time.Date` and milliseconds where possible, and `// clock-bound` for any fail-safe test deadline. |
 
 ## Options Considered
 
@@ -319,7 +326,7 @@ Key behaviors of `internal/web`:
 - **One reader, zero Markdown parsing.** `internal/round.Folder.ReadLog()` reads `board/events.jsonl` once, folding valid events with `board.Apply` while collecting `eventlog.Problem` and cut bytes in the same pass. No file is read twice, and no Markdown parser exists anywhere in stage 2.
 - **No changes to `internal/board`, `internal/eventlog`, or `internal/view`.** Reusing exported `board.DecodeLine`, `board.Apply`, `board.Fold`, and `view.MachineZone` keeps blast radius minimal and avoids touching `board-views`'s guarded package.
 - **Zero external dependencies and minimal seams.** Only `status.Options` (clock, zone, Herdr, disk free) and `web.Config` / `cli.Env` (`OpenURL`, `ViewReader`) carry seams; all other tests use `t.TempDir()`, `t.Setenv()`, `httptest`, and `127.0.0.1:0`.
-- **Single-pass check runner.** Explicitly closing pipe write ends after `cmd.Start()` and setting a 50 ms read deadline after `cmd.Wait()` exits solves leaked background children (`R7.AC5`) cleanly without polling loops or goroutine leaks.
+- **Single-pass check runner.** Explicitly closing pipe write ends after `cmd.Start()`, setting a 50 ms read deadline after `cmd.Wait()` exits, joining reader goroutines before closing read ends (and on timeout/limit/signal killing `-pid`, closing read ends, and joining reader goroutines before reading buffers) solves leaked background children (`R7.AC5`) cleanly without polling loops, dropped burst output, or data races under `-race`.
 
 ## Failure Modes And Tradeoffs
 
@@ -340,7 +347,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
    - `internal/round`: log reading/folding (missing, empty, valid, corrupt line, cut line, OS read error), `factory.env` last-line & quoting rules, `ROUND` fallback chain, `LOCK_DIR` expansion/fallbacks, `team.tsv`/`panes.tsv`, phase/item/question/event helpers, lock listing and head/PID reading.
    - `internal/status`: format 1 JSON contract (all 13 keys, types, empty arrays `[]`, unescaped strings), Herdr states and timeouts (`clocktest.Clock` + `herdrtest.Fake`), `--for` filtering, telemetry lag line (enabled, disabled, corrupt/missing files, read-only), locks (held, dirty, moved under lock, stale lock), disk free space (injected `DiskFree` + real `statfs`), all item/round Attention checks, `checks/*.status.sh` (order, env, cleaning, truncation, 20-line cap, non-zero exit, exit-0 stderr ignored, non-file/hidden/delivery skipped, byte limit, leaked child, timeout + process-group kill, signal kill), and plain-text output parity with `--json`.
    - `internal/web`: `Age` edge cases, `Page` HTML rendering across all 6 panel states, item sorting, `~` shortening, HTML escaping (single `<script>` tag), CSP SHA-256 verification, `Handler` (`Host` 403, methods 405, routes 404, `HEAD` 0 bytes via raw TCP, security headers, caching via `clocktest.Clock`, broken/timeout folder isolation, `/status.json`).
-   - `internal/cli`: `factory status` and `factory view` CLI tests (`--help`, `-h`, wrong calls exit 2, refusals exit 1, `--factory` relative path resolution, `factory help <role>`, folder deduplication, `--every` clamping, `--open` seam, occupied port refusal, signal shutdown).
+   - `internal/cli`: `factory status` and `factory view` CLI tests (`--help`, `-h`, wrong calls exit 2, refusals exit 1, `--factory` relative path resolution, `factory help <role>`, `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` updated for `status` and `view`, folder deduplication and `filepath.Abs`, `--every` clamping, `--open` seam, invalid `FACTORY_VIEW_*` refusals, default `Read` Herdr/env forwarding, occupied port refusal, signal shutdown).
 2. **Built-binary end-to-end tests (`internal/cli`, checkpoint):**
    - `TestStatus_EndToEnd_Binary`: builds `./cmd/factory` into `t.TempDir()`, runs `factory status` and `factory status --json` on a populated factory (verifying `board/STATUS.md` is ignored, `SIGTERM` kills a slow check's child process, and zero files in the factory folder change), and runs `factory view --port 0` verifying loopback HTTP `/` and `/status.json`, raw `HEAD /` returning 0 body bytes, read-only checksums, and clean `SIGTERM` exit 0 freeing the port.
 3. **Static hygiene guards:**
@@ -348,7 +355,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 
 ### Testability Matrix
 
-**Mode:** review of the drafted design. **Language and tooling:** Go 1.22 (stdlib only; `testing`, `net/http/httptest`, `net.Listen`, `t.TempDir()`, `t.Setenv()`, `internal/clocktest`, `internal/herdr/herdrtest`). **Footprint:** `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go`, `internal/git/git.go`, `internal/git/git_test.go`, `internal/cli/cli.go`, `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/harness_test.go`, plus new packages `internal/round`, `internal/status`, `internal/web`.
+**Mode:** review of the drafted design. **Language and tooling:** Go 1.22 (stdlib only; `testing`, `net/http/httptest`, `net.Listen`, `t.TempDir()`, `t.Setenv()`, `internal/clocktest`, `internal/herdr/herdrtest`). **Footprint:** `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go`, `internal/git/git.go`, `internal/git/git_test.go`, `internal/cli/cli.go`, `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/help_test.go`, `internal/cli/harness_test.go`, plus new packages `internal/round`, `internal/status`, `internal/web`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -384,8 +391,8 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R5.AC2` | `status.Read` with held locks `e2e` (this factory), `db` (other factory), `unsigned` (no `owner` file) | JSON `resources` | Sorted order `db`, `e2e`, `unsigned` with exact `by` and `owner` | example | inner loop | none |
 | `R5.AC3` | `status.Read` with both `stack.lock` and `stack.dirty` | JSON `resources` and `attention` | Single `dirty` entry with `mark`, Attention names `stack`, `--recover`, `--clear` | example | inner loop | none |
 | `R5.AC4` | `status.Read` with held lock `head` at `HEAD~1`: live PID + this factory, other factory, dead PID, matching `HEAD` | JSON `attention` | Attention line with relpath and 7-char commits only in live+this-factory mismatch case | example | inner loop | none (platform control: `os.Getpid()` and reaped child) |
-| `R5.AC5` | `status.Read` with `clocktest.Clock` and held locks aged 20 m (`Z` and non-`Z` UTC), 5 m, unsigned; `LockStaleMin` 15 vs 0 | JSON `attention` | Stale warning only for 20 m lock when `LockStaleMin == 15`; disabled at `0` | example | inner loop | `Now` clock seam (accepted) |
-| `R5.AC6` | `status.Read` with `DiskFree` returning 12.4 GB at `LowDiskGB=20`, `LowDiskGB=0`, and CLI with `FACTORY_LOW_DISK_GB=1000000000` | JSON `attention` | Low-disk line when `free < limit`; absent at `0` | example | inner loop | `DiskFree` seam (accepted) |
+| `R5.AC5` | `status.Read` with `DefaultOptions()`, `clocktest.Clock`, and held locks aged 20 m (`Z` and non-`Z` UTC), 5 m, unsigned; `LockStaleMin` 15 vs 0 (disabled) | JSON `attention` | Stale warning only for 20 m lock when `LockStaleMin == 15`; disabled at `0` | example | inner loop | `Now` clock seam (accepted) |
+| `R5.AC6` | `status.Read` with `DefaultOptions()`, `DiskFree` returning 12.4 GB at `LowDiskGB=20` vs `0` (disabled), and CLI with `FACTORY_LOW_DISK_GB=1000000000` | JSON `attention` | Low-disk line when `free < limit`; absent at `0` | example | inner loop | `DiskFree` seam (accepted) |
 | `R5.AC7` | `factory status` with `FACTORY_LOW_DISK_GB=abc`, `FACTORY_LOCK_STALE_MIN=-1`, `FACTORY_CHECK_SECONDS=0` | Exit code, stdout, stderr | Exit 1, empty stdout, stderr names variable | example | inner loop | none |
 | `R6.AC1` | `status.Read` on `ready` and `integrated` items with 2 git worktrees (`app`, `api`): matching verdict, new commit, delta verdict, missing repo, removed extra repo | JSON `attention` | Exact mismatch/missing-repo lines; cleared by delta verdict | example | inner loop | none |
 | `R6.AC2` | `status.Read` on `ready` item with `round 0` after code review, `ready` item with only `round 0`, and `review` item with post-review commit | JSON `attention` | Zero commit-mismatch lines | example | inner loop | none |
@@ -411,7 +418,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R8.AC7` | `web.Server` with `clocktest.Clock`, `Keep=5s`, counting `web.Reader`; 2 requests 2 s apart | Reader call count | Count == 1 | example | inner loop | `Now` + `web.Reader` seams (accepted) |
 | `R8.AC8` | `web.Server` with valid factory, non-factory dir, failing `web.Reader`, and timed-out `web.Reader` (via `clocktest.Clock`) | HTTP status, `/status.json`, and `/` HTML | HTTP 200; `data` for valid, `error` + `not read` panel for failed/missing/timed-out | example | inner loop | `web.Reader` + `After` seams (accepted) |
 | `R8.AC9` | `factory view --port 0` without `--open` and injected `Env.OpenURL` | Recorded call count | Zero calls to `OpenURL` | example | inner loop | `Env.OpenURL` seam (accepted) |
-| `R8.AC10` | `web.Server` with `clocktest.Clock`, advancing 6 s past `Keep=5s`; and with `Keep=0` | Reader call count | Count increments on expiry and on every request when `Keep == 0` | example | inner loop | `Now` + `web.Reader` seams (accepted) |
+| `R8.AC10` | `web.Server` with `DefaultConfig()`, `clocktest.Clock`, advancing 6 s past `Keep=5s`; and with `Keep=0` (disabled) | Reader call count | Count increments on expiry and on every request when `Keep == 0` | example | inner loop | `Now` + `web.Reader` seams (accepted) |
 | `R9.AC1` | Requests to `/` and `/status.json` with `Host: factory.example:<p>`, `127.0.0.1:1`, and `localhost:<p>` | HTTP status and response body | `403` with no factory data for bad hosts; `200` for `localhost:<p>` | example | inner loop | none |
 | `R9.AC2` | `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` to `/` and `/status.json` | HTTP status | `405` on all five methods | example | inner loop | none |
 | `R9.AC3` | Raw TCP `HEAD /` and `HEAD /status.json` on loopback listener | Status line, `Content-Length`, raw bytes after `\r\n\r\n` | `200`, matching `Content-Length`, exactly 0 body bytes | example | inner loop | none (platform control: raw `net.Dial`) |
@@ -452,7 +459,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R8` | `internal/web` (`Server`, `ListenAndServe`, caching, per-folder timeout), `internal/cli/view.go` (`--port`, `--every`, `--open`, folder deduplication, signal shutdown) (`R8.AC1`–`R8.AC10`) |
 | `R9` | `internal/web` (`Handler` Host/method/route checks, `HEAD` 0-body, `CSP` SHA-256, `html.EscapeString`, read-only serving) (`R9.AC1`–`R9.AC7`) |
 | `R10` | `internal/web` (`Page`, `Age`, `/status.json`, 6-state panel priority, `STEPS` item sorting) (`R10.AC1`–`R10.AC5`) |
-| `R11` | `internal/cli/commands.go`, `perm.go`, `help.go`, `status.go`, `view.go` (`R11.AC1`, `R11.AC2`) |
+| `R11` | `internal/cli/commands.go`, `perm.go`, `help.go`, `help_test.go`, `status.go`, `view.go` (`R11.AC1`, `R11.AC2`) |
 | `NFR1` | Go 1.22 stdlib only (`go.mod` no `require`), `gofmt`, `go vet`, `go list -deps`, Linux/macOS `statfs`/`flock` compatibility |
 | `NFR2` | Injected `clocktest.Clock`, `herdrtest.Fake`, `DiskFree`, `OpenURL`, `web.Reader`; timing guard with `// clock-bound` |
 | `NFR3` | Lock-free `round.ReadLog()`, read-only `telemetry.go`, read-only `web.Server`; tree snapshot and checksum checks (`R1.AC8`, `R4.AC6`, `R9.AC7`) |
