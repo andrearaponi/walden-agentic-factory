@@ -186,9 +186,12 @@ func TestView_R8_AC1_DedupeAndListen(t *testing.T) {
 	if err := json.Unmarshal(relBody, &relEntries); err != nil {
 		t.Fatal(err)
 	}
-	absRel, _ := filepath.Abs(relTarget)
-	if len(relEntries) != 2 || relEntries[0].Folder != absRel || relEntries[1].Folder != f2 {
-		t.Fatalf("--factory relative entries = %+v, want [%s, %s]", relEntries, absRel, f2)
+	realRel, err := filepath.EvalSymlinks(relTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(relEntries) != 2 || relEntries[0].Folder != realRel || relEntries[1].Folder != f2 {
+		t.Fatalf("--factory relative entries = %+v, want [%s, %s]", relEntries, realRel, f2)
 	}
 }
 
