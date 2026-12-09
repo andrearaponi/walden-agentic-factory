@@ -1,14 +1,16 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-09T22:50:19Z
+last_modified: 2026-12-09T23:15:39Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
 ---
 
 # Feature Design
+
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 
 ## Architecture
 
@@ -149,7 +151,9 @@ func Verify(dir string) Report
 
 The lock file and the log are two files: a reader opens the log without the lock, and a writer never replaces the log, so the inode a reader holds is the one writers append to.
 
-`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=` after any spaces or tabs. The value is the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`; a comment after the closing quote is ignored. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, as `scripts/status.py` does (`R1.AC9`).
+`ROUND` of `factory.env`: `Open` reads the file and takes the last line that starts with `ROUND=` after any spaces or tabs. The value is the text between the pair of double or single quotes that follows `=`, or, without quotes, the text up to the first space or `#`; a comment after the closing quote is ignored. It does not expand variables. No file, no line or an empty value gives the name of the factory folder, matching `factory status` (`R1.AC9`).
+
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py` and replaces it with `bin/factory status` (`factory-status`, item A), which reads phases directly from `board.State` via `internal/round`. `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) no longer opens `../../scripts/status.py` to compare against `PHASES`; it asserts directly that the set of phases produced by `board.Apply` across the full walk of `R8.AC1` is exactly the eleven words named by `R8.AC3`. No runtime code in `internal/board`, `internal/eventlog`, or `internal/cli` changes for this revision.
 
 ### Verify
 
@@ -295,7 +299,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R7.AC11` | `Fold` of item-less `integration`, round 1 with one finding, item-less `test` | `State.RoundSteps` | stated: no open step, `1.1` open; `test` held | example | inner loop | none |
 | `R8.AC1` | one item walked through every row | `Phase` after each event | the table of R8, copied into the test | example | inner loop | none |
 | `R8.AC2` | `delivery.merged` with A integrated, B in review | phases | stated | example | inner loop | none |
-| `R8.AC3` | the phases met by the R8.AC1 test | the set; `PHASES` of `scripts/status.py`, read as text by the test | reference: today's reader | example | inner loop | none |
+| `R8.AC3` | the phases met by the R8.AC1 walk test | the sorted set of phases produced by `board.Apply` | stated: exact 11 words of `R8.AC3` | example | inner loop | none |
 | `R9.AC1` | `Main` with `log verify` on a log of 12 valid events | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
 | `R9.AC2` | `Main` with `log verify` on line 3 `seq` 5 + line 7 bad step; on lines with `"SEQ"`, a duplicate key, swapped keys, raw 0xFF, `"data": null`, `"text": null` | stderr lines, exit code | stated: exactly 2, then exactly 6 problem lines | example | inner loop | none |
 | `R9.AC3` | `Main` with `log verify` on a valid log + 30 cut bytes | stdout, stderr, exit code | stated lines and codes | example | inner loop | none |
@@ -325,7 +329,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R5` | `Check` against the `State`; tests that fold hand-written events |
 | `R6` | `Prepare`; tests with hand-written ids, counts and numbers |
 | `R7` | `State`, `Apply`, `Fold`; the differential test of `R7.AC1` |
-| `R8` | the table `steps` and `Apply`; the walk test, and the comparison with `scripts/status.py` |
+| `R8` | the table `steps` and `Apply`; the walk test (`internal/board/phase_test.go`) verifying the exact 11 phase words without reading removed `scripts/status.py` |
 | `R9` | `eventlog.Verify` and the command `log verify` |
 | `R10` | `internal/cli.Main`, the table of commands, `skill.Version`, the built binary |
 | `NFR1` | `board` imports no file, clock or environment package: the import test; `Fold` is the only path to a `State` |
@@ -343,6 +347,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 
 ### Shared files
 
-- `go.mod`, `cmd/factory/`, `internal/`: item E (`go-build`) builds `./cmd/factory` in `install.sh` and runs `go vet ./...` and `go test ./...` in `.github/workflows/tests.yml`; it does not create these files. A is merged first: E's Go step fails on a tree without `go.mod`.
-- `internal/cli/commands.go`, the table of commands: items B and D add their rows. A is merged first, as both depend on it.
-- `SKILL.md` is read by `skill.go` and changed by item R. No conflict: A changes no line of it, and the test of `R10.AC4` reads the version from the file.
+- `go.mod`, `cmd/factory/`, `internal/`: item E (`go-build` in stage 1) builds `./cmd/factory` in `install.sh` and runs `go vet ./...` and `go test ./...` in `.github/workflows/tests.yml`; it does not create these files.
+- `internal/cli/commands.go`, the table of commands: stage-1 items B and D and stage-2 items A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) add their rows.
+- `SKILL.md` is read by `skill.go` and changed by item E (`readers-out`, updating docs) and item R (`release-0-5-0`, bumping version). No conflict: `event-log` changes no line of it, and the test of `R10.AC4` reads the version from the file.
+- **Stage-2 revision `readers-out` (item E) merge order:** E depends on M (`one-marker`, merged at `7886754`) and merges **after A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) are integrated**. In this revision E edits `internal/board/phase_test.go` (not touched by A–D or M) and `tests/init.test.sh` (used by task 6, repointed from removed scripts to `bin/factory status`/`metrics`/`preflight`, not touched by A–D).
