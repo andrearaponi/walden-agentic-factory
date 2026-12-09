@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-08T08:10:15Z
-last_modified: 2026-12-08T08:12:37Z
-approved_fingerprint: sha256:a0cc917fda63a73d0397a8d8d309a34cf0fc076b0d44ea8ad43aee83510a6254
-source_design_approved_at: 2026-12-08T08:10:15Z
-source_design_fingerprint: sha256:559fc78c62905df6e023c8ce17f5bbac943fcacc71bd01b1722ec5df6a2fd428
+status: draft
+approved_at: 
+last_modified: 2026-12-09T15:45:51Z
+approved_fingerprint: 
+source_design_approved_at: 
+source_design_fingerprint: 
 ---
 
 # Implementation Plan
@@ -230,7 +230,7 @@ Conventions of every task below:
 - [x] 7. Run the readers of 0.3.1 on the views of the fixture round, and keep the tree clean
   - Requirements: `R3.AC4`, `R10.AC3`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `NFR5`, `C3`, `C4`, `C5`
   - Design: Verification Plan, Testability Matrix
-  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the scripts that run a round of 0.3.1 (design, Verification Plan). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. `R11.AC4` makes its own small round with real commits in a git repository of `t.TempDir()` and a stand-in `walden`, as `tests/approve.test.sh` does. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). `git show --no-renames` names both paths of a move, so a file moved out of `scripts/` into `internal/view/` fails it (finding 0.50). The guard sees only committed changes and only the commits that touch `internal/view`: a commit of this branch that changes only `scripts/`, or an edit not committed, passes it. That part of `C4` and `C1` is the code review's, on `git diff <base>...HEAD` of the branch (finding 0.51). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49).
+  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the scripts that run a round of 0.3.1 (design, Verification Plan). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. `R11.AC4` makes its own small round with real commits in a git repository of `t.TempDir()` and a stand-in `walden`, as `tests/approve.test.sh` does. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). `git show --no-renames` names both paths of a move, so a file moved out of `scripts/` into `internal/view/` fails it (finding 0.50). The guard sees only committed changes and only the commits that touch `internal/view`: a commit of this branch that changes only `scripts/`, or an edit not committed, passes it. That part of `C4` and `C1` is the code review's, on `git diff <base>...HEAD` of the branch (finding 0.51). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49). The guard skips two commits of `factory-commands` (B), named by their full hashes, that STATUS q.50 and q.53 let change `internal/view` from B's branch: `0f8fb65` (the `NFR5 bound` mark in `write_test.go`, q.50) and `3631b52` (`BoardPath` and `SamePath` exported from `render.go` with `internal/cli/items.go` and `boardpath_test.go`, q.53). Any other commit of `internal/view` that names a file outside `internal/view/` and `.walden/` still fails it (release 0.4.0, STATUS q.60).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R3_AC4_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R3_AC4_"
@@ -273,8 +273,8 @@ Conventions of every task below:
     - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR5 bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"]
       expect_output: "no test of internal/view sleeps, skips or waits whole seconds"
       covers: ["NFR5"]
-    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view change no file outside it and .walden'"]
-      expect_output: "the commits of internal/view change no file outside it and .walden"
+    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden'"]
+      expect_output: "the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden"
       covers: ["C4", "C1"]
     - command: ["sh", "-c", "[ -d internal/view/testdata ] || { echo 'no testdata'; exit 1; }; hits=$(grep -rnE '/home/|/Users/|[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$hits\" ]; then printf '%s\\n' \"$hits\"; exit 1; fi; echo 'internal/view names no machine path or address'"]
       expect_output: "internal/view names no machine path or address"
