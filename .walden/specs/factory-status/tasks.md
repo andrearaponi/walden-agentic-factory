@@ -10,7 +10,7 @@ source_design_fingerprint:
 
 # Implementation Plan
 
-Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe deadline literal matching `time.(Second|Minute|Hour)`. No task proof runs `tests/run.sh` (the whole suite runs once at integration).
+Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe deadline literal matching `time.(Second|Minute|Hour)`. All new CLI tests of Tasks 7 and 8 live in `internal/cli/status_test.go` and `internal/cli/view_test.go`; `TestStatus_CLI_WiringAndRefusals` verifies `--for`, `FACTORY_LOW_DISK_GB`, `HERDR_ENV`, and exit-1/empty-stdout refusals (`R1.AC4`, `R1.AC6`), and `TestView_CLI_EnvAndDefaultReader` verifies `FACTORY_VIEW_KEEP`/`FACTORY_VIEW_SECONDS`, exit-1 refusals on invalid `FACTORY_VIEW_*` and `FACTORY_*` limits, and default `web.Config.Read` forwarding (`Env.Herdr`, `HERDR_ENV`, `Now`, `After`, `Zone`, `ParseEnvLimits`). No task proof runs `tests/run.sh` (the whole suite runs once at integration).
 
 - [ ] 1. Preserve `Agent.Status` in `internal/herdr` and add `git.HeadCommit` in `internal/git`
   - Requirements: `R2.AC1`, `R6.AC4`, `C1`
@@ -230,12 +230,15 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
       expect_output: "--- PASS: TestWeb_R10_AC5_ItemSortingAndDetails"
       covers: ["R10.AC5"]
 - [ ] 7. Wire `factory status` and `factory view` into `internal/cli` and update `factory help`
-  - Requirements: `R1.AC7`, `R4.AC3`, `R5.AC7`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC6`, `R8.AC9`, `R11.AC1`, `R11.AC2`, `C1`, `C4`
+  - Requirements: `R1.AC4`, `R1.AC6`, `R1.AC7`, `R4.AC2`, `R4.AC3`, `R5.AC6`, `R5.AC7`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC6`, `R8.AC7`, `R8.AC8`, `R8.AC9`, `R8.AC10`, `R11.AC1`, `R11.AC2`, `C1`, `C4`
   - Design: Architecture ("CLI integration (`internal/cli`)", "Shared files and merge order")
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R1_AC7_FactoryFlag$", "./internal/cli"]
       expect_output: "--- PASS: TestStatus_R1_AC7_FactoryFlag"
       covers: ["R1.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_CLI_WiringAndRefusals$", "./internal/cli"]
+      expect_output: "--- PASS: TestStatus_CLI_WiringAndRefusals"
+      covers: ["R1.AC4", "R1.AC6", "R4.AC2", "R5.AC6"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC3_InvalidForFlag$", "./internal/cli"]
       expect_output: "--- PASS: TestStatus_R4_AC3_InvalidForFlag"
       covers: ["R4.AC3"]
@@ -260,6 +263,9 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestView_R8_AC9_NoOpenFlag$", "./internal/cli"]
       expect_output: "--- PASS: TestView_R8_AC9_NoOpenFlag"
       covers: ["R8.AC9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestView_CLI_EnvAndDefaultReader$", "./internal/cli"]
+      expect_output: "--- PASS: TestView_CLI_EnvAndDefaultReader"
+      covers: ["R8.AC7", "R8.AC8", "R8.AC10"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R11_AC1_HelpFlags$", "./internal/cli"]
       expect_output: "--- PASS: TestStatus_R11_AC1_HelpFlags"
       covers: ["R11.AC1"]
@@ -283,11 +289,11 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
       timeout: 5m
     - command: ["sh", "-c", "for d in internal/round internal/status internal/web; do [ -d \"$d\" ] || { echo \"missing $d\"; exit 1; }; done; out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
-    - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; for pkg in internal/round internal/status internal/web; do printf '%s\\n' \"$out\" | grep -qx \"github.com/andrearaponi/walden-agentic-factory/$pkg\" || { echo \"factory does not build $pkg\"; exit 1; }; done; echo 'factory: standard library only'"]
+    - command: ["sh", "-c", "! grep -qE '^[[:space:]]*require([[:space:]]|$)' go.mod || { echo 'go.mod has require'; exit 1; }; out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; for pkg in internal/round internal/status internal/web; do printf '%s\\n' \"$out\" | grep -qx \"github.com/andrearaponi/walden-agentic-factory/$pkg\" || { echo \"factory does not build $pkg\"; exit 1; }; done; echo 'factory: standard library only'"]
       expect_output: "factory: standard library only"
-    - command: ["sh", "-c", "files='internal/round internal/status internal/web internal/cli/status_test.go internal/cli/view_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+    - command: ["sh", "-c", "files='internal/round internal/status internal/web internal/git/git_test.go internal/herdr/herdr_test.go internal/cli/status_test.go internal/cli/view_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
       expect_output: "no test waits whole seconds"
-    - command: ["sh", "-c", "for f in internal/round internal/status internal/web internal/cli/status.go internal/cli/view.go; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'status[.]py|view[.]py' --include='*.go' internal/round internal/status internal/web internal/cli/status.go internal/cli/view.go); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go:' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'hygiene: clean'"]
+    - command: ["sh", "-c", "all='internal/round internal/status internal/web internal/cli/status.go internal/cli/view.go internal/cli/status_test.go internal/cli/view_test.go'; for f in $all; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'status[.]py|view[.]py' --include='*.go' internal/round internal/status internal/web internal/cli/status.go internal/cli/view.go); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go:' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; binhits=$(grep -rnE 'bin/(status|view)[.]py' --include='*.go' $all); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$binhits\" ]; then printf '%s\\n' \"$binhits\"; exit 1; fi; files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'hygiene: clean'"]
       expect_output: "hygiene: clean"
     - command: ["sh", "-c", "for d in internal/round internal/status internal/web; do [ -d \"$d\" ] || { echo \"missing $d\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
