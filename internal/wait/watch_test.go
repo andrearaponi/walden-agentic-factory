@@ -19,7 +19,7 @@ func holding(status string) *board.State {
 }
 
 var orchestratorConfig = Config{Actor: "wf-orchestrator", Role: Orchestrator, Watched: []string{"wf-spec"},
-	Orchestrator: "wf-orchestrator", Stall: 20 * time.Minute} // NFR4 bound
+	Orchestrator: "wf-orchestrator", Stall: 20 * time.Minute} // clock-bound
 
 func lines(w *Watch, s *board.State, c Config, now time.Time) []string {
 	due, _ := w.Due(s, c, nil, now)
@@ -156,7 +156,7 @@ func TestWait_R4_AC3_ReportLine(t *testing.T) {
 
 func TestWait_R5_AC8_Watch(t *testing.T) {
 	assistant := Config{Actor: "assistant", Role: Assistant, Watched: []string{"wf-spec", "wf-orchestrator"},
-		Orchestrator: "wf-orchestrator", Stall: 20 * time.Minute, QuestionAge: 30 * time.Minute} // NFR4 bound
+		Orchestrator: "wf-orchestrator", Stall: 20 * time.Minute, QuestionAge: 30 * time.Minute} // clock-bound
 	s := holding("working")
 	s.Questions = []*board.Question{{Number: 4, Blocking: true, Audience: "operator", Asked: "2026-12-07T20:00:00.000Z"}}
 	notRunning := false

@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrNotFound says that the repository does not have what was asked for.
@@ -55,6 +57,23 @@ func Resolve(dir, rev string) (string, error) {
 // Head is the full name of the commit that the worktree is at.
 func Head(dir string) (string, error) {
 	return line(dir, "rev-parse", "--verify", "HEAD^{commit}")
+}
+
+// HeadCommit returns the short commit hash and UTC committer timestamp of HEAD.
+func HeadCommit(dir string) (shortHash string, commitTime time.Time, err error) {
+	out, err := line(dir, "log", "-1", "--format=%h %ct")
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	parts := strings.Fields(out)
+	if len(parts) != 2 {
+		return "", time.Time{}, fmt.Errorf("git log in %s: unexpected output %q", dir, out)
+	}
+	sec, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("git log in %s: bad timestamp %q: %w", dir, parts[1], err)
+	}
+	return parts[0], time.Unix(sec, 0).UTC(), nil
 }
 
 // TopLevel is the top folder of the worktree that holds a folder, as git says

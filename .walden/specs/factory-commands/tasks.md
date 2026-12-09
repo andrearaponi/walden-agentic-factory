@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-08T08:39:04Z
-last_modified: 2026-12-08T08:41:21Z
-approved_fingerprint: sha256:02ec0763d8b4df2ddb6985115f652883e5f6c947a62fe4597b62edc757c6f5d6
+approved_at: 2026-12-09T20:45:01Z
+last_modified: 2026-12-09T20:45:01Z
+approved_fingerprint: sha256:92f489336c29036c109540b5f700569a59ef60c875f067a21766d139a5091ec8
 source_design_approved_at: 2026-12-08T08:39:03Z
 source_design_fingerprint: sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e
 ---
@@ -20,7 +20,7 @@ Conventions of every task below:
 - **The seams.** `Env.Herdr`, `Env.Walden` and `Env.After`; the unexported test hook of `internal/cli` that wraps `Context.log` (`R12.AC5`) and replaces `Context.views` (`R12.AC6`). The limits of 10 and 30 seconds are asserted as the durations that the code asks `Env.After` for, and the test fires the channel itself.
 - **"The log does not grow"** is a comparison of the bytes of `board/events.jsonl` before and after the call, in every check that says so.
 - **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again.
-- **Timing.** No test sleeps. A duration written in a test, such as the limit that `Env.After` is asked for (`10 * time.Second`), carries the comment `NFR4 bound`, which the guard of `event-log` (task 10's step) lets pass: it is a value given to or read from the test's clock, never waited. The tests of task 1 and the end-to-end test run small shell scripts as `herdr` and `walden`; the end-to-end test runs `go build` once, a few seconds with a warm build cache.
+- **Timing.** No test sleeps. A duration written in a test, such as the limit that `Env.After` is asked for (`10 * time.Second`), carries the comment `// clock-bound` (revision `one-marker`: one repository-wide marker in place of `NFR4 bound` and `NFR5 bound`), which the guard of `event-log` (task 7's step) and task 10's step let pass: it is a value given to or read from the test's clock, or a deadline only a failing run reaches, never waited on the wall clock. The tests of task 1 and the end-to-end test run small shell scripts as `herdr` and `walden`; the end-to-end test runs `go build` once, a few seconds with a warm build cache.
 - **No whole suite.** No step runs `tests/run.sh` or `go test ./...`: each step runs the test of its criterion, and task 10 the end-to-end test, `go list`, `gofmt -l` and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
 - **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code.
 - **The revision of `R3.AC1`, `R3.AC2` and `R9.AC7`** (found by the implementer before task 3, walden-factory @ d1146ab): task 3 adds `IsAncestor` to `internal/git`, which task 1 delivered without it; its test is the test of `R3.AC1`, whose `integration` case gives a commit that the repository has as an object and that is not in the history of `_integration`. The test of `R3.AC2` (task 4) and of `R9.AC7` (task 7) gain the cases of their revised checks. Tasks 1 and 2 are unchanged.
@@ -433,7 +433,7 @@ Conventions of every task below:
       expect_output: "factory: standard library only"
     - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
-    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
