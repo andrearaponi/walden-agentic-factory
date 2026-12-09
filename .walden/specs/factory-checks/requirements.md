@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T20:56:05Z
-last_modified: 2026-12-09T20:56:05Z
-approved_fingerprint: sha256:ae26b9941a338c13b84f1bdbb904cdbddea2f31d3b95304438f92cad4de1445b
+approved_at: 2026-12-09T22:10:57Z
+last_modified: 2026-12-09T22:10:57Z
+approved_fingerprint: sha256:f657c357d48451cb310a122cb350c28ba180709ea04c03ff3c8209ecd3b727cf
 ---
 
 # Requirements Document
@@ -76,8 +76,8 @@ In this document:
    - Acceptance check: after a round 0 on `requirements` with 1 major, `wf-spec` holding `A` is refused with zero Walden calls until a clean round 0 on `requirements` at the current text is recorded.
 5. `R2.AC5` IF `factory approve` is called for `design` or `tasks` and `board/events.jsonl` has no round 0 on that phase (including when only code reviews or delta passes exist), or the last round 0 on that phase found any blocker or major, or the last round 0 omits a commit for a repository of `<item>` or names a commit absent from that repository, THEN `factory approve` SHALL refuse the call (exit 1), call no Walden, and append nothing.
    - Acceptance check: for `wf-spec` holding `A`, missing round 0, round 1 review or delta only, round 0 with 1 blocker, round 0 with 1 major, round 0 omitting one repository of a two-repository item, and round 0 naming a non-existent SHA each exit 1 with zero Walden calls and an unchanged log.
-6. `R2.AC6` IF any specification document of `<phase>` (`requirements.md`; plus `design.md` for `design`; plus `tasks.md` for `tasks`) is missing on disk, uncommitted in `HEAD`, has uncommitted body text differing from `HEAD`, or has body text differing from the commit named by the last round 0 on `<phase>`, THEN `factory approve` SHALL refuse the call (exit 1) naming that document, call no Walden, and append nothing.
-   - Acceptance check: for `wf-spec` holding `A`, an uncommitted body edit in `design.md`, a committed body edit in `requirements.md` after round 0 of `design`, and a `tasks.md` absent from the round 0 commit each exit 1 naming the document with zero Walden calls and an unchanged log.
+6. `R2.AC6` IF any specification document of `<phase>` (`requirements.md`; plus `design.md` for `design`; plus `tasks.md` for `tasks`) is missing on disk in any worktree of `<item>`, or when `<phase>` has a round 0 is uncommitted in `HEAD`, has uncommitted body text differing from `HEAD`, or has body text differing from the commit named by the last round 0 on `<phase>`, THEN `factory approve` SHALL refuse the call (exit 1) naming that document, call no Walden, and append nothing.
+   - Acceptance check: for `wf-spec` holding `A`, a missing `requirements.md` on disk (even without a round 0) and, when a round 0 exists, an uncommitted body edit in `design.md`, a committed body edit in `requirements.md` after round 0 of `design`, and a `tasks.md` absent from the round 0 commit each exit 1 naming the document with zero Walden calls and an unchanged log.
 7. `R2.AC7` WHEN only YAML front matter of a specification document changed (committed or uncommitted) or commits after round 0 touched only files outside the specification documents of `<phase>`, `factory approve` SHALL accept the specification text as matching round 0.
    - Acceptance check: for `wf-spec` holding `A`, uncommitted or committed front-matter-only changes in `requirements.md` or `design.md` and a commit modifying `README.md` are accepted without refusal, while unclosed front matter is treated as document body.
 8. `R2.AC8` IF `walden status <feature> --json` is unavailable, fails, does not answer within 30 seconds on the injected clock, or omits the phase document in any worktree of `<item>`, THEN `factory approve` SHALL exit 2 naming that worktree, call no Walden approval, and append nothing.

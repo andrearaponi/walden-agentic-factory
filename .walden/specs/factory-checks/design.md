@@ -26,7 +26,7 @@ This feature adds one new internal package (`internal/checks`) for `factory pref
 | `internal/git` | Adds read-only `--no-optional-locks` helpers: `ShortHead`, `StatusPorcelain`, `TrackedFiles`, `LastCommitForPath`, `RevListCount`, and `DiffNamesExcluding`. | `internal/checks`. |
 | `internal/cli` | Extends `approve.go` (`spec` holder permission, `--feature`, `--by` caller check, `internal/round` log reading, confirmation output), adds `preflight.go` and `validate_ci.go`, adds `GoInstaller` to `Env`, updates `commands.go`, `perm.go`, `help.go`, `help_test.go`, and `merge_test.go`. | `cmd/factory`. |
 
-Existing packages `internal/board`, `internal/eventlog`, `internal/view`, and `internal/herdr` are not modified. `factory approve` reads the round log and factory real path through `internal/round` (`round.Open`, `Folder.ReadLog`, `Snapshot.RequireClean`) defined in `factory-status`.
+Existing packages `internal/board`, `internal/eventlog`, `internal/view`, and `internal/herdr` are not modified. `factory approve` reads the round log and factory real path through `internal/round` (imported under the alias `roundpkg` in `internal/cli/approve.go` so it does not collide with `func round` in `internal/cli/review_test.go`), using `roundpkg.Open`, `Folder.ReadLog`, and `Snapshot.RequireClean` defined in `factory-status`.
 
 ### Input validators (`internal/checks/validate_input.go`)
 
@@ -71,7 +71,24 @@ Key behaviors of `walden.CLI`:
 3. `Validate(ctx, binary, worktree, feature)` resolves `binary` via `LookPath()` when empty, runs `<bin> validate <feature> --all --json` with `cmd.Dir = worktree` and `CI=true` in `cmd.Env`, returning `(out, true, nil)` on exit 0, `(out, false, nil)` on `*exec.ExitError`, and `ErrUnavailable`-wrapped error on start failure.
 4. `Version(ctx, binary)` runs `<bin> version` and returns the first stdout line (trimmed of trailing `\r`).
 
-`waldentest.Fake` preserves `Call{Method, Dir, Feature, Phase}` zero values for `Status`/`Approve` (keeping existing `reflect.DeepEqual` assertions in `internal/cli/approve_test.go` untouched) and adds `Binary string` and `CI bool` to `Call`, plus `Unavailable`, `PathBinary`, `ReleaseChecks map[string]Result`, `Validations map[string]Result`, and `Versions map[string]string` fields.
+In `internal/walden/waldentest`:
+
+```go
+// Result is a canned outcome for Fake.ReleaseCheck or Fake.Validate.
+type Result struct {
+	Out string
+	OK  bool
+	Err error
+}
+```
+
+`waldentest.Fake` preserves `Call{Method, Dir, Feature, Phase}` zero values for `"status"` and `"approve"` (keeping existing `reflect.DeepEqual` assertions in `internal/cli/approve_test.go` untouched) and adds `Binary string` and `CI bool` to `Call` (populated on `"release-check"`, `"validate"`, `"version"`, and `"lookpath"` calls, with `CI: true` on `"validate"`). It adds five fields with explicit key conventions (existing maps `StatusFails`, `Silent`, `Omit`, and `Refuses` stay keyed by worktree):
+
+- `Unavailable bool`: when true, `LookPath()` returns `("", walden.ErrUnavailable)`, `ReleaseCheck()` returns `("", false, walden.ErrUnavailable)`, and `Validate()` returns `("", false, walden.ErrUnavailable)` when `binary == ""`;
+- `PathBinary string`: returned by `LookPath()` when `!Unavailable` (defaults to `"/usr/local/bin/walden"` if empty);
+- `ReleaseChecks map[string]Result`: keyed by `feature` (`""` for `--all`); absent key defaults to `Result{Out: "Summary: RELEASABLE\n", OK: true}`;
+- `Validations map[string]Result`: keyed by `feature`; absent key defaults to `Result{Out: `{"ok":true}`, OK: true}`;
+- `Versions map[string]string`: keyed by `binary`, falling back to `Versions[""]` when `binary` is absent, and `"walden v0.16.1"` when both are absent.
 
 ### Read-only git helpers (`internal/git/git.go`)
 
@@ -93,28 +110,28 @@ func DiffNamesExcluding(dir, from, to, exclude string) ([]string, error)        
 1. **Command definition and permissions:**
    - `approveCommand.Usage`: `"approve <item> <phase> [--feature <feature>] [--by operator] [--factory <folder>]"`
    - Flags: `--feature` (`"the Walden feature (default: the item's feature)"`) and `--by` (`"operator, when you carry the operator's word"`).
-   - `perm.go`: adds `const spec = "spec"` and sets `permissions["approve"] = []string{assistant, spec}`.
-   - `help.go`: adds `ofRole[spec]["approve"] = entry{"approve <item> <phase> [--feature <feature>]", "factory approve A design"}` so `factory help spec` lists `approve` without `--by`, while `factory help assistant` lists `approve` with `--by`, and the other four roles omit `approve` (`R7.AC2`).
+   - `perm.go`: adds `const specRole = "spec"` (avoiding collision with `func spec` in `internal/cli/approve_test.go`), uses `specRole` in `roles`, and sets `permissions["approve"] = []string{assistant, specRole}`.
+   - `help.go`: adds `ofRole[specRole]["approve"] = entry{"approve <item> <phase> [--feature <feature>]", "factory approve A design"}` so `factory help spec` lists `approve` without `--by`, while `factory help assistant` lists `approve` with `--by`, and the other four roles omit `approve` (`R7.AC2`).
 2. **Validation and execution pipeline inside `approve(c *Context)`:**
    1. Validate `<phase>` (`phaseArgument` -> exit 2).
    2. If `--feature` was given, validate `checks.ValidFeatureName(c.option("feature"))` (`R1.AC8` -> `Wrong(...)`, exit 2 with usage on stderr).
    3. Validate `--by` value (`c.decider()` -> exit 2 if given and not `"operator"`).
    4. Resolve caller and check role via `c.caller("approve")`: foreign panes refuse naming Herdr's agent and `state/panes.tsv` (`R1.AC4`), and roles other than `assistant`/`spec` refuse with exit 1 (`R1.AC3`).
    5. If `c.given("by") && c.actor.name != assistant`, refuse with exit 1 (`R1.AC5`).
-   6. Open factory folder and read folded log via `round.Open(c.Factory)` -> `folder.ReadLog()` -> `snap.RequireClean()` (ignoring `board/STATUS.md` and `board/<item>-*.md`, `R2.AC1`; on corrupt log, return `RefuseNext("factory log verify", ...)`).
+   6. Open factory folder and read folded log via `roundpkg.Open(c.Factory)` (`internal/round` imported as `roundpkg` to avoid colliding with `func round` in `internal/cli/review_test.go`) -> `folder.ReadLog()` -> `snap.RequireClean()` (ignoring `board/STATUS.md` and `board/<item>-*.md`, `R2.AC1`; on corrupt log, return `RefuseNext("factory log verify", ...)`).
    7. Resolve item via `c.scope(snap.State, id, "")` (sets `c.show = "factory show " + id`).
    8. If `c.actor.name != assistant` (`spec` role, `R1.AC2`), require `s.item.Step != nil && s.item.Step.Holder == c.actor.name`; otherwise refuse naming the current holder (or stating `<item>` has no open step), ending with `next: factory show <item>`.
    9. Resolve target `feature`: `--feature` when given, else `s.item.Feature`. If empty, refuse naming `<item>` and `--feature` (`R1.AC9`); if invalid, refuse.
    10. Validate every worktree of `s.item` via `ownWorktree(w, folder.RealDir)` for all three phases (`R2.AC2`): rejects any `_`-prefixed base name and any path whose real path is not `wt/<repo>/<name>` under `folder.RealDir`.
    11. Read current `heads` and build `c.again` preserving `--feature <feature>` and `--by <by>` when given (`R2.AC9`).
-   12. Check idempotency `a.done()` matching `(earlier.Feature == a.feature && earlier.Phase == a.phase && commitsEqual(earlier.Commits, a.heads))` (`R1.AC7`). When already done: if `assistant`, run `a.answerQuestions(state)`; print confirmation (`R1.AC10`); return `nil` with zero Walden calls.
+   12. Check idempotency `a.done()` matching `(earlier.Feature == a.feature && earlier.Phase == a.phase && commitsEqual(earlier.Commits, a.heads))` (`R1.AC7`). When already done: if `assistant`, run `a.answerQuestions(state)` (which returns early unless `a.feature == a.item.Feature`); print confirmation (`R1.AC10`); return `nil` with zero Walden calls.
    13. Check specification documents and round 0 (`a.readByTheReviewer()`, using `a.feature`):
        - Find last round with `r.Round == 0 && r.On == a.phase`. If absent and `a.phase != "requirements"`, refuse (`R2.AC5`).
-       - If `round == nil` (`requirements` without a round 0, `R2.AC3`): verify `.walden/specs/<a.feature>/requirements.md` exists on disk (refusing naming the document if missing) and return `nil, nil` without requiring `requirements.md` to be committed before approval (matching `scripts/approve.sh` and the spec workflow where `requirements` is approved and then committed in one commit).
+       - If `round == nil` (`requirements` without a round 0, `R2.AC3`): verify `.walden/specs/<a.feature>/requirements.md` exists on disk in every worktree of `<item>` (refusing naming the document if missing, `R2.AC6`) and return `nil, nil` without requiring `requirements.md` to be committed before approval (matching `scripts/approve.sh` and the spec workflow where `requirements` is approved and then committed in one commit).
        - If `round != nil`: require `Blocker == 0 && Major == 0` (`R2.AC4`, `R2.AC5`), and verify every worktree repo is named in `round.Commits` and resolves via `git.Resolve` (`R2.AC5`). Then for every worktree and every document in `documents(a.phase)` (`requirements.md`; `+ design.md`; `+ tasks.md`) under `.walden/specs/<a.feature>/`, require the file exists on disk, exists in `HEAD`, has `body(disk) == body(HEAD)`, exists at `round.Commits[repo]`, and has `body(disk) == body(roundCommit)` (`R2.AC6`, `R2.AC7`). Unclosed front matter is treated as document body.
    14. Run `a.walden()` using `a.feature`: query `Status` for every worktree with 30-second timeout (`within(a.c, waldenLimit, ...)`) before approving any (`R2.AC8`, exit 2 on failure/timeout/omitted phase doc); skip worktrees where `Status == "approved" && Fresh` (`R2.AC10`); approve remaining worktrees with `Approve` (on refusal, exit 1 naming approved worktrees and `c.again`, `R2.AC9`).
    15. Append one `approval` event (`feature`, `phase`, `commits`, `walden`, with `Actor = c.actor.name` and `Ref = &round.Seq` or `nil` for `requirements` without round 0) (`R1.AC1`, `R1.AC7`, `R2.AC3`).
-   16. If `c.actor.name == assistant`, call `a.answerQuestions(state)` and `a.promptOrchestrator()`; if `spec`, skip both (`R1.AC6`).
+   16. If `c.actor.name == assistant`, call `a.answerQuestions(state)` (guarded by `a.feature == a.item.Feature` so `--feature <other>` never closes an open approval question for the item's default feature) and `a.promptOrchestrator()`; if `spec`, skip both (`R1.AC6`).
    17. Print confirmation to `c.Env.Stdout` naming `<item>`, `<feature>`, `<phase>`, and that nothing was committed (`R1.AC10`).
 
 ### Delivery preflight (`internal/checks/preflight.go`, `delivery.go`)
@@ -142,33 +159,35 @@ func Preflight(ctx context.Context, opts PreflightOptions) int
 
 Execution flow inside `Preflight`:
 
-1. **Worktree check (`R3.AC5`):** `os.Stat(opts.Worktree)` must be a directory; `git.TopLevel(opts.Worktree)` must succeed (`top`); `git.ShortHead(top)` must succeed (`headShort`). Any failure writes to `Stderr` and returns 2.
-2. **Clean worktree check (`R3.AC2`):** `git.StatusPorcelain(top)`. If non-empty, increment `findings`, print `REFUSED uncommitted: <N> path(s) differ from the head. Commit them or remove them: Walden counts each as a change`, and print up to 8 paths formatted with `detail` (`"  "` prefix, truncated at 220 bytes). Continue to remaining checks.
-3. **Local-path scan (`R3.AC3`, `R3.AC4`):**
+1. **Entry validation (`R4.AC5`, `NFR3`):** if `opts.All && len(opts.Features) > 0`, or if any entry in `opts.Features` fails `ValidFeatureName`, write an error to `Stderr` and return 2 before invoking git, Walden, or delivery checks. (`internal/cli/preflight.go` also validates these via `Wrong(...)` to emit usage on stderr.)
+2. **Worktree check (`R3.AC5`):** `os.Stat(opts.Worktree)` must be a directory; `git.TopLevel(opts.Worktree)` must succeed (`top`); `git.ShortHead(top)` must succeed (`headShort`). Any failure writes to `Stderr` and returns 2.
+3. **Clean worktree check (`R3.AC2`):** `git.StatusPorcelain(top)`. If non-empty, increment `findings`, print `REFUSED uncommitted: <N> path(s) differ from the head. Commit them or remove them: Walden counts each as a change`, and print up to 8 paths formatted with `detail` (`"  "` prefix, truncated at 220 bytes). Continue to remaining checks.
+4. **Local-path scan (`R3.AC3`, `R3.AC4`):**
    - Get `tracked, err := git.TrackedFiles(top)` and build `trackedSet` plus `isSkill := trackedSet["scripts/factory-init.sh"]` and `hasCmdFactory` (any tracked file equal to `"cmd/factory"` or prefixed `"cmd/factory/"`).
    - Collect fixed-string needles: `home` (non-empty, `!= "/"`), `absFactory` (`!= "/"`), `realFactory` (`!= "/"`).
    - Compile path-token regexes using `const nameClass = "A-Za-z0-9_.-"`:
-     - Factory base dir: `(^|[^` + nameClass + `])` + `QuoteMeta(filepath.Base(absFactory))` + `/`
+     - Factory base dir (only when `absFactory != "/"`): `(^|[^` + nameClass + `])` + `QuoteMeta(filepath.Base(absFactory))` + `/`
      - Current user: `/(Users|home)/` + `QuoteMeta(currentUser)` + `([^` + nameClass + `]|$)` (when `currentUser != ""`)
-     - Factory `bin/<name>`: list `<absFactory>/bin/*` regular files (`os.Stat` + `Mode().IsRegular()`), skipping `<name>` when `trackedSet["bin/"+name]`, or `isSkill && trackedSet["scripts/"+name]`, or `isSkill && name == "factory" && hasCmdFactory`; combine remaining escaped names into `(^|[^` + nameClass + `])bin/(<names>)([^` + nameClass + `]|$)`.
+     - Factory `bin/<name>`: list `<absFactory>/bin/` (treating missing `bin/` as zero scripts), skipping dot-prefixed entries (matching Bash's `"$ROOT"/bin/*`) and non-regular files (`os.Stat` + `Mode().IsRegular()`), and skipping `<name>` when `trackedSet["bin/"+name]`, or `isSkill && trackedSet["scripts/"+name]`, or `isSkill && name == "factory" && hasCmdFactory`; combine remaining escaped names into `(^|[^` + nameClass + `])bin/(<names>)([^` + nameClass + `]|$)`.
    - For each tracked file in `tracked`: `os.Lstat(filepath.Join(top, rel))` (skip if missing or non-regular so deleted files and symlinks never fail); read bytes; skip binary files containing NUL (`bytes.IndexByte(data, 0) >= 0`); scan line by line, recording `fmt.Sprintf("%s:%d:%s", rel, lineNo, line)` once per matching line.
    - Sort hits in byte order. If non-empty, increment `findings`, print `REFUSED local paths: <N> line(s) ...`, up to 20 lines via `detail`, and `"  …\n"` when `len(hits) > 20`.
-4. **Walden evidence (`R4.AC1`–`R4.AC4`):**
+5. **Walden evidence (`R4.AC1`–`R4.AC4`):**
    - Without `--all` and without features: `checked = "the evidence was not checked: no feature named"` (zero Walden calls, `R3.AC1`).
    - With `--all` and no feature subdirectory under `<top>/.walden/specs`: `checked = "no Walden feature in this repository"` (zero Walden calls, `R4.AC1`).
-   - Otherwise: verify `opts.Walden.LookPath()` (on `ErrUnavailable`, write `"factory preflight: no walden in PATH: the evidence cannot be checked\n"` to `Stderr` and return 2, `R4.AC4`). Call `opts.Walden.ReleaseCheck(ctx, top, feat)` for each feature (or `""` for `--all`).
+   - Otherwise: verify `opts.Walden.LookPath()` (on `ErrUnavailable` or any error, write `"factory preflight: no walden in PATH: the evidence cannot be checked\n"` to `Stderr` and return 2, `R4.AC4`). Call `opts.Walden.ReleaseCheck(ctx, top, feat)` for each feature (or `""` for `--all`); if `err != nil`, write the error to `Stderr` and return 2.
    - On failure (`!ok`, `R4.AC3`): increment `findings`, print `REFUSED evidence: walden release check <feat|of the repository>: <Summary line>`, print matching `- <name>: ...=FAIL` and `- worktree: [0-9]` lines (or first 6 lines when output has no `- ` list lines) via `detail`, and for each failing feature name call `afterEvidence(top, name)` using `git.LastCommitForPath`, `git.RevListCount`, and `git.DiffNamesExcluding(..., ".walden/evidence")` to report up to 5 changed files (cut at 260 bytes), followed by the guidance line (`Evidence is the last commit of a head...`).
-5. **Factory delivery checks (`internal/checks/delivery.go`, `R5.AC1`–`R5.AC5`):**
-   - List `<absFactory>/checks/` entries matching `!strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".delivery.sh")`, sorted in ASCII byte order (C locale).
+6. **Factory delivery checks (`internal/checks/delivery.go`, `R5.AC1`–`R5.AC5`):**
+   - List `<absFactory>/checks/` (treating missing `checks/` as zero delivery checks) for entries matching `!strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".delivery.sh")`, sorted in ASCII byte order (C locale).
    - For each entry:
      - `os.Stat(fullPath)`: if error or `!info.Mode().IsRegular()`, append `<name>` to `unchecked`, report to `Stderr`, and continue (`R5.AC3`).
      - Create temp capture file via `os.CreateTemp("", "factory-preflight-*")` (outside `<worktree>` and `<factory>`, respecting `TMPDIR`), always removed with `os.Remove` after reading (`R3.AC6`, `R5.AC5`).
      - Run `exec.CommandContext(ctx, "bash", append([]string{fullPath}, posArgs...)...)` with `Dir: top`, `Env: withEnv(os.Environ(), "ROOT="+absFactory)`, `Stdin: devNull`, `Stdout: tmpFile`, `Stderr: tmpFile`. Passing an `*os.File` directly passes the raw OS descriptor with no Go pipe-copy goroutine, so `cmd.Wait()` returns immediately when `bash` exits even if a background child holds stdout/stderr open (`R5.AC5`).
-     - Close `tmpFile`, read and sanitize raw bytes: strip `0x00..0x08`, `0x0B..0x1F`, and `0x7F`, keep `\t`, `\n`, printable ASCII, and `0x80..0xFF` bytes intact (non-UTF-8 safe), cap at 20,000 sanitized bytes (`R5.AC2`), then remove `tmpFile`.
+     - Close `tmpFile`, read and sanitize raw bytes: strip `0x00..0x08`, `0x0B..0x1F`, and `0x7F`, keep `\t`, `\n`, printable ASCII, and `0x80..0xFF` bytes intact (non-UTF-8 safe), cap at 20,000 sanitized bytes (`R5.AC2`), then remove `tmpFile`. Trim trailing `'\n'` bytes (`bytes.TrimRight(sanitized, "\n")`) before splitting lines on `"\n"` so a 1-line refusal emits no blank detail line (and empty or newline-only output produces zero lines).
+     - Non-`*exec.ExitError` start failure (such as missing `bash`): append `<name>` to `unchecked`, report the error to `Stderr`, and continue (`R5.AC3`).
      - Exit 0: append `<name>` to `passedChecks`.
-     - Exit 1: increment `findings`, reason = first line cut at 300 bytes (or `"this check of the factory refused the head, and printed no reason"`), print `REFUSED <name>: <reason>`, lines 2..12 via `detail` (2-space indent, cut at 220 bytes), and `"  and <M> more line(s), which are not shown\n"` for remaining non-empty lines (`R5.AC2`).
-     - Any other status: append `<name>` to `unchecked`, report check name and exit status to `Stderr` with up to 4 sanitized lines via `detail` (`R5.AC3`).
-6. **Final summary and precedence (`R3.AC1`, `R5.AC3`, `R5.AC4`, `NFR5`):**
+     - Exit 1: increment `findings`, reason = first line cut at 300 bytes (or `"this check of the factory refused the head, and printed no reason"` when zero lines), print `REFUSED <name>: <reason>`, lines 2..12 via `detail` (2-space indent, cut at 220 bytes), and `"  and <M> more line(s), which are not shown\n"` for remaining non-empty lines (`R5.AC2`).
+     - Any other exit status: append `<name>` to `unchecked`, report check name and exit status to `Stderr` with up to 4 sanitized lines via `detail` (`R5.AC3`).
+7. **Final summary and precedence (`R3.AC1`, `R5.AC3`, `R5.AC4`, `NFR5`):**
    - `findings > 0`: print `factory preflight: <top> @ <headShort>: REFUSED, <findings> finding(s)` and return 1 (takes precedence over `unchecked`).
    - `len(unchecked) > 0`: print `factory preflight: <top> @ <headShort>: not checked. Fix in checks/ of the factory: <unchecked...>` and return 2.
    - Else: print `factory preflight: <top> @ <headShort>: no local path in <N> tracked files; <checked>[; checks of this factory: <passed...>]` and return 0.
@@ -204,23 +223,28 @@ func ValidateCI(ctx context.Context, opts ValidateCIOptions) int
 
 Execution flow inside `ValidateCI`:
 
-1. **Worktree and `.walden/specs` check (`R6.AC6`, `R6.AC1`):** verify `opts.Worktree` is an existing directory (else write error to `Stderr`, return 2). If `<wt>/.walden/specs` does not exist or is not a directory, print `factory validate-ci: no .walden/specs in <wt>: nothing to validate` and return 0 with zero install or Walden calls.
-2. **Pin discovery (`R6.AC2`):** walk `<wt>/.github/workflows` with `filepath.WalkDir`, collect relative slash-separated paths of regular files, sort them with `sort.Strings` (true lexical relative-path order even across nested subdirectories), and scan them in order for the first match of `[A-Za-z0-9._/-]+/cmd/walden@[A-Za-z0-9._-]+`. Split into `module` and `pinnedVer`; use `opts.Version` when non-empty, else `pinnedVer`. Reject pins whose `module` starts with `-` or whose resolved `ver` fails `ValidVersion(ver)` (`NFR3`).
+1. **Entry validation and `.walden/specs` check (`R6.AC6`, `R6.AC1`):**
+   - If `opts.Version != "" && !ValidVersion(opts.Version)`, write an error to `Stderr` and return 2 before checking `.walden/specs` or workflows (zero install or Walden calls). (`internal/cli/validate_ci.go` also validates `c.arg(1)` via `ValidVersion` -> `Wrong(...)` whenever `len(c.Args) == 2`, rejecting explicit empty string `""` as well.)
+   - Verify `opts.Worktree` is an existing directory (`os.Stat`); if not, write an error to `Stderr` and return 2 (zero install or Walden calls).
+   - If `<wt>/.walden/specs` does not exist or is not a directory, print `factory validate-ci: no .walden/specs in <wt>: nothing to validate` and return 0 with zero install or Walden calls.
+2. **Pin discovery (`R6.AC2`):** walk `<wt>/.github/workflows` with `filepath.WalkDir`, collect relative slash-separated paths of regular files, sort them with `sort.Strings` (true lexical relative-path order even across nested subdirectories), and scan them in order for the first match of `[A-Za-z0-9._/-]+/cmd/walden@[A-Za-z0-9._-]+`. Split into `module` and `pinnedVer`; reject untrusted workflow pins whose `module` starts with `-` or whose `pinnedVer` fails `ValidVersion(pinnedVer)` (`NFR3`, treating a rejected pin as no usable pin so binary resolution falls back to PATH `walden`). When a valid pin is found, set `ver = opts.Version` if non-empty (already validated in Step 1), else `pinnedVer`.
 3. **Binary resolution (`R6.AC2`–`R6.AC4`):**
    - If `module != "" && ver != ""`: check `<factory>/tools/walden-<ver>/walden` (`os.Stat`: regular file with any execute bit `0o111`). If cached, reuse it without invoking `Installer`. Otherwise call `Installer.Install(ctx, module+"@"+ver, toolsDir, toolsLogPath)`:
      - `GoInstaller` resolves `go` first (returning `ErrGoUnavailable` before creating `tools/`), creates `toolsDir`, runs `go install <pkg>` with `GOBIN=<toolsDir>` and `GOFLAGS=-mod=mod` (replacing any ambient `GOBIN`/`GOFLAGS`) and `Stderr` written to `<factory>/tools/walden-<ver>.log`, and verifies `<toolsDir>/walden` is executable.
      - On `ErrGoUnavailable`: warn on `Stderr` (`go is not installed, cannot install the CI's version`).
      - On other error: warn on `Stderr` naming `tools/walden-<ver>.log`.
-   - If no CI binary is usable, resolve fallback via `opts.Walden.LookPath()`. If unavailable, write `"factory validate-ci: no walden binary available\n"` to `Stderr` and return 2 (`R6.AC4`). Otherwise fetch `opts.Walden.Version(ctx, pathBin)` and warn on `Stderr` (`NOT the CI's version: using <pathBin> (<verLine>)`) (`R6.AC3`).
-4. **Validation loop (`R6.AC5`):** read `<wt>/.walden/specs` via `os.ReadDir` (sorted lexical order), keeping directory entries (`os.Stat` `IsDir()`) and ignoring plain files. For each feature, run `opts.Walden.Validate(ctx, bin, wt, feature)` (`CI=true`). On failure, increment `bad`, append `feature` to `failed`, print `--- <feature>:` and up to 12 lines of output, and continue.
-5. **Summary (`R6.AC5`):** resolve `shortHead` via `git.ShortHead(wt)` (falling back to `"?"` outside git), fetch `verLine` via `opts.Walden.Version(ctx, bin)`, print `factory validate-ci: <wt> @ <shortHead> with <verLine>: <ok> valid, <bad> invalid[ (<failed...>)]`, and return 0 when `bad == 0` or 1 when `bad > 0`.
+   - If no CI binary is usable, resolve fallback via `opts.Walden.LookPath()`. If unavailable, write `"factory validate-ci: no walden binary available\n"` to `Stderr` and return 2 (`R6.AC4`). Otherwise fetch `opts.Walden.Version(ctx, pathBin)` (treating errors as `""`) and warn on `Stderr` (`NOT the CI's version: using <pathBin> (<verLine>)`) (`R6.AC3`).
+4. **Validation loop (`R6.AC5`):** read `<wt>/.walden/specs` via `os.ReadDir` (sorted lexical order), skipping dot-prefixed entries (matching `scripts/validate-ci-walden.sh`), keeping directory entries (`os.Stat` `IsDir()`), and ignoring plain files. For each directory entry:
+   - If the name starts with `'-'` (`NFR3`), record it as failed (`bad++`, append to `failed`, print `--- <name>:` and an invalid-feature-name message) without invoking Walden.
+   - Otherwise run `out, ok, err := opts.Walden.Validate(ctx, bin, wt, feature)` (`CI=true`). If `err != nil`, fail closed (`bad++`, append `feature` to `failed`, print `--- <feature>:` and the error line, and continue). If `!ok`, increment `bad`, append `feature` to `failed`, print `--- <feature>:` and up to 12 lines of output, and continue. Otherwise increment `okCount`.
+5. **Summary (`R6.AC5`):** resolve `shortHead` via `git.ShortHead(wt)` (falling back to `"?"` outside git), fetch `verLine` via `opts.Walden.Version(ctx, bin)` (treating errors as `""`), print `factory validate-ci: <wt> @ <shortHead> with <verLine>: <ok> valid, <bad> invalid[ (<failed...>)]`, and return 0 when `bad == 0` or 1 when `bad > 0`.
 
 ### CLI wiring and `factory-commands` test coordination (`internal/cli`)
 
 - `internal/cli/cli.go`: add `GoInstaller checks.Installer` to `Env`.
 - `internal/cli/preflight.go`: registers `preflightCommand` (`Args: [2]int{1, math.MaxInt}`, `--all` bool flag); validates `--all` vs feature args and `checks.ValidFeatureName` via `Wrong(...)` (exit 2 with usage on stderr, `R4.AC5`, `R7.AC4`); never calls `c.resolveActor()` or Herdr (`R7.AC3`); calls `checks.Preflight` and maps non-zero exit codes via `exitStatus(code)`.
 - `internal/cli/validate_ci.go`: registers `validateCICommand` (`Args: [2]int{1, 2}`); validates optional `<version>` via `checks.ValidVersion` (`Wrong(...)`, exit 2, `R6.AC6`); never calls `c.resolveActor()` or Herdr (`R7.AC3`); calls `checks.ValidateCI` and maps non-zero exit codes via `exitStatus(code)`.
-- `internal/cli/commands.go`, `perm.go`, `help.go`: register `preflight` and `validate-ci` under `anyone` with examples `factory preflight wt/app/feat-a --all` and `factory validate-ci wt/app/feat-a`; open `approve` to `{assistant, spec}` with `ofRole[spec]["approve"]` omitting `--by` (`R7.AC2`).
+- `internal/cli/commands.go`, `perm.go`, `help.go`: register `preflight` and `validate-ci` under `anyone` with examples `factory preflight wt/app/feat-a --all` and `factory validate-ci wt/app/feat-a`; open `approve` to `{assistant, specRole}` with `ofRole[specRole]["approve"]` omitting `--by` (`R7.AC2`).
 - **Coordinated updates to stage-1 tests (`C2`):**
   - `internal/cli/merge_test.go` (`TestCommands_R2_AC4_OnlyTheAssistant`): keep `answer`, `decide`, `merge done` asserting refusal for `pOrch` and `pSpec`; for `approve A design`, assert refusal for `pOrch` (`next: factory help orchestrator`), `pImpl` (`next: factory help implementer`), and unassigned `pSpec` (`next: factory show A`), while `noPane` (`assistant`) succeeds.
   - `internal/cli/help_test.go` (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`): add `"approve"` to `"spec"`, and add `"preflight"` and `"validate-ci"` to all six roles (alongside `"status"` and `"view"` from A).
@@ -308,7 +332,7 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | `R2.AC3` | `factory approve A requirements` from holding `wf-spec` with zero `review.round` events | Exit code, `waldentest.Fake.Approvals()`, appended event | Exit 0, `Approve` called, `approval` has `ref == nil` | example | inner loop | none |
 | `R2.AC4` | Round 0 on `requirements` with 1 major, then clean round 0 + committed body edit, then clean round 0 on current text | Exit code, `waldentest.Fake.Calls()`, log bytes | Exit 1 / 0 Walden calls while failing or stale; exit 0 after clean round 0 on current text | example | inner loop | none |
 | `R2.AC5` | `design`/`tasks` with missing round 0, round 1/delta only, 1 blocker, 1 major, missing repo, unknown SHA | Exit code, `waldentest.Fake.Calls()`, log bytes | Exit 1, 0 Walden calls, unchanged log for all 6 cases | example | inner loop | none |
-| `R2.AC6` | Missing doc on disk, uncommitted doc in `HEAD`, uncommitted body edit in `design.md`, committed body edit in `requirements.md` after round 0, `tasks.md` absent from round 0 commit | Exit code, stderr, `waldentest.Fake.Calls()`, log bytes | Exit 1 naming offending document, 0 Walden calls, unchanged log | example | inner loop | none |
+| `R2.AC6` | Missing `requirements.md` on disk without round 0, and with round 0: uncommitted doc in `HEAD`, uncommitted body edit in `design.md`, committed body edit in `requirements.md` after round 0, `tasks.md` absent from round 0 commit | Exit code, stderr, `waldentest.Fake.Calls()`, log bytes | Exit 1 naming offending document, 0 Walden calls, unchanged log | example | inner loop | none |
 | `R2.AC7` | Uncommitted/committed front-matter-only changes, commit to `README.md`, and edit inside unclosed front matter | Exit code and appended event | Exit 0 for front-matter-only and `README.md`; exit 1 for unclosed front matter edit | example | inner loop | none |
 | `R2.AC8` | `waldentest.Fake` with `StatusFails`, `Omit`, and `Silent` + `clocktest.Clock` advancing 30 s (`// clock-bound`) | Exit code, stderr, `waldentest.Fake.Approvals()`, log bytes | Exit 2 naming worktree, 0 `Approve` calls, unchanged log | example | inner loop | `walden.Client` + `After` seams (existing) |
 | `R2.AC9` | 2-repo item with `waldentest.Fake.Refuses` on second worktree, `--feature feat-one` (and `--by operator`) | Exit code, stderr, log bytes | Exit 1 naming first worktree and rerun command preserving `--feature`/`--by`, unchanged log | example | inner loop | `walden.Client` seam (existing) |
@@ -353,7 +377,7 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | Requirement | Covered By |
 | --- | --- |
 | `R1` | `internal/cli/approve.go` (`spec` holder check, `--feature`, `--by` guard, confirmation output, skipping `answerQuestions`/`promptOrchestrator` for `spec`), `internal/cli/perm.go`, `internal/checks/validate_input.go#ValidFeatureName`; `internal/cli/approve_checks_test.go` (`R1.AC1`–`R1.AC10`) |
-| `R2` | `internal/cli/approve.go` (`round.Open`/`ReadLog`/`RequireClean`, `ownWorktree`, `readByTheReviewer`, `walden` 30 s status check & partial rerun); `internal/cli/approve_checks_test.go` (`R2.AC1`–`R2.AC10`) |
+| `R2` | `internal/cli/approve.go` (`roundpkg.Open`/`ReadLog`/`RequireClean`, `ownWorktree`, `readByTheReviewer`, `walden` 30 s status check & partial rerun); `internal/cli/approve_checks_test.go` (`R2.AC1`–`R2.AC10`) |
 | `R3` | `internal/checks/preflight.go` (clean worktree, pure-Go tracked-file local-path & `bin/<name>` scanning), `internal/git/git.go` (`--no-optional-locks` helpers); `internal/checks/preflight_test.go` (`R3.AC1`–`R3.AC6`) |
 | `R4` | `internal/checks/preflight.go` (`.walden/specs` check, `walden.Client.ReleaseCheck`, `afterEvidence` diff), `internal/walden/walden.go`, `internal/cli/preflight.go` (`--all` vs feature arg validation); `internal/checks/preflight_test.go` & `internal/walden/walden_test.go` (`R4.AC1`–`R4.AC5`) |
 | `R5` | `internal/checks/delivery.go` (C-locale order, `bash`, `ROOT`, `<top>` cwd, `/dev/null` stdin, temp `*os.File` capture, raw-byte sanitizer, exit 0/1/other precedence); `internal/checks/delivery_test.go` (`R5.AC1`–`R5.AC5`) |
