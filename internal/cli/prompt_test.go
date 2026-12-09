@@ -86,7 +86,7 @@ func TestCommands_R10_AC7_HerdrCannotSend(t *testing.T) {
 		f.herdr = &herdrtest.Fake{Silent: true}
 		clock := holdClock(f)
 		r, limit := clock.pass(t, func() result { return f.run(pOrch, call...) })
-		if limit != 10*time.Second { // NFR4 bound
+		if limit != 10*time.Second { // clock-bound
 			t.Errorf("limit %v", limit)
 		}
 		check(t, f, r)

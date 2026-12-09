@@ -30,7 +30,7 @@ func TestWait_NFR5_Clock(t *testing.T) {
 		c.BlockUntil(2)
 		close(blocked)
 	}()
-	long := c.After(10 * time.Minute) // NFR4 bound
+	long := c.After(10 * time.Minute) // clock-bound
 	short := c.After(200 * time.Millisecond)
 	<-blocked
 
@@ -45,16 +45,16 @@ func TestWait_NFR5_Clock(t *testing.T) {
 	if fired(long) {
 		t.Error("the long timer fired early")
 	}
-	c.Advance(10 * time.Minute) // NFR4 bound
+	c.Advance(10 * time.Minute) // clock-bound
 	if !fired(long) {
 		t.Error("the long timer did not fire")
 	}
-	if got, want := c.Now(), start.Add(10*time.Minute+200*time.Millisecond); !got.Equal(want) { // NFR4 bound
+	if got, want := c.Now(), start.Add(10*time.Minute+200*time.Millisecond); !got.Equal(want) { // clock-bound
 		t.Errorf("Now = %v, want %v", got, want)
 	}
 
 	asked := c.Asked()
-	if len(asked) != 3 || asked[0] != 0 || asked[1] != 10*time.Minute || asked[2] != 200*time.Millisecond { // NFR4 bound
+	if len(asked) != 3 || asked[0] != 0 || asked[1] != 10*time.Minute || asked[2] != 200*time.Millisecond { // clock-bound
 		t.Errorf("Asked = %v", asked)
 	}
 	if n := c.Count(200 * time.Millisecond); n != 1 {
