@@ -42,6 +42,8 @@ var permissions = map[string][]string{
 	"inbox":         {anyone},
 	"wait":          {anyone},
 	"show":          {anyone},
+	"status":        {anyone},
+	"view":          {anyone},
 	"help":          {anyone},
 }
 

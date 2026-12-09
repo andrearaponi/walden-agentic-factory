@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-09T21:52:04Z
-last_modified: 2026-12-09T21:52:04Z
+last_modified: 2026-12-09T22:26:46Z
 approved_fingerprint: sha256:f70882c2abcdd869a8bd87d54a397df4cff530cc6ccb85a9d3439a5eca764001
 source_design_approved_at: 2026-12-09T21:15:42Z
 source_design_fingerprint: sha256:4b52f9f93a560a87efd8536152913992a01e9fcfa485abfb2bea562ef907c04b
@@ -12,7 +12,7 @@ source_design_fingerprint: sha256:4b52f9f93a560a87efd8536152913992a01e9fcfa485ab
 
 Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe deadline literal matching `time.(Second|Minute|Hour)`. All new CLI tests of Tasks 7 and 8 live in `internal/cli/status_test.go` and `internal/cli/view_test.go`; `TestStatus_CLI_WiringAndRefusals` verifies `--for`, `FACTORY_LOW_DISK_GB`, `HERDR_ENV`, and exit-1/empty-stdout refusals (`R1.AC4`, `R1.AC6`), and `TestView_CLI_EnvAndDefaultReader` verifies `FACTORY_VIEW_KEEP`/`FACTORY_VIEW_SECONDS`, exit-1 refusals on invalid `FACTORY_VIEW_*` and `FACTORY_*` limits, and default `web.Config.Read` forwarding (`Env.Herdr`, `HERDR_ENV`, `Now`, `After`, `Zone`, `ParseEnvLimits`). No task proof runs `tests/run.sh` (the whole suite runs once at integration).
 
-- [ ] 1. Preserve `Agent.Status` in `internal/herdr` and add `git.HeadCommit` in `internal/git`
+- [x] 1. Preserve `Agent.Status` in `internal/herdr` and add `git.HeadCommit` in `internal/git`
   - Requirements: `R2.AC1`, `R6.AC4`, `C1`
   - Design: Architecture ("Package layout and boundaries", "CLI integration (`internal/cli`)"), Options Considered (1)
   - Verification:
@@ -20,7 +20,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
       expect_output: "--- PASS: TestStatus_R2_HerdrCLIStatus"
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_GitHeadCommit$", "./internal/git"]
       expect_output: "--- PASS: TestStatus_GitHeadCommit"
-- [ ] 2. Implement shared read-only factory reader package `internal/round`
+- [x] 2. Implement shared read-only factory reader package `internal/round`
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC8`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `NFR3`, `C3`
   - Design: Architecture ("Shared reader API (`internal/round`)"), Options Considered (2), Simplicity And Elegance Review
   - Verification:
@@ -30,7 +30,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
       expect_output: "--- PASS: TestRound_SettingsAndLockDir"
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestRound_HelpersAndLocks$", "./internal/round"]
       expect_output: "--- PASS: TestRound_HelpersAndLocks"
-- [ ] 3. Implement `internal/status` core reader, Herdr state, format 1 JSON, and locks and disk checks
+- [x] 3. Implement `internal/status` core reader, Herdr state, format 1 JSON, and locks and disk checks
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC8`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R4.AC7`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `NFR3`, `NFR4`, `C2`
   - Design: Architecture ("Status computation, checks, and formatting (`internal/status`)")
   - Verification:
@@ -115,7 +115,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R5_AC6_LowDisk$", "./internal/status"]
       expect_output: "--- PASS: TestStatus_R5_AC6_LowDisk"
       covers: ["R5.AC6"]
-- [ ] 4. Implement `internal/status` text output, `--for` filtering, read-only telemetry lag, and item and round Attention checks
+- [x] 4. Implement `internal/status` text output, `--for` filtering, read-only telemetry lag, and item and round Attention checks
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `NFR3`
   - Design: Architecture ("Reading pipeline inside `status.Read`"), Failure Modes And Tradeoffs
   - Verification:
@@ -152,7 +152,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R6_AC6_StalledFactory$", "./internal/status"]
       expect_output: "--- PASS: TestStatus_R6_AC6_StalledFactory"
       covers: ["R6.AC6"]
-- [ ] 5. Implement `internal/status` bounded `checks/*.status.sh` runner
+- [x] 5. Implement `internal/status` bounded `checks/*.status.sh` runner
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC8`, `R7.AC9`, `NFR4`
   - Design: Architecture ("Safe execution of `checks/*.status.sh`"), Failure Modes And Tradeoffs
   - Verification:
@@ -180,7 +180,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R7_AC9_CheckSkipsHiddenAndDelivery$", "./internal/status"]
       expect_output: "--- PASS: TestStatus_R7_AC9_CheckSkipsHiddenAndDelivery"
       covers: ["R7.AC9"]
-- [ ] 6. Implement `internal/web` browser view server, caching, HTTP security, and HTML/JSON rendering
+- [x] 6. Implement `internal/web` browser view server, caching, HTTP security, and HTML/JSON rendering
   - Requirements: `R8.AC7`, `R8.AC8`, `R8.AC10`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `NFR3`, `NFR4`, `NFR5`, `C5`
   - Design: Architecture ("Browser view server (`internal/web`)"), Options Considered (3, 4)
   - Verification:
@@ -229,7 +229,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWeb_R10_AC5_ItemSortingAndDetails$", "./internal/web"]
       expect_output: "--- PASS: TestWeb_R10_AC5_ItemSortingAndDetails"
       covers: ["R10.AC5"]
-- [ ] 7. Wire `factory status` and `factory view` into `internal/cli` and update `factory help`
+- [x] 7. Wire `factory status` and `factory view` into `internal/cli` and update `factory help`
   - Requirements: `R1.AC4`, `R1.AC6`, `R1.AC7`, `R4.AC2`, `R4.AC3`, `R5.AC6`, `R5.AC7`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC6`, `R8.AC7`, `R8.AC8`, `R8.AC9`, `R8.AC10`, `R11.AC1`, `R11.AC2`, `C1`, `C4`
   - Design: Architecture ("CLI integration (`internal/cli`)", "Shared files and merge order")
   - Verification:
@@ -272,7 +272,7 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
     - command: ["go", "test", "-count=1", "-v", "-run", "^(TestStatus_R11_AC2_HelpAndAccess|TestCommands_R11_AC5_OnlyWhatTheRoleMayRun)$", "./internal/cli"]
       expect_output: "--- PASS: TestStatus_R11_AC2_HelpAndAccess"
       covers: ["R11.AC2"]
-- [ ] 8. Prove signal handling and end-to-end binary behavior, and verify Go tree hygiene
+- [x] 8. Prove signal handling and end-to-end binary behavior, and verify Go tree hygiene
   - Requirements: `R7.AC7`, `R8.AC5`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C1`, `C4`, `C5`
   - Design: Verification Plan
   - Verification:
