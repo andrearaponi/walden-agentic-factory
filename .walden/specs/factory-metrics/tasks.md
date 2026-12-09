@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-09T22:36:13Z
-last_modified: 2026-12-09T22:36:13Z
+last_modified: 2026-12-09T22:48:27Z
 approved_fingerprint: sha256:a6ec863a42616f6e6113f40d807968b873782ccb5e9354ecebfe3de13dec0b3c
 source_design_approved_at: 2026-12-09T21:48:19Z
 source_design_fingerprint: sha256:d39303beff782028cc7bc7ff3cf35649b1dd798a5fdf15e37fc528e1542c4104
@@ -21,7 +21,7 @@ Conventions of every task below:
 - **Test naming and non-vacuous proofs.** Each criterion has a Go test function named `TestMetrics_R<n>_AC<m>_<ShortName>` in `internal/metrics` or `internal/cli` (with trailing underscore keeping `AC1_` separate from `AC10_`), verified with `go test -count=1 -v -run '^TestMetrics_R<n>_AC<m>_'` matching `--- PASS: TestMetrics_R<n>_AC<m>_`. Expected values are hand-written literals (or `view.MachineZone()` formatting of known fixed instants in `TestMetrics_EndToEnd_Binary`), never computed by `internal/metrics`.
 - **Read-only and timing.** Every test runs in `t.TempDir()`, builds any binary into `t.TempDir()`, makes zero network calls, and never calls `time.Sleep`. Any `time.Second`, `time.Minute`, or `time.Hour` constant in `internal/metrics/*_test.go`, `internal/cli/metrics_test.go`, or `internal/cli/help_test.go` (such as an expected wait duration or fail-safe test deadline) carries `// clock-bound`. No task runs `tests/run.sh` or `go test ./...` (the full suite runs once at integration).
 
-- [ ] 1. Implement `internal/metrics` log reading, invalid-timestamp handling, and round summary (`Read`, `Compute`, `Format`)
+- [x] 1. Implement `internal/metrics` log reading, invalid-timestamp handling, and round summary (`Read`, `Compute`, `Format`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `NFR1`, `NFR2`, `NFR4`, `C1`, `C2`
   - Design: Architecture ("Shared reader reuse (`internal/round`)", "Metrics computation and formatting (`internal/metrics`)")
   - Notes: Create `internal/metrics/metrics.go` and `internal/metrics/metrics_test.go`. `Read(dir)` delegates to `round.Open`, `ReadLog`, and `RequireClean`, then calls `Compute(snap)`. `Compute(snap)` returns an error naming the bad timestamp and `factory log verify` whenever `round.ParseTime` returns `false` (finding 0.2), computes `LogStart`/`LogEnd`, decision/open-question counters, and sorted UTC `AnswerWaits`. `Format(w, rep, opts)` defaults `opts.Zone` to `view.MachineZone()` and formats the header, log span (UTC hours `%.1f`, local `YYYY-MM-DD HH:MM`), operator summary, and optional answer-wait median/longest line (omitted when 0 answered). Tests import `_ "time/tzdata"` for `Europe/Rome` DST checks.
@@ -57,7 +57,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestMetrics_R2_AC4_"
       covers: ["R2.AC4"]
 
-- [ ] 2. Implement per-item table, review/delta/severity totals, and golden/differential fixture parity in `internal/metrics`
+- [x] 2. Implement per-item table, review/delta/severity totals, and golden/differential fixture parity in `internal/metrics`
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R4.AC1`, `NFR2`
   - Design: Architecture ("Metrics computation and formatting (`internal/metrics`)"), Options Considered (item 3), Verification Plan
   - Notes: Complete `Compute` and `Format` for the 12-column per-item table (`item.added` order including dropped items, excluding round steps, `round.FeatureLabel`, first `merge.requested`, UTC `Hours`, exact-ID `DONE`/`BLOCKED` excluding `step.paused`, clean delta classifier `delta && round != 0 && blocker+major+minor+nit == 0`, severity sums unaffected by close/leave and excluding `nit`), summary lines equal to item-table column sums, footer note, and carried-prose immunity. For `R4.AC1` (finding 0.3), build or store the 63-event `board-views` fixture log inside `internal/metrics` without modifying `internal/view`, compare against the pinned `Europe/Rome` golden report byte for byte, and conditionally diff against `../../scripts/metrics.py` when present on disk using `filepath.Join(dir, "bin", "metrics.py")`.
@@ -87,7 +87,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestMetrics_R4_AC1_"
       covers: ["R4.AC1"]
 
-- [ ] 3. Wire `factory metrics` in `internal/cli`, register permissions and role help, and verify CLI refusals and lock-free read-only execution
+- [x] 3. Wire `factory metrics` in `internal/cli`, register permissions and role help, and verify CLI refusals and lock-free read-only execution
   - Requirements: `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `NFR3`, `NFR4`, `C1`, `C3`
   - Design: Architecture ("CLI integration (`internal/cli`)", "Shared files and merge order"), Options Considered (item 2), Verification Plan ("CLI integration tests")
   - Notes: Add `internal/cli/metrics.go` (`Run: runMetrics` directly, never wrapped in `command(...)`, passing `metrics.Options{Zone: c.Env.Zone}` and refusing via `Refuse("factory metrics: %v", err)`), register `metricsCommand` in `internal/cli/commands.go`, add `"metrics": {anyone}` in `internal/cli/perm.go`, add `{"metrics", "factory metrics"}` in `internal/cli/help.go`, and update `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` in `internal/cli/help_test.go`. Add `internal/cli/metrics_test.go` proving: (1) `TestMetrics_CLI_RefusalsAndEmpty` covering CLI empty-round behavior (`R1.AC2`), CLI refusals for missing/non-factory folder (`R1.AC4`), corrupt complete line (`R1.AC5`), and unreadable log (`R1.AC6`) exiting 1 with empty stdout and expected stderr words (plus `c.Env.Zone` forwarding in `runMetrics`); (2) lock-free read-only execution under `syscall.Flock` on `state/events.lock` with 0 `herdrtest.Fake` calls on both success and foreign-pane refusal (`R1.AC7`); (3) `--factory` (`R4.AC3`), `--help`/`-h` (`R4.AC4`), wrong calls exit 2 (`R4.AC5`), `factory --help` and `factory help <role>` for all 6 roles alongside `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` (`R4.AC6`), and any-pane / foreign-pane / no-pane access (`R4.AC7`).
@@ -114,7 +114,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestMetrics_R4_AC7_"
       covers: ["R4.AC7"]
 
-- [ ] 4. Prove built-binary `TZ` independence and end-to-end execution, and enforce Go hygiene and lint guards
+- [x] 4. Prove built-binary `TZ` independence and end-to-end execution, and enforce Go hygiene and lint guards
   - Requirements: `R4.AC2`, `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`, `C4`, `C5`
   - Design: Verification Plan ("Built-binary end-to-end test", "Static hygiene guards")
   - Notes: Add `TestMetrics_R4_AC2_` in `internal/metrics/metrics_test.go` (proving `Europe/Rome` vs `UTC` shifts displayed `HH:MM` while keeping computed hours unchanged) and `TestMetrics_EndToEnd_Binary` in `internal/cli/metrics_test.go` (building `./cmd/factory` into `t.TempDir()`, proving `TZ=UTC` and `TZ=Asia/Tokyo` child runs with a `time.Local` positive control both match a hand-written expected report using `view.MachineZone()` per finding 0.1, checking `--factory` from another cwd, empty stderr, and read-only folder snapshot while `state/events.lock` is held). Verify stdlib-only dependencies (`go.mod` has no `require` and `./cmd/factory` imports `internal/metrics`), `gofmt -l .`, `go vet ./...`, timing guard (`// clock-bound` across `internal/metrics`, `internal/cli/metrics_test.go`, and `internal/cli/help_test.go`), absence of any literal path to the removed legacy script in metrics files, no tracked compiled binary, and `bash tests/lint.sh`.
