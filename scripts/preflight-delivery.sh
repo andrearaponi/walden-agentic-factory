@@ -126,6 +126,8 @@ for file in "$ROOT"/bin/*; do
   # A repository can have a bin/ of its own: a name it tracks is its own, not the factory's.
   if git ls-files --error-unmatch "bin/$base" > /dev/null 2>&1; then continue; fi
   if [ "$is_skill" = 1 ] && git ls-files --error-unmatch "scripts/$base" > /dev/null 2>&1; then continue; fi
+  # bin/factory is built from cmd/factory: the skill has no script of that name.
+  if [ "$is_skill" = 1 ] && [ "$base" = factory ] && [ -n "$(git ls-files -- cmd/factory)" ]; then continue; fi
   scripts="${scripts:+$scripts|}$(ere "$base")"
 done
 if [ -n "$scripts" ]; then patterns+=(-e "(^|[^$NAME])bin/($scripts)([^$NAME]|\$)"); fi

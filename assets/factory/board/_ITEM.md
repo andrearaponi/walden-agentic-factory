@@ -1,5 +1,7 @@
 # <item> — <feature>
 
+This is what the board of an item holds. Do not copy or edit it: `bin/factory item add` makes the board as `board/<item>-<feature>.md`, and every command writes it again from `board/events.jsonl`. Read it there, or with `bin/factory show <item>`.
+
 - Source: <issue or document>
 - Kind: feature | revision | reproduce-first | maintenance
 - Repositories and worktrees: <repo> → `wt/<repo>/<feature>`, branch `<branch>`
@@ -8,9 +10,11 @@
 
 ## Reproduction
 
-Cause, evidence, confidence, and what could not be reproduced. Only for reproduce-first items.
+Cause, evidence, confidence, and what could not be reproduced: the text with which the step `reproduction` closes. Only for reproduce-first items.
 
 ## Spec
+
+The texts with which the steps of the specification close, and its approvals.
 
 - Requirements: <state; decisions taken by delegation>
 - Design and testability matrix: <state; gaps, changes accepted or rejected>
@@ -20,11 +24,15 @@ Cause, evidence, confidence, and what could not be reproduced. Only for reproduc
 
 ## Implementation
 
+The texts of `bin/factory done` for `implementation` and `fixes`, and the notes of `bin/factory note <item> --section implementation`.
+
 - Commits: <hash per repository>
 - `walden verify <feature>`: <result>
 - End-to-end: <command and result>
 
 ## Review
+
+The rounds of `bin/factory review submit`.
 
 - Round 0 (specification): <findings: severity, where, for a blocker or a major the sentence and what contradicts it, why it matters, smallest fix, who acts>
 - Reach: <the one fact the change is safe because of> — <how far it was proven: said, pointed at the line, shown unreachable, ran it, reproduced it; the command and what it printed>
@@ -32,7 +40,7 @@ Cause, evidence, confidence, and what could not be reproduced. Only for reproduc
 
 ### Findings
 
-One row per finding, nits included. The reviewer writes it with the round, and sets its state at the next round or delta pass. The detail stays in the round. `bin/status.py` reads this table: a finding without an owner is listed under Attention until it has one or is closed.
+One row per finding, nits included. A review round adds it, with its owner; a later round closes it, or `bin/factory finding leave` leaves it. The detail stays in the round. `bin/status.py` reads this table.
 
 | Finding | Severity | What | Owner | State |
 | --- | --- | --- | --- | --- |
@@ -40,12 +48,14 @@ One row per finding, nits included. The reviewer writes it with the round, and s
 
 ## Questions for the operator
 
+The questions of this item that `bin/factory ask` raised.
+
 - <question, options, recommendation> — <the answer, when it arrives>
 
 ## Handover
 
-Filled when the item is put on hold or changes hands: what was in hand, what is finished and verified, the next step, the traps.
+The text of `bin/factory paused`, or of `bin/factory note <item> --section handover`: what was in hand, what is finished and verified, the next step, the traps.
 
 ## Log
 
-One line per event: `- YYYY-MM-DD HH:MM <agent>: <event>`. Each agent closes its turn with its closing line, alone on a line, below its last log line.
+One line per event: `- YYYY-MM-DD HH:MM <agent>: <event>`, with the time and the author that the command records. The closing line of a step stands alone, below the line of its event.

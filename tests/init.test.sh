@@ -12,8 +12,15 @@ names() {
 
 new_factory
 
-expect_eq "bin/ has every script but the two that make factories, factory-init.sh and factory-adopt.py" \
-  "$(names "$F/bin")" "$(names "$SKILL/scripts" | sed 's/factory-init\.sh //; s/factory-adopt\.py //')"
+# A tree that has the source of the factory command, and no built one, gives bin/ one more file.
+mkdir "$SCRATCH/expected"
+for script in "$SKILL"/scripts/*; do
+  if [ -f "$script" ]; then : > "$SCRATCH/expected/$(basename "$script")"; fi
+done
+rm "$SCRATCH/expected/factory-init.sh" "$SCRATCH/expected/factory-adopt.py"
+if [ -d "$SKILL/cmd/factory" ]; then : > "$SCRATCH/expected/factory"; fi
+expect_eq "bin/ has every script but the two that make factories, factory-init.sh and factory-adopt.py, and the factory command" \
+  "$(names "$F/bin")" "$(names "$SCRATCH/expected")"
 expect_eq "every file of bin/ is executable" "$(find "$F/bin" -type f ! -perm -100 | tr '\n' ' ')" ""
 
 missing=""
@@ -29,8 +36,9 @@ while IFS= read -r template; do
 done < <(cd "$SKILL/assets/factory" && find . -type f | sed 's|^\./||' | sort)
 expect_eq "the factory has the $count files of assets/factory" "$missing" ""
 
+# bin/factory is built from the source and embeds SKILL.md, which names the placeholders.
 expect_eq "no placeholder of the templates is left" \
-  "$(grep -rlE '\{\{(FACTORY|NAME|PREFIX)\}\}' "$F" | tr '\n' ' ')" ""
+  "$(grep -rlE '\{\{(FACTORY|NAME|PREFIX)\}\}' "$F" | grep -vxF "$F/bin/factory" | tr '\n' ' ')" ""
 expect_grep "PLAN.md names the folder of the factory" "^Factory folder: \`$F\`" "$F/PLAN.md"
 
 # A role sends an agent to a borrowed skill by its full path: the file must be there.
@@ -134,6 +142,9 @@ expect_grep "--update-scripts keeps the plan" '^a line of the operator$' "$F/PLA
 # that skill has every script, and its line in the report.
 mkdir -p "$SCRATCH/skill"
 cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SCRATCH/skill/"
+for part in "$SKILL/go.mod" "$SKILL/cmd" "$SKILL/internal" "$SKILL"/*.go; do
+  if [ -e "$part" ]; then cp -R "$part" "$SCRATCH/skill/"; fi
+done
 mkdir -p "$SCRATCH/skill/scripts/__pycache__"; echo "bytecode" > "$SCRATCH/skill/scripts/__pycache__/status.cpython-39.pyc"
 "$SCRATCH/skill/scripts/factory-init.sh" "$SCRATCH/second" --name "second round" --prefix s > "$SCRATCH/second.out" 2>&1
 expect_eq "a folder among the scripts of the skill does not stop factory-init.sh" "$?" "0"
@@ -153,5 +164,105 @@ if "$F/bin/worktree.sh" add app2 "$SCRATCH/checkout-app" feat-a > "$SCRATCH/agai
 else pass "a branch name in use is refused"; fi
 "$F/bin/worktree.sh" list > "$SCRATCH/list.out" 2>&1
 expect_grep "bin/worktree.sh list shows the worktree" '^wt/app/feat-a +feat-a ' "$SCRATCH/list.out"
+
+# --- The factory command -----------------------------------------------------------------------
+
+if ! command -v go > /dev/null 2>&1; then
+  printf 'skip  go is not installed: bin/factory is not checked\n'
+  finish
+fi
+without_go
+# A skill that has the source of the command, as a clone has.
+SOURCE="$SCRATCH/source-skill"; R="$SCRATCH/built-round"
+mkdir -p "$SOURCE"
+cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/scripts" "$SOURCE/"
+rm -f "$SOURCE/scripts/factory"
+stand_in_command "$SOURCE" "first build"
+git init -q -b main "$SOURCE"; tgit -C "$SOURCE" add -A; tgit -C "$SOURCE" commit -q -m "a clone"
+# init <folder> [option ...]: factory-init.sh of the skill that has the source.
+init() { "$SOURCE/scripts/factory-init.sh" "$@" --name "built round" --prefix b > "$SCRATCH/built.out" 2>&1; }
+
+other_go_settings init "$R"
+expect_eq "factory-init.sh builds the command from the source of the skill" "$? $("$R/bin/factory" 2>&1)" "0 first build"
+expect_eq "built as install.sh builds it" "$(built_how "$R/bin/factory")" "-trimpath=true CGO_ENABLED=0 "
+expect_eq "and writes nothing of it into the skill" "$(find "$SOURCE" -name factory -type f | tr '\n' ' ')" ""
+stand_in_command "$SOURCE" "second build"
+PATH="$NOGO" init "$R"
+expect_eq "a second run keeps bin/factory, and needs no go for it" "$? $("$R/bin/factory" 2>&1)" "0 first build"
+init "$R" --update-scripts
+expect_eq "--update-scripts puts the command of now in bin/" "$? $("$R/bin/factory" 2>&1)" "0 second build"
+
+# A command that runs, such as a wait, does not stop an update, and ends as it would have.
+stand_in_command "$SOURCE" "third build"
+mkfifo "$SCRATCH/hold"
+"$R/bin/factory" hold "$SCRATCH/holding" < "$SCRATCH/hold" &
+holder=$!; BG_PIDS="$BG_PIDS $holder"
+exec 9> "$SCRATCH/hold"
+if wait_for "$SCRATCH/holding"; then
+  init "$R" --update-scripts
+  expect_eq "--update-scripts replaces a bin/factory that is running" "$? $("$R/bin/factory" 2>&1)" "0 third build"
+else fail "the stand-in command runs"; fi
+exec 9>&-
+wait "$holder"
+expect_eq "and the command that was running ends well" "$?" "0"
+
+PATH="$NOGO" init "$SCRATCH/no-go-round"
+expect_eq "without go, a skill that has only the source makes no factory" "$?" "1"
+expect_grep "it says what is missing" 'no go in PATH' "$SCRATCH/built.out"
+expect_gone "and leaves no folder" "$SCRATCH/no-go-round"
+echo "this is not Go" >> "$SOURCE/cmd/factory/main.go"
+mkdir "$SCRATCH/build-tmp"
+TMPDIR="$SCRATCH/build-tmp" init "$SCRATCH/broken-round"
+expect_eq "a command that does not build makes no factory" "$?" "1"
+expect_gone "nor its folder" "$SCRATCH/broken-round"
+expect_eq "and no temporary folder is left" "$(find "$SCRATCH/build-tmp" -mindepth 1 -maxdepth 1 -name 'factory-build.*' | tr '\n' ' ')" ""
+stand_in_command "$SOURCE" "third build"
+
+# A command that somebody built into scripts/ earlier is not the command of the source.
+printf '#!/bin/sh\necho "an earlier build"\n' > "$SOURCE/scripts/factory"; chmod +x "$SOURCE/scripts/factory"
+init "$SCRATCH/stale-round"
+expect_eq "a new factory gets the command of the source, not an earlier build next to it" \
+  "$? $("$SCRATCH/stale-round/bin/factory" 2>&1)" "0 third build"
+init "$R" --update-scripts
+expect_eq "and so does --update-scripts" "$? $("$R/bin/factory" 2>&1)" "0 third build"
+rm "$SOURCE/scripts/factory"
+
+# The command is the skill's: a product neither takes it from a round nor replaces it.
+"$SOURCE/scripts/factory-init.sh" --new-product "$SCRATCH/adopted" --from "$R" > "$SCRATCH/adopt.out" 2>&1
+expect_eq "a product is made out of a round that has bin/factory" "$?" "0"
+expect_gone "without taking the command" "$SCRATCH/adopted/factory/bin/factory"
+expect_no_grep "and without naming it among what is left" 'bin/factory([^-a-z]|$)' "$SCRATCH/adopt.out"
+mkdir -p "$SCRATCH/adopted/factory/bin"; echo "#!/bin/sh" > "$SCRATCH/adopted/factory/bin/factory"
+init "$SCRATCH/shadow-round" --product "$SCRATCH/adopted"
+expect_eq "a product that has a bin/factory of its own is refused" "$?" "1"
+expect_grep "as for any script of the skill" 'factory/bin/factory: a script of the skill is not replaced' "$SCRATCH/built.out"
+
+# A skill that install.sh made has the command among its scripts, and no source.
+SHIPPED="$SCRATCH/installed-skill"; S="$SCRATCH/installed-round"
+mkdir -p "$SHIPPED"
+cp -R "$SOURCE/SKILL.md" "$SOURCE/assets" "$SOURCE/scripts" "$SHIPPED/"
+cp "$R/bin/factory" "$SHIPPED/scripts/factory"
+installed() { PATH="$NOGO" "$SHIPPED/scripts/factory-init.sh" "$S" --name "installed round" --prefix i "$@" > "$SCRATCH/installed.out" 2>&1; }
+installed
+expect_eq "an installed skill gives a factory its command, without go" "$? $("$S/bin/factory" 2>&1)" "0 third build"
+echo "an old command" > "$S/bin/factory"
+installed --update-scripts
+expect_eq "and --update-scripts brings it up to date" "$? $("$S/bin/factory" 2>&1)" "0 third build"
+
+# The skill's documents name bin/factory, as they name its scripts: the check before a delivery
+# of the skill itself does not take that for a path of the factory that runs it.
+if [ ! -e "$F/bin/factory" ]; then cp "$R/bin/factory" "$F/bin/factory"; fi
+if new_repo skill feat-s; then
+  mkdir -p "$WT/scripts"
+  : > "$WT/scripts/factory-init.sh"
+  echo 'Run bin/factory wait.' > "$WT/GUIDE.md"
+  tgit -C "$WT" add -A; tgit -C "$WT" commit -q -m "a document that names the command"
+  "$F/bin/preflight-delivery.sh" "$WT" > "$SCRATCH/preflight.out" 2>&1
+  expect_eq "a repository without cmd/factory that names bin/factory is refused" "$?" "1"
+  stand_in_command "$WT" "the command"
+  tgit -C "$WT" add -A; tgit -C "$WT" commit -q -m "the source of the command"
+  "$F/bin/preflight-delivery.sh" "$WT" > "$SCRATCH/preflight.out" 2>&1
+  expect_eq "the skill, which has cmd/factory, may name bin/factory" "$?" "0"
+else fail "a worktree for the check before a delivery"; fi
 
 finish

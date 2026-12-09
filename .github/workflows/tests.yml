@@ -33,11 +33,26 @@ jobs:
       - name: Install shellcheck
         if: runner.os == 'macOS'
         run: command -v shellcheck || brew install shellcheck
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          # No dependency outside the standard library, so there is nothing to cache.
+          cache: false
       - name: Show the tools
         run: |
           bash --version | head -n 1
           python3 --version
           git --version
           shellcheck --version | sed -n '2p'
+          go version
+      - name: Check the Go code
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            printf 'gofmt: not formatted:\n%s\n' "$unformatted"
+            exit 1
+          fi
+          go vet ./...
+          go test ./...
       - name: Run the checks
         run: tests/run.sh

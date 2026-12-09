@@ -3,5 +3,9 @@
 __pycache__/
 *.pyc
 
+# The factory command is built from cmd/factory, and never committed.
+/factory
+/scripts/factory
+
 # An exported session of an agent holds the names and the paths of the machine it ran on.
 /pi-session-*.html

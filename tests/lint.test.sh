@@ -235,4 +235,22 @@ expect_grep "the lint names the dash in CHANGELOG.md ($OTEL NFR5)" "CHANGELOG.md
 if [ "$FAILED" -eq "$rel" ]; then pass "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)"
 else fail "the telemetry stays described in CHANGELOG.md after a release ($OTEL R3.AC13)" "a case of it failed"; fi
 
+# The question of the interview about telemetry is found by its title: the questions before it
+# come and go, and its number moves with them.
+copy
+awk -v dash="$dash" '/^[0-9]+\. \*\*Telemetry\.\*\*/ { sub(/^[0-9]+/, "37"); $0 = $0 dash } { print }' \
+  "$TREE/references/interview.md" > "$TREE/interview.new" && mv "$TREE/interview.new" "$TREE/references/interview.md"
+caught "a dash in the question about telemetry is caught under any number ($OTEL NFR5)" "the telemetry texts have no dash"
+expect_grep "the lint names the dash in interview.md ($OTEL NFR5)" "references/interview.md: an em dash" "$SCRATCH/lint.out"
+copy
+awk -v dash="$dash" '/^[0-9]+\. \*\*Delivery\.\*\*/ { sub(/^[0-9]+/, "20"); $0 = $0 dash } { print }' \
+  "$TREE/references/interview.md" > "$TREE/interview.new" && mv "$TREE/interview.new" "$TREE/references/interview.md"
+expect_grep "the copy has a dash in another question ($OTEL NFR5)" "^20\. \*\*Delivery\.\*\*.*$dash" "$TREE/references/interview.md"
+lint || true
+expect_grep "another question is not read as the one about telemetry ($OTEL NFR5)" "^ok    criterion holds \($OTEL NFR5\)" "$SCRATCH/lint.out"
+copy
+sed 's/\*\*Telemetry\.\*\*/**Signals.**/' "$TREE/references/interview.md" > "$TREE/interview.new" && mv "$TREE/interview.new" "$TREE/references/interview.md"
+caught "an interview without the question about telemetry is caught ($OTEL NFR5)" "the telemetry texts have no dash"
+expect_grep "the lint says that it found no text in interview.md ($OTEL NFR5)" "references/interview.md: no telemetry text found" "$SCRATCH/lint.out"
+
 finish
