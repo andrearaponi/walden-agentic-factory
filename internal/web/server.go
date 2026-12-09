@@ -129,13 +129,26 @@ func (s *Server) reading(ctx context.Context) ([]Entry, string) {
 	defer s.mu.Unlock()
 	now := s.now()
 	if !s.hasRead || s.keep == 0 || now.Sub(s.readAt) > s.keep {
-		entries := make([]Entry, len(s.folders))
-		for i, folder := range s.folders {
-			entries[i] = s.readOne(ctx, folder)
+		entries := make([]Entry, 0, len(s.folders))
+		for _, folder := range s.folders {
+			if ctx.Err() != nil {
+				entries = append(entries, Entry{
+					Folder: folder,
+					Error:  "factory status was stopped while reading it.",
+				})
+				continue
+			}
+			entries = append(entries, s.readOne(ctx, folder))
+		}
+		readAt := s.now()
+		clock := readAt.In(s.zone).Format("15:04:05")
+		if ctx.Err() != nil {
+			// Do not poison the shared cache with a cancelled client request.
+			return entries, clock
 		}
 		s.entries = entries
-		s.readAt = s.now()
-		s.clock = s.readAt.In(s.zone).Format("15:04:05")
+		s.readAt = readAt
+		s.clock = clock
 		s.hasRead = true
 	}
 	return s.entries, s.clock

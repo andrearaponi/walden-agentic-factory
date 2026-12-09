@@ -147,6 +147,49 @@ func TestView_R8_AC1_DedupeAndListen(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("stop: code=%d stderr=%q", code, stderr)
 	}
+
+	// Verify --factory with a relative path prepends first and normalizes via filepath.Abs.
+	parent := t.TempDir()
+	relTarget := filepath.Join(parent, "rel-factory")
+	for _, sub := range []string{"board", "state"} {
+		if err := os.MkdirAll(filepath.Join(relTarget, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locks := filepath.Join(t.TempDir(), "locks")
+	_ = os.MkdirAll(locks, 0o755)
+	_ = os.WriteFile(filepath.Join(relTarget, "team.tsv"), []byte("t-orch\torchestrator\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(relTarget, "factory.env"), []byte("ROUND=\"rel-round\"\nLOCK_DIR=\""+locks+"\"\n"), 0o644)
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+	if err := os.Chdir(parent); err != nil {
+		t.Fatal(err)
+	}
+
+	_, relURL, stopRel := startViewCLI(t, Env{
+		Args: []string{"view", "--port", "0", "--factory", "rel-factory", f2},
+		Exe:  filepath.Join(t.TempDir(), "factory"), // outside any factory bin/
+	})
+	respRel, err := http.Get(relURL + "status.json")
+	if err != nil {
+		t.Fatalf("GET /status.json (--factory relative): %v", err)
+	}
+	relBody, _ := io.ReadAll(respRel.Body)
+	respRel.Body.Close()
+	stopRel()
+
+	var relEntries []web.Entry
+	if err := json.Unmarshal(relBody, &relEntries); err != nil {
+		t.Fatal(err)
+	}
+	absRel, _ := filepath.Abs(relTarget)
+	if len(relEntries) != 2 || relEntries[0].Folder != absRel || relEntries[1].Folder != f2 {
+		t.Fatalf("--factory relative entries = %+v, want [%s, %s]", relEntries, absRel, f2)
+	}
 }
 
 func TestView_R8_AC2_InvalidArguments(t *testing.T) {
@@ -332,8 +375,43 @@ func TestView_CLI_EnvAndDefaultReader(t *testing.T) {
 		}
 	})
 
+	t.Run("FACTORY_VIEW_KEEP=0 disables cache across consecutive requests", func(t *testing.T) {
+		t.Setenv("FACTORY_VIEW_KEEP", "0")
+		t.Setenv("FACTORY_VIEW_SECONDS", "")
+		clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+		var calls atomic.Int32
+		_, baseURL, stop := startViewCLI(t, Env{
+			Args:  []string{"view", "--port", "0"},
+			Exe:   filepath.Join(f1, "bin", "factory"),
+			Now:   clk.Now,
+			After: clk.After,
+			Zone:  time.UTC,
+			ViewReader: func(ctx context.Context, folder string) (*status.Data, error) {
+				calls.Add(1)
+				return &status.Data{
+					Format: 1, Factory: folder, Round: "env-view", At: "2026-12-09 10:00",
+					Agents: []status.Agent{}, Items: []status.Item{},
+					Waiting:   status.Waiting{Blocking: []status.Question{}, NonBlocking: []status.Question{}},
+					Resources: []status.Resource{}, Events: []status.Event{}, Attention: []string{},
+				}, nil
+			},
+		})
+		for i := 0; i < 2; i++ {
+			resp, err := http.Get(baseURL + "status.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+		}
+		stop()
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("FACTORY_VIEW_KEEP=0: calls=%d, want 2", got)
+		}
+	})
+
 	t.Run("FACTORY_VIEW_KEEP and FACTORY_VIEW_SECONDS wired into Server", func(t *testing.T) {
-		t.Setenv("FACTORY_VIEW_KEEP", "5")
+		// Use non-default FACTORY_VIEW_KEEP=12 (distinct from DefaultConfig().Keep=5s).
+		t.Setenv("FACTORY_VIEW_KEEP", "12")
 		t.Setenv("FACTORY_VIEW_SECONDS", "3")
 		clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
 		var calls atomic.Int32
@@ -362,21 +440,25 @@ func TestView_CLI_EnvAndDefaultReader(t *testing.T) {
 			},
 		})
 
-		// First two requests within 5s cache TTL invoke reader once.
-		for i := 0; i < 2; i++ {
-			resp, err := http.Get(baseURL + "status.json")
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp.Body.Close()
+		// Request 1 reads; advance 6s (past default 5s, inside 12s) -> Request 2 must still hit cache!
+		resp1, err := http.Get(baseURL + "status.json")
+		if err != nil {
+			t.Fatal(err)
 		}
+		resp1.Body.Close()
+		clk.Advance(6 * time.Second) // clock-bound
+		resp2, err := http.Get(baseURL + "status.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp2.Body.Close()
 		if calls.Load() != 1 {
-			t.Fatalf("FACTORY_VIEW_KEEP=5: calls=%d want 1", calls.Load())
+			t.Fatalf("FACTORY_VIEW_KEEP=12 after 6s: calls=%d want 1", calls.Load())
 		}
 
-		// Advance past 5s and enable hang to prove FACTORY_VIEW_SECONDS=3 times out.
+		// Advance 7s more (total 13s, past 12s) and enable hang to prove FACTORY_VIEW_SECONDS=3 times out.
 		hang.Store(true)
-		clk.Advance(6 * time.Second) // clock-bound
+		clk.Advance(7 * time.Second) // clock-bound
 		respCh := make(chan []byte, 1)
 		go func() {
 			resp, err := http.Get(baseURL + "status.json")

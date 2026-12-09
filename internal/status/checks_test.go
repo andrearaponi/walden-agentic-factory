@@ -130,21 +130,25 @@ func TestStatus_R7_AC3_CheckTimeoutAndByteLimit(t *testing.T) {
 		t.Errorf("took %v, expected bounded completion", elapsed)
 	}
 
-	// Verify slow check's child process was killed with the process group.
-	if raw, err := os.ReadFile(pidFile); err == nil {
-		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
-			deadline := time.Now().Add(2 * time.Second) // clock-bound
-			for time.Now().Before(deadline) {
-				if err := syscall.Kill(pid, 0); err != nil {
-					break
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			if err := syscall.Kill(pid, 0); err == nil {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-				t.Errorf("child pid %d of timed-out check is still alive", pid)
-			}
+	// Verify slow check's child process was created and killed with the process group.
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("expected slow check pidFile %s to be written: %v", pidFile, err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		t.Fatalf("invalid pid in %s: %q (%v)", pidFile, string(raw), err)
+	}
+	deadline := time.Now().Add(2 * time.Second) // clock-bound
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); err != nil {
+			break
 		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, 0); err == nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Errorf("child pid %d of timed-out check is still alive", pid)
 	}
 }
 

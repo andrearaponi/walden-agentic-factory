@@ -199,6 +199,88 @@ func TestStatus_CLI_WiringAndRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("FACTORY_LOCK_STALE_MIN, telemetry text vs json, and FACTORY_CHECK_SECONDS", func(t *testing.T) {
+		dirWire := makeStatusFactory(t, "wire-env", "t-orch\torchestrator\tpi\n")
+		// Extract LOCK_DIR from factory.env and place a lock held for 20 minutes before 2026-12-09T10:00:00Z.
+		envBytes, err := os.ReadFile(filepath.Join(dirWire, "factory.env"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lockDir string
+		for _, line := range strings.Split(string(envBytes), "\n") {
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "LOCK_DIR="); ok {
+				lockDir = strings.Trim(rest, `"'`)
+			}
+		}
+		if err := os.MkdirAll(filepath.Join(lockDir, "suite.lock"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lockDir, "suite.lock", "owner"), []byte("999 2026-12-09T09:40:00Z "+dirWire+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("HERDR_ENV", "")
+		t.Setenv("FACTORY_LOW_DISK_GB", "0")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+
+		// Default FACTORY_LOCK_STALE_MIN (15): 20-min lock raises stale warning; text mode prints telemetry:.
+		t.Setenv("FACTORY_LOCK_STALE_MIN", "")
+		code, textOut, stderr := runCLI(t, Env{
+			Args: []string{"status", "--factory", dirWire},
+			Exe:  filepath.Join(dirWire, "bin", "factory"),
+		})
+		if code != 0 || stderr != "" {
+			t.Fatalf("text status: code=%d stderr=%q", code, stderr)
+		}
+		if !strings.Contains(textOut, "suite has been held for 20 minutes (pid 999)") {
+			t.Errorf("default stale lock warning missing:\n%s", textOut)
+		}
+		if !strings.Contains(textOut, "telemetry: 0 bytes not exported") {
+			t.Errorf("text mode missing telemetry line when OTEL_EXPORTER_OTLP_ENDPOINT is set:\n%s", textOut)
+		}
+
+		// FACTORY_LOCK_STALE_MIN=0 disables stale warning; --json omits telemetry:.
+		t.Setenv("FACTORY_LOCK_STALE_MIN", "0")
+		code, jsonOut, stderr := runCLI(t, Env{
+			Args: []string{"status", "--json", "--factory", dirWire},
+			Exe:  filepath.Join(dirWire, "bin", "factory"),
+		})
+		if code != 0 || stderr != "" {
+			t.Fatalf("json status: code=%d stderr=%q", code, stderr)
+		}
+		if strings.Contains(jsonOut, "suite has been held") {
+			t.Errorf("FACTORY_LOCK_STALE_MIN=0 did not disable stale lock warning:\n%s", jsonOut)
+		}
+		if strings.Contains(jsonOut, "telemetry") {
+			t.Errorf("--json must not emit telemetry:\n%s", jsonOut)
+		}
+
+		// FACTORY_CHECK_SECONDS=1 stops a slow check well before default 10s.
+		if err := os.MkdirAll(filepath.Join(dirWire, "checks"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dirWire, "checks", "slow.status.sh"), []byte("sleep 10\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FACTORY_CHECK_SECONDS", "1")
+		start := time.Now()
+		code, checkJSON, stderr := runCLI(t, Env{
+			Args: []string{"status", "--json", "--factory", dirWire},
+			Exe:  filepath.Join(dirWire, "bin", "factory"),
+		})
+		elapsed := time.Since(start)
+		if code != 0 || stderr != "" {
+			t.Fatalf("FACTORY_CHECK_SECONDS=1: code=%d stderr=%q", code, stderr)
+		}
+		if !strings.Contains(checkJSON, "slow: this check of the factory took more than 1 seconds and was stopped") {
+			t.Errorf("FACTORY_CHECK_SECONDS=1 not wired:\n%s", checkJSON)
+		}
+		if elapsed >= 5*time.Second { // clock-bound
+			t.Errorf("FACTORY_CHECK_SECONDS=1 took %v, expected < 5s", elapsed)
+		}
+	})
+
 	t.Run("R1.AC4 missing team.tsv exits 1 with empty stdout", func(t *testing.T) {
 		plain := t.TempDir()
 		for _, args := range [][]string{
@@ -404,11 +486,21 @@ func TestStatus_R7_AC7_SignalKillsCheckGroup(t *testing.T) {
 		t.Fatalf("child pid %d not alive before SIGTERM: %v", childPID, err)
 	}
 
-	// Send SIGTERM to factory status.
+	// Send SIGTERM to factory status and enforce a bounded wait so broken SIGKILL fails fast.
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("send SIGTERM: %v", err)
 	}
-	waitErr := cmd.Wait()
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	var waitErr error
+	select {
+	case waitErr = <-waitCh:
+	case <-time.After(10 * time.Second): // clock-bound
+		_ = cmd.Process.Kill()
+		_ = syscall.Kill(childPID, syscall.SIGKILL)
+		<-waitCh
+		t.Fatalf("factory status did not exit within 10s after SIGTERM (check process group not killed)")
+	}
 	var exitErr *exec.ExitError
 	if !errors.As(waitErr, &exitErr) || exitErr.ExitCode() != 128+int(syscall.SIGTERM) {
 		t.Fatalf("waitErr = %v (want exit code %d), stdout=%q stderr=%q",
