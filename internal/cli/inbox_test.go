@@ -289,7 +289,7 @@ func TestWait_R8_AC3_NoHerdr(t *testing.T) {
 	f := nine(t)
 	f.put(orch, "question.asked", "", map[string]any{"audience": "operator", "blocking": true, "question": "q?"}, "")
 	f.herdr.Set("wf-spec", "blocked", 410, pSpec)
-	f.clock = clocktest.New(fixtureNow.Add(time.Hour)) // NFR4 bound
+	f.clock = clocktest.New(fixtureNow.Add(time.Hour)) // clock-bound
 
 	f.ok(pOrch, "inbox").want(t, 0, "events #1..#10\n"+line4+line7+"factory show A\n", "")
 	if calls := f.herdr.Calls(); len(calls) != 0 {
