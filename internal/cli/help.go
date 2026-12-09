@@ -35,6 +35,7 @@ var examples = []struct{ name, call string }{
 	{"show", `factory show A`},
 	{"status", `factory status`},
 	{"view", `factory view`},
+	{"metrics", `factory metrics`},
 	{"help", `factory help reviewer`},
 }
 
