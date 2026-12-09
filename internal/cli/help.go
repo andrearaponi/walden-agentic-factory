@@ -33,6 +33,8 @@ var examples = []struct{ name, call string }{
 	{"inbox", `factory inbox`},
 	{"wait", `factory wait --limit 3600`},
 	{"show", `factory show A`},
+	{"status", `factory status`},
+	{"view", `factory view`},
 	{"help", `factory help reviewer`},
 }
 

@@ -77,7 +77,7 @@ func (f *fixture) launch(pane string, args ...string) *running {
 		r.signals <- syscall.SIGTERM
 		select {
 		case <-r.done:
-		case <-time.After(5 * time.Second): // NFR4 bound
+		case <-time.After(5 * time.Second): // clock-bound
 			f.t.Error("a call did not end")
 		}
 	})
@@ -99,7 +99,7 @@ func (f *fixture) start(pane string, args ...string) *running {
 // until returns once ok holds, checking again until then for a bounded time.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	limit := time.After(5 * time.Second) // NFR4 bound
+	limit := time.After(5 * time.Second) // clock-bound
 	for !ok() {
 		select {
 		case <-limit:
@@ -145,7 +145,7 @@ func (r *running) result() result {
 	r.t.Helper()
 	select {
 	case <-r.done:
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		r.t.Fatalf("the call did not end:\n%s%s", r.stdout, r.stderr)
 	}
 	return result{r.code, r.stdout.String(), r.stderr.String()}
@@ -198,7 +198,7 @@ func TestWait_R1_AC5_InboxDuringWait(t *testing.T) {
 	f.ok(pOrch, "inbox").want(t, 0, "events #1..#4\n"+doneLine+"factory show A\n", "")
 	w.advance(tick)
 	w.goesOn()
-	w.advance(60 * time.Second) // NFR4 bound
+	w.advance(60 * time.Second) // clock-bound
 	w.result().want(t, 0, "nothing new after 60 s\n"+allWorking, "")
 }
 
@@ -232,7 +232,7 @@ func TestWait_R1_AC8_Wait(t *testing.T) {
 			call := f.launch(pOrch, command)
 			select {
 			case <-before:
-			case <-time.After(5 * time.Second): // NFR4 bound
+			case <-time.After(5 * time.Second): // clock-bound
 				t.Fatal("the call did not reach its lock")
 			}
 			select {
@@ -316,16 +316,16 @@ func TestWait_R3_AC3_NotForActor(t *testing.T) {
 	w := f.start(pOrch)
 	f.note()
 	f.put("wf-spec", "signal", "", map[string]any{"fact": "f", "source": "s"}, "")
-	w.advance(10 * time.Minute) // NFR4 bound
+	w.advance(10 * time.Minute) // clock-bound
 	w.goesOn()
-	w.advance(50 * time.Minute) // NFR4 bound
+	w.advance(50 * time.Minute) // clock-bound
 	w.result().want(t, 0, "nothing new after 3600 s\n"+allWorking, "")
 }
 
 func TestWait_R3_AC4_Limit(t *testing.T) {
 	f := waiting(t)
 	w := f.start(pSpec, "--limit", "60")
-	w.advance(60*time.Second - tick) // NFR4 bound
+	w.advance(60*time.Second - tick) // clock-bound
 	w.goesOn()
 	w.clock.Advance(tick)
 	w.result().want(t, 0, "nothing new after 60 s\n", "")
@@ -340,15 +340,15 @@ func TestWait_R3_AC4_Limit(t *testing.T) {
 func TestWait_R3_AC5_LimitOption(t *testing.T) {
 	f := waiting(t)
 	w := f.start(pSpec)
-	w.advance(3599 * time.Second) // NFR4 bound
+	w.advance(3599 * time.Second) // clock-bound
 	w.goesOn()
-	w.clock.Advance(time.Second) // NFR4 bound
+	w.clock.Advance(time.Second) // clock-bound
 	w.result().want(t, 0, "nothing new after 3600 s\n", "")
 
 	w = f.start(pSpec, "--limit", "86400")
-	w.advance(86399 * time.Second) // NFR4 bound
+	w.advance(86399 * time.Second) // clock-bound
 	w.goesOn()
-	w.clock.Advance(time.Second) // NFR4 bound
+	w.clock.Advance(time.Second) // clock-bound
 	w.result().want(t, 0, "nothing new after 86400 s\n", "")
 
 	for _, bad := range []string{"0", "86401", "-5", "1m", ""} {
@@ -541,7 +541,7 @@ func (f *fixture) quiet(pane string, args ...string) {
 	f.t.Helper()
 	w := f.start(pane, append([]string{"--limit", "3600"}, args...)...)
 	w.goesOn()
-	w.advance(3600*time.Second - tick) // NFR4 bound
+	w.advance(3600*time.Second - tick) // clock-bound
 	w.goesOn()
 	w.clock.Advance(tick)
 	r := w.result()
@@ -652,9 +652,9 @@ func TestWait_R4_AC4_NoOpenStep(t *testing.T) {
 func TestWait_R4_AC5_Wait(t *testing.T) {
 	f := held(t)
 	w := f.start(pOrch)
-	w.advance(15 * time.Minute) // NFR4 bound
+	w.advance(15 * time.Minute) // clock-bound
 	f.becomes(w, "wf-spec", "working", 301)
-	w.advance(time.Minute) // NFR4 bound
+	w.advance(time.Minute) // clock-bound
 	f.becomes(w, "wf-spec", "idle", 302)
 	reportsAt(w, clockTime(21, 26), stalled)
 }
@@ -677,7 +677,7 @@ func TestWait_R4_AC6_OncePerChange(t *testing.T) {
 	t.Run("stalled", func(t *testing.T) {
 		f := held(t)
 		reportsAt(f.start(pOrch), clockTime(21, 10), stalled)
-		f.clock.Advance(time.Minute) // NFR4 bound
+		f.clock.Advance(time.Minute) // clock-bound
 		f.quiet(pOrch)
 	})
 }
@@ -702,10 +702,10 @@ func TestWait_R4_AC8_TwoCalls(t *testing.T) {
 		f.listening(name)
 	}
 	for range [59]int{} {
-		w.advance(time.Minute) // NFR4 bound
+		w.advance(time.Minute) // clock-bound
 	}
 	w.goesOn()
-	w.clock.Advance(time.Minute) // NFR4 bound
+	w.clock.Advance(time.Minute) // clock-bound
 	w.result()
 	for _, name := range names {
 		calls := f.herdr.About(name)
@@ -727,7 +727,7 @@ func TestWait_R4_AC9_SpellAcrossWaits(t *testing.T) {
 		t.Run(strconv.FormatInt(change, 10), func(t *testing.T) {
 			f := held(t)
 			first := f.start(pOrch)
-			first.advance(3 * time.Minute) // NFR4 bound
+			first.advance(3 * time.Minute) // clock-bound
 			f.putAt(clockTime(20, 53), "assistant", "decision", "", map[string]any{"decision": "d", "by": "operator"}, "")
 			first.clock.Advance(tick)
 			if r := first.result(); r.code != 0 || len(reportsOf(r.stdout)) != 0 {
@@ -760,13 +760,13 @@ func TestWait_R4_AC11_Unknown(t *testing.T) {
 		unknown time.Duration
 		due     time.Time
 	}{
-		"for less than the limit": {10 * time.Minute, clockTime(21, 35)}, // NFR4 bound
-		"for more than the limit": {25 * time.Minute, clockTime(21, 50)}, // NFR4 bound
+		"for less than the limit": {10 * time.Minute, clockTime(21, 35)}, // clock-bound
+		"for more than the limit": {25 * time.Minute, clockTime(21, 50)}, // clock-bound
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := held(t)
 			w := f.start(pOrch)
-			w.advance(15 * time.Minute) // NFR4 bound
+			w.advance(15 * time.Minute) // clock-bound
 			f.becomes(w, "wf-spec", "unknown", 301)
 			w.advance(c.unknown)
 			w.goesOn()
@@ -790,7 +790,7 @@ func TestWait_R4_AC12_BadWatchState(t *testing.T) {
 	}
 	f.herdr.Set("wf-spec", "working", 411, pSpec)
 	w := f.start(pOrch, "--limit", "60")
-	w.advance(time.Minute) // NFR4 bound
+	w.advance(time.Minute) // clock-bound
 	if r := w.result(); r.stderr != "" {
 		t.Errorf("the next wait: %q", r.stderr)
 	}
@@ -865,7 +865,7 @@ func TestWait_R4_AC14_DoneToIdle(t *testing.T) {
 	f := held(t)
 	f.herdr.Set("wf-spec", "done", 300, pSpec)
 	w := f.start(pOrch)
-	w.advance(10 * time.Minute) // NFR4 bound
+	w.advance(10 * time.Minute) // clock-bound
 	f.becomes(w, "wf-spec", "idle", 301)
 	reportsAt(w, clockTime(21, 10), stalled)
 	f.quiet(pOrch)
@@ -874,7 +874,7 @@ func TestWait_R4_AC14_DoneToIdle(t *testing.T) {
 func TestWait_R4_AC15_IdleToDone(t *testing.T) {
 	f := held(t)
 	w := f.start(pOrch)
-	w.advance(10 * time.Minute) // NFR4 bound
+	w.advance(10 * time.Minute) // clock-bound
 	f.becomes(w, "wf-spec", "done", 302)
 	reportsAt(w, clockTime(21, 20), stalled)
 }
@@ -918,7 +918,7 @@ func TestWait_R6_AC3_StatusLine(t *testing.T) {
 	f.herdr.Set("wf-tester", "unknown", 102, pTester)
 	f.herdr.Fail("wf-implementer")
 	w := f.start(pOrch, "--limit", "60")
-	w.advance(time.Minute) // NFR4 bound
+	w.advance(time.Minute) // clock-bound
 	r := w.result()
 	want := "nothing new after 60 s\nagents: wf-spec=working wf-implementer=not asked wf-reviewer=idle wf-tester=unknown\n"
 	if r.code != 0 || r.stdout != want {
@@ -971,7 +971,7 @@ func TestWait_R10_AC4_HerdrFails(t *testing.T) {
 				// The program appears after the warning: a wait that still
 				// asked would run it.
 				recorder(t, sh, path, record)
-				w.advance(time.Second) // NFR4 bound
+				w.advance(time.Second) // clock-bound
 			}
 			asked := func() {
 				t.Helper()
@@ -994,7 +994,7 @@ func TestWait_R10_AC4_HerdrFails(t *testing.T) {
 			asked()
 			w = f.start(pOrch, "--limit", "60")
 			warned(w)
-			w.advance(time.Minute) // NFR4 bound
+			w.advance(time.Minute) // clock-bound
 			if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
 				t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
 			}
@@ -1023,7 +1023,7 @@ func TestWait_R10_AC4_HerdrFails(t *testing.T) {
 		f.listening("wf-spec")
 		f.herdr.Fail("wf-spec")
 		until(t, "the warning", func() bool { return strings.Contains(w.stderr.String(), "wf-spec") })
-		w.advance(time.Minute) // NFR4 bound
+		w.advance(time.Minute) // clock-bound
 		if r := w.result(); r.code != 0 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "Herdr") {
 			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
 		}
@@ -1072,11 +1072,11 @@ func TestWait_R5_AC2_OrchestratorNoWait(t *testing.T) {
 		mine := f.start(noPane, "--limit", "3600")
 		for range [59]int{} {
 			before := f.clock.Count(tick)
-			f.clock.Advance(time.Minute) // NFR4 bound
+			f.clock.Advance(time.Minute) // clock-bound
 			until(t, "both waits to look again", func() bool { return mine.ended() || f.clock.Count(tick) >= before+2 })
 			mine.goesOn()
 		}
-		f.clock.Advance(time.Minute) // NFR4 bound
+		f.clock.Advance(time.Minute) // clock-bound
 		r := mine.result()
 		if r.code != 0 || len(reportsOf(r.stdout)) != 0 || !strings.HasPrefix(r.stdout, "nothing new after 3600 s\n") {
 			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
@@ -1091,7 +1091,7 @@ func TestWait_R5_AC2_OrchestratorNoWait(t *testing.T) {
 		// when the wait ran.
 		its.signals <- syscall.SIGTERM
 		its.result()
-		mine.advance(10 * time.Minute) // NFR4 bound
+		mine.advance(10 * time.Minute) // clock-bound
 		reportsAt(mine, clockTime(20, 55), noWait)
 	})
 }
@@ -1168,7 +1168,7 @@ func TestWait_R5_AC8_Resume(t *testing.T) {
 	t.Run("a stalled holder", func(t *testing.T) {
 		f := held(t)
 		first := f.start(pOrch)
-		first.advance(5 * time.Minute) // NFR4 bound
+		first.advance(5 * time.Minute) // clock-bound
 		first.signals <- syscall.SIGTERM
 		first.result()
 		holdAndResume(f, pOrch)
@@ -1177,7 +1177,7 @@ func TestWait_R5_AC8_Resume(t *testing.T) {
 	t.Run("a question", func(t *testing.T) {
 		f := asked(t)
 		first := f.start(noPane)
-		first.advance(5 * time.Minute) // NFR4 bound
+		first.advance(5 * time.Minute) // clock-bound
 		first.signals <- syscall.SIGTERM
 		first.result()
 		holdAndResume(f, noPane)
@@ -1356,7 +1356,7 @@ func (p *process) status() int {
 	p.t.Helper()
 	select {
 	case <-p.done:
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		p.t.Fatalf("the process did not end: %q %q", p.stdout.String(), p.stderr.String())
 	}
 	return p.cmd.ProcessState.ExitCode()
@@ -1398,7 +1398,7 @@ func TestWait_R6_AC1_HerdrChildren(t *testing.T) {
 		s.f.t = t
 		w := f.start(pOrch, "--limit", "60")
 		pids := s.waitingOn()
-		w.advance(time.Minute) // NFR4 bound
+		w.advance(time.Minute) // clock-bound
 		if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
 			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
 		}
@@ -1614,11 +1614,11 @@ func TestWait_R6_AC3_NoAnswerInTime(t *testing.T) {
 	f.clock = clocktest.New(fixtureNow)
 	w := f.launch(pOrch, "wait")
 	until(t, "the limit of the first reading", func() bool {
-		return f.clock.Count(10*time.Second) == 1 // NFR4 bound
+		return f.clock.Count(10*time.Second) == 1 // clock-bound
 	})
 	w.goesOn()
 	f.done()
-	f.clock.Advance(10 * time.Second) // NFR4 bound
+	f.clock.Advance(10 * time.Second) // clock-bound
 	r := w.result()
 	if r.code != 0 || !strings.Contains(r.stdout, doneLine) || !strings.Contains(r.stdout, " wf-spec=not asked ") {
 		t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
@@ -1636,7 +1636,7 @@ func TestWait_R1_AC5_TakenAtThePrint(t *testing.T) {
 	f.clock.Advance(tick)
 	select {
 	case <-reached:
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatal("the wait did not go to print the event")
 	}
 	// Another reader of the same actor takes the event first.
@@ -1644,7 +1644,7 @@ func TestWait_R1_AC5_TakenAtThePrint(t *testing.T) {
 	release()
 	w.ticked(before)
 	w.goesOn()
-	w.advance(time.Minute - tick) // NFR4 bound
+	w.advance(time.Minute - tick) // clock-bound
 	w.result().want(t, 0, "nothing new after 60 s\n"+allWorking, "")
 }
 
@@ -1652,7 +1652,7 @@ func TestWait_R4_AC14_NoFirstAnswer(t *testing.T) {
 	f := held(t)
 	f.herdr.Set("wf-spec", "done", 300, pSpec)
 	first := f.start(pOrch)
-	first.advance(3 * time.Minute) // NFR4 bound
+	first.advance(3 * time.Minute) // clock-bound
 	first.signals <- syscall.SIGTERM
 	first.result()
 
@@ -1663,10 +1663,10 @@ func TestWait_R4_AC14_NoFirstAnswer(t *testing.T) {
 	f.clock = clocktest.New(clockTime(20, 53))
 	w := f.launch(pOrch, "wait")
 	until(t, "the limit of the first reading", func() bool {
-		return f.clock.Count(10*time.Second) == 1 // NFR4 bound
+		return f.clock.Count(10*time.Second) == 1 // clock-bound
 	})
-	f.clock.Advance(10 * time.Second) // NFR4 bound
+	f.clock.Advance(10 * time.Second) // clock-bound
 	w.ticked(0)
 	f.listening("wf-spec")
-	reportsAt(w, clockTime(21, 13).Add(10*time.Second), stalled) // NFR4 bound
+	reportsAt(w, clockTime(21, 13).Add(10*time.Second), stalled) // clock-bound
 }
