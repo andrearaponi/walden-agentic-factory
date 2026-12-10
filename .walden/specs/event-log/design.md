@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:16:00Z
+last_modified: 2026-12-10T20:25:36Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -12,6 +12,7 @@ source_requirements_fingerprint:
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for revision done-integration -->
 
 ## Architecture
 
@@ -68,14 +69,14 @@ type typeRule struct {
 var types = map[string]typeRule{ ... }
 ```
 
-The step words are one more table in the same file, `steps`: for each step, the phase it gives (R8), whether it is a review step (`round0`, `review`, `delta`, `integration`) and whether it is a round step (`integration`, `test`). The 11 phase words are constants. `item.added` takes `itemNew`: the item must not exist yet. The item rule of the step events, `review.round` and the `finding.*` types is `itemRequiredOrRound`: an item, or no item when the event belongs to a round step (`R4.AC10`).
+The step words are one more table in the same file, `steps`: for each step, the phase it gives (R8), whether it is a review step (`round0`, `review`, `delta`) and whether it is a round step (`integration`, `test`). The 11 phase words are constants. `item.added` takes `itemNew`: the item must not exist yet. The item rule of the step events, `review.round` and the `finding.*` types is `itemRequiredOrRound`: an item, or no item when the event belongs to a round step (`R4.AC10`).
 
 ### Prepare, Check, Apply, Fold
 
 Four functions of `internal/board`, and no other path changes a `State`:
 
 - `Prepare(s *State, in Event) (Event, error)` turns what a caller asks for into the event that will be written. It refuses a caller type that is not in the table or whose `caller` is false (`R4.AC1`, `R4.AC9`), a `Seq` other than 0 or an `At` other than `""`, and any field marked `bySystem` (`R4.AC8`). It then sets those fields from the state: each finding's `id`, `<round>.<n>` with `n` after the findings of the same scope and round (`R6.AC1`); `counts` (`R6.AC2`); the question `number` (`R6.AC3`). `seq` and `at` are set by `eventlog`, which owns the clock.
-- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), after `round.closed` only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` pass (`R5.AC16`), so that an append to a closed round can still remove a cut line (`R3.AC3`), a `log.opened` stands at `seq` 1 and nowhere else (`R5.AC17`), and a `delivery.merged` requires at least one item in `s.Items` whose phase is `integrated` (`R5.AC18`). `Prepare` refuses the types and fields that only the binary writes (`R4.AC8`, `R4.AC9`); `Check` accepts them, so the events that the binary wrote pass when the log is read again. An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
+- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps and `integration`: `step.done` of a review step (`round0`, `review`, `delta`) is refused and names `review.round`, while `step.done` of `integration` or `test` is accepted when open (`R5.AC13`), a `review.round` needs an open review step or `integration` in its scope (`R5.AC14`, checked via `acceptsReviewRound`) and a round 0 exactly when that step is `round0` (`R5.AC15`), after `round.closed` only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` pass (`R5.AC16`), so that an append to a closed round can still remove a cut line (`R3.AC3`), a `log.opened` stands at `seq` 1 and nowhere else (`R5.AC17`), and a `delivery.merged` requires at least one item in `s.Items` whose phase is `integrated` (`R5.AC18`). `Prepare` refuses the types and fields that only the binary writes (`R4.AC8`, `R4.AC9`); `Check` accepts them, so the events that the binary wrote pass when the log is read again. An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
 - `Apply(s *State, e Event) error` calls `Check`, and changes the state only when it passes, so a refused event leaves the state as it was.
 - `Fold(events []Event) (*State, error)` starts from an empty state and calls `Apply` for each event in turn. The first refusal ends it, with an error that names the `seq` and the check (`R7.AC10`).
 
@@ -99,7 +100,7 @@ type State struct {
 }
 type Track struct { // what a scope has: an item, or a round step
 	Step      *Step     // the open step, or nil
-	LastDone  *Done     // closed by step.done, or by review.round for a review step
+	LastDone  *Done     // closed by step.done, or by review.round for a review step or integration
 	Rounds    []Round
 	Findings  []*Finding
 	lastRound int       // round of the last review.round, -1 before any: decides the phase of fixes
@@ -117,7 +118,7 @@ type Item struct {
 
 `Step` has `Step`, `On`, `Holder`, `Seq`, `At` and `Status` (`working`, `blocked`, `paused`). `Finding` has `ID`, `Round`, `Severity`, `Owner`, `Place`, `Title`, `Detail`, `State` (`open`, `closed`, `left`), `ClosedBy` (a `seq`) and `Reason`. A `Question` has its number, item, audience, blocking, the other fields of `question.asked`, `Asked`, and once answered `Answer`, `By`, `Carrier`, `Answered`, `Changed`. A `Decision` has `At`, `By`, `Question` (0 for a `decision`) and `Text`. The exported fields have JSON tags: items C and D read the state through these types.
 
-`Apply` finds the `Track` of an event's scope: the item's, or `RoundSteps[step]` (`integration` for a `review.round` or a `finding.*` with no item). A `review.round` closes the open review step of its scope and records it as `LastDone`, with the reviewer as actor and the round's commits (`R7.AC4`, `R7.AC11`). The phase is set in `Apply` from the tables, for items only: `item.assigned` and `step.*` take the phase of their step, with `fixes` giving `spec` when `lastRound` is 0 and `implementation` otherwise; `merge.requested` gives `ready`, `merge.done` `integrated`, `item.dropped` `dropped`; `delivery.merged` sets `delivered` on every item whose phase is `integrated` (R8).
+`Apply` finds the `Track` of an event's scope: the item's, or `RoundSteps[step]` (`integration` for a `review.round` or a `finding.*` with no item). A `review.round` closes the open review step or `integration` step of its scope and records it as `LastDone`, with the reviewer as actor and the round's commits, while a `step.done` of `integration` updates `LastDone` and clears `Step` while keeping earlier `Rounds` and `Findings` intact (`R7.AC4`, `R7.AC11`). The phase is set in `Apply` from the tables, for items only: `item.assigned` and `step.*` take the phase of their step, with `fixes` giving `spec` when `lastRound` is 0 and `implementation` otherwise; `merge.requested` gives `ready`, `merge.done` `integrated`, `item.dropped` `dropped`; `delivery.merged` sets `delivered` on every item whose phase is `integrated` (R8).
 
 ### The files and the append
 
@@ -157,6 +158,12 @@ The lock file and the log are two files: a reader opens the log without the lock
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py` and replaces it with `bin/factory status` (`factory-status`, item A), which reads phases directly from `board.State` via `internal/round`. `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) no longer opens `../../scripts/status.py` to compare against `PHASES`; it asserts directly that the set of phases produced by `board.Apply` across the full walk of `R8.AC1` is exactly the eleven words named by `R8.AC3`. No runtime code in `internal/board`, `internal/eventlog`, or `internal/cli` changes for this revision.
 
 **Revision `delivery-merged` (2026-12-10).** Adds `case "delivery.merged":` to `internal/board/check.go#checkType`, checking a pure helper `hasIntegrated(s)` over `s.Items`: when no item has `Phase == phaseIntegrated`, `checkType` returns `refuse("type", "no item has phase %s", phaseIntegrated)` (`R5.AC18`). No fields of `delivery.merged` (`R4`), no `State` fields (`R7`), and no phase transition rules (`R8.AC2`) change, and log format 1 (`C6`) holds unchanged. Because `eventlog.Append` and `eventlog.Verify` both call `board.Apply`, the check runs under `state/events.lock` at append time and during `factory log verify`.
+
+**Revision `done-integration` (2026-12-10).** Separates the two rules previously overloaded on `stepRule.review` for `integration`:
+
+- `internal/board/types.go#steps`: remove `review: true` from `{name: "integration", round: true}`, so `stepRule.review` marks exclusively the three item review steps (`round0`, `review`, `delta`) that close only with `review.round`. `board.ReviewStep` (`internal/board/lists.go`) continues to return `stepNamed(name).review`, so `internal/board/check.go#checkType` `case "step.done", "step.blocked", "step.paused":` now skips the review-step refusal for `integration` and checks only that `integration` is the open step (`R5.AC13`), while `round0`, `review` and `delta` stay refused naming `review.round`.
+- `internal/board/check.go#checkType`: in `case "review.round":`, replace `!stepNamed(t.Step.Step).review` with `!acceptsReviewRound(t.Step.Step)`, where pure helper `acceptsReviewRound(step string) bool` returns `stepNamed(step).review || step == reviewScope` (`reviewScope = "integration"` in `internal/board/values.go`). A `review.round` with no item stays accepted while `integration` is open and refused otherwise (including when `test` is open or after `integration` was closed by `step.done`, `R5.AC14`), keeping the existing refusal field `"item"` and message `"%s has no open review step"`. The round-0 guard `(number(data, "round") == 0) != (t.Step.Step == "round0")` stays unchanged and continues to refuse round 0 on `integration` (`R5.AC15`).
+- `internal/board/apply.go`: unchanged. `step.done` on `integration` already calls `t.close(e, data)`, updating `RoundSteps["integration"].LastDone` and clearing `Step` while keeping `Rounds` and `Findings` intact (`R7.AC11`). Format 1 (`C6`), event types (`R4`), and item phases (`R8`) stay unchanged.
 
 ### Verify
 
@@ -202,6 +209,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **The lock on the log itself (rejected) or on `state/events.lock` (chosen).** The design of the round names `state/events.lock`. A separate file also lets a later stage truncate the log in a repair without moving the lock, and it lets readers open the log without meeting the lock.
 - **The version from `-ldflags -X` at build time (rejected) or embedded from `SKILL.md` (chosen).** `-ldflags` needs every build to pass it, `go test` included, and adds the version to `install.sh`. Embedding needs one Go file at the root of the repository.
 - **Checking for an `integrated` item on `delivery.merged` inside `internal/board/check.go#checkType` (chosen) or only in `internal/cli` (rejected).** The rule depends solely on the event and `State.Items`, so placing it in `board.Check` enforces it atomically under `state/events.lock` and lets `factory log verify` catch invalid `delivery.merged` lines too. Keeping `delivery.merged` without a `repo` field preserves format 1 (`C6`) and existing views (`board-views`).
+- **Setting `review: false` on `integration` in `internal/board/types.go#steps` with `acceptsReviewRound` (`stepNamed(step).review || step == reviewScope`) in `internal/board/check.go#checkType` (chosen) or adding a third boolean field (`acceptsReview`) to `stepRule` (rejected).** Only `integration` accepts both `step.done` and `review.round`, and `checkType` already uses `reviewScope` (`"integration"`) three times in `case "review.round":`. Keeping `stepRule` at two booleans (`review`, `round`) keeps `board.ReviewStep` aligned with the single definition of *a review step* (`round0`, `review`, `delta`), adds no new exported helper, and needs no runtime code edit in `internal/cli`.
 
 ## Simplicity And Elegance Review
 
@@ -225,6 +233,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **The phase of `fixes`** depends on the last review round. A `fixes` of the spec after a code review would show `implementation`. No such step exists in the process of the round: a specification sent back after code review goes through a revision, with steps `requirements`, `design` or `tasks`.
 - **`os.Executable` on Linux** resolves symbolic links. That is why `main` prefers `os.Args[0]` when it holds a path.
 - **A multi-repository delivery recorded twice in a row.** Because `delivery.merged` moves every `integrated` item to `delivered` (`R8.AC2`), an immediate second `delivery.merged` finds zero `integrated` items and is refused (`R5.AC18`). In a multi-repository round where all items integrate together, the assistant records `delivery.merged` once the delivery merges (carrying extra pull-request links in `text`); staged deliveries where later items reach `integrated` still pass `R5.AC18`.
+- **Closing an `integration` assignment with `step.done` instead of `review.round`.** Because `internal/board` checks events without knowing agent roles, `step.done` of `integration` is accepted for any actor while `integration` is open (`R5.AC13`). If a reviewer assigned an integration review closes it with `step.done` by mistake, `integration` closes with no `review.round` and a later `review.round` is refused (`R5.AC14`) until `integration` is assigned again. Accepted: `integration` carries both reviews and non-review work (final verifies, integration checks), and the orchestrator re-assigns `integration` if a review round is still needed.
 
 ## Verification Plan
 
@@ -237,7 +246,7 @@ Every criterion is proven by a Go test in the package that holds the behaviour, 
 
 ### Testability Matrix
 
-Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.26), standard `testing` only: no `testing/synctest` before 1.25, so the clock is a function passed in. Footprint: the packages and files named in Architecture; no code exists yet, so no characterization proof is needed.
+Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.26), standard `testing` only: no `testing/synctest` before 1.25, so the clock is a function passed in. Footprint for revision `done-integration`: `internal/board/types.go` (`steps`, `stepNamed`), `internal/board/lists.go` (`ReviewStep`), `internal/board/check.go` (`checkType`, `acceptsReviewRound`), `internal/board/apply.go` (`apply`, `Track.close`), `internal/board/check_test.go`, and `internal/board/state_test.go`; every modified symbol is already exercised by existing `internal/board` tests, so no separate characterization proof is needed.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -283,9 +292,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R5.AC10` | `Fold` of hand-written events, then `Apply` of `merge.done` before and after `merge.requested` | error or nil | stated | example | inner loop | none |
 | `R5.AC11` | `Fold` of hand-written events, then `Apply` of two `round.hold`; a lone `round.resume` | error or nil | stated | example | inner loop | none |
 | `R5.AC12` | `approval` of `design` without `ref`; of `requirements` without | error or nil | stated | example | inner loop | none |
-| `R5.AC13` | `step.done` of `round0` after its assignment | error text | stated: names `review.round` | example | inner loop | none |
-| `R5.AC14` | `review.round` with `implementation` open, with `review` open, with no item and no `integration` | error or nil | stated | example | inner loop | none |
-| `R5.AC15` | round 1 and 0 with `round0` open; round 0 with `review` open | error or nil | stated | example | inner loop | none |
+| `R5.AC13` | `step.done` of `round0`, `review` and `delta` after assignment on `A`; `step.done` of `integration` and `test` with no item after assignment, then a second `step.done` of each (`internal/board/types.go#steps`, `internal/board/check.go#checkType`) | returned `*board.Error` or `nil`; `State.RoundSteps[<step>].Step` | stated: `round0`/`review`/`delta` refused on `data.step` naming `review.round`; first `integration`/`test` accepted (`Step == nil`); second refused on `data.step` | example | inner loop | none |
+| `R5.AC14` | `review.round` on `A` with no open step, `implementation`, `review`, `delta`; with no item and no open `integration`, `test`, `integration` closed by `step.done`, and open `integration` (`internal/board/check.go#checkType`, `acceptsReviewRound`) | returned `*board.Error` or `nil` | stated: refused on `item` unless open step is `round0`/`review`/`delta` or `integration` (including after `step.done` of `integration`); accepted on `review`, `delta` and open `integration` | example | inner loop | none |
+| `R5.AC15` | round 1 and 0 with `round0` open; round 0 with `review` open; round 0 and 1 with `integration` open (`internal/board/check.go#checkType`) | returned `*board.Error` or `nil` | stated: round 0 refused on `data.round` for `review` and `integration`; round 1 accepted for `integration` | example | inner loop | none |
 | `R5.AC16` | `item.assigned`, `question.asked`, `signal`, `agent.stopped`, `log.repaired` by `factory` after `round.closed`; and, in `internal/cli`, `eventlog.Append` of a `note` to a log that ends with `round.closed` and 30 cut bytes, then `Main` with `log verify` | error or nil; the last two lines of the log; exit code of `log verify` | stated: `log.repaired` 30, then the note; exit 0 | example | inner loop | none |
 | `R5.AC17` | `Fold` of a log starting with a `note`; with a second `log.opened` at `seq` 4 | error | stated: `seq` 1; `seq` 4 | example | inner loop | none |
 | `R5.AC18` | `Apply` of `delivery.merged` on an empty log, with items in `review`/`ready` only, with an `integrated` item, immediately again after `delivered`, and again after a second item reaches `integrated` (`internal/board/check.go#checkType`) | returned `*board.Error` or `nil` | stated: refused on field `type` naming `integrated` when 0 items are `integrated`; accepted whenever at least 1 item is `integrated` | example | inner loop | none |
@@ -302,7 +311,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R7.AC8` | `Fold` of `approval`, `merge.requested` | fields of `State` | stated values | example | inner loop | none |
 | `R7.AC9` | `Fold` of `round.hold`, `round.resume`, `round.closed` | fields of `State` | stated values | example | inner loop | none |
 | `R7.AC10` | `Fold` with a bad third event | error | stated: `seq` 3 | example | inner loop | none |
-| `R7.AC11` | `Fold` of item-less `integration`, round 1 with one finding, item-less `test` | `State.RoundSteps` | stated: no open step, `1.1` open; `test` held | example | inner loop | none |
+| `R7.AC11` | `Fold` of item-less `integration`, round 1 with one finding, item-less `test`, then subsequent `item.assigned` of `integration` to `wf-implementer` and `step.done` of `integration` with commits (`internal/board/apply.go#apply`, `Track.close`) | `State.RoundSteps` | stated: `Step == nil`, `LastDone` records `integration`, `wf-implementer` and commits; earlier round 1 and open finding `1.1` stay intact; `test` held | example | inner loop | none |
 | `R8.AC1` | one item walked through every row | `Phase` after each event | the table of R8, copied into the test | example | inner loop | none |
 | `R8.AC2` | `delivery.merged` with A integrated, B in review | phases | stated | example | inner loop | none |
 | `R8.AC3` | the phases met by the R8.AC1 walk test | the sorted set of phases produced by `board.Apply` | stated: exact 11 words of `R8.AC3` | example | inner loop | none |
@@ -332,9 +341,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R2` | `eventlog.Append`, the lock on `state/events.lock`, the file-system seam, the follow-up; tests with hooks and child processes |
 | `R3` | `eventlog.Read` skips the cut line; `Append` step 5 truncates it and writes `log.repaired`; tests on a log with 30 cut bytes |
 | `R4` | the table of types in `internal/board/types.go`, `Prepare` and `Check`; one test per criterion |
-| `R5` | `Check` against the `State` (`internal/board/check.go#checkType`, including `R5.AC18` for `delivery.merged`); tests that fold hand-written events |
+| `R5` | `Check` against the `State` (`internal/board/check.go#checkType`, including `acceptsReviewRound` for `R5.AC13`–`R5.AC15` with `internal/board/types.go#steps`, and `hasIntegrated` for `R5.AC18`); tests that fold hand-written events |
 | `R6` | `Prepare`; tests with hand-written ids, counts and numbers |
-| `R7` | `State`, `Apply`, `Fold`; the differential test of `R7.AC1` |
+| `R7` | `State`, `Apply`, `Fold` (including `R7.AC11` round-step `step.done` preserving earlier rounds and findings); the differential test of `R7.AC1` |
 | `R8` | the table `steps` and `Apply`; the walk test (`internal/board/phase_test.go`) verifying the exact 11 phase words without reading removed `scripts/status.py` |
 | `R9` | `eventlog.Verify` and the command `log verify` |
 | `R10` | `internal/cli.Main`, the table of commands, `skill.Version`, the built binary |
@@ -358,3 +367,4 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 - `SKILL.md` is read by `skill.go` and changed by item E (`readers-out`, updating docs) and item R (`release-0-5-0`, bumping version). No conflict: `event-log` changes no line of it, and the test of `R10.AC4` reads the version from the file.
 - **Stage-2 revision `readers-out` (item E) merge order:** E depends on M (`one-marker`, merged at `7886754`) and merges **after A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) are integrated**. In this revision E edits `internal/board/phase_test.go` (not touched by A–D or M) and `tests/init.test.sh` (used by task 6, repointed from removed scripts to `bin/factory status`/`metrics`/`preflight`, not touched by A–D).
 - **Revision `delivery-merged` (K1) merge order:** `.walden/specs/event-log/{requirements,design,tasks}.md`, `internal/board/check.go`, and `internal/board/check_test.go` are shared with K2 (`done-integration`, which revises `event-log` next). **K1 merges first** (Queue order); K2 merges `delivery-merged` into its own worktree before revising `event-log`. `internal/cli/commands.go` is also shared with K1's `factory-commands` revision and stage-3 items F (`factory-lock`), G (`factory-worktree`), H (`factory-agents`), and I (`factory-setup`); **K1 merges first**.
+- **Revision `done-integration` (K2) merge order:** `.walden/specs/event-log/{requirements,design,tasks}.md`, `internal/board/check.go`, and `internal/board/check_test.go` are shared with K1 (`delivery-merged`), and K2 also edits `internal/board/types.go`, `internal/board/state_test.go`, and (comment only) `internal/board/lists.go`. **K1 merges first** (Queue order); K2 merged `delivery-merged` @ `b832a4f` into its `done-integration` branch at `2469cc9`. No other Queue item (`K3`, `F`, `G`, `H`, `I`, `E`, `R`) edits `internal/board/{types,lists,check,check_test,state_test}.go`.
