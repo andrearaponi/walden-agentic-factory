@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:50:38Z
 approved_fingerprint: sha256:9571dde6543c69f2ba87ba59ae4e9ab7274f612b9ae8620f0de6f130a08009b3
 source_design_approved_at: 2026-12-10T02:20:39Z
 source_design_fingerprint: sha256:e603d39cb4af09041f45efd1a70f8d4a1682d2a054a039a7a569def4e09a7bcc
@@ -875,7 +875,7 @@ Conventions of every task below:
     - `R18.AC2`: a pi turn whose prompt starts with `<skill name="walden" location="/x/skills/walden/SKILL.md">` and whose tool calls read the `SKILL.md` of `walden-testability` and again that of `walden` carries `walden,walden-testability`; a turn that loads none carries no `factory.skills.loaded`; `--final`.
     - `R18.AC3`: a session whose first turn loads `walden` and whose second loads `walden-testability` and `walden` carries `walden,walden-testability` on its `agent.session`; a session that loads none carries no `factory.skills.loaded`; `--final`.
 
-- [ ] 23. Switch `R11.AC5` and `C7` from removed `close.py` to `bin/factory close` (revision `readers-out`)
+- [x] 23. Switch `R11.AC5` and `C7` from removed `close.py` to `bin/factory close` (revision `readers-out`)
   - Requirements: `R11.AC5`, `C5`, `C6`, `C7`
   - Design: Architecture (revision `readers-out`, "`bin/factory close`"), Verification Plan, Testability Matrix (`R11.AC5`), Shared files
   - Notes: Update `tests/sessions.test.sh` (`c_R11_AC5`) to invoke `$F/bin/factory close --product "$prod"` (using `bin/factory` built/installed by `tests/lib.sh#new_factory`) in place of removed `close.py`. Task 9 replaces `tests/close.test.sh` with `factory-close` Go proofs and removes `scripts/close.py` from the `C6` grep; task 13 updates `c_R9_AC8`'s check label in `tests/hooks.test.sh` to `bin/factory close` (complete `script-event-hooks` task 27 before running Step 3 here).

@@ -2085,6 +2085,107 @@
       "result": "passed",
       "verified_at": "2026-12-09T14:21:09Z"
     },
+    "23": {
+      "task_fingerprint": "sha256:8bef749dca9a3bb54f3d1b0312ff67eb6b4705833a9b7b7fdb239f4c8b1d99dd",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:34e860758a9fff0b4494d943ba74a29877a767c838c254a8e06463da15637eca"
+      },
+      "requirements_fingerprint": "sha256:e08eede7d299f30743884e3300f454c4f8b62b9b193eead9963844f4093c84a3",
+      "design_fingerprint": "sha256:e603d39cb4af09041f45efd1a70f8d4a1682d2a054a039a7a569def4e09a7bcc",
+      "tasks_fingerprint": "sha256:9571dde6543c69f2ba87ba59ae4e9ab7274f612b9ae8620f0de6f130a08009b3",
+      "code_identity": "sha256:34e860758a9fff0b4494d943ba74a29877a767c838c254a8e06463da15637eca",
+      "tree": {
+        "commit": "4ac43f58d21c496c239ab03b4339c0eefa4c9c5f",
+        "paths": {
+          "tests/sessions.test.sh": "100755:cac452e51f8b034a361f36502221112f1e02386e"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:831c4fb617b0f30221231b6d7a9dd77a5f1c0eb1721940aedd5e64185f91ed53",
+          "C6": "sha256:2f4a35a49e0f8443a9e8173672e3d9f52abf5497d916f0281e843a29cb415759",
+          "C7": "sha256:a2a1abe761a5d778183f8d04e9005ada424fb5b8f54f14a13893330acf286839",
+          "R11.AC5": "sha256:a2f817b806709866fd8833e445d56f1e6a58102cdeedb1113bb331e9c07cc97a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -n 'close\\.py' tests/sessions.test.sh; then exit 1; fi; echo 'sessions.test.sh invokes bin/factory close'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d0078c656f50688077ca6ca94dbcb16ac34fa1ff6d6b0101c9b4fb5837746856",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "bash",
+            "tests/sessions.test.sh",
+            "R11.AC5"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:66745d489c53b860ed2aa86693758668c3c48b70123da3428cf575da0e4c79bd",
+          "duration_ms": 974
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R9.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1f95ac07a28064c2faffe15d48ae2caa78f59ddac1c3df848b81a2e1f4e319df",
+          "duration_ms": 7269
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:df4f151b874e0d6d159f435328711d15f224d5f57c5a96c93a079dfec12aa3bf",
+          "duration_ms": 167
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_EndToEnd_Binary$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3b617fe91073cfd0e13d73968491dc332b94562c9f90c646436de345d8bc351",
+          "duration_ms": 912
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T03:50:38Z"
+    },
     "3": {
       "task_fingerprint": "sha256:ee3e67b548a66b7d69d7f81e938d951082662692229a5220aa6fd5f2a234d5ec",
       "task_fingerprint_scheme": "walden/task-definition/v2",
