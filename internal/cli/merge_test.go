@@ -87,13 +87,18 @@ func TestCommands_R2_AC4_OnlyTheAssistant(t *testing.T) {
 		{args("answer 1 --text yes"), "question.answered"},
 		{args("decide --text yes"), "decision"},
 		{args("merge done A"), "merge.done"},
-		{args("approve A design"), "approval"},
 	} {
 		f.refused(pOrch, c.call, "next: factory help orchestrator")
 		f.refused(pSpec, c.call, "next: factory help spec")
 		f.ok(noPane, c.call...)
 		wantType(t, f, c.typ)
 	}
+	// approve is admitted to assistant and a holding spec agent (factory-checks C2).
+	f.refused(pOrch, args("approve A design"), "next: factory help orchestrator")
+	f.refused(pImpl, args("approve A design"), "next: factory help implementer")
+	f.refused(pSpec, args("approve A design"), "next: factory show A")
+	f.ok(noPane, args("approve A design")...)
+	wantType(t, f, "approval")
 }
 
 func TestCommands_R9_AC1_RequestWithThePredictedTree(t *testing.T) {

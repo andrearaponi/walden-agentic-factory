@@ -167,3 +167,73 @@ func TestStatus_GitHeadCommit(t *testing.T) {
 		t.Error("HeadCommit outside a repository: expected error")
 	}
 }
+
+func TestChecks_GitReadOnlyHelpers(t *testing.T) {
+	dir, first := repository(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".walden", "evidence"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	evCommit := commit(t, dir, ".walden/evidence/feat.json", "{}\n")
+	afterCommit := commit(t, dir, "docs/running.md", "updated\n")
+	_ = commit(t, dir, ".walden/evidence/other.json", "{}\n")
+
+	indexPath := filepath.Join(dir, ".git", "index")
+	oldTime := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(indexPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	short, err := ShortHead(dir)
+	if err != nil || short != own(t, dir, "rev-parse", "--short", "HEAD") {
+		t.Fatalf("ShortHead = %q, %v", short, err)
+	}
+	porcelain, err := StatusPorcelain(dir)
+	if err != nil || len(porcelain) != 0 {
+		t.Fatalf("clean StatusPorcelain = %v, %v", porcelain, err)
+	}
+	tracked, err := TrackedFiles(dir)
+	if err != nil || !reflect.DeepEqual(tracked, []string{".walden/evidence/feat.json", ".walden/evidence/other.json", "a", "docs/running.md"}) {
+		t.Fatalf("TrackedFiles = %v, %v", tracked, err)
+	}
+	lastEv, err := LastCommitForPath(dir, ".walden/evidence/feat.json")
+	if err != nil || lastEv != own(t, dir, "rev-parse", "--short", evCommit) {
+		t.Fatalf("LastCommitForPath = %q, %v", lastEv, err)
+	}
+	noneEv, err := LastCommitForPath(dir, "does/not/exist")
+	if err != nil || noneEv != "" {
+		t.Fatalf("LastCommitForPath missing = %q, %v", noneEv, err)
+	}
+	count, err := RevListCount(dir, evCommit, "HEAD")
+	if err != nil || count != 2 {
+		t.Fatalf("RevListCount = %d, %v; want 2", count, err)
+	}
+	diffNames, err := DiffNamesExcluding(dir, evCommit, "HEAD", ".walden/evidence")
+	if err != nil || !reflect.DeepEqual(diffNames, []string{"docs/running.md"}) {
+		t.Fatalf("DiffNamesExcluding = %v, %v; want [docs/running.md]", diffNames, err)
+	}
+	_ = first
+	_ = afterCommit
+
+	// Make working tree dirty with modified tracked file and untracked file;
+	// check leading spaces are preserved and .git/index mtime stays unchanged.
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	porcelain, err = StatusPorcelain(dir)
+	if err != nil || !reflect.DeepEqual(porcelain, []string{" M a", "?? untracked.txt"}) {
+		t.Fatalf("dirty StatusPorcelain = %q, %v", porcelain, err)
+	}
+	info, err := os.Stat(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(oldTime) {
+		t.Fatalf(".git/index mtime changed: got %v, want %v", info.ModTime(), oldTime)
+	}
+}
