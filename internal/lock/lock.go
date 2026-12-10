@@ -87,8 +87,9 @@ type runner struct {
 	stdout    io.Writer
 	stderr    io.Writer
 
-	sigCh    <-chan os.Signal
-	ownSigCh chan os.Signal
+	sigCh          <-chan os.Signal
+	ownSigCh       chan os.Signal
+	ignoredSignals bool
 
 	turn int
 
@@ -222,6 +223,7 @@ func (r *runner) setupSignals() {
 func (r *runner) ignoreSignals() {
 	if r.opts.Signals == nil {
 		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		r.ignoredSignals = true
 	}
 }
 
@@ -229,6 +231,15 @@ func (r *runner) cleanupSignals() {
 	if r.ownSigCh != nil {
 		signal.Stop(r.ownSigCh)
 		r.ownSigCh = nil
+	}
+	if r.ignoredSignals {
+		// Go's signal.Reset alone does not undo signal.Ignore (SIG_IGN); re-registering
+		// briefly before Reset restores SIG_DFL so subsequent child processes in the same
+		// Go process (e.g. tests calling Execute repeatedly) do not inherit SIG_IGN.
+		tmp := make(chan os.Signal, 1)
+		signal.Notify(tmp, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		signal.Reset(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		r.ignoredSignals = false
 	}
 }
 
@@ -368,7 +379,3 @@ func dirExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
-
-// Placeholder stubs expanded in Task 8.
-func (r *runner) emitRunSpan(exitCode int)            {}
-func (r *runner) emitIncidentLog(kind, detail string) {}

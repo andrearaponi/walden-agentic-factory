@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:27:21Z
+last_modified: 2026-12-10T21:34:29Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -190,7 +190,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R6_AC3_"
       covers: ["R6.AC3"]
 
-- [ ] 8. Wire `lock.run` and `lock.incident` spool telemetry and Python exporter contract proofs (`R7`)
+- [x] 8. Wire `lock.run` and `lock.incident` spool telemetry and Python exporter contract proofs (`R7`)
   - Requirements: `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `R7.AC7`, `R7.AC8`, `R7.AC9`, `NFR1`, `NFR2`, `NFR5`, `C4`
   - Design: Architecture ("Shared spool package (`internal/spool`)", "Core lock engine (`internal/lock`)", "Release telemetry guard (`R7.AC9`)")
   - Notes: Create `internal/lock/telemetry.go` and `internal/lock/telemetry_test.go`, wiring `internal/spool.EmitSpan` (`lock.run`) and `internal/spool.EmitLog` (`lock.incident`) into `internal/lock`. Enforce early disabled gate (`R7.AC1`); emit `lock.run` on every accepted run-mode exit (exits 0, 7, 70, 75 wait-timeout & cmd-75, 76 dirty & cmd-76, 124, signals in wait & hold) with exact `start`, `end`, `span_id`, `status`, `wait_ms`, `hold_ms` (only when acquired, `wait_ms + hold_ms` within 2 ms of span duration), `lock.contended`, `lock.outcome` priority order, `timed_out`, `dirty`, `worktree`, `commit_sha` (at acquisition if acquired else call start), `item` + `factory.item.id` from `board/events.jsonl` only, `agent.name` from `state/panes.tsv`, and `content.command` (`R7.AC2`). Capture first live or unsigned `<= 60s` holder once for `lock.contended=true`, guarding `lock.holder.*` on `holderRoot != ""` (`lock.holder.other_factory=true` when `realpath(holderRoot) != realFactory`, else `lock.holder.agent`/`lock.holder.item`, omitting all `lock.holder.*` when `holderRoot == ""` for unsigned/pre-journal locks, `R7.AC3`); emit `lock.contended=false` and no `lock.holder.*` on free lock, dirty lock, stale dead lock, and free lock behind queue (`R7.AC4`). Emit zero `lock.run` spans for `--recover` and `--clear` in `TestLock_R7_AC5_` (`R7.AC5`; CLI `--help`, `-h`, and exit 2 are additionally verified in Task 9 `TestLock_R7_AC5_CLINoSpan`). Emit `lock.incident` matching every `incidents.log` append (`WARN` for `dirty`/`timed-out`/`recover-failed`, `INFO` for `recovered`/`cleared`, `content.lock.incident.detail`, matching `span_id` and `item` in run mode, omitted in `--recover`/`--clear`, `R7.AC6`). Verify 8 concurrent goroutines (distinct per-worker resources `r0`..`r7`, 25 calls each, 3 KB command) produce 200 whole valid JSON lines and 0 requests to a listening `httptest.NewServer` (`R7.AC7`), unwritable `state/telemetry` preserves exit 7 and stdout `cmd-out\n` while warning on stderr (`R7.AC8`), and `BeforeEmit` injecting `SIGTERM` during exit-75 emission emits exactly 1 `lock.run` with `exit_code=75` after atomic `signal.Ignore` (`R7.AC9`). Validate emitted `lock.run` and `lock.incident` spool files with `python3 -B` running `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once` against an offline `httptest.NewServer` mock OTLP collector (including derived `factory.lock.wait.duration` and `factory.lock.held.duration` histograms).
