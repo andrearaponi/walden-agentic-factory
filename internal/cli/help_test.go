@@ -44,6 +44,7 @@ func TestCommands_R10_AC6_NoOtherPrompt(t *testing.T) {
 	quiet(pOrch, "merge", "request", "A")
 	f.mergeInto(integration, f.head(dir))
 	quiet(noPane, "merge", "done", "A")
+	quiet(noPane, "delivery", "merged", f.head(integration))
 }
 
 func TestCommands_R11_AC3_UnknownItem(t *testing.T) {
@@ -161,7 +162,7 @@ func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "close", "help"},
+			"delivery merged", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "close", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)
@@ -376,8 +377,8 @@ func TestCommands_R12_AC3_Help(t *testing.T) {
 	f.itemA()
 	all := []string{"item add", "assign", "done", "blocked", "paused", "note", "signal", "review submit",
 		"finding leave", "ask", "answer", "decide", "drop", "hold", "resume", "approve", "merge request",
-		"merge done", "show", "help"}
-	if len(all) != 20 {
+		"merge done", "delivery merged", "show", "help"}
+	if len(all) != 21 {
 		t.Fatalf("%d commands", len(all))
 	}
 	before := f.logBytes()

@@ -325,7 +325,7 @@ Conventions of every task below:
       expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
       covers: ["C1"]
       timeout: 15m
-- [ ] 9. Refuse `delivery.merged` when no item has phase `integrated` (revision `delivery-merged`)
+- [x] 9. Refuse `delivery.merged` when no item has phase `integrated` (revision `delivery-merged`)
   - Requirements: `R5.AC18`, `NFR1`, `C4`, `C6`
   - Design: Architecture ("Prepare, Check, Apply, Fold", revision `delivery-merged`), Verification Plan, Testability Matrix (`R5.AC18`), Shared files
   - Notes: Add `case "delivery.merged":` in `internal/board/check.go#checkType` using a pure helper `hasIntegrated(s)` over `s.Items`, returning `refuse("type", "no item has phase %s", phaseIntegrated)` when zero items have phase `integrated`. Add `TestEventLog_R5_AC18_DeliveryMergedRequiresIntegrated` in `internal/board/check_test.go` covering: empty log (refused on field `type` naming `integrated`), items only in `review` or `ready` (refused), at least one item in `integrated` (accepted), an immediate second `delivery.merged` after items moved to `delivered` (refused), and a second `delivery.merged` after another item reaches `integrated` (accepted). Keep `internal/board` free of new imports (`NFR1`) and format 1 (`C6`) unchanged.

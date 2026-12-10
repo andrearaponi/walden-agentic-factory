@@ -250,3 +250,49 @@ func TestEventLog_R5_AC17_LogOpenedIsTheFirstEventOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEventLog_R5_AC18_DeliveryMergedRequiresIntegrated(t *testing.T) {
+	merged := in("delivery.merged", "", `{"head":"0123abc"}`)
+
+	// Empty log (only log.opened): refused on field "type" naming "integrated".
+	j := newJournal(t)
+	err := j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// Items only in review or ready: refused.
+	j.must(added("A"), added("B"),
+		assigned("A", "review"),
+		assigned("B", "review"), mergeRequested("B"))
+	err = j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// At least one item in integrated: accepted; moves integrated to delivered.
+	j.must(mergeDone("B"))
+	accepted(t, j.add(merged))
+	if got := j.s.items["B"].Phase; got != "delivered" {
+		t.Fatalf("item B phase = %q, want delivered", got)
+	}
+	if got := j.s.items["A"].Phase; got != "review" {
+		t.Fatalf("item A phase = %q, want review", got)
+	}
+
+	// Immediate second delivery.merged after items moved to delivered: refused.
+	err = j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// Second delivery.merged after another item reaches integrated: accepted.
+	j.must(mergeRequested("A"), mergeDone("A"))
+	accepted(t, j.add(merged))
+	if got := j.s.items["A"].Phase; got != "delivered" {
+		t.Fatalf("item A phase = %q, want delivered", got)
+	}
+}
