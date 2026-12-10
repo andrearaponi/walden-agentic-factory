@@ -369,8 +369,6 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// Placeholder stubs expanded in later tasks (6, 8).
-func (r *runner) runClear() int                       { return 1 }
-func (r *runner) runRecover() int                     { return 1 }
+// Placeholder stubs expanded in Task 8.
 func (r *runner) emitRunSpan(exitCode int)            {}
 func (r *runner) emitIncidentLog(kind, detail string) {}

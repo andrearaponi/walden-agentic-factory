@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:22:27Z
+last_modified: 2026-12-10T21:24:15Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -133,7 +133,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R3_AC6_"
       covers: ["R3.AC6"]
 
-- [ ] 6. Implement `--recover`, `--clear`, dirty refusal, and atomic dirty-mark concurrency (`R6.AC1`, `R6.AC2`, `R6.AC4`–`R6.AC8`)
+- [x] 6. Implement `--recover`, `--clear`, dirty refusal, and atomic dirty-mark concurrency (`R6.AC1`, `R6.AC2`, `R6.AC4`–`R6.AC8`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`
   - Design: Architecture ("Execution, hooks, `--run-timeout`, and signals" items 5 and 6, `internal/lock/recover.go`)
   - Notes: Create `internal/lock/recover.go` and `internal/lock/recover_test.go`. Implement `--recover`: refuse (exit 1, no incident, `.dirty`/`.lock` untouched) when `.dirty` missing, holder PID or `<lock>/group` alive (checked via `PGIDAlive`/`round.ProcessGroupAlive` from Task 1), `<lock>/root` missing, `<holder-root>/hooks/<res>.post.sh` missing, or `<lock>/state/` empty (naming `LOCK_STATE` in error, `R6.AC5`); otherwise run fresh `bash -uo pipefail` with `ROOT=<holder-root>`, `RES=<res>`, `LOCK_STATE=<lock>/state`, sourcing `<holder-root>/factory.env` (preserving the 8 OTel vars via `round.OTelSettingNames()`) and `<holder-root>/hooks/<res>.post.sh`; on exit 0 remove `post-owed` and `.dirty` BEFORE `os.RemoveAll(lockPath)`, append `recovered` incident, exit 0 (`R6.AC4`, including the `hooks/README.md` container-tag example); on non-zero append `recover-failed`, keep `.dirty` and `.lock`, exit 1 (`R6.AC6`). Implement `--clear`: refuse (exit 1, no incident, naming owner or process group) while holder PID or `<lock>/group` runs (checked via `PGIDAlive`/`round.ProcessGroupAlive` from Task 1, `R6.AC8`); exit 0 with no incident when neither `.dirty` nor `.lock` exists; otherwise remove `post-owed` and `.dirty` BEFORE `os.RemoveAll(lockPath)`, append `cleared`, exit 0 (`R6.AC7`). Verify dirty refusal and `status.Read` Attention integration (`R6.AC1`), and atomic `os.Link` concurrency in `TestLock_R6_AC2_` with distinct `Options.PID` and matching `Options.PIDAlive` per concurrent goroutine (`Gap 3`, `Gap 5`, under `-race`, plus failing/noisy `Options.Notify`).
