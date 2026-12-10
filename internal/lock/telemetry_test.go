@@ -3,6 +3,7 @@ package lock
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -245,6 +246,10 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 	}()
 	clk.BlockUntil(1)
 	clk.Advance(250 * time.Millisecond)
+	head2 := commitGitFile(t, wtItem, "b.txt", "second\n")
+	if head2 == headItem {
+		t.Fatalf("expected second commit to differ from %s", headItem)
+	}
 	_ = os.RemoveAll(lp)
 	fw.Trigger()
 	if code := <-doneCh; code != 0 {
@@ -277,6 +282,10 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 		})
 	}()
 	clkW.BlockUntil(1)
+	head3 := commitGitFile(t, wtItem, "c.txt", "third\n")
+	if head3 == head2 {
+		t.Fatalf("expected third commit to differ from %s", head2)
+	}
 	clkW.Advance(1 * time.Second) // clock-bound
 	<-doneW
 
@@ -397,11 +406,16 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 		}
 	}
 
-	// Verify item, factory.item.id, agent.name, worktree, commit_sha on ok-res vs fail7 (_integration) vs pref70 (no git).
+	// Verify item, factory.item.id, agent.name, worktree, commit_sha on ok-res (acquisition HEAD head2)
+	// vs wto75 (call-start HEAD head2, before head3) vs fail7 (_integration) vs pref70 (no git).
 	okRec := byRes["ok-res"]
 	okAttrs := okRec["attrs"].(map[string]any)
-	if okRec["item"] != "F" || okAttrs["factory.item.id"] != "F" || okAttrs["agent.name"] != "wf-impl" || okAttrs["commit_sha"] != headItem {
-		t.Errorf("ok-res attribution wrong: item=%v attrs=%+v", okRec["item"], okAttrs)
+	if okRec["item"] != "F" || okAttrs["factory.item.id"] != "F" || okAttrs["agent.name"] != "wf-impl" || okAttrs["commit_sha"] != head2 {
+		t.Errorf("ok-res attribution wrong: item=%v attrs=%+v (want commit_sha=%s, not %s)", okRec["item"], okAttrs, head2, headItem)
+	}
+	wtoAttrs := byRes["wto75"]["attrs"].(map[string]any)
+	if wtoAttrs["commit_sha"] != head2 {
+		t.Errorf("wto75 commit_sha=%v, want call-start HEAD %s (not %s)", wtoAttrs["commit_sha"], head2, head3)
 	}
 	fail7Rec := byRes["fail7"]
 	if _, hasItem := fail7Rec["item"]; hasItem {
@@ -788,52 +802,97 @@ func TestLock_R7_AC8_TelemetryWriteErrorIsolation(t *testing.T) {
 	}
 }
 
-func TestLock_R7_AC9_SignalDuringFinalSpanEmit(t *testing.T) {
-	lockDir := t.TempDir()
-	fac := setupTelemetryFactory(t, lockDir)
-	seedHeldLock(t, lockDir, "midemit", 79001, fac)
+type emitHelperSpec struct {
+	Factory  string `json:"factory"`
+	Resource string `json:"resource"`
+	Signal   int    `json:"signal"`
+}
 
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
-	t.Setenv("OTEL_SDK_DISABLED", "")
-
+// TestLockEmitSignalHelperProcess runs Execute with real OS signal handling
+// (Options.Signals == nil) and sends a real OS signal to itself inside
+// BeforeEmit so R7.AC9 exercises real OS signal masking during lock.run emission.
+func TestLockEmitSignalHelperProcess(t *testing.T) {
+	raw := os.Getenv("GO_LOCK_EMIT_HELPER_SPEC")
+	if raw == "" {
+		return
+	}
+	var spec emitHelperSpec
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		os.Exit(2)
+	}
 	clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
-	sigCh := make(chan os.Signal, 2)
-	doneCh := make(chan int, 1)
 	go func() {
-		doneCh <- Execute(Options{
-			Factory:  fac,
-			Resource: "midemit",
-			Timeout:  1 * time.Second,  // clock-bound
-			Poll:     30 * time.Second, // clock-bound
-			Now:      clk.Now,
-			After:    clk.After,
-			Signals:  sigCh,
-			Watch:    func(...string) (DirWatcher, error) { return nilWatcher{}, nil },
-			PID:      79002,
-			PIDAlive: func(p int) bool { return p == 79001 || p == 79002 },
-			Cwd:      fac,
-			BeforeEmit: func() {
-				// Inject SIGTERM right while final lock.run emission runs!
-				sigCh <- syscall.SIGTERM
-			},
-			Command: []string{"true"},
-		})
+		clk.BlockUntil(1)
+		clk.Advance(1 * time.Second) // clock-bound
 	}()
+	code := Execute(Options{
+		Factory:  spec.Factory,
+		Resource: spec.Resource,
+		Timeout:  1 * time.Second,  // clock-bound
+		Poll:     30 * time.Second, // clock-bound
+		Now:      clk.Now,
+		After:    clk.After,
+		Watch:    func(...string) (DirWatcher, error) { return nilWatcher{}, nil },
+		PID:      79002,
+		PIDAlive: func(p int) bool { return p == 79001 || p == 79002 },
+		Cwd:      spec.Factory,
+		BeforeEmit: func() {
+			_ = syscall.Kill(os.Getpid(), syscall.Signal(spec.Signal))
+			<-time.After(30 * time.Millisecond)
+		},
+		Command: []string{"true"},
+	})
+	os.Exit(code)
+}
 
-	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second) // clock-bound
-	code := <-doneCh
-	if code != 75 {
-		t.Fatalf("code = %d, want 75", code)
+func TestLock_R7_AC9_SignalDuringFinalSpanEmit(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	recs := readSpoolRecords(t, fac)
-	if len(recs) != 1 {
-		t.Fatalf("got %d lock.run lines, want 1", len(recs))
-	}
-	attrs := recs[0]["attrs"].(map[string]any)
-	gotExit, _ := attrs["exit_code"].(json.Number).Int64()
-	if gotExit != 75 || attrs["lock.outcome"] != "wait_timeout" {
-		t.Fatalf("unexpected span after mid-emit SIGTERM: %+v", recs[0])
+	for _, tc := range []struct {
+		name string
+		sig  syscall.Signal
+	}{
+		{"SIGTERM", syscall.SIGTERM},
+		{"SIGHUP", syscall.SIGHUP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lockDir := t.TempDir()
+			fac := setupTelemetryFactory(t, lockDir)
+			seedHeldLock(t, lockDir, "midemit", 79001, fac)
+
+			payload, err := json.Marshal(emitHelperSpec{
+				Factory:  fac,
+				Resource: "midemit",
+				Signal:   int(tc.sig),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			cmd := exec.Command(exe, "-test.run=^TestLockEmitSignalHelperProcess$")
+			cmd.Env = append(os.Environ(),
+				"GO_LOCK_EMIT_HELPER_SPEC="+string(payload),
+				"OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318",
+				"OTEL_SDK_DISABLED=",
+			)
+			out, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 75 {
+				t.Fatalf("real %s during BeforeEmit: err=%v, output=%q", tc.name, err, out)
+			}
+
+			recs := readSpoolRecords(t, fac)
+			if len(recs) != 1 {
+				t.Fatalf("got %d lock.run lines, want 1", len(recs))
+			}
+			attrs := recs[0]["attrs"].(map[string]any)
+			gotExit, _ := attrs["exit_code"].(json.Number).Int64()
+			if gotExit != 75 || attrs["lock.outcome"] != "wait_timeout" {
+				t.Fatalf("unexpected span after mid-emit %s: %+v", tc.name, recs[0])
+			}
+		})
 	}
 }
