@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:57Z
-last_modified: 2026-12-09T22:50:57Z
-approved_fingerprint: sha256:e08eede7d299f30743884e3300f454c4f8b62b9b193eead9963844f4093c84a3
+approved_at: 2026-12-10T20:17:54Z
+last_modified: 2026-12-10T20:17:54Z
+approved_fingerprint: sha256:e4918524a4b93a9f53f33904fb736d596035268e20b549a2a9683c6637a75581
 ---
 
 # Requirements Document
@@ -12,6 +12,7 @@ approved_fingerprint: sha256:e08eede7d299f30743884e3300f454c4f8b62b9b193eead9963
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision session-trace-hierarchy -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision tool-call-diagnostics -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Introduction
 
@@ -35,6 +36,8 @@ It adds `factory.scope` to every span, a link from the tool call of `herdr agent
 **Revision `tool-call-diagnostics` (2026-12-05).** In round `wf-otel-r1` every one of the 33 failed tool call spans had an empty status message and no attribute that said why it failed, a lock that was held, a command that timed out and an edit that did not match all looked the same; a response the model never gave (no tokens, no response identifier) was not marked as an error; `agent.compaction` spans lasted 0 seconds and carried no model, no conversation and no size of the context; a `bash` call could be told from another only by parsing its arguments; and nothing said which skills an agent loaded (audit TEL-03, TEL-05, TEL-08, TEL-09). This revision gives a failed tool call an error type, its exit code and a status message (`R14`), marks a failed call of the model as an error (`R15`), completes `agent.compaction` (`R16`), classifies each shell command (`R17`), records the skills loaded (`R18`), and fills `gen_ai.response.model` from the requested model when the session does not record it (`R2.AC16`). It also reads a prompt that Claude Code takes while the agent is working (a queued prompt), which the first version skipped: such a prompt names its item (`R4.AC10`) and links to the dispatch that sent it (`R13.AC5`) (round 0 of `session-trace-hierarchy`, finding 0.3).
 
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/close.py`, `scripts/status.py`, `scripts/approve.sh` and the other legacy readers, replacing them with commands of `bin/factory`. `bin/factory close` (`factory-close`) runs `bin/telemetry.py --final` (`R11.AC5`, `C7`), and `bin/factory status --json` preserves format 1 (`C7`).
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/with-lock.sh`, `scripts/wait.py`, `scripts/agents.py` and the other stage-3 scripts, replacing them with commands of `bin/factory`. `bin/factory lock` preserves the `with-lock: <resource> is still held after <n>s` stderr line on exit 75 (`R14`, `lock_busy`). `R17` (`factory.cmd.kind`) now classifies `factory wait` as `wait` and `factory lock` as `lock` (alongside legacy `wait.py` and `with-lock.sh`) so live 0.6.0 sessions running `bin/factory wait` and `bin/factory lock` are not misclassified as `other`.
 
 In this document:
 
@@ -62,7 +65,7 @@ In this document:
   | Error type | The result |
   | --- | --- |
   | `command_timeout` | of a shell tool call, says the command timed out (pi: `Command timed out after <n> seconds`) |
-  | `lock_busy` | of a shell tool call, has the exit code 75 and a line of `bin/with-lock.sh` that says the resource is still held (`with-lock: <resource> is still held after <n>s`) |
+  | `lock_busy` | of a shell tool call, has the exit code 75 and a line of `bin/factory lock` that says the resource is still held (`with-lock: <resource> is still held after <n>s`) |
   | `command_exit_nonzero` | of a shell tool call, reports an exit code other than 0 in its status line |
   | `edit_mismatch` | of an edit tool call (pi `edit`, Claude Code `Edit` and `MultiEdit`), says the text to replace was not found, or not found once |
   | `permission_denied` | says the agent CLI denied the permission to run the tool |
@@ -75,8 +78,8 @@ In this document:
 
   | Kind | A simple command whose program |
   | --- | --- |
-  | `wait` | is named `wait.py` |
-  | `lock` | is named `with-lock.sh` |
+  | `wait` | is named `factory` followed by the word `wait`, or is named `wait.py` |
+  | `lock` | is named `factory` followed by the word `lock`, or is named `with-lock.sh` |
   | `poll` | is `sleep` |
   | `proofs` | is named `run-proofs.py` |
   | `test` | has a name that ends with `.test.sh`; is named `run.sh` or `lint.sh` in a folder named `tests`; is `pytest` or `bats`; or is `go`, `cargo`, `npm`, `pnpm`, `yarn` or `make` followed by the word `test` |
@@ -102,7 +105,7 @@ In this document:
 
 <!-- assumed (revision tool-call-diagnostics): a queued prompt is a prompt (finding 0.3 of round 0 of session-trace-hierarchy, STATUS q.55). Claude Code sessions on this machine, 2026-12-05, show the shape: an `attachment` line with `attachment.type` `queued_command`, `commandMode` `prompt`, the text in `attachment.prompt`, placed after the `tool_result` the CLI took it with, and a `timestamp` that is the time the prompt was sent (it matches the `enqueue` `queue-operation` line, and is earlier than the `tool_result` line before it). Its time is that `timestamp`, so a dispatch sent while the worker was busy still falls inside the window of the orchestrator's call. -->
 <!-- assumed (revision tool-call-diagnostics): the status message of a failed span is metadata in `metadata` capture and content in `full` capture. In `metadata` capture it is a fixed text chosen by the error type, so no text that an agent or a tool wrote leaves the machine (NFR4); in `full` capture it is the line of the result that says the most, cleaned like every text. The audit asks that no failed span have an empty status message; it does not ask for the result's text by default. -->
-<!-- assumed: the error type is decided from the result's text and the exit code, as `R4` decides an item from a prompt's text: the text is read, and only the type, the code and a boolean leave the machine. The texts that decide a type are those that pi 1.5.2 writes (its `bash` and `edit` tools, checked in its installed sources on 2026-12-05), those that Claude Code writes, and the line that `bin/with-lock.sh` prints when it gives up. -->
+<!-- assumed: the error type is decided from the result's text and the exit code, as `R4` decides an item from a prompt's text: the text is read, and only the type, the code and a boolean leave the machine. The texts that decide a type are those that pi 1.5.2 writes (its `bash` and `edit` tools, checked in its installed sources on 2026-12-05), those that Claude Code writes, and the line that `bin/factory lock` (earlier `with-lock.sh`) prints when it gives up. -->
 <!-- assumed: `aborted` and `permission_denied` are added to the audit's list (`command_exit_nonzero`, `command_timeout`, `lock_busy`, `edit_mismatch`, `invalid_input`, `unknown`), because a call stopped by the operator and a call that the CLI refused were among the failures of round wf-otel-r1 and on this machine, and neither is a defect of the command. -->
 <!-- assumed: a pi response that ended with `stopReason` `error` or `aborted` is a failed call of the model with that cause; `empty_model_response` is a response with no output tokens and no response identifier that ended otherwise. The audit's phantom turn (0.094 s, no tokens, no response identifier) is of this family; a pi response with `stopReason` `aborted`, no output and no `responseId` is on this machine. A Claude Code `<synthetic>` line is not a response (definitions above), so it gets no span. -->
 <!-- assumed: `gen_ai.operation.name` = `compaction` on `agent.compaction`, as the audit names it; the semantic conventions have no value for it, and `chat` would add the compaction to every sum over the calls of the model. -->
@@ -471,9 +474,9 @@ In this document:
 #### Acceptance Criteria
 
 1. `R17.AC1` The system SHALL give the span of each shell tool call the attribute `factory.cmd.kind` with the kind of its command.
-   - Acceptance check: the commands `bin/wait.py --timeout 300`, `cd wt/r/x && ../../../bin/with-lock.sh suite -- tests/run.sh`, `for i in $(seq 1 5); do test -e f && break; sleep 10; done`, `python3 run-proofs.py feat`, `bash tests/sessions.test.sh R1.AC1`, `walden status feat`, `herdr agent prompt wf-spec "go"`, `git -C wt/r/x log -1` and `ls -la` give `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git` and `other`.
+   - Acceptance check: the commands `bin/factory wait --limit 300` (and legacy `wait.py --timeout 300`), `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh` (and legacy `with-lock.sh suite -- tests/run.sh`), `for i in $(seq 1 5); do test -e f && break; sleep 10; done`, `python3 run-proofs.py feat`, `bash tests/sessions.test.sh R1.AC1`, `walden status feat`, `herdr agent prompt wf-spec "go"`, `git -C wt/r/x log -1`, `bin/factory status` and `ls -la` give `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, `other` and `other`.
 2. `R17.AC2` WHEN the simple commands of a command match more than one kind, the system SHALL give its span the kind that comes first in the order of the kinds.
-   - Acceptance check: `git status; sleep 5; bin/wait.py` gives `wait`, and `while ! git fetch; do sleep 30; done` gives `poll`.
+   - Acceptance check: `git status; sleep 5; bin/factory wait` gives `wait`, and `while ! git fetch; do sleep 30; done` gives `poll`.
 3. `R17.AC3` IF the command of a shell tool call cannot be read as words, as an unclosed quote, or is not a text, THEN the system SHALL give its span `factory.cmd.kind` = `other`.
    - Acceptance check: the command `echo "unclosed` and a `bash` call whose `command` argument is a number give `other`.
 4. `R17.AC4` The system SHALL give no `factory.cmd.kind` to the span of a tool call that is not a shell tool call.
@@ -521,7 +524,7 @@ In this document:
 - The system prompt of a session, and the definitions of its tools, even in `full` capture.
 - A span that covers every turn after one prompt.
 - The cost of a Claude Code response: Claude Code records a cost per session, not per response.
-- Linking a `lock.run` span of `script-event-hooks` to the tool call that ran `bin/with-lock.sh`.
+- Linking a `lock.run` span of `script-event-hooks` to the tool call that ran `bin/factory lock`.
 - Changing the item of a span once it is exported, when `board/STATUS.md` changes later.
 - The attribute `factory.item.phase` on the spans of a session, and the `item.phase` spans under `factory.item`: the revision `phase-history-and-board-events` of `factory-metrics-and-lifecycle` defines both (its `R13` and `R4.AC7`). Until it is merged, the spans of a session carry no `factory.item.phase`.
 - The sizes of the arguments and of the result of a tool call before they are cut, and the caps of each text: the revision `exporter-redaction-payload-resource` of `otel-core-and-exporter`.
@@ -535,5 +538,5 @@ In this document:
 - Spans read after the final export of the round, other than the new `agent.session` span of `R9.AC7`: they keep the parent of `R10.AC3` and `R10.AC4`, and may end after it.
 - Exporting `agent.session`, `factory.item` or `factory.round` while the round runs, before the end that the definitions above give them.
 - A parent for log records.
-- A link from a prompt sent in another way than a tool call of a session file of the factory, such as the role prompt of `bin/agents.py` or a prompt the operator typed.
+- A link from a prompt sent in another way than a tool call of a session file of the factory, such as the role prompt of `bin/factory agents` or a prompt the operator typed.
 - Documentation beyond `C8`: `SKILL.md`, `README.md`, the templates of a factory and `CHANGELOG.md`, which change at integration.
