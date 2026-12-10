@@ -1,14 +1,16 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-08T08:39:03Z
-last_modified: 2026-12-08T08:39:03Z
-approved_fingerprint: sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e
-source_requirements_approved_at: 2026-12-08T08:39:03Z
-source_requirements_fingerprint: sha256:24e63d28bb5b63d45f86749bc7a4af8ba90dd11e5e6fe481254eb145597b91b3
+approved_at: 2026-12-10T19:59:43Z
+last_modified: 2026-12-10T19:59:43Z
+approved_fingerprint: sha256:20c0e0a386e2cc58a8c4bdd5427ca042e9d16743564c268928565485d3776863
+source_requirements_approved_at: 2026-12-10T19:33:10Z
+source_requirements_fingerprint: sha256:297a7b219fbbaf413910d9975890b5a04df9361735fb014dbab90ea3cb2e2d17
 ---
 
 # Feature Design
+
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
 
 ## Architecture
 
@@ -21,7 +23,7 @@ This feature adds the commands of the Introduction to the binary of `event-log`.
 | `internal/walden` | `Client`, the interface of `walden status` and `walden review approve`; `CLI`, on the `walden` command line | standard library |
 | `internal/walden/waldentest` | `Fake`, a `Client` that behaves as Walden v0.16.1 (`NFR2`) | `internal/walden` |
 | `internal/git` | the git calls of the commands, on the `git` command line: `Resolve`, `IsAncestor`, `Head`, `TopLevel`, `Show`, `Tree`, `Parents`, `MergeTree` | standard library |
-| `internal/cli` | the twenty commands, the actor, the table of who may run what, the text options, the commit options, the prompts, `show` and `help` | `internal/board`, `internal/eventlog`, the three packages above, and the package of `board-views` that gives its views and the text of a board (`C6`) |
+| `internal/cli` | the twenty-one commands (including `delivery merged`), the actor, the table of who may run what, the text options, the commit options, the prompts, `show` and `help` | `internal/board`, `internal/eventlog`, the three packages above, and the package of `board-views` that gives its views and the text of a board (`C6`) |
 
 Git has no fake: the tests make real repositories in `t.TempDir()` (`NFR2`). The real `herdr` and `walden` are never run by a test of `internal/cli`: the harness gives every call both fakes, and sets `PATH` to a folder of the test that holds only a link to `git` (Verification Plan), so a fake left out fails with "not found" instead of reaching the machine's Herdr.
 
@@ -93,7 +95,7 @@ One table in `perm.go` decides both the refusals of R2 and the lists of `factory
 | `done`, `blocked`, `paused` | the holder of the scope: an agent of any role of `team.tsv` |
 | `review submit` | an agent of role `reviewer` that is the holder of the scope |
 | `finding leave` | an agent of role `reviewer` or `orchestrator` |
-| `answer`, `decide`, `approve`, `merge done` | `assistant` |
+| `answer`, `decide`, `approve`, `merge done`, `delivery merged` | `assistant` (`factory-checks` also admits the holding `spec` agent for `approve`) |
 | `hold`, `resume` | `assistant`, or an agent of role `orchestrator` |
 | `note`, `signal`, `show`, `help` | anyone, an agent without a role included |
 
@@ -137,6 +139,7 @@ Each row says what the command appends; the checks are those of R2, R3 and the t
 | `approve <item> <phase>` | `--by` | `approval`, then `question.answered` (R8) |
 | `merge request <item>` | none | one `merge.requested` per repository (R9) |
 | `merge done <item>` | `--repo` | `merge.done` (R9) |
+| `delivery merged <head>` | `--outcome`, `--link`, `--text`/`--file` | `delivery.merged`; prints `delivered: <ids>` (R14) |
 | `show [<item>]` | `--step` | nothing (R11) |
 | `help <role>` | none | nothing (R11) |
 
@@ -175,6 +178,23 @@ Nothing in these steps commits, checks out or resets: `HEAD` stays where it was 
 When any repository conflicts, the call is refused before any append, and names the files and says to merge the integration head into the item's branch (`R9.AC2`). Otherwise, for each repository whose last `merge.requested` of the item does not have the same `commit` and `against`, or is followed by an `item.assigned` of the item, and is not followed by a `merge.done` of that repository with no `item.assigned` after it (a request after a recorded merge would send the item back to `ready` with no merge left to record) (`R9.AC7`; only the last request counts, since `merge done` reads the last one; `event-log` refuses a `merge.done` of an item assigned again after its last request, so a request older than the assignment does not count), append `merge.requested` with `repo`, `branch`, `commit`, `against` and `tree` (`R9.AC1`). `git merge-tree --write-tree` needs git 2.38 or later; an older git fails the call with git's message.
 
 `merge done <item> [--repo <repo>]`: with more than one repository and no `--repo`, the call is wrong and names them (`R9.AC6`). The request is the item's last `merge.requested` of that repository; none is refused, and so is a request that a `merge.done` of that repository already follows, since `event-log` records a `merge.done` as an entry of its own and never marks the request as done (`R9.AC5`). The merge commit is the merge of the request: `git -C wt/<repo>/_integration rev-list --first-parent --parents <against>..<integration head>`, read from the oldest line to the newest, gives each commit of the first-parent chain after `against` with its parents; the first whose parents after the first include the requested `commit` is the merge. None is refused (`R9.AC5`). Walking the first-parent chain finds the item's merge also when another item was merged after it, since the assistant merges an independent item as soon as it is ready (PLAN, Integration), and `_integration` only moves forward. `as_predicted` is whether `git rev-parse <merge>^{tree}` equals the request's `tree` (`R9.AC4`).
+
+### Recording the delivery (`delivery.go`, revision `delivery-merged`)
+
+`internal/cli/delivery.go` implements `deliveryMergedCommand` (`Path: []string{"delivery", "merged"}`, `Args: [2]int{1, 1}`, registered in `internal/cli/commands.go#init`). Because `Path` has two words, `cli.Main`'s `lookup`/`mainGroup` handles `factory delivery --help` (`usage: factory delivery <command> [options]`, listing `delivery merged`), `factory delivery` alone (exit 2), and `factory delivery merged --help` (`R14.AC6`). `internal/cli/perm.go` adds `"delivery merged": {assistant}` (`R2.AC11`), and `internal/cli/help.go` adds the example `factory delivery merged 0123abc --link https://example.test/pr/1` right after `merge done` (`R14.AC7`, `R11.AC5`).
+
+`deliveryMerged(c *Context)` runs in this order:
+
+1. **Shape check before any git or Herdr call (`R14.AC3`, `NFR3`):** validate `head := c.arg(0)` against `shaForm` (`^[0-9a-fA-F]{7,40}$` in `internal/cli/scope.go`). Any other string (including `HEAD`, 6 hex digits, or `--output=...` passed after `--`) returns `Wrong(...)` (exit 2 with `usage: factory delivery merged`).
+2. **Optional text (`R5.AC1` to `R5.AC4`, `R14.AC1`):** call `c.text()` to read optional `--text` or `--file` (including `--file -` from `Env.Stdin`). Giving both or an unreadable path returns `Wrong(...)` (exit 2); invalid UTF-8 refuses (exit 1).
+3. **Actor and role (`R2.AC11`, `R1.AC1`, `R1.AC2`, `R1.AC6`):** call `c.caller("delivery merged")`. Any factory agent pane is refused with `next: factory help <role>`; a foreign pane is refused with `next: factory --help`; only `assistant` passes.
+4. **State and `integrated` items (`R14.AC4`):** call `c.state()` and collect `integrated := integratedItems(state)` (every item in `state.Items` with `Phase == "integrated"`, preserving `item.added` order). If `len(integrated) == 0`, refuse naming `integrated` (`command(...)` appends `next: factory help assistant`) before calling git. `event-log` R5.AC18 enforces the same check atomically inside `eventlog.Append` under `state/events.lock`.
+5. **Resolve `<head>` in git (`R14.AC1`, `R14.AC5`, `R3.AC5`):** collect the unique repository names from `Worktrees` of all `integrated` items in sorted lexicographic order (`repos`). For each `repo`, find the first existing git worktree (`isWorktree(dir)` from `internal/cli/scope.go`) among `wt/<repo>/_main`, `wt/<repo>/_integration`, and each integrated item's declared `w.Path` for that `repo` (all worktrees of one repository share `.git/objects`). If zero repositories have an existing git worktree on disk, refuse naming `repos`. Otherwise call `git.Resolve(dir, head)` on each found worktree:
+   - ignore `git.ErrNotFound` while trying remaining repositories; return any other git error as a refusal;
+   - if two repositories resolve `head` to two different 40-digit hashes, refuse naming `head` and both repositories;
+   - if no repository resolves `head`, refuse naming `head` and `repos` (noting to fetch the base branch first).
+   The resolved value is the canonical 40-digit lowercase hexadecimal commit hash (`R3.AC5`).
+6. **Append and print (`R14.AC1`, `R14.AC2`, `R10.AC6`, `R12.AC6`):** build `data := map[string]any{"head": resolved}`, adding `"outcome"` when `c.option("outcome") != ""` and `"link"` when `c.option("link") != ""`. Call `c.write("delivery.merged", "", data, text)`, which writes through `eventlog.Append` and updates the views (`board-views` formats `merged @ <sha7>[: <outcome>][ <link>]` and marks every `integrated` item `delivered`). On a view error, `c.append` records the warning and continues (`R12.AC6`). Send no Herdr prompt or notification (`R10.AC6`). Finally, write `delivered: <id1>, <id2>\n` (in `integrated` order) to `c.Env.Stdout` (`R14.AC2`).
 
 ### Prompts and notifications
 
@@ -225,6 +245,8 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **Round and question files decoded into a map and judged by the checks of `event-log` (chosen), or into structs (rejected).** A struct cannot tell a missing boolean or integer from its zero value. The checks of `event-log` already name every field with its path; checking the fields a second time here would be a second table to keep equal.
 - **A shared board path refused by `item add` through C's exported path rule (chosen), a copy of the rule in `internal/cli` (rejected), or C's views run on the log with the new event, looking for a path error (rejected).** A copy is a second rule that can drift from the one the views apply (`C1`, `C6`): the case that the views refuse and `item add` accepts is the defect of review finding 3.1. Running the views renders every board for one check, and their error names the path, not the other item that `R3.AC10` asks for.
 - **A view error as a warning with exit 0 (chosen), or as a refusal (rejected).** A refusal means nothing was written (`R12.AC1`); an agent that retries after it writes the event twice, or a question with a new number.
+- **Resolving `<head>` of `factory delivery merged` against existing git worktrees of the integrated items' repositories (chosen), requiring `--repo` (rejected), or accepting any 7-to-40 hex string without git (rejected).** Accepting an unverified hex string would let typos enter the append-only log and would break `R3.AC5` (40-digit hashes in events) on short hashes. Requiring `--repo` adds friction when `delivery.merged` carries no `repo` field (`event-log` R4, `C6`); checking the sorted repositories of the integrated items (trying `_main`, `_integration`, then item worktrees) works seamlessly for both single-repository and multi-repository rounds.
+- **Taking `<head>` as a required positional argument (chosen) vs `--head <sha>` (rejected).** Every other `factory` command with one primary required value (`answer <n>`, `signal <fact>`, `merge done <item>`) takes it positionally, so `factory delivery merged <head>` matches the CLI's style and fails fast on missing arguments (`Args: [2]int{1, 1}`).
 
 ## Simplicity And Elegance Review
 
@@ -248,6 +270,8 @@ The test table of `R12.AC2` holds the case and the command expected, written by 
 - **A view error** leaves the views behind the log until the next append writes them (C's NFR3). The call exits 0 and says which `seq` is written, so the agent does not write it again (`R12.AC6`).
 - **A shared board path already in the log.** An `item.added` written before `R3.AC10`, by hand, or by two `item add` that read the state at the same instant leaves two items on one board path: the views write neither board, and every append warns (C's R1.AC5, `R12.AC6`). The log removes no item, so the round lives with it; `R3.AC10` stops only new calls. Accepted: the ids of a round are few and chosen by the orchestrator.
 - **A merge made by fast-forward** has no merge commit with the requested commit as a parent, so `merge done` refuses it (`R9.AC5`). The plan merges with `--no-ff`.
+- **An unfetched remote merge commit passed to `factory delivery merged`.** If the operator merged on a remote host and the assistant has not run `git fetch`, `git.Resolve` returns `git.ErrNotFound` and `delivery merged` refuses, telling the assistant to fetch the base branch first. Accepted: checking `origin/<base>^{tree}` after the merge already requires fetching first, and verifying the commit prevents typos from entering the append-only log.
+- **Concurrent integration between `c.state()` and `eventlog.Append` in `delivery merged`.** Only `assistant` runs `merge done` and `delivery merged`, so concurrent integration does not occur in normal use; `event-log` R5.AC18 still runs atomically under `state/events.lock`.
 
 ## Verification Plan
 
@@ -258,7 +282,7 @@ Every criterion is proven by a Go test that calls `cli.Main` in the test's proce
 - **"The log does not grow"** is a comparison of the bytes of `board/events.jsonl` before and after the call.
 - **The fakes.** `herdrtest.Fake` records each call with its arguments; it can return an error, block until its context ends, or run a function of the test when called (`R10.AC5`: the function takes a non-blocking `flock` on `state/events.lock` and reads the log). `waldentest.Fake` approves by rewriting `status`, `approved_at`, `last_modified` and `approved_fingerprint` of the front matter and committing nothing, reports in `Status` what the front matter says, and refuses an approval of an approved document; a test can make its status fail, block, or omit a document in a given worktree, and make its approval refuse in a given worktree.
 - **The real command lines** are proven by contract tests of `internal/herdr` and `internal/walden`: each puts a small `herdr` or `walden` shell script in a temporary folder, sets `PATH` to that folder and the folder of `sh` alone, and clears `HERDR_PANE_ID`; the script records its arguments and prints the JSON recorded from Herdr 0.9.3 and Walden v0.16.1 on 2026-12-07; the test checks the arguments of each call and the values read (`C3`, `NFR1`). `internal/git` has tests on repositories of the test.
-- **The end-to-end proof** builds the binary with `go build -o <tmp>/bin/factory ./cmd/factory` and runs a handover in a factory folder of the test. Each child gets an environment built whole, not inherited: `PATH` is the test's `bin/` (the script `herdr` and `walden`) and the folders of `git` and `sh`, `HERDR_PANE_ID` is set to the pane of the step's agent or to the empty string, `HOME` is a folder of the test, and `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` are set as in the fixture. The test checks at its start that the scripts are in `bin/`. The handover: `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify` exits 0 and the log has the expected types in order. It is a Go test, `TestCommands_EndToEnd_Handover`, run with `go test -count=1 -run '^TestCommands_EndToEnd_Handover$' -v ./internal/cli`.
+- **The end-to-end proof** builds the binary with `go build -o <tmp>/bin/factory ./cmd/factory` and runs a handover in a factory folder of the test. Each child gets an environment built whole, not inherited: `PATH` is the test's `bin/` (the script `herdr` and `walden`) and the folders of `git` and `sh`, `HERDR_PANE_ID` is set to the pane of the step's agent or to the empty string, `HOME` is a folder of the test, and `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` are set as in the fixture. The test checks at its start that the scripts are in `bin/`. The handover: `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify` exits 0 and the log has the expected types in order. It is a Go test, `TestCommands_EndToEnd_Handover`, run with `go test -count=1 -run '^TestCommands_EndToEnd_Handover$' -v ./internal/cli`. Revision `delivery-merged` adds `TestCommands_EndToEnd_DeliveryMerged`, which builds the binary into `t.TempDir()` and runs `merge request` -> `merge done` -> `factory close` (worktrees stay because the item is at `integrated`) -> `factory delivery merged <head> --link ...` -> `factory log verify` -> `factory close` (worktrees are now listed as not needed).
 
 ### Testability Matrix
 
@@ -283,6 +307,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R2.AC8` | `done A --step tasks` while `design` is held | exit, stderr, log bytes | stated: 1, names `design` | example | inner loop | none |
 | `R2.AC9` | `finding leave A 0.2` from a spec agent, no pane, a reviewer, the orchestrator | exit, log bytes, last type | stated | example | inner loop | none |
 | `R2.AC10` | a valid round file from a second reviewer while `wf-reviewer` holds round 0 of A; a submit with nothing assigned on A | exit, stderr, log bytes | stated: 1, names `wf-reviewer`; the refusal of `event-log` | example | inner loop | none |
+| `R2.AC11` | `delivery merged <head>` from panes of orchestrator, spec, implementer, reviewer, tester, a foreign pane, and without pane (`internal/cli/perm.go`, `internal/cli/delivery.go`) | exit, stderr (`next:`), log bytes, last event type | stated: 1 + `factory help <role>` for agent panes, 1 + `factory --help` for foreign pane, log unchanged; 0 + `delivery.merged` without pane | example | inner loop | none |
 | `R3.AC1` | `done` with an absent sha and with `HEAD`; `integration` with an item-branch sha not merged into `_integration` (same repository, so the object exists), the `_integration` `HEAD`, and an older commit of its history | exit, log bytes, last event | stated | example | inner loop | none: git repositories of the test |
 | `R3.AC2` | round file with an absent sha; an integration round naming an item commit not merged, and the `_integration` `HEAD` | exit, stderr, log bytes | stated: 1, names the sha | example | inner loop | none |
 | `R3.AC3` | `item add` with a plain folder, a missing path, a worktree | exit, log bytes, last type | stated | example | inner loop | none |
@@ -354,7 +379,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R10.AC3` | a successful `approve` | fake prompts | stated: to the orchestrator, item and phase | example | inner loop | none |
 | `R10.AC4` | `ask` blocking for the operator; non-blocking; for the assistant | fake notifications | stated | example | inner loop | none |
 | `R10.AC5` | `assign` with a fake that runs a function of the test when called | that function's `flock(LOCK_NB)` result and log read | stated: lock free, event present | example | inner loop | the moment of release is invisible: closed by the fake's function |
-| `R10.AC6` | one call of each other appending command | fake records | stated: none | example | inner loop | none |
+| `R10.AC6` | one call of each other appending command, including `delivery merged` | fake records | stated: none | example | inner loop | none |
 | `R10.AC7` | fake failing; fake blocking, the test fires `After` | exit, stderr, log; `After`'s limit | stated: 0, names the agent, 10 s | example | inner loop | clock: seam `Env.After` |
 | `R10.AC8` | `assign C --step preparation` to the caller | fake records | stated: none | example | inner loop | none |
 | `R11.AC1` | four events of A with a text and one of B, appended through the commands with the views of `board-views`; `show A`; the board file removed, `show A` again | stdout | differential: `board/A-<feature>.md` after its first line, written by the views; stated: A's four texts present, B's absent; the same output after the removal | example | inner loop | needs C's views and text: merged before this task (Shared files) |
@@ -366,13 +391,20 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R11.AC7` | `show --step test` on assign, a note on A, `step.paused`, appended with the views | stdout | differential: `board/step@test.md` (`board-views` R4.AC3) after its first line; stated: `wf-tester`, the instructions and the handover present, the note on A absent | example | inner loop | needs C's views and text, as `R11.AC1` |
 | `R11.AC8` | `show A --step test`; `show --step design` | exit, stderr | stated | example | inner loop | none |
 | `R12.AC1` | `note Z --text x` | exit, stderr, log bytes | stated: names `Z` | example | inner loop | none |
-| `R12.AC2` | each refusal case of R1 to R13 | stderr `next:` line | stated: the test table | example | inner loop | oracle: the table is written by hand |
-| `R12.AC3` | the twenty commands with `--help` | exit, stdout, log bytes | stated: 0, `usage: factory` | example | inner loop | none |
+| `R12.AC2` | each refusal case of R1 to R14 | stderr `next:` line | stated: the test table | example | inner loop | oracle: the table is written by hand |
+| `R12.AC3` | the twenty-one commands with `--help` | exit, stdout, log bytes | stated: 0, `usage: factory` | example | inner loop | none |
 | `R12.AC4` | `done A --stepp design`, `done`, `signal a b --source c` | exit, stderr, log bytes | stated: 2, usage | example | inner loop | none |
 | `R12.AC5` | `merge request` on two repositories with the second append made to fail; then again | exit, stderr, events | stated | example | inner loop | disk failure on the second append: seam, the test hook of `Context.log` |
 | `R12.AC6` | views replaced by a function that returns an error naming `board/A-event-log.md`; `note A`, `assign A … round0`, `approve A design` after `ask --approval` | exit, stderr, events, fake Herdr records | stated: 0, the `seq`, the file, "not be written again"; the prompt sent; `approval` then `question.answered` | example | inner loop | a view that fails after the write: seam, the test hook of `Context.views` |
 | `R13.AC1` | `hold --text …`; `hold` | last event; state; exit | stated | example | inner loop | none |
 | `R13.AC2` | `resume` after a hold; a second `resume` | last event; state; exit, log bytes | stated | example | inner loop | none |
+| `R14.AC1` | `delivery merged <7-digit sha>` with `--outcome`, `--link`, `--text`; bare call; `--file <path>` (then removed) and `--file -` (`internal/cli/delivery.go`) | appended event in log; folded state via `board.Fold` | stated fields and omitted optional fields + reference 40-digit SHA from test's `git rev-parse`; `A` `delivered`, `B` `review` | example | inner loop | none |
+| `R14.AC2` | `delivery merged <head>` with `A`, `C` in `integrated` and `B` in `review` (`internal/cli/delivery.go`) | stdout of `cli.Main` | stated: `delivered: A, C\n` (`B` absent) | example | inner loop | none |
+| `R14.AC3` | `delivery merged` with `HEAD`, `012345`, `-- --output=<tmp>/x`, no arg, and extra arg (`internal/cli/delivery.go`, `internal/cli/cli.go`) | exit, stderr, log bytes, absence of `<tmp>/x` | stated: 2, `usage: factory delivery merged`, log unchanged, no file created | example | inner loop | none |
+| `R14.AC4` | `delivery merged <head>` on empty log, items only in `review`/`ready`, and a second time after `delivered` (`internal/cli/delivery.go`, `internal/board/check.go`) | exit, stderr, log bytes | stated: 1, names `integrated` and `next: factory help assistant`, log unchanged | example | inner loop | none |
+| `R14.AC5` | `delivery merged 0123abc`; two-repo round (`walden`, `walden-factory`) with commit in one repo and absent commit; integrated item with no worktree on disk (`internal/cli/delivery.go`, `internal/git/git.go#Resolve`) | exit, stderr, log bytes, appended `data.head` | stated: 1 naming `<head>` and repositories + `next: factory help assistant` on absent/missing; 0 with 40-digit SHA from test's `git rev-parse` when present in one repo | example | inner loop | none |
+| `R14.AC6` | `delivery --help` and `delivery merged --help` (`internal/cli/cli.go`, `internal/cli/delivery.go`) | exit, stdout, stderr, log bytes | stated: 0, empty stderr, log unchanged, `usage: factory delivery <command> [options]` listing `delivery merged`, `usage: factory delivery merged` | example | inner loop | none |
+| `R14.AC7` | `help <role>` for all six roles; `<example> --help` for `delivery merged` (`internal/cli/help.go`, `internal/cli/perm.go`) | stdout of `help <role>`, exit of `<example> --help` | stated: listed with working example under `assistant`; omitted under the other five roles | example | inner loop | none |
 
 - `R1.AC1` and every criterion that names a pane: the pane comes from the environment. Platform control: `t.Setenv("HERDR_PANE_ID", …)` in the test; no design change. Accepted.
 - `R1.AC2`, `R1.AC6`, `R2.AC4`, R10: Herdr is an outside program the proof cannot drive. Change: `Env.Herdr herdr.Client`, with `herdrtest.Fake` (Architecture, "What this feature adds to `internal/cli`"; `C2`). Accepted.
@@ -401,9 +433,10 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 | `R11` | `show.go` on `eventlog.Read`, `board.Fold` and the text of a board of `board-views`; `help.go` from `perm.go`; tests `TestCommands_R11_*` |
 | `R12` | `Wrong` and `RefuseNext` with a `next:` line in `internal/cli`; the hooks of `Context.log` and `Context.views`; the warning of a view error in `append`; tests `TestCommands_R12_*` |
 | `R13` | the rows `hold` and `resume`; tests `TestCommands_R13_*` |
+| `R14` | `delivery.go` (`deliveryMergedCommand`, `integratedItems`, `resolveDeliveryHead`), `commands.go`, `perm.go`, `help.go`; tests `TestCommands_R14_*` and `TestCommands_EndToEnd_DeliveryMerged` |
 | `NFR1` | only the standard library; `herdr`, `walden` and `git` through `os/exec`; the contract tests of `internal/herdr` and `internal/walden` |
 | `NFR2` | `Env.Herdr`, `Env.Walden`, `Env.After`, the two fakes, git repositories in `t.TempDir()`; no test sleeps |
-| `NFR3` | argument vectors without a shell; `--commit` and `--feature` checked by pattern before git or Walden; every Herdr text starts with a fixed word; `R3.AC4` and `R5.AC1` |
+| `NFR3` | argument vectors without a shell; `--commit`, `<head>` of `delivery merged`, and `--feature` checked by pattern before git or Walden; every Herdr text starts with a fixed word; `R3.AC4`, `R5.AC1`, and `R14.AC3` |
 | `NFR4` | one `append` per event in the order of NFR4; `R8.AC13` and `R9.AC7` finish a call; `R12.AC5` |
 | `NFR5` | the actor rule of `actor.go`; `R1.AC1`, `R1.AC2`, `R1.AC6` |
 | `C1` | the commands are rows of `internal/cli` of `event-log` and append through `eventlog.Log.Append` |
@@ -418,3 +451,4 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` `C2`), stand
 - `internal/cli/` of `event-log` (item A): this feature adds the fields `Herdr`, `Walden` and `After` to `Env`, the error `Wrong` with its exit 2 in `Main`, the new function `RefuseNext` (A's `Refuse` unchanged), and twenty rows to `commands.go`. A is merged first; this worktree already has A's approved design (merge 993b2a1), and the implementation starts on A's implementation.
 - The package of `board-views` (item C): this feature calls its views, its text of a board, its closing line of a round and its board path; C changes no file of `internal/cli`. This feature changes one file of C, `internal/view/render.go`, for `R3.AC10` (review finding 3.1): `itemPath` becomes the exported `BoardPath`, `SamePath` is added, and `Render` counts shared paths through it; C's tests are unchanged and pass. C is already integrated, so the change travels in this branch, merged after C; C's evidence goes stale with it and is verified again in the final verify, as after 0f8fb65. Item D (`factory-wait`) changes no file of `internal/view`. **C is merged first** for these: C's implementation of its views, R9 and R5.AC4 is merged into this worktree (`git merge --no-ff`, recorded in both boards) before the tasks of `show` (`R11.AC1`, `R11.AC7`), of the views in `append` (`R12.AC6`), of the closing line (`R6.AC5`) and of the end-to-end proof. B's other tasks do not wait for C. This reverses the order that both designs assumed before STATUS q.19 (B first, C passing its views in `append.go`): B now depends on C.
 - `internal/cli/prompt.go` and `internal/herdr`: item D (`factory-wait`) changes the prompts of `R10.AC1` to `R10.AC3` three ways: no prompt to an agent whose wait runs (D's R7.AC3); a record of a delivered prompt under `state/cursors/`, written by the prompting command (D's R7.AC5); the check, the prompt and the record under the addressee's lock `state/cursors/<agent>.lock`, with the folder made when missing and a prompt sent anyway when the lock is not taken (D's R7.AC6 to R7.AC9). It adds `herdr agent wait` and `herdr agent get` to `herdr.Client` and its fake. **B is merged first**, as D's `C2` says. `R11.AC2` of this feature (`show` and `help` leave `state/cursors/` as it was) does not forbid the record: it is written by the commands that prompt, not by `show` or `help`.
+- **Revision `delivery-merged` (K1) shared files and merge order:** `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, and `internal/cli/help_test.go` (including the `assistant` list of `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`) are shared with stage-3 items F (`factory-lock`), G (`factory-worktree`), H (`factory-agents`), and I (`factory-setup`), each of which registers new `bin/factory` commands and help entries. **K1 merges first** (Queue order). `.walden/specs/event-log/*` and `internal/board/check.go` are shared with K2 (`done-integration`); **K1 merges first**, and K2 merges `delivery-merged` into its own worktree before revising `event-log`.

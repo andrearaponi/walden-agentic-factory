@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T20:45:01Z
-last_modified: 2026-12-09T20:45:01Z
-approved_fingerprint: sha256:92f489336c29036c109540b5f700569a59ef60c875f067a21766d139a5091ec8
-source_design_approved_at: 2026-12-08T08:39:03Z
-source_design_fingerprint: sha256:6d3216123e6198091148098189ad70addab0d976da6aa621c14b50f5ef614d1e
+approved_at: 2026-12-10T20:08:31Z
+last_modified: 2026-12-10T20:15:56Z
+approved_fingerprint: sha256:57cf295efe066d737d43b96cc689245ef122b317722f2968941761827db2a66e
+source_design_approved_at: 2026-12-10T19:59:43Z
+source_design_fingerprint: sha256:20c0e0a386e2cc58a8c4bdd5427ca042e9d16743564c268928565485d3776863
 ---
 
 # Implementation Plan
@@ -30,7 +30,8 @@ Conventions of every task below:
 - **Task 9 and `board-views`.** `R2.AC6` (`factory show` exits 0 for any caller), `R5.AC3` (`factory show` prints the text), `R11.AC2` (`show` leaves the log and `state/cursors/` alone) and `R6.AC5` (the closing line, printed through the function of `board-views`) need the code of `board-views`, so they are in task 9. The test of `R12.AC6` replaces the views by a function that returns the view error that the code of `board-views` builds for `board/A-event-log.md` (its constructor, or its views run on a file they cannot write), never a text written by the test: the phrase "not be written again" of the check then comes from `board-views`, and the test asserts that standard error holds `factory: event <seq>: ` followed by the whole text of that error (review finding 0.45). The board of the round step `test` that `R11.AC7` compares with is `board/step@test.md`, the path that the check of `R11.AC7` names after its revision, after `board-views` R4.AC3 (review finding 0.46).
 - **Shared files.** `internal/cli/commands.go` and `Env` with `event-log` (merged first); the package of `board-views`, merged first, before task 9, called by tasks 9 and 12 and changed only by task 12 (`internal/view/render.go`); `internal/cli/prompt.go` and `internal/herdr` with `factory-wait`, which this feature precedes.
 - **The end-to-end test,** `TestCommands_EndToEnd_Handover` in `internal/cli` (task 10): it builds `./cmd/factory` into `<tmp>/bin/factory`, puts the scripts `herdr` and `walden` in `<tmp>/bin/`, and checks at its start that they are there. Each child gets an environment built whole: `PATH` the test's `bin/` and the folders of `git` and `sh`, `HERDR_PANE_ID` the pane of the step's agent or the empty string, `HOME` a folder of the test, the git configuration of the fixture. It runs `item add`, `assign`, `done`, `assign` of `round0`, `review submit`, `ask --approval`, `approve`, `merge request`, `merge done`, then `factory log verify`, and asserts the exit codes, the types of the events in order, the closing line that `review submit` printed, the arguments that the script `herdr` recorded for the prompts, and an exit 0 of `log verify`. It covers no criterion of its own: each criterion has its test.
-- **Proofs run when this plan was written.** Every proof was run once on this worktree at the merge of the approved specification of `event-log` (`fe699f5`, no Go code): the 111 steps of `go test` and the two steps of `go list` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of the whole seconds printed `no test waits whole seconds` and holds today, as a guard must, and task 10 fails through its other steps. Once `event-log` is merged, the steps of `go test` fail with `testing: warning: no tests to run` and no `--- PASS:` line until their test exists. The form of a step was checked in a scratch module outside the repository: with only `TestCommands_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestCommands_R4_AC1_ItemAdd` added, it printed `--- PASS: TestCommands_R4_AC1_ItemAdd`. The guard of whole seconds printed the line `want := 10 * time.Second` and passed over `10 * time.Second // NFR4 bound`.
+- **The revision of `R2.AC11`, `R14` (`factory delivery merged`), and updates to `R10.AC6`, `R11.AC5`, `R12.AC2`, `R12.AC3`, `NFR3` (revision `delivery-merged`, tasks 13 and 14):** every earlier task is done, so the new command and its end-to-end proof are tasks 13 and 14, which stand last and run after `event-log` task 9 (`internal/board/check.go`). Task 13 adds `internal/cli/delivery.go` and `internal/cli/delivery_test.go`, registers `deliveryMergedCommand` in `internal/cli/commands.go`, `"delivery merged": {assistant}` in `internal/cli/perm.go`, and the example in `internal/cli/help.go`, and updates `internal/cli/help_test.go` (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`, `TestCommands_R12_AC3_Help`, `TestCommands_R10_AC6_NoOtherPrompt`). Per design round 0 finding 0.1, the zero-worktrees refusal in `internal/cli/delivery.go` names both `<head>` and the repositories checked, and `TestCommands_R14_AC5_` asserts both. Task 14 adds `TestCommands_EndToEnd_DeliveryMerged` with the bare origin (`refs/remotes/origin/HEAD`), product folder (`factory/`), and `origin/main` push before the first `factory close` (design round 0 finding 0.2) so the first `factory close` keeps the worktrees solely because `A` is at `integrated` and the second marks both worktrees `not needed any more`. Shared files: `internal/cli/{commands,perm,help,help_test}.go` are shared with items F–I; K1 merges first.
+- **Proofs run when this plan was written.** Every proof was run once on this worktree at the merge of the approved specification of `event-log` (`fe699f5`, no Go code): the 111 steps of `go test` and the two steps of `go list` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of the whole seconds printed `no test waits whole seconds` and holds today, as a guard must, and task 10 fails through its other steps. Once `event-log` is merged, the steps of `go test` fail with `testing: warning: no tests to run` and no `--- PASS:` line until their test exists. The form of a step was checked in a scratch module outside the repository: with only `TestCommands_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestCommands_R4_AC1_ItemAdd` added, it printed `--- PASS: TestCommands_R4_AC1_ItemAdd`. The guard of whole seconds printed the line `want := 10 * time.Second` and passed over `10 * time.Second // NFR4 bound`. For revision `delivery-merged` (tasks 13 and 14), every new `go test` proof (11 steps in task 13 and `TestCommands_EndToEnd_DeliveryMerged` in task 14) was run at `31feda6` and failed as expected (`testing: warning: no tests to run`, no `--- PASS:` line); the regression and hygiene guards (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`, `TestCommands_R12_AC3_Help`, `TestCommands_R10_AC6_NoOtherPrompt`, `go list`, `gofmt`/`go vet`, whole-seconds guard, tracked-binary guard) ran and passed.
 - [x] 1. Reach git, Herdr and Walden through one package each, with a fake for Herdr and for Walden
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`
   - Design: Architecture (the table of packages), Verification Plan ("The fakes", "The real command lines")
@@ -449,3 +450,63 @@ Conventions of every task below:
       covers: ["R12.AC2"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R1_AC5_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R1_AC5_"
+- [x] 13. Add `factory delivery merged <head>` with assistant-only access, git commit resolution, help listing, and CLI tests (revision `delivery-merged`)
+  - Requirements: `R2.AC11`, `R10.AC6`, `R11.AC5`, `R12.AC2`, `R12.AC3`, `R14.AC1`, `R14.AC2`, `R14.AC3`, `R14.AC4`, `R14.AC5`, `R14.AC6`, `R14.AC7`, `NFR3`, `C5`
+  - Design: Architecture ("Who may run what", "The commands", "Recording the delivery (`delivery.go`, revision `delivery-merged`)", "`factory show` and `factory help`", "The command to run instead"), Verification Plan, Testability Matrix (`R2.AC11`, `R10.AC6`, `R12.AC2`, `R12.AC3`, `R14.AC1`–`R14.AC7`), Shared files
+  - Notes: Complete `event-log` task 9 (`internal/board/check.go`) first. Implement `internal/cli/delivery.go` (`deliveryMergedCommand` with `Path: []string{"delivery", "merged"}`, `Args: [2]int{1, 1}`, flags `--outcome`, `--link`, `--text`, `--file`) following steps 1–6 of Architecture: (1) check `<head>` against `shaForm` before any git or Herdr call (`Wrong`, exit 2); (2) read optional text via `c.text()`; (3) check caller via `c.caller("delivery merged")`; (4) read state via `c.state()` and collect integrated items in `item.added` order, refusing naming `integrated` when empty; (5) collect sorted unique repos of the integrated items and resolve `<head>` across the first existing git worktree (`_main`, `_integration`, then item paths via `isWorktree`) per repo with `git.Resolve` — per design round 0 finding 0.1, when zero repositories have an existing git worktree on disk, refuse with a message naming both `<head>` and the repositories checked (plus `next: factory help assistant`), and refuse similarly when `<head>` resolves to two different hashes across repos or resolves in none; (6) build `data` (`head` = 40-digit lowercase hash, optional non-empty `outcome`, optional non-empty `link`), call `c.write("delivery.merged", "", data, text)` (view errors warn per `R12.AC6`, zero Herdr prompts per `R10.AC6`), and print `delivered: <ids>\n` on stdout. Register `deliveryMergedCommand` in `internal/cli/commands.go#init`, add `"delivery merged": {assistant}` in `internal/cli/perm.go`, and add the `delivery merged` example immediately after `merge done` in `internal/cli/help.go`. Update `internal/cli/help_test.go` (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` assistant list, `TestCommands_R12_AC3_Help` 21 commands, and `TestCommands_R10_AC6_NoOtherPrompt` with a `delivery merged` call). Add `internal/cli/delivery_test.go` with tests matching every step below; in `TestCommands_R14_AC5_` explicitly assert that the zero-worktrees refusal names both `<head>` and the repositories checked (finding 0.1).
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC11_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC11_"
+      covers: ["R2.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC1_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC1_"
+      covers: ["R14.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC2_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC2_"
+      covers: ["R14.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC3_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC3_"
+      covers: ["R14.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC4_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC4_"
+      covers: ["R14.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC5_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC5_"
+      covers: ["R14.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC6_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC6_"
+      covers: ["R14.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R14_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R14_AC7_"
+      covers: ["R14.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC6_DeliveryMergedNoPrompt$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC6_DeliveryMergedNoPrompt"
+      covers: ["R10.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC2_DeliveryMerged$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC2_DeliveryMerged"
+      covers: ["R12.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC3_DeliveryMergedHelp$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC3_DeliveryMergedHelp"
+      covers: ["R12.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC5_OnlyWhatTheRoleMayRun$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC5_OnlyWhatTheRoleMayRun"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R12_AC3_Help$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R12_AC3_Help"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC6_NoOtherPrompt$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC6_NoOtherPrompt"
+- [x] 14. Prove `factory delivery merged` end to end with the built binary and `factory close`, and keep the Go tree clean (revision `delivery-merged`)
+  - Requirements: `R14.AC1`, `R14.AC2`, `NFR1`, `NFR2`, `NFR3`, `C1`, `C5`
+  - Design: Verification Plan ("The end-to-end proof"), Shared files
+  - Notes: Add `TestCommands_EndToEnd_DeliveryMerged` in `internal/cli/delivery_test.go` using the `TestClose_EndToEnd_Binary` fixture pattern (design round 0 finding 0.2): build `./cmd/factory` into `t.TempDir()`; create a bare origin repository (`git init --bare -b main`), clone it into an operator checkout with an initial commit pushed to `origin/main`, run `git remote set-head origin main`, and switch checkout to a scratch branch (`operator-work`); create a factory folder with `board/`, `state/`, `team.tsv`, `state/panes.tsv`, `factory.env` (`ROUND="wf-e2e-delivery"`), `PLAN.md`, `RETRO.md` (with an `## Actions` data row), a product folder with `product/factory/` referenced by `state/origin` (`product: <product>\n`), and two worktrees (`wt/app/feat-a` with one feature commit and `wt/app/_integration`); run every child binary call with an isolated environment (`PATH` containing only `git` and `sh`, empty `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SDK_DISABLED`, `HOME` in `t.TempDir()`, `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_NOSYSTEM=1`, `HERDR_PANE_ID` set to the orchestrator pane or `""`). Drive the binary through `item add A`, `merge request A`, `git merge --no-ff` into `_integration`, and `merge done A`; then push `_integration` `HEAD` (`<mergedHead>`) to bare origin `refs/heads/main` and fetch in the operator checkout so both worktrees are 0 commits ahead of `origin/main` before the first `factory close`. Assert: (1) first `factory close` exits 0 and prints `wt/app/feat-a: stays. In the log its item, A at integrated, is not over`, `wt/app/_integration: stays. The log has 1 item(s) that are not over`, `worktrees of wt/: 2 still needed, 0 not needed and still there, 0 removed`, and no `commit(s) that origin/main does not have`; (2) `factory delivery merged <mergedHead[:7]> --link "https://example.test/pr/1"` exits 0 with empty stderr and stdout `delivered: A\n`; (3) `factory log verify` exits 0, `board/events.jsonl` holds `delivery.merged` with 40-digit `<mergedHead>`, and `board/STATUS.md` shows `A` at `delivered`; (4) second `factory close` exits 0 and prints `wt/app/feat-a: not needed any more`, `wt/app/_integration: not needed any more`, and `worktrees of wt/: 0 still needed, 2 not needed and still there, 0 removed`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_EndToEnd_DeliveryMerged$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_EndToEnd_DeliveryMerged"
+      timeout: 15m
+    - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'factory: standard library only'"]
+      expect_output: "factory: standard library only"
+    - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+      expect_output: "gofmt and go vet: clean"
+    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+      expect_output: "no test waits whole seconds"
+    - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
+      expect_output: "no built binary tracked"

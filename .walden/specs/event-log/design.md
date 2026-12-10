@@ -1,16 +1,17 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T02:20:38Z
-last_modified: 2026-12-10T02:20:38Z
-approved_fingerprint: sha256:df8e2a1bce2141c5056c28e6b27c3801351062ae955ead735f2317d97f2300b3
-source_requirements_approved_at: 2026-12-09T22:50:56Z
-source_requirements_fingerprint: sha256:49d129fd742a964426f9d344e17f4679831489745410f14e709e422c6971ab8c
+approved_at: 2026-12-10T19:59:43Z
+last_modified: 2026-12-10T19:59:43Z
+approved_fingerprint: sha256:38eeeb21411b7e6dd635d173f2e72dec7d3d9a442e7f037b49b458d409e3c3b5
+source_requirements_approved_at: 2026-12-10T19:33:10Z
+source_requirements_fingerprint: sha256:b95c1fed58b2e0c90369a357321b124e87c0c0c5983ea677637194b3984a2bd4
 ---
 
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
 
 ## Architecture
 
@@ -74,7 +75,7 @@ The step words are one more table in the same file, `steps`: for each step, the 
 Four functions of `internal/board`, and no other path changes a `State`:
 
 - `Prepare(s *State, in Event) (Event, error)` turns what a caller asks for into the event that will be written. It refuses a caller type that is not in the table or whose `caller` is false (`R4.AC1`, `R4.AC9`), a `Seq` other than 0 or an `At` other than `""`, and any field marked `bySystem` (`R4.AC8`). It then sets those fields from the state: each finding's `id`, `<round>.<n>` with `n` after the findings of the same scope and round (`R6.AC1`); `counts` (`R6.AC2`); the question `number` (`R6.AC3`). `seq` and `at` are set by `eventlog`, which owns the clock.
-- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), after `round.closed` only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` pass (`R5.AC16`), so that an append to a closed round can still remove a cut line (`R3.AC3`), and a `log.opened` stands at `seq` 1 and nowhere else (`R5.AC17`). `Prepare` refuses the types and fields that only the binary writes (`R4.AC8`, `R4.AC9`); `Check` accepts them, so the events that the binary wrote pass when the log is read again. An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
+- `Check(s *State, e Event) error` decides whether a complete event can follow the state: the actor (`R4.AC7`), the item rule (`R4.AC5`, `R5.AC1`, `R5.AC2`), the fields and their values (`R4.AC2` to `R4.AC4`), the sizes and UTF-8 (`R4.AC6`, `R4.AC7`), the `bySystem` values equal to what `Prepare` would give, then the rules of R5 against the state, among them the rules of review steps: `step.done` of a review step is refused and names `review.round` (`R5.AC13`), a `review.round` needs an open review step in its scope (`R5.AC14`) and a round 0 exactly when that step is `round0` (`R5.AC15`), after `round.closed` only `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` and `log.repaired` pass (`R5.AC16`), so that an append to a closed round can still remove a cut line (`R3.AC3`), a `log.opened` stands at `seq` 1 and nowhere else (`R5.AC17`), and a `delivery.merged` requires at least one item in `s.Items` whose phase is `integrated` (`R5.AC18`). `Prepare` refuses the types and fields that only the binary writes (`R4.AC8`, `R4.AC9`); `Check` accepts them, so the events that the binary wrote pass when the log is read again. An `approval` of `design` or `tasks` needs a `ref` to a round 0 of its item whose `on` is its phase (`R5.AC9`, `R5.AC12`). `seq` must be `s.LastSeq + 1` and `at` not earlier than `s.LastAt` (`R9.AC2`).
 - `Apply(s *State, e Event) error` calls `Check`, and changes the state only when it passes, so a refused event leaves the state as it was.
 - `Fold(events []Event) (*State, error)` starts from an empty state and calls `Apply` for each event in turn. The first refusal ends it, with an error that names the `seq` and the check (`R7.AC10`).
 
@@ -155,6 +156,8 @@ The lock file and the log are two files: a reader opens the log without the lock
 
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py` and replaces it with `bin/factory status` (`factory-status`, item A), which reads phases directly from `board.State` via `internal/round`. `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) no longer opens `../../scripts/status.py` to compare against `PHASES`; it asserts directly that the set of phases produced by `board.Apply` across the full walk of `R8.AC1` is exactly the eleven words named by `R8.AC3`. No runtime code in `internal/board`, `internal/eventlog`, or `internal/cli` changes for this revision.
 
+**Revision `delivery-merged` (2026-12-10).** Adds `case "delivery.merged":` to `internal/board/check.go#checkType`, checking a pure helper `hasIntegrated(s)` over `s.Items`: when no item has `Phase == phaseIntegrated`, `checkType` returns `refuse("type", "no item has phase %s", phaseIntegrated)` (`R5.AC18`). No fields of `delivery.merged` (`R4`), no `State` fields (`R7`), and no phase transition rules (`R8.AC2`) change, and log format 1 (`C6`) holds unchanged. Because `eventlog.Append` and `eventlog.Verify` both call `board.Apply`, the check runs under `state/events.lock` at append time and during `factory log verify`.
+
 ### Verify
 
 `Verify(dir)` reads the log once, with no lock and no write (`R9.AC5`). It decodes every line and checks it against the state of the valid lines before it: before line `n` it sets `LastSeq` of that state to `n - 1`, so the rule of `Check` on `seq` becomes "`seq` equals the line number", and one wrong `seq` is reported once instead of shifting every line after it. `at` must not go back, and `Check` must pass. A line that fails is reported with its number and the error, and left out of the state, so later lines are checked against the rest (`R9.AC2`). A factory folder without `board/` is a refusal, not an empty log. A cut line is reported with its bytes (`R9.AC3`). When a line was reported, the output ends with the remedy line (`R9.AC6`). `Report{Events int; LastSeq int64; Problems []Problem; Cut int}`.
@@ -198,6 +201,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **`seq` from the line count (chosen) or a counter file.** A counter file is one more write that can disagree with the log after a crash. The last `seq` comes from reading the log, which the append does anyway.
 - **The lock on the log itself (rejected) or on `state/events.lock` (chosen).** The design of the round names `state/events.lock`. A separate file also lets a later stage truncate the log in a repair without moving the lock, and it lets readers open the log without meeting the lock.
 - **The version from `-ldflags -X` at build time (rejected) or embedded from `SKILL.md` (chosen).** `-ldflags` needs every build to pass it, `go test` included, and adds the version to `install.sh`. Embedding needs one Go file at the root of the repository.
+- **Checking for an `integrated` item on `delivery.merged` inside `internal/board/check.go#checkType` (chosen) or only in `internal/cli` (rejected).** The rule depends solely on the event and `State.Items`, so placing it in `board.Check` enforces it atomically under `state/events.lock` and lets `factory log verify` catch invalid `delivery.merged` lines too. Keeping `delivery.merged` without a `repo` field preserves format 1 (`C6`) and existing views (`board-views`).
 
 ## Simplicity And Elegance Review
 
@@ -220,6 +224,7 @@ The factory folder is `--factory` when given. Otherwise it is the parent of the 
 - **A reviewer that never submits its round** keeps its review step open: there is no `step.done` for it (`R5.AC13`). The orchestrator assigns the step again or to another agent, which replaces the open step.
 - **The phase of `fixes`** depends on the last review round. A `fixes` of the spec after a code review would show `implementation`. No such step exists in the process of the round: a specification sent back after code review goes through a revision, with steps `requirements`, `design` or `tasks`.
 - **`os.Executable` on Linux** resolves symbolic links. That is why `main` prefers `os.Args[0]` when it holds a path.
+- **A multi-repository delivery recorded twice in a row.** Because `delivery.merged` moves every `integrated` item to `delivered` (`R8.AC2`), an immediate second `delivery.merged` finds zero `integrated` items and is refused (`R5.AC18`). In a multi-repository round where all items integrate together, the assistant records `delivery.merged` once the delivery merges (carrying extra pull-request links in `text`); staged deliveries where later items reach `integrated` still pass `R5.AC18`.
 
 ## Verification Plan
 
@@ -283,6 +288,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R5.AC15` | round 1 and 0 with `round0` open; round 0 with `review` open | error or nil | stated | example | inner loop | none |
 | `R5.AC16` | `item.assigned`, `question.asked`, `signal`, `agent.stopped`, `log.repaired` by `factory` after `round.closed`; and, in `internal/cli`, `eventlog.Append` of a `note` to a log that ends with `round.closed` and 30 cut bytes, then `Main` with `log verify` | error or nil; the last two lines of the log; exit code of `log verify` | stated: `log.repaired` 30, then the note; exit 0 | example | inner loop | none |
 | `R5.AC17` | `Fold` of a log starting with a `note`; with a second `log.opened` at `seq` 4 | error | stated: `seq` 1; `seq` 4 | example | inner loop | none |
+| `R5.AC18` | `Apply` of `delivery.merged` on an empty log, with items in `review`/`ready` only, with an `integrated` item, immediately again after `delivered`, and again after a second item reaches `integrated` (`internal/board/check.go#checkType`) | returned `*board.Error` or `nil` | stated: refused on field `type` naming `integrated` when 0 items are `integrated`; accepted whenever at least 1 item is `integrated` | example | inner loop | none |
 | `R6.AC1` | `Prepare` after rounds 0 of A (5, then 2 findings) and of B | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC2` | `Prepare` after a round with major, minor, minor, nit | the prepared event | stated: written by hand | example | inner loop | none |
 | `R6.AC3` | `Prepare` after three `question.asked` | the prepared event | stated: written by hand | example | inner loop | none |
@@ -326,7 +332,7 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 | `R2` | `eventlog.Append`, the lock on `state/events.lock`, the file-system seam, the follow-up; tests with hooks and child processes |
 | `R3` | `eventlog.Read` skips the cut line; `Append` step 5 truncates it and writes `log.repaired`; tests on a log with 30 cut bytes |
 | `R4` | the table of types in `internal/board/types.go`, `Prepare` and `Check`; one test per criterion |
-| `R5` | `Check` against the `State`; tests that fold hand-written events |
+| `R5` | `Check` against the `State` (`internal/board/check.go#checkType`, including `R5.AC18` for `delivery.merged`); tests that fold hand-written events |
 | `R6` | `Prepare`; tests with hand-written ids, counts and numbers |
 | `R7` | `State`, `Apply`, `Fold`; the differential test of `R7.AC1` |
 | `R8` | the table `steps` and `Apply`; the walk test (`internal/board/phase_test.go`) verifying the exact 11 phase words without reading removed `scripts/status.py` |
@@ -351,3 +357,4 @@ Review of the drafted design. Go 1.22 (the `go` line of `C2`; the machine has 1.
 - `internal/cli/commands.go`, the table of commands: stage-1 items B and D and stage-2 items A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) add their rows.
 - `SKILL.md` is read by `skill.go` and changed by item E (`readers-out`, updating docs) and item R (`release-0-5-0`, bumping version). No conflict: `event-log` changes no line of it, and the test of `R10.AC4` reads the version from the file.
 - **Stage-2 revision `readers-out` (item E) merge order:** E depends on M (`one-marker`, merged at `7886754`) and merges **after A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) are integrated**. In this revision E edits `internal/board/phase_test.go` (not touched by A–D or M) and `tests/init.test.sh` (used by task 6, repointed from removed scripts to `bin/factory status`/`metrics`/`preflight`, not touched by A–D).
+- **Revision `delivery-merged` (K1) merge order:** `.walden/specs/event-log/{requirements,design,tasks}.md`, `internal/board/check.go`, and `internal/board/check_test.go` are shared with K2 (`done-integration`, which revises `event-log` next). **K1 merges first** (Queue order); K2 merges `delivery-merged` into its own worktree before revising `event-log`. `internal/cli/commands.go` is also shared with K1's `factory-commands` revision and stage-3 items F (`factory-lock`), G (`factory-worktree`), H (`factory-agents`), and I (`factory-setup`); **K1 merges first**.

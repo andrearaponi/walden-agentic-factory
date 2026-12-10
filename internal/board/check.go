@@ -151,6 +151,10 @@ func checkType(s *State, e Event, data map[string]any) error {
 		if !s.items[*e.Item].mergeRequested {
 			return refuse("type", "item %q has no merge.requested after its last item.assigned", *e.Item)
 		}
+	case "delivery.merged":
+		if !hasIntegrated(s) {
+			return refuse("type", "no item has phase %s", phaseIntegrated)
+		}
 	case "round.hold":
 		if s.Status == statusHeld {
 			return refuse("type", "the round is held already")
@@ -175,6 +179,15 @@ func checkApproval(s *State, e Event, phase string) error {
 		return refuse("ref", "%d is not a round 0 of item %q on %s", *e.Ref, *e.Item, phase)
 	}
 	return nil
+}
+
+func hasIntegrated(s *State) bool {
+	for _, item := range s.Items {
+		if item.Phase == phaseIntegrated {
+			return true
+		}
+	}
+	return false
 }
 
 func scopeName(item *string, roundStep string) string {
