@@ -40,6 +40,11 @@ var examples = []struct{ name, call string }{
 	{"validate-ci", `factory validate-ci wt/app/feat-a`},
 	{"lock", `factory lock wf-suite -- tests/run.sh`},
 	{"close", `factory close`},
+	{"worktree main", `factory worktree main app /path/to/app`},
+	{"worktree add", `factory worktree add app /path/to/app feat-a`},
+	{"worktree integration", `factory worktree integration app /path/to/app`},
+	{"worktree list", `factory worktree list`},
+	{"notify", `factory notify "A: decision needed" "Choose option A or B"`},
 	{"help", `factory help reviewer`},
 }
 
