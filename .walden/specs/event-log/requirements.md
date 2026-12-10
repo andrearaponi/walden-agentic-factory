@@ -1,15 +1,16 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:56Z
-last_modified: 2026-12-09T22:50:56Z
-approved_fingerprint: sha256:49d129fd742a964426f9d344e17f4679831489745410f14e709e422c6971ab8c
+approved_at: 2026-12-10T19:33:10Z
+last_modified: 2026-12-10T19:33:10Z
+approved_fingerprint: sha256:b95c1fed58b2e0c90369a357321b124e87c0c0c5983ea677637194b3984a2bd4
 ---
 
 # Requirements Document
 
 <!-- assumed: the phases of this specification are approved by the operator's assistant, after the reviewer's reading (decision of the round, 2026-12-07). A first approval of these requirements, given by the spec agent before it knew that decision, is replaced by the approval of this revision. -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
 
 ## Introduction
 
@@ -18,6 +19,8 @@ Today the state of a round lives in Markdown that agents type: the Items table o
 This feature is the first piece of stage 1. It adds the Go module of the repository, the log file and the way to append to it, the types of event and their checks, the one function that turns the log into the state of the round, the command `factory log verify`, and the rule that every command of the binary follows for its help, its usage and its exit status. The commands with which agents write events (`board` commands), the Markdown views and `factory wait` are three other features of the round, and they build on this one.
 
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 replaces the legacy Python and Bash readers (`status.py`, `view.py`, `metrics.py`, `approve.sh`, `preflight-delivery.sh`, `validate-ci-walden.sh`, `close.py`) with commands of `bin/factory` (`factory-status`, `factory-metrics`, `factory-checks`, `factory-close`) that read `board/events.jsonl` directly through this feature's state function. `R8.AC3` keeps its exact eleven phase words, and its acceptance check no longer reads `PHASES` from the removed `scripts/status.py`.
+
+**Revision `delivery-merged` (2026-12-10).** `R5.AC18` refuses a `delivery.merged` event when no item in the state has phase `integrated`, so that an accidental or duplicate delivery record cannot append a no-op event while items stay before `integrated` or already `delivered`. The fields of `delivery.merged` (`R4`), format 1 (`C6`), and the phase transition (`R8.AC2`) stay unchanged.
 
 In this document:
 
@@ -233,6 +236,8 @@ The types and the fields of their `data`. A name followed by `?` may be left out
     - Acceptance check: after `round.closed`, an `item.assigned` and a `question.asked` are refused, and a `signal`, an `agent.stopped` and a `log.repaired` by `factory` are accepted; a log whose last event is `round.closed`, followed by 30 cut bytes, gets after an append of a `note` the lines `log.repaired` with `{"removed_bytes": 30}` and then the note, and `factory log verify` on it exits 0.
 17. `R5.AC17` IF the first event of the log is not a `log.opened`, or a `log.opened` stands anywhere else, THEN the system SHALL refuse that event.
     - Acceptance check: the state function of a log whose first event is a `note` returns an error naming `seq` 1; of a log with a second `log.opened` at `seq` 4, an error naming `seq` 4; `factory log verify` reports the same lines.
+18. `R5.AC18` IF a `delivery.merged` comes when no item has phase `integrated`, THEN the system SHALL refuse it.
+    - Acceptance check: in a log with no items, with items only in `review` or `ready`, and after a first `delivery.merged` has moved every `integrated` item to `delivered`, `delivery.merged` is refused; with at least one item in `integrated`, `delivery.merged` is accepted, including a second `delivery.merged` after another item reaches `integrated`.
 
 ### R6 Values that the binary sets
 
