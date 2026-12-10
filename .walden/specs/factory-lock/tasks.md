@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:35:43Z
+last_modified: 2026-12-10T20:40:04Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
