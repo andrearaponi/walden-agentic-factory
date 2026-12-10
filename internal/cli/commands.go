@@ -33,6 +33,7 @@ func init() {
 		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand,
 		approveCommand, mergeRequestCommand, mergeDoneCommand,
 		showCommand, statusCommand, viewCommand, metricsCommand, preflightCommand, validateCICommand, lockCommand, closeCommand,
+		agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
 		helpCommand, inboxCommand, waitCommand)
 }
 

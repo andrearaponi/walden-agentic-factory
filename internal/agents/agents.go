@@ -195,6 +195,7 @@ func startAgent(ctx context.Context, absFactory string, opts Options, client her
 		}
 	}
 	if !started {
+		emitLifecycle(absFactory, opts, "start-failed", "ERROR", row.Name, &row, pane)
 		return fmt.Errorf("could not start %s in %s: %s", row.Name, pane, formatHerdrDetail(startErr))
 	}
 	if startErr != nil {
@@ -204,6 +205,7 @@ func startAgent(ctx context.Context, absFactory string, opts Options, client her
 		_ = client.Prompt(ctx, row.Name, fmt.Sprintf("Read %s now: it is your role in this factory. Then wait for work.", roleFile))
 	}
 	fmt.Fprintf(opts.stdout(), "started  %-26s %-13s %s\n", row.Name, row.Role, pane)
+	emitLifecycle(absFactory, opts, "start", "INFO", row.Name, &row, pane)
 	return nil
 }
 
@@ -318,7 +320,11 @@ func Up(ctx context.Context, opts Options, dryRun bool) error {
 			return err
 		}
 	}
-	return List(ctx, opts)
+	if err := List(ctx, opts); err != nil {
+		return err
+	}
+	launchTelemetryDaemon(ctx, absFactory, opts)
+	return nil
 }
 
 // List prints every row of team.tsv with its recorded pane and live Herdr state.
@@ -530,6 +536,7 @@ func Remove(ctx context.Context, opts Options, name string, force bool) error {
 		_ = client.PaneClose(ctx, rec.Pane)
 	}
 
+	pane := rec.Pane
 	delete(panes, name)
 	if err := SavePanes(absFactory, panes); err != nil {
 		return err
@@ -545,5 +552,6 @@ func Remove(ctx context.Context, opts Options, name string, force bool) error {
 		return err
 	}
 	fmt.Fprintf(opts.stdout(), "removed  %s (its row in team.tsv is off; `factory agents add %s` brings it back)\n", name, name)
+	emitLifecycle(absFactory, opts, "remove", "INFO", name, nil, pane)
 	return nil
 }

@@ -40,6 +40,11 @@ var examples = []struct{ name, call string }{
 	{"validate-ci", `factory validate-ci wt/app/feat-a`},
 	{"lock", `factory lock wf-suite -- tests/run.sh`},
 	{"close", `factory close`},
+	{"agents up", `factory agents up --dry-run`},
+	{"agents add", `factory agents add implementer3 --like implementer`},
+	{"agents remove", `factory agents remove implementer3`},
+	{"agents list", `factory agents list`},
+	{"agents kinds", `factory agents kinds --json`},
 	{"help", `factory help reviewer`},
 }
 

@@ -50,6 +50,11 @@ var permissions = map[string][]string{
 	"validate-ci":   {anyone},
 	"lock":          {anyone},
 	"close":         {assistant},
+	"agents up":     {assistant},
+	"agents add":    {assistant},
+	"agents remove": {assistant},
+	"agents list":   {anyone},
+	"agents kinds":  {assistant},
 	"help":          {anyone},
 }
 

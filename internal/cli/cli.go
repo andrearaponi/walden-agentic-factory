@@ -213,6 +213,13 @@ func mainGroup(env Env, group, rest []string) int {
 	prefix := strings.Join(append([]string{"usage: factory"}, group...), " ")
 	usage := prefix + " <command> [options]"
 	args, err := parse(newFlagSet(), rest)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		fs := newFlagSet()
+		fs.String("factory", "", "")
+		if _, helpErr := parse(fs, rest); errors.Is(helpErr, flag.ErrHelp) {
+			err = flag.ErrHelp
+		}
+	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		fmt.Fprintf(env.Stdout, "%s\n\ncommands:\n", usage)
