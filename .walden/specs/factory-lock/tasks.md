@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:34:29Z
+last_modified: 2026-12-10T21:49:05Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -223,7 +223,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R7_AC9_"
       covers: ["R7.AC9"]
 
-- [ ] 9. Wire `factory lock` in `internal/cli`, prove 0.5.0 interoperability (`R4.AC10`), and enforce cross-compile, timing, hygiene, and lint guards
+- [x] 9. Wire `factory lock` in `internal/cli`, prove 0.5.0 interoperability (`R4.AC10`), and enforce cross-compile, timing, hygiene, and lint guards
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R4.AC10`, `R7.AC5`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C1`, `C2`, `C3`, `C4`, `C5`
   - Design: Architecture ("CLI parsing before `--` and `Env.Notify` (`internal/cli`)", "Shared files and merge order"), Options Considered (4), Verification Plan
   - Notes: Create `internal/cli/lock.go` (`lockCommand` with `SplitDash: true`, `Args: [2]int{1, 1}`, `--timeout`, `--run-timeout`, `--poll`, `--recover`, `--clear`; `runLock` validating `ValidResource`, mode exclusivity refusing `c.HasDash` or visited `--timeout`/`--run-timeout`/`--poll` with `--recover`/`--clear`, requiring `c.HasDash && len(c.DashArgs) > 0` in run mode, calling `ParseSeconds` and printing one `with-lock:` line with `exitStatus(2)` on error, never calling `c.caller` or `c.Env.Herdr`, and calling `lock.Execute(opts)`). Register `lockCommand` in `internal/cli/commands.go`, `"lock": {anyone}` in `internal/cli/perm.go`, and `{"lock", "factory lock wf-suite -- tests/run.sh"}` in `internal/cli/help.go` (right after `validate-ci`, before `close` and `help`). Update `internal/cli/help_test.go`: in `TestCommands_R11_AC4_HelpWithExamples`, insert `"--help"` before `"--"` when an example contains `"--"` (else append at end), and in `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` include `"lock"` in every role's expected list (`C2`). Add `internal/cli/lock_test.go` proving `R1.AC1`–`R1.AC7` (including `--help`, `-h`, `factory --help`, `factory help <role>` for all 6 roles, and zero Herdr calls across agent, foreign, and unset panes) plus `TestLock_R7_AC5_CLINoSpan` (proving `--help`, `-h`, and exit 2 invalid-arg calls with telemetry enabled emit zero `lock.run` spans). Copy unmodified 0.5.0 `scripts/with-lock.sh` to `internal/lock/testdata/with-lock-0.5.0.sh` (question 3 default A) and add `internal/lock/interop_test.go` (`TestLock_R4_AC10_Interop050`) compiling `./cmd/factory` into `t.TempDir()` and running `factory lock` alongside `internal/lock/testdata/with-lock-0.5.0.sh` against one shared `LOCK_DIR` (proving mutual exclusion, 0.5.0-ahead-of-0.6.0 FIFO even with OS watch wakeup, 0.6.0-ahead-of-0.5.0 FIFO, and cross-binary dirty refusal exit 76 + `--recover` + `--clear` in both directions). Enforce `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./internal/lock`, `GOOS=darwin go build ./cmd/factory` (verifying `watcher_darwin.go` compiles and vets cleanly), stdlib-only `go.mod` (`./cmd/factory` depends on `internal/lock` and `internal/spool`), zero `time.Sleep` and `// clock-bound` on all `time.(Second|Minute|Hour)` in new/modified `*_test.go`, no tracked binary, and `bash tests/lint.sh`.

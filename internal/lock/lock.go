@@ -87,9 +87,8 @@ type runner struct {
 	stdout    io.Writer
 	stderr    io.Writer
 
-	sigCh          <-chan os.Signal
-	ownSigCh       chan os.Signal
-	ignoredSignals bool
+	sigCh    <-chan os.Signal
+	ownSigCh chan os.Signal
 
 	turn int
 
@@ -218,28 +217,19 @@ func (r *runner) setupSignals() {
 	r.sigCh = ch
 }
 
-// ignoreSignals masks SIGHUP, SIGINT, and SIGTERM atomically when using real OS
-// signals (never calling signal.Stop first, avoiding any SIG_DFL kill window).
+// ignoreSignals stops acting on SIGHUP, SIGINT, and SIGTERM while keeping
+// r.ownSigCh registered with signal.Notify until Execute returns. That masks
+// real OS signals atomically across $POST and lock.run emission with zero
+// SIG_DFL kill window and without setting SIG_IGN (which child processes would
+// inherit across fork/exec in multi-call processes such as go test).
 func (r *runner) ignoreSignals() {
-	if r.opts.Signals == nil {
-		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
-		r.ignoredSignals = true
-	}
+	r.sigCh = nil
 }
 
 func (r *runner) cleanupSignals() {
 	if r.ownSigCh != nil {
 		signal.Stop(r.ownSigCh)
 		r.ownSigCh = nil
-	}
-	if r.ignoredSignals {
-		// Go's signal.Reset alone does not undo signal.Ignore (SIG_IGN); re-registering
-		// briefly before Reset restores SIG_DFL so subsequent child processes in the same
-		// Go process (e.g. tests calling Execute repeatedly) do not inherit SIG_IGN.
-		tmp := make(chan os.Signal, 1)
-		signal.Notify(tmp, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
-		signal.Reset(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
-		r.ignoredSignals = false
 	}
 }
 
