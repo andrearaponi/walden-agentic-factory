@@ -168,23 +168,43 @@ func TestCommands_R14_AC1_DeliveryMergedFieldsAndFiles(t *testing.T) {
 }
 
 func TestCommands_R14_AC2_DeliveryMergedPrintsDeliveredIDs(t *testing.T) {
-	f := newFixture(t)
-	head := f.integrateItem("A", "walden-factory", "feat-a")
-	f.addItem("B", "feat-b", "feat-b", "walden-factory")
-	f.assigned("B", "wf-reviewer", "review", "code")
-	headC := f.integrateItem("C", "walden-factory", "feat-c")
-	_ = head
+	t.Run("alphabetical item order", func(t *testing.T) {
+		f := newFixture(t)
+		f.integrateItem("A", "walden-factory", "feat-a")
+		f.addItem("B", "feat-b", "feat-b", "walden-factory")
+		f.assigned("B", "wf-reviewer", "review", "code")
+		headC := f.integrateItem("C", "walden-factory", "feat-c")
 
-	r := f.ok(noPane, "delivery", "merged", headC)
-	if r.stderr != "" {
-		t.Fatalf("unexpected stderr: %q", r.stderr)
-	}
-	if r.stdout != "delivered: A, C\n" {
-		t.Fatalf("stdout = %q, want %q", r.stdout, "delivered: A, C\n")
-	}
-	if strings.Contains(r.stdout, "B") {
-		t.Fatalf("stdout unexpectedly names B: %q", r.stdout)
-	}
+		r := f.ok(noPane, "delivery", "merged", headC)
+		if r.stderr != "" {
+			t.Fatalf("unexpected stderr: %q", r.stderr)
+		}
+		if r.stdout != "delivered: A, C\n" {
+			t.Fatalf("stdout = %q, want %q", r.stdout, "delivered: A, C\n")
+		}
+		if strings.Contains(r.stdout, "B") {
+			t.Fatalf("stdout unexpectedly names B: %q", r.stdout)
+		}
+	})
+
+	t.Run("non-alphabetical item.added order", func(t *testing.T) {
+		f := newFixture(t)
+		f.integrateItem("C", "walden-factory", "feat-c")
+		f.addItem("B", "feat-b", "feat-b", "walden-factory")
+		f.assigned("B", "wf-reviewer", "review", "code")
+		headA := f.integrateItem("A", "walden-factory", "feat-a")
+
+		r := f.ok(noPane, "delivery", "merged", headA)
+		if r.stderr != "" {
+			t.Fatalf("unexpected stderr: %q", r.stderr)
+		}
+		if r.stdout != "delivered: C, A\n" {
+			t.Fatalf("stdout = %q, want %q", r.stdout, "delivered: C, A\n")
+		}
+		if strings.Contains(r.stdout, "B") {
+			t.Fatalf("stdout unexpectedly names B: %q", r.stdout)
+		}
+	})
 }
 
 func TestCommands_R14_AC3_DeliveryMergedWrongHead(t *testing.T) {
