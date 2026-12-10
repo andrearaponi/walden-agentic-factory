@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:30Z
-last_modified: 2026-12-10T03:56:25Z
+last_modified: 2026-12-10T04:17:30Z
 approved_fingerprint: sha256:8262959b09ea485d7ada5b8e87a3276afac66e80ff7ed2b3e47b0a341e1ce997
 source_design_approved_at: 2026-12-10T02:20:39Z
 source_design_fingerprint: sha256:84be3d7105cf9e8216823a422494f24012ccf4adbaab1131de38a23bd3709a20
@@ -343,7 +343,7 @@ Conventions of every task below:
       covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R6.AC8", "R6.AC9", "R6.AC10", "R7.AC1", "R7.AC2", "R7.AC3", "R7.AC4", "R7.AC5", "R7.AC6", "NFR2", "NFR3"]
       timeout: 15m
 
-- [ ] 13. Remove the 7 stage-0 scripts and 6 Bash test files atomically with updating telemetry documents, `references/lessons.md`, remaining doc/template callers, `tests/lint.sh`, and `tests/lint.test.sh` (revision `readers-out`)
+- [x] 13. Remove the 7 stage-0 scripts and 6 Bash test files atomically with updating telemetry documents, `references/lessons.md`, remaining doc/template callers, `tests/lint.sh`, and `tests/lint.test.sh` (revision `readers-out`)
   - Requirements: `R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `C4`, `C5`
   - Design: Architecture (revision `readers-out`, "`tests/lint.sh`", "`tests/lint.test.sh`", stage-2 preflight bootstrap constraint), Verification Plan, Testability Matrix (`R3.AC6`, `R4.AC3`, `R4.AC5`, `R4.AC6`)
   - Notes: Perform the script/test removal and the document/lint updates together so `tests/lint.sh` (`R4.AC5` Scripts table vs. `scripts/` and the `bin/` document check) passes in one atomic transition: remove `scripts/{status.py,view.py,metrics.py,approve.sh,preflight-delivery.sh,validate-ci-walden.sh,close.py}` and `tests/{status,view,metrics,approve,preflight,close}.test.sh`; update `references/running.md` (section 11, `R3.AC6`, all legacy `status.py --json` rows of the catalog table including `factory.disk.min_free_gb`, and `approve`/`preflight`/`close` rows), `SKILL.md` (Scripts table and step 6), all 27 legacy `bin/` lines in `references/lessons.md` (present-tense rules/backlog to `bin/factory ...`; the 4 historical past-round bullets in sections 5, 8, and 10 dropping the `bin/` prefix), and all remaining doc/template/role/asset callers so `tests/lint.sh` passes; update `tests/lint.sh` so its `bin/<name>.(py|sh)` document existence check excludes only `CHANGELOG.md` (keeping `references/lessons.md` checked) and its `R3.AC6` check asserts `bin/factory status` and `bin/factory close`; update `tests/lint.test.sh`'s `R4.AC3` contrast line to `bin/factory status --json`. Keep the 43 untouched historical/fixture/stage-1-spec lines intact (`CHANGELOG.md`, `internal/view/testdata/`, `factory-commands`, `otel-core-and-exporter`); delivery preflight runs `factory preflight --factory <0.5.0 factory folder>` (carrying the factory's `checks/`).

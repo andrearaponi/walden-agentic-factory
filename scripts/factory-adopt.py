@@ -40,7 +40,7 @@ import sys
 
 LIMIT = 2 * 1024 * 1024  # a larger file is not read to look for the paths of the round, so it is not taken
 OWN = ("hooks", "checks", "docs", "skills", "roles", "bin")  # where a round keeps what is its own
-RECORDS = ("RETRO.md", os.path.join("board", "STATUS.md"))  # of one round: bin/close.py keeps them
+RECORDS = ("RETRO.md", os.path.join("board", "STATUS.md"))  # of one round: bin/factory close keeps them
 NEVER = ("wt", "state")  # the repositories of the round, and what its scripts remember
 PRIVATE_KEY = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 
@@ -239,7 +239,7 @@ class Adoption:
         if rel.split(os.sep)[0] in NEVER:
             return "wt/ has the repositories of the round, and state/ what its scripts remember: neither is of the product"
         if rel in RECORDS:
-            return "it is the record of one round: bin/close.py keeps it in rounds/ of the product"
+            return "it is the record of one round: bin/factory close keeps it in rounds/ of the product"
         if self.round.is_script_of_the_skill(rel):
             return "it is a script of the skill, which a product does not replace"
         if rel in self.files:

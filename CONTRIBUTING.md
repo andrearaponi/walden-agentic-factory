@@ -5,7 +5,7 @@ One person maintains this project. Issues and pull requests are welcome, and an 
 ## Before you open an issue
 
 - A problem with the `walden` CLI goes to [Walden](https://github.com/andrearaponi/walden/issues), and a problem with Herdr goes to [Herdr](https://github.com/herdrdev/herdr/issues).
-- For a problem with a round or with a script, say what you ran, what the factory did, and what you expected. Give the versions: the `version` in the front matter of the installed `SKILL.md`, `herdr --version`, `walden version`, the agent CLI with its version, and the operating system. The output of `bin/status.py` helps.
+- For a problem with a round or with a script, say what you ran, what the factory did, and what you expected. Give the versions: the `version` in the front matter of the installed `SKILL.md`, `herdr --version`, `walden version`, the agent CLI with its version, and the operating system. The output of `bin/factory status` helps.
 - A lesson of one of your rounds is welcome as an issue. A retrospective never edits the skill: it writes what the round would teach it under "To propose to the skill" of `RETRO.md`, with the evidence, and you decide whether to send it here.
 - Remove what is private first. The boards, the logs and the output of the scripts carry the names and the paths of your repositories.
 - A vulnerability is reported in private: see [SECURITY.md](SECURITY.md).

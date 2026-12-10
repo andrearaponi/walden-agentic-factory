@@ -20,7 +20,7 @@ An item is **ready** when:
 2. its end-to-end proof is green, run through the lock of the resource it uses;
 3. the last review round has no blocker and no major finding, and the reviewer's last `review` or `delta` line names the commit that each worktree is at;
 4. everything is committed locally in its worktrees. Nothing is pushed;
-5. `bin/preflight-delivery.sh <worktree> <feature>` passes on each of its worktrees: no tracked file names this machine or this factory, and the evidence is the last commit. For a maintenance item, without the feature.
+5. `bin/factory preflight <worktree> <feature>` passes on each of its worktrees: no tracked file names this machine or this factory, and the evidence is the last commit. For a maintenance item, without the feature.
 
 ## Queue
 
@@ -103,7 +103,7 @@ For the agents that the table gives to pi. <Delete this part when no agent runs 
 2. **Reproduction,** for reproduce-first items. Investigation only, nothing changes. Cause, evidence and confidence close the step `reproduction`, before the specification. The reviewer does it when free, otherwise an implementer.
 3. **Spec: Walden specification, one phase at a time.** Requirements, then the design with the testability matrix of the `walden-testability` skill anchored in it, then the tasks, with every proof run once. The spec agent brings a phase to review, commits, closes its step and ends its turn. Walden opens the review of a phase only when the phase before it is approved.
 4. **Reviewer: critical reading (round 0), before the approval and before any code.** Once on the design in review, and once on the tasks in review. Blocker and major findings go back to the spec agent, and the reviewer reads the correction.
-5. **Approval,** by whoever "Delegated approval" names: the assistant with `bin/factory approve <item> <phase>`, the spec agent with `bin/approve.sh <feature> <phase>`. The requirements are approved when they are in review. A design and a task plan are approved after a round 0 that found no blocker and no major: both commands refuse a text that round 0 did not read. Implementation starts when the tasks are approved.
+5. **Approval,** by whoever "Delegated approval" names, with `bin/factory approve <item> <phase>`. The requirements are approved when they are in review. A design and a task plan are approved after a round 0 that found no blocker and no major: the command refuses a text that round 0 did not read. Implementation starts when the tasks are approved.
 6. **Implementer: implementation.** Approved tasks with `walden task start` and `walden task complete`, local commits, the checks of the Repositories table, `walden verify`.
 7. **Reviewer: code review.** Blocker and major findings go back to the implementer, or to the spec agent when the contract itself is wrong. The loop repeats until a round finds none. Commits made after the last round get a delta pass: the reviewer reads what changed since the commit its verdict names.
 8. **Orchestrator: ready.** `bin/factory merge request <item>` marks the item ready and asks for its merge; the orchestrator tells the operator in two lines.
@@ -160,7 +160,7 @@ A worktree that more than one agent uses, such as an integration worktree, is bu
   - touch the operator's running environment: <what is running, and the commands that would restart, rebuild or erase it>;
   - print secrets, or copy them into a board or into the text of a command;
   - edit `board/STATUS.md`, an item's board, `board/events.jsonl` or the signals of `RETRO.md`: the state of the round changes only through `bin/factory`;
-  - write a path of this folder or of your home, or the name of one of this factory's scripts, in a file of a repository. A specification, a test or a document says what anyone can run on another machine. `bin/preflight-delivery.sh` refuses an item that does;
+  - write a path of this folder or of your home, or the name of one of this factory's scripts, in a file of a repository. A specification, a test or a document says what anyone can run on another machine. `bin/factory preflight` refuses an item that does;
   - edit generated or vendored files by hand: <paths>;
   - clean the machine's shared resources (images, containers, volumes, caches) beyond what this plan allows: <what, when and how>.
 - **Walden:** the state comes from the CLI (`walden status`), never from the front matter. Front matter and evidence are not edited by hand. A lesson that belongs to a repository is logged with `walden lesson log`.
@@ -211,7 +211,7 @@ Whoever approves, a design and a task plan are approved after the reviewer's rou
 - **Checks on the whole,** in the integration worktree: <lint, types, unit tests>, then the build and the end-to-end suite in one call of the lock: `bin/with-lock.sh <resource> -- sh -c '<build> && <end-to-end>'`.
 - **Manual test:** <a disposable environment | the operator's environment, after a backup and only with the operator's go>. The `tester` follows `board/checklist.md`.
 - **Release branch:** made from the integration branch, in a worktree of its own ("Worktrees"). The documentation of the delivery, the fixes of its text and the final evidence are committed there.
-- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/preflight-delivery.sh <worktree> --all` passes on that head, and nothing more is committed.
+- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/factory preflight <worktree> --all` passes on that head, and nothing more is committed.
 - **Pull requests:** <one per repository, from the integration branch | one per item and repository>. <Merge commit | squash>. Issues are referenced with "Refs". The operator sees the descriptions before the push, and merges.
 - **After the merge:** <what proves that the base branch is what was tested: for example the end-to-end suite on the base, when CI does not run it>.
 - **Then:** <the release procedure this round hands over to, or nothing>.

@@ -356,6 +356,166 @@
       "result": "passed",
       "verified_at": "2026-12-10T03:56:25Z"
     },
+    "13": {
+      "task_fingerprint": "sha256:f57c2f074fa7aa19ba4d786ed3ec510531fbe6aacbebd74c7562a8d2ec9ea231",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b536908532687787235439c45efea0d02b4c496093586e86d23d076d31011351"
+      },
+      "requirements_fingerprint": "sha256:f52f49494abfef5c64685070d209b6194857b1499f20f3bf332e79b6c049fd31",
+      "design_fingerprint": "sha256:84be3d7105cf9e8216823a422494f24012ccf4adbaab1131de38a23bd3709a20",
+      "tasks_fingerprint": "sha256:8262959b09ea485d7ada5b8e87a3276afac66e80ff7ed2b3e47b0a341e1ce997",
+      "code_identity": "sha256:b536908532687787235439c45efea0d02b4c496093586e86d23d076d31011351",
+      "tree": {
+        "commit": "1a493d3e49e9b677aaa646d7833fb0eb69f9689c",
+        "paths": {
+          ".github/ISSUE_TEMPLATE/bug_report.yml": "100644:159d4430cc4304bc5b9714623ea9c06d3576e861",
+          "CONTRIBUTING.md": "100644:60ba9784407a7179ccdad0fa769b49d880053d2b",
+          "README.md": "100644:1aabb70a0034fa2a2dd94ac977b2f9cd454d44f5",
+          "SECURITY.md": "100644:647594051f45a96b8dc5f029d6f2937e37e81532",
+          "SKILL.md": "100644:8ad1b0604da3248f317b1bf102617942ffcace02",
+          "assets/factory/PLAN.md": "100644:3e2976da8297e68bb554423baf8d4846ef4da7cd",
+          "assets/factory/RETRO.md": "100644:f03d9738b9fd635eaa587e8cd1ba56f442ee17d5",
+          "assets/factory/board/STATUS.md": "100644:5e034283cddb22130a9a0dcdc37539818ce1e98a",
+          "assets/factory/board/_ITEM.md": "100644:7b91533beb0b7ea6dffce23d1a96ad204c1c4828",
+          "assets/factory/checks/README.md": "100644:173107266fb40b2290c5b53be92bf5a80567092e",
+          "assets/factory/roles/orchestrator.md": "100644:3a39b2a9203291d57073341b5946ba9e700d6cb6",
+          "assets/factory/roles/spec.md": "100644:0f3faa4be91a99a040e84f3ccf7ee25830592127",
+          "assets/factory/skills/correct/SKILL.md": "100644:534686eb7d6e8c6ffe2dee8eb62815dd662a115a",
+          "assets/product/README.md": "100644:fed6c1e837f0ea39a47a1893109131940fa064ab",
+          "internal/cli/cli.go": "100644:e209c4fb10e39f111466b97c754ead0b9d09e0dd",
+          "internal/eventlog/round.go": "100644:0080feca2a93bb4a2b4f8a61e0f4dc1e8d0095f3",
+          "references/agent-clis.md": "100644:734cac9e224e011daf9f36a3ee645f1c0ae285ab",
+          "references/integration-and-delivery.md": "100644:ce6a0c571cc6333850c776099b78e244b9be01fe",
+          "references/interview.md": "100644:906857b2281bc36af961ec8a5a4a625471e0a421",
+          "references/lessons.md": "100644:7b872d3453df4606abff40ac1ce59a4d03cbcc40",
+          "references/running.md": "100644:b45390d4ab7803307967aed29ec33096349f5f32",
+          "scripts/approve.sh": "",
+          "scripts/close.py": "",
+          "scripts/factory-adopt.py": "100755:2146f3457ec7ee4f84e250e83ed2597e6e1fd8e1",
+          "scripts/factory-init.sh": "100755:838493bfc7713b4f661962858cd55b301fc16cd2",
+          "scripts/metrics.py": "",
+          "scripts/preflight-delivery.sh": "",
+          "scripts/status.py": "",
+          "scripts/telemetry_board.py": "100755:511f9fd21329010758566fa0919d329032bb6c64",
+          "scripts/telemetry_core.py": "100755:ec5b7d4f49ec0f112ca43fc29aa073516e361f86",
+          "scripts/telemetry_emit.py": "100755:f56bcb6341011b74ff42b9a9a7c15701ee157878",
+          "scripts/telemetry_session.py": "100755:d97331fd3a5da340ac1f68b9d5aebba3a645e85c",
+          "scripts/validate-ci-walden.sh": "",
+          "scripts/view.py": "",
+          "scripts/with-lock.sh": "100755:427a7b53feff04c516e56a21387e723ebbe4d8b1",
+          "tests/adopt.test.sh": "100755:7672036ac63e0b65efcb38124c6693e1bfb117c9",
+          "tests/approve.test.sh": "",
+          "tests/close.test.sh": "",
+          "tests/lib.sh": "100644:3592277de35f6e6f5d2f3030a67db0ba9efd4e4c",
+          "tests/lint.sh": "100755:8d3c7cb5e61ee210a0779ad94441c59d9da5bc25",
+          "tests/lint.test.sh": "100755:2b8b48044d16e475cc8508070252c4d8391a3acd",
+          "tests/metrics.test.sh": "",
+          "tests/preflight.test.sh": "",
+          "tests/product.test.sh": "100755:d3e6cde168319ed190a1a915276e7eb9f950c641",
+          "tests/servers.test.sh": "100755:722f4b3653fbe9183cd0c58ef3346694d9e061f4",
+          "tests/status.test.sh": "",
+          "tests/view.test.sh": ""
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:a7f03bc8ce9fccd4b784a311b9185dbd8b16422d82a83b32507ec77c24cb5bf7",
+          "C5": "sha256:6d9ad5e092cc706e2fc47aad998cb281b3edcfc04cb67550e7c802344ac81973",
+          "R3.AC6": "sha256:f755e2fcdacc9c7d5de05b26a7bfd1b363e30d64a76651390d4631be58915b0c",
+          "R3.AC9": "sha256:d781b8919d5415c4f8d91890c3b03f5b6be221161b28a20702bcf9e4e4d80435",
+          "R4.AC3": "sha256:a4e79090734a2951c1686b97b59a2ab905507c4ed22ed9edb63c671261660a70",
+          "R4.AC5": "sha256:77cf1b81dcc741222a63bfad0434bb01fce027f06a822d806c5f62318790a572",
+          "R4.AC6": "sha256:f0b89f8d2838e3652566c5903eb8702c87cb80766dcd10aba0cdac6e097f20a2"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "for f in scripts/status.py scripts/view.py scripts/metrics.py scripts/approve.sh scripts/preflight-delivery.sh scripts/validate-ci-walden.sh scripts/close.py tests/status.test.sh tests/view.test.sh tests/metrics.test.sh tests/approve.test.sh tests/preflight.test.sh tests/close.test.sh; do if [ -e \"$f\" ]; then echo \"still present: $f\"; exit 1; fi; done; echo '7 stage-0 scripts and 6 test files removed'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8709361d1ea5a2f8b6cb1285c5ebc38e1ed8384fd5e19e504de8e2470b1de9ad",
+          "duration_ms": 1
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'bin/(status|view|metrics|close)\\.py|bin/(approve|preflight-delivery|validate-ci-walden)\\.sh' references/running.md SKILL.md references/lessons.md tests/lint.sh tests/lint.test.sh; then exit 1; fi; echo 'telemetry docs and lint use bin/factory'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e29eafbda2da08a98af76215dcbbdfddca0940e809971161244e4dce2e2a75cc",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -Fq 'bin/factory status' tests/lint.sh \u0026\u0026 grep -Fq 'bin/factory close' tests/lint.sh \u0026\u0026 echo 'lint.sh checks R3.AC6 on bin/factory'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:efe047c51a14a93b2d94d35177b245fb13df07f496b7397783f38cffeb49a47d",
+          "duration_ms": 3
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:661d6c28c6989f36945243f4b5d27ef78a26bfe5971f8d1847487641087847d8",
+          "duration_ms": 9815
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:661d6c28c6989f36945243f4b5d27ef78a26bfe5971f8d1847487641087847d8",
+          "duration_ms": 9692
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lint.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7652f59d7bc50fda6ad5a471b337bef9b0cd5261bd2c1acafe5073ae20c9a366",
+          "duration_ms": 352724
+        },
+        {
+          "command": [
+            "bash",
+            "tests/formats.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:422c2e814662e8cf6accc6f8de1cf020f9215459cb78271093fe8d0f4297a9c0",
+          "duration_ms": 5026
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T04:17:30Z"
+    },
     "2": {
       "task_fingerprint": "sha256:20501cce69214e7b5392b9935a47f5dbfa5c3b0c848937a65cb415b71aa6aee0",
       "task_fingerprint_scheme": "walden/task-definition/v2",

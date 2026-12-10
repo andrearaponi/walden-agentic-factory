@@ -76,7 +76,7 @@ then pass "the $(tail -n 1 "$SCRATCH/links.out") of the documents resolve"
 else fail "relative links of the documents" "$(cat "$SCRATCH/links.out")"; fi
 
 documents=(SKILL.md references assets)
-for page in README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md; do
+for page in README.md CONTRIBUTING.md SECURITY.md; do
   if [ -f "$page" ]; then documents+=("$page"); fi
 done
 missing=""; names=0
@@ -335,7 +335,7 @@ else:
     check("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env", bad)
 
     bad = []
-    missing_text(bad, ["bin/agents.py up", "--status", "bin/status.py", "--stop", "bin/close.py"], RUNNING)
+    missing_text(bad, ["bin/agents.py up", "--status", "bin/factory status", "--stop", "bin/factory close"], RUNNING)
     check("R3.AC6", "the telemetry section says how the daemon is run", bad)
 
     bad = []

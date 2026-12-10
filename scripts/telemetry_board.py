@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""telemetry_board.py — reading the boards and bin/status.py for the sampler.
+"""telemetry_board.py — reading the generated boards for the sampler.
 
 A module of bin/telemetry.py: it is imported, never run.
 """
@@ -49,7 +49,7 @@ def line_key(text):
 
 
 def board_sections(lines):
-    """Lines grouped by '## heading' and '## heading / ### heading', in lowercase, as status.py does."""
+    """Lines grouped by '## heading' and '## heading / ### heading', in lowercase."""
     out, current, sub = {}, "", ""
     for line in lines:
         if line.startswith("## "):
@@ -174,7 +174,7 @@ def read_signals(lines):
 
 
 def board_files(item):
-    """The paths of the board of an item, as status.py reads them, in sorted order."""
+    """The paths of the board of an item, in sorted order."""
     folder = os.path.join(ROOT, "board")
     try:
         names = sorted(os.listdir(folder))

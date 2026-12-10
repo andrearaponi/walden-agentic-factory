@@ -40,7 +40,7 @@ The rounds of `bin/factory review submit`.
 
 ### Findings
 
-One row per finding, nits included. A review round adds it, with its owner; a later round closes it, or `bin/factory finding leave` leaves it. The detail stays in the round. `bin/status.py` reads this table.
+One row per finding, nits included. A review round adds it, with its owner; a later round closes it, or `bin/factory finding leave` leaves it. The detail stays in the round.
 
 | Finding | Severity | What | Owner | State |
 | --- | --- | --- | --- | --- |

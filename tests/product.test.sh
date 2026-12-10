@@ -85,8 +85,8 @@ done
 expect_eq "next to every script of a round that the skill has" "$missing" ""
 expect_grep "the folder says which product it was made from" "^product: $P\$" "$W/state/origin"
 expect_grep "and which version of the skill" '^skill: [0-9]+\.[0-9]+\.[0-9]+$' "$W/state/origin"
-env -u HERDR_ENV "$W/bin/status.py" > "$SCRATCH/status.out" 2>&1
-expect_eq "bin/status.py runs in the folder of the round" "$?" "0"
+env -u HERDR_ENV "$W/bin/factory" status > "$SCRATCH/status.out" 2>&1
+expect_eq "bin/factory status runs in the folder of the round" "$?" "0"
 expect_grep "and runs the check of the product" '^  ! own: a line of the product$' "$SCRATCH/status.out"
 expect_eq "the round wrote nothing in the product that would be committed" "$(files "$P")" "$before"
 expect_grep "the product notes, on this machine, that the round is open" "^$W	round one	" "$P/.open-rounds"
@@ -100,14 +100,14 @@ expect_grep "a second run keeps what is there" '^a line of the round$' "$W/PLAN.
 init "$P/work" --product "$P" --with-open-rounds
 expect_eq "a round inside the folder of the product is refused" "$?" "1"
 expect_gone "and no folder is left there" "$P/work"
-cp "$SKILL/scripts/status.py" "$P/factory/bin/status.py"
+cp "$SKILL/scripts/agents.py" "$P/factory/bin/agents.py"
 init "$SCRATCH/w2" --product "$P" --with-open-rounds
 expect_eq "a product with a script that has the name of one of the skill's is refused" "$?" "1"
-expect_grep "with the reason" 'factory/bin/status\.py: a script of the skill is not replaced by a product' "$SCRATCH/init.out"
+expect_grep "with the reason" 'factory/bin/agents\.py: a script of the skill is not replaced by a product' "$SCRATCH/init.out"
 expect_gone "before anything is made" "$SCRATCH/w2"
 init "$SCRATCH/w2" --product "$P" --with-open-rounds --as-it-is
 expect_eq "also when it is told --as-it-is, which is about the templates" "$?" "1"
-rm "$P/factory/bin/status.py"
+rm "$P/factory/bin/agents.py"
 init "$SCRATCH/w2" --product "$SCRATCH/nowhere"
 expect_eq "a folder that is not the factory of a product is refused" "$?" "1"
 expect_grep "with what makes one" 'has no factory/\. --new-product makes one' "$SCRATCH/init.out"
@@ -247,7 +247,7 @@ init3 "$SCRATCH/w7" --product "$P" --with-open-rounds --prefix q
 expect_eq "a round starts with a document that shows the markers of a conflict, and with a text that is not UTF-8" "$?" "0"
 printf 'caf\351 for q-tester in %s\n' "$SCRATCH/w7" > "$SCRATCH/latin.expected"
 expect_eq "the text has its placeholders filled, and its bytes as they were" "$(cmp -s "$SCRATCH/w7/docs/latin.txt" "$SCRATCH/latin.expected"; echo $?)" "0"
-expect_exists "the folder is whole: it has its scripts" "$SCRATCH/w7/bin/status.py"
+expect_exists "the folder is whole: it has its scripts" "$SCRATCH/w7/bin/agents.py"
 expect_exists "and says where it came from" "$SCRATCH/w7/state/origin"
 
 # A link in factory/: what the checks read would not be what the round gets.
@@ -258,11 +258,11 @@ expect_grep "it says that the files of a product are files" 'is a link, or has a
 expect_gone "and nothing is made" "$SCRATCH/w8"
 rm "$P/factory/docs/linked.md"
 # A folder with the name of a script of the skill, and the same name with a capital.
-mkdir -p "$P/factory/bin/status.py"; echo "x" > "$P/factory/bin/status.py/inside"
+mkdir -p "$P/factory/bin/agents.py"; echo "x" > "$P/factory/bin/agents.py/inside"
 init3 "$SCRATCH/w8" --product "$P" --with-open-rounds
 expect_eq "a folder of the product with the name of a script of the skill is refused" "$?" "1"
-rm -rf "$P/factory/bin/status.py"
-mkdir -p "$P/factory/Bin"; echo "x" > "$P/factory/Bin/Status.py"
+rm -rf "$P/factory/bin/agents.py"
+mkdir -p "$P/factory/Bin"; echo "x" > "$P/factory/Bin/Agents.py"
 init3 "$SCRATCH/w8" --product "$P" --with-open-rounds
 expect_eq "so is the name of a script with other capitals: some disks do not tell them apart" "$?" "1"
 rm -rf "$P/factory/Bin"

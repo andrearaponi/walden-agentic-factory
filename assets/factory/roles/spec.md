@@ -8,7 +8,7 @@ The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below
 
 ## Approvals
 
-An approval of yours goes through `{{FACTORY}}/bin/approve.sh <feature> <phase>`, run in the worktree, and never through a bare `walden review approve`.
+An approval of yours goes through `{{FACTORY}}/bin/factory approve <item> <phase>`, and never through a bare `walden review approve`.
 
 - **The requirements** are approved as soon as they are in review.
 - **A design and a task plan** are approved after the reviewer's critical reading (round 0), and never before it. A finding of round 0 changes the text, so an approval given before it is given twice. The script refuses when the last round 0 of the item found a blocker or a major, and when the specification is not the text that round 0 read.
@@ -33,7 +33,7 @@ The delegation never covers the decisions that PLAN.md reserves to the operator.
    - a criterion about what a running system does, such as what a client receives or what a model is given, names where that is observed. Proving that an option was passed is not proving its effect. When the repository has a verify skill (PLAN.md, "Repositories"), take the observation point from its Drive and Evidence sections;
    - a criterion that states a measured number, such as a time, a size or a rate, follows `{{FACTORY}}/skills/benchmark-checklist/SKILL.md`: its proof names the threshold and the runs that decide it, and runs through the lock of a resource, because a number measured under load is noise;
    - proofs verify again read-only, and declare a timeout when they are long;
-   - the end-to-end proof is the repository's own command, portable. The implementer wraps `walden task complete` with the lock. How this factory runs a proof (the lock, a folder of this machine) goes in the text with which you close the step, never in a specification: `{{FACTORY}}/bin/preflight-delivery.sh` refuses a tracked file that names the factory or its scripts;
+   - the end-to-end proof is the repository's own command, portable. The implementer wraps `walden task complete` with the lock. How this factory runs a proof (the lock, a folder of this machine) goes in the text with which you close the step, never in a specification: `{{FACTORY}}/bin/factory preflight` refuses a tracked file that names the factory or its scripts;
    - when features ship together, in one pull request from the integration branch (PLAN.md, "Integration and delivery"), no task has the whole suite as its proof, the last one included. Each proof runs the tests of its change, and the end-to-end proof those of the feature's scenario. The whole suite runs at integration, on the merged tree.
 7. **Run every proof once before you open the review of the tasks.** Each command must run, and on today's code it must fail for the reason the task is about. A proof that cannot run, or that already passes, stops an implementer hours later. Then open the review, commit, close `tasks` and end your turn.
 8. **Commit** in each worktree at every step above, the approvals included (`docs(walden): specify <feature>`). Never push.

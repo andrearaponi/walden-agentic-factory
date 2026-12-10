@@ -427,7 +427,7 @@ def _cells(line):
 
 
 def read_items():
-    """{id: {"worktree", "holders"}} from board/STATUS.md, "## Items", as scripts/approve.sh reads it."""
+    """{id: {"worktree", "holders"}} from board/STATUS.md, "## Items"."""
     items = {}
     try:
         with open(os.path.join(ROOT, "board", "STATUS.md"), encoding="utf-8") as handle:

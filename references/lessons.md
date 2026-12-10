@@ -120,7 +120,7 @@ The round of 2026-11-27, in which the assistant approved each phase and round 0 
 - The approver had read the same texts before round 0, and had found one problem, in part.
 - Each cost a revision and a second approval.
 
-So an approval reads what round 0 left, not what round 0 will change. A design and a task plan are approved after the reviewer's reading, through `bin/approve.sh`. The script refuses when the board has no round 0 of the item, when the last one found a blocker or a major, and when the specification, up to the phase it approves, is not the text that round 0 read. It compares the text below the front matter: Walden rewrites the front matter at every gate, and a commit that changes nothing else asks for no new reading.
+So an approval reads what round 0 left, not what round 0 will change. A design and a task plan are approved after the reviewer's reading, through `bin/factory approve`. The command refuses when the log has no round 0 of the item, when the last one found a blocker or a major, and when the specification, up to the phase it approves, is not the text that round 0 read. It compares the text below the front matter: Walden rewrites the front matter at every gate, and a commit that changes nothing else asks for no new reading.
 
 ## 4. Check the premise
 
@@ -155,10 +155,10 @@ The round of 2026-11-26:
 - The pull request added the repository's first CI workflow, and no run started for 19 minutes. Closing and reopening it, with the operator's OK, started one. The cause is not known.
 - The tester ran 43 steps in 3 sessions, and found the one step that every automated proof had missed. The verify skill of the repository was built as the second item of the round, and no restart put an old build back. Of the checklist, 3 steps were corrected before use and 4 after it.
 
-So the factory also checks a head with `bin/preflight-delivery.sh`, on an item before it is ready and on the head before the push: it searches the tracked files for paths of the machine and of the factory, and asks Walden whether the evidence is stale. The evidence of a delivery is its last commit. A design names the files that another item also changes.
+So the factory also checks a head with `bin/factory preflight`, on an item before it is ready and on the head before the push: it searches the tracked files for paths of the machine and of the factory, and asks Walden whether the evidence is stale. The evidence of a delivery is its last commit. A design names the files that another item also changes.
 
 The round of 2026-11-27:
-- `bin/preflight-delivery.sh` found no local path, on any item and on seven integration heads. With `--all` it refused the head once, before the push: the evidence of all six features was stale.
+- `preflight-delivery.sh` found no local path, on any item and on seven integration heads. With `--all` it refused the head once, before the push: the evidence of all six features was stale.
 - The final verify ran twice, about two hours each. Three screenshots of the README were taken again after the evidence was committed. The assistant had reasoned that no feature names those files. Walden judges every commit after the evidence, not the files that a feature names.
 - The rule was already in this skill, as a sentence: the evidence is the last commit. Nothing stopped the commit. The refusal of `--all` came after it, and the second run was then owed.
 - The plan had counted one hour for the verify, from the round before. With proofs that drive a browser it took two.
@@ -176,7 +176,7 @@ So, when features ship together, the whole suite runs at integration and not in 
 The round that released version 0.3.0 of this skill:
 - The reviewer read the documentation after the final verify of five features had passed, and found a major in the release notes. The fix changed only text, and the verify ran again: about 55 minutes.
 - The version bump was planned as a step of the delivery. At integration it broke two acceptance criteria, which pinned the version and the heading of the unreleased changes. It took a revision, a new item, a reading and three approvals, about 1 h 30 min, after every other item was integrated.
-- A revision was first written in the integration worktree. `bin/approve.sh` refused it, as it is made to, and one round of questions was lost. The rule was in the script, and no text said it.
+- A revision was first written in the integration worktree. `approve.sh` refused it, as it is made to, and one round of questions was lost. The rule was in the script, and no text said it.
 
 So the documentation is read before the final verify, a release is an item of the Queue from the start, and the integration worktree only receives merges.
 
@@ -198,7 +198,7 @@ The round of 2026-11-26, which the usage limit of the session stopped twice:
 - eight findings, all minors and nits, had no owner when the pull request was written: "if it wants", "to decide", or nobody;
 - twice the reviewer ran `walden verify --check` outside the lock. Its role listed it among the read-only commands, and it runs the end-to-end proofs.
 
-So `bin/status.py` also lists a finding that has no owner, and a commit of an open item that no line of its board follows, and the reviewer's role says what `walden verify --check` runs.
+So `bin/factory status` also lists a finding that has no owner, and a commit of an open item that no line of its board follows, and the reviewer's role says what `walden verify --check` runs.
 
 ## 7. Take care of the machine
 
@@ -226,14 +226,14 @@ The round of 2026-11-27 had one lock for four uses: the end-to-end suite, `walde
 - A merge moved the head of the integration worktree one minute after the end-to-end suite had started there.
 - The build of the integration checks ran outside the lock. It rebuilt the output folder while the tester's instance served it, and the tester saw a page that was half built.
 
-So the build and the suite of a shared worktree run in one call of the lock. `bin/with-lock.sh` records the worktree of its command and the commit it is at, and `bin/status.py` lists a worktree whose head moved while the lock is held.
+So the build and the suite of a shared worktree run in one call of the lock. `bin/with-lock.sh` records the worktree of its command and the commit it is at, and `bin/factory status` lists a worktree whose head moved while the lock is held.
 
 The round of 2026-12-02 (seven items on a greenfield desktop application) exercised the dirty-lock rule live and found two more failure modes:
 - A long mutation-testing command under a shared build-cache lock stopped before its post hook ran. `bin/with-lock.sh` marked the resource dirty in `incidents.log` (cleared in 7 minutes); zero agents retried on the dirty cache, and dependent items stopped cleanly with `BLOCKED`.
 - A UI integration test hung for 25 minutes on loopback sockets while holding the shared build lock behind an unguarded `| grep` pipe without `set -o pipefail`, silently blocking other items until manual `SIGTERM` freed the child so the post hook could run.
 - Locked-screen live GUI runs during item work returned `RESULT INCOMPLETE` and skipped real accessibility checks, hiding both a systemic accessibility gap (missed by 360 headless tests and 4 reviews) and a locked login Keychain in an SSH `Background` session until post-integration manual testing.
 
-So the dirty-lock rule moves here from section 12 with live round evidence; `bin/status.py` flags any lock held longer than `LOCK_STALE_MINUTES` (15 minutes by default, `FACTORY_LOCK_STALE_MIN`), `bin/with-lock.sh` gains `--run-timeout` so a hung command stops cleanly with its post hook intact (exit 124), the roles forbid unguarded `cmd | grep` without `pipefail` and reject skipped/incomplete live checks as a pass, and the setup interview checks host prerequisites (toolchain, disk, GUI display and Keychain access) before launching workers.
+So the dirty-lock rule moves here from section 12 with live round evidence; `bin/factory status` flags any lock held longer than `LOCK_STALE_MINUTES` (15 minutes by default, `FACTORY_LOCK_STALE_MIN`), `bin/with-lock.sh` gains `--run-timeout` so a hung command stops cleanly with its post hook intact (exit 124), the roles forbid unguarded `cmd | grep` without `pipefail` and reject skipped/incomplete live checks as a pass, and the setup interview checks host prerequisites (toolchain, disk, GUI display and Keychain access) before launching workers.
 
 ## 8. What worked
 
@@ -253,7 +253,7 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 - **Premises proven first.** Two premises of a test harness took 2 minutes to prove, while another item waited for an answer.
 - **The check after the merge:** the same tree, CI on the base branch, and the end-to-end suite on the base branch.
 - **Actions above the level of text.** Of five actions that a retrospective proposed, four were a script or a template field with a line under Attention. The operator chose two of them.
-- **Round 0 before approval (`bin/approve.sh`), framework skills, worst-case UI fixtures, and `bin/view.py`.** In the 7-item round of 2026-12-02: all 6 specifications passed round 0 before approval with zero approvals superseded (~24 majors caught pre-code); two framework skills were loaded 65 times across four roles; worst-case UI fixtures surfaced a layout clip and a live accessibility defect before delivery; one final `walden verify` (~10 min across 6 features) ran cleanly after the last README commit with zero commits after evidence; `bin/view.py` ran cleanly for the full 7.7 h; and the retrospective updated only the product factory while opening issue #5 on the skill.
+- **Round 0 before approval (`approve.sh`), framework skills, worst-case UI fixtures, and `view.py`.** In the 7-item round of 2026-12-02: all 6 specifications passed round 0 before approval with zero approvals superseded (~24 majors caught pre-code); two framework skills were loaded 65 times across four roles; worst-case UI fixtures surfaced a layout clip and a live accessibility defect before delivery; one final `walden verify` (~10 min across 6 features) ran cleanly after the last README commit with zero commits after evidence; `view.py` ran cleanly for the full 7.7 h; and the retrospective updated only the product factory while opening issue #5 on the skill.
 
 ## 9. What was not worth it
 
@@ -279,7 +279,7 @@ So the dirty-lock rule moves here from section 12 with live round evidence; `bin
 - Planning the delivery at the interview: its documentation, a first run of a new CI workflow, the confirmation of the choices taken by default before the pull request. Proposed after a round whose delivery took 2 h 44 min, and not chosen for the next round.
 - Sizing a round on the five-hour session of a subscription, and writing what each agent does at its limit. Proposed after a round that the session stopped twice, and not chosen for the next round. [agent-clis.md](agent-clis.md) has the numbers.
 - A change of wording that does not make Walden's evidence stale, and a commit that touches no file of a feature. It is a question for Walden, not for this skill: [issue 92 of Walden](https://github.com/andrearaponi/walden/issues/92).
-- `bin/close.py --remove-merged` closing a shipped round whose pull request was merged. The round of 2026-12-02 started from a product factory and wrote its retrospective actions back into it, and `tests/close.test.sh` covers `close.py`, but no shipped round has run `--remove-merged` live yet.
+- `close.py --remove-merged` closing a shipped round whose pull request was merged. The round of 2026-12-02 started from a product factory and wrote its retrospective actions back into it, and `factory close` has full test coverage, but no shipped round has run `--remove-merged` live yet.
 
 ## 11. The rules and what holds them
 
@@ -289,46 +289,46 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 
 | Rule of `SKILL.md` | Held by | Text only | Backlog, or why no check can hold it |
 | --- | --- | --- | --- |
-| 1. The operator's answers are the critical path | `bin/notify.sh` tells the operator at once. `bin/status.py` says when nobody works and questions wait. `bin/metrics.py` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/metrics.py` show the result |
+| 1. The operator's answers are the critical path | `bin/notify.sh` tells the operator at once. `bin/factory status` says when nobody works and questions wait. `bin/factory metrics` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/factory metrics` show the result |
 | 2. The team is sized on the queue | nothing | all of it | Backlog 1 |
-| 3. A specification is read critically before any code | `bin/approve.sh` approves a design or a task plan only after a round 0 of the reviewer that found no blocker and no major, and only the text that round 0 read | the reading itself: two agents run every proof by hand; approving through the script, and not with Walden's own command | Backlog 2. No check for the last: Walden's command stays within reach of every agent |
+| 3. A specification is read critically before any code | `bin/factory approve` approves a design or a task plan only after a round 0 of the reviewer that found no blocker and no major, and only the text that round 0 read | the reading itself: two agents run every proof by hand; approving through the command, and not with Walden's own command | Backlog 2. No check for the last: Walden's command stays within reach of every agent |
 | 4. One writer per worktree, and never the operator's checkouts | `bin/worktree.sh` starts from the fetched base, refuses a branch name in use, and sets no upstream | the holder named in the board; no `git stash`; no plain copy of a worktree | Backlog 3, for the stash. For the holder, no check: git does not record which agent wrote |
-| 5. Exclusive resources go through the lock | `bin/with-lock.sh` and the hooks (with `--run-timeout` for commands that can hang). A holder that dies leaves the resource dirty: exit 76, a notification, and a line under Attention in every factory. `bin/status.py` says when the head of a worktree moved under the command that holds a lock there, and when a lock has been held longer than `LOCK_STALE_MINUTES` | running the command through the lock; building a shared worktree in the same call; writing the hooks as `hooks/README.md` asks | No check for the first two: the command belongs to the repository and stays portable, so it cannot refuse to run outside the lock. Backlog 4 and 5, for the lock itself, and 25 |
+| 5. Exclusive resources go through the lock | `bin/with-lock.sh` and the hooks (with `--run-timeout` for commands that can hang). A holder that dies leaves the resource dirty: exit 76, a notification, and a line under Attention in every factory. `bin/factory status` says when the head of a worktree moved under the command that holds a lock there, and when a lock has been held longer than `LOCK_STALE_MINUTES` | running the command through the lock; building a shared worktree in the same call; writing the hooks as `hooks/README.md` asks | No check for the first two: the command belongs to the repository and stays portable, so it cannot refuse to run outside the lock. Backlog 4 and 5, for the lock itself, and 25 |
 | 6. Integrate early, and test the whole with fresh eyes | `bin/worktree.sh integration` makes the branch, without an upstream | when to start; a tester that built nothing | Backlog 6 |
-| 7. The orchestrator never leaves work in flight with nothing to wake it | `bin/factory wait` returns for what concerns the orchestrator, and the assistant's wait reports an orchestrator that is free with no wait running. `bin/status.py` says when nobody works with items open, when the factory is paused, and when a commit of an open item has no line of its board after it for 15 minutes | starting the next wait | Backlog 7, 12 and 23 |
-| 8. Nothing leaves the machine without the operator's OK | `bin/worktree.sh` sets no upstream, so a bare `git push` has no target. `bin/preflight-delivery.sh` refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale | pushing, opening pull requests, commenting; running the script before "ready" and before the push; what a commit message says; committing nothing after the final verify, which the plan names in a field | Backlog 8, 11 and 24 |
+| 7. The orchestrator never leaves work in flight with nothing to wake it | `bin/factory wait` returns for what concerns the orchestrator, and the assistant's wait reports an orchestrator that is free with no wait running. `bin/factory status` says when nobody works with items open, when the factory is paused, and when a commit of an open item has no line of its board after it for 15 minutes | starting the next wait | Backlog 7, 12 and 23 |
+| 8. Nothing leaves the machine without the operator's OK | `bin/worktree.sh` sets no upstream, so a bare `git push` has no target. `bin/factory preflight` refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale | pushing, opening pull requests, commenting; running the command before "ready" and before the push; what a commit message says; committing nothing after the final verify, which the plan names in a field | Backlog 8, 11 and 24 |
 | 9. The process changes by decision, not by drift | nothing | all of it | Backlog 9 and 26 |
 
 **Backlog:** what a script or a check could hold, and does not yet. A retrospective does not edit it. Whoever maintains the skill adds to it what they accept from the proposals of the rounds, "To propose to the skill" in each `RETRO.md`, and takes from it the next changes of the skill.
 
-1. `bin/status.py`: a line under Attention when three items have an approved specification and no implementer, and one when two implementers are free and features wait for their specification.
+1. `bin/factory status`: a line under Attention when three items have an approved specification and no implementer, and one when two implementers are free and features wait for their specification.
 2. A script that runs every proof of a task plan on the base, and expects each one to fail. Today the spec agent and the reviewer both do it by hand.
-3. `bin/status.py`: a line when the stash of a repository grew after the round started.
+3. `bin/factory status`: a line when the stash of a repository grew after the round started.
 4. A kernel lock for `bin/with-lock.sh`, and recovery without a command. Two waiters that find the same lock of a dead holder can both take it: read in the code, not reproduced.
 5. A model of the lock and its hooks, checked before two factories share a machine.
-6. `bin/status.py`: a line when two items are ready and no integration worktree exists.
+6. `bin/factory status`: a line when two items are ready and no integration worktree exists.
 7. A watcher that prompts the orchestrator when nobody works and items are open. Today a person has to look.
 8. Pushes disabled in the agents' panes, by a git setting of the process.
-9. `bin/status.py`: a line when a role or the plan of a factory changed after its start, without a line under Decisions.
+9. `bin/factory status`: a line when a role or the plan of a factory changed after its start, without a line under Decisions.
 10. `scripts/factory-init.sh` skips what is not a file in `scripts/`. A folder there, such as a `__pycache__`, stops it before it copies a script. The lint guards this repository, and an installed copy has no guard.
-11. `bin/status.py`: a line when an item is ready and its board has no line of `bin/preflight-delivery.sh` at the commit its worktree is at. Today running the script is a sentence in the orchestrator's role. The script also does not read commit messages: a path there cannot be taken out by a later commit, so it has to be seen when the commit is made.
-12. A line of the board that a script can read for each hand-off: who was given which step, and when. `bin/status.py` sees a commit that no line follows, and not a step that was finished and logged and then waited for its next one: in one round five steps waited 27 to 42 minutes that way, and nothing showed them.
+11. `bin/factory status`: a line when an item is ready and its board has no line of `bin/factory preflight` at the commit its worktree is at. Today running the command is a sentence in the orchestrator's role. The command also does not read commit messages: a path there cannot be taken out by a later commit, so it has to be seen when the commit is made.
+12. A line of the board that a command can read for each hand-off: who was given which step, and when. `bin/factory status` sees a commit that no line follows, and not a step that was finished and logged and then waited for its next one: in one round five steps waited 27 to 42 minutes that way, and nothing showed them.
 13. `bin/notify.sh --needs-answer`: a field in `state/notifications.log` that says whether the operator must answer. Whoever filters that log by the words of a title loses a notification: one waited 20 minutes.
-14. `bin/status.py`: a line for two questions with the same number in `board/STATUS.md`. It happened twice in one round.
+14. `bin/factory status`: a line for two questions with the same number in `board/STATUS.md`. It happened twice in one round.
 15. `bin/wait.py`: refuse to run for an agent that is not the orchestrator. Two workers ran it, and disturbed its state.
 16. A check of what a run left behind that compares the processes before and after it, by the folder of the factory and not by the name of the run. A backend lived 14 hours.
 17. `bin/agents.py`: an environment for the agents with `TMPDIR` inside the factory folder, so that a stray file or socket cannot land in `/tmp` or in a folder of the system.
 18. A dry run of the manual checklist by the reviewer against the designs, before the tester's first session: 4 steps were corrected after use.
 19. A fixed format for `board/integration.md`, written by a script from the merge. The format drifted after the third integration, when the checks passed to an implementer.
-20. `bin/metrics.py` counted 12 clean delta passes where the boards had 14: its pattern misses two wordings.
+20. `bin/factory metrics` counted 12 clean delta passes where the boards had 14: its pattern misses two wordings.
 21. `bin/session-costs.py` has no cost for a session that is still open: 7 of 35 in one round, the orchestrator's among them. A second source, or the tokens priced by the script.
-22. `bin/status.py`: the line about a log that goes back in time stays for the whole round after one inversion of a minute between two writers. In one round it was under Attention for 14 hours. A line that never clears teaches to skip the section: say it only for the last lines of the log, or allow a minute.
-23. `bin/status.py`: a line when an item is ready, or a direction waits for the operator, and the assistant was not told. In one round the orchestrator ended its turn there, and the operator's own question found it 7 minutes later.
-24. `bin/preflight-delivery.sh --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.
+22. `bin/factory status`: the line about a log that goes back in time stays for the whole round after one inversion of a minute between two writers. In one round it was under Attention for 14 hours. A line that never clears teaches to skip the section: say it only for the last lines of the log, or allow a minute.
+23. `bin/factory status`: a line when an item is ready, or a direction waits for the operator, and the assistant was not told. In one round the orchestrator ended its turn there, and the operator's own question found it 7 minutes later.
+24. `bin/factory preflight --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.
 25. An output folder for each running instance in the end-to-end harness of a repository, so that a build cannot change an instance that is running. It belongs to the repository: propose it as a maintenance item.
 26. A check that the installed copy of the skill is the commit it was installed from. That a retrospective never edits the skill is a sentence today, and `install.sh` replaces an edited copy without saying that it had changed.
-27. `bin/status.py`: a line under Attention when the context of an agent passes a threshold, so that a reviewer that nobody reset between items is seen. Today the reset is a sentence in a role and in the plan (section 9).
-28. A mode of `bin/preflight-delivery.sh` that reads `gh pr checks` and names each job of a pull request that has not finished or did not pass. Today waiting for the whole CI is a sentence (section 5).
+27. `bin/factory status`: a line under Attention when the context of an agent passes a threshold, so that a reviewer that nobody reset between items is seen. Today the reset is a sentence in a role and in the plan (section 9).
+28. A mode of `bin/factory preflight` that reads `gh pr checks` and names each job of a pull request that has not finished or did not pass. Today waiting for the whole CI is a sentence (section 5).
 
 ## 12. Adopted, not yet judged by a round
 

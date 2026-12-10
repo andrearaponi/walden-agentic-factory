@@ -30,9 +30,9 @@ You act when:
 
 **Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting. An orchestrator that waits with the fallback `bin/wait.py` has no wait that the command can see, and is reported as free with no wait running while it works as it should.
 
-Look at `bin/status.py` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
+Look at `bin/factory status` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
 
-To see what is open and only you can do, run `bin/status.py --for assistant` (`--for operator` lists the operator's), or read `audience` of each question in `bin/status.py --json`. Do not match the wording of a question: in one round a pattern on the text missed two of the three shapes the orchestrator used, and a merge waited 1 h 47 min.
+To see what is open and only you can do, run `bin/factory status --for assistant` (`--for operator` lists the operator's), or read `audience` of each question in `bin/factory status --json`. Do not match the wording of a question: in one round a pattern on the text missed two of the three shapes the orchestrator used, and a merge waited 1 h 47 min.
 
 **An approval reads what round 0 left.** The order of an item's phases is: a phase in review, the reviewer's round 0, the correction of its findings, then the approval. Approve with `bin/factory approve <item> <phase>`, `--by operator` when the decision is theirs, and never with a bare `walden review approve`. The command approves the requirements as they are. It approves a design or a task plan only after a round 0 that found no blocker and no major, and only the text that round 0 read, in every worktree of the item. It records the approval, answers the question that asked for it and tells the orchestrator. Commit nothing: the spec agent commits the approval.
 
@@ -126,15 +126,15 @@ What limits the size:
 | A command warns that an event is in the log and files could not be written | A view is behind the log | Do not run the command again: the event is there. Fix what the warning names; the next command writes the views |
 | An agent works for very long and its board does not move | A long suite, or a loop | Read its pane before you interrupt: long runs are normal |
 | Everything waits on a question | The operator is the queue | Say it plainly, with the time since when, and notify |
-| `bin/status.py` says that a worktree is at a commit that the last review did not see | Commits were made after the verdict: the pass of minor fixes, or a fix after integration | Tell the orchestrator to hand the reviewer the delta. The item is ready again when a `review` or `delta` line names the new commit |
-| `bin/status.py` says that the last rounds of an item each found a blocker or a major | The fixes may rest on something that nobody tested | Tell the orchestrator to hand out no further fix, and to ask the reviewer what the fixes assume and how to check it |
-| `bin/status.py` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without the command that closes its step, or ran it before the commit. No event tells the orchestrator | Read the pane of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
-| `bin/status.py` shows a resource as dirty, or an agent stopped on exit 76 | A holder of that resource stopped before its post hook finished: the shared state may not have been put back | Look at what the resource protects. With the operator's OK when it is theirs: `bin/with-lock.sh <resource> --recover`, or put the state back by hand and then `--clear`. Then tell the orchestrator |
+| `bin/factory status` says that a worktree is at a commit that the last review did not see | Commits were made after the verdict: the pass of minor fixes, or a fix after integration | Tell the orchestrator to hand the reviewer the delta. The item is ready again when a `review` or `delta` line names the new commit |
+| `bin/factory status` says that the last rounds of an item each found a blocker or a major | The fixes may rest on something that nobody tested | Tell the orchestrator to hand out no further fix, and to ask the reviewer what the fixes assume and how to check it |
+| `bin/factory status` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without the command that closes its step, or ran it before the commit. No event tells the orchestrator | Read the pane of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
+| `bin/factory status` shows a resource as dirty, or an agent stopped on exit 76 | A holder of that resource stopped before its post hook finished: the shared state may not have been put back | Look at what the resource protects. With the operator's OK when it is theirs: `bin/with-lock.sh <resource> --recover`, or put the state back by hand and then `--clear`. Then tell the orchestrator |
 | `bin/with-lock.sh` waits, or exits 75, with `is held by process group <g> of a holder that is gone` | A call was killed (`SIGKILL`) while its command ran under `--run-timeout`, and processes of that command still run: they keep the lock, and have no time limit | `pgrep -l -g <g>` shows them. With the operator's OK, when the command is theirs: `kill -- -<g>` ends them. The next call then frees the lock, or marks the resource dirty when a post hook was owed (the row above) |
 | `bin/with-lock.sh` waits, or exits 75, with `<resource> is free; … the first is <pid> <factory folder> (<file>)`, and the line stays for longer than the `--poll` of the first call (30 s by default) | The first call in the queue does not take its turn. A call that was killed leaves its turn behind, and the turn stays when the system has given its process id to another process | `ps -o args= -p <pid>` shows what runs under that id. If it is not `with-lock.sh <resource>`, remove `<file>`, and `.<resource>.queue.<pid>` in the folder above the one of `<file>`. The calls that wait go on at their next try |
-| `bin/factory approve` or `bin/approve.sh` refuses an approval | The reviewer has not read that text: there is no round 0, the last one found a blocker or a major, or a sentence changed after it | Do not approve by hand. Tell the orchestrator to hand the phase to the reviewer, at the commit that the refusal names |
-| `bin/status.py` says that a worktree moved while a command holds a lock there | Somebody merged or committed in a worktree while a suite ran in it. In one round a merge moved an integration worktree a minute after the end-to-end suite had started there | What that run reports is about a tree that changed under it: have it run again when it ends. Merge into an integration worktree only when the status shows no holder in it |
-| `bin/status.py` says that a lock has been held for many minutes | A test or build holding the exclusive resource may have hung, blocking every other waiter | Read the holder's pane and inspect the child PID; send `SIGTERM` only to the hung child so `bin/with-lock.sh`'s post hook still runs without dirtying the lock (or pass `--run-timeout` on future calls) |
+| `bin/factory approve` refuses an approval | The reviewer has not read that text: there is no round 0, the last one found a blocker or a major, or a sentence changed after it | Do not approve by hand. Tell the orchestrator to hand the phase to the reviewer, at the commit that the refusal names |
+| `bin/factory status` says that a worktree moved while a command holds a lock there | Somebody merged or committed in a worktree while a suite ran in it. In one round a merge moved an integration worktree a minute after the end-to-end suite had started there | What that run reports is about a tree that changed under it: have it run again when it ends. Merge into an integration worktree only when the status shows no holder in it |
+| `bin/factory status` says that a lock has been held for many minutes | A test or build holding the exclusive resource may have hung, blocking every other waiter | Read the holder's pane and inspect the child PID; send `SIGTERM` only to the hung child so `bin/with-lock.sh`'s post hook still runs without dirtying the lock (or pass `--run-timeout` on future calls) |
 | The orchestrator's context was compacted | Nothing, usually: its state is in the board | Check on the next report that it resumed |
 
 ## 6. Changes of plan
@@ -149,7 +149,7 @@ A new item during the round follows the same cycle. Decide with the operator whe
 
 The agents share one machine with each other and with the operator.
 
-- **Disk.** Builds leave artifacts behind. A full disk fails the builds and can stop the operator's own services. `bin/status.py` warns when the disk of the factory folder is low. A container engine that keeps its own disk needs its own check: write the command in the plan.
+- **Disk.** Builds leave artifacts behind. A full disk fails the builds and can stop the operator's own services. `bin/factory status` warns when the disk of the factory folder is low. A container engine that keeps its own disk needs its own check: write the command in the plan.
 - **Cleaning.** Only what the plan allows, and only while no build runs: hold the lock of the resource. Remove unnamed leftovers older than a few hours. Never remove what the operator's environment uses, nor what a rollback needs.
 - **Leftovers of tests.** Suites that start containers or create volumes leave them behind when they are killed. Remove only those older than the oldest test still running.
 - **Tools.** A proof that installs a tool at its latest version changes the machine for everyone. Pin the version, and install inside the factory's `tools/`. Mind the order of `PATH`: an old binary earlier in the path shadows the right one.
@@ -181,11 +181,11 @@ An operator can run more than one factory at a time, in the same Herdr session. 
 
 Its own:
 - its folder, with its plan, its board and its worktrees;
-- its tab, and its agent names with their prefix. `bin/agents.py`, `bin/status.py`, `bin/factory` and `bin/wait.py` count an agent as theirs only when it runs in a pane that this factory started;
+- its tab, and its agent names with their prefix. `bin/agents.py`, `bin/factory` and `bin/wait.py` count an agent as theirs only when it runs in a pane that this factory started;
 - its assistant: you answer for one factory. Run the scripts of the factory you are asked about, from its folder.
 
 Shared:
-- **the exclusive resources.** Their locks are machine-wide. The calls that wait for a lock get it first come, first served, whichever factory they come from. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. A factory with an older `bin/with-lock.sh` does not join the queue and can take the lock before the calls that wait. `bin/status.py` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
+- **the exclusive resources.** Their locks are machine-wide. The calls that wait for a lock get it first come, first served, whichever factory they come from. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. A factory with an older `bin/with-lock.sh` does not join the queue and can take the lock before the calls that wait. `bin/factory status` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
 - **the capacity.** Suites and builds of every factory run on the same cores and the same disk;
 - **the repositories,** when two factories work on the same ones. `bin/worktree.sh` refuses a branch name already in use; items that change the same files will meet at delivery;
 - **the operator.** Their attention is one. The notifications of `bin/notify.sh` carry the round's name, so that they know which factory asks. The one that `bin/factory ask` shows by itself for a blocking question does not, which is why the orchestrator calls `bin/notify.sh` too.
@@ -199,11 +199,11 @@ A factory stops for the night, for a restart, when the budget of the plan is rea
 **A planned stop.**
 1. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Hold: <why>."` It hands out nothing new, and passes the hold to the agents that are working. The tester is yours: prompt it yourself.
 2. Each worker finishes the step in hand or backs out of it, commits unfinished work as `wip: <item> <what is half done>`, and pauses with `bin/factory paused`, whose handover fills the Handover section of the item's board and writes `PAUSED <item> <phase>`.
-3. The orchestrator runs `bin/factory hold --text "<why>"`, which logs `factory paused`, and ends its turn. From then on `bin/status.py` says that the factory is paused, in place of its warning about an orchestrator that stopped.
+3. The orchestrator runs `bin/factory hold --text "<why>"`, which logs `factory paused`, and ends its turn. From then on `bin/factory status` says that the factory is paused, in place of its warning about an orchestrator that stopped.
 4. Only then close panes, or stop Herdr.
 
 **An unplanned stop.** Nothing was written on the way down. What is true is on disk: the boards, `walden task status <feature>`, `git status` and `git log` in each worktree, and the locks. A usage limit of the session is the mildest case: the workers go on by themselves at the reset, and the orchestrator, whose turn ended, needs the Resume prompt below. Before you prompt anyone:
-- run `bin/status.py`: a resource that was left dirty comes first (section 5);
+- run `bin/factory status`: a resource that was left dirty comes first (section 5);
 - make sure that no command of an agent that is gone still writes in a worktree.
 
 **Resuming.**
@@ -232,7 +232,7 @@ A factory can send what a round does to an OpenTelemetry collector: traces of ea
 
 A setting in the environment wins over its line in `factory.env`, even an empty one. So an endpoint exported in the operator's shell turns telemetry on for every script started from it, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command. Check with `bin/telemetry.py --status` before you tell the operator that it is off.
 
-**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/status.py` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/close.py` stops it, and sends what is left with `bin/telemetry.py --final`. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` exports once: the spool and the sessions. `bin/telemetry.py --final` is the last export of a round: it also closes every open session, and sends the root span of each trace, once. When it fails, the next export, of `--once`, `--final` or the daemon, does what it left. `bin/telemetry.py --sample` reads the boards and `bin/status.py --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
+**The daemon.** `bin/agents.py up` starts it when telemetry is enabled, and prints `telemetry: daemon started` with its pid. `bin/telemetry.py --status` shows its state, and the `telemetry:` line of `bin/factory status` shows the bytes not exported yet and the time of the last export. `bin/telemetry.py --stop` stops it. `bin/factory close` stops it, and sends what is left with `bin/telemetry.py --final`. `bin/telemetry.py --daemon` starts it again, with `--interval` (seconds between exports, 5 by default) and `--sample-interval` (seconds between samples, 60 by default). `bin/telemetry.py --once` exports once: the spool and the sessions. `bin/telemetry.py --final` is the last export of a round: it also closes every open session, and sends the root span of each trace, once. When it fails, the next export, of `--once`, `--final` or the daemon, does what it left. `bin/telemetry.py --sample` reads the boards and `bin/factory status --json` once and puts the result in the spool. The daemon takes a sample when it starts and at each sample interval.
 
 **What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. The folder of any user under `/home/` or `/Users/` becomes `<user>`. The user name also becomes `<user>` where it is a whole word, if it has 3 characters or more. The names of session folders, which write a path with `-`, get the same replacements for the factory and the users. The arguments of a tool call, `gen_ai.tool.call.arguments`, and its result, `gen_ai.tool.call.result`, are cut at 4 KB. The thinking, `factory.thinking`, is cut at 2 KB. Every other text is cut at 64 KB. A span or a log with a cut text gets `truncated` set to `true`. When a cut text is an attribute, `factory.attr.truncated_fields` lists its name, and `factory.attr.<name>.original_bytes` gives its size in bytes before the cut. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, the first line of each commit message, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
 
@@ -249,8 +249,8 @@ On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: 
 | Name | Kind | Written by | Trace |
 | --- | --- | --- | --- |
 | `lock.run` | span | `bin/with-lock.sh` | the item of its worktree, else the round |
-| `walden.approve` | span | `bin/approve.sh` | the item of its worktree, else the round |
-| `delivery.preflight` | span | `bin/preflight-delivery.sh` | the item of its worktree, else the round |
+| `walden.approve` | span | `bin/factory approve` | the item of its worktree, else the round |
+| `delivery.preflight` | span | `bin/factory preflight` | the item of its worktree, else the round |
 | `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
 | `agent.session` | span | `bin/telemetry.py`, when a session file has ended, and in the final export | the item of its turns, else the round |
 | `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code; it holds one call of the model and its tool calls | the item of the prompt, of a path or of the holder, else the round |
@@ -262,22 +262,22 @@ On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: 
 | `lock.incident` | log | `bin/with-lock.sh` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
 | `operator.notify` | log | `bin/notify.sh` | the round |
 | `agent.lifecycle` | log | `bin/agents.py` | the round |
-| `round.closed` | log | `bin/close.py` | the round |
+| `round.closed` | log | `bin/factory close` | the round |
 | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
 | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
 | `review.finding.opened` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
 | `review.finding.closed` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
 | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
-| `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/status.py --json` | the round |
+| `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/factory status --json` | the round |
 | `factory.git.commit` | log | a sample of `bin/telemetry.py`, from the worktrees of the factory: each commit that no remote has, once | the item of its worktree, else the round |
-| `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
-| `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/status.py --json` | none: a metric has no trace |
+| `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+| `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
 | `factory.lock.wait.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each call waited | none: a metric has no trace |
 | `factory.lock.held.duration` | metric | the export of `bin/telemetry.py`, from the `lock.run` spans: a histogram of the seconds each lock was held | none: a metric has no trace |
 | `factory.code.lines_added` | metric | the export of `bin/telemetry.py`, from the `factory.git.commit` logs | none: a metric has no trace |
