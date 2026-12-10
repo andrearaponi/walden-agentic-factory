@@ -18,7 +18,14 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 ### Changed
 
 - `bin/factory approve` now accepts delegated approvals from the spec agent that holds the item and takes `--feature` to pick a Walden feature. When telemetry is enabled, it writes `walden.approve` spans to the telemetry spool.
+- The telemetry sampler now invokes `bin/factory status --json`. `scripts/telemetry.py`, `scripts/telemetry_daemon.py`, `scripts/factory-init.sh`, and `scripts/factory-adopt.py` now name `bin/factory` in their messages.
+- The roles, templates, `SKILL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `references/` now use `bin/factory` for `status`, `view`, `metrics`, `approve`, `preflight`, `validate-ci`, and `close`. `tests/lint.sh` and the test suites now check and run those `bin/factory` commands instead of the removed scripts.
 - Go test guards for whole-second deadlines across the specifications and test files now use one marker, `// clock-bound`.
+
+### Removed
+
+- The seven replaced scripts: `scripts/status.py`, `scripts/view.py`, `scripts/metrics.py`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, and `scripts/close.py`.
+- Their six Bash test files: `tests/status.test.sh`, `tests/view.test.sh`, `tests/metrics.test.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, and `tests/close.test.sh`.
 
 ## [0.4.0] - 2026-12-08
 
