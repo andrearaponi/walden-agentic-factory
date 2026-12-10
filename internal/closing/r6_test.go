@@ -1,0 +1,574 @@
+package closing
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+)
+
+func installStandinTelemetry(t *testing.T, dir, body string) {
+	t.Helper()
+	p := filepath.Join(dir, "bin", "telemetry.py")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func holdDaemonLock(t *testing.T, dir string) *os.File {
+	t.Helper()
+	lockPath := filepath.Join(dir, "state", "telemetry", "daemon.lock")
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		t.Fatalf("flock daemon.lock: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	})
+	return f
+}
+
+func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
+	f := newTestFixture(t, "wf-r6-ac1")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+
+	_, checkout := makeBareAndCheckout(t, "app")
+	// 1 needed (dirty), 2 unneeded (clean merged).
+	wtNeed := filepath.Join(f.dir, "wt", "app", "a-need")
+	addWorktree(t, checkout, wtNeed, "a-need", "origin/main")
+	writeTestFile(t, filepath.Join(wtNeed, "dirty.txt"), "x\n")
+	wtUn1 := filepath.Join(f.dir, "wt", "app", "b-un1")
+	addWorktree(t, checkout, wtUn1, "b-un1", "origin/main")
+	wtUn2 := filepath.Join(f.dir, "wt", "app", "c-un2")
+	addWorktree(t, checkout, wtUn2, "c-un2", "origin/main")
+
+	eb := newEvBuilder(t, f.dir)
+	eb.addItem("B1", "app", "b-un1")
+	eb.markDelivered("B1", "app", "b-un1")
+
+	callsFile := filepath.Join(t.TempDir(), "calls.log")
+	installStandinTelemetry(t, f.dir, "printf '%s\\n' \"$*\" >> '"+callsFile+"'\n")
+
+	// Run 1 (no --remove-merged): 1 needed, 2 unneeded, 0 removed.
+	var stdout, stderr bytes.Buffer
+	res1, err := Run(context.Background(), f.dir, f.defaultOpts(&stdout, &stderr))
+	if err != nil {
+		t.Fatalf("Run 1: %v", err)
+	}
+	if res1.Needed != 1 || res1.Unneeded != 2 || res1.Removed != 0 {
+		t.Fatalf("Run 1 counts = (%d,%d,%d), want (1,2,0)", res1.Needed, res1.Unneeded, res1.Removed)
+	}
+	calls1 := readTestFile(t, callsFile)
+	wantEmit1 := "--emit log round.closed body=round closed i:close.worktrees.needed=1 i:close.worktrees.unneeded=2 i:close.worktrees.removed=0"
+	if !strings.Contains(calls1, wantEmit1) {
+		t.Fatalf("Run 1 emit mismatch:\ngot:\n%s\nwant line:\n%s", calls1, wantEmit1)
+	}
+	if strings.Contains(calls1, "item=") {
+		t.Fatalf("round.closed must have no item attribute:\n%s", calls1)
+	}
+
+	// Lock wtUn2 so --remove-merged removes only wtUn1: 1 needed, 1 unneeded (2-1), 1 removed!
+	runGit(t, checkout, "worktree", "lock", wtUn2)
+	writeTestFile(t, callsFile, "")
+	stdout.Reset()
+	stderr.Reset()
+	opts2 := f.defaultOpts(&stdout, &stderr)
+	opts2.RemoveMerged = true
+	res2, err := Run(context.Background(), f.dir, opts2)
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if res2.Needed != 1 || res2.Unneeded != 1 || res2.Removed != 1 {
+		t.Fatalf("Run 2 counts = (%d,%d,%d), want (1,1,1)", res2.Needed, res2.Unneeded, res2.Removed)
+	}
+	calls2 := readTestFile(t, callsFile)
+	wantEmit2 := "--emit log round.closed body=round closed i:close.worktrees.needed=1 i:close.worktrees.unneeded=1 i:close.worktrees.removed=1"
+	if !strings.Contains(calls2, wantEmit2) {
+		t.Fatalf("Run 2 emit mismatch (finding 0.3):\ngot:\n%s\nwant line:\n%s", calls2, wantEmit2)
+	}
+}
+
+func TestClose_R6_AC3_DaemonStopEnabledAndDisabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		name := "disabled"
+		if enabled {
+			name = "enabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newTestFixture(t, "wf-r6-ac3-"+name)
+			holdDaemonLock(t, f.dir)
+			callsFile := filepath.Join(t.TempDir(), "calls.log")
+			installStandinTelemetry(t, f.dir, "printf '%s\\n' \"$*\" >> '"+callsFile+"'\n")
+
+			if enabled {
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+			} else {
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+			}
+			t.Setenv("OTEL_SDK_DISABLED", "")
+			t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "2000")
+
+			clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+			var stdout, stderr bytes.Buffer
+			opts := f.defaultOpts(&stdout, &stderr)
+			opts.Now = clk.Now
+			opts.After = clk.After
+
+			if _, err := Run(context.Background(), f.dir, opts); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			calls := readTestFile(t, callsFile)
+			if !strings.Contains(calls, "--stop") {
+				t.Fatalf("expected --stop when daemon.lock held (%s):\n%s", name, calls)
+			}
+			asked := clk.Asked()
+			foundStopBound := false
+			for _, d := range asked {
+				if d == 17*time.Second { // clock-bound
+					foundStopBound = true
+				}
+			}
+			if !foundStopBound {
+				t.Fatalf("expected otlpTimeout+15s (17s) in After durations, got %v", asked)
+			}
+		})
+	}
+}
+
+func TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "1000")
+
+	// Case 1: failing --stop (exit 1)
+	f1 := newTestFixture(t, "wf-r6-ac4-fail")
+	holdDaemonLock(t, f1.dir)
+	installStandinTelemetry(t, f1.dir, "echo 'cannot stop daemon' >&2; exit 1\n")
+	var stdout, stderr bytes.Buffer
+	if _, err := Run(context.Background(), f1.dir, f1.defaultOpts(&stdout, &stderr)); err != nil {
+		t.Fatalf("failing --stop must exit 0, got %v", err)
+	}
+	if !strings.Contains(stderr.String(), "daemon did not stop") || !strings.Contains(stderr.String(), "cannot stop daemon") {
+		t.Fatalf("failing --stop stderr:\n%s", stderr.String())
+	}
+
+	// Case 2: hanging --stop timed out at otlpTimeout + 15s (16s) via clocktest.Clock
+	f2 := newTestFixture(t, "wf-r6-ac4-hang")
+	holdDaemonLock(t, f2.dir)
+	installStandinTelemetry(t, f2.dir, "sleep 60\n")
+	clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+	stdout.Reset()
+	stderr.Reset()
+	opts2 := f2.defaultOpts(&stdout, &stderr)
+	opts2.Now = clk.Now
+	opts2.After = clk.After
+	doneCh := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), f2.dir, opts2)
+		doneCh <- err
+	}()
+	clk.BlockUntil(1)
+	clk.Advance(16 * time.Second) // clock-bound
+	select {
+	case err := <-doneCh:
+		if err != nil {
+			t.Fatalf("hanging --stop must exit 0, got %v", err)
+		}
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatal("Run did not return promptly after --stop timeout (process group not killed)")
+	}
+	if !strings.Contains(stderr.String(), "daemon did not stop") || !strings.Contains(stderr.String(), "no answer") {
+		t.Fatalf("hanging --stop stderr:\n%s", stderr.String())
+	}
+
+	// Case 3: missing bin/telemetry.py
+	f3 := newTestFixture(t, "wf-r6-ac4-missing")
+	holdDaemonLock(t, f3.dir)
+	stdout.Reset()
+	stderr.Reset()
+	if _, err := Run(context.Background(), f3.dir, f3.defaultOpts(&stdout, &stderr)); err != nil {
+		t.Fatalf("missing telemetry.py must exit 0, got %v", err)
+	}
+	if !strings.Contains(stderr.String(), "daemon did not stop") {
+		t.Fatalf("missing telemetry.py stderr:\n%s", stderr.String())
+	}
+}
+
+func TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		disabled string
+	}{
+		{"unset endpoint", "", ""},
+		{"sdk disabled", "http://127.0.0.1:4318", "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTestFixture(t, "wf-r6-ac5")
+			callsFile := filepath.Join(t.TempDir(), "calls.log")
+			installStandinTelemetry(t, f.dir, "printf '%s\\n' \"$*\" >> '"+callsFile+"'\n")
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tc.endpoint)
+			t.Setenv("OTEL_SDK_DISABLED", tc.disabled)
+
+			var stdout, stderr bytes.Buffer
+			if _, err := Run(context.Background(), f.dir, f.defaultOpts(&stdout, &stderr)); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if _, err := os.Stat(callsFile); !os.IsNotExist(err) {
+				t.Fatalf("telemetry.py invoked when disabled: %q", readTestFile(t, callsFile))
+			}
+			if _, err := os.Stat(filepath.Join(f.dir, "state", "telemetry")); !os.IsNotExist(err) {
+				t.Fatal("state/telemetry/ should stay missing")
+			}
+		})
+	}
+}
+
+func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
+	f := newTestFixture(t, "wf-r6-ac6")
+	writeTestFile(t, filepath.Join(f.dir, "team.tsv"),
+		"t-impl\timplementer\tclaude\n"+
+			"t-spec\tspec\tclaude\n"+
+			"t-rev\treviewer\tclaude\n"+
+			"t-stopped\timplementer\tclaude\n"+
+			"t-pi\torchestrator\tpi\n")
+	writeTestFile(t, filepath.Join(f.dir, "state", "panes.tsv"),
+		"t-impl\tw1:p1\nt-spec\tw1:p2\nt-rev\tw1:p3\nt-stopped\tw1:p4\nt-pi\tw1:p5\n")
+	installStandinTelemetry(t, f.dir, "exit 0\n")
+
+	// Set HOME and CLAUDE_CONFIG_DIR with leading ~/ to verify tilde expansion.
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	t.Setenv("CLAUDE_CONFIG_DIR", "~/.claude-custom")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+
+	encoded := reClaudeEncode.ReplaceAllString(f.dir, "-")
+	sessDir := filepath.Join(fakeHome, ".claude-custom", "projects", encoded)
+	if err := os.MkdirAll(sessDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// t-impl: open session with a >70 KB line (exceeds bufio.Scanner 64KB limit!) before agentName.
+	longLine := `{"type":"tool_result","payload":"` + strings.Repeat("x", 70*1024) + `"}` + "\n"
+	implFile := filepath.Join(sessDir, "impl.jsonl")
+	writeTestFile(t, implFile, longLine+`{"agentName":"t-impl","type":"assistant"}`+"\n")
+
+	// t-spec: open session.
+	specFile := filepath.Join(sessDir, "spec.jsonl")
+	writeTestFile(t, specFile, `{"agentName":"t-spec","type":"assistant"}`+"\n")
+
+	// t-rev: older open file + newer closed file ending with EOF-terminated cost-state (no trailing \n!).
+	revOld := filepath.Join(sessDir, "rev-old.jsonl")
+	writeTestFile(t, revOld, `{"agentName":"t-rev","type":"assistant"}`+"\n")
+	oldTime := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(revOld, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	revNew := filepath.Join(sessDir, "rev-new.jsonl")
+	writeTestFile(t, revNew, `{"agentName":"t-rev","type":"assistant"}`+"\n"+`{"type":"cost-state","cost":0.42}`) // intentionally no trailing newline
+	newTime := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(revNew, newTime, newTime); err != nil {
+		t.Fatal(err)
+	}
+
+	// t-stopped: open session, but agent not running in Herdr.
+	writeTestFile(t, filepath.Join(sessDir, "stopped.jsonl"), `{"agentName":"t-stopped","type":"assistant"}`+"\n")
+
+	beforeSess := snapshotDir(t, sessDir)
+
+	fakeHerdr := &herdrtest.Fake{
+		List: []herdr.Agent{
+			{Name: "t-impl", PaneID: "w1:p1"},
+			{Name: "t-spec", PaneID: "w1:p2"},
+			{Name: "t-rev", PaneID: "w1:p3"},
+			{Name: "t-pi", PaneID: "w1:p5"},
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	opts := f.defaultOpts(&stdout, &stderr)
+	opts.HerdrEnv = true
+	opts.Herdr = fakeHerdr
+	if _, err := Run(context.Background(), f.dir, opts); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	errText := stderr.String()
+	if !strings.Contains(errText, "close: t-impl has a Claude Code session still open") ||
+		!strings.Contains(errText, "bin/agents.py remove t-impl") ||
+		!strings.Contains(errText, "factory close runs again with --remove-merged") {
+		t.Fatalf("missing t-impl open-session line:\n%s", errText)
+	}
+	if !strings.Contains(errText, "close: t-spec has a Claude Code session still open") {
+		t.Fatalf("missing t-spec open-session line:\n%s", errText)
+	}
+	for _, excluded := range []string{"t-rev", "t-stopped", "t-pi"} {
+		if strings.Contains(errText, excluded) {
+			t.Fatalf("unexpected open-session line for %s:\n%s", excluded, errText)
+		}
+	}
+
+	// Single Herdr check (<= 1 agent list call) and zero prompts.
+	listCalls, promptCalls := 0, 0
+	for _, c := range fakeHerdr.Calls() {
+		if c.Method == "agent list" {
+			listCalls++
+		}
+		if c.Method == "agent prompt" {
+			promptCalls++
+		}
+	}
+	if listCalls != 1 || promptCalls != 0 {
+		t.Fatalf("Herdr calls: list=%d prompt=%d, want list=1 prompt=0 (%v)", listCalls, promptCalls, fakeHerdr.Calls())
+	}
+
+	// Session files untouched (read-only).
+	if !reflect.DeepEqual(beforeSess, snapshotDir(t, sessDir)) {
+		t.Fatal("session files were modified during close")
+	}
+
+	// Disabling telemetry suppresses all open-session lines.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	stdout.Reset()
+	stderr.Reset()
+	if _, err := Run(context.Background(), f.dir, opts); err != nil {
+		t.Fatalf("Run disabled: %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected empty stderr when telemetry disabled, got:\n%s", stderr.String())
+	}
+}
+
+func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+
+	// Case 1: claude agent recorded in panes.tsv, outside Herdr -> warning printed AND --final still runs.
+	f1 := newTestFixture(t, "wf-r6-ac7-claude")
+	writeTestFile(t, filepath.Join(f1.dir, "team.tsv"), "t-impl\timplementer\tclaude\n")
+	writeTestFile(t, filepath.Join(f1.dir, "state", "panes.tsv"), "t-impl\tw1:p1\n")
+	calls1 := filepath.Join(t.TempDir(), "calls1.log")
+	installStandinTelemetry(t, f1.dir, "printf '%s\\n' \"$*\" >> '"+calls1+"'\n")
+
+	var stdout, stderr bytes.Buffer
+	opts1 := f1.defaultOpts(&stdout, &stderr)
+	opts1.HerdrEnv = false
+	if _, err := Run(context.Background(), f1.dir, opts1); err != nil {
+		t.Fatalf("outside Herdr claude Run: %v", err)
+	}
+	if !strings.Contains(stderr.String(), "Herdr could not be asked which agents run") {
+		t.Fatalf("expected Herdr-unreachable cost warning:\n%s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "has a Claude Code session still open") {
+		t.Fatalf("must not print per-agent session line when Herdr unreachable:\n%s", stderr.String())
+	}
+	if !strings.Contains(readTestFile(t, calls1), "--final") {
+		t.Fatalf("--final did not run after !agentsKnown warning:\n%s", readTestFile(t, calls1))
+	}
+
+	// Case 2: failing fake Herdr with claude agent -> warning printed once AND --final still runs.
+	stderr.Reset()
+	writeTestFile(t, calls1, "")
+	opts1.HerdrEnv = true
+	opts1.Herdr = &herdrtest.Fake{Err: errors.New("herdr unavailable")}
+	if _, err := Run(context.Background(), f1.dir, opts1); err != nil {
+		t.Fatalf("failing Herdr claude Run: %v", err)
+	}
+	if count := strings.Count(stderr.String(), "Herdr could not be asked which agents run"); count != 1 {
+		t.Fatalf("expected 1 Herdr-unreachable warning, got %d:\n%s", count, stderr.String())
+	}
+	if !strings.Contains(readTestFile(t, calls1), "--final") {
+		t.Fatal("--final did not run after failing Herdr")
+	}
+
+	// Case 3: only pi agent recorded in panes.tsv -> NO Herdr-unreachable cost warning, --final runs.
+	f2 := newTestFixture(t, "wf-r6-ac7-pi")
+	writeTestFile(t, filepath.Join(f2.dir, "team.tsv"), "t-pi\torchestrator\tpi\n")
+	writeTestFile(t, filepath.Join(f2.dir, "state", "panes.tsv"), "t-pi\tw1:p1\n")
+	calls2 := filepath.Join(t.TempDir(), "calls2.log")
+	installStandinTelemetry(t, f2.dir, "printf '%s\\n' \"$*\" >> '"+calls2+"'\n")
+	stdout.Reset()
+	stderr.Reset()
+	opts2 := f2.defaultOpts(&stdout, &stderr)
+	opts2.HerdrEnv = false
+	if _, err := Run(context.Background(), f2.dir, opts2); err != nil {
+		t.Fatalf("pi-only Run: %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("pi-only factory should print no cost warning, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(readTestFile(t, calls2), "--final") {
+		t.Fatal("--final did not run for pi-only factory")
+	}
+}
+
+func TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup(t *testing.T) {
+	f := newTestFixture(t, "wf-r6-ac8")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "500") // 500ms -> --final bound = 5.5s
+
+	pidFile := filepath.Join(t.TempDir(), "final.pid")
+	readyFile := filepath.Join(t.TempDir(), "final.ready")
+	installStandinTelemetry(t, f.dir,
+		"if [ \"$1\" = \"--final\" ]; then\n"+
+			"  sleep 60 &\n"+
+			"  echo $! > '"+pidFile+"'\n"+
+			"  : > '"+readyFile+"'\n"+
+			"  wait\n"+
+			"fi\n")
+
+	clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+	var stdout, stderr bytes.Buffer
+	opts := f.defaultOpts(&stdout, &stderr)
+	opts.Now = clk.Now
+	opts.After = clk.After
+
+	doneCh := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), f.dir, opts)
+		doneCh <- err
+	}()
+
+	// Wait until stand-in --final has spawned its background child and After(5.5s) is registered.
+	deadline := time.After(5 * time.Second) // clock-bound
+	for {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for --final stand-in to start")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	clk.BlockUntil(1)
+	asked := clk.Asked()
+	if len(asked) != 1 || asked[0] != 5500*time.Millisecond {
+		t.Fatalf("After durations = %v, want [5.5s]", asked)
+	}
+	childPID, err := strconv.Atoi(strings.TrimSpace(readTestFile(t, pidFile)))
+	if err != nil || childPID <= 0 {
+		t.Fatalf("bad child pid: %v", err)
+	}
+
+	clk.Advance(5500 * time.Millisecond)
+	select {
+	case err := <-doneCh:
+		if err != nil {
+			t.Fatalf("Run after --final timeout must exit 0, got %v", err)
+		}
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatal("Run did not return promptly after --final timeout (process group not killed)")
+	}
+	if !strings.Contains(stderr.String(), "not all exported") {
+		t.Fatalf("expected not all exported warning on stderr:\n%s", stderr.String())
+	}
+
+	// Verify background child process was killed with the process group.
+	killDeadline := time.After(2 * time.Second) // clock-bound
+	for {
+		if err := syscall.Kill(childPID, 0); errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		select {
+		case <-killDeadline:
+			t.Fatalf("background child pid %d still alive after --final timeout", childPID)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero(t *testing.T) {
+	f := newTestFixture(t, "wf-r6-ac9")
+
+	// Baseline stdout with telemetry disabled.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	var baseOut, baseErr bytes.Buffer
+	if _, err := Run(context.Background(), f.dir, f.defaultOpts(&baseOut, &baseErr)); err != nil {
+		t.Fatalf("baseline Run: %v", err)
+	}
+	if baseErr.Len() != 0 {
+		t.Fatalf("baseline stderr not empty: %q", baseErr.String())
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "500")
+
+	// Case 1: --final exits 1
+	installStandinTelemetry(t, f.dir, "if [ \"$1\" = \"--final\" ]; then echo 'collector down' >&2; exit 1; fi\n")
+	var out1, err1 bytes.Buffer
+	if _, err := Run(context.Background(), f.dir, f.defaultOpts(&out1, &err1)); err != nil {
+		t.Fatalf("failing --final must exit 0, got %v", err)
+	}
+	if out1.String() != baseOut.String() {
+		t.Fatalf("failing --final changed stdout:\ngot:\n%s\nwant:\n%s", out1.String(), baseOut.String())
+	}
+	if !strings.Contains(err1.String(), "not all exported") || strings.Contains(err1.String(), "Traceback") {
+		t.Fatalf("failing --final stderr:\n%s", err1.String())
+	}
+
+	// Case 2: --final times out on clocktest.Clock
+	installStandinTelemetry(t, f.dir, "if [ \"$1\" = \"--final\" ]; then sleep 60; fi\n")
+	clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+	var out2, err2 bytes.Buffer
+	opts2 := f.defaultOpts(&out2, &err2)
+	opts2.Now = clk.Now
+	opts2.After = clk.After
+	doneCh := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), f.dir, opts2)
+		doneCh <- err
+	}()
+	clk.BlockUntil(1)
+	clk.Advance(5500 * time.Millisecond)
+	if err := <-doneCh; err != nil {
+		t.Fatalf("timeout --final must exit 0, got %v", err)
+	}
+	if out2.String() != baseOut.String() {
+		t.Fatalf("timeout --final changed stdout:\ngot:\n%s\nwant:\n%s", out2.String(), baseOut.String())
+	}
+	if !strings.Contains(err2.String(), "not all exported") || strings.Contains(err2.String(), "Traceback") {
+		t.Fatalf("timeout --final stderr:\n%s", err2.String())
+	}
+
+	// Case 3: missing bin/telemetry.py
+	if err := os.Remove(filepath.Join(f.dir, "bin", "telemetry.py")); err != nil {
+		t.Fatal(err)
+	}
+	var out3, err3 bytes.Buffer
+	if _, err := Run(context.Background(), f.dir, f.defaultOpts(&out3, &err3)); err != nil {
+		t.Fatalf("missing telemetry.py must exit 0, got %v", err)
+	}
+	if out3.String() != baseOut.String() {
+		t.Fatalf("missing telemetry.py changed stdout:\ngot:\n%s\nwant:\n%s", out3.String(), baseOut.String())
+	}
+	if !strings.Contains(err3.String(), "not all exported") || strings.Contains(err3.String(), "Traceback") {
+		t.Fatalf("missing telemetry.py stderr:\n%s", err3.String())
+	}
+}
