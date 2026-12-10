@@ -90,11 +90,11 @@ def load_lifecycle():
 
 
 def run_status():
-    """(answer, why): the object that bin/status.py --json printed, or None and why it failed."""
+    """(answer, why): the object that bin/factory status --json printed, or None and why it failed."""
     import json
     import signal
     import subprocess
-    command = [os.path.join(ROOT, "bin", "status.py"), "--json"]
+    command = [os.path.join(ROOT, "bin", "factory"), "status", "--json"]
     try:
         proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, start_new_session=True)
@@ -150,7 +150,7 @@ def held_since(owner):
 
 
 def disk_limit():
-    """The free gigabytes under which bin/status.py lists the disk under Attention, read from the
+    """The free gigabytes under which bin/factory status lists the disk under Attention, read from the
     environment as it reads it; None for a value that int refuses."""
     try:
         return int(os.environ.get("FACTORY_LOW_DISK_GB") or 20)
@@ -159,7 +159,7 @@ def disk_limit():
 
 
 def gauges(data, moment):
-    """[(metric, attributes, value)] from the answer of bin/status.py --json."""
+    """[(metric, attributes, value)] from the answer of bin/factory status --json."""
     out = []
     items, agents, waiting = data.get("items"), data.get("agents"), data.get("waiting")
     if isinstance(items, list):
@@ -367,7 +367,7 @@ def _item_log(rid, phases, moment, event, body, item, attrs, content, severity="
 
 def sample(cfg):
     """One sample: the records appended to the spool and the sampler state written. (ok, detail,
-    count): not ok when bin/status.py --json failed, with the reason."""
+    count): not ok when bin/factory status --json failed, with the reason."""
     import fcntl
     import functools
     import json
@@ -378,7 +378,7 @@ def sample(cfg):
         raise Fatal("cannot write state/telemetry: %s" % (error.strerror or "error"))
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        moment, phases, spans = record_transitions(cfg.round_id)    # before bin/status.py, which can take long
+        moment, phases, spans = record_transitions(cfg.round_id)    # before bin/factory status, which can take long
         state = load_lifecycle()
         answer, why = run_status()
         records = []

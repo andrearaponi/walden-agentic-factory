@@ -1875,6 +1875,290 @@
       "result": "passed",
       "verified_at": "2026-12-09T14:35:22Z"
     },
+    "26": {
+      "task_fingerprint": "sha256:c81661ba2418a6a57aaacc5fc299b17a53738278a8e79f5d3b8f1c39c68047c6",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:a814687958e35a0fd51a21ff675ace98a04edc0fe41235939e6f0e9a4485aa92"
+      },
+      "requirements_fingerprint": "sha256:f1092a5710a69134623e107c9189f8af38ff8eb610f0c146a1c4b85fd177898b",
+      "design_fingerprint": "sha256:edc9adeafa26cbf52b1e640d636fd22ae33bebad318499f1ffc91507cf79369e",
+      "tasks_fingerprint": "sha256:a955236b3655a1d688654536de460fe08dcf70cb365faf5b66d078c7b842473b",
+      "code_identity": "sha256:a814687958e35a0fd51a21ff675ace98a04edc0fe41235939e6f0e9a4485aa92",
+      "tree": {
+        "commit": "be32d0b89e2d9218774ff58172dfa4c852abd72c",
+        "paths": {
+          "SKILL.md": "100644:7b14d9bb645f02698541a7f56cab4096dca16c26",
+          "scripts/telemetry.py": "100755:9425f93cbed721cccd8b64c495479af81737695a",
+          "scripts/telemetry_daemon.py": "100755:fdafbee99def6aea4b9ec6bf8f6c472ad50b4088",
+          "scripts/telemetry_sampler.py": "100755:87a396ec2b10b4bb89a71ca972bf49d86c57522f",
+          "tests/lifecycle.test.sh": "100755:62d9949209b88d27e6b75faa9abbf5eeee4b698d"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C12": "sha256:1e08a395cfca2498ce77aa12a8793d723816c44958ebf794dc104e08cdfe7be6",
+          "C3": "sha256:3f3613c5c0ca35741c95decd1baa201a1be36476425cfc6afef833358367fed3",
+          "C4": "sha256:796dcfc9e65596be285191c44492d219cd63f083aeb749a36acec72b501b4ef7",
+          "C5": "sha256:6168e17d643aff0117104244d446172276cb0bbdda570a3d4f970708c5ae2623",
+          "R1.AC3": "sha256:56ac51d31a6c25367fd56411044b73ddacbd5b9a3250397d81be83d0c4c35bf7",
+          "R11.AC1": "sha256:c993267efab008504e2406e09741c40fcafa57386232da8198a0339284b14409",
+          "R11.AC2": "sha256:749c1c2c1612e99c85781859273832f18ac9923bf2a2d99677a03f411e40bfae",
+          "R11.AC3": "sha256:7755de166d0dd731cb96f00c1adfc88d0380e4d3fc4f3ab18f86436b1d0df7a4",
+          "R11.AC4": "sha256:89a6ccb66e529eff4dbcba74259ba8b2cd089a119326e8f92bd9443447ada8c9",
+          "R19.AC1": "sha256:47508ffc3bf8725097c0f78e9490875994da217571e6dfba7dbed8e298c53567",
+          "R19.AC2": "sha256:84a07104bbc0c7dd13c4ec8ce9c69706f584534f7a60307277b624bceb113daf",
+          "R19.AC3": "sha256:ed432c64e73ae107c6c02cd528dde00cbbe2cd1ec14b4c115458ef6683304a07",
+          "R19.AC4": "sha256:c7dee552ad9c990a6ab2ae8b59ebf4796a94d117f11e3a81d8927ee41e085acf",
+          "R19.AC5": "sha256:6359b96756478903b576aa0ac1397723462a049af60d0b25ecc3c5a1020fe784",
+          "R19.AC6": "sha256:7f6e0970b4dc76f1793cd116b014c41b5057db1f2f0bcf9ab39af86ff9ae5ffd",
+          "R19.AC7": "sha256:598cc60360a8c76a74c0ff35de8c4c03f0df1aff03d767c677003ca33dd396a3",
+          "R19.AC8": "sha256:6e92008283325e6b387d0d6093b19af77d6917083e4e4a1bb6aa275bc6f61d17",
+          "R2.AC1": "sha256:fc68d3390c24c4084e3cfd4227b77c906769b54f3ecd0854a00cf17ad3d7a3ac",
+          "R2.AC4": "sha256:b36632a301f44d4b7d91646b73de9b0750bb5af64559f871d2925b91cdd5306f",
+          "R2.AC6": "sha256:dff1a03a6302790625574d80ae854ecae921c6ab466ac632d5f83d87b85fed36",
+          "R2.AC7": "sha256:e29e6f608e2a6f70d712f8c6ebb6a2faf10fe01fee8acfcc469eeaeb07de0ea9",
+          "R2.AC8": "sha256:6ac5de79806a66ff06a86363209d8d04f8fb7fab1efacd8aef215e2978ca9a16",
+          "R2.AC9": "sha256:63c6ea42d32cce4843eee89213b18b6d72825b50ead20a03afc29b4fff96ff73",
+          "R3.AC1": "sha256:2f213d5437fe8c7df9a8bcc113604ea0278b03a255dfcfcc59a038adc747cb8f",
+          "R3.AC10": "sha256:3d635e33927e8f47089dfd9b0abc4f8f0480e9c72b6d4355d31d810758e4b02f",
+          "R3.AC11": "sha256:050d86cff8371a5e762b60c7ae6831bf4d5a7100bf9c7cdab859403720e39f60",
+          "R3.AC3": "sha256:b326e9469c07bc799eea2216662406e0d8ff99ba8127fe00d96361fbe3fd77ce",
+          "R3.AC4": "sha256:4ec7af07ccde40cc33bde024595e50ecc96b3b72f8b469d83f90c5313e8adaec",
+          "R3.AC6": "sha256:1345cab2c9202252e99084c2b6ae4f58c0973e9477c44f81223c9822bb764019",
+          "R3.AC8": "sha256:385fab53f8002344f5bbb18737911a8b669c0f028abedc1887c477fbcaeb3835",
+          "R3.AC9": "sha256:06ce87f33804eee04fec000f2b0ef702f8030a8afedc96bb979e86b0af83a832",
+          "R6.AC6": "sha256:1afc5f54ba72d7faa9e47cc9e5e9e8e46f1731fd1aa76076ada23c89aea51f98",
+          "R6.AC7": "sha256:210360569b4eb3bb7b6172d73e334a8686726e776b2262fe690ad818051cf968",
+          "R9.AC4": "sha256:2ecd57b98209762eb28ca32cd57cd8e128ab2aeb67ce5b2fb148fa72fedb3f68"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE '(status|close)\\.py' scripts/telemetry_sampler.py scripts/telemetry.py scripts/telemetry_daemon.py tests/lifecycle.test.sh; then exit 1; fi; echo 'telemetry runtime and lifecycle.test.sh use bin/factory'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3048d6a81d8cc8a523eef17c19d0442f06cd55e389fc3bf9290db62e629b6131",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/agents.py remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-close\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-close' \u0026\u0026 echo skill-step-6-uses-factory-close"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3844ad3995eaf1d5b2b5b1447423182e5832479e28150512e8ce92f38e33400",
+          "duration_ms": 15
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R1.AC3",
+            "R2.AC1",
+            "R2.AC4",
+            "R2.AC6",
+            "R2.AC7",
+            "R2.AC8",
+            "R2.AC9",
+            "R3.AC1",
+            "R3.AC3",
+            "R3.AC4",
+            "R3.AC6",
+            "R3.AC8",
+            "R3.AC9",
+            "R3.AC10",
+            "R3.AC11",
+            "R6.AC6",
+            "R6.AC7",
+            "R9.AC4",
+            "R11.AC1",
+            "R11.AC2",
+            "R11.AC3",
+            "R11.AC4",
+            "R19.AC1",
+            "R19.AC2",
+            "R19.AC3",
+            "R19.AC4",
+            "R19.AC5",
+            "R19.AC6",
+            "R19.AC7",
+            "R19.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b8452f2aef4ebadb145630855fc88aa55592ee0a37cd64248d4d07aa365c4e7d",
+          "duration_ms": 118859
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC4_TelemetryLagLine$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bf35fa8b82a5303a54e9682a64523d1f14b1a7c09468486daa8238585e573b8d",
+          "duration_ms": 147
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC5_TelemetryDisabled$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3c5366f91d54664104c04ca72025e2af61e7f9e4e685ed877508b16313b5c4f2",
+          "duration_ms": 142
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC6_TelemetryMalformedReadOnly$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:aa87ea011a568b9f522f8c35eab124723407d32fd97a219ed9f4c4591efd0fbc",
+          "duration_ms": 145
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC7_JSONNoTelemetryKey$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c81daae8b2aafbf8af3439dc304cedaadcf78477fb37f9578330ddd2fd8ad0c2",
+          "duration_ms": 144
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R1_AC8_ReadOnlyNoLock$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:229d6b9e27570c7285fcf5fa8547cd78853adf2400066fe3360f891f543e0bf4",
+          "duration_ms": 150
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:06889f58398259e821645303c682c73b298e0271a55cb875df0ea1c374fc5afa",
+          "duration_ms": 156
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:14f7a3007ef8aad2ec3ca94c691520064260e2c4868ba80978514c13b47d63c3",
+          "duration_ms": 160
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:df4f151b874e0d6d159f435328711d15f224d5f57c5a96c93a079dfec12aa3bf",
+          "duration_ms": 174
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:adffaf8b6ecc7773291aa9515933a47cc080c669cd3b6519583707562703d514",
+          "duration_ms": 154
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R7_AC1_HelpAndOpenSessionNote$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:432e524eb93c603c277f57e5edf610e36c098ffa2e611b4c80bea4c909d1fa5f",
+          "duration_ms": 901
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T03:38:33Z"
+    },
     "3": {
       "task_fingerprint": "sha256:9304eb02eb974a019428a2eaefd4902d2bb431005219c4bb26038c986a0439cc",
       "task_fingerprint_scheme": "walden/task-definition/v2",

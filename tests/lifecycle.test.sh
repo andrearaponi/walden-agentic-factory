@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lifecycle.test.sh — bin/telemetry.py --sample, the daemon that samples, bin/agents.py up, and
-# the telemetry line of bin/status.py: the state of the round as records of the spool.
+# the telemetry line of bin/factory status: the state of the round as records of the spool.
 #
 #   tests/lifecycle.test.sh                 every criterion of factory-metrics-and-lifecycle
 #   tests/lifecycle.test.sh R3.AC5 R4.AC1   only those criteria
@@ -292,19 +292,67 @@ print(json.dumps({"v": 1, "time": json.loads(when), "item": item, "from": None i
 # phase_spans <first line to count after>: the item.phase records of the spool.
 phase_spans() { SKIP=$1 spl "print(len([r for r in kind('span') if r['name'] == 'item.phase']))"; }
 mtime_ns() { python3 -B -c 'import os, sys; print(os.stat(sys.argv[1]).st_mtime_ns)' "$1"; }
-# stub_status <exit1|notjson|hang|slow>: bin/status.py of the scratch factory replaced by a
-# stand-in; the real one stays beside it as bin/status.real.py.
+# stub_status <exit1|notjson|hang|slow|waiting>: bin/factory of the scratch factory replaced by a
+# stand-in; the real one stays beside it as bin/factory.real.
 stub_status() {
-  if [ ! -e "$F/bin/status.real.py" ]; then cp "$F/bin/status.py" "$F/bin/status.real.py"; fi
+  if [ ! -e "$F/bin/factory.real" ]; then cp "$F/bin/factory" "$F/bin/factory.real"; fi
   case $1 in
-    exit1) printf '#!/bin/sh\nexit 1\n' > "$F/bin/status.py" ;;
-    notjson) printf '#!/bin/sh\necho "not json"\n' > "$F/bin/status.py" ;;
-    hang) printf '#!/bin/sh\necho $$ > "%s/status.pid"\nexec sleep 300\n' "$SCRATCH" > "$F/bin/status.py" ;;
-    slow) printf '#!/bin/sh\nsleep 1\nexec "$(dirname "$0")/status.real.py" "$@"\n' > "$F/bin/status.py" ;;
+    exit1) printf '#!/bin/sh\nexit 1\n' > "$F/bin/factory.tmp" ;;
+    notjson) printf '#!/bin/sh\necho "not json"\n' > "$F/bin/factory.tmp" ;;
+    hang) printf '#!/bin/sh\necho $$ > "%s/status.pid"\nexec sleep 300\n' "$SCRATCH" > "$F/bin/factory.tmp" ;;
+    slow) printf '#!/bin/sh\nsleep 1\nexec "$(dirname "$0")/factory.real" "$@"\n' > "$F/bin/factory.tmp" ;;
+    waiting) printf '#!/bin/sh\nprintf '\''{"format":1,"items":[{"item":"D","phase":"waiting"}],"agents":[],"waiting":{"blocking":[],"non_blocking":[]},"resources":[],"disk_free_gb":100.0,"attention":[]}\\n'\''\n' > "$F/bin/factory.tmp" ;;
   esac
-  chmod +x "$F/bin/status.py"
+  chmod +x "$F/bin/factory.tmp"
+  mv -f "$F/bin/factory.tmp" "$F/bin/factory"
 }
-unstub_status() { cp "$F/bin/status.real.py" "$F/bin/status.py"; chmod +x "$F/bin/status.py"; }
+unstub_status() { cp "$F/bin/factory.real" "$F/bin/factory.tmp"; chmod +x "$F/bin/factory.tmp"; mv -f "$F/bin/factory.tmp" "$F/bin/factory"; }
+# Log-backed fixtures for bin/factory status --json: orchestrator pane, git worktrees, items,
+# assignments, questions and answers through bin/factory.
+log_orch() {
+  mkdir -p "$F/state"
+  if ! grep -q '^t-orchestrator	' "$F/state/panes.tsv" 2> /dev/null; then
+    printf 't-orchestrator\tw0:orch\n' >> "$F/state/panes.tsv"
+  fi
+}
+log_wt() {
+  local dir="$F/wt/app/$1"
+  if [ ! -d "$dir/.git" ]; then
+    mkdir -p "$dir"
+    git init -q -b main "$dir"
+    printf '%s\n' "$1" > "$dir/README"
+    tgit -C "$dir" add README
+    tgit -C "$dir" commit -q -m "seed $1"
+    tgit -C "$dir" update-ref refs/remotes/origin/main HEAD
+  fi
+}
+log_move() {
+  local id=$1 phase=$2
+  log_orch
+  case $phase in
+    spec) HERDR_PANE_ID=w0:orch "$F/bin/factory" assign "$id" --to t-spec --step spec > /dev/null 2>&1 || fail "$(nm "assign $id spec")" ;;
+    "round 0") HERDR_PANE_ID=w0:orch "$F/bin/factory" assign "$id" --to t-reviewer --step round0 --on design > /dev/null 2>&1 || fail "$(nm "assign $id round0")" ;;
+    review) HERDR_PANE_ID=w0:orch "$F/bin/factory" assign "$id" --to t-reviewer --step review --on code > /dev/null 2>&1 || fail "$(nm "assign $id review")" ;;
+  esac
+}
+log_item() {
+  local id=$1 phase=$2 feat
+  feat=${3:-feat-$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')}
+  log_orch; log_wt "$feat"
+  HERDR_PANE_ID=w0:orch "$F/bin/factory" item add "$id" --title "Item $id" --kind feature --source test --worktree "app=wt/app/$feat" --feature "$feat" > /dev/null 2>&1 || fail "$(nm "item add $id")"
+  log_move "$id" "$phase"
+}
+log_ask() {
+  local blk=$1 item=$2 qtext=$3 def=${4:-}
+  log_orch
+  python3 -B -c 'import json, sys
+d = {"audience": "operator", "blocking": sys.argv[1] == "true", "question": sys.argv[2]}
+if sys.argv[3]: d["default"] = sys.argv[3]
+print(json.dumps(d))' "$blk" "$qtext" "$def" | HERDR_PANE_ID=w0:orch "$F/bin/factory" ask ${item:+--item "$item"} --file - > /dev/null 2>&1 || fail "$(nm "ask $qtext")"
+}
+log_answer() {
+  env -u HERDR_PANE_ID "$F/bin/factory" answer "$1" --by operator --text "$2" > /dev/null 2>&1 || fail "$(nm "answer $1")"
+}
 # fake_herdr_agents <name:status:pane> ...: a Herdr that lists those agents; state/panes.tsv written to match.
 fake_agents() {
   FAKE="$SCRATCH/fake"; mkdir -p "$FAKE"
@@ -360,8 +408,8 @@ c_R1_AC4() {
 
 c_R2_AC1() {
   begin R2.AC1; start_mock
-  item_row A spec; item_row B "round 0"
-  blocking "- **1** (2026-12-04 09:30, A) — Which option?"
+  log_item A spec; log_item B "round 0"
+  log_ask true A "Which option?"
   mkdir -p "$LOCKS" && : > "$LOCKS/x.dirty"
   local t0 t1
   t0=$(now); sm; t1=$(now)
@@ -421,10 +469,18 @@ c_R2_AC5() {
 # points <python expression of pv/pmap>: after one sample and one export of the current factory.
 c_R3_AC1() {
   begin R3.AC1; start_mock
-  item_row A "spec (requirements)"; item_row B "Spec"; item_row C "round 0 (design)"; item_row D "waiting"
+  log_item A spec; log_item B spec; log_item C "round 0"
   sm; xp
-  eq "the factory.items points are spec 2, round_0 1 and other 1" "$(q "$M_DIR" "print(pmap('factory.items', 'factory.item.phase'))")" \
-    "[('other', 1.0), ('round_0', 1.0), ('spec', 2.0)]"
+  eq "real bin/factory status --json: factory.items points are spec 2 and round_0 1" "$(q "$M_DIR" "print(pmap('factory.items', 'factory.item.phase'))")" \
+    "[('round_0', 1.0), ('spec', 2.0)]"
+  local n
+  n=$(nreq "$M_DIR")
+  stub_status waiting
+  sm; xp
+  unstub_status
+  eq "stand-in unrecognized phase (waiting): factory.items point is other 1" \
+    "$(FROM=$n q "$M_DIR" "print([(p['a']['factory.item.phase'], p['v']) for p in pv('factory.items') if p['a']['factory.item.phase'] == 'other'])")" \
+    "[('other', 1.0)]"
   end_crit
 }
 
@@ -449,11 +505,12 @@ c_R3_AC2() {
 
 c_R3_AC3() {
   begin R3.AC3; start_mock
-  blocking "- **1** (2026-12-04 09:30, A) — one"; blocking "- **2** (2026-12-04 09:31, A) — two"
-  nonblocking "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  log_item A spec
+  log_ask true A "one"; log_ask true A "two"
+  log_ask false A "three" "A"
   sm; xp
-  eq "two lines under Blocking: the point is 2" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.blocking')])")" "[2.0]"
-  brm "$(STATUS_MD)" "- **1** (2026-12-04 09:30, A) — one"; brm "$(STATUS_MD)" "- **2** (2026-12-04 09:31, A) — two"
+  eq "two open blocking questions: the point is 2" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.blocking')])")" "[2.0]"
+  log_answer 1 "ok"; log_answer 2 "ok"
   sm; xp
   eq "none: the next point is 0" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.blocking')])")" "[2.0, 0.0]"
   end_crit
@@ -461,11 +518,12 @@ c_R3_AC3() {
 
 c_R3_AC4() {
   begin R3.AC4; start_mock
-  blocking "- **1** (2026-12-04 09:30, A) — one"; blocking "- **2** (2026-12-04 09:31, A) — two"
-  nonblocking "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  log_item A spec
+  log_ask true A "one"; log_ask true A "two"
+  log_ask false A "three" "A"
   sm; xp
-  eq "one line under Non-blocking: the point is 1" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.non_blocking')])")" "[1.0]"
-  brm "$(STATUS_MD)" "- **3** (2026-12-04 09:32, A) — three. Decided by default: A"
+  eq "one open non-blocking question: the point is 1" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.non_blocking')])")" "[1.0]"
+  log_answer 3 "ok"
   sm; xp
   eq "none: the next point is 0" "$(q "$M_DIR" "print([p['v'] for p in pv('factory.questions.non_blocking')])")" "[1.0, 0.0]"
   end_crit
@@ -495,7 +553,7 @@ c_R3_AC8() {
 
 c_R3_AC10() {
   begin R3.AC10; start_mock
-  item_row A spec; blocking "- **1** (2026-12-04 09:30, A) — one"; : > "$LOCKS/x.dirty"
+  log_item A spec; log_ask true A "one"; : > "$LOCKS/x.dirty"
   local t0 t1
   t0=$(now); sm; t1=$(now)
   eq "every point of the sample has one time, between the two readings of the clock" \
@@ -530,7 +588,7 @@ c_R3_AC5() {
 c_R3_AC6() {
   begin R3.AC6; start_mock
   mkdir -p "$LOCKS/x.lock"; printf 'unsigned\n' > "$LOCKS/x.lock/owner"
-  item_row A spec
+  log_item A spec
   sm; eq "--sample exits 0" "$RC" 0
   xp
   eq "no factory.lock.held_seconds point" "$(q "$M_DIR" "print(len(pv('factory.lock.held_seconds')))")" 0
@@ -541,8 +599,8 @@ c_R3_AC6() {
 
 c_R3_AC9() {
   begin R3.AC9; start_mock
-  item_row A spec
-  blocking "- **1** (2026-12-04 09:30, A) — one"; nonblocking "- **2** (2026-12-04 09:32, A) — two. Decided by default: A"
+  log_item A spec
+  log_ask true A "one"; log_ask false A "two" "A"
   hold x 30
   sm; xp
   eq "eight metrics are received" "$(q "$M_DIR" "print(len(mnames()))")" 8
@@ -553,11 +611,11 @@ c_R3_AC9() {
 
 c_R3_AC11() {
   begin R3.AC11; start_mock
-  item_row A spec; hold x 30
+  log_item A spec; hold x 30
   sm; eq "the first sample exits 0" "$RC" 0
   local n
   n=$(nlines)
-  brep "$(STATUS_MD)" "| spec |" "| review |"; rm -rf "$LOCKS/x.lock"
+  log_move A review; rm -rf "$LOCKS/x.lock"
   sm; eq "the second sample exits 0" "$RC" 0
   eq "the second sample writes factory.items spec 0, with its unit" \
     "$(SKIP=$n spl "print([(r['value'], r['unit']) for r in met('factory.items') if r['attrs'] == {'factory.item.phase': 'spec'}])")" "[(0, '{item}')]"
@@ -1020,7 +1078,7 @@ c_R6_AC5() {
 }
 
 # timed_finding: finding 0.1 of item A opened by one sample and closed by the next, with the clock
-# read around each (T0..T1 and T2..T3); then a row first seen as left. bin/status.py takes a
+# read around each (T0..T1 and T2..T3); then a row first seen as left. bin/factory status takes a
 # second in the first sample, so the two samples are at least a second apart.
 timed_finding() {
   item_row A spec; item_board A
@@ -1160,7 +1218,7 @@ c_R8_AC3() {
 
 # ================================================================ R2 (failing answers), R9
 
-# The three failing answers of bin/status.py are run once per run of this file, in the scratch
+# The three failing answers of bin/factory status are run once per run of this file, in the scratch
 # factory of the first criterion that needs them, and read by R2.AC6 and R2.AC8: the third one
 # takes the 60 seconds of NFR7. What each left is kept in these variables.
 FR_DONE=""; FR_RC1=""; FR_RC2=""; FR_RC3=""; FR_ERR1=""; FR_ERR2=""; FR_ERR3=""
@@ -1191,7 +1249,7 @@ c_R2_AC6() {
   eq "the stand-in that sleeps is no longer running when --sample returned" "$FR_ALIVE" gone
   unstub_status; : > "$LOCKS/x.dirty"
   sm
-  eq "contrast: the real bin/status.py writes metric lines" "$([ "$(spl "print(len(kind('metric')))")" -gt 0 ] && echo yes)" yes
+  eq "contrast: the real bin/factory status writes metric lines" "$([ "$(spl "print(len(kind('metric')))")" -gt 0 ] && echo yes)" yes
   eq "contrast: and a factory.attention line" "$(spl "print(len(ev('factory.attention')))")" 1
   end_crit
 }
@@ -1223,7 +1281,7 @@ c_R2_AC8() {
   for n in 1 2 3; do
     case $n in 1) e=$FR_ERR1 ;; 2) e=$FR_ERR2 ;; *) e=$FR_ERR3 ;; esac
     eq "run $n: one line on standard error" "$(printf '%s\n' "$e" | wc -l | tr -d ' ')" 1
-    has "run $n: the line names bin/status.py" "$e" "bin/status.py"
+    has "run $n: the line names bin/factory status" "$e" "bin/factory status"
     lacks "run $n: no traceback" "$e" "Traceback"
   done
   end_crit
@@ -1326,7 +1384,7 @@ until_true() {
 
 c_R2_AC4() {
   begin R2.AC4; start_mock
-  item_row A spec
+  log_item A spec
   local t0 t1
   t0=$(now)
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2 --sample-interval 1
@@ -1352,7 +1410,7 @@ c_R2_AC4() {
 
 c_R2_AC9() {
   begin R2.AC9; start_mock
-  item_row A spec
+  log_item A spec
   stub_status exit1
   tel "$(ep "$M_PORT")" -- --daemon --interval 0.2 --sample-interval 1
   eq "--daemon exits 0" "$RC" 0
@@ -1563,14 +1621,14 @@ c_R10_AC5() {
 
 # ================================================================ R1.AC3, R11
 
-# st [VAR=value ...] -- [arguments]: the factory's bin/status.py. $RC is its status, $SCRATCH/sout and
+# st [VAR=value ...] -- [arguments]: the factory's bin/factory status. $RC is its status, $SCRATCH/sout and
 # $SCRATCH/serr what it printed.
 st() {
   local -a e=()
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
   shift
   RC=0
-  env ${e[@]+"${e[@]}"} "$F/bin/status.py" "$@" > "$SCRATCH/sout" 2> "$SCRATCH/serr" || RC=$?
+  env ${e[@]+"${e[@]}"} "$F/bin/factory" status "$@" > "$SCRATCH/sout" 2> "$SCRATCH/serr" || RC=$?
 }
 SOUT() { cat "$SCRATCH/sout"; }
 tline() { SOUT | grep '^telemetry' || true; }
@@ -1578,9 +1636,9 @@ tline() { SOUT | grep '^telemetry' || true; }
 c_R1_AC3() {
   begin R1.AC3; start_mock
   full_boards
-  st -- ; eq "bin/status.py exits 0" "$RC" 0
+  st -- ; eq "bin/factory status exits 0" "$RC" 0
   eq "the endpoint unset: no line starts with telemetry" "$(tline)" ""
-  st "$(ep "$M_PORT")" OTEL_SDK_DISABLED=true --; eq "OTEL_SDK_DISABLED=true: bin/status.py exits 0" "$RC" 0
+  st "$(ep "$M_PORT")" OTEL_SDK_DISABLED=true --; eq "OTEL_SDK_DISABLED=true: bin/factory status exits 0" "$RC" 0
   eq "OTEL_SDK_DISABLED=true: no line starts with telemetry" "$(tline)" ""
   st "$(ep "$M_PORT")" --; eq "contrast: with an endpoint it exits 0" "$RC" 0
   eq "contrast: with an endpoint it has one telemetry line" "$(SOUT | grep -c '^telemetry:')" 1
@@ -1658,7 +1716,7 @@ print(json.dumps(shape(d), sort_keys=True), d["format"])' "$1"
 
 c_R11_AC2() {
   begin R11.AC2; start_mock
-  full_boards
+  log_item A spec
   : > "$LOCKS/x.dirty"
   st --  --json; local off; off=$(key_shape "$SCRATCH/sout")
   st "$(ep "$M_PORT")" -- --json
@@ -1671,11 +1729,11 @@ c_R11_AC2() {
 
 c_R11_AC3() {
   begin R11.AC3; start_mock
-  item_row A spec
+  log_item A spec
   local before after
   before=$(state_listing)
   st "$(ep "$M_PORT")" --; st "$(ep "$M_PORT")" -- --json
-  eq "state/telemetry is still absent after bin/status.py and --json" "$(state_listing)" absent
+  eq "state/telemetry is still absent after bin/factory status and --json" "$(state_listing)" absent
   tel "$(ep "$M_PORT")" -- --daemon --interval 3600 --sample-interval 3600
   track_daemon
   local n=0
@@ -1695,14 +1753,14 @@ c_R11_AC3() {
 c_R11_AC4() {
   begin R11.AC4; start_mock
   st "$(ep "$M_PORT")" --
-  eq "no state/telemetry: bin/status.py exits 0" "$RC" 0
+  eq "no state/telemetry: bin/factory status exits 0" "$RC" 0
   has "no state/telemetry: it prints a telemetry line" "$(tline)" "telemetry:"
   lacks "no state/telemetry: no traceback" "$(cat "$SCRATCH/sout" "$SCRATCH/serr")" Traceback
   mkdir -p "$F/state/telemetry"
   printf 'not json' > "$F/state/telemetry/cursors.json"; printf 'not json' > "$F/state/telemetry/last.json"
   a_spool_of 300
   st "$(ep "$M_PORT")" --
-  eq "unreadable files: bin/status.py exits 0" "$RC" 0
+  eq "unreadable files: bin/factory status exits 0" "$RC" 0
   has "unreadable files: it prints a telemetry line with what it could read" "$(tline)" "telemetry: 300 bytes not exported"
   has "and says that the last export cannot be read" "$(tline)" "cannot be read"
   lacks "unreadable files: no traceback" "$(cat "$SCRATCH/sout" "$SCRATCH/serr")" Traceback
@@ -2533,18 +2591,18 @@ r19_team() {
     printf '%s\tw1:%s\n' "${row%%:*}" "${row%%:*}" >> "$F/state/panes.tsv"
   done
 }
-# r19_close [arguments]: bin/close.py inside Herdr, with the stand-in, over the sessions of the scratch,
+# r19_close [arguments]: bin/factory close inside Herdr, with the stand-in, over the sessions of the scratch,
 # and the endpoint of the current mock unless R19_EP is empty; outside Herdr when R19_HERDR is empty. $RC is its status, $SCRATCH/out and
 # $SCRATCH/err what it printed.
 R19_EP=""; R19_HERDR=1       # R19_HERDR empty: outside Herdr
 r19_close() {
   RC=0
   env ${R19_HERDR:+HERDR_ENV=1} PATH="$FAKE:$PATH" HOME="$SCRATCH/home" CLAUDE_CONFIG_DIR="$SCRATCH/cc" \
-    ${R19_EP:+"$R19_EP"} "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+    ${R19_EP:+"$R19_EP"} "$F/bin/factory" close --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # r19_said <name>: how many lines of standard error say that the agent has a session still open.
 r19_said() { grep -c "^close: $1 has a Claude Code session still open: " "$SCRATCH/err" || true; }
-# r19_product: a product for bin/close.py of the scratch factory ($P), as tests/hooks.test.sh#close_setup makes it.
+# r19_product: a product for bin/factory close of the scratch factory ($P), as tests/hooks.test.sh#close_setup makes it.
 r19_product() {
   P="$SCRATCH/product"
   "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
@@ -2570,14 +2628,14 @@ c_R19_AC1() {
   begin R19.AC1; start_mock
   R19_EP=$(ep "$M_PORT"); r19_sessions
   r19_close
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   eq "one line names t-impl, idle with an open session" "$(r19_said t-impl)" 1
   eq "one line names t-spec, working with an open session" "$(r19_said t-spec)" 1
   eq "none names t-rev: its newest file has ended, an older open file is nobody's" "$(grep -c 't-rev' "$SCRATCH/err" || true)" 0
   eq "none names t-pi, which is not a Claude Code agent" "$(grep -c 't-pi' "$SCRATCH/err" || true)" 0
   lacks "Herdr answered: no line says it could not be asked" "$(cat "$SCRATCH/err")" "Herdr could not be asked which agents run"
   has "the line says how the cost reaches the export" "$(cat "$SCRATCH/err")" \
-    "close: t-impl has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove t-impl) and bin/close.py runs again with --remove-merged"
+    "close: t-impl has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove t-impl) and factory close runs again with --remove-merged"
   end_crit
 }
 
@@ -2620,7 +2678,7 @@ c_R19_AC4() {
   begin R19.AC4; start_mock
   R19_EP=""; r19_sessions
   r19_close
-  eq "no endpoint: bin/close.py exits 0" "$RC" 0
+  eq "no endpoint: bin/factory close exits 0" "$RC" 0
   eq "no line names t-impl" "$(r19_said t-impl)" 0
   eq "no line names t-spec" "$(r19_said t-spec)" 0
   R19_EP=$(ep "$M_PORT")
@@ -2674,15 +2732,15 @@ c_R19_AC7() {
 
 c_R19_AC8() {
   begin R19.AC8
-  eq "one sentence of step 6 of SKILL.md names bin/close.py, a session still open, the export of the second run and bin/agents.py remove" \
+  eq "one sentence of step 6 of SKILL.md names bin/factory close, a session still open, the export of the second run and bin/agents.py remove" \
     "$(python3 -B -c '
 import sys
 items = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l.startswith("6. Close the round.")]
-needles = ("bin/close.py", "still open", "the export of the second run", "bin/agents.py remove")
+needles = ("bin/factory close", "still open", "the export of the second run", "bin/agents.py remove")
 print(len(items), any(all(n in s for n in needles) for i in items for s in i.split(". ")))' "$SKILL/SKILL.md")" "1 True"
-  RC=0; "$F/bin/close.py" --help > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
-  eq "bin/close.py --help exits 0" "$RC" 0
-  has "its help says that a session is still open" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "whose session is still open"
+  RC=0; "$F/bin/factory" close --help > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/factory close --help exits 0" "$RC" 0
+  has "its help says that open Claude Code sessions are named" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "open Claude Code sessions"
   has "its help says that the cost reaches the export of the second run" "$(tr -s ' \n' '  ' < "$SCRATCH/out")" "reaches the export of the second run"
   end_crit
 }

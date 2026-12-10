@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:38:33Z
 approved_fingerprint: sha256:a955236b3655a1d688654536de460fe08dcf70cb365faf5b66d078c7b842473b
 source_design_approved_at: 2026-12-10T02:20:39Z
 source_design_fingerprint: sha256:edc9adeafa26cbf52b1e640d636fd22ae33bebad318499f1ffc91507cf79369e
@@ -845,7 +845,7 @@ Conventions of every task below:
       timeout: 2m
   - Notes: in step 6 of "When the round is over" of `SKILL.md`, one sentence names `bin/factory close`, `still open`, `the export of the second run`, and `bin/agents.py remove`; and `$F/bin/factory close --help` (`factory-close#R7.AC1`) exits 0 naming `open Claude Code sessions` and `reaches the export of the second run`.
 
-- [ ] 26. Switch telemetry sampler, daemon, `SKILL.md` step 6, and `tests/lifecycle.test.sh` to `bin/factory status` and `bin/factory close` (revision `readers-out`)
+- [x] 26. Switch telemetry sampler, daemon, `SKILL.md` step 6, and `tests/lifecycle.test.sh` to `bin/factory status` and `bin/factory close` (revision `readers-out`)
   - Requirements: `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R6.AC6`, `R6.AC7`, `R9.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `C3`, `C4`, `C5`, `C12`
   - Design: Architecture (revision `readers-out`, "Running `bin/factory status`", "`bin/factory status`", "Revision `close-session-costs`", "Tests"), Verification Plan, Testability Matrix (`R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`–`R2.AC9`, `R3.AC1`, `R3.AC6`, `R3.AC9`–`R3.AC11`, `R6.AC6`–`R6.AC7`, `R11`, `R19`)
   - Notes: Update `scripts/telemetry_sampler.py` (including line 97 `[os.path.join(ROOT, "bin", "factory"), "status", "--json"]`), and update failure messages in `scripts/telemetry.py` and `scripts/telemetry_daemon.py` to name `bin/factory status --json` (`R2.AC8`). Update `SKILL.md` step 6 to name `bin/factory close` (`R19.AC8`). Update `tests/lifecycle.test.sh`: populate `board/events.jsonl` via `bin/factory` (with git worktrees and orchestrator pane for non-`preparation` `assign` steps) wherever `bin/factory status --json` reads items or questions (including `R2.AC1`, `R2.AC4`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC9`, `R3.AC10`, `R3.AC11`), update `timed_finding()` (`R6.AC6`, `R6.AC7`) to use `stub_status slow` on `bin/factory`, use the two-sample split for `R3.AC1` (real `bin/factory` for `spec`/`round 0` + stand-in JSON `waiting` for `other`), stub `bin/factory` for `R2.AC6`–`R2.AC9` and `R9.AC4`, invoke `bin/factory status` for `R1.AC3`/`R11`, and invoke `bin/factory close` for `R19` (checking `open Claude Code sessions` and `reaches the export of the second run` in `bin/factory close --help` for `R19.AC8`). Task 10 replaces `bash tests/run.sh status` with the five `factory-status` Go tests.
