@@ -204,29 +204,33 @@ func newAdoptRound(skillDir, sourceDir, homeOverride string) *adoptRound {
 
 	envValues := map[string]string{}
 	envPresent := map[string]bool{}
-	if data, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "factory.env")); err == nil && !isBin && !tooLarge {
-		envValues, envPresent = parseEnvMap(data)
+	if exactFile(sourceDir, "factory.env") {
+		if data, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "factory.env")); err == nil && !isBin && !tooLarge {
+			envValues, envPresent = parseEnvMap(data)
+		}
 	}
 	r.name = envValues["ROUND"]
 
 	type teamRow struct{ name, role string }
 	var rows []teamRow
-	if data, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "team.tsv")); err == nil && !isBin && !tooLarge {
-		for _, rawLine := range bytes.Split(data, []byte("\n")) {
-			line := strings.TrimSuffix(string(rawLine), "\r")
-			row := line
-			if strings.HasPrefix(row, "#off ") {
-				row = row[5:]
-			}
-			if strings.TrimSpace(row) == "" || strings.HasPrefix(row, "#") {
-				continue
-			}
-			cells := strings.Split(row, "\t")
-			if len(cells) >= 2 {
-				rows = append(rows, teamRow{
-					name: strings.TrimSpace(cells[0]),
-					role: strings.TrimSpace(cells[1]),
-				})
+	if exactFile(sourceDir, "team.tsv") {
+		if data, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "team.tsv")); err == nil && !isBin && !tooLarge {
+			for _, rawLine := range bytes.Split(data, []byte("\n")) {
+				line := strings.TrimSuffix(string(rawLine), "\r")
+				row := line
+				if strings.HasPrefix(row, "#off ") {
+					row = row[5:]
+				}
+				if strings.TrimSpace(row) == "" || strings.HasPrefix(row, "#") {
+					continue
+				}
+				cells := strings.Split(row, "\t")
+				if len(cells) >= 2 {
+					rows = append(rows, teamRow{
+						name: strings.TrimSpace(cells[0]),
+						role: strings.TrimSpace(cells[1]),
+					})
+				}
 			}
 		}
 	}
@@ -263,13 +267,15 @@ func newAdoptRound(skillDir, sourceDir, homeOverride string) *adoptRound {
 	if realSrc, err := filepath.EvalSymlinks(sourceDir); err == nil && realSrc != "" {
 		folderSet[realSrc] = true
 	}
-	if planData, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "PLAN.md")); err == nil && !isBin && !tooLarge {
-		if m := reMadeAs.FindSubmatch(planData); len(m) == 2 {
-			p := string(m[1])
-			if filepath.IsAbs(p) {
-				trimmed := strings.TrimRight(p, "/")
-				if trimmed != "" {
-					folderSet[trimmed] = true
+	if exactFile(sourceDir, "PLAN.md") {
+		if planData, isBin, tooLarge, err := readAdoptContent(filepath.Join(sourceDir, "PLAN.md")); err == nil && !isBin && !tooLarge {
+			if m := reMadeAs.FindSubmatch(planData); len(m) == 2 {
+				p := string(m[1])
+				if filepath.IsAbs(p) {
+					trimmed := strings.TrimRight(p, "/")
+					if trimmed != "" {
+						folderSet[trimmed] = true
+					}
 				}
 			}
 		}
@@ -1025,7 +1031,7 @@ func namedByPlan(r *adoptRound, plan []byte) (inside []string, outside []string)
 		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
 			return
 		}
-		if !seenIn[rel] && isRegularFile(filepath.Join(r.source, filepath.FromSlash(rel))) {
+		if !seenIn[rel] && exactFile(r.source, rel) {
 			seenIn[rel] = true
 			inside = append(inside, rel)
 		}
@@ -1074,7 +1080,7 @@ func differingTemplates(r *adoptRound, skip map[string]bool) []diffStat {
 			return nil
 		}
 		minePath := filepath.Join(r.source, rel)
-		if !isRegularFile(minePath) {
+		if !exactFile(r.source, relSlash) {
 			return nil
 		}
 		tplData, ok := r.template(relSlash)
@@ -1142,7 +1148,11 @@ func lineDiffCounts(oldData, newData []byte) (added, removed int) {
 }
 
 func changedSkillScripts(r *adoptRound) []string {
-	entries, err := os.ReadDir(filepath.Join(r.source, "bin"))
+	binDir := filepath.Join(r.source, "bin")
+	if binfo, err := os.Lstat(binDir); err != nil || binfo.Mode()&os.ModeSymlink != 0 || !binfo.IsDir() {
+		return nil
+	}
+	entries, err := os.ReadDir(binDir)
 	if err != nil {
 		return nil
 	}
@@ -1152,12 +1162,11 @@ func changedSkillScripts(r *adoptRound) []string {
 		if name == "factory" || strings.HasPrefix(name, "factory-") {
 			continue
 		}
-		mine := filepath.Join(r.source, "bin", name)
-		theirs := filepath.Join(r.skill, "scripts", name)
-		linfo, lerr := os.Lstat(mine)
-		if lerr != nil || linfo.Mode()&os.ModeSymlink != 0 || !linfo.Mode().IsRegular() {
+		if !exactFile(r.source, "bin/"+name) {
 			continue
 		}
+		mine := filepath.Join(binDir, name)
+		theirs := filepath.Join(r.skill, "scripts", name)
 		if !isRegularFile(theirs) {
 			continue
 		}

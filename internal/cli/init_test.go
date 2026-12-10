@@ -124,11 +124,14 @@ func TestInit_R1_AC3_ModeCombinations(t *testing.T) {
 		{"init", "--new-product", p1, "--update-product", p2},
 		{"init"}, // round mode with no positional directory
 		{"init", "--new-product", p1, d1},
+		{"init", "--new-product", p1, ""},
 		{"init", "--update-product", p1, d1},
+		{"init", "--update-product", p1, ""},
 		{"init", "--from", r1, d1},
 		{"init", "--take", "docs/a.md", "--product", p1},
 		{"init", "--take", "docs/a.md", "--from", r1},
 		{"init", "--take", "docs/a.md", "--from", r1, "--product", p1, d1},
+		{"init", "--take", "docs/a.md", "--from", r1, "--product", p1, ""},
 		{"init", "--update", "--new-product", p1, "--from", r1, "--take", "docs/a.md"},
 		{"init", "--update", d1},
 	}
@@ -344,5 +347,97 @@ func TestInit_R1_AC8_HelpAndCallerAccess(t *testing.T) {
 	}
 	if len(h.Calls()) != 0 {
 		t.Fatalf("init should not call Herdr, got %v", h.Calls())
+	}
+}
+
+func TestInit_UpdateProductExitCode(t *testing.T) {
+	exe := fakeCLIExe(t)
+	skill := t.TempDir()
+	tpl := filepath.Join(skill, "assets", "factory")
+	if err := os.MkdirAll(tpl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(skill, "assets", "product"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "assets", "product", "README.md"), []byte("# Product\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "assets", "product", "LESSONS.md"), []byte("# Lessons\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v1Plan := []byte("# {{NAME}}\nshared line\n")
+	if err := os.WriteFile(filepath.Join(tpl, "PLAN.md"), v1Plan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tpl, "team.tsv"), []byte("{{PREFIX}}orchestrator\torchestrator\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prod := filepath.Join(t.TempDir(), "prod-conflict")
+	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--new-product", prod); code != 0 {
+		t.Fatalf("--new-product failed: code=%d stderr=%q", code, stderr)
+	}
+
+	gitCmd := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", prod}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	gitCmd("init", "-q")
+	gitCmd("config", "commit.gpgsign", "false")
+	gitCmd("add", ".")
+	gitCmd("commit", "-q", "-m", "init")
+
+	// Product edits line 2; skill also edits line 2 -> 3-way conflict.
+	if err := os.WriteFile(filepath.Join(prod, "factory", "PLAN.md"), []byte("# {{NAME}}\nproduct edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd("add", "factory/PLAN.md")
+	gitCmd("commit", "-q", "-m", "product edit")
+
+	if err := os.WriteFile(filepath.Join(tpl, "PLAN.md"), []byte("# {{NAME}}\nskill edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	if code != 1 {
+		t.Fatalf("--update-product conflict exit = %d, want 1 (stdout=%q stderr=%q)", code, stdout, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("--update-product conflict expected empty stderr, got %q", stderr)
+	}
+	if !strings.Contains(stdout, "CONFLICT in:") || !strings.Contains(stdout, "factory/PLAN.md") {
+		t.Fatalf("--update-product conflict stdout missing CONFLICT in: factory/PLAN.md:\n%s", stdout)
+	}
+
+	// Commit the conflicted file and re-run: STILL IN CONFLICT must also exit 1 with empty stderr.
+	gitCmd("add", ".")
+	gitCmd("commit", "-q", "-m", "commit conflict")
+	code, stdout, stderr = runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	if code != 1 || stderr != "" || !strings.Contains(stdout, "STILL IN CONFLICT:") {
+		t.Fatalf("--update-product pending conflict: code=%d stderr=%q stdout=\n%s", code, stderr, stdout)
+	}
+
+	// Resolve conflict, revert skill to v1 -> OLDER SKILL must also exit 1 with empty stderr.
+	if err := os.WriteFile(filepath.Join(prod, "factory", "PLAN.md"), []byte("# {{NAME}}\nresolved\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd("add", "factory/PLAN.md")
+	gitCmd("commit", "-q", "-m", "resolve")
+	if err := os.WriteFile(filepath.Join(tpl, "PLAN.md"), v1Plan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	if code != 1 || stderr != "" || !strings.Contains(stdout, "OLDER SKILL for:") {
+		t.Fatalf("--update-product older skill: code=%d stderr=%q stdout=\n%s", code, stderr, stdout)
 	}
 }

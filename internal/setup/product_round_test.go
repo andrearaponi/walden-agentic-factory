@@ -299,8 +299,15 @@ func TestSetup_R3_AC4_ConflictMarkerGuards(t *testing.T) {
 	skill := makeTestSkill(t)
 	exe := fakeExe(t, "bin")
 
-	// Conflict marker (and lone =======) in template-backed PLAN.md refused even with --as-it-is.
-	for _, marker := range []string{"<<<<<<< this product\nfoo\n=======\nbar\n>>>>>>> the skill, now\n", "normal\n=======\nmore\n"} {
+	// Conflict markers (full block, lone =======, lone <<<<<<<, lone >>>>>>>) in template-backed PLAN.md refused even with --as-it-is.
+	for _, marker := range []string{
+		"<<<<<<< this product\nfoo\n=======\nbar\n>>>>>>> the skill, now\n",
+		"normal\n=======\nmore\n",
+		"normal\n<<<<<<< this product\nmore\n",
+		"normal\n>>>>>>> the skill, now\nmore\n",
+		"normal\n<<<<<<<\nmore\n",
+		"normal\n>>>>>>>\nmore\n",
+	} {
 		for _, asItIs := range []bool{false, true} {
 			prod := makeProductFromSkill(t, skill)
 			if err := os.WriteFile(filepath.Join(prod, "factory", "PLAN.md"), []byte(marker), 0o644); err != nil {
@@ -309,12 +316,22 @@ func TestSetup_R3_AC4_ConflictMarkerGuards(t *testing.T) {
 			dst := filepath.Join(t.TempDir(), "r-conflict")
 			err := Run(Options{Mode: ModeRound, Dir: dst, Product: prod, AsItIs: asItIs, Skill: skill, Executable: exe})
 			if err == nil || !strings.Contains(err.Error(), "factory/PLAN.md") {
-				t.Fatalf("expected conflict refusal on PLAN.md (asItIs=%v), got %v", asItIs, err)
+				t.Fatalf("expected conflict refusal on PLAN.md for %q (asItIs=%v), got %v", marker, asItIs, err)
 			}
 			if _, statErr := os.Lstat(dst); !os.IsNotExist(statErr) {
 				t.Fatalf("round dir should not be created")
 			}
 		}
+	}
+
+	// Non-marker lines without space after angle brackets (<<<<<<<nospace / >>>>>>>nospace) are allowed in template-backed PLAN.md.
+	prodNonMarker := makeProductFromSkill(t, skill)
+	if err := os.WriteFile(filepath.Join(prodNonMarker, "factory", "PLAN.md"), []byte("# {{NAME}}\n<<<<<<<nospace\n>>>>>>>nospace\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dstNonMarker := filepath.Join(t.TempDir(), "r-non-marker")
+	if err := Run(Options{Mode: ModeRound, Dir: dstNonMarker, Product: prodNonMarker, Skill: skill, Executable: exe}); err != nil {
+		t.Fatalf("non-marker lines without space should succeed: %v", err)
 	}
 
 	// Same conflict markers in product-own docs/merging.md succeed.

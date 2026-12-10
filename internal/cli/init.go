@@ -88,10 +88,10 @@ func runInit(c *Context) error {
 	if mode == setup.ModeRound && dir == "" {
 		return Wrong("missing <factory-dir>")
 	}
-	if mode == setup.ModeNewProduct && dir != "" {
+	if mode == setup.ModeNewProduct && len(c.Args) > 0 {
 		return Wrong("--new-product takes the folder of the product, and no other")
 	}
-	if mode == setup.ModeUpdateProduct && dir != "" {
+	if mode == setup.ModeUpdateProduct && len(c.Args) > 0 {
 		return Wrong("--update-product takes the folder of the product, and no other")
 	}
 	if from != "" && mode != setup.ModeNewProduct && mode != setup.ModeTake {
@@ -100,7 +100,7 @@ func runInit(c *Context) error {
 	if len(takes) > 0 && from == "" {
 		return Wrong("--take needs --from, the factory folder of the round that has the file")
 	}
-	if mode == setup.ModeTake && (product == "" || dir != "") {
+	if mode == setup.ModeTake && (product == "" || len(c.Args) > 0) {
 		return Wrong("--take needs --product, the factory of the product that takes the file, and no other folder")
 	}
 	if takeUpdate && mode != setup.ModeTake {

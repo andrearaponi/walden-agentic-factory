@@ -102,11 +102,19 @@ func TestSetupGit_StatusPorcelainPaths(t *testing.T) {
 
 func TestSetupGit_MergeFile(t *testing.T) {
 	dir := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
-	// Clean merge (including leading-dash filenames to verify `--`).
-	own := filepath.Join(dir, "-own.txt")
-	base := filepath.Join(dir, "-base.txt")
-	src := filepath.Join(dir, "-src.txt")
+	// Clean merge with relative leading-dash filenames to verify `--`.
+	own := "-own.txt"
+	base := "-base.txt"
+	src := "-src.txt"
 	if err := os.WriteFile(base, []byte("line 1\nline 2\nline 3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

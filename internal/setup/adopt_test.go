@@ -174,14 +174,33 @@ func TestSetup_R7_AC4_PlaceholderRestorationEncodingAndRoundTrip(t *testing.T) {
 
 	from := makeSampleRound(t, skill, "r-four", "p4")
 
-	// Customize PLAN.md with extra section, $HOME, round path, and custom Goal/Queue.
-	origPlan, _ := os.ReadFile(filepath.Join(from, "PLAN.md"))
-	customPlan := string(origPlan) + "\n## Custom Rules\nRead " + fakeHome + "/notes.txt and " + from + "/docs/ref.md with p4-orchestrator.\n"
+	// Customize PLAN.md title, ## Goal, ## Queue, plus extra section, $HOME, and round path.
+	origPlanBytes, _ := os.ReadFile(filepath.Join(from, "PLAN.md"))
+	origPlan := string(origPlanBytes)
+	customPlan := strings.Replace(origPlan, "# r-four — factory plan", "# Custom Round Four Title", 1)
+	if customPlan == origPlan {
+		t.Fatalf("failed to replace PLAN.md title in fixture")
+	}
+	goalStart := strings.Index(customPlan, "## Goal\n")
+	queueStart := strings.Index(customPlan, "## Queue\n")
+	reposStart := strings.Index(customPlan, "## Repositories\n")
+	if goalStart < 0 || queueStart < 0 || reposStart < 0 || !(goalStart < queueStart && queueStart < reposStart) {
+		t.Fatalf("unexpected PLAN.md section layout in fixture")
+	}
+	customPlan = customPlan[:goalStart] +
+		"## Goal\n\n- **Outcome:** round-four custom goal only\n\n" +
+		"## Queue\n\n| 1 | Z9 | unique-queue-item |\n\n" +
+		customPlan[reposStart:] +
+		"\n## Custom Rules\nRead " + fakeHome + "/notes.txt and " + from + "/docs/ref.md with p4-orchestrator.\n"
 	_ = os.WriteFile(filepath.Join(from, "PLAN.md"), []byte(customPlan), 0o644)
 
-	// Customize factory.env with BRANCH_PREFIX.
-	origEnv, _ := os.ReadFile(filepath.Join(from, "factory.env"))
-	customEnv := strings.Replace(string(origEnv), `BRANCH_PREFIX=""`, `BRANCH_PREFIX="feat/"`, 1)
+	// Customize factory.env with BRANCH_PREFIX and non-template ROUND/TAB_LABEL/AGENT_PREFIX lines.
+	origEnvBytes, _ := os.ReadFile(filepath.Join(from, "factory.env"))
+	customEnv := string(origEnvBytes)
+	customEnv = strings.Replace(customEnv, `ROUND="r-four"`, `ROUND="r-four" # custom round comment`, 1)
+	customEnv = strings.Replace(customEnv, `TAB_LABEL="r-four"`, `TAB_LABEL="custom-tab-label"`, 1)
+	customEnv = strings.Replace(customEnv, `AGENT_PREFIX="p4-"`, `AGENT_PREFIX="p4-" # custom prefix comment`, 1)
+	customEnv = strings.Replace(customEnv, `BRANCH_PREFIX=""`, `BRANCH_PREFIX="feat/"`, 1)
 	_ = os.WriteFile(filepath.Join(from, "factory.env"), []byte(customEnv), 0o644)
 
 	// Add executable custom hook with $HOME (counted, NOT rewritten to ~) and ISO-8859-1 bytes.
@@ -208,20 +227,40 @@ func TestSetup_R7_AC4_PlaceholderRestorationEncodingAndRoundTrip(t *testing.T) {
 		t.Fatalf("adopt: %v", err)
 	}
 
-	gotPlan, _ := os.ReadFile(filepath.Join(prod, "factory", "PLAN.md"))
-	if strings.Contains(string(gotPlan), from) || strings.Contains(string(gotPlan), fakeHome) {
-		t.Fatalf("PLAN.md still contains round path or HOME:\n%s", string(gotPlan))
+	gotPlanBytes, _ := os.ReadFile(filepath.Join(prod, "factory", "PLAN.md"))
+	gotPlan := string(gotPlanBytes)
+	if strings.Contains(gotPlan, from) || strings.Contains(gotPlan, fakeHome) {
+		t.Fatalf("PLAN.md still contains round path or HOME:\n%s", gotPlan)
 	}
-	if !strings.Contains(string(gotPlan), "Read ~/notes.txt and {{FACTORY}}/docs/ref.md with {{PREFIX}}orchestrator.") {
-		t.Fatalf("PLAN.md custom section not restored:\n%s", string(gotPlan))
+	if !strings.Contains(gotPlan, "Read ~/notes.txt and {{FACTORY}}/docs/ref.md with {{PREFIX}}orchestrator.") {
+		t.Fatalf("PLAN.md custom section not restored:\n%s", gotPlan)
 	}
-	if !strings.Contains(string(gotPlan), "# {{NAME}}") {
-		t.Fatalf("PLAN.md title not reset to template:\n%s", string(gotPlan))
+	if !strings.HasPrefix(gotPlan, "# {{NAME}} — factory plan\n") || strings.Contains(gotPlan, "Custom Round Four Title") {
+		t.Fatalf("PLAN.md title not reset to template:\n%s", gotPlan)
+	}
+	if strings.Contains(gotPlan, "round-four custom goal only") || !strings.Contains(gotPlan, "- **Outcome:** <one sentence: what is true when the round is over>") {
+		t.Fatalf("PLAN.md ## Goal not reset to template:\n%s", gotPlan)
+	}
+	if strings.Contains(gotPlan, "unique-queue-item") || !strings.Contains(gotPlan, "| 1 | <id> | `<feature-name>` |") {
+		t.Fatalf("PLAN.md ## Queue not reset to template:\n%s", gotPlan)
 	}
 
-	gotEnv, _ := os.ReadFile(filepath.Join(prod, "factory", "factory.env"))
-	if !strings.Contains(string(gotEnv), `BRANCH_PREFIX="feat/"`) || !strings.Contains(string(gotEnv), `ROUND="{{NAME}}"`) || !strings.Contains(string(gotEnv), `AGENT_PREFIX="{{PREFIX}}"`) {
-		t.Fatalf("factory.env not properly reset:\n%s", string(gotEnv))
+	gotEnvBytes, _ := os.ReadFile(filepath.Join(prod, "factory", "factory.env"))
+	gotEnv := string(gotEnvBytes)
+	for _, wantLine := range []string{
+		"\nROUND=\"{{NAME}}\"\n",
+		"\nTAB_LABEL=\"{{NAME}}\"\n",
+		"\nAGENT_PREFIX=\"{{PREFIX}}\"\n",
+		"\nBRANCH_PREFIX=\"feat/\"\n",
+	} {
+		if !strings.Contains(gotEnv, wantLine) {
+			t.Fatalf("factory.env missing exact line %q:\n%s", wantLine, gotEnv)
+		}
+	}
+	for _, forbidden := range []string{"custom round comment", "custom-tab-label", "custom prefix comment"} {
+		if strings.Contains(gotEnv, forbidden) {
+			t.Fatalf("factory.env still contains %q:\n%s", forbidden, gotEnv)
+		}
 	}
 
 	gotHook, _ := os.ReadFile(filepath.Join(prod, "factory", "hooks", "my.pre.sh"))
@@ -290,7 +329,7 @@ func TestSetup_R7_AC5_OwnFilesDiscoverySymlinksAndRefusedOwn(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(from, "bin", "sub", "nested.sh"), []byte("x"), 0o644)
 	_ = os.WriteFile(filepath.Join(from, "bin", "status.py"), []byte("#!/bin/sh\n"), 0o755)
 
-	// Symlinks: file link, nested dir link, top-level dir link (replace checks? Use separate round for top-level link or put top-level link on checks).
+	// Symlinks: file link and nested dir link (top-level dir link tested below).
 	outsideFile := filepath.Join(t.TempDir(), "ext.txt")
 	_ = os.WriteFile(outsideFile, []byte("ext"), 0o644)
 	_ = os.Symlink(outsideFile, filepath.Join(from, "docs", "filelink.md"))
@@ -337,6 +376,70 @@ func TestSetup_R7_AC5_OwnFilesDiscoverySymlinksAndRefusedOwn(t *testing.T) {
 	if os.Geteuid() != 0 && !strings.Contains(rep, "docs/secret000.txt") {
 		t.Fatalf("report missing unreadable docs/secret000.txt:\n%s", rep)
 	}
+
+	// Top-level symlinked own folder (checks -> external dir) is reported as checks/ and not copied.
+	fromTopLink := makeSampleRound(t, skill, "r-toplink", "tl")
+	extChecks := t.TempDir()
+	_ = os.WriteFile(filepath.Join(extChecks, "leak.sh"), []byte("#!/bin/sh\necho leak\n"), 0o755)
+	_ = os.Symlink(extChecks, filepath.Join(fromTopLink, "checks"))
+	prodTopLink := filepath.Join(t.TempDir(), "prod-toplink")
+	var outTop bytes.Buffer
+	if err := Run(Options{Mode: ModeNewProduct, Product: prodTopLink, From: fromTopLink, Skill: skill, Executable: exe, Stdout: &outTop}); err != nil {
+		t.Fatalf("adopt top-level dir link: %v", err)
+	}
+	if !strings.Contains(outTop.String(), "not read, because a link leads there: checks/") {
+		t.Fatalf("expected checks/ in link report, got:\n%s", outTop.String())
+	}
+	if _, err := os.Lstat(filepath.Join(prodTopLink, "factory", "checks")); !os.IsNotExist(err) {
+		t.Fatalf("top-level symlinked checks/ must not be copied into product")
+	}
+
+	// NFR3: symlinks at roles/spec.md, factory.env, and board/checklist.md are never followed.
+	t.Run("NFR3_symlinks_never_followed", func(t *testing.T) {
+		fromSym := makeSampleRound(t, skill, "r-nfr3", "es")
+		extDir := t.TempDir()
+		extSpec := filepath.Join(extDir, "ext-spec.md")
+		_ = os.WriteFile(extSpec, []byte("EXTERNAL LINE 1\nEXTERNAL LINE 2\n"), 0o644)
+		extEnv := filepath.Join(extDir, "ext.env")
+		_ = os.WriteFile(extEnv, []byte("ROUND=\"LEAKED-ROUND\"\nAGENT_PREFIX=\"leaked-\"\n"), 0o644)
+		extChecklist := filepath.Join(extDir, "ext-checklist.md")
+		_ = os.WriteFile(extChecklist, []byte("secret checklist\n"), 0o644)
+
+		_ = os.Remove(filepath.Join(fromSym, "roles", "spec.md"))
+		_ = os.Symlink(extSpec, filepath.Join(fromSym, "roles", "spec.md"))
+		_ = os.Remove(filepath.Join(fromSym, "factory.env"))
+		_ = os.Symlink(extEnv, filepath.Join(fromSym, "factory.env"))
+		_ = os.MkdirAll(filepath.Join(fromSym, "board"), 0o755)
+		_ = os.Symlink(extChecklist, filepath.Join(fromSym, "board", "checklist.md"))
+
+		origPlan, _ := os.ReadFile(filepath.Join(fromSym, "PLAN.md"))
+		_ = os.WriteFile(filepath.Join(fromSym, "PLAN.md"), append(origPlan, []byte("\nSee board/checklist.md for checks.\n")...), 0o644)
+
+		prodSym := filepath.Join(t.TempDir(), "prod-nfr3")
+		var symOut bytes.Buffer
+		if err := Run(Options{Mode: ModeNewProduct, Product: prodSym, From: fromSym, Skill: skill, Executable: exe, Stdout: &symOut}); err != nil {
+			t.Fatalf("adopt with source symlinks: %v", err)
+		}
+		symRep := symOut.String()
+		if !strings.Contains(symRep, "not read, because a link leads there:") || !strings.Contains(symRep, "roles/spec.md") {
+			t.Fatalf("expected roles/spec.md in link report:\n%s", symRep)
+		}
+		if strings.Contains(symRep, "roles/spec.md (+") {
+			t.Fatalf("differingTemplates followed symlinked roles/spec.md:\n%s", symRep)
+		}
+		if !strings.Contains(symRep, `the team says that it is "es-"`) {
+			t.Fatalf("factory.env symlink was followed instead of inferring prefix from team.tsv:\n%s", symRep)
+		}
+		if strings.Contains(symRep, "LEAKED-ROUND") || strings.Contains(symRep, "leaked-") {
+			t.Fatalf("report leaked contents from symlinked factory.env:\n%s", symRep)
+		}
+		if _, err := os.Lstat(filepath.Join(prodSym, "factory", "factory.env")); !os.IsNotExist(err) {
+			t.Fatalf("symlinked factory.env must not be adopted")
+		}
+		if strings.Contains(symRep, "board/checklist.md") {
+			t.Fatalf("namedByPlan followed symlinked board/checklist.md:\n%s", symRep)
+		}
+	})
 }
 
 func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
@@ -359,10 +462,14 @@ func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(from, "key300.txt"), key300, 0o644)
 	// > 2 MiB file.
 	_ = os.WriteFile(filepath.Join(from, "big.bin"), bytes.Repeat([]byte("z"), adoptLimit+1), 0o644)
-	// Symlink in source.
+	// Symlink in source (direct file and intermediate symlinked directory).
 	ext := filepath.Join(t.TempDir(), "ext.md")
 	_ = os.WriteFile(ext, []byte("ext"), 0o644)
 	_ = os.Symlink(ext, filepath.Join(from, "link.md"))
+	extSharedDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(extSharedDir, "note.md"), []byte("external note\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(from, "docs"), 0o755)
+	_ = os.Symlink(extSharedDir, filepath.Join(from, "docs", "shared"))
 	// Subpath shadow bin/status.py/inside.
 	_ = os.MkdirAll(filepath.Join(from, "bin", "status.py"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "bin", "status.py", "inside"), []byte("x"), 0o644)
@@ -382,6 +489,7 @@ func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
 		"bin/status.py/inside", // retired script subpath
 		"PLAN.md",              // existing without --update
 		"link.md",              // symlink in source
+		"docs/shared/note.md",  // intermediate symlinked directory in source
 		"key300.txt",           // 300 KB private key
 		"big.bin",              // > 2 MiB
 	}
@@ -417,6 +525,27 @@ func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
 	_ = os.Symlink(ext, filepath.Join(prodSym, "factory", "unrelated-link.md"))
 	if err := Run(Options{Mode: ModeTake, Product: prodSym, From: from, Take: []string{"docs_valid.md"}, Skill: skill, Executable: exe}); err == nil || !strings.Contains(err.Error(), "link") {
 		t.Fatalf("unrelated symlink in factory/ should refuse --take, got %v", err)
+	}
+
+	// Target is an existing directory in product/factory/ (refused with and without --update, writing nothing).
+	_ = os.WriteFile(filepath.Join(from, "docs", "isadir"), []byte("regular file in round\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(prod, "factory", "docs", "isadir"), 0o755)
+	for _, upd := range []bool{false, true} {
+		err := Run(Options{
+			Mode:       ModeTake,
+			Product:    prod,
+			From:       from,
+			Take:       []string{"docs_valid.md", "docs/isadir"},
+			TakeUpdate: upd,
+			Skill:      skill,
+			Executable: exe,
+		})
+		if err == nil || !strings.Contains(err.Error(), "is a folder") {
+			t.Fatalf("target dir refusal (update=%v): err=%v, want 'is a folder'", upd, err)
+		}
+		if _, statErr := os.Lstat(filepath.Join(prod, "factory", "docs_valid.md")); !os.IsNotExist(statErr) {
+			t.Fatalf("all-or-nothing violated on target dir refusal (update=%v)", upd)
+		}
 	}
 
 	// Non-root chmod 000 refusal.
@@ -599,6 +728,8 @@ func TestSetup_R7_AC10_TransactionalRollbackOnWriteFailure(t *testing.T) {
 
 func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 	skill := makeTestSkill(t, "telemetry.py")
+	// Use a multi-line roles/spec.md template so modifying + adding lines exercises the LCS DP loop.
+	_ = os.WriteFile(filepath.Join(skill, "assets", "factory", "roles", "spec.md"), []byte("Header\nSpec role for {{NAME}}\nMiddle\nFooter\n"), 0o644)
 	exe := fakeExe(t, "bin")
 	fakeHome := filepath.Join(t.TempDir(), "homeuser")
 	_ = os.MkdirAll(fakeHome, 0o755)
@@ -607,13 +738,15 @@ func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 
 	from := makeSampleRound(t, skill, "r-report", "rp")
 
-	// Plan with extra section, round name mention, plan-named round doc, $HOME, external ~/ file.
+	// Plan with extra section, one whole-token round name mention, one non-whole-token mention
+	// (r-report2 / my_r-report must NOT be counted), plan-named round doc, $HOME, external ~/ file.
 	_ = os.MkdirAll(filepath.Join(from, "tmp"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "tmp", "plan-doc.md"), []byte("note\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(from, "PLAN.md"), []byte(
 		"# r-report\nFactory folder: `"+from+"`\n"+
 			"## Extra Stuff\n"+
-			"This line mentions r-report and tmp/plan-doc.md and "+fakeHome+"/external.cfg.\n",
+			"This line mentions r-report and tmp/plan-doc.md and "+fakeHome+"/external.cfg.\n"+
+			"Non-whole tokens r-report2 and my_r-report do not count.\n",
 	), 0o644)
 
 	// > 8 own files to trigger folder grouping in listedFiles.
@@ -621,8 +754,8 @@ func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 	for i := 1; i <= 9; i++ {
 		_ = os.WriteFile(filepath.Join(from, "docs", fmt.Sprintf("f%d.md", i)), []byte("x\n"), 0o644)
 	}
-	// Differing template (roles/spec.md).
-	_ = os.WriteFile(filepath.Join(from, "roles", "spec.md"), []byte("Spec role for r-report\nExtra line.\n"), 0o644)
+	// Differing template (roles/spec.md): replace one line and insert another around a shared Middle line (+2 -1 via LCS).
+	_ = os.WriteFile(filepath.Join(from, "roles", "spec.md"), []byte("Header\nModified spec\nMiddle\nAdded line\nFooter\n"), 0o644)
 	// Changed skill script (bin/telemetry.py) AND modified bin/factory (must be excluded!).
 	_ = os.WriteFile(filepath.Join(from, "bin", "telemetry.py"), []byte("#!/bin/sh\necho changed\n"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "bin", "factory"), []byte("different-binary"), 0o755)
@@ -654,7 +787,7 @@ func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 		"sections of the plan that the template does not have: Extra Stuff",
 		"the home of whoever ran the round is named in: PLAN.md (1, now ~)",
 		"the plan names files of this machine outside the folder of the round: ~/external.cfg",
-		"roles/spec.md (+1 -0)",
+		"roles/spec.md (+2 -1)",
 		"To take one: factory init --take <path> --from " + from + " --product " + prod,
 		"the round has these scripts otherwise than the skill has them now: bin/telemetry.py",
 		"not read: board/, tmp/, tools/, state/ and wt/",
