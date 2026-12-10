@@ -45,6 +45,7 @@ var permissions = map[string][]string{
 	"show":          {anyone},
 	"status":        {anyone},
 	"view":          {anyone},
+	"metrics":       {anyone},
 	"preflight":     {anyone},
 	"validate-ci":   {anyone},
 	"help":          {anyone},

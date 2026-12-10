@@ -151,17 +151,17 @@ func TestCommands_R11_AC4_HelpWithExamples(t *testing.T) {
 
 func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 	f := newFixture(t)
-	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "preflight", "validate-ci", "help"}
+	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"}
 	for role, want := range map[string][]string{
 		"orchestrator": {"item add", "assign", "done", "blocked", "paused", "note", "signal", "finding leave",
-			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "preflight", "validate-ci", "help"},
-		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "preflight", "validate-ci", "help"},
+			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
+		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 		"implementer": agent,
 		"reviewer": {"done", "blocked", "paused", "note", "signal", "review submit", "finding leave",
-			"inbox", "wait", "show", "status", "view", "preflight", "validate-ci", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"inbox", "wait", "show", "status", "view", "preflight", "validate-ci", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)
