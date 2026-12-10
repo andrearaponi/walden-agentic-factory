@@ -199,6 +199,16 @@ func TestChecks_R1_AC7_FeatureFlagAndIdempotency(t *testing.T) {
 		t.Fatalf("repeat feat-one was not idempotent: logChanged=%v calls=%d->%d",
 			f.logBytes() != beforeLog, beforeCalls, len(f.walden.Calls()))
 	}
+
+	// Assistant approving --feature other-feat must NOT close an open approval question for the item's default feature.
+	f2, dir2 := approvable(t)
+	specifyFeature(f2, dir2, "other-feat")
+	f2.readRound("design", at(f2.head(dir2)))
+	f2.asked("A", "assistant", true, "Approve the design of A: factory approve A design")
+	f2.ok(noPane, "approve", "A", "design", "--feature", "other-feat")
+	if last := f2.last(); last.Type != "approval" {
+		t.Fatalf("approving --feature other-feat should not close default-feature approval question; last=%+v", last)
+	}
 }
 
 func TestChecks_R1_AC8_InvalidFeatureFlagExit2(t *testing.T) {
@@ -268,6 +278,16 @@ func TestChecks_R2_AC1_ReadsOnlyEventLog(t *testing.T) {
 	if last := f.last(); last.Type != "approval" {
 		t.Fatalf("last = %+v", last)
 	}
+
+	// Corrupt board/events.jsonl must be refused pointing to factory log verify (RequireClean).
+	fBad, dirBad := approvable(t)
+	fBad.readRound("design", at(fBad.head(dirBad)))
+	fBad.assigned("A", "wf-spec", "design", "")
+	logPath := fBad.at("board", "events.jsonl")
+	raw, _ := os.ReadFile(logPath)
+	fBad.write(logPath, string(raw)+"{corrupt-json-line\n")
+	fBad.refused(pSpec, args("approve A design"), "next: factory log verify")
+	noWalden(t, fBad)
 }
 
 func TestChecks_R2_AC2_UnderscoreAndOutsideWorktreeRefused(t *testing.T) {
@@ -389,12 +409,22 @@ func TestChecks_R2_AC5_DesignAndTasksRound0Guards(t *testing.T) {
 
 func TestChecks_R2_AC6_MissingOrModifiedSpecDocuments(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
-	// Missing requirements.md on disk (even without round 0) refused.
+	// Missing requirements.md on disk (even without round 0) refused across every worktree.
 	f0 := newFixture(t)
 	f0.itemA()
 	f0.assigned("A", "wf-spec", "requirements", "")
 	f0.refused(pSpec, args("approve A requirements"), "requirements.md")
 	noWalden(t, f0)
+
+	// Two-worktree item without round 0: requirements.md present in 1st worktree, missing in 2nd -> refused.
+	f0b := newFixture(t)
+	w1 := f0b.worktree("walden-factory", "event-log")
+	_ = f0b.worktree("walden", "event-log")
+	f0b.addItem("A", feature, "event-log", "walden-factory", "walden")
+	f0b.write(spec(w1, "requirements.md"), document("Only in first."))
+	f0b.assigned("A", "wf-spec", "requirements", "")
+	f0b.refused(pSpec, args("approve A requirements"), "requirements.md")
+	noWalden(t, f0b)
 
 	// Uncommitted body edit in design.md refused.
 	f1, dir1 := approvable(t)
@@ -521,6 +551,16 @@ func TestChecks_R2_AC9_PartialMultiWorktreeRefusal(t *testing.T) {
 	if f.logBytes() != before {
 		t.Fatal("log changed after partial refusal")
 	}
+
+	// Assistant partial refusal with --by operator preserves --by in rerun command.
+	f2, _, second2 := both(t)
+	f2.walden.Refuses = map[string]error{second2: errors.New("broken design")}
+	before2 := f2.logBytes()
+	f2.refused(noPane, args("approve A design --by operator"),
+		"wt/walden-factory/event-log", "factory approve A design --by operator")
+	if f2.logBytes() != before2 {
+		t.Fatal("log changed after assistant partial refusal")
+	}
 }
 
 func TestChecks_R2_AC10_RerunSkipsAlreadyApprovedWorktree(t *testing.T) {
@@ -587,7 +627,11 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 	f.walden.StatusFails = nil
 	f.ok(pSpec, "approve", "A", "design")
 
-	// 4. Unknown item -> omits item and factory.item.id.
+	// 4. Non-holder spec refusal -> carries walden.feature from s.item.Feature right after step 7.
+	f.assigned("A", "wf-reviewer", "review", "code")
+	f.refused(pSpec, args("approve A design"), "wf-reviewer")
+
+	// 5. Unknown item -> omits item and factory.item.id, strips "factory: " / "factory approve: " prefix in approve.reason.
 	f.refused(noPane, args("approve Z design"))
 
 	raw, err := os.ReadFile(f.at("state", "telemetry", "events.jsonl"))
@@ -595,8 +639,8 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("got %d spool lines, want 4:\n%s", len(lines), raw)
+	if len(lines) != 5 {
+		t.Fatalf("got %d spool lines, want 5:\n%s", len(lines), raw)
 	}
 
 	parse := func(line string) map[string]any {
@@ -607,8 +651,8 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 		return m
 	}
 
-	r0, r1, r2, r3 := parse(lines[0]), parse(lines[1]), parse(lines[2]), parse(lines[3])
-	a0, a1, a2, a3 := r0["attrs"].(map[string]any), r1["attrs"].(map[string]any), r2["attrs"].(map[string]any), r3["attrs"].(map[string]any)
+	r0, r1, r2, r3, r4 := parse(lines[0]), parse(lines[1]), parse(lines[2]), parse(lines[3]), parse(lines[4])
+	a0, a1, a2, a3, a4 := r0["attrs"].(map[string]any), r1["attrs"].(map[string]any), r2["attrs"].(map[string]any), r3["attrs"].(map[string]any), r4["attrs"].(map[string]any)
 
 	if r0["name"] != "walden.approve" || r0["status"] != "error" || r0["item"] != "A" || a0["factory.item.id"] != "A" ||
 		a0["approve.outcome"] != "refused" || a0["exit_code"] != float64(1) || a0["walden.feature"] != feature ||
@@ -623,11 +667,48 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 		a2["worktree"] != realDir || a2["commit_sha"] != headSHA {
 		t.Errorf("span 2 (approved) mismatch: %+v", r2)
 	}
-	if _, hasItem := r3["item"]; hasItem {
-		t.Errorf("span 3 (unknown item) must omit item: %+v", r3)
+	if r3["item"] != "A" || a3["walden.feature"] != feature || a3["approve.outcome"] != "refused" {
+		t.Errorf("span 3 (non-holder spec refusal) must carry walden.feature: %+v", r3)
 	}
-	if _, hasItemAttr := a3["factory.item.id"]; hasItemAttr {
-		t.Errorf("span 3 (unknown item) must omit factory.item.id: %+v", a3)
+	if _, hasItem := r4["item"]; hasItem {
+		t.Errorf("span 4 (unknown item) must omit item: %+v", r4)
+	}
+	if _, hasItemAttr := a4["factory.item.id"]; hasItemAttr {
+		t.Errorf("span 4 (unknown item) must omit factory.item.id: %+v", a4)
+	}
+	if reason4, _ := a4["approve.reason"].(string); reason4 == "" || strings.HasPrefix(reason4, "factory:") || strings.HasPrefix(reason4, "factory approve:") {
+		t.Errorf("span 4 approve.reason did not strip prefix: %q", reason4)
+	}
+
+	// 6. Multi-repo item (walden-factory added first, walden added second) selects lowest sorted repo (walden) on success.
+	fMulti, _, second := both(t)
+	realSecond, _ := filepath.EvalSymlinks(second)
+	secondHead := fMulti.head(second)
+	fMulti.ok(noPane, "approve", "A", "design")
+	rawMulti, err := os.ReadFile(fMulti.at("state", "telemetry", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mSpan := parse(strings.TrimSpace(string(rawMulti)))
+	mAttrs := mSpan["attrs"].(map[string]any)
+	if mAttrs["worktree"] != realSecond || mAttrs["commit_sha"] != secondHead {
+		t.Errorf("multi-repo span worktree=%v commit=%v, want lowest sorted repo walden (%s, %s)",
+			mAttrs["worktree"], mAttrs["commit_sha"], realSecond, secondHead)
+	}
+
+	// 7. Enabled solely via factory.env (OTEL_* unset in process environment).
+	fEnv, dirEnv := approvable(t)
+	fEnv.readRound("design", at(fEnv.head(dirEnv)))
+	fEnv.assigned("A", "wf-spec", "design", "")
+	fEnv.write(fEnv.at("factory.env"), "ROUND=\"r6\"\nOTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:4318\"\n")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	_ = os.Unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	_ = os.Unsetenv("OTEL_SDK_DISABLED")
+	fEnv.ok(pSpec, "approve", "A", "design")
+	rawEnv, err := os.ReadFile(fEnv.at("state", "telemetry", "events.jsonl"))
+	if err != nil || !strings.Contains(string(rawEnv), `"name":"walden.approve"`) {
+		t.Fatalf("factory.env-only approve did not emit walden.approve span: err=%v raw=%q", err, rawEnv)
 	}
 }
 
@@ -667,5 +748,15 @@ func TestChecks_R8_AC6_ApproveUnwritable(t *testing.T) {
 	r := f.run(pSpec, "approve", "A", "design")
 	if r.code != 0 || !strings.Contains(r.stdout, "nothing was committed") || !strings.Contains(r.stderr, "state/telemetry") {
 		t.Fatalf("unwritable passing approve: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+	}
+
+	// Refused approve (exit 1) also keeps exit 1 and refusal message while warning about state/telemetry.
+	f2, dir2 := approvable(t)
+	f2.readRound("design", at(f2.head(dir2)), "major")
+	f2.assigned("A", "wf-spec", "design", "")
+	f2.write(f2.at("state", "telemetry"), "blocker")
+	r2 := f2.run(pSpec, "approve", "A", "design")
+	if r2.code != 1 || r2.stdout != "" || !strings.Contains(r2.stderr, "1 major") || !strings.Contains(r2.stderr, "state/telemetry") {
+		t.Fatalf("unwritable refused approve: code=%d stdout=%q stderr=%q", r2.code, r2.stdout, r2.stderr)
 	}
 }
