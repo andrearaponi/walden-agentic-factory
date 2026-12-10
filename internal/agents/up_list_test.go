@@ -280,6 +280,55 @@ func TestAgents_R1_AC6_KnownCLIRoleAndSettingsChecks(t *testing.T) {
 			t.Fatalf("expected inline JSON and existing settings file to pass, got %v", err)
 		}
 	})
+
+	t.Run("claude wrong role option (= form) refused", func(t *testing.T) {
+		fx := newTestFixture(t)
+		fx.writeTeam(t, "t-rev\treviewer\tclaude\tall\t--append-system-prompt={role_file}\n")
+		err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+		if err == nil || !strings.Contains(err.Error(), "t-rev") || !strings.Contains(err.Error(), "--append-system-prompt-file {role_file}") {
+			t.Fatalf("err = %v, want t-rev and --append-system-prompt-file {role_file}", err)
+		}
+	})
+
+	t.Run("pi wrong role option (= form) refused", func(t *testing.T) {
+		fx := newTestFixture(t)
+		fx.writeTeam(t, "t-spec\tspec\tpi\tall\t--append-system-prompt-file={role_file}\n")
+		err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+		if err == nil || !strings.Contains(err.Error(), "t-spec") || !strings.Contains(err.Error(), "--append-system-prompt {role_file}") {
+			t.Fatalf("err = %v, want t-spec and --append-system-prompt {role_file}", err)
+		}
+	})
+
+	t.Run("claude missing settings file (= form) refused naming expanded path", func(t *testing.T) {
+		fx := newTestFixture(t)
+		fx.writeTeam(t, "t-rev\treviewer\tclaude\tall\t--append-system-prompt-file={role_file} --settings={factory}/settings/{name}.json\n")
+		err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+		wantPath := filepath.Join(fx.dir, "settings", "t-rev.json")
+		if err == nil || !strings.Contains(err.Error(), "t-rev") || !strings.Contains(err.Error(), wantPath) {
+			t.Fatalf("err = %v, want t-rev and %s", err, wantPath)
+		}
+	})
+
+	t.Run("claude empty --settings= refused", func(t *testing.T) {
+		fx := newTestFixture(t)
+		fx.writeTeam(t, "t-rev\treviewer\tclaude\tall\t--append-system-prompt-file={role_file} --settings=\n")
+		err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+		if err == nil || !strings.Contains(err.Error(), "t-rev") || !strings.Contains(err.Error(), "does not exist") {
+			t.Fatalf("err = %v, want t-rev and missing file refusal", err)
+		}
+	})
+
+	t.Run("claude and pi valid = forms accepted", func(t *testing.T) {
+		fx := newTestFixture(t)
+		mustWriteFile(t, filepath.Join(fx.dir, "settings", "t-rev.json"), `{"env":{}}`)
+		fx.writeTeam(t,
+			"t-rev\treviewer\tclaude\tall\t--append-system-prompt-file={role_file} --settings={factory}/settings/{name}.json\n"+
+				"t-inline\treviewer\tclaude\tall\t--append-system-prompt-file={role_file} --settings='{\"env\":{}}'\n"+
+				"t-spec\tspec\tpi\tall\t--append-system-prompt={role_file}\n")
+		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true); err != nil {
+			t.Fatalf("expected valid = forms to pass, got %v", err)
+		}
+	})
 }
 
 func TestAgents_R1_AC7_UnknownKindPassthrough(t *testing.T) {
@@ -323,6 +372,11 @@ func TestAgents_R2_AC2_PiSkillResolutionAndDedup(t *testing.T) {
 	// Test ~-prefixed CLAUDE_CONFIG_DIR expansion for pi lookup.
 	t.Setenv("CLAUDE_CONFIG_DIR", "~/.my-claude")
 	herdrDir := fx.installSkill(t, filepath.Join(fx.home, ".my-claude", "skills"), "herdr", "# herdr\n")
+	// Install shadowed lower-precedence copies to enforce search order:
+	// ~/.agents/skills > ~/.pi/agent/skills > <CLAUDE_CONFIG_DIR>/skills.
+	fx.installSkill(t, filepath.Join(fx.home, ".pi", "agent", "skills"), "walden", "# shadowed walden in pi\n")
+	fx.installSkill(t, filepath.Join(fx.home, ".my-claude", "skills"), "walden", "# shadowed walden in claude\n")
+	fx.installSkill(t, filepath.Join(fx.home, ".my-claude", "skills"), "pi-only", "# shadowed pi-only in claude\n")
 	absSkill := filepath.Join(t.TempDir(), "abs-skill")
 	mustMkdirAll(t, absSkill)
 	tildeSkill := filepath.Join(fx.home, "rel-skill")
@@ -476,6 +530,150 @@ func TestAgents_R2_AC4_ClaudeSkillDiscoveryAndSettingsMerge(t *testing.T) {
 	if !reflect.DeepEqual(parsed.SkillOverrides, wantOverrides) {
 		t.Fatalf("skillOverrides = %+v, want %+v", parsed.SkillOverrides, wantOverrides)
 	}
+
+	assertSingleGeneratedSettings := func(t *testing.T, calls []herdrtest.Call, agentName, wantPath string) {
+		t.Helper()
+		var sc herdrtest.Call
+		found := false
+		for _, c := range calls {
+			if c.Method == "agent start" && len(c.Args) > 0 && c.Args[0] == agentName {
+				sc = c
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing agent start call for %s", agentName)
+		}
+		count := 0
+		val := ""
+		for i, arg := range sc.Args {
+			if strings.HasPrefix(arg, "--settings=") {
+				t.Fatalf("unstripped --settings= argument remained in agent start for %s: %v", agentName, sc.Args)
+			}
+			if arg == "--settings" && i+1 < len(sc.Args) {
+				count++
+				val = sc.Args[i+1]
+			}
+		}
+		if count != 1 || val != wantPath {
+			t.Fatalf("agent %s --settings count=%d val=%q, want 1 and %q (args=%v)", agentName, count, val, wantPath, sc.Args)
+		}
+	}
+
+	t.Run("settings equals form stripped and merged", func(t *testing.T) {
+		fx := newTestFixture(t)
+		t.Setenv("HERDR_ENV", "1")
+		cfg := filepath.Join(fx.home, "claude-eq")
+		t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "walden", "# walden\n")
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "herdr", "# herdr\n")
+		mustWriteFile(t, filepath.Join(cfg, "commands", "shipit.md"), "# shipit\n")
+		mustWriteFile(t, filepath.Join(fx.dir, "settings", "t-spec.json"), `{"env":{"SRC":"eq-file"},"skillOverrides":{"herdr":"name-only"}}`)
+		fx.writeTeam(t, "t-spec\tspec\tclaude\twalden\t--append-system-prompt-file {role_file} --settings={factory}/settings/{name}.json\n")
+
+		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		wantPath := filepath.Join(fx.dir, "state", "settings", "t-spec.json")
+		assertSingleGeneratedSettings(t, fx.fake.Calls(), "t-spec", wantPath)
+
+		raw, err := os.ReadFile(wantPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Env            map[string]string `json:"env"`
+			SkillOverrides map[string]string `json:"skillOverrides"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Env, map[string]string{"SRC": "eq-file"}) {
+			t.Fatalf("env = %+v, want SRC=eq-file", got.Env)
+		}
+		if !reflect.DeepEqual(got.SkillOverrides, map[string]string{"herdr": "name-only", "shipit": "off"}) {
+			t.Fatalf("skillOverrides = %+v", got.SkillOverrides)
+		}
+	})
+
+	t.Run("inline JSON settings stripped and merged", func(t *testing.T) {
+		fx := newTestFixture(t)
+		t.Setenv("HERDR_ENV", "1")
+		cfg := filepath.Join(fx.home, "claude-inline")
+		t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "walden", "# walden\n")
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "herdr", "# herdr\n")
+		fx.writeTeam(t,
+			"t-space\tspec\tclaude\twalden\t--append-system-prompt-file {role_file} --settings '{\"env\":{\"MODE\":\"inline\"},\"skillOverrides\":{\"herdr\":\"name-only\"}}'\n"+
+				"t-eq\tspec\tclaude\twalden\t--append-system-prompt-file {role_file} --settings='{\"env\":{\"MODE\":\"inline-eq\"},\"skillOverrides\":{\"herdr\":\"custom\"}}'\n")
+
+		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		for _, tc := range []struct {
+			agent, wantMode, wantHerdr string
+		}{
+			{"t-space", "inline", "name-only"},
+			{"t-eq", "inline-eq", "custom"},
+		} {
+			wantPath := filepath.Join(fx.dir, "state", "settings", tc.agent+".json")
+			assertSingleGeneratedSettings(t, fx.fake.Calls(), tc.agent, wantPath)
+			raw, err := os.ReadFile(wantPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Env            map[string]string `json:"env"`
+				SkillOverrides map[string]string `json:"skillOverrides"`
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Env, map[string]string{"MODE": tc.wantMode}) {
+				t.Fatalf("%s env = %+v, want MODE=%s", tc.agent, got.Env, tc.wantMode)
+			}
+			if !reflect.DeepEqual(got.SkillOverrides, map[string]string{"herdr": tc.wantHerdr}) {
+				t.Fatalf("%s skillOverrides = %+v, want herdr=%s", tc.agent, got.SkillOverrides, tc.wantHerdr)
+			}
+		}
+	})
+
+	t.Run("multiple settings flags stripped and last flag wins", func(t *testing.T) {
+		fx := newTestFixture(t)
+		t.Setenv("HERDR_ENV", "1")
+		cfg := filepath.Join(fx.home, "claude-multi")
+		t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "walden", "# walden\n")
+		fx.installSkill(t, filepath.Join(cfg, "skills"), "herdr", "# herdr\n")
+		mustWriteFile(t, filepath.Join(cfg, "commands", "shipit.md"), "# shipit\n")
+		mustWriteFile(t, filepath.Join(fx.dir, "settings", "first.json"), `{"env":{"WHICH":"first","ONLY_FIRST":"1"},"skillOverrides":{"herdr":"from-first","shipit":"keep-first"}}`)
+		mustWriteFile(t, filepath.Join(fx.dir, "settings", "second.json"), `{"env":{"WHICH":"second"},"skillOverrides":{"herdr":"from-second"}}`)
+		fx.writeTeam(t, "t-spec\tspec\tclaude\twalden\t--append-system-prompt-file {role_file} --settings {factory}/settings/first.json --settings={factory}/settings/second.json\n")
+
+		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		wantPath := filepath.Join(fx.dir, "state", "settings", "t-spec.json")
+		assertSingleGeneratedSettings(t, fx.fake.Calls(), "t-spec", wantPath)
+
+		raw, err := os.ReadFile(wantPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Env            map[string]string `json:"env"`
+			SkillOverrides map[string]string `json:"skillOverrides"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Env, map[string]string{"WHICH": "second"}) {
+			t.Fatalf("env = %+v, want only second flag env", got.Env)
+		}
+		if !reflect.DeepEqual(got.SkillOverrides, map[string]string{"herdr": "from-second", "shipit": "off"}) {
+			t.Fatalf("skillOverrides = %+v, want last-flag override and hidden shipit", got.SkillOverrides)
+		}
+	})
 }
 
 func TestAgents_R2_AC5_ClaudeDryRunWritesNoSettings(t *testing.T) {
@@ -524,6 +722,30 @@ func TestAgents_R2_AC6_ClaudeMissingSkillOrBadSettingsRefused(t *testing.T) {
 			err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
 			if err == nil || !strings.Contains(err.Error(), "t-spec") || !strings.Contains(err.Error(), "JSON") {
 				t.Fatalf("case %s: err = %v, want t-spec and JSON error", tc.name, err)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		arg     string
+		wantSub string
+	}{
+		{"inline malformed JSON", `--settings '{broken'`, "invalid character"},
+		{"inline malformed JSON (= form)", `--settings='{broken'`, "invalid character"},
+		{"inline non-object skillOverrides", `--settings '{"skillOverrides": "bad"}'`, "expected a JSON object"},
+		{"inline trailing garbage", `--settings='{}extra'`, "invalid character"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newTestFixture(t)
+			fx.installSkill(t, filepath.Join(fx.home, ".claude", "skills"), "walden", "# walden\n")
+			fx.writeTeam(t, "t-spec\tspec\tclaude\twalden\t--append-system-prompt-file {role_file} "+tc.arg+"\n")
+			err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+			if err == nil || !strings.Contains(err.Error(), "t-spec") || !strings.Contains(err.Error(), "JSON") || !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("case %s: err = %v, want t-spec, JSON, and %q", tc.name, err, tc.wantSub)
+			}
+			if strings.Contains(err.Error(), "no such file") {
+				t.Fatalf("case %s: inline JSON was treated as a file path: %v", tc.name, err)
 			}
 		})
 	}
@@ -694,6 +916,11 @@ func TestAgents_R3_AC4_UpAfterHerdrRestartOverwritesStalePanes(t *testing.T) {
 	}
 
 	fx.fake.Restart()
+	// Seed an extra dead stale entry not present as an enabled row in team.tsv.
+	oldPanes["t-stale"] = PaneRecord{Pane: "p99", Tab: "t9"}
+	if err := SavePanes(fx.dir, oldPanes); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
 		t.Fatalf("Up after restart: %v", err)
@@ -705,9 +932,55 @@ func TestAgents_R3_AC4_UpAfterHerdrRestartOverwritesStalePanes(t *testing.T) {
 	if len(newPanes) != 2 {
 		t.Fatalf("expected 2 panes after restart, got %+v", newPanes)
 	}
+	if _, hasStale := newPanes["t-stale"]; hasStale {
+		t.Fatalf("dead stale entry t-stale was not pruned from state/panes.tsv: %+v", newPanes)
+	}
 	if newPanes["t-orch"].Pane == oldPanes["t-orch"].Pane {
 		t.Fatalf("expected fresh pane IDs after restart: old=%+v new=%+v", oldPanes, newPanes)
 	}
+
+	t.Run("prunes dead stale entries while retaining still-live off agent", func(t *testing.T) {
+		fx := newTestFixture(t)
+		t.Setenv("HERDR_ENV", "1")
+		fx.writeTeam(t,
+			"t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"+
+				"#off t-mon\tmonitor\tpi\tall\t--append-system-prompt {role_file}\n")
+		// Start #off t-mon via Add so it is live in Herdr and recorded in state/panes.tsv.
+		if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-mon", "", false); err != nil {
+			t.Fatalf("Add t-mon: %v", err)
+		}
+		// Keep t-mon marked #off in team.tsv while still live, and add dead stale entries.
+		fx.writeTeam(t,
+			"t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"+
+				"#off t-mon\tmonitor\tpi\tall\t--append-system-prompt {role_file}\n")
+		seeded, err := LoadPanes(fx.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		monRec := seeded["t-mon"]
+		seeded["t-stale"] = PaneRecord{Pane: "p99", Tab: "t9"}
+		seeded["t-orch"] = PaneRecord{Pane: "p88", Tab: "t8"}
+		if err := SavePanes(fx.dir, seeded); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+			t.Fatalf("Up with live #off monitor and stale entries: %v", err)
+		}
+		after, err := LoadPanes(fx.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, hasStale := after["t-stale"]; hasStale {
+			t.Fatalf("dead stale entry t-stale was not pruned: %+v", after)
+		}
+		if after["t-mon"] != monRec {
+			t.Fatalf("still-live #off agent t-mon was not retained: got %+v, want %+v", after["t-mon"], monRec)
+		}
+		if after["t-orch"].Pane == "" || after["t-orch"].Pane == "p88" {
+			t.Fatalf("expected fresh pane for t-orch, got %+v", after["t-orch"])
+		}
+	})
 }
 
 func TestAgents_R3_AC5_LayoutOverflowAndPanesWrittenBeforeStart(t *testing.T) {
@@ -790,6 +1063,62 @@ func TestAgents_R3_AC5_LayoutOverflowAndPanesWrittenBeforeStart(t *testing.T) {
 	if string(gotTeam) != teamText {
 		t.Fatalf("team.tsv modified by Up")
 	}
+
+	t.Run("tab label precedence TAB_LABEL over ROUND over folder basename", func(t *testing.T) {
+		firstTabLabel := func(t *testing.T, calls []herdrtest.Call) string {
+			t.Helper()
+			for _, c := range calls {
+				if c.Method == "tab create" {
+					for i, a := range c.Args {
+						if a == "--label" && i+1 < len(c.Args) {
+							return c.Args[i+1]
+						}
+					}
+				}
+			}
+			t.Fatalf("no tab create call with --label in %+v", calls)
+			return ""
+		}
+
+		for _, tc := range []struct {
+			name      string
+			envText   string
+			wantLabel func(dir string) string
+		}{
+			{
+				name:      "TAB_LABEL wins over ROUND",
+				envText:   "TAB_LABEL=\"preferred-tab\"\nROUND=\"wf-r7\"\n",
+				wantLabel: func(string) string { return "preferred-tab" },
+			},
+			{
+				name:      "ROUND wins when TAB_LABEL unset",
+				envText:   "ROUND=\"wf-r7\"\n",
+				wantLabel: func(string) string { return "wf-r7" },
+			},
+			{
+				name:      "folder basename fallback when neither set",
+				envText:   "AGENT_PREFIX=\"t-\"\n",
+				wantLabel: filepath.Base,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fx := newTestFixture(t)
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("TAB_LABEL", "")
+				t.Setenv("ROUND", "")
+				fx.writeEnv(t, tc.envText)
+				fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+				if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+					t.Fatalf("Up: %v", err)
+				}
+				got := firstTabLabel(t, fx.fake.Calls())
+				want := tc.wantLabel(fx.dir)
+				if got != want {
+					t.Fatalf("tab label = %q, want %q", got, want)
+				}
+			})
+		}
+	})
 }
 
 func TestAgents_R3_AC6_RetryOnFakeClockAndReadinessWarning(t *testing.T) {
