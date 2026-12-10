@@ -10,6 +10,7 @@ import (
 
 const (
 	orchestrator = "orchestrator"
+	specRole     = "spec"
 	reviewer     = "reviewer"
 	tester       = "tester"
 
@@ -18,7 +19,7 @@ const (
 )
 
 // roles are the roles that `factory help` knows.
-var roles = []string{orchestrator, "spec", "implementer", reviewer, tester, assistant}
+var roles = []string{orchestrator, specRole, "implementer", reviewer, tester, assistant}
 
 var permissions = map[string][]string{
 	"item add":      {orchestrator},
@@ -36,7 +37,7 @@ var permissions = map[string][]string{
 	"drop":          {orchestrator},
 	"hold":          {assistant, orchestrator},
 	"resume":        {assistant, orchestrator},
-	"approve":       {assistant},
+	"approve":       {assistant, specRole},
 	"merge request": {orchestrator},
 	"merge done":    {assistant},
 	"inbox":         {anyone},
@@ -44,6 +45,8 @@ var permissions = map[string][]string{
 	"show":          {anyone},
 	"status":        {anyone},
 	"view":          {anyone},
+	"preflight":     {anyone},
+	"validate-ci":   {anyone},
 	"help":          {anyone},
 }
 

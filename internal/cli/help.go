@@ -35,6 +35,8 @@ var examples = []struct{ name, call string }{
 	{"show", `factory show A`},
 	{"status", `factory status`},
 	{"view", `factory view`},
+	{"preflight", `factory preflight wt/app/feat-a --all`},
+	{"validate-ci", `factory validate-ci wt/app/feat-a`},
 	{"help", `factory help reviewer`},
 }
 
@@ -44,6 +46,9 @@ type entry struct{ usage, call string }
 // it in one way only: a reviewer commits nothing, and a tester holds the step
 // of the round.
 var ofRole = map[string]map[string]entry{
+	specRole: {
+		"approve": {"approve <item> <phase> [--feature <feature>]", `factory approve A design`},
+	},
 	reviewer: {
 		"paused": {"paused <item> (--text <handover> | --file <path>)",
 			`factory paused A --text "Read to the third section; the fourth is next."`},

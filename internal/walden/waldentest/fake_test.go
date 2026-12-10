@@ -107,3 +107,68 @@ func TestCommands_NFR2_WaldenFake(t *testing.T) {
 		t.Fatalf("a silent status: %v", err)
 	}
 }
+
+func TestChecks_WaldenFake_Extensions(t *testing.T) {
+	ctx := context.Background()
+	f := &Fake{
+		PathBinary: "/opt/walden",
+		ReleaseChecks: map[string]Result{
+			"bad": {Out: "Summary: NOT RELEASABLE\n", OK: false},
+		},
+		Validations: map[string]Result{
+			"broken": {Out: "invalid", OK: false},
+		},
+		Versions: map[string]string{
+			"/custom/walden": "walden v0.17.0",
+			"":               "walden v0.16.9",
+		},
+	}
+
+	bin, err := f.LookPath()
+	if err != nil || bin != "/opt/walden" {
+		t.Fatalf("LookPath = %q, %v", bin, err)
+	}
+	out, ok, err := f.ReleaseCheck(ctx, "/wt", "")
+	if err != nil || !ok || !strings.Contains(out, "RELEASABLE") {
+		t.Fatalf("default ReleaseCheck = (%q, %v, %v)", out, ok, err)
+	}
+	out, ok, err = f.ReleaseCheck(ctx, "/wt", "bad")
+	if err != nil || ok || !strings.Contains(out, "NOT RELEASABLE") {
+		t.Fatalf("bad ReleaseCheck = (%q, %v, %v)", out, ok, err)
+	}
+	out, ok, err = f.Validate(ctx, "/custom/walden", "/wt", "broken")
+	if err != nil || ok || out != "invalid" {
+		t.Fatalf("Validate = (%q, %v, %v)", out, ok, err)
+	}
+	ver, err := f.Version(ctx, "/custom/walden")
+	if err != nil || ver != "walden v0.17.0" {
+		t.Fatalf("Version custom = %q, %v", ver, err)
+	}
+	ver, err = f.Version(ctx, "/other")
+	if err != nil || ver != "walden v0.16.9" {
+		t.Fatalf("Version fallback = %q, %v", ver, err)
+	}
+
+	// Verify Call recording for validate carries Binary and CI: true.
+	var foundValidate bool
+	for _, c := range f.Calls() {
+		if c.Method == "validate" && c.Binary == "/custom/walden" && c.Feature == "broken" && c.CI {
+			foundValidate = true
+		}
+	}
+	if !foundValidate {
+		t.Fatalf("validate call missing expected fields: %+v", f.Calls())
+	}
+
+	// Unavailable fake returns ErrUnavailable.
+	unavail := &Fake{Unavailable: true}
+	if _, err := unavail.LookPath(); !errors.Is(err, walden.ErrUnavailable) {
+		t.Fatalf("LookPath unavailable = %v", err)
+	}
+	if _, _, err := unavail.ReleaseCheck(ctx, "/wt", "a"); !errors.Is(err, walden.ErrUnavailable) {
+		t.Fatalf("ReleaseCheck unavailable = %v", err)
+	}
+	if _, _, err := unavail.Validate(ctx, "", "/wt", "a"); !errors.Is(err, walden.ErrUnavailable) {
+		t.Fatalf("Validate unavailable = %v", err)
+	}
+}
