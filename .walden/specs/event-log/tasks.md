@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T20:08:31Z
-last_modified: 2026-12-10T20:08:31Z
+last_modified: 2026-12-10T20:10:50Z
 approved_fingerprint: sha256:1025faa33beccc32cc989d8ef5ff2ba79be3861e3fdcfc367c8d0fbb1c2ad4f0
 source_design_approved_at: 2026-12-10T19:59:43Z
 source_design_fingerprint: sha256:38eeeb21411b7e6dd635d173f2e72dec7d3d9a442e7f037b49b458d409e3c3b5
@@ -325,7 +325,7 @@ Conventions of every task below:
       expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
       covers: ["C1"]
       timeout: 15m
-- [ ] 9. Refuse `delivery.merged` when no item has phase `integrated` (revision `delivery-merged`)
+- [x] 9. Refuse `delivery.merged` when no item has phase `integrated` (revision `delivery-merged`)
   - Requirements: `R5.AC18`, `NFR1`, `C4`, `C6`
   - Design: Architecture ("Prepare, Check, Apply, Fold", revision `delivery-merged`), Verification Plan, Testability Matrix (`R5.AC18`), Shared files
   - Notes: Add `case "delivery.merged":` in `internal/board/check.go#checkType` using a pure helper `hasIntegrated(s)` over `s.Items`, returning `refuse("type", "no item has phase %s", phaseIntegrated)` when zero items have phase `integrated`. Add `TestEventLog_R5_AC18_DeliveryMergedRequiresIntegrated` in `internal/board/check_test.go` covering: empty log (refused on field `type` naming `integrated`), items only in `review` or `ready` (refused), at least one item in `integrated` (accepted), an immediate second `delivery.merged` after items moved to `delivered` (refused), and a second `delivery.merged` after another item reaches `integrated` (accepted). Keep `internal/board` free of new imports (`NFR1`) and format 1 (`C6`) unchanged.
