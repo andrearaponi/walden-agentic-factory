@@ -48,7 +48,7 @@ class Fatal(Exception):
 # ---------------------------------------------------------------- settings
 
 def read_env_file():
-    """The last value that each NAME=... line of factory.env gives, read as scripts/status.py does."""
+    """The last value that each NAME=... line of factory.env gives, read as factory status does."""
     values = {}
     try:
         with open(os.path.join(ROOT, "factory.env"), encoding="utf-8") as handle:

@@ -23,7 +23,7 @@ def fresh_span_id():
 
 
 def item_of(path):
-    """The item of the worktree wt/<repo>/<name> of this factory that path is, as bin/approve.sh finds
+    """The item of the worktree wt/<repo>/<name> of this factory that path is, as bin/factory finds
     it in board/STATUS.md; None for any other path, a missing board, or no row."""
     real = os.path.realpath(path)
     base = os.path.join(REAL, "wt") + os.sep

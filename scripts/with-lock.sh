@@ -59,7 +59,7 @@
 # line for every mark, recovery and clearing.
 #
 # The journal also says in which git worktree the command was started, and at which commit
-# that worktree was. bin/status.py reads it: a merge or a commit there while the lock is
+# that worktree was. bin/factory status reads it: a merge or a commit there while the lock is
 # held moves the tree under the run, and what the run reports is about neither tree.
 set -uo pipefail
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# servers.test.sh — the two HTTP servers of this repository, bin/view.py and
+# servers.test.sh — the two HTTP servers of this repository, bin/factory view and
 # tests/mock-collector.py, are ready without asking a resolver for the name of their address.
 # The server of Python's standard library asks before it is ready (socket.getfqdn). On the
 # macOS runners of CI that answer took 35 seconds: the tests gave up on every mock collector,
@@ -41,7 +41,7 @@ else fail "the mock collector of the tests starts" "$(cat "$SCRATCH/mock.log")";
 expect_eq "and asks no resolver for the name of its address" "$(asked)" ""
 
 : > "$RESOLVER_ASKED"
-env -u HERDR_ENV PYTHONPATH="$SCRATCH/resolver" "$F/bin/view.py" --port 0 > "$SCRATCH/view.out" 2>&1 &
+env -u HERDR_ENV PYTHONPATH="$SCRATCH/resolver" "$F/bin/factory" view --port 0 > "$SCRATCH/view.out" 2>&1 &
 view_pid=$!; BG_PIDS="$BG_PIDS $view_pid"
 n=0
 while ! grep -q '^view: http://127\.0\.0\.1:' "$SCRATCH/view.out" 2> /dev/null; do
@@ -49,7 +49,7 @@ while ! grep -q '^view: http://127\.0\.0\.1:' "$SCRATCH/view.out" 2> /dev/null; 
   if [ "$n" -gt 200 ] || ! kill -0 "$view_pid" 2> /dev/null; then break; fi
   sleep 0.05
 done
-expect_grep "bin/view.py starts" '^view: http://127\.0\.0\.1:[0-9]+/' "$SCRATCH/view.out"
+expect_grep "bin/factory view starts" '^view: http://127\.0\.0\.1:[0-9]+/' "$SCRATCH/view.out"
 expect_eq "and asks no resolver for the name of its address" "$(asked)" ""
 
 finish

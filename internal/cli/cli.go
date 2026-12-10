@@ -105,7 +105,7 @@ func (w wrongCall) Error() string { return string(w) }
 func Wrong(format string, a ...any) error { return wrongCall(fmt.Sprintf(format, a...)) }
 
 // unchecked is the error of a command that could not check what it must: it
-// exits 2, as scripts/approve.sh does.
+// exits 2, as bin/factory approve does.
 type unchecked string
 
 func (u unchecked) Error() string { return string(u) }

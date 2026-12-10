@@ -11,7 +11,7 @@ import (
 // roundOf reads the round of a factory folder from the last ROUND line of its
 // factory.env, written as the template writes it, KEY="value", with no
 // expansion. Without one, the round is the name of the folder, as for
-// scripts/status.py.
+// factory status.
 func roundOf(dir string) (string, error) {
 	content, err := os.ReadFile(filepath.Join(dir, "factory.env"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

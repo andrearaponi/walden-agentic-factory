@@ -27,7 +27,7 @@ A round works in a folder of its own, outside every repository, made from the sk
 
 That work folder is what the skill calls a factory folder: the plan, the roles, the board, the worktrees. The goal and the queue of the round are written there, in its `PLAN.md`. Nothing of the round is committed here until it closes.
 
-When the round is over, `bin/close.py` in its work folder keeps what stays of it in `rounds/<round>/` here: its `RETRO.md`, its plan and its numbers, without the paths of your machine. It also lists the worktrees that are not needed any more, and removes them only when it is run again with `--remove-merged`. A new round is refused while one that you started is not closed.
+When the round is over, `bin/factory close` in its work folder keeps what stays of it in `rounds/<round>/` here: its `RETRO.md`, its plan and its numbers, without the paths of your machine. It also lists the worktrees that are not needed any more, and removes them only when it is run again with `--remove-merged`. A new round is refused while one that you started is not closed.
 
 ## What changes this folder
 

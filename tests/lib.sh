@@ -13,13 +13,13 @@
 set -uo pipefail
 
 # What the person who runs the tests has in the environment must not reach the scripts: with
-# an endpoint set, the scripts that write telemetry would write a spool, and bin/close.py would
+# an endpoint set, the scripts that write telemetry would write a spool, and bin/factory close would
 # send it there. A test that needs telemetry turns it on itself.
 unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
   OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE
 
 # A test does not depend on how full the disk of the machine is or on the clock age of
-# fixture locks: bin/status.py says nothing of either unless a test sets another limit.
+# fixture locks: bin/factory status says nothing of either unless a test sets another limit.
 export FACTORY_LOW_DISK_GB=0
 export FACTORY_LOCK_STALE_MIN=0
 

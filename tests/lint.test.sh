@@ -148,7 +148,7 @@ copy
 printf '\nRun `bin/telemetry.py --flush` now.\n' >> "$TREE/references/running.md"
 caught "an option that bin/telemetry.py does not have is caught ($OTEL R4.AC3)" "the options the documents give bin/telemetry.py are in its usage"
 expect_grep "the lint names the option ($OTEL R4.AC3)" "running.md: --flush" "$SCRATCH/lint.out"
-copy; printf '\nRun bin/telemetry.py, then bin/status.py --json.\n' >> "$TREE/references/running.md"
+copy; printf '\nRun bin/telemetry.py, then bin/factory status --json.\n' >> "$TREE/references/running.md"
 lint || true
 expect_no_grep "the option of another script on the same line is not checked ($OTEL R4.AC3)" "^FAIL  the options the documents give" "$SCRATCH/lint.out"
 crit R4.AC3 "$mark"

@@ -21,13 +21,13 @@ The retrospective proposes, and the operator decides. It changes no repository, 
 ### The factory's ladder
 
 1. **A script that does it, or refuses it.** `bin/worktree.sh` refuses a branch name that is in use. `bin/with-lock.sh` exits 76 on a resource that was left dirty.
-2. **A line under Attention in `bin/status.py`,** for what a script can see and cannot prevent: a worktree that moved after its review, a factory where nobody works.
+2. **A line under Attention in `bin/factory status`,** for what a command can see and cannot prevent: a worktree that moved after its review, a factory where nobody works.
 3. **A field in a template:** of the board, of `PLAN.md`, of `RETRO.md`. An empty field is seen. A missing sentence is not.
 4. **A sentence in a role, last.** Nothing fails when an agent skips it, and a role has a limit of lines: a sentence that goes in pushes another one out.
 
 The scripts of `bin/` come from the skill: a change to one of them is a change to the skill, and the next update of the scripts takes it away. The templates and the roles of this folder are copies, and a change to one holds for this factory alone. So a fix has two parts:
 
-- **In this factory,** the highest level that it holds by itself: a hook of an exclusive resource, a check in `checks/` that `bin/status.py` or `bin/preflight-delivery.sh` runs, or a script of its own in `bin/` under a name that the skill does not use; then a field or a line of its `PLAN.md`; a sentence in a role last.
+- **In this factory,** the highest level that it holds by itself: a hook of an exclusive resource, a check in `checks/` that `bin/factory status` or `bin/factory preflight` runs, or a script of its own in `bin/` under a name that the skill does not use; then a field or a line of its `PLAN.md`; a sentence in a role last.
 - **For the skill,** a proposal: the level above, when only a script of the skill, a line under Attention or one of its templates can hold the rule. It goes in "To propose to the skill" of `RETRO.md`, with its evidence.
 
 ## Find the mistake classes

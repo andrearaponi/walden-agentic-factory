@@ -158,13 +158,13 @@ expect_eq "the product is up to date with the skill" "$?" "0"
 before=$(files "$P")
 # The name of a file is the one that the folder has for it: a disk that does not tell a
 # capital from a small letter would let retro.md pass for RETRO.md, the record of the round.
-for wrong in retro.md Roles/monitor.md Bin/status.py State/panes.tsv; do
+for wrong in retro.md Roles/monitor.md Bin/agents.py State/panes.tsv; do
   init --take "$wrong" --from "$R" --product "$P"
   expect_eq "$wrong is not a name that the folder of the round has: it is not taken" "$?" "1"
 done
-init --take bin/status.py --from "$R" --product "$P"
+init --take bin/agents.py --from "$R" --product "$P"
 expect_eq "a script of the skill is not taken" "$?" "1"
-expect_grep "it says why" 'bin/status\.py is not taken: it is a script of the skill' "$SCRATCH/init.out"
+expect_grep "it says why" 'bin/agents\.py is not taken: it is a script of the skill' "$SCRATCH/init.out"
 init --take RETRO.md --from "$R" --product "$P"
 expect_eq "nor is the record of a round" "$?" "1"
 init --take PLAN.md --from "$R" --product "$P"
@@ -176,7 +176,7 @@ init --take state/panes.tsv --from "$R" --product "$P"
 expect_eq "nor what the scripts of the round remember" "$?" "1"
 init --take docs/access.md --from "$R" --product "$P"
 expect_eq "nor a file with a private key, even when it is asked by name" "$?" "1"
-init --take roles/reviewer.md --take bin/status.py --from "$R" --product "$P"
+init --take roles/reviewer.md --take bin/agents.py --from "$R" --product "$P"
 expect_eq "when one of the files is refused" "$?" "1"
 expect_eq "nothing was written by any of these" "$(files "$P")" "$before"
 init --take roles/spec.md --from "$R" --product "$P"
@@ -226,7 +226,7 @@ printf 'The notes of the round before are in %s.bak/RETRO.md, and this round wor
 { printf '%s%s\n' '-----BEGIN OPENSSH PRIV' 'ATE KEY-----'; head -c 300000 /dev/zero | tr '\0' 'a'; } > "$L/docs/big.md"
 head -c 2200000 /dev/zero > "$L/docs/huge.bin"
 echo "a secret of the machine" > "$L/docs/unreadable.md"; chmod 000 "$L/docs/unreadable.md"
-echo "# changed by the round" >> "$L/bin/status.py"
+echo "# changed by the round" >> "$L/bin/agents.py"
 init --new-product "$SCRATCH/product-odd" --from "$L"
 code=$?
 chmod 644 "$L/docs/unreadable.md"
@@ -246,7 +246,7 @@ if [ "$(id -u)" != 0 ]; then
   expect_grep "nor is a file that cannot be read" 'docs/unreadable\.md \(it cannot be read\)' "$SCRATCH/init.out"
 fi
 expect_grep "a script of the skill that the round changed is listed: it is a proposal to the skill" \
-  '^  the round has these scripts otherwise than the skill has them now: bin/status\.py$' "$SCRATCH/init.out"
+  '^  the round has these scripts otherwise than the skill has them now: bin/agents\.py$' "$SCRATCH/init.out"
 init --take docs/shared/note.md --from "$L" --product "$SCRATCH/product-odd"
 expect_eq "a file behind a link is not taken, also when it is asked by name" "$?" "1"
 ln -s "$SCRATCH/outside.md" "$O/roles-note.md"
@@ -299,7 +299,7 @@ expect_grep "carrying the new edit" '^# Second edit of monitor$' "$P/factory/rol
 expect_eq "and keeping its .skeleton/ copy equal to the template" "$(cmp -s "$P/.skeleton/roles/monitor.md" "$T/roles/monitor.md"; echo $?)" "0"
 
 # --update never weakens safety guards: symlinks, skill scripts, RETRO.md, private keys, bad flags.
-init --take bin/status.py --update --from "$R" --product "$P"
+init --take bin/agents.py --update --from "$R" --product "$P"
 expect_eq "--take --update still refuses a script of the skill" "$?" "1"
 init --take RETRO.md --update --from "$R" --product "$P"
 expect_eq "--take --update still refuses RETRO.md" "$?" "1"
