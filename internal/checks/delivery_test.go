@@ -76,10 +76,10 @@ func TestChecks_R5_AC2_DeliveryRefusalAndSanitizer(t *testing.T) {
 	writeDeliveryCheck(t, fac, "02-stderr.delivery.sh", "echo 'only on stderr' >&2; exit 1\n")
 	// Silent exit 1 uses default reason.
 	writeDeliveryCheck(t, fac, "03-silent.delivery.sh", "exit 1\n")
-	// 400-byte line 1 cut at 300 bytes, controls stripped, non-UTF-8 byte preserved without dropping line 2.
-	writeDeliveryCheck(t, fac, "04-raw.delivery.sh", "printf '\\033[31m%0400d\\007\\nsecond caf\\351 line\\n' 7; exit 1\n")
-	// Huge output capped at 20,000 bytes.
-	writeDeliveryCheck(t, fac, "05-cap.delivery.sh", "printf '%25000s\\n' '' | tr ' ' 'a'; exit 1\n")
+	// 400-byte line 1 cut at 300 bytes; NUL, BEL, ESC, CR, DEL stripped; tab and non-UTF-8 byte preserved.
+	writeDeliveryCheck(t, fac, "04-raw.delivery.sh", "printf '\\000\\033[31m%0400d\\007\\177\\r\\nsecond\\tcaf\\351\\000\\177 line\\n' 7; exit 1\n")
+	// 250 lines x 100 bytes = 25,000 bytes -> capped at 20,000 bytes (200 lines: 1 reason + 11 detail + 188 more).
+	writeDeliveryCheck(t, fac, "05-cap.delivery.sh", "n=1; while [ $n -le 250 ]; do printf 'line %03d %090d\\n' $n 0; n=$((n+1)); done; exit 1\n")
 
 	var out, errBuf bytes.Buffer
 	code := Preflight(context.Background(), PreflightOptions{
@@ -95,17 +95,24 @@ func TestChecks_R5_AC2_DeliveryRefusalAndSanitizer(t *testing.T) {
 		"  line 2",
 		"  line 12",
 		"  and 3 more line(s), which are not shown",
-		"REFUSED 02-stderr: only on stderr",
+		"REFUSED 02-stderr: only on stderr\nREFUSED 03-silent:",
 		"REFUSED 03-silent: this check of the factory refused the head, and printed no reason",
-		"  second caf\xe9 line",
+		"  second\tcaf\xe9 line",
+		"REFUSED 05-cap: line 001 ",
+		"  and 188 more line(s), which are not shown",
 		"REFUSED, 5 finding(s)",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "\x1b") || strings.Contains(s, "\x07") {
-		t.Errorf("control bytes leaked into stdout")
+	if strings.Contains(s, "and 238 more line(s)") {
+		t.Errorf("20,000-byte cap did not take effect:\n%s", s)
+	}
+	for _, badByte := range []byte{0x00, 0x07, 0x0d, 0x1b, 0x7f} {
+		if bytes.IndexByte(out.Bytes(), badByte) >= 0 {
+			t.Errorf("control byte 0x%02x leaked into stdout", badByte)
+		}
 	}
 	for _, line := range strings.Split(s, "\n") {
 		if rest, ok := strings.CutPrefix(line, "REFUSED 04-raw: "); ok {
@@ -129,7 +136,7 @@ func TestChecks_R5_AC3_DeliveryUncheckedExit2(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeDeliveryCheck(t, fac, "e2.delivery.sh", "echo 'bad config'; exit 2\n")
-	writeDeliveryCheck(t, fac, "e7.delivery.sh", "echo 'crash'; exit 7\n")
+	writeDeliveryCheck(t, fac, "e7.delivery.sh", "printf 'err 1\\nerr 2\\nerr 3\\nerr 4\\nerr 5\\nerr 6\\n'; exit 7\n")
 	writeDeliveryCheck(t, fac, "e126.delivery.sh", "exit 126\n")
 	writeDeliveryCheck(t, fac, "e127.delivery.sh", "exit 127\n")
 
@@ -144,8 +151,14 @@ func TestChecks_R5_AC3_DeliveryUncheckedExit2(t *testing.T) {
 	if !strings.Contains(out.String(), "not checked. Fix in checks/ of the factory: dir e126 e127 e2 e7 gone") {
 		t.Fatalf("unexpected unchecked summary:\n%s", out.String())
 	}
-	if !strings.Contains(errBuf.String(), "ended with status 7") || !strings.Contains(errBuf.String(), "not a file") {
-		t.Fatalf("unexpected stderr:\n%s", errBuf.String())
+	errStr := errBuf.String()
+	for _, want := range []string{"ended with status 7", "not a file", "  err 1", "  err 4"} {
+		if !strings.Contains(errStr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, errStr)
+		}
+	}
+	if strings.Contains(errStr, "err 5") || strings.Contains(errStr, "err 6") {
+		t.Errorf("stderr exceeded 4 lines on unchecked exit:\n%s", errStr)
 	}
 }
 
@@ -329,6 +342,23 @@ func TestChecks_R8_AC4_PreflightTelemetrySpans(t *testing.T) {
 	}
 	if r2["status"] != "error" || a2["delivery.outcome"] != "unchecked" || a2["exit_code"] != float64(2) || a2["delivery.features"] != "--all" {
 		t.Errorf("span 2 mismatch: %+v", r2)
+	}
+
+	// 4. Enabled solely via factory.env (OTEL_* unset in process environment).
+	facEnv := makeFactoryDir(t)
+	_ = os.WriteFile(filepath.Join(facEnv, "factory.env"), []byte("OTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:4318\"\n"), 0o644)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	_ = os.Unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	_ = os.Unsetenv("OTEL_SDK_DISABLED")
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: facEnv, Worktree: wtItem, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Now: nowFn,
+	}); code != 0 {
+		t.Fatalf("factory.env-only preflight code=%d", code)
+	}
+	envSpool, err := os.ReadFile(filepath.Join(facEnv, "state", "telemetry", "events.jsonl"))
+	if err != nil || !strings.Contains(string(envSpool), `"name":"delivery.preflight"`) {
+		t.Fatalf("factory.env-only preflight did not emit delivery.preflight span: err=%v raw=%q", err, envSpool)
 	}
 }
 
