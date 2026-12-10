@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrNotFound says that the repository does not have what was asked for.
@@ -55,6 +57,23 @@ func Resolve(dir, rev string) (string, error) {
 // Head is the full name of the commit that the worktree is at.
 func Head(dir string) (string, error) {
 	return line(dir, "rev-parse", "--verify", "HEAD^{commit}")
+}
+
+// HeadCommit returns the short commit hash and UTC committer timestamp of HEAD.
+func HeadCommit(dir string) (shortHash string, commitTime time.Time, err error) {
+	out, err := line(dir, "log", "-1", "--format=%h %ct")
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	parts := strings.Fields(out)
+	if len(parts) != 2 {
+		return "", time.Time{}, fmt.Errorf("git log in %s: unexpected output %q", dir, out)
+	}
+	sec, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("git log in %s: bad timestamp %q: %w", dir, parts[1], err)
+	}
+	return parts[0], time.Unix(sec, 0).UTC(), nil
 }
 
 // TopLevel is the top folder of the worktree that holds a folder, as git says
@@ -122,6 +141,107 @@ func MergeTree(dir, ours, theirs string) (tree string, conflicts []string, err e
 		conflicts = fields[1:]
 	}
 	return fields[0], conflicts, nil
+}
+
+// runNoOptionalLocks runs git with --no-optional-locks so read-only checks
+// never refresh .git/index.
+func runNoOptionalLocks(dir string, args ...string) (stdout []byte, status int, err error) {
+	cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		status = -1
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			status = exit.ExitCode()
+		}
+		message := strings.TrimSpace(errOut.String())
+		if message == "" {
+			message = err.Error()
+		}
+		return out.Bytes(), status, fmt.Errorf("git %s in %s: %s", args[0], dir, message)
+	}
+	return out.Bytes(), 0, nil
+}
+
+// ShortHead returns the abbreviated HEAD commit hash without touching .git/index.
+func ShortHead(dir string) (string, error) {
+	out, _, err := runNoOptionalLocks(dir, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// StatusPorcelain returns lines from `git --no-optional-locks status --porcelain`,
+// preserving leading status-column spaces.
+func StatusPorcelain(dir string) ([]string, error) {
+	out, _, err := runNoOptionalLocks(dir, "status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSuffix(string(out), "\n")
+	if trimmed == "" {
+		return nil, nil
+	}
+	return strings.Split(trimmed, "\n"), nil
+}
+
+// TrackedFiles returns all tracked file paths in dir from `ls-files -z`.
+func TrackedFiles(dir string) ([]string, error) {
+	out, _, err := runNoOptionalLocks(dir, "ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	parts := bytes.Split(bytes.TrimSuffix(out, []byte{0}), []byte{0})
+	files := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len(p) > 0 {
+			files = append(files, string(p))
+		}
+	}
+	return files, nil
+}
+
+// LastCommitForPath returns the short hash of the latest commit touching relPath,
+// or "" if no commit touches relPath.
+func LastCommitForPath(dir, relPath string) (string, error) {
+	out, _, err := runNoOptionalLocks(dir, "log", "-1", "--format=%h", "--", relPath)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// RevListCount returns the number of commits in from..to.
+func RevListCount(dir, from, to string) (int, error) {
+	out, _, err := runNoOptionalLocks(dir, "rev-list", "--count", from+".."+to, "--")
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
+}
+
+// DiffNamesExcluding returns paths changed between from and to, excluding exclude.
+func DiffNamesExcluding(dir, from, to, exclude string) ([]string, error) {
+	out, _, err := runNoOptionalLocks(dir, "diff", "-z", "--name-only", from, to, "--", ".", ":(exclude)"+exclude)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	parts := bytes.Split(bytes.TrimSuffix(out, []byte{0}), []byte{0})
+	files := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len(p) > 0 {
+			files = append(files, string(p))
+		}
+	}
+	return files, nil
 }
 
 // IsAncestor says whether a commit is in the history of another: the other

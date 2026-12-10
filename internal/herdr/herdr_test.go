@@ -49,7 +49,10 @@ func TestCommands_C3_HerdrCLI(t *testing.T) {
 	ctx := context.Background()
 
 	agents, err := CLI{}.Agents(ctx)
-	want := []Agent{{Name: "wf-reviewer", PaneID: "w1:p9"}, {Name: "", PaneID: "w1:p6"}}
+	want := []Agent{
+		{Name: "wf-reviewer", PaneID: "w1:p9", Status: "done"},
+		{Name: "", PaneID: "w1:p6", Status: "idle"},
+	}
 	if err != nil || !reflect.DeepEqual(agents, want) {
 		t.Errorf("Agents: %v, %v", agents, err)
 	}
@@ -91,4 +94,26 @@ func TestCommands_C3_HerdrCLI(t *testing.T) {
 			t.Error("Prompt: no error")
 		}
 	})
+}
+
+func TestStatus_R2_HerdrCLIStatus(t *testing.T) {
+	payload := `{"id":"cli:agent:list","result":{"agents":[` +
+		`{"name":"t-orch","pane_id":"w1:p1","agent_status":"working","state_change_seq":7},` +
+		`{"name":"t-impl","pane_id":"w1:p2","agent_status":"blocked","state_change_seq":3},` +
+		`{"name":"t-spec","pane_id":"w1:p3"}` +
+		`]}}`
+	script(t, "printf '%s\\n' '"+payload+"'")
+
+	agents, err := CLI{}.Agents(context.Background())
+	if err != nil {
+		t.Fatalf("Agents: %v", err)
+	}
+	want := []Agent{
+		{Name: "t-orch", PaneID: "w1:p1", Status: "working", Change: 7},
+		{Name: "t-impl", PaneID: "w1:p2", Status: "blocked", Change: 3},
+		{Name: "t-spec", PaneID: "w1:p3", Status: "", Change: 0},
+	}
+	if !reflect.DeepEqual(agents, want) {
+		t.Fatalf("Agents = %+v, want %+v", agents, want)
+	}
 }

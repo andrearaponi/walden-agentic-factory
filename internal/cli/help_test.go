@@ -151,17 +151,17 @@ func TestCommands_R11_AC4_HelpWithExamples(t *testing.T) {
 
 func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 	f := newFixture(t)
-	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "help"}
+	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"}
 	for role, want := range map[string][]string{
 		"orchestrator": {"item add", "assign", "done", "blocked", "paused", "note", "signal", "finding leave",
-			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "help"},
-		"spec":        agent,
+			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
+		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 		"implementer": agent,
 		"reviewer": {"done", "blocked", "paused", "note", "signal", "review submit", "finding leave",
-			"inbox", "wait", "show", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"inbox", "wait", "show", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "close", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)
@@ -233,7 +233,7 @@ func TestCommands_R12_AC2_TheCommandToRunInstead(t *testing.T) {
 		{"R2.AC1", pRev, add("wt/walden-factory/z"), "factory help reviewer"},
 		{"R2.AC2", pImpl, args("done A --step round0"), "factory show A"},
 		{"R2.AC3", pOrch, submit(good, "A"), "factory help orchestrator"},
-		{"R2.AC4", pSpec, args("approve A design"), "factory help spec"},
+		{"R2.AC4", pImpl, args("approve A design"), "factory help implementer"},
 		{"R2.AC5", pRev, args("hold --text x"), "factory help reviewer"},
 		{"R2.AC7", pRev, args("done A --step round0"), "factory review submit"},
 		{"R2.AC8", pSpec, args("done M --step tasks"), "factory show M"},
