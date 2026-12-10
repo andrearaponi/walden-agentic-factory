@@ -94,7 +94,7 @@ def daemon_loop(cfg, interval, sample_interval):
                 began = time.monotonic()
                 try:
                     ok, detail, _count = sample(cfg)
-                    detail = "bin/status.py --json failed (%s)" % detail
+                    detail = "bin/factory status --json failed (%s)" % detail
                 except Exception as error:  # noqa: BLE001 - never BaseException: SIGTERM must end the daemon
                     ok, detail = False, str(error)
                 next_sample = began + sample_interval

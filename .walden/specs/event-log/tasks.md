@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T20:18:24Z
-last_modified: 2026-12-07T20:33:02Z
-approved_fingerprint: sha256:f65380019d002f06398bd17f3d62e3b8b453406bc2be7d9e65281375a5254acd
-source_design_approved_at: 2026-12-07T20:18:23Z
-source_design_fingerprint: sha256:d85a8da0e6b40c1e0b681411edf7e31034b03073d82dc879fa4d0a614b35e7e3
+approved_at: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:26:54Z
+approved_fingerprint: sha256:96ad10e3de9cca1505ec658482f13f618198f2854da93f37b102572a748f66b6
+source_design_approved_at: 2026-12-10T02:20:38Z
+source_design_fingerprint: sha256:df8e2a1bce2141c5056c28e6b27c3801351062ae955ead735f2317d97f2300b3
 ---
 
 # Implementation Plan
@@ -14,10 +14,10 @@ Conventions of every task below:
 
 - **Files.** New: `go.mod`, `skill.go` (package `skill`, at the root), `cmd/factory/main.go`, and the files of `internal/board`, `internal/eventlog` and `internal/cli` with their `_test.go` files, as the design's Architecture lays them out. `internal/cli/commands.go` holds the table of commands. Task 6 changes two lines of copies in `tests/install.test.sh` and `tests/init.test.sh`. No other file: no script of `scripts/`, no template, no `CHANGELOG.md` (`C5`).
 - **The test of a criterion.** Each criterion has one Go test function (`R5.AC16` has two, see below) whose name starts with `TestEventLog_R<n>_AC<m>_`, followed by a few words of its own (`TestEventLog_R2_AC3_ConcurrentProcesses`), in the package that the step names. The underscore after the number keeps `R4_AC1_` apart from `R4_AC10_`. A test may hold subtests. Its proof runs `go test -count=1 -v -run '^TestEventLog_R<n>_AC<m>_' ./<package>` and matches `--- PASS: TestEventLog_R<n>_AC<m>_`. With no such test, `go test` prints `testing: warning: no tests to run` and no `--- PASS:` line, so a missing or renamed test cannot pass; a failing one exits 1. `-count=1` keeps Go from reusing a cached result.
-- **Expected values.** Literals written in the test by hand: event lines, keys, `seq` values, times, ids, counts, phase words, messages and exit codes, as the requirements' checks and the design's matrix state them. No test computes an expected value with `internal/board` or `internal/eventlog`. The test of `NFR1` parses only the files of `internal/board` that are not `_test.go` files: a test may import `os` to read a file, as the test of `R8.AC3` does, and the package may not (review finding 0.33). Three values come from outside the code under test: the version, read from `SKILL.md` by a small parser in the test (`R1.AC7`, `R10.AC4`); the phase words of `PHASES` in `scripts/status.py`, read as text by the test (`R8.AC3`); and the state that `Fold` gives for a log read back from disk, compared with the state that the follow-up received (`R7.AC1`), which is a comparison of two paths through the same function, as the requirement asks.
+- **Expected values.** Literals written in the test by hand: event lines, keys, `seq` values, times, ids, counts, phase words, messages and exit codes, as the requirements' checks and the design's matrix state them. No test computes an expected value with `internal/board` or `internal/eventlog`. The test of `NFR1` parses only the files of `internal/board` that are not `_test.go` files: a test may import `os` to read a file, and the package may not (review finding 0.33). Two values come from outside the code under test: the version, read from `SKILL.md` by a small parser in the test (`R1.AC7`, `R10.AC4`); and the state that `Fold` gives for a log read back from disk, compared with the state that the follow-up received (`R7.AC1`), which is a comparison of two paths through the same function, as the requirement asks. In stage-2 revision `readers-out` (task 8), `R8.AC3` asserts the exact eleven phase words directly without reading removed `scripts/status.py`.
 - **The seams.** The clock is `Log.Now` and `cli.Env.Now`. The file system and the two hooks around the lock are unexported fields of `eventlog.Log`, set only by the tests of `internal/eventlog`. The test command `probe` of `R10.AC1` and `R10.AC2` is added to the table of commands inside the test only, and removed by `t.Cleanup`.
-- **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again. The tests that read `SKILL.md` and `scripts/status.py` only read them.
-- **Timing.** One bounded wait: the test of `R2.AC1` checks for 200 ms that the append has not passed `afterLock` while the test holds the lock (design, gap line of `R2.AC1`); it can only let a broken lock pass on a machine slower than that, never fail a correct one. `R2.AC3` starts 8 child processes of the test binary that append 25 events each. The tests of `R10.AC4`, `R10.AC5` and the end-to-end test run `go build`, a few seconds each with a warm build cache. No test waits whole seconds (`NFR4`, task 7): the guard of task 7 fails on any `time.Second`, `time.Minute` or `time.Hour` in a `_test.go` file, except on a line that carries the comment `NFR4 bound`. That comment marks a duration that no passing run waits: a deadline that only a failing run reaches, such as the limit on the child processes of `R2.AC3`, or a duration given to the clock of a test, such as the clock that goes back one minute in `R1.AC5` (`t0.Add(-time.Minute) // NFR4 bound`). A time for the clock is best written with `time.Date`, which needs no comment (review finding 0.36).
+- **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again. The tests that read `SKILL.md` only read it.
+- **Timing.** One bounded wait: the test of `R2.AC1` checks for 200 ms that the append has not passed `afterLock` while the test holds the lock (design, gap line of `R2.AC1`); it can only let a broken lock pass on a machine slower than that, never fail a correct one. `R2.AC3` starts 8 child processes of the test binary that append 25 events each. The tests of `R10.AC4`, `R10.AC5` and the end-to-end test run `go build`, a few seconds each with a warm build cache. No test waits whole seconds (`NFR4`, task 7): the guard of task 7 fails on any `time.Second`, `time.Minute` or `time.Hour` in a `_test.go` file, except on a line that carries the comment `// clock-bound` (revision `one-marker`: one repository-wide marker in place of `NFR4 bound` and `NFR5 bound`). That comment marks a duration that no passing run waits on the wall clock: a deadline that only a failing run reaches, such as the limit on the child processes of `R2.AC3`, or a duration given to the clock of a test, such as the clock that goes back one minute in `R1.AC5` (`t0.Add(-time.Minute) // clock-bound`). A time for the clock is best written with `time.Date`, which needs no comment (review finding 0.36).
 - **No whole suite.** No step runs `tests/run.sh` or `go test ./...`: each step runs the test of its criterion, task 6 two test files of `tests/`, and task 7 the end-to-end test and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
 - **Test-first.** The implementer writes the test of a criterion, sees it fail on the code as it is, then writes the code.
 - **The order of the tasks.** Each task needs only the code of the tasks before it, so every test fails first on the code as it is (review finding 0.29): the board package (tasks 1 to 3), then the command line with `eventlog.Read`, `Verify` and `factory log verify` (task 4), with `R3.AC1`, since `Read` skips the cut line (review finding 0.35), then the append (task 5), whose tests may run `Verify`, then the copies of task 6 and the end-to-end test of task 7. `R4.AC5` is in task 2, because its check needs `Apply` of `item.added` and the check of `R5.AC1`.
@@ -299,7 +299,28 @@ Conventions of every task below:
       covers: ["R9.AC1", "R9.AC3", "R10.AC5"]
     - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
-    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+    - command: ["sh", "-c", "hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' .); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
+- [x] 8. Decouple `R8.AC3` from removed `scripts/status.py` and repoint `tests/init.test.sh` to `bin/factory` (revision `readers-out`)
+  - Requirements: `R8.AC3`, `C1`
+  - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R8.AC3`), Shared files
+  - Notes: Update `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) to assert directly that the phase words produced across `R8.AC1` are the exact eleven words of `R8.AC3` without reading `../../scripts/status.py` (any new duration constant in `*_test.go` must carry `// clock-bound`). Update `tests/init.test.sh` to invoke `bin/factory status`, `bin/factory metrics`, and `bin/factory preflight` in place of the removed stage-0 scripts.
+  - Verification:
+    - command: ["sh", "-c", "if grep -n 'status\\.py' internal/board/phase_test.go; then exit 1; fi; echo 'phase_test.go asserts R8.AC3 without reading scripts/status.py'"]
+      expect_output: "phase_test.go asserts R8.AC3 without reading scripts/status.py"
+      covers: ["R8.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC3_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R8_AC3_"
+      covers: ["R8.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R1_AC1_FoldFromLog$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R1_AC1_FoldFromLog"
+      covers: ["R8.AC3"]
+    - command: ["sh", "-c", "if grep -nE 'status\\.py|metrics\\.py|preflight-delivery\\.sh' tests/init.test.sh; then exit 1; fi; echo 'init.test.sh invokes bin/factory'"]
+      expect_output: "init.test.sh invokes bin/factory"
+      covers: ["C1"]
+    - command: ["bash", "tests/init.test.sh"]
+      expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
+      covers: ["C1"]
+      timeout: 15m

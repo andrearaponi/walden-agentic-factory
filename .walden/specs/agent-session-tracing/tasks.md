@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T08:09:06Z
-last_modified: 2026-12-06T08:09:06Z
-approved_fingerprint: sha256:0c1de5ccd96579dd9aa015e37c002ece09bfa4911caf6a4b98ef0f3d64fe0338
-source_design_approved_at: 2026-12-05T12:48:10Z
-source_design_fingerprint: sha256:a25a7fd85d01024ac4676c020e5bd7a422961c0a89a67cf7a0bf04f1ede4027b
+approved_at: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:50:38Z
+approved_fingerprint: sha256:9571dde6543c69f2ba87ba59ae4e9ab7274f612b9ae8620f0de6f130a08009b3
+source_design_approved_at: 2026-12-10T02:20:39Z
+source_design_fingerprint: sha256:e603d39cb4af09041f45efd1a70f8d4a1682d2a054a039a7a569def4e09a7bcc
 ---
 
 # Implementation Plan
@@ -32,7 +32,7 @@ Conventions of every task below:
 - **Test-first.** The implementer writes the checks of a task, sees them fail on the code as it is, then writes the code. When this plan was written, every proof below was run on the code of the worktree (`otel-core-and-exporter` merged at its reviewed code): each criterion's proof failed because `tests/sessions.test.sh` does not exist yet (`bash: tests/sessions.test.sh: No such file or directory`, exit 127), the two runs of `tests/run.sh` in task 9 ended `tests: all green` with no line of this feature, and its last step failed at `test -f tests/sessions.test.sh`. The third step of task 9 holds today: it is a guard on the tree after the two runs, and its task fails through the others. The form of every proof was checked too, on a copy of the tree with a frame of `tests/sessions.test.sh` whose checks were placeholders: each proof passed there, the two runs of `tests/run.sh` included.
 
 - **Revision `session-trace-hierarchy` (tasks 10 to 16, and the changed steps of task 9).** Tasks 1 to 9 were completed in round `wf-otel-r1`. The revision adds tasks 10 to 16 and changes the steps of task 9: the whole `tests/run.sh` runs once per round, at integration, so task 9 runs the test files that this feature touches, each once, and its count of criteria becomes 96.
-  - **Files of the revision.** `scripts/telemetry.py` (the turns, the sessions, the closing pass, `--final`, the roots, the spool parent and scope, the dispatch links, the completed first-version cursor entries), `scripts/close.py` (`--final` in place of its last `--once`), section 11 of `references/running.md` (task 16), `tests/sessions.test.sh` (the 41 new criteria, the rewritten checks of the changed ones, the helpers `final` and `named`, the identifier formulas of the design, the closing count `96`), and, only where one of their checks reads a span this revision changes, `tests/telemetry-round.test.sh` and `tests/formats.test.sh` (task 16), `tests/hooks.test.sh` (`c_R2_AC1` and `c_R9_AC8`, task 13) and `tests/telemetry.test.sh` (`c_R5_AC2` and `c_R5_AC5`, task 14). `tests/mock-collector.py` and `tests/lib.sh` are used as they are. No other file.
+  - **Files of the revision.** `scripts/telemetry.py` (the turns, the sessions, the closing pass, `--final`, the roots, the spool parent and scope, the dispatch links, the completed first-version cursor entries), `bin/factory close` (replacing stage-0 `close.py` in stage-2 revision `readers-out`), section 11 of `references/running.md` (task 16), `tests/sessions.test.sh` (the 41 new criteria, the rewritten checks of the changed ones, the helpers `final` and `named`, the identifier formulas of the design, the closing count `96`), and, only where one of their checks reads a span this revision changes, `tests/telemetry-round.test.sh` and `tests/formats.test.sh` (task 16), `tests/hooks.test.sh` (`c_R2_AC1` and `c_R9_AC8`, task 13) and `tests/telemetry.test.sh` (`c_R5_AC2` and `c_R5_AC5`, task 14). `tests/mock-collector.py` and `tests/lib.sh` are used as they are. No other file.
   - **New criteria.** `R8.AC1` to `R8.AC7`, `R9.AC1` to `R9.AC8`, `R10.AC1` to `R10.AC11`, `R11.AC1` to `R11.AC6`, `R12.AC1` to `R12.AC5` and `R13.AC1` to `R13.AC4` are added to `CRITERIA` in the order of `requirements.md`. Until a criterion is in the list, its selector prints `FAIL  unknown criterion: <id>` and the file exits 1. Their proofs match the closing `ok    criterion holds (...)` line.
   - **Changed criteria.** A response is now a `gen_ai.chat` span under the `agent.turn` span of its turn, so the 41 criteria whose text the revision changed (`R1.AC1`, `R1.AC2`, `R1.AC6`, `R1.AC8`, `R2.AC1` to `R2.AC4`, `R2.AC6` to `R2.AC13`, `R2.AC15`, `R3.AC2`, `R3.AC3`, `R3.AC7`, `R4.AC1` to `R4.AC8`, `R5.AC1`, `R5.AC3`, `R6.AC1`, `R6.AC2`, `R6.AC5`, `R6.AC6`, `R7.AC1` to `R7.AC7`) get their checks rewritten. Their closing `ok` line is already printed on today's code, so their proofs in tasks 10 to 12 match the line of one new check, quoted in full in the task, that names a span or a run this revision adds (`gen_ai.chat`, `agent.session`, `--final`), so it cannot be printed before that check exists and holds. The closing line of each is still matched by tasks 1 to 8, which `walden verify` runs again. A criterion whose text did not change but whose checks read on `agent.turn` what is now on `gen_ai.chat` (the tokens of `R2.AC5`, the texts of `R6.AC3` and `R6.AC4`) has its checks moved to `gen_ai.chat` in task 10; its proof stays that of tasks 1 to 8.
   - **Helpers.** `final` runs `$F/bin/telemetry.py --final` with the scratch `HOME`, as `once` runs `--once`; `named <span name>` selects the received spans of that name; the Python prelude of `q` computes, with `hashlib`, the identifiers of the design ("Identifiers": `gen_ai.chat`, `agent.session` with its key and stretch, `factory.item`, `round_span`) beside those of the first version, with the zero rule. A check names a span by its computed `spanId`.
@@ -342,10 +342,12 @@ Conventions of every task below:
       expect_output: " passed, 0 failed"
       covers: ["C5"]
       timeout: 10m
-    - command: ["bash", "tests/close.test.sh"]
-      expect_output: " passed, 0 failed"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup"
       covers: ["C5"]
-      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_EndToEnd_Binary$", "./internal/cli"]
+      expect_output: "--- PASS: TestClose_EndToEnd_Binary"
+      covers: ["C5"]
     - command: ["bash", "tests/telemetry-round.test.sh"]
       expect_output: "ok    every criterion of otel-docs-and-integration-tests holds ("
       covers: ["C5", "C8"]
@@ -353,10 +355,10 @@ Conventions of every task below:
     - command: ["sh", "-c", "found=$(find scripts tests -name __pycache__ -o -name '*.pyc'); test -z \"$found\" && echo no-bytecode-in-scripts-or-tests"]
       expect_output: "no-bytecode-in-scripts-or-tests"
       covers: ["NFR1"]
-    - command: ["sh", "-c", "test -f tests/sessions.test.sh || exit 1; if grep -n -E '(^|[^A-Za-z0-9_}.-])/(Users|home)/[A-Za-z]|192\\.168\\.' scripts/telemetry.py scripts/telemetry_*.py scripts/close.py tests/sessions.test.sh; then exit 1; fi; echo no-user-path-or-lan-address"]
+    - command: ["sh", "-c", "test -f tests/sessions.test.sh || exit 1; if grep -n -E '(^|[^A-Za-z0-9_}.-])/(Users|home)/[A-Za-z]|192\\.168\\.' scripts/telemetry.py scripts/telemetry_*.py tests/sessions.test.sh; then exit 1; fi; echo no-user-path-or-lan-address"]
       expect_output: "no-user-path-or-lan-address"
       covers: ["C6"]
-  - Notes: no new code is expected. Revision `telemetry-modules` (round `wf-r3`, round 0 finding 3.1): the step of `C6` also reads `scripts/telemetry_*.py`, where the code of `scripts/telemetry.py` now is (`otel-core-and-exporter` `C1`). Run once at the revision: it printed its line on the tree, and exited 1 on a copy whose `scripts/telemetry_session.py` holds `X = "/home/alice/dev/x"`, which the step of before let pass. The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/close.py`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `tests/close.test.sh` (`--final` in `bin/close.py`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
+  - Notes: no new code is expected. Revision `telemetry-modules` (round `wf-r3`, round 0 finding 3.1): the step of `C6` also reads `scripts/telemetry_*.py`, where the code of `scripts/telemetry.py` now is (`otel-core-and-exporter` `C1`). Revision `readers-out` (stage 2, task 23): `tests/close.test.sh` and `scripts/close.py` are removed and replaced by `bin/factory close` (`factory-close`, `./internal/closing` and `./internal/cli`). The whole `tests/run.sh` is not a proof of this feature: the round runs it once, at integration, under both `PATH`s, as `C5` says since the revision `session-trace-hierarchy`; the steps here prove the rest of `C5`: `tests/lint.sh`, the touched files, `factory-close` Go tests, and `tests/sessions.test.sh` under the system's `PATH`. The first step runs `tests/sessions.test.sh` whole under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (the system's `bash` and `python3`, 3.9 on macOS); its closing line is printed only when all 126 criteria held in that run, while the steps of tasks 1 to 8, 10 to 15 and 17 to 22 run its criteria under the default `PATH` (`NFR1`). Then `tests/lint.sh` (`bash -n`, `shellcheck`, the compile of the scripts, the shape of section 11 of `references/running.md`), and the files that read spool spans, session spans or `bin/factory close`: `tests/telemetry.test.sh` (the spool mapping, `cursors.json`), `tests/hooks.test.sh` and `tests/lifecycle.test.sh` (spool spans that now get a parent and `factory.scope`), `tests/formats.test.sh` (its count of `agent.turn` spans), `factory-close` Go tests (`--final` in `bin/factory close`) and `tests/telemetry-round.test.sh`, whose check of the catalog requires every span name received in its round, the four new ones included, to be in the table that task 16 writes (`C8`). The steps of the other files match the start of their closing line without its count, or the `<n> passed, 0 failed` line that `finish` of `tests/lib.sh` prints only when no check failed. The last two steps read the tree after the runs: no Python run left bytecode, and the changed files name no user home path or private LAN address.
   - Proofs run when the revision's tasks were written: see the Conventions, "Proofs run when the revision's tasks were written".
 
 - [x] 10. Send each response as a `gen_ai.chat` span under the `agent.turn` span of its turn
@@ -588,7 +590,7 @@ Conventions of every task below:
 
 - [x] 13. Send the roots of the traces in the final export, and close the round with `--final`
   - Requirements: `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC5`, `R10.AC6`, `R10.AC7`, `R10.AC8`, `R10.AC11`, `R11.AC5`, `NFR5`, `NFR7`, `C7`
-  - Design: Architecture ("The roots and the final export": phase 4, extents, `bin/close.py`; "The `tree` object"; "The records": `factory.item`, `factory.round`, `agent.session` parent), Testability Matrix (rows `R10.AC1` to `R10.AC3`, `R10.AC5` to `R10.AC8`, `R10.AC11`, `R11.AC5`)
+  - Design: Architecture ("The roots and the final export": phase 4, extents, `bin/factory close`; "The `tree` object"; "The records": `factory.item`, `factory.round`, `agent.session` parent), Testability Matrix (rows `R10.AC1` to `R10.AC3`, `R10.AC5` to `R10.AC8`, `R10.AC11`, `R11.AC5`)
   - Verification:
     - command: ["bash", "tests/sessions.test.sh", "R10.AC1"]
       expect_output: "ok    criterion holds (agent-session-tracing R10.AC1)"
@@ -621,12 +623,12 @@ Conventions of every task below:
       expect_output: "ok    the spans of spool records and the logs are as many as the spool has lines, the roots of --final left out (script-event-hooks R2.AC1)"
       covers: ["R11.AC5"]
     - command: ["bash", "tests/hooks.test.sh", "R9.AC8"]
-      expect_output: "ok    bin/close.py runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)"
+      expect_output: "ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)"
       covers: ["R11.AC5"]
     - command: ["bash", "tests/sessions.test.sh", "R11.AC3"]
       expect_output: "ok    the factory.item and factory.round spans of the failed final export arrive with the next --once, each once (agent-session-tracing R11.AC3)"
       covers: ["R11.AC3", "NFR5"]
-  - Notes: in `scripts/telemetry.py`: `tree.extents` and `tree.round` widened by every span of a delivered batch, spool spans included; phase 4 in a final cycle with `roots_sent` false: one `factory.item` record per item key, one `factory.round` with `round_span_id`; `roots_sent` and `final` saved after every 2xx; `agent.session` a child of `factory.item` or `factory.round`. In `scripts/close.py`: `close_telemetry` runs `--final`. In `tests/hooks.test.sh` (`script-event-hooks`): `c_R2_AC1` counts and names only the spans of spool records, leaving out `factory.item` and `factory.round`, which the final export of `bin/close.py` now adds; its count check is renamed as quoted, and its check of the three span names keeps its expected list over those spans. The stand-in `bin/telemetry.py` of `c_R9_AC8` acts on `--once` and `--final` (`--once|--final)`), writes the option it was given to a file, and the check quoted asserts that the option is `--final` and that `bin/close.py` returns before 10 seconds; without the bound the stand-in sleeps 30 seconds and the check fails. Checks:
+  - Notes: in `scripts/telemetry.py`: `tree.extents` and `tree.round` widened by every span of a delivered batch, spool spans included; phase 4 in a final cycle with `roots_sent` false: one `factory.item` record per item key, one `factory.round` with `round_span_id`; `roots_sent` and `final` saved after every 2xx; `agent.session` a child of `factory.item` or `factory.round`. In stage 2 (`readers-out`, task 23), `bin/factory close` (`internal/closing`, `factory-close#R6.AC8`) runs `--final`. In `tests/hooks.test.sh` (`script-event-hooks`): `c_R2_AC1` counts and names only the spans of spool records, leaving out `factory.item` and `factory.round`, which the final export of `bin/factory close` now adds; its count check is renamed as quoted, and its check of the three span names keeps its expected list over those spans. The stand-in `bin/telemetry.py` of `c_R9_AC8` acts on `--once` and `--final` (`--once|--final)`), writes the option it was given to a file, and the check quoted asserts that the option is `--final` and that `bin/factory close` returns before 10 seconds; without the bound the stand-in sleeps 30 seconds and the check fails. Checks:
     - `R10.AC1`: spans exported for items `A` and `C` and none for `B` (all three on the board); `--once` sends no `factory.item`; `--final` sends one with the `traceId` of `A`, one with that of `C`, none with that of `B`.
     - `R10.AC2`: `--once` sends no `factory.round`; `--final` sends one whose `traceId` and `spanId` equal those of the link of the `agent.turn` span of `R5.AC1`.
     - `R10.AC3`: the `parentSpanId` of the `agent.session` span of item `C` is the `spanId` of the `factory.item` of `C`; that of an `agent.session` in the trace of the round is the `spanId` of `factory.round`.
@@ -635,7 +637,7 @@ Conventions of every task below:
     - `R10.AC7`: the `factory.item` of `A` carries `factory.item.id` = `A`.
     - `R10.AC8`: a second `--final` after a successful one sends no `factory.item` and no `factory.round`.
     - `R10.AC11`: the `factory.item` of `A` has one link, with the `traceId` and `spanId` of the received `factory.round`.
-    - `R11.AC5`: a scratch round as `tests/close.test.sh` makes it, with a session file and the mock collector, telemetry enabled: `bin/close.py` returns, and the mock received the `factory.round` span and the `agent.session` span of that session.
+    - `R11.AC5`: a scratch round with a product, a session file and the mock collector, telemetry enabled: `bin/factory close` returns, and the mock received the `factory.round` span and the `agent.session` span of that session.
     - `R11.AC3`, added: in the check of task 11, the roots too arrive with the `--once` after the failed `--final`, with the `spanId` values the test computes, each once; the check's name is `the factory.item and factory.round spans of the failed final export arrive with the next --once, each once`.
 
 - [x] 14. Give spool spans without a parent the root of their trace, and every span its scope
@@ -872,3 +874,26 @@ Conventions of every task below:
     - `R18.AC1`: a Claude Code `Skill` call with `skill` `walden`, a pi `read` of `/x/skills/walden-testability/SKILL.md`, a Claude Code `Read` of `/x/.claude/skills/other/SKILL.md` and a pi `bash` call `cat /x/skills/walden/SKILL.md` give `walden`, `walden-testability`, `other` and `walden`; a pi `read` of `/x/README.md`, a Claude Code `Read` of `/x/wt/repo/feat/SKILL.md` a pi `bash` call `cat /x/wt/repo/feat/SKILL.md` and a Claude Code `Skill` call whose `skill` is `x/y z` give no `factory.skill.name`.
     - `R18.AC2`: a pi turn whose prompt starts with `<skill name="walden" location="/x/skills/walden/SKILL.md">` and whose tool calls read the `SKILL.md` of `walden-testability` and again that of `walden` carries `walden,walden-testability`; a turn that loads none carries no `factory.skills.loaded`; `--final`.
     - `R18.AC3`: a session whose first turn loads `walden` and whose second loads `walden-testability` and `walden` carries `walden,walden-testability` on its `agent.session`; a session that loads none carries no `factory.skills.loaded`; `--final`.
+
+- [x] 23. Switch `R11.AC5` and `C7` from removed `close.py` to `bin/factory close` (revision `readers-out`)
+  - Requirements: `R11.AC5`, `C5`, `C6`, `C7`
+  - Design: Architecture (revision `readers-out`, "`bin/factory close`"), Verification Plan, Testability Matrix (`R11.AC5`), Shared files
+  - Notes: Update `tests/sessions.test.sh` (`c_R11_AC5`) to invoke `$F/bin/factory close --product "$prod"` (using `bin/factory` built/installed by `tests/lib.sh#new_factory`) in place of removed `close.py`. Task 9 replaces `tests/close.test.sh` with `factory-close` Go proofs and removes `scripts/close.py` from the `C6` grep; task 13 updates `c_R9_AC8`'s check label in `tests/hooks.test.sh` to `bin/factory close` (complete `script-event-hooks` task 27 before running Step 3 here).
+  - Verification:
+    - command: ["sh", "-c", "if grep -n 'close\\.py' tests/sessions.test.sh; then exit 1; fi; echo 'sessions.test.sh invokes bin/factory close'"]
+      expect_output: "sessions.test.sh invokes bin/factory close"
+      covers: ["R11.AC5", "C7"]
+    - command: ["bash", "tests/sessions.test.sh", "R11.AC5"]
+      expect_output: "ok    criterion holds (agent-session-tracing R11.AC5)"
+      covers: ["R11.AC5", "C7"]
+      timeout: 2m
+    - command: ["bash", "tests/hooks.test.sh", "R9.AC8"]
+      expect_output: "ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)"
+      covers: ["R11.AC5"]
+      timeout: 2m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup"
+      covers: ["R11.AC5", "C5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_EndToEnd_Binary$", "./internal/cli"]
+      expect_output: "--- PASS: TestClose_EndToEnd_Binary"
+      covers: ["C5"]

@@ -6,6 +6,27 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- `bin/factory status` and `bin/factory view`, which read `board/events.jsonl` directly without parsing Markdown. `bin/factory status` prints the plain text status and format 1 `--json`, supports `--for operator` and `--for assistant`, and runs bounded `checks/*.status.sh` checks. When telemetry is enabled, its plain text output shows the `telemetry:` lag line. `bin/factory view` serves the read-only local browser page and `/status.json`.
+- `bin/factory metrics`, which computes the round's Markdown numbers report from `board/events.jsonl`. It calculates elapsed hours from UTC event timestamps and prints displayed timestamps in the local machine time zone.
+- `bin/factory preflight` and `bin/factory validate-ci`. `bin/factory preflight` verifies that the worktree is clean, rejects forbidden local paths, checks Walden evidence for named features or `--all`, and runs `checks/*.delivery.sh`. When telemetry is enabled, it writes `delivery.preflight` spans to the telemetry spool. `bin/factory validate-ci` validates `.walden/specs` with the Walden version pinned in `.github/workflows/` or an explicit `<version>` override. When no pinned version or Go install is available, it falls back to `walden` on `PATH`.
+- `bin/factory close`, with `--product` and `--remove-merged`, closes a round from `board/events.jsonl`. It keeps `RETRO.md`, `PLAN.md`, and `numbers.txt` from `bin/factory metrics` in the product folder without local machine paths. Each run checks worktrees against the event log, git state including squash merges, and live locks. With `--remove-merged` on a later run while no agent of the factory is running, the command removes previously listed worktrees. It deletes only merged item branches and keeps squash-merged and non-item branches. Closing updates `state/closed` and `.open-rounds`, and stops any running telemetry daemon. When telemetry is enabled, `bin/factory close` runs the OpenTelemetry close hooks and names running Claude Code agents with open sessions on standard error.
+
+### Changed
+
+- `bin/factory approve` now accepts delegated approvals from the spec agent that holds the item and takes `--feature` to pick a Walden feature. When telemetry is enabled, it writes `walden.approve` spans to the telemetry spool.
+- The telemetry sampler now invokes `bin/factory status --json`. `scripts/telemetry.py`, `scripts/telemetry_daemon.py`, `scripts/factory-init.sh`, and `scripts/factory-adopt.py` now name `bin/factory` in their messages.
+- The roles, templates, `SKILL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `references/` now use `bin/factory` for `status`, `view`, `metrics`, `approve`, `preflight`, `validate-ci`, and `close`. `tests/lint.sh` and the test suites now check and run those `bin/factory` commands instead of the removed scripts.
+- Go test guards for whole-second deadlines across the specifications and test files now use one marker, `// clock-bound`.
+
+### Removed
+
+- The seven replaced scripts: `scripts/status.py`, `scripts/view.py`, `scripts/metrics.py`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, and `scripts/close.py`.
+- Their six Bash test files: `tests/status.test.sh`, `tests/view.test.sh`, `tests/metrics.test.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, and `tests/close.test.sh`.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

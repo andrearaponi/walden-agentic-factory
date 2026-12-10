@@ -44,7 +44,7 @@ These are the numbers of three rounds, from [the lessons](references/lessons.md)
 A factory is several coding agents that work for hours on your machine, as your user. Decide what you accept before the first round.
 
 - **The agents run commands as you.** pi, as installed, asks for no approval before a command: it has lists of the tools an agent may use, and no permission mode. On Claude Code the template starts each agent with `--permission-mode auto`, in which a classifier refuses the risky actions. [The agent CLIs](references/agent-clis.md) has the details. An agent can reach what your user can reach: your files, your credentials, your network. Keep out of its reach what it must not touch.
-- **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/preflight-delivery.sh` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
+- **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/factory preflight` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
 - **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/session-costs.py` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
 - **It has run in one place.** One operator, on macOS, with pi and Claude Code. The checks of this repository pass on Ubuntu and on macOS. No round has run on Linux.
 
@@ -111,10 +111,10 @@ flowchart TB
 The orchestrator prepares the worktrees and the board file of each item, hands the work out through Herdr, and keeps the board.
 
 1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It runs every proof once.
-2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/approve.sh` then approves the text that the reviewer read, and refuses any other.
+2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
 3. **Implementation.** An implementer executes the approved tasks in the worktrees of the item, runs the checks of each repository, and commits locally.
 4. **Code review.** The reviewer reads the diff of each worktree. Blocker and major findings go back to the implementer, or to the spec agent when the contract itself is wrong. The loop repeats until a round finds none.
-5. **Ready.** An item is ready when its tasks are complete with Walden evidence, its end-to-end proof is green, the last review has no blocker and no major finding, and `bin/preflight-delivery.sh` passes on its worktrees. Everything is committed locally, and nothing is pushed.
+5. **Ready.** An item is ready when its tasks are complete with Walden evidence, its end-to-end proof is green, the last review has no blocker and no major finding, and `bin/factory preflight` passes on its worktrees. Everything is committed locally, and nothing is pushed.
 
 The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. It goes to an implementer, and then to the reviewer.
 
@@ -163,7 +163,7 @@ cd walden-agentic-factory
 
 The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.4.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.5.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
@@ -204,14 +204,14 @@ Ask the assistant for everything else:
 
 | You say | What happens |
 | --- | --- |
-| "Where is the factory at?" | The assistant runs `bin/status.py` and reports the items by state, the open questions, and an estimate. |
+| "Where is the factory at?" | The assistant runs `bin/factory status` and reports the items by state, the open questions, and an estimate. |
 | "35 A, 36 b" | One line answers several questions. The assistant carries the answers to the orchestrator. |
 | "Add another implementer" | The assistant starts one more agent with `bin/agents.py add`. It pays when three or more items have an approved specification and nobody to implement them. It is a cost, so the decision is yours. |
 | "I am leaving for the night" | The assistant lists the decisions that the next hours will need, so that you take them now. |
 | "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
 
-To look yourself, run `bin/status.py` in the factory folder, from a pane of Herdr. `bin/view.py --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/status.py --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+To look yourself, run `bin/factory status` in the factory folder, from a pane of Herdr. `bin/factory view --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/factory status --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
 
 One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
 
@@ -242,7 +242,7 @@ Each of these comes to you as a question. Everything that leaves the machine lea
 2. **The manual test.** A tester agent that built none of the items follows a checklist on the integrated build. The steps that need a desktop application, a device, or a credential that cannot be shared are yours. When the test runs on your own environment, the assistant backs it up first and deploys only after your go.
 3. **The choices taken by default.** The assistant lists them, and you confirm them or change them.
 4. **The final verify.** Everything else that the repository gets comes first: the documentation, its screenshots, the ticks of a changelog. The Walden evidence is then produced as the last commit. A commit after it makes every proof stale. In one round, three screenshots that came late cost a second run of about two hours. So ask for a change of the repository before the verify, not after it.
-5. **The check of each head.** The assistant validates the specifications with the Walden version of the repository's CI. `bin/preflight-delivery.sh` then refuses a tracked file that names your machine or the factory folder, a worktree that differs from its head, and Walden evidence that is stale.
+5. **The check of each head.** The assistant validates the specifications with the Walden version of the repository's CI. `bin/factory preflight` then refuses a tracked file that names your machine or the factory folder, a worktree that differs from its head, and Walden evidence that is stale.
 6. **The pull requests.** There is one per repository when the items are many or touch the same files, otherwise one per item. You read each description. After your OK the assistant pushes and opens the pull requests. You merge. The assistant asks for a merge commit, so that each item can be reverted alone.
 7. **After the merge.** The assistant proves that the base branch is the tree that was tested, and runs on it what CI does not run.
 
@@ -266,7 +266,7 @@ The assistant runs these commands for you:
 - `scripts/factory-init.sh --new-product <product-dir>` makes the folder. With `--from <factory-dir>` it makes it out of a round that the product already had, and lists what only you can decide.
 - `scripts/factory-init.sh <factory-dir> --product <product-dir>` starts a round from it. It refuses while a round of the product is not closed.
 - `scripts/factory-init.sh --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit. It wants the product in a git repository, with nothing uncommitted in `factory/`.
-- `bin/close.py`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. It removes them only when it is run again with `--remove-merged`, after your OK: those that it had listed, and none while an agent of the factory runs.
+- `bin/factory close`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. It removes them only when it is run again with `--remove-merged`, after your OK: those that it had listed, and none while an agent of the factory runs.
 
 Nothing is committed in that folder without your OK. A path of your machine, a key and a password never go in it.
 
@@ -285,7 +285,7 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 | `roles/` | the role of each agent, given to its CLI as a system prompt |
 | `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
-| `checks/` | the checks that only this product needs: `bin/status.py` and `bin/preflight-delivery.sh` run them |
+| `checks/` | the checks that only this product needs: `bin/factory status` and `bin/factory preflight` run them |
 | `skills/` | procedures that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
@@ -296,7 +296,7 @@ It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --pro
 
 Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds. The calls that wait for a lock get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn.
 
-One page shows them all. Name the other folders after the command, `bin/view.py --open <factory-dir> <factory-dir>`, or run the script of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/view.py --open <factory-dir> <factory-dir>`. It reads each folder with its own `status.py`, so a factory that an older skill made is shown too, and nothing in that folder changes.
+One page shows them all. Name the other folders after the command, `bin/factory view --open <factory-dir> <factory-dir>`, or run the binary of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/factory view --open <factory-dir> <factory-dir>`. It reads each folder from its log without changing anything there.
 
 ## Telemetry
 
@@ -326,7 +326,7 @@ Most rules of the skill come from rounds that ran, and [the lessons](references/
 No round has tried these yet:
 
 - More than three implementers on one machine.
-- `bin/close.py --remove-merged` closing a shipped round whose pull request was merged. A round has started from a product factory and written its retrospective actions back into it, and `close.py` has full test coverage, but no shipped round has run `--remove-merged` live yet.
+- `bin/factory close --remove-merged` closing a shipped round whose pull request was merged. A round has started from a product factory and written its retrospective actions back into it, and `factory close` has full test coverage, but no shipped round has run `--remove-merged` live yet.
 - Several factories running active rounds at the same time on one machine. The names and the locks are made for it.
 - Two spec writers in one round.
 - An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.

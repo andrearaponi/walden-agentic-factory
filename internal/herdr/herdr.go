@@ -80,7 +80,7 @@ func errorCode(stderr []byte) string {
 	return answer.Error.Code
 }
 
-// Agents is `herdr agent list`: the names and the panes.
+// Agents is `herdr agent list`: the names, panes, statuses, and state change sequences.
 func (c CLI) Agents(ctx context.Context) ([]Agent, error) {
 	out, err := c.run(ctx, "agent", "list")
 	if err != nil {
@@ -94,11 +94,7 @@ func (c CLI) Agents(ctx context.Context) ([]Agent, error) {
 	if err := json.Unmarshal(out, &answer); err != nil {
 		return nil, fmt.Errorf("herdr agent list: %w", err)
 	}
-	agents := answer.Result.Agents
-	for i := range agents {
-		agents[i] = Agent{Name: agents[i].Name, PaneID: agents[i].PaneID}
-	}
-	return agents, nil
+	return answer.Result.Agents, nil
 }
 
 // one reads the agent that `agent get` and `agent wait` answer with.

@@ -29,7 +29,7 @@ func TestWait_NFR5_HerdrFake(t *testing.T) {
 	start := func(ctx context.Context) chan answer {
 		done := make(chan answer, 1)
 		go func() {
-			agent, err := f.AgentWait(ctx, "wf-spec", []string{"idle", "blocked"}, time.Hour) // NFR4 bound
+			agent, err := f.AgentWait(ctx, "wf-spec", []string{"idle", "blocked"}, time.Hour) // clock-bound
 			done <- answer{agent, err}
 		}()
 		if !f.Waiting("wf-spec") {

@@ -1492,8 +1492,8 @@ c_R11_AC5() {
   "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
   RC=0
-  env -u HERDR_ENV HOME="$SCRATCH/home" "$(ep "$M_PORT")" "$F/bin/close.py" --product "$P" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
-  eq "bin/close.py returns" "$RC" 0
+  env -u HERDR_ENV HOME="$SCRATCH/home" "$(ep "$M_PORT")" "$F/bin/factory" close --product "$P" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  eq "bin/factory close returns" "$RC" 0
   ok "the collector received factory.round and the agent.session of the session" 'chk([[s["spanId"] for s in named("factory.round")], [s["spanId"] for s in named("agent.session")]], [[RSPAN], [session(PS("s-one"), "")]])'
   end_crit
 }

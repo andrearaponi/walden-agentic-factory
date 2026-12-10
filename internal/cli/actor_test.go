@@ -94,7 +94,7 @@ func TestCommands_R1_AC7_HerdrDoesNotAnswer(t *testing.T) {
 	f.herdr = &herdrtest.Fake{Silent: true}
 	clock := holdClock(f)
 	r, limit := clock.pass(t, func() result { return f.run("w1:p6", "note", "--text", "x") })
-	if limit != 10*time.Second { // NFR4 bound
+	if limit != 10*time.Second { // clock-bound
 		t.Errorf("limit %v", limit)
 	}
 	if r.code != 0 || f.last().Actor != "assistant" || f.last().Type != "note" {

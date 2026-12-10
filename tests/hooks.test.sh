@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hooks.test.sh — the scripts that write events to the spool: bin/with-lock.sh, bin/approve.sh,
-# bin/preflight-delivery.sh, bin/notify.sh, bin/agents.py and bin/close.py.
+# hooks.test.sh — the commands and scripts that write events to the spool: bin/with-lock.sh,
+# bin/factory approve, bin/factory preflight, bin/notify.sh, bin/agents.py and bin/factory close.
 #
 #   tests/hooks.test.sh                 every criterion of script-event-hooks
 #   tests/hooks.test.sh R3.AC5 R4.AC3   only those criteria
@@ -832,39 +832,89 @@ c_R4_AC5() {
 
 # ================================================================ R5
 
-# worktree_setup: the worktree of feat with item B, its board, the specification committed, and the
-# stand-in walden. approve <arguments> runs bin/approve.sh in the worktree as the spec agent does.
+# worktree_setup: the worktree of feat with item B in board/events.jsonl (and its generated boards),
+# the specification committed, and the subcommand-aware stand-in walden. approve <arguments> runs
+# bin/factory approve as the assistant (outside agent panes).
 worktree_setup() {
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; return 1; fi
-  item_row B feat
-  cp "$F/board/_ITEM.md" "$F/board/B-feat.md"
   local doc
   for doc in requirements design; do
     mkdir -p "$WT/.walden/specs/feat"
     printf '%s\n' "---" "status: in-review" "approved_at:" "---" "" "# The $doc" "" "One sentence." > "$WT/.walden/specs/feat/$doc.md"
     tgit -C "$WT" add ".walden/specs/feat/$doc.md"; tgit -C "$WT" commit -q -m "$doc of feat"
   done
+  mkdir -p "$F/state"
+  if ! grep -q '^t-orchestrator	' "$F/state/panes.tsv" 2> /dev/null; then
+    printf 't-orchestrator\tw0:orch\n' >> "$F/state/panes.tsv"
+  fi
+  if ! grep -q '^t-reviewer	' "$F/state/panes.tsv" 2> /dev/null; then
+    printf 't-reviewer\tw0:rev\n' >> "$F/state/panes.tsv"
+  fi
+  if ! HERDR_PANE_ID=w0:orch "$F/bin/factory" item add B --title "Item B" --kind feature --source "test" \
+      --worktree "repo=wt/repo/feat" --feature feat > "$SCRATCH/item-add.out" 2>&1; then
+    fail "$(nm "item add B")" "$(cat "$SCRATCH/item-add.out")"
+    return 1
+  fi
   BIN="$SCRATCH/standin"; mkdir -p "$BIN" "$SCRATCH/outside"
-  printf '#!/bin/sh\necho "Summary: review gate approved"\nexit 0\n' > "$BIN/walden"
+  cat > "$BIN/walden" <<STUB
+#!/bin/sh
+case "\$1" in
+  status)
+    if [ -f "$SCRATCH/walden-status-fail" ]; then
+      echo "walden status boom" >&2
+      exit 1
+    fi
+    printf '{"ok":true,"result":{"documents":[{"name":"requirements.md","status":"in-review","fresh":true},{"name":"design.md","status":"in-review","fresh":true}]}}\n'
+    exit 0
+    ;;
+  review)
+    echo "Summary: review gate approved"
+    exit 0
+    ;;
+  release)
+    echo "RELEASABLE"
+    exit 0
+    ;;
+  *)
+    echo "Summary: ok"
+    exit 0
+    ;;
+esac
+STUB
   chmod +x "$BIN/walden"
+  rm -f "$SCRATCH/walden-status-fail"
 }
 approve() {
   RC=0
-  ( cd "$WT" && PATH="$BIN:$PATH" "$F/bin/approve.sh" "$@" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  ( cd "$WT" && env -u HERDR_PANE_ID PATH="$BIN:$PATH" "$F/bin/factory" approve "$@" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # three_approvals: an approved call, a refused one (the last round 0 found a major) and one that
-# could not check (a folder outside git), then the export.
+# could not check (walden status failing after a new commit so idempotency does not short-circuit),
+# then the export.
 three_approvals() {
   worktree_setup || return 1
   HEAD_BEFORE=$(git -C "$WT" rev-parse HEAD)
-  approve feat requirements "$WT"
+  approve B requirements
   eq "the approved call exits 0" "$RC" 0
-  echo "DONE B round 0 @ repo=${HEAD_BEFORE%"${HEAD_BEFORE#???????}"}: 0 blocker, 1 major, 0 minor" >> "$F/board/B-feat.md"
-  approve feat design "$WT"
+  if ! HERDR_PANE_ID=w0:orch "$F/bin/factory" assign B --to t-reviewer --step round0 --on design --commit "repo=$HEAD_BEFORE" > "$SCRATCH/assign.out" 2>&1; then
+    fail "$(nm "assign B round0")" "$(cat "$SCRATCH/assign.out")"
+    return 1
+  fi
+  if ! printf '{"round":0,"on":"design","commits":{"repo":"%s"},"findings":[{"severity":"major","owner":"t-spec","place":"design.md:1","title":"No lock"}]}\n' "$HEAD_BEFORE" \
+      | HERDR_PANE_ID=w0:rev "$F/bin/factory" review submit B --file - > "$SCRATCH/review.out" 2>&1; then
+    fail "$(nm "review submit B round0")" "$(cat "$SCRATCH/review.out")"
+    return 1
+  fi
+  approve B design
   eq "the refused call exits 1" "$RC" 1
-  REFUSED_OUT=$(cat "$SCRATCH/out")
-  approve feat design "$SCRATCH/outside"
+  REFUSED_ERR=$(cat "$SCRATCH/err")
+  echo "More text." >> "$WT/.walden/specs/feat/requirements.md"
+  tgit -C "$WT" add ".walden/specs/feat/requirements.md"; tgit -C "$WT" commit -q -m "revise requirements"
+  HEAD_AFTER=$(git -C "$WT" rev-parse HEAD)
+  : > "$SCRATCH/walden-status-fail"
+  approve B requirements
   eq "the call that could not check exits 2" "$RC" 2
+  rm -f "$SCRATCH/walden-status-fail"
   once
   eq "the export succeeds" "$RC" 0
 }
@@ -902,8 +952,8 @@ c_R5_AC5() {
   begin R5.AC5; start_mock; enable
   three_approvals || { end_crit; return; }
   local reason
-  reason=$(printf '%s\n' "$REFUSED_OUT" | sed -n 's/^REFUSED //p' | head -n 1)
-  eq "the reason is the text after REFUSED on the first such line" "$reason" "the last round 0 of B found 0 blocker and 1 major"
+  reason=$(printf '%s\n' "$REFUSED_ERR" | sed -n 's/^factory approve: //p' | head -n 1)
+  eq "the reason is the first refusal line without leading prefix" "$reason" "the last round 0 of the design of B found 0 blocker and 1 major"
   eq "approve.reason of the refused span is that text" "$(q "$M_DIR" 'print(V(sp()[1], "approve.reason"))')" "$reason"
   eq "the approved span has no approve.reason" "$(q "$M_DIR" 'print("approve.reason" in A(sp()[0]))')" "False"
   end_crit
@@ -912,9 +962,14 @@ c_R5_AC5() {
 c_R5_AC6() {
   begin R5.AC6; start_mock; enable
   three_approvals || { end_crit; return; }
+  approve NOPE requirements
+  eq "the unresolved contrast call exits 1" "$RC" 1
+  once
+  eq "the contrast export succeeds" "$RC" 0
   eq "the approved span has the worktree" "$(q "$M_DIR" 'print(V(sp()[0], "worktree"))')" "<factory>/wt/repo/feat"
   eq "and the commit of its head" "$(q "$M_DIR" 'print(V(sp()[0], "commit_sha"))')" "$HEAD_BEFORE"
-  eq "the unchecked span has neither" "$(q "$M_DIR" 'a = A(sp()[2]); print("worktree" in a, "commit_sha" in a)')" "False False"
+  eq "the unchecked span after step 10 has the worktree and new commit" "$(q "$M_DIR" 's = sp()[2]; print(V(s, "worktree"), V(s, "commit_sha"))')" "<factory>/wt/repo/feat $HEAD_AFTER"
+  eq "the unresolved contrast span has neither" "$(q "$M_DIR" 'a = A(sp()[3]); print("worktree" in a, "commit_sha" in a)')" "False False"
   end_crit
 }
 
@@ -923,22 +978,22 @@ c_R5_AC7() {
   worktree_setup || { end_crit; return; }
   approve
   eq "no argument exits 2" "$RC" 2
-  approve feat bogus "$WT"
+  approve B bogus
   eq "the phase bogus exits 2" "$RC" 2
-  approve feat design "$WT" extra
-  eq "four arguments exit 2" "$RC" 2
+  approve B design --bogus
+  eq "unknown option exits 2" "$RC" 2
   eq "none of them wrote a walden.approve line" "$(spool_count walden.approve)" 0
-  approve feat requirements "$WT"
+  approve B requirements
   eq "contrast: an approved call writes one" "$(spool_count walden.approve)" 1
   end_crit
 }
 
 # ================================================================ R6
 
-# pf <arguments>: bin/preflight-delivery.sh with the stand-in walden first in PATH.
+# pf <arguments>: bin/factory preflight with the stand-in walden first in PATH.
 pf() {
   RC=0
-  PATH="$BIN:$PATH" "$F/bin/preflight-delivery.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  PATH="$BIN:$PATH" "$F/bin/factory" preflight "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # refuse_head: what makes the head refused: an uncommitted file, and a committed file that names this factory.
 refuse_head() {
@@ -1043,7 +1098,7 @@ c_R2_AC9() {
   begin R2.AC9; start_mock; enable
   worktree_setup || { end_crit; return; }
   ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
-  approve feat requirements "$WT"
+  approve B requirements
   eq "the approved call exits 0" "$RC" 0
   pf "$WT"
   eq "the clean preflight exits 0" "$RC" 0
@@ -1327,16 +1382,16 @@ c_R8_AC5() {
 
 # ================================================================ R9
 
-# close_setup: a product, for bin/close.py of the scratch factory ($P); the round is the factory.
+# close_setup: a product, for bin/factory close of the scratch factory ($P); the round is the factory.
 close_setup() {
   P="$SCRATCH/product"
   "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
 }
-# close_py <arguments>: bin/close.py outside Herdr, as the tests of the script run it; $RC is its
-# status, $SCRATCH/out and $SCRATCH/err what it printed.
+# close_py <arguments>: bin/factory close outside Herdr; $RC is its status, $SCRATCH/out and
+# $SCRATCH/err what it printed.
 close_py() {
   RC=0
-  env -u HERDR_ENV "$F/bin/close.py" --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  env -u HERDR_ENV "$F/bin/factory" close --product "$P" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # track_daemon: the pid of the daemon of the scratch factory goes into BG_PIDS; DPID is it.
 track_daemon() { DPID=$(cat "$F/state/telemetry/daemon.pid" 2> /dev/null); BG_PIDS="$BG_PIDS $DPID"; }
@@ -1345,7 +1400,7 @@ alive() { kill -0 "$1" 2> /dev/null && echo running || echo gone; }
 c_R9_AC1() {
   begin R9.AC1; start_mock; enable; close_setup
   close_py
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   eq "one log has event.name round.closed" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
   eq "it has the trace of the round" "$(q "$M_DIR" 'print([l for l in logs() if V(l, "event.name") == "round.closed"][0]["traceId"])')" "$(round_trace)"
   eq "and names no item: the spool line has no item" "$(grep -c '"item"' "$(spool_file)" || true)" 0
@@ -1357,7 +1412,7 @@ c_R9_AC2() {
   if ! new_repo app feat-a || ! new_repo api feat-b || ! new_repo web feat-c; then fail "$(nm "worktrees")"; end_crit; return; fi
   echo "left by a run" > "$WT/left.log"
   close_py
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   has "it prints the line of the worktrees" "$(cat "$SCRATCH/out")" "  worktrees of wt/: 1 still needed, 2 not needed and still there, 0 removed"
   eq "the log has close.worktrees.needed, unneeded and removed as 1, 2 and 0" \
     "$(q "$M_DIR" 'l = [l for l in logs() if V(l, "event.name") == "round.closed"][0]; print(V(l, "close.worktrees.needed"), V(l, "close.worktrees.unneeded"), V(l, "close.worktrees.removed"), A(l)["close.worktrees.needed"])')" "1 2 0 {'intValue': '1'}"
@@ -1367,7 +1422,7 @@ c_R9_AC2() {
 c_R9_AC3() {
   begin R9.AC3; start_mock; enable
   RC=0
-  env -u HERDR_ENV "$F/bin/close.py" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  env -u HERDR_ENV "$F/bin/factory" close > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
   eq "a folder without a product exits 1" "$RC" 1
   close_setup
   close_py --bogus
@@ -1385,15 +1440,15 @@ c_R9_AC4() {
   track_daemon
   eq "the daemon runs" "$(alive "$DPID")" running
   close_py
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   eq "the daemon is no longer a process when it returns" "$(alive "$DPID")" gone
-  # The endpoint only on the command line of the daemon: bin/close.py runs with telemetry disabled.
+  # The endpoint only on the command line of the daemon: bin/factory close runs with telemetry disabled.
   grep -v '^OTEL_EXPORTER_OTLP_ENDPOINT=' "$F/factory.env" > "$F/factory.env.new" && mv "$F/factory.env.new" "$F/factory.env"
   OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" "$F/bin/telemetry.py" --daemon --interval 0.2 > "$SCRATCH/daemon.out" 2>&1
   track_daemon
   eq "the second daemon runs" "$(alive "$DPID")" running
   close_py
-  eq "bin/close.py exits 0 with telemetry disabled" "$RC" 0
+  eq "bin/factory close exits 0 with telemetry disabled" "$RC" 0
   eq "the second daemon is gone too" "$(alive "$DPID")" gone
   end_crit
 }
@@ -1403,7 +1458,7 @@ c_R9_AC5() {
   lock plain -- true
   HERDR_ENV=1 notify t
   close_py
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   eq "the mock received the lock.run span" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 1
   eq "the operator.notify log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "operator.notify"]))')" 1
   eq "and the round.closed log" "$(q "$M_DIR" 'print(len([l for l in logs() if V(l, "event.name") == "round.closed"]))')" 1
@@ -1412,7 +1467,7 @@ c_R9_AC5() {
   end_crit
 }
 
-# failure_run <label> <endpoint>: one spool record, then bin/close.py disabled and enabled from the
+# failure_run <label> <endpoint>: one spool record, then bin/factory close disabled and enabled from the
 # same files. The files of the label: $SCRATCH/<label>.{disabled,out,err,rc}.
 failure_run() {
   local label=$1 snap="$SCRATCH/snap-$1"
@@ -1448,7 +1503,7 @@ failure_runs() {
 c_R9_AC6() {
   begin R9.AC6
   failure_runs
-  eq "with the endpoint at a closed port, bin/close.py exits 0" "$(cat "$SCRATCH/closed.rc")" 0
+  eq "with the endpoint at a closed port, bin/factory close exits 0" "$(cat "$SCRATCH/closed.rc")" 0
   eq "with a collector that answers 503, it exits 0" "$(cat "$SCRATCH/refused.rc")" 0
   eq "with bin/telemetry.py removed, it exits 0" "$(cat "$SCRATCH/missing.rc")" 0
   end_crit
@@ -1477,9 +1532,9 @@ c_R9_AC8() {
   OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" lock plain -- true
   t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
   took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   eq "it returns before 6 seconds" "$(python3 -B -c 'import sys; print(float(sys.argv[1]) < 6)' "$took")" True
-  # a bin/telemetry.py that takes no end from its own timeout: only bin/close.py's bound stops it
+  # a bin/telemetry.py that takes no end from its own timeout: only bin/factory close's bound stops it
   cat > "$F/bin/telemetry.py" <<STUB
 #!/bin/sh
 case "\$1" in
@@ -1490,8 +1545,8 @@ STUB
   chmod +x "$F/bin/telemetry.py"
   t0=$(now); OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$M_PORT" OTEL_EXPORTER_OTLP_TIMEOUT=500 close_py; t1=$(now)
   took=$(python3 -B -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$t1")
-  eq "with the stand-in, bin/close.py exits 0" "$RC" 0
-  eq "bin/close.py runs bin/telemetry.py --final within its bound" "$(cat "$SCRATCH/option" 2> /dev/null) $(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" "--final True"
+  eq "with the stand-in, bin/factory close exits 0" "$RC" 0
+  eq "bin/factory close runs bin/telemetry.py --final within its bound" "$(cat "$SCRATCH/option" 2> /dev/null) $(python3 -B -c 'import sys; print(float(sys.argv[1]) < 10)' "$took")" "--final True"
   eq "the stand-in no longer runs" "$(alive "$(cat "$SCRATCH/once.pid" 2> /dev/null)")" gone
   end_crit
 }
@@ -1499,9 +1554,9 @@ STUB
 # ================================================================ the six scripts together
 
 SIX="lock approve preflight notify agents close"
-# six_setup: one round that the six scripts can run in: a product for bin/close.py, the worktree of
-# feat with item B and its board, the stand-in walden, the real bin/notify.sh with stand-in
-# notifiers, and the team of agents_setup. LOCK_CMD is what the call of bin/with-lock.sh runs.
+# six_setup: one round that the six commands/scripts can run in: a product for bin/factory close,
+# the worktree of feat with item B in board/events.jsonl, the stand-in walden, the real bin/notify.sh
+# with stand-in notifiers, and the team of agents_setup. LOCK_CMD is what bin/with-lock.sh runs.
 six_setup() {
   start_mock
   close_setup
@@ -1516,7 +1571,7 @@ six_setup() {
 six() {
   case $1 in
     lock) RC=0; ( cd "$WT" && "$F/bin/with-lock.sh" plain -- "${LOCK_CMD[@]}" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$? ;;
-    approve) approve feat requirements "$WT" ;;
+    approve) approve B requirements ;;
     preflight) pf "$WT" ;;
     notify) HERDR_ENV=1 notify t b ;;
     agents) rm -f "$FAKE_HERDR" "$F/state/panes.tsv"; cp "$F/team.tsv.base" "$F/team.tsv"; agents add t-implementer ;;
@@ -1550,10 +1605,10 @@ post_fails_run() {
 # save_state / restore_state: what the six scripts change, put back before the next run.
 save_state() {
   rm -rf "$SCRATCH/saved"; mkdir "$SCRATCH/saved"
-  cp -Rp "$F/state" "$SCRATCH/saved/state"; cp -Rp "$P" "$SCRATCH/saved/product"; cp -p "$F/team.tsv" "$SCRATCH/saved/team.tsv"
+  cp -Rp "$F/state" "$SCRATCH/saved/state"; cp -Rp "$F/board" "$SCRATCH/saved/board"; cp -Rp "$P" "$SCRATCH/saved/product"; cp -p "$F/team.tsv" "$SCRATCH/saved/team.tsv"
 }
 restore_state() {
-  rm -rf "$F/state" "$P"; cp -Rp "$SCRATCH/saved/state" "$F/state"; cp -Rp "$SCRATCH/saved/product" "$P"; cp -p "$SCRATCH/saved/team.tsv" "$F/team.tsv"
+  rm -rf "$F/state" "$F/board" "$P"; cp -Rp "$SCRATCH/saved/state" "$F/state"; cp -Rp "$SCRATCH/saved/board" "$F/board"; cp -Rp "$SCRATCH/saved/product" "$P"; cp -p "$SCRATCH/saved/team.tsv" "$F/team.tsv"
 }
 
 c_R1_AC1() {
@@ -1617,7 +1672,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     assert isinstance(r, dict) and r["v"] == 1
     n += 1
 print(n)' "$(spool_file)" 2>&1)" "$(spool_lines)"
-  # the final export of bin/close.py also sends the roots of the traces: they are no spool record
+  # the final export of bin/factory close also sends the roots of the traces: they are no spool record
   eq "the spans of spool records and the logs are as many as the spool has lines, the roots of --final left out" "$(q "$M_DIR" 'print(len([s for s in spans() if s["name"] not in ("factory.item", "factory.round")]) + len(logs()))')" "$(spool_lines)"
   eq "among them are the spans of the three scripts" "$(q "$M_DIR" 'print(sorted(set(s["name"] for s in spans() if s["name"] not in ("factory.item", "factory.round"))))')" "['delivery.preflight', 'lock.run', 'walden.approve']"
   eq "and the logs of the three others" "$(q "$M_DIR" 'print(sorted(set(V(l, "event.name") for l in logs())))')" "['agent.lifecycle', 'operator.notify', 'round.closed']"
@@ -1846,8 +1901,8 @@ json.dump(c, open(sys.argv[1], "w"))' "$F/state/telemetry/cursors.json"
 c_R10_AC6() {
   begin R10.AC6; start_mock; enable
   worktree_setup || { end_crit; return; }
-  approve feat requirements "$WT"
-  eq "the approve.sh call exits 0" "$RC" 0
+  approve B requirements
+  eq "the factory approve call exits 0" "$RC" 0
   once
   eq "its span is exported" "$RC $(q "$M_DIR" 'print([s["name"] for s in sp()])')" "0 ['walden.approve']"
   eq "and no histogram" "$(q "$M_DIR" 'print([m["name"] for m in received() if "histogram" in m or "sum" in m])')" "[]"
@@ -2247,7 +2302,7 @@ c_R14_AC1() {
   worktree_setup || { end_crit; return; }
   ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
   ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
-  approve feat requirements "$WT"
+  approve B requirements
   eq "the approved call exits 0" "$RC" 0
   pf "$WT"
   eq "the preflight exits 0" "$RC" 0
@@ -2292,7 +2347,7 @@ c_R14_AC3() {
   agents add t-implementer
   eq "bin/agents.py add exits 0" "$RC" 0
   close_py
-  eq "bin/close.py exits 0" "$RC" 0
+  eq "bin/factory close exits 0" "$RC" 0
   add_commit "$INT" int.txt
   sample
   eq "the sample exits 0" "$RC" 0

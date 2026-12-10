@@ -52,11 +52,11 @@ else fail "the roles name borrowed skills by their full path" "no $F/skills/<nam
 expect_eq "each of the $count borrowed skills they name is in the factory" "$missing" ""
 expect_grep "the agents carry the prefix" '^t-orchestrator	orchestrator	' "$F/team.tsv"
 
-env -u HERDR_ENV "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1
-expect_eq "bin/status.py runs on a new factory" "$?" "0"
-expect_grep "bin/status.py lists the team" '^  t-orchestrator ' "$SCRATCH/status.out"
-"$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
-expect_eq "bin/metrics.py runs on a new factory" "$?" "0"
+env -u HERDR_ENV "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1
+expect_eq "bin/factory status runs on a new factory" "$?" "0"
+expect_grep "bin/factory status lists the team" '^  t-orchestrator ' "$SCRATCH/status.out"
+"$F/bin/factory" metrics > "$SCRATCH/metrics.out" 2>&1
+expect_eq "bin/factory metrics runs on a new factory" "$?" "0"
 
 # Telemetry in a factory just made (otel-docs-and-integration-tests). The eight settings are unset by
 # tests/lib.sh: the factory is disabled by its own factory.env. Each criterion ends with a closing
@@ -257,11 +257,11 @@ if new_repo skill feat-s; then
   : > "$WT/scripts/factory-init.sh"
   echo 'Run bin/factory wait.' > "$WT/GUIDE.md"
   tgit -C "$WT" add -A; tgit -C "$WT" commit -q -m "a document that names the command"
-  "$F/bin/preflight-delivery.sh" "$WT" > "$SCRATCH/preflight.out" 2>&1
+  "$F/bin/factory" preflight "$WT" > "$SCRATCH/preflight.out" 2>&1
   expect_eq "a repository without cmd/factory that names bin/factory is refused" "$?" "1"
   stand_in_command "$WT" "the command"
   tgit -C "$WT" add -A; tgit -C "$WT" commit -q -m "the source of the command"
-  "$F/bin/preflight-delivery.sh" "$WT" > "$SCRATCH/preflight.out" 2>&1
+  "$F/bin/factory" preflight "$WT" > "$SCRATCH/preflight.out" 2>&1
   expect_eq "the skill, which has cmd/factory, may name bin/factory" "$?" "0"
 else fail "a worktree for the check before a delivery"; fi
 

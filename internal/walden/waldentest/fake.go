@@ -19,19 +19,35 @@ import (
 
 // Call is one call that the fake received.
 type Call struct {
-	Method  string // "status" or "approve"
+	Method  string // "status", "approve", "release-check", "validate", "version", or "lookpath"
 	Dir     string
 	Feature string
 	Phase   string
+	Binary  string
+	CI      bool
+}
+
+// Result is a canned outcome for Fake.ReleaseCheck or Fake.Validate.
+type Result struct {
+	Out string
+	OK  bool
+	Err error
 }
 
 // Fake records every call. The zero value works on the documents of a
-// worktree. Its maps take the folder of a worktree.
+// worktree. Its maps take the folder of a worktree, except ReleaseChecks and
+// Validations (keyed by feature, "" for --all) and Versions (keyed by binary,
+// "" fallback).
 type Fake struct {
-	StatusFails map[string]error  // the status of that worktree fails
-	Silent      map[string]bool   // the status of that worktree never answers
-	Omit        map[string]string // the status of that worktree lacks this document
-	Refuses     map[string]error  // an approval in that worktree is refused
+	StatusFails   map[string]error  // the status of that worktree fails
+	Silent        map[string]bool   // the status of that worktree never answers
+	Omit          map[string]string // the status of that worktree lacks this document
+	Refuses       map[string]error  // an approval in that worktree is refused
+	Unavailable   bool              // LookPath/ReleaseCheck/Validate(binary=="") return ErrUnavailable
+	PathBinary    string            // returned by LookPath when !Unavailable (default /usr/local/bin/walden)
+	ReleaseChecks map[string]Result // keyed by feature ("" for --all)
+	Validations   map[string]Result // keyed by feature
+	Versions      map[string]string // keyed by binary ("" fallback)
 
 	mu    sync.Mutex
 	calls []Call
@@ -147,4 +163,52 @@ func (f *Fake) Approve(ctx context.Context, worktree, feature, phase string) (st
 		return "", err
 	}
 	return "Summary: approved " + phase + " of " + feature + "\nExit code: 0\n", nil
+}
+
+// LookPath returns PathBinary (default /usr/local/bin/walden) or ErrUnavailable.
+func (f *Fake) LookPath() (string, error) {
+	f.record(Call{Method: "lookpath"})
+	if f.Unavailable {
+		return "", walden.ErrUnavailable
+	}
+	if f.PathBinary != "" {
+		return f.PathBinary, nil
+	}
+	return "/usr/local/bin/walden", nil
+}
+
+// ReleaseCheck returns the canned Result for feature ("" for --all).
+func (f *Fake) ReleaseCheck(ctx context.Context, worktree, feature string) (string, bool, error) {
+	f.record(Call{Method: "release-check", Dir: worktree, Feature: feature})
+	if f.Unavailable {
+		return "", false, walden.ErrUnavailable
+	}
+	if res, ok := f.ReleaseChecks[feature]; ok {
+		return res.Out, res.OK, res.Err
+	}
+	return "Summary: RELEASABLE\n", true, nil
+}
+
+// Validate returns the canned Result for feature with CI recorded true.
+func (f *Fake) Validate(ctx context.Context, binary, worktree, feature string) (string, bool, error) {
+	f.record(Call{Method: "validate", Dir: worktree, Feature: feature, Binary: binary, CI: true})
+	if binary == "" && f.Unavailable {
+		return "", false, walden.ErrUnavailable
+	}
+	if res, ok := f.Validations[feature]; ok {
+		return res.Out, res.OK, res.Err
+	}
+	return `{"ok":true}`, true, nil
+}
+
+// Version returns the canned version line for binary, falling back to Versions[""] and default.
+func (f *Fake) Version(ctx context.Context, binary string) (string, error) {
+	f.record(Call{Method: "version", Binary: binary})
+	if v, ok := f.Versions[binary]; ok {
+		return v, nil
+	}
+	if v, ok := f.Versions[""]; ok {
+		return v, nil
+	}
+	return "walden v0.16.1", nil
 }

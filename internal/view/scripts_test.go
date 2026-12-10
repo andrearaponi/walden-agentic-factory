@@ -6,10 +6,8 @@ package view
 // 0.3.1, for the plain one. Neither was made by Render.
 
 import (
-	"encoding/json"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,43 +67,6 @@ func same(t *testing.T, what string, got, want any) {
 	}
 }
 
-// pick keeps the named fields of each object of a list.
-func pick(list any, fields ...string) []map[string]any {
-	out := []map[string]any{}
-	rows, _ := list.([]any)
-	for _, row := range rows {
-		object, _ := row.(map[string]any)
-		kept := map[string]any{}
-		for _, field := range fields {
-			value, found := object[field]
-			if !found {
-				value = "no such field"
-			}
-			kept[field] = value
-		}
-		out = append(out, kept)
-	}
-	return out
-}
-
-// statusValues are what R11.AC2 names of status.py --json.
-func statusValues(t *testing.T, dir string) map[string]any {
-	t.Helper()
-	var data map[string]any
-	if err := json.Unmarshal([]byte(script(t, dir, "status.py", "--json")), &data); err != nil {
-		t.Fatal(err)
-	}
-	waiting, _ := data["waiting"].(map[string]any)
-	return map[string]any{
-		"items":        pick(data["items"], "item", "worktree", "step", "open", "over", "holder"),
-		"blocking":     pick(waiting["blocking"], "number", "asked", "item", "audience"),
-		"non_blocking": pick(waiting["non_blocking"], "number", "asked", "item", "audience"),
-		"paused_since": data["paused_since"],
-		"events":       pick(data["events"], "at"),
-		"attention":    data["attention"],
-	}
-}
-
 // columns keeps the columns from..to of each row that a function of the
 // telemetry gives.
 func columns(list any, from, to int) [][]any {
@@ -152,52 +113,6 @@ func sessionValues(t *testing.T, dir string) (items, of any) {
 		folders = append(folders, folder)
 	}
 	return probe(t, dir, "read_items"), probe(t, dir, "item_of", folders...)
-}
-
-// specRepo makes wt/walden-factory/<name> a git repository with a specification
-// of the feature of that name, and gives its commit. The same name gives the
-// same commit in every folder.
-func specRepo(t *testing.T, dir, name string) string {
-	t.Helper()
-	repo := filepath.Join(dir, "wt", "walden-factory", name)
-	spec := filepath.Join(repo, ".walden", "specs", name)
-	if err := os.MkdirAll(spec, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, document := range []string{"requirements", "design"} {
-		write(t, filepath.Join(spec, document+".md"), "---\nstatus: in-review\n---\n\n# The "+document+" of "+name+"\n")
-	}
-	home := t.TempDir()
-	git := func(args ...string) string {
-		cmd := exec.Command(tool(t, "git"), append([]string{"-C", repo}, args...)...)
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=A Test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_AUTHOR_DATE=2026-12-07T09:00:00Z",
-			"GIT_COMMITTER_NAME=A Test", "GIT_COMMITTER_EMAIL=test@example.com", "GIT_COMMITTER_DATE=2026-12-07T09:00:00Z"}
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q")
-	git("add", ".")
-	git("commit", "-q", "-m", "specification")
-	return git("rev-parse", "HEAD")
-}
-
-// approve runs approve.sh on the design of a feature, with a walden that
-// approves, and gives its exit status and first line.
-func approve(t *testing.T, dir, feature, name string) []any {
-	t.Helper()
-	standIn := t.TempDir()
-	if err := os.WriteFile(filepath.Join(standIn, "walden"),
-		[]byte("#!/bin/sh\necho 'Summary: review gate approved'\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, status := run(t, dir, standIn, "bash", filepath.Join(dir, "bin", "approve.sh"), feature, "design",
-		filepath.Join(dir, "wt", "walden-factory", name))
-	first, _, _ := strings.Cut(out, "\n")
-	return []any{status, first}
 }
 
 // newInBoards runs wait.py without waiting and gives the lines that it lists
@@ -251,26 +166,12 @@ func TestBoardViews_R10_AC3_NothingChanges(t *testing.T) {
 	if read(t, filepath.Join(fixture, "board", "STATUS.md")) == read(t, filepath.Join(plain, "board", "STATUS.md")) {
 		t.Fatal("the two rounds give the same views")
 	}
-	same(t, "status.py", statusValues(t, fixture), statusValues(t, plain))
-	same(t, "metrics.py", script(t, fixture, "metrics.py"), script(t, plain, "metrics.py"))
 	same(t, "telemetry_board", telemetryValues(t, fixture), telemetryValues(t, plain))
 
 	items, of := sessionValues(t, fixture)
 	plainItems, plainOf := sessionValues(t, plain)
 	same(t, "read_items", items, plainItems)
 	same(t, "item_of", of, plainOf)
-
-	for _, dir := range []string{fixture, plain} {
-		specRepo(t, dir, "event-log")
-		specRepo(t, dir, "factory-commands")
-	}
-	for feature, want := range map[string][]any{
-		"event-log":        {1, "REFUSED the last round 0 of A names 8e20abf, which is not a commit of walden-factory"},
-		"factory-commands": {1, "REFUSED the last round 0 of B found 0 blocker and 1 major"},
-	} {
-		same(t, "approve.sh "+feature, approve(t, fixture, feature, feature), want)
-		same(t, "approve.sh "+feature+", plain", approve(t, plain, feature, feature), want)
-	}
 
 	// wait.py on the views of the first event, and then of the whole round
 	news := func(plain bool) map[string][]string {
@@ -325,81 +226,6 @@ func TestBoardViews_R11_AC1_KeptViews(t *testing.T) {
 			equalLines(t, path, lines(got[path]), lines(want))
 			t.Errorf("%s is not the kept view", path)
 		}
-	}
-}
-
-func TestBoardViews_R11_AC2_Status(t *testing.T) {
-	got, want := statusValues(t, viewsFolder(t, false)), statusValues(t, handFolder(t))
-	for key := range want {
-		same(t, key, got[key], want[key])
-	}
-	items := got["items"].([]map[string]any)
-	blocking := got["blocking"].([]map[string]any)
-	if len(items) != 5 || len(blocking) != 1 || len(got["non_blocking"].([]map[string]any)) != 1 {
-		t.Fatalf("%s", encode(t, got))
-	}
-	same(t, "the step of A", items[0]["step"], "integrated")
-	same(t, "the audience", blocking[0]["audience"], "operator")
-	same(t, "paused_since", got["paused_since"], nil)
-	same(t, "events", got["events"], []map[string]string{{"at": "2026-12-07 10:57"}, {"at": "2026-12-07 10:58"},
-		{"at": "2026-12-07 10:59"}, {"at": "2026-12-07 11:00"}, {"at": "2026-12-07 11:01"}})
-}
-
-func TestBoardViews_R11_AC3_Metrics(t *testing.T) {
-	got, want := script(t, viewsFolder(t, false), "metrics.py"), script(t, handFolder(t), "metrics.py")
-	equalLines(t, "metrics.py", lines(got), lines(want))
-	// item, feature, first log, ready, hours, DONE, BLOCKED, rounds, deltas, blocker, major, minor
-	for _, row := range []string{
-		"| A | event-log | 12-07 10:00 | 12-07 10:47 | 0.8 | 10 | 1 | 4 | 1 | 0 | 1 | 2 |",
-		"| B | factory-commands | 12-07 10:01 | — | — | 1 | 1 | 1 | 0 | 0 | 1 | 1 |",
-	} {
-		if !has(lines(got), row) {
-			t.Errorf("no row %q in:\n%s", row, got)
-		}
-	}
-}
-
-func TestBoardViews_R11_AC4_Approve(t *testing.T) {
-	f := newFactory(t)
-	f.follow = (&Views{Dir: f.dir, Zone: zone(t, "Europe/Rome"), Stderr: &f.stderr}).FollowUp
-	hand := newFolder(t)
-	var shas [2]string
-	for i, name := range []string{"feat-a", "feat-b"} {
-		shas[i] = specRepo(t, f.dir, name)
-		if other := specRepo(t, hand, name); other != shas[i] {
-			t.Fatalf("two commits: %s %s", shas[i], other)
-		}
-	}
-	major := `{"severity":"major","owner":"wf-spec","title":"No lock","place":"design.md:1"}`
-	f.item("A", "feat-a", "feat-a")
-	f.item("B", "feat-b", "feat-b")
-	f.assign("A", "round0", "wf-reviewer", `"on":"design"`, commit(shas[0]))
-	f.add("wf-reviewer", "review.round", "A", `{"round":0,"on":"design",`+commit(shas[0])+`,"findings":[`+major+`]}`)
-	f.assign("A", "round0", "wf-reviewer", `"on":"design"`, commit(shas[0]))
-	f.add("wf-reviewer", "review.round", "A", `{"round":0,"on":"design",`+commit(shas[0])+`,"findings":[],"closes":["0.1"]}`)
-	f.assign("B", "round0", "wf-reviewer", `"on":"design"`, commit(shas[1]))
-	f.add("wf-reviewer", "review.round", "B", `{"round":0,"on":"design",`+commit(shas[1])+`,"findings":[`+major+`]}`)
-	installReaders(t, f.dir)
-
-	a, b := "walden-factory="+shas[0][:7], "walden-factory="+shas[1][:7]
-	writeViews(t, hand, map[string]string{
-		"board/STATUS.md": "# Status\n\n## Items\n\n| # | Item | Feature | Phase | Holder | Waiting for |\n" +
-			"| --- | --- | --- | --- | --- | --- |\n| 1 | A | `feat-a` | round 0 | wf-reviewer | — |\n" +
-			"| 2 | B | `feat-b` | round 0 | wf-reviewer | — |\n",
-		"board/A-feat-a.md": "# A — feat-a\n\n## Log\n\n- 2026-12-07 10:03 wf-reviewer: read\n" +
-			"DONE A round 0 @ " + a + ": 0 blocker, 1 major, 0 minor\n- 2026-12-07 10:05 wf-reviewer: read again\n" +
-			"DONE A round 0 @ " + a + ": 0 blocker, 0 major, 0 minor\n",
-		"board/B-feat-b.md": "# B — feat-b\n\n## Log\n\n- 2026-12-07 10:07 wf-reviewer: read\n" +
-			"DONE B round 0 @ " + b + ": 0 blocker, 1 major, 0 minor\n",
-	})
-	installReaders(t, hand)
-
-	for feature, want := range map[string][]any{
-		"feat-a": {0, "approve: A: round 0 at " + a + " found no blocker and no major, and read the text of: requirements design"},
-		"feat-b": {1, "REFUSED the last round 0 of B found 0 blocker and 1 major"},
-	} {
-		same(t, feature+" on the views", approve(t, f.dir, feature, feature), want)
-		same(t, feature+" on the hand-written boards", approve(t, hand, feature, feature), want)
 	}
 }
 

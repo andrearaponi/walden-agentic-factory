@@ -10,7 +10,7 @@ import sys
 
 
 NAME = "walden-agentic-factory"
-VERSION = "0.4.0"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
+VERSION = "0.5.0"    # the version of SKILL.md: a factory has no SKILL.md; tests/telemetry.test.sh compares them
 # The script that the person ran, not this module: ROOT is its factory, and --daemon starts it again.
 ENTRY = os.path.abspath(getattr(sys.modules["__main__"], "__file__", None) or __file__)
 ROOT = os.path.dirname(os.path.dirname(ENTRY))
@@ -48,7 +48,7 @@ class Fatal(Exception):
 # ---------------------------------------------------------------- settings
 
 def read_env_file():
-    """The last value that each NAME=... line of factory.env gives, read as scripts/status.py does."""
+    """The last value that each NAME=... line of factory.env gives, read as factory status does."""
     values = {}
     try:
         with open(os.path.join(ROOT, "factory.env"), encoding="utf-8") as handle:

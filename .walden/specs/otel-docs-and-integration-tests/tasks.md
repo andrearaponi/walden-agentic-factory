@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-06T13:27:44Z
-last_modified: 2026-12-06T13:39:12Z
-approved_fingerprint: sha256:c44519b5b60ac4f244305e1e6820af0a93d3f5ed58c2243c6e1e7aec4bd0e3eb
-source_design_approved_at: 2026-12-06T13:23:06Z
-source_design_fingerprint: sha256:601f3298531921f36e5a9c9a0c4d6bca0d9e83412d049805888058f980b16661
+approved_at: 2026-12-10T03:24:30Z
+last_modified: 2026-12-10T04:17:30Z
+approved_fingerprint: sha256:8262959b09ea485d7ada5b8e87a3276afac66e80ff7ed2b3e47b0a341e1ce997
+source_design_approved_at: 2026-12-10T02:20:39Z
+source_design_fingerprint: sha256:84be3d7105cf9e8216823a422494f24012ccf4adbaab1131de38a23bd3709a20
 ---
 
 # Implementation Plan
@@ -244,7 +244,7 @@ Conventions of every task below:
       expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
       covers: ["R6.AC1", "R6.AC10", "R7.AC1", "R7.AC5", "NFR2"]
       timeout: 10m
-  - Notes: no code is expected. In `metadata` the mock answers 503 from before step 1 until `bin/close.py` has returned, then 200, and step 11 runs `bin/telemetry.py --once`; in `off` `factory.env` has no endpoint and the mock listens. In `off`, after step 10, the round writes down what `R7.AC5` and `R7.AC6` read: the number of requests the mock received, whether `$R/factory/state/telemetry` exists, and the lines of `ps -Aww -o pid=,command=` that hold the factory's `bin/telemetry.py`. Then, as their contrast, it runs `bin/notify.sh` and `bin/telemetry.py --once` with the mock's endpoint on their command lines, and writes down the number of requests after them: it must be above 0, so the mock and the stand-ins of that run could have received what the round did not send. The last step runs the file whole: the three modes once each, and the 16 closing lines; the file kills every pid it listed, so no process is left after it.
+  - Notes: no code is expected. In `metadata` the mock answers 503 from before step 1 until `bin/factory close` has returned, then 200, and step 11 runs `bin/telemetry.py --once`; in `off` `factory.env` has no endpoint and the mock listens. In `off`, after step 10, the round writes down what `R7.AC5` and `R7.AC6` read: the number of requests the mock received, whether `$R/factory/state/telemetry` exists, and the lines of `ps -Aww -o pid=,command=` that hold the factory's `bin/telemetry.py`. Then, as their contrast, it runs `bin/notify.sh` and `bin/telemetry.py --once` with the mock's endpoint on their command lines, and writes down the number of requests after them: it must be above 0, so the mock and the stand-ins of that run could have received what the round did not send. The last step runs the file whole: the three modes once each, and the 16 closing lines; the file kills every pid it listed, so no process is left after it.
 
 - [x] 8. The test files of this feature pass, under both `PATH`s for the round, and the tree stays clean
   - Requirements: `NFR1`, `C5`, `C6`
@@ -325,4 +325,52 @@ Conventions of every task below:
     - The day (round 0, finding 0.3): `<day>` is the day of the commit of this task, from `date +%Y-%m-%d`, as each earlier entry carries the day of its tag. The fourth step accepts any day, so the proof holds whatever day it is. If the tag falls on a later day, the heading is given that day in one edit; the delivery proof, already proven, is not run again.
     - A delivery proof (design, Options Considered 8): it is proven once, at the first `walden verify` on the committed tree, then reads `delivered`, so the next release does not make it fail. The steps that must keep holding, the version check without its number (task 3) and the entry of the telemetry (task 3, task 10), are regression steps of their own.
     - On the tree as it is (755987b): the first step fails (`0.2.1`), the third holds (`SKILL.md` and the constant both say `0.2.1`): it guards that the constant follows `SKILL.md` through the release, as `C2` allows (`otel-core-and-exporter#R2.AC12`). The fourth fails (exit 1). The second holds today, through `## [Unreleased]`, and holds after the release only with task 10.
+
+- [x] 12. Switch `tests/formats.test.sh` and `tests/telemetry-round.test.sh` to `bin/factory` (revision `readers-out`)
+  - Requirements: `R5.AC7`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R6.AC10`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `NFR1`, `NFR2`, `NFR3`, `C4`, `C5`, `C6`
+  - Design: Architecture (revision `readers-out`, "`tests/formats.test.sh`", "`tests/telemetry-round.test.sh`"), Verification Plan, Testability Matrix (`R5.AC7`, `R6`, `R7`)
+  - Notes: Complete this task before task 13 (no `SKILL.md` table or `tests/lint.sh` edits here, avoiding any circular dependency with removing the 7 scripts). Update `tests/formats.test.sh` so `R5.AC7` builds a valid canonical `board/events.jsonl` covering all 10 phases of `assets/factory/board/STATUS.md` (`P9` `merge.done` before `delivery.merged`, `P8` `merge.done` after `delivery.merged`, verified by `bin/factory log verify`) before writing the template-filled `board/STATUS.md` for `R5.AC2`–`R5.AC4`, and switch its `PLAN.md` Repositories and end-to-end sections to `bin/factory`. Update `tests/telemetry-round.test.sh` with the subcommand-aware JSON stand-in `walden`, `t-orch`/`t-spec`/`t-reviewer` in `team.tsv`, temporary Step 0 `state/panes.tsv` removed before `bin/agents.py up`, item `B` in `queued`, and exact `bin/factory ask --item A/B --file`, `bin/factory assign`, `bin/factory answer 1 --by operator --text`, `bin/factory review submit` (owner `t-spec`), `bin/factory signal "<fact>" --source "board/A"`, `bin/factory approve`, `bin/factory preflight`, and `bin/factory close --product`.
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'bin/(status|view|metrics|close)\\.py|bin/(approve|preflight-delivery|validate-ci-walden)\\.sh' tests/formats.test.sh tests/telemetry-round.test.sh; then exit 1; fi; echo 'formats.test.sh and telemetry-round.test.sh use bin/factory'"]
+      expect_output: "formats.test.sh and telemetry-round.test.sh use bin/factory"
+      covers: ["R5.AC7", "R6.AC1", "R6.AC8"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC7)"
+      covers: ["R5.AC7", "NFR3"]
+      timeout: 10m
+    - command: ["bash", "tests/telemetry-round.test.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R6.AC8", "R6.AC9", "R6.AC10", "R7.AC1", "R7.AC2", "R7.AC3", "R7.AC4", "R7.AC5", "R7.AC6", "NFR2", "NFR3"]
+      timeout: 15m
+
+- [x] 13. Remove the 7 stage-0 scripts and 6 Bash test files atomically with updating telemetry documents, `references/lessons.md`, remaining doc/template callers, `tests/lint.sh`, and `tests/lint.test.sh` (revision `readers-out`)
+  - Requirements: `R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `C4`, `C5`
+  - Design: Architecture (revision `readers-out`, "`tests/lint.sh`", "`tests/lint.test.sh`", stage-2 preflight bootstrap constraint), Verification Plan, Testability Matrix (`R3.AC6`, `R4.AC3`, `R4.AC5`, `R4.AC6`)
+  - Notes: Perform the script/test removal and the document/lint updates together so `tests/lint.sh` (`R4.AC5` Scripts table vs. `scripts/` and the `bin/` document check) passes in one atomic transition: remove `scripts/{status.py,view.py,metrics.py,approve.sh,preflight-delivery.sh,validate-ci-walden.sh,close.py}` and `tests/{status,view,metrics,approve,preflight,close}.test.sh`; update `references/running.md` (section 11, `R3.AC6`, all legacy `status.py --json` rows of the catalog table including `factory.disk.min_free_gb`, and `approve`/`preflight`/`close` rows), `SKILL.md` (Scripts table and step 6), all 27 legacy `bin/` lines in `references/lessons.md` (present-tense rules/backlog to `bin/factory ...`; the 4 historical past-round bullets in sections 5, 8, and 10 dropping the `bin/` prefix), and all remaining doc/template/role/asset callers so `tests/lint.sh` passes; update `tests/lint.sh` so its `bin/<name>.(py|sh)` document existence check excludes only `CHANGELOG.md` (keeping `references/lessons.md` checked) and its `R3.AC6` check asserts `bin/factory status` and `bin/factory close`; update `tests/lint.test.sh`'s `R4.AC3` contrast line to `bin/factory status --json`. Keep the 43 untouched historical/fixture/stage-1-spec lines intact (`CHANGELOG.md`, `internal/view/testdata/`, `factory-commands`, `otel-core-and-exporter`); delivery preflight runs `factory preflight --factory <0.5.0 factory folder>` (carrying the factory's `checks/`).
+  - Verification:
+    - command: ["sh", "-c", "for f in scripts/status.py scripts/view.py scripts/metrics.py scripts/approve.sh scripts/preflight-delivery.sh scripts/validate-ci-walden.sh scripts/close.py tests/status.test.sh tests/view.test.sh tests/metrics.test.sh tests/approve.test.sh tests/preflight.test.sh tests/close.test.sh; do if [ -e \"$f\" ]; then echo \"still present: $f\"; exit 1; fi; done; echo '7 stage-0 scripts and 6 test files removed'"]
+      expect_output: "7 stage-0 scripts and 6 test files removed"
+      covers: ["C5"]
+    - command: ["sh", "-c", "if grep -nE 'bin/(status|view|metrics|close)\\.py|bin/(approve|preflight-delivery|validate-ci-walden)\\.sh' references/running.md SKILL.md references/lessons.md tests/lint.sh tests/lint.test.sh; then exit 1; fi; echo 'telemetry docs and lint use bin/factory'"]
+      expect_output: "telemetry docs and lint use bin/factory"
+      covers: ["R3.AC6", "R3.AC9", "R4.AC3", "R4.AC5"]
+    - command: ["sh", "-c", "grep -Fq 'bin/factory status' tests/lint.sh && grep -Fq 'bin/factory close' tests/lint.sh && echo 'lint.sh checks R3.AC6 on bin/factory'"]
+      expect_output: "lint.sh checks R3.AC6 on bin/factory"
+      covers: ["R3.AC6"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC6)"
+      covers: ["R3.AC6", "R3.AC9", "R4.AC3", "R4.AC5", "C5"]
+      timeout: 10m
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
+    - command: ["bash", "tests/lint.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC6)"
+      covers: ["R4.AC3", "R4.AC5", "R4.AC6"]
+      timeout: 15m
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
 

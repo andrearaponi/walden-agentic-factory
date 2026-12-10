@@ -18,7 +18,7 @@ body:
     id: output
     attributes:
       label: Output
-      description: The output of the script, or of `bin/status.py`, without private names.
+      description: The output of the command, or of `bin/factory status`, without private names.
       render: text
   - type: input
     id: version

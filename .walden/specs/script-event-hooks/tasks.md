@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T11:22:38Z
-last_modified: 2026-12-07T11:34:22Z
-approved_fingerprint: sha256:072a17d9c2179fdbb63f372f1d7b4b5ee55f3db9795f8df421f5010375cd99d7
-source_design_approved_at: 2026-12-07T08:04:18Z
-source_design_fingerprint: sha256:b95c81e9558d5da5157484e2e264177d6204a59162d9d62eab72a6b444abf905
+approved_at: 2026-12-10T03:24:30Z
+last_modified: 2026-12-10T03:49:50Z
+approved_fingerprint: sha256:ba82e7e8c5f1dd262cfa57ab681da97fe7e1f768f30e96256414735f6ee77acd
+source_design_approved_at: 2026-12-10T02:20:39Z
+source_design_fingerprint: sha256:8ee72bab609a1b0f38a92cb43bb29f792bfa2c8002e516d856b8825c30274cc8
 ---
 
 # Implementation Plan
@@ -159,9 +159,9 @@ Conventions of every task below:
     - `R4.AC4`: `with-lock.sh plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d`, its output sent to `/dev/null` for the same reason as in `R3.AC3`: with `FACTORY_OTEL_CAPTURE=full` its incident log has `lock.incident.detail` holding `inc-marker-3b7d`; with it unset the log is received and no received request text holds `inc-marker-3b7d`.
     - `R4.AC5`: that run, started in `$WT` of `new_repo repo feat` whose row in `board/STATUS.md` gives the item `B`: its incident log has the `spanId` and the `traceId` of the run's `lock.run` span, and that `traceId` is the test's `trace_id` of item `B`.
 
-- [x] 4. Write a `walden.approve` span for each call of `bin/approve.sh` that accepted its arguments
+- [x] 4. Write a `walden.approve` span for each call of `bin/factory approve` that accepted its arguments
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`
-  - Design: Architecture (`bin/approve.sh`)
+  - Design: Architecture (`bin/factory approve`)
   - Verification:
     - command: ["bash", "tests/hooks.test.sh", "R5.AC1"]
       expect_output: "ok    criterion holds (script-event-hooks R5.AC1)"
@@ -193,9 +193,9 @@ Conventions of every task below:
     - `R5.AC6`: the approved span has `worktree` = `<factory>/wt/repo/feat` (the exporter of `otel-core-and-exporter` writes `<factory>` for `$F` in every exported text, `R4.AC8` of that feature; only the spool holds `$F`) and `commit_sha` equal to `git -C "$WT" rev-parse HEAD` read by the test before the call; the unchecked span has neither.
     - `R5.AC7`: `approve.sh` with no argument, `approve.sh feat bogus "$WT"` and `approve.sh feat design "$WT" extra` each exit 2, and the spool has no `walden.approve` line; contrast: the approved call then adds one.
 
-- [x] 5. Write a `delivery.preflight` span for each call of `bin/preflight-delivery.sh` that accepted its arguments, and name the item of a worktree
+- [x] 5. Write a `delivery.preflight` span for each call of `bin/factory preflight` that accepted its arguments, and name the item of a worktree
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R2.AC9`
-  - Design: Architecture (`bin/preflight-delivery.sh`, "The item of a worktree")
+  - Design: Architecture (`bin/factory preflight`, "The item of a worktree")
   - Verification:
     - command: ["bash", "tests/hooks.test.sh", "R6.AC1"]
       expect_output: "ok    criterion holds (script-event-hooks R6.AC1)"
@@ -287,9 +287,9 @@ Conventions of every task below:
     - `R8.AC4`: the stand-in's `agent start` always fails: `agents.py add <name>` exits 1 and is received as one log with `agent.action` `start-failed`, `severityText` `ERROR` and that `agent.name`. The four tries of `start_agent` make this check take about 12 seconds.
     - `R8.AC5`: `agents.py list`, `agents.py up --dry-run` and `agents.py add <name> --dry-run` leave the spool absent; contrast: `agents.py add <name>` then writes one line.
 
-- [x] 8. Close the round's telemetry from `bin/close.py`: a `round.closed` log, the daemon stopped, a final export with a bound
+- [x] 8. Close the round's telemetry from `bin/factory close`: a `round.closed` log, the daemon stopped, a final export with a bound
   - Requirements: `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `NFR3`, `NFR4`
-  - Design: Architecture (`bin/close.py` steps 1 to 4), Testability Matrix (`R9.AC8` gap line), Failure Modes And Tradeoffs
+  - Design: Architecture (`bin/factory close` steps 1 to 4), Testability Matrix (`R9.AC8` gap line), Failure Modes And Tradeoffs
   - Verification:
     - command: ["bash", "tests/hooks.test.sh", "R9.AC1"]
       expect_output: "ok    criterion holds (script-event-hooks R9.AC1)"
@@ -315,7 +315,7 @@ Conventions of every task below:
     - command: ["bash", "tests/hooks.test.sh", "R9.AC8"]
       expect_output: "ok    criterion holds (script-event-hooks R9.AC8)"
       covers: ["R9.AC8", "NFR4"]
-  - Notes: steps 1 to 4 of the design after the last line `bin/close.py` prints; no exception leaves `main`. The round as `tests/close.test.sh` makes it: a product made with `factory-init.sh --new-product`, a round started from it with `--product`, its locks in the scratch folder, `close.py` run with `HERDR_ENV` unset. Every daemon's pid, read from `state/telemetry/daemon.pid`, goes into `BG_PIDS` at once. Checks:
+  - Notes: steps 1 to 4 of the design after the last line `bin/factory close` prints; no exception leaves `main`. The round has a product made with `factory-init.sh --new-product`, a round started from it with `--product`, its locks in the scratch folder, and `bin/factory close` run with `HERDR_ENV` unset. Every daemon's pid, read from `state/telemetry/daemon.pid`, goes into `BG_PIDS` at once. Checks:
     - `R9.AC1`: a run that exits 0 is received as one log with `event.name` `round.closed`, whose `traceId` is the test's round `trace_id` of that factory (its real path and `ROUND`).
     - `R9.AC2`: worktrees and `board/STATUS.md` rows made as `tests/close.test.sh` makes them, so that the run prints `worktrees of wt/: 1 still needed, 2 not needed and still there, 0 removed`: the test finds that line in the output, and the log has `close.worktrees.needed` 1, `close.worktrees.unneeded` 2 and `close.worktrees.removed` 0, as integers.
     - `R9.AC3`: a factory without a product (exit 1) and `close.py --bogus` (exit 2) leave no `round.closed` line in the spool; contrast: the closing run then writes one.
@@ -370,10 +370,62 @@ Conventions of every task below:
     - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "OTEL_EXPORTER_OTLP_HEADERS=x-a=b", "OTEL_EXPORTER_OTLP_COMPRESSION=none", "OTEL_EXPORTER_OTLP_TIMEOUT=500", "OTEL_SERVICE_NAME=s", "OTEL_RESOURCE_ATTRIBUTES=a=b", "OTEL_SDK_DISABLED=false", "FACTORY_OTEL_CAPTURE=full", "bash", "-c", ". tests/lib.sh; for v in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE; do if [ -n \"${!v+set}\" ]; then echo \"still set: $v\"; exit 1; fi; done; echo lib.sh-unsets-the-otel-settings"]
       expect_output: "lib.sh-unsets-the-otel-settings"
       covers: ["R1.AC3"]
-    - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "FACTORY_OTEL_CAPTURE=full", "bash", "tests/run.sh", "with-lock", "approve", "preflight", "agents", "close"]
-      expect_output: "tests: all green"
+    - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "FACTORY_OTEL_CAPTURE=full", "bash", "tests/with-lock.test.sh"]
+      expect_output: " passed, 0 failed"
       covers: ["R1.AC3", "NFR2", "NFR3"]
       timeout: 15m
+    - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "FACTORY_OTEL_CAPTURE=full", "bash", "tests/agents.test.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["R1.AC3", "NFR2", "NFR3"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_ApproveDisabled$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC1_ApproveDisabled"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC2_ApproveTelemetrySpans$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC2_ApproveTelemetrySpans"
+      covers: ["R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC3_ApproveRejectedNoSpan$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC3_ApproveRejectedNoSpan"
+      covers: ["R5.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC6_ApproveUnwritable$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC6_ApproveUnwritable"
+      covers: ["NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_PreflightDisabled$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC1_PreflightDisabled"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC4_PreflightTelemetrySpans$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC4_PreflightTelemetrySpans"
+      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC5_PreflightRejectedNoSpan$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC5_PreflightRejectedNoSpan"
+      covers: ["R6.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC6_PreflightUnwritable$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC6_PreflightUnwritable"
+      covers: ["NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC7_ConcurrentSpoolAppends$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC7_ConcurrentSpoolAppends"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC1_EmitRoundClosedCounts$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC1_EmitRoundClosedCounts"
+      covers: ["R9.AC1", "R9.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC3_DaemonStopEnabledAndDisabled$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC3_DaemonStopEnabledAndDisabled"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup"
+      covers: ["R9.AC5", "R9.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero"
+      covers: ["R9.AC6", "R9.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2$", "./internal/cli"]
+      expect_output: "--- PASS: TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2"
+      covers: ["R9.AC3"]
     - command: ["env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "bash", "tests/hooks.test.sh"]
       expect_output: "ok    every criterion of script-event-hooks holds ("
       covers: ["NFR1", "C5"]
@@ -825,3 +877,68 @@ Conventions of every task below:
     - The usage comment of `scripts/with-lock.sh` gains the paragraph of the design after "The limits": the calls that wait for a resource take turns in the order in which they began to wait; a call takes a free lock only when no live call waits before it, so a call that asks while others wait goes behind them; a call that is gone loses its turn; `<resource>.queue` holds one file per waiting call, named by its turn and holding `<pid> <factory folder>`, linked from the call's own file `.<resource>.queue.<pid>` of the lock folder; a file of either kind whose process is not a waiting `with-lock.sh` can be removed by hand, and while the lock is free the waiting line names the first file that the calls wait for; a call of an older `with-lock.sh` does not see the queue. The sentence on the files of the lock folder names `<resource>.queue` and `.<resource>.queue.<pid>`.
     - `CHANGELOG.md`, under `[Unreleased]`, `### Changed`: one line that says that `bin/with-lock.sh` gives a busy lock to the call that has waited longest, that a call that releases a lock and asks for it again waits behind the calls already waiting, that a waiting call that has ended loses its turn, and that a factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`. The second step looks for that line anywhere in the file, so item D's rename of `[Unreleased]` to `[0.3.1]` keeps it (design, Shared files).
     - The third step is the feature's own end-to-end proof: the whole file, the checks of before, the sixteen functions of `R13` and the seven of `R15`, which prints the line of `R15.AC7` last and exits 0 only when every check passed (about 110 seconds). It is not the whole suite. The steps of tasks 20 and 22, which expect the lines of `R13.AC11` and `R13.AC16`, still hold.
+
+- [x] 27. Switch `tests/hooks.test.sh` and `tests/with-lock.test.sh` to `bin/factory approve`, `bin/factory preflight`, `bin/factory close`, and `bin/factory status` (revision `readers-out`)
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC9`, `R2.AC11`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `R10.AC6`, `R14.AC1`, `R14.AC3`
+  - Design: Architecture (revision `readers-out`, "`bin/factory approve`", "`bin/factory preflight`", "`bin/factory close`", "Tests"), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R2.AC5`–`R2.AC7`, `R5`, `R6`, `R9`, `R14.AC1`)
+  - Notes: Update `tests/hooks.test.sh` to use the subcommand-aware JSON stand-in `walden` (with toggleable failing `walden status`), populate `board/events.jsonl` via `bin/factory item add`, `bin/factory assign`, and `bin/factory review submit` (using orchestrator/reviewer rows in `team.tsv` and `state/panes.tsv`), update `six_setup` and `six` (covering `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`) to invoke `bin/factory approve`, `bin/factory preflight`, and `bin/factory close`, make one new commit (`HEAD_AFTER`) in `$WT` before Call 3 of `three_approvals` to bypass `a.done()` idempotency (`R5.AC1`, `R5.AC6` with `NOPE` contrast), update `R6` to `bin/factory preflight` and `R9` to `bin/factory close` (including `c_R9_AC8` printing `ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)`), and update `tests/with-lock.test.sh` to call `bin/factory status`. Task 10 replaces `bash tests/run.sh with-lock approve preflight agents close` with direct `tests/with-lock.test.sh`, `tests/agents.test.sh`, and individual `factory-checks`/`factory-close` Go tests.
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'bin/(approve\\.sh|preflight-delivery\\.sh|close\\.py|status\\.py)' tests/hooks.test.sh tests/with-lock.test.sh; then exit 1; fi; echo 'hooks.test.sh and with-lock.test.sh use bin/factory'"]
+      expect_output: "hooks.test.sh and with-lock.test.sh use bin/factory"
+      covers: ["R5.AC1", "R6.AC1", "R9.AC1"]
+    - command: ["bash", "tests/hooks.test.sh", "R1.AC1", "R1.AC2", "R2.AC1", "R2.AC4", "R2.AC5", "R2.AC6", "R2.AC7", "R2.AC9", "R2.AC11", "R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6", "R5.AC7", "R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R9.AC1", "R9.AC2", "R9.AC3", "R9.AC4", "R9.AC5", "R9.AC6", "R9.AC7", "R9.AC8", "R10.AC6", "R14.AC1", "R14.AC3"]
+      expect_output: " passed, 0 failed"
+      covers: ["R1.AC1", "R1.AC2", "R2.AC1", "R2.AC4", "R2.AC5", "R2.AC6", "R2.AC7", "R2.AC9", "R2.AC11", "R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6", "R5.AC7", "R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R9.AC1", "R9.AC2", "R9.AC3", "R9.AC4", "R9.AC5", "R9.AC6", "R9.AC7", "R9.AC8", "R10.AC6", "R14.AC1", "R14.AC3"]
+      timeout: 15m
+    - command: ["bash", "tests/with-lock.test.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["R1.AC3"]
+      timeout: 15m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_ApproveDisabled$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC1_ApproveDisabled"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC2_ApproveTelemetrySpans$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC2_ApproveTelemetrySpans"
+      covers: ["R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC3_ApproveRejectedNoSpan$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC3_ApproveRejectedNoSpan"
+      covers: ["R5.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC6_ApproveUnwritable$", "./internal/cli"]
+      expect_output: "--- PASS: TestChecks_R8_AC6_ApproveUnwritable"
+      covers: ["R2.AC5", "R2.AC6", "R2.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_PreflightDisabled$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC1_PreflightDisabled"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC4_PreflightTelemetrySpans$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC4_PreflightTelemetrySpans"
+      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC5_PreflightRejectedNoSpan$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC5_PreflightRejectedNoSpan"
+      covers: ["R6.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC6_PreflightUnwritable$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC6_PreflightUnwritable"
+      covers: ["R2.AC5", "R2.AC6", "R2.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC7_ConcurrentSpoolAppends$", "./internal/checks"]
+      expect_output: "--- PASS: TestChecks_R8_AC7_ConcurrentSpoolAppends"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC1_EmitRoundClosedCounts$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC1_EmitRoundClosedCounts"
+      covers: ["R9.AC1", "R9.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC3_DaemonStopEnabledAndDisabled$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC3_DaemonStopEnabledAndDisabled"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero"
+      covers: ["R9.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup"
+      covers: ["R9.AC5", "R9.AC8"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero"
+      covers: ["R9.AC6", "R9.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2$", "./internal/cli"]
+      expect_output: "--- PASS: TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2"
+      covers: ["R9.AC3"]

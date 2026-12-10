@@ -9,86 +9,48 @@ new_factory
 cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"
 if ! new_repo app feat-a; then fail "a worktree for the item"; finish; fi
 
-status() { env -u HERDR_ENV "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1; }
+status() { env -u HERDR_ENV "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
 sha() { git -C "$WT" rev-parse --short HEAD; }
-# phase <phase> [<feature cell>]: STATUS.md with the item A1 in that phase. Without a second
-# argument the Feature cell is the name of the worktree, between backticks.
-phase() {
-  local cell=${2:-}
-  if [ -z "$cell" ]; then cell='`feat-a`'; fi
-  awk -v row="| 1 | A1 | $cell | $1 | t-implementer | |" '
-    { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
-}
 # closing <words that start the line>: the closing line that the reviewer's role gives, as
 # it is written there between backticks. The longest one wins: it has the optional part.
 closing() {
   grep -o "\`$1[^\`]*\`" "$F/roles/reviewer.md" | tr -d '`' | awk '{ if (length($0) > length(best)) best = $0 } END { print best }'
 }
-# fill <template> <sha> <majors>: the line an agent writes from it.
-fill() {
-  printf '%s\n' "$1" | sed -e 's/ \[<repo>=<sha>\]//' -e 's/<item>/A1/' -e 's/<repo>/app/g' -e "s/<sha>/$2/g" \
-    -e 's/<n> blocker/0 blocker/' -e "s/<n> major/$3 major/" -e 's/<n> minor/2 minor/'
-}
 board() { cp "$F/board/_ITEM.md" "$F/board/A1-feat-a.md"; }
 say() { printf '%s\n' "$1" >> "$F/board/A1-feat-a.md"; }
 
-# --- The reviewer's closing lines: roles/reviewer.md, bin/status.py, bin/metrics.py ------
+# --- The reviewer's closing lines and Findings table: roles/reviewer.md, board/_ITEM.md --
 
 REVIEW=$(closing "DONE <item> review @")
 DELTA=$(closing "DONE <item> delta @")
+ROUND0=$(closing "DONE <item> round 0 @")
 expect_grep "the reviewer's role gives a closing line that names commits" '^DONE <item> review @ <repo>=<sha>.*<n> blocker, <n> major, <n> minor$' <(echo "$REVIEW")
 expect_grep "the reviewer's role gives a closing line for a delta pass" '^DONE <item> delta @ <repo>=<sha>: clean$' <(echo "$DELTA")
-
-board; phase ready
-reviewed=$(sha)
-say "$(fill "$REVIEW" "$reviewed" 0)"
-status
-expect_no_grep "status.py reads the commit of that closing line" '^  ! A1' "$SCRATCH/status.out"
-echo "a fix" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "a fix"
-status
-expect_grep "and says when the worktree moved past it" "^  ! A1: app is at $(sha), the last review saw $reviewed" "$SCRATCH/status.out"
-say "$(fill "$DELTA" "$(sha)" 0)"
-status
-expect_no_grep "status.py reads the commit of the delta line" '^  ! A1' "$SCRATCH/status.out"
-
-board; phase review
-say "$(fill "$REVIEW" 1111111 1)"; say "$(fill "$REVIEW" 2222222 1)"; say "$(fill "$REVIEW" 3333333 1)"
-status
-expect_grep "status.py reads the findings of that closing line" '^  ! A1: the last 3 rounds each found' "$SCRATCH/status.out"
-say "$(fill "$DELTA" 4444444 0)"
-"$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
-expect_grep "metrics.py counts three rounds, one delta pass, three majors and six minors" \
-  '^\| A1 \| feat-a \| .* \| 4 \| 0 \| 3 \| 1 \| 0 \| 3 \| 6 \|$' "$SCRATCH/metrics.out"
-
-# --- The closing line of a critical reading: roles/reviewer.md, bin/approve.sh, bin/status.py, bin/metrics.py
-
-ROUND0=$(closing "DONE <item> round 0 @")
 expect_grep "the reviewer's role gives a closing line for a critical reading" '^DONE <item> round 0 @ <repo>=<sha>: <n> blocker, <n> major, <n> minor$' <(echo "$ROUND0")
-# A design in review on its requirements, and a stand-in for walden that approves whatever
-# it is asked.
-mkdir -p "$WT/.walden/specs/feat-a" "$SCRATCH/standin"
-printf '%s\n' "---" "status: approved" "---" "The requirements." > "$WT/.walden/specs/feat-a/requirements.md"
-printf '%s\n' "---" "status: in-review" "---" "The design." > "$WT/.walden/specs/feat-a/design.md"
-tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "design in review"
-printf '%s\n' '#!/bin/sh' 'exit 0' > "$SCRATCH/standin/walden"; chmod +x "$SCRATCH/standin/walden"
-approve() { ( cd "$WT" && PATH="$SCRATCH/standin:$PATH" "$F/bin/approve.sh" feat-a design ) > "$SCRATCH/approve.out" 2>&1; }
 
-board; phase "round 0"
-say "$(fill "$ROUND0" "$(sha)" 1)"
-approve
-expect_eq "approve.sh reads the findings of that closing line, and refuses a major" "$?" "1"
-say "$(fill "$ROUND0" "$(sha)" 0)"
-approve
-expect_eq "approve.sh reads its commit, and approves the text of that commit" "$?" "0"
-board
-say "$(fill "$ROUND0" 1111111 1)"; say "$(fill "$ROUND0" 2222222 1)"; say "$(fill "$ROUND0" 3333333 1)"
-status
-expect_grep "status.py counts the readings among the rounds" '^  ! A1: the last 3 rounds each found' "$SCRATCH/status.out"
-"$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
-expect_grep "metrics.py counts three readings as three rounds, with three majors and six minors" \
-  '^\| A1 \| feat-a \| .* \| 3 \| 0 \| 3 \| 0 \| 0 \| 3 \| 6 \|$' "$SCRATCH/metrics.out"
-
-# --- The Findings table: board/_ITEM.md, roles/reviewer.md, bin/status.py ----------------
+# A subcommand-aware JSON stand-in for walden that approves whatever it is asked.
+mkdir -p "$SCRATCH/standin"
+cat > "$SCRATCH/standin/walden" <<'STUB'
+#!/bin/sh
+case "$1" in
+  status)
+    printf '{"ok":true,"result":{"documents":[{"name":"requirements.md","status":"in-review","fresh":true},{"name":"design.md","status":"in-review","fresh":true},{"name":"tasks.md","status":"in-review","fresh":true}]}}\n'
+    exit 0
+    ;;
+  review)
+    echo "Summary: review gate approved"
+    exit 0
+    ;;
+  release)
+    echo "RELEASABLE"
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+STUB
+chmod +x "$SCRATCH/standin/walden"
 
 ROW=$(grep -E '^\| <round>\.<number> \|' "$F/board/_ITEM.md")
 expect_grep "the item's board gives the row of a finding, with its owner and its state" \
@@ -107,20 +69,7 @@ put() {
   mv "$SCRATCH/board.new" "$F/board/A1-feat-a.md"
 }
 
-board; phase review
-status
-expect_no_grep "status.py does not take the row of the template for a finding" 'have no owner' "$SCRATCH/status.out"
-put "$(row t-implementer open)"
-status
-expect_no_grep "status.py reads the owner of a finding" 'have no owner' "$SCRATCH/status.out"
-board; put "$(row "" open)"
-status
-expect_grep "and says when the cell is empty" '^  ! A1: 1 finding\(s\) of its reviews have no owner \(1\.2\)' "$SCRATCH/status.out"
-board; put "$(row "" "$(printf '%s\n' "$CLOSED" | sed 's/<sha>/abc1234/')")"
-status
-expect_no_grep "a finding closed as the role writes it needs no owner" 'have no owner' "$SCRATCH/status.out"
-
-# --- The lines of STATUS.md: board/STATUS.md, bin/status.py, bin/metrics.py --------------
+# --- The lines of STATUS.md: board/STATUS.md ---------------------------------------------
 
 # given <words that start it>: a line that the template of STATUS.md gives between backticks.
 given() { grep -o "\`$1[^\`]*\`" "$SCRATCH/STATUS.template" | tr -d '`' | head -n 1; }
@@ -132,43 +81,8 @@ expect_grep "the template gives the line of a question, with its risk and who wa
 expect_grep "the template gives the line of a choice taken by default" 'Decided by default: ' <(echo "$DEFAULT")
 expect_grep "both put the audience field right after the bracket, never inside it" '^- \*\*<n>\*\* \(YYYY-MM-DD HH:MM, <item>\) — for <operator\|assistant>: <the question>' <(echo "$QUESTION"; echo "$DEFAULT")
 
-# The answer came at 16:00 to a question asked at 10:00.
-decision=$(printf '%s\n' "$DECISION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/7/' -e 's/<the decision>/A/')
-question=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which contract?/')
-default=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<operator|assistant>/assistant/' -e 's/<the question>/Which name?/')
-# The names of the awk variables avoid "default", which gawk reserves.
-awk -v decision="$decision" -v question="$question" -v chosen="$default" '
-  /^## Waiting on the operator/ { print decision; print "" }
-  { print }
-  /^### Blocking/ { print ""; print question }
-  /^### Non-blocking/ { print ""; print chosen }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
-"$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
-expect_grep "metrics.py reads the mark of the decision" '^- Operator: 1 decisions recorded: 1 as recommended, 0 changed\.' "$SCRATCH/metrics.out"
-expect_grep "metrics.py reads the question and the choice taken by default" 'Still open: 1 blocking, 1 non-blocking questions, 1 of them decided by default\.$' "$SCRATCH/metrics.out"
-expect_grep "metrics.py reads the two times of the decision" '1 timed; the median came after 6\.0 hours' "$SCRATCH/metrics.out"
-status
-expect_grep "status.py counts them" '^== Waiting on the operator: 1 blocking, 1 non-blocking$' "$SCRATCH/status.out"
-expect_grep "status.py prints the blocking question" '^  8 \(2026-11-20 17:00, A1\) — for operator: Which contract\?' "$SCRATCH/status.out"
-
-# --- The Feature cell of the Items table: board/STATUS.md, bin/status.py, bin/approve.sh ---
-
-# The cell is taken from the template as it is written there: the name, then a note. The
-# template once gave the path of the worktrees where it meant their name, and an orchestrator
-# wrote the path: bin/approve.sh refused three approvals.
 CELL=$(given '<name> (Walden: ')
 expect_eq "the template gives a Feature cell: the name of the worktrees, then a note" "$CELL" "<name> (Walden: <feature>, revision)"
-cell=$(printf '%s\n' "$CELL" | sed -e 's/<name>/feat-a/' -e 's/<feature>/another-name/')
-board; phase ready "$cell"
-reviewed=$(sha)
-say "$(fill "$REVIEW" "$reviewed" 0)"
-echo "a second fix" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "a second fix"
-status
-expect_grep "status.py finds the worktree of a row written that way" "^  ! A1: app is at $(sha), the last review saw $reviewed" "$SCRATCH/status.out"
-expect_no_grep "and does not say that the cell names no worktree" 'no worktree wt/' "$SCRATCH/status.out"
-phase "round 0" "$cell"
-say "$(fill "$ROUND0" "$(sha)" 0)"
-approve
-expect_eq "and approve.sh finds its item" "$?" "0"
 
 # --- The closing lines of PLAN.md and of the roles: bin/wait.py ---------------------------
 # Who is working is asked to Herdr: a stand-in answers that the session has no agents.
@@ -193,62 +107,18 @@ while IFS= read -r line; do
 done < "$SCRATCH/closings"
 expect_eq "each of the $count closing lines of PLAN.md and the roles ends the wait of the orchestrator" "$unseen" ""
 
-# --- The line of an event: board/STATUS.md -------------------------------------------------
+# --- The templates of STATUS.md: phases, columns, event line ------------------------------
 
-in_herdr() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1; }
-EVENT=$(given '- YYYY-MM-DD HH:MM — <event>')
-expect_eq "the template of STATUS.md gives the line of an event" "$EVENT" "- YYYY-MM-DD HH:MM — <event>"
-# event <time> <what happened>: a log line in the form of the template, at the end of STATUS.md.
-event() { printf '%s\n' "$EVENT" | sed -e "s/YYYY-MM-DD HH:MM/$1/" -e "s/<event>/$2/" >> "$F/board/STATUS.md"; }
-phase review
-
-# --- The data of bin/status.py --json: board/STATUS.md, bin/status.py ---------------------------
-# A page shows the factory from this data, without reading the board a second time. What the
-# data has is what the template of STATUS.md tells the orchestrator to write: the phases, the
-# columns of the Items table, the line of a question and the line of an event.
-
-data() { env -u HERDR_ENV "$F/bin/status.py" --json > "$SCRATCH/status.json" 2> /dev/null; }
+in_herdr() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
+data() { env -u HERDR_ENV "$F/bin/factory" status --json > "$SCRATCH/status.json" 2> /dev/null; }
 json() { json_of "$SCRATCH/status.json" "$1"; }
 
+EVENT=$(given '- YYYY-MM-DD HH:MM — <event>')
+expect_eq "the template of STATUS.md gives the line of an event" "$EVENT" "- YYYY-MM-DD HH:MM — <event>"
 PHASES=$(grep '^Phases: ' "$SCRATCH/STATUS.template")
 expect_grep "the template gives the phases of an item" '^Phases: queued, .*, delivered\.$' <(echo "$PHASES")
-unknown=""; count=0
-while IFS= read -r word; do
-  count=$((count + 1))
-  phase "$word — a detail after it"
-  data
-  if [ "$(json 'd["items"][0]["step"]')" != "$word" ]; then unknown="$unknown [$word]"; fi
-done < <(printf '%s\n' "$PHASES" | sed -e 's/^Phases: //' -e 's/\.$//' | tr ',' '\n' | sed 's/^ *//')
-expect_eq "each of the $count phases of the template is the step of an item that is in it" "$unknown" ""
-phase "waiting for something that is no phase"
-data
-expect_eq "a Phase cell that starts with none of them has no step" "$(json 'd["items"][0]["step"]')" ""
-
 HEADER=$(grep -E '^\| # \| Item ' "$SCRATCH/STATUS.template")
 expect_eq "the template gives the columns of the Items table" "$HEADER" "| # | Item | Feature | Phase | Holder | Waiting for |"
-# shellcheck disable=SC2016  # the backticks are the table's
-awk -v row='| 1 | A1 | `feat-a` | review | t-reviewer | the answer to question 8 |' '
-  { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
-data
-expect_eq "status.py --json reads who holds an item, and what it waits for, from the last two" \
-  "$(json '[d["items"][0]["holder"], d["items"][0]["waiting_for"]]')" '["t-reviewer", "the answer to question 8"]'
-
-awk -v question="$question" -v chosen="$default" '
-  { print }
-  /^### Blocking/ { print ""; print question }
-  /^### Non-blocking/ { print ""; print chosen }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
-data
-expect_eq "status.py --json reads the number, the time and the item of a question written as the template says" \
-  "$(json '[d["waiting"]["blocking"][0][key] for key in ("number", "asked", "item")]')" '["8", "2026-11-20 17:00", "A1"]'
-expect_eq "and its text is whole, with the field of the audience in it" "$(json 'd["waiting"]["blocking"][0]["text"][:29]')" "for operator: Which contract?"
-expect_eq "with the audience that the template's field names, for a question and for a choice taken by default" \
-  "$(json '[d["waiting"]["blocking"][0]["audience"], d["waiting"]["non_blocking"][0]["audience"]]')" '["operator", "assistant"]'
-expect_eq "it reads those of a choice taken by default too" \
-  "$(json '[d["waiting"]["non_blocking"][0][key] for key in ("number", "asked", "item")]')" '["9", "2026-11-20 17:10", "A1"]'
-event "2026-11-21 10:00" "A1 ready"
-data
-expect_eq "status.py --json reads the time and the text of an event written as the template says" \
-  "$(json 'd["events"][-1]')" '{"at": "2026-11-21 10:00", "text": "A1 ready"}'
 
 # --- The lines that the telemetry reads: board/STATUS.md, board/_ITEM.md, RETRO.md, roles/orchestrator.md ---
 # Each line is taken from the template or the role, filled in, and written where an agent writes it. A
@@ -273,8 +143,78 @@ tele() {
     OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$R5_PORT" "$@"
 }
 
-# STATUS.md: one item per phase of the template's list. A1 is in spec, with the Feature cell of the template.
+# Build a valid canonical board/events.jsonl covering all 10 phases of assets/factory/board/STATUS.md
+# (with P9 merge.done before delivery.merged and P8 merge.done after delivery.merged), verified read-only
+# by bin/factory log verify, before writing the template-filled board/STATUS.md for R5.AC2-R5.AC4.
 PHASE_LIST=$(sed -n 's/^Phases: \(.*\)\.$/\1/p' "$SCRATCH/STATUS.template" | tr ',' '\n' | sed 's/^ *//')
+python3 -B - "$F/board/events.jsonl" "$PHASE_LIST" <<'PY'
+import json, sys
+out, phases = sys.argv[1], [p.strip() for p in sys.argv[2].splitlines() if p.strip()]
+events = []
+seq = 0
+def emit(typ, item, actor, data):
+    global seq
+    seq += 1
+    events.append({
+        "seq": seq, "at": "2026-11-20T10:%02d:00.000Z" % (seq % 60), "actor": actor,
+        "type": typ, "item": item or None, "ref": None, "data": data, "text": "",
+    })
+emit("log.opened", "", "factory", {"format": 1, "round": "test-round", "version": "0.4.0"})
+def add_item(item, feat):
+    emit("item.added", item, "t-orchestrator", {
+        "title": "Item " + item, "kind": "feature", "source": "test", "feature": feat,
+        "worktrees": [{"repo": "app", "path": "wt/app/" + feat, "branch": feat, "base": "origin/main"}],
+    })
+# Map each phase word to an item id, placing delivered before delivery.merged and integrated after it.
+n = 0
+items = []
+for word in phases:
+    if word == "spec":
+        items.append(("A1", "feat-a", word))
+    else:
+        n += 1
+        items.append(("P%d" % n, "feat-p%d" % n, word))
+tree40 = "0123456789abcdef0123456789abcdef01234567"
+for item, feat, word in items:
+    if word == "delivered":
+        add_item(item, feat)
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
+        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
+        emit("merge.done", item, "assistant", {"repo": "app", "commit": "0123abc", "tree": tree40, "as_predicted": True})
+emit("delivery.merged", "", "assistant", {"head": "0123abc"})
+for item, feat, word in items:
+    if word == "delivered":
+        continue
+    add_item(item, feat)
+    if word == "queued":
+        pass
+    elif word == "preparation":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "preparation"})
+    elif word == "reproduction":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "reproduction"})
+    elif word == "spec":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-spec", "step": "spec"})
+    elif word == "round 0":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-reviewer", "step": "round0", "on": "design"})
+    elif word == "implementation":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
+    elif word == "review":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-reviewer", "step": "review", "on": "code"})
+    elif word == "ready":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
+        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
+    elif word == "integrated":
+        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
+        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
+        emit("merge.done", item, "assistant", {"repo": "app", "commit": "0123abc", "tree": tree40, "as_predicted": True})
+with open(out, "w", encoding="utf-8") as h:
+    for e in events:
+        h.write(json.dumps(e, separators=(",", ":")) + "\n")
+PY
+"$F/bin/factory" log verify > "$SCRATCH/r5-verify.out" 2>&1
+expect_eq "board/events.jsonl for R5.AC7 passes bin/factory log verify ($OT R5.AC7)" "$?" "0"
+
+# STATUS.md: one item per phase of the template's list. A1 is in spec, with the Feature cell of the template.
 CELL5=$(printf '%s\n' "$CELL" | sed -e 's/<name>/feat-a/' -e 's/<feature>/feat-a/')
 n=0; : > "$SCRATCH/r5rows"
 while IFS= read -r word; do
@@ -386,8 +326,8 @@ expect_eq "the lock.run span of a call in wt/app/feat-a is in the trace of A1 ($
   "$(q5 'print([s["traceId"] == tid("A1") for s in spans if s["name"] == "lock.run"])')" "[True]"
 r5_close R5.AC8
 
-# --- The row of the Repositories table: PLAN.md, bin/close.py -------------------------------
-# bin/close.py takes the paths of the operator's checkouts out of what the product keeps of
+# --- The row of the Repositories table: PLAN.md, bin/factory close --------------------------
+# bin/factory close takes the paths of the operator's checkouts out of what the product keeps of
 # a round. When the worktrees of a repository are gone, the plan is what still names its
 # checkout: the row is taken from the template as it is written there, and filled.
 
@@ -398,8 +338,8 @@ row=$(printf '%s\n' "$REPO" | sed -e 's/<short name>/docs/' -e "s|<absolute path
 awk -v row="$row" '{ print } /^\| <short name> \|/ { print row }' "$F/PLAN.md" > "$SCRATCH/PLAN.new" && cp "$SCRATCH/PLAN.new" "$F/PLAN.md"
 echo "- 2026-11-21 10:00 · t-orchestrator · the guide is at $SCRATCH/elsewhere/docs/guide.md · board/STATUS.md" >> "$F/RETRO.md"
 "$SKILL/scripts/factory-init.sh" --new-product "$SCRATCH/product" > /dev/null 2>&1
-env -u HERDR_ENV "$F/bin/close.py" --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
-expect_grep "close.py reads the checkout of a row written that way, and takes its path out of what the product keeps" \
+env -u HERDR_ENV "$F/bin/factory" close --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
+expect_grep "bin/factory close reads the checkout of a row written that way, and takes its path out of what the product keeps" \
   'the guide is at <the checkout of docs>/guide\.md' "$SCRATCH/product/rounds/test-round/RETRO.md"
 
 
@@ -423,7 +363,7 @@ while IFS= read -r line; do
   # the usage line is what tells.
   # shellcheck disable=SC2086  # the command is one word or two
   "$F/bin/factory" $command --help > "$SCRATCH/usage" 2>&1
-  if ! head -n 1 "$SCRATCH/usage" | grep -q -E "^usage: factory $command( |\$)" || grep -q '^commands:$' "$SCRATCH/usage"; then
+  if ! grep -q -E "^usage: factory $command( |\$)" <<< "$(head -n 1 "$SCRATCH/usage")" || grep -q '^commands:$' "$SCRATCH/usage"; then
     unknown="$unknown [$command]"; continue
   fi
   while IFS= read -r option; do
@@ -439,9 +379,9 @@ expect_eq "no skill tells an agent to write on a board by hand" "$(cat "$SCRATCH
 expect_grep "the spec agent closes the requirements whoever approves them" \
   '^4\. \*\*Requirements\.\*\*.* Whoever approves, commit, close `requirements` and end your turn' "$F/roles/spec.md"
 
-# --- A round, run with what the roles give: roles, bin/factory, bin/status.py, bin/approve.sh ---
+# --- A round, run with what the roles give: roles, bin/factory ------------------------------
 # The commands and the two JSON files are taken from the roles, filled in, and run in a
-# factory of their own, each from the pane of its agent. What the scripts of the factory read
+# factory of their own, each from the pane of its agent. What bin/factory reads
 # is then what the binary wrote.
 
 F="$SCRATCH/commands"
@@ -493,7 +433,7 @@ document() {
   printf '%s\n' "---" "status: $2" "---" "The $1." > "$WT/.walden/specs/feat-b/$1.md"
   tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "$1 $2"
 }
-approve_b() { ( cd "$WT" && PATH="$SCRATCH/standin:$PATH" "$F/bin/approve.sh" feat-b "${1:-design}" ) > "$SCRATCH/approve.out" 2>&1; }
+approve_b() { ( cd "$WT" && env -u HERDR_PANE_ID PATH="$SCRATCH/standin:$PATH" "$F/bin/factory" approve A1 "${1:-design}" ) > "$SCRATCH/approve.out" 2>&1; }
 ASSIGN=$(named orchestrator 'assign <item>')
 assign() { printf '%s\n' "$ASSIGN" | fills -e "s/<agent>/$1/" -e "s/<step>/$2/"; }
 close_spec() { named spec 'done' | fills -e "s/<step>/$1/" -e "s/<sha>/$(sha)/"; }
@@ -531,31 +471,31 @@ run "the reviewer's command takes the round file of the role" p4 "$SUBMIT"
 expect_grep "it writes the closing line of a critical reading as the role gives it" \
   "^DONE A1 round 0 @ lib=$(sha): 0 blocker, 1 major, 0 minor$" "$F/board/A1-feat-b.md"
 approve_b
-expect_eq "approve.sh reads that board and refuses the major" "$?" "1"
+expect_eq "bin/factory approve reads the round 0 and refuses the major" "$?" "1"
 run "a second reading is handed out" p1 "$(assign t-reviewer round0) --on design"
 round_file 0 design "0.1" none
 run "it closes the finding" p4 "$SUBMIT"
 expect_grep "whose state becomes the one the role gives" "^\| 0\.1 \| major \| .* \| t-spec \| closed @ $(sha) \|$" "$F/board/A1-feat-b.md"
 approve_b
-expect_eq "and approve.sh approves the design" "$?" "0"
+expect_eq "and bin/factory approve approves the design" "$?" "0"
 
 QUESTION_JSON=$(grep -o '`{"audience": [^`]*}`' "$F/roles/orchestrator.md" | head -n 1 | tr -d '`')
 printf '%s\n' "$QUESTION_JSON" > "$SCRATCH/question.json"
 run "the orchestrator's command takes the question file of the role" p1 \
   "$(named orchestrator 'ask --file' | fills -e "s|<question.json>|$SCRATCH/question.json|")"
 data
-expect_eq "status.py reads the question that the binary wrote, and who it is for" \
+expect_eq "bin/factory status reads the question that the binary wrote, and who it is for" \
   "$(json '[[q["number"], q["audience"], q["item"]] for q in d["waiting"]["blocking"]]')" '[["1", "operator", "A1"]]'
 run "the assistant answers it" assistant 'answer 1 --text "A" --by operator'
-"$F/bin/metrics.py" > "$SCRATCH/metrics.out" 2>&1
-expect_grep "metrics.py reads the decision" '^- Operator: 1 decisions recorded: 1 as recommended, 0 changed\.' "$SCRATCH/metrics.out"
+"$F/bin/factory" metrics > "$SCRATCH/metrics.out" 2>&1
+expect_grep "bin/factory metrics reads the decision" '^- Operator: 1 decisions recorded: 1 as recommended, 0 changed\.' "$SCRATCH/metrics.out"
 
 run "the orchestrator's command holds the round" p1 "$(named orchestrator hold | sed 's/<why>/the budget is reached/')"
 in_herdr
-expect_grep "status.py reads the line of the hold" '^  ! the factory is paused since ' "$SCRATCH/status.out"
+expect_grep "bin/factory status reads the line of the hold" '^  ! the factory is paused since ' "$SCRATCH/status.out"
 run "and resumes it" p1 "$(named orchestrator resume)"
 in_herdr
-expect_no_grep "status.py reads the line of the resume" 'the factory is paused' "$SCRATCH/status.out"
+expect_no_grep "bin/factory status reads the line of the resume" 'the factory is paused' "$SCRATCH/status.out"
 run "the orchestrator's command records a signal" p1 "$(named orchestrator signal | sed -e 's/<fact>/a proof could not run/' -e 's/<source>/board of A1/')"
 expect_grep "RETRO.md has it, in the shape of the template" '^- [0-9-]+ [0-9:]+ · t-orchestrator · a proof could not run · board of A1$' "$F/RETRO.md"
 
@@ -602,8 +542,8 @@ run "the reviewer submits it with the key of the role" p4 "$SUBMIT"
 expect_grep "which writes the closing line of a delta pass as the role gives it" "^DONE A1 delta @ lib=$(sha): clean$" "$F/board/A1-feat-b.md"
 run "the orchestrator's command asks for the merge" p1 "$(named orchestrator 'merge request' | fills)"
 data
-expect_eq "status.py reads the item as ready" "$(json 'd["items"][0]["step"]')" "ready"
-expect_no_grep "and finds the reviewed commit at the head of the worktree" '^  ! A1' <(env -u HERDR_ENV "$F/bin/status.py" 2>&1)
+expect_eq "bin/factory status reads the item as ready" "$(json 'd["items"][0]["step"]')" "ready"
+expect_no_grep "and finds the reviewed commit at the head of the worktree" '^  ! A1' <(env -u HERDR_ENV "$F/bin/factory" status 2>&1)
 
 run "the orchestrator hands out the manual test" p1 'assign --to t-tester --step test'
 run "the tester's command pauses it" p5 "$(named tester 'paused --step test' | sed 's/<the next step>/step 3/')"

@@ -46,7 +46,7 @@ func (f *fixture) showsNothing(pane string) {
 	f.t.Helper()
 	w := f.start(pane, "--limit", "60")
 	w.goesOn()
-	w.advance(time.Minute) // NFR4 bound
+	w.advance(time.Minute) // clock-bound
 	if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
 		f.t.Fatalf("the next wait: %d %q %q", r.code, r.stdout, r.stderr)
 	}
@@ -68,7 +68,7 @@ func TestWait_R7_AC3_NoPromptWhileWaiting(t *testing.T) {
 
 func TestWait_R7_AC4_PromptWithoutWait(t *testing.T) {
 	for name, end := range map[string]func(w *running){
-		"after a wait at its limit": func(w *running) { w.advance(time.Minute) }, // NFR4 bound
+		"after a wait at its limit": func(w *running) { w.advance(time.Minute) }, // clock-bound
 		"after a stopped wait":      func(w *running) { w.signals <- syscall.SIGTERM },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestWait_R7_AC6_UnderLock(t *testing.T) {
 		if actor != orch {
 			t.Fatalf("waits for the lock of %s", actor)
 		}
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatal("the answer did not reach the lock")
 	}
 	answer.goesOn()
@@ -179,7 +179,7 @@ func TestWait_R7_AC7_MarkAfterLock(t *testing.T) {
 		if actor != orch {
 			t.Fatalf("waits for the lock of %s", actor)
 		}
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatal("the wait did not reach its lock")
 	}
 	// The wait is about to block in its lock: it has not marked itself.
@@ -213,13 +213,13 @@ func TestWait_R7_AC9_Fallback(t *testing.T) {
 		f.clock = nil
 		answer := f.launch(noPane, answerThree...)
 		until(t, "the limit of the lock to be asked", func() bool {
-			return f.clock.Count(10*time.Second) == 1 // NFR4 bound
+			return f.clock.Count(10*time.Second) == 1 // clock-bound
 		})
 		answer.goesOn()
 		if n := promptsTo(f, orch); n != 0 {
 			t.Fatalf("%d prompts before the limit", n)
 		}
-		f.clock.Advance(10 * time.Second) // NFR4 bound
+		f.clock.Advance(10 * time.Second) // clock-bound
 		r := answer.result()
 		lock := filepath.Join("state", "cursors", orch+".lock")
 		if r.code != 0 || !strings.Contains(r.stderr, "warning") || !strings.Contains(r.stderr, lock) {

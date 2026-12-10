@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-08T08:39:42Z
-last_modified: 2026-12-08T08:40:36Z
-approved_fingerprint: sha256:4d83e7483b04156809d9db72e073a2b254f4dfa2954646cf1a556f2611ecc06d
+approved_at: 2026-12-09T20:45:01Z
+last_modified: 2026-12-09T20:45:01Z
+approved_fingerprint: sha256:d9c23833b1d84790f0180da9b8245c0da93c5188ad6a67c4b4e1f836cc52da8a
 source_design_approved_at: 2026-12-08T07:04:19Z
 source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
 ---
@@ -27,7 +27,7 @@ Conventions of every task below:
   - `R4.AC3` (tasks 3 and 7): the zone of the report is a fixed UTC+05:45, the assignment at 14:56Z, the report `since 20:41`, after a check that the offset of `time.Local` at that instant is not +05:45. So a report formatted in `time.Local` fails on every machine, CI or not (review finding 0.56).
   - `R9.AC1` with the default zone (task 11): see "Notes on some tests".
 - **Two statements of the design that the tasks fix.** The report of a stall: `Watch.Due` returns a `Report` that holds the time of the assignment as a `time.Time`, and `wait.ReportLine(r, loc)` gives its text; `Watch` formats nothing (review finding 0.57). The end of a wait: a refusal at step 4 or at step 5 (the second read of the log under the lock, after `Unlock`) ends through step 6, with the cancel and reap of the Herdr children (review finding 0.52).
-- **Timing.** No test sleeps. A duration written in a test, given to the test's clock or asked of it (`clock.Advance(20 * time.Minute)`), carries the comment `NFR4 bound`, as in `event-log` and `factory-commands`, and a time for the clock is best written with `time.Date`. The guard of task 11 checks that rule on the test files of this feature only, named in its step, since the plan of `board-views` marks its durations `NFR5 bound`: a guard over the whole tree would fail on files that are not this feature's (review finding 0.58). A file of that list that does not exist fails the step, so the guard cannot pass over a test file that was named otherwise. The bounded waits that a passing run can reach are the 200 milliseconds of `R1.AC8` (the call has not passed `AfterLock` while the test holds the lock), the bounded loops of at most 5 seconds of tasks 9 and 10, which a passing run leaves at once, and the `go build` of tasks 10 and 11, a few seconds with a warm build cache.
+- **Timing.** No test sleeps. A duration written in a test, given to the test's clock or asked of it (`clock.Advance(20 * time.Minute)`), or a deadline only a failing run reaches, carries the comment `// clock-bound` (revision `one-marker`: one repository-wide marker in place of `NFR4 bound` and `NFR5 bound`), and a time for the clock is best written with `time.Date`. The guard of task 11 checks that rule on the test files of this feature named in its step; a file of that list that does not exist fails the step, so the guard cannot pass over a test file that was named otherwise. The bounded waits that a passing run can reach are the 200 milliseconds of `R1.AC8` (the call has not passed `AfterLock` while the test holds the lock), the bounded loops of at most 5 seconds of tasks 9 and 10, which a passing run leaves at once, and the `go build` of tasks 10 and 11, a few seconds with a warm build cache.
 - **Read-only.** Every test works in `t.TempDir()`, builds the binary into `t.TempDir()` with `go build -o`, and writes nothing in the repository, so `walden verify` can run every proof again.
 - **No whole suite.** No step runs `tests/run.sh` or `go test ./...`. Each step runs one test, task 9 also the tests of the prompts of `factory-commands` that its change touches, and task 11 `go list`, `gofmt -l` and `go vet ./...`, which compiles and does not run the tests. The whole suite runs at integration, on the merged tree.
 - **Test-first.** The implementer writes the test of a step, sees it fail on the code as it is, then writes the code.
@@ -368,7 +368,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC1_ReviewRound$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R9_AC1_ReviewRound"
       covers: ["R9.AC1"]
-    - command: ["sh", "-c", "files='internal/clocktest internal/cursors internal/wait internal/herdr/agent_test.go internal/herdr/herdrtest/agent_test.go internal/cli/inbox_test.go internal/cli/deliver_test.go internal/cli/wait_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v 'NFR4 bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+    - command: ["sh", "-c", "files='internal/clocktest internal/cursors internal/wait internal/herdr/agent_test.go internal/herdr/herdrtest/agent_test.go internal/cli/inbox_test.go internal/cli/deliver_test.go internal/cli/wait_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "for f in internal/cli/wait.go internal/cli/inbox.go; do [ -f \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rlE 'wait-state\\.json|wait\\.py' --include='*.go' internal cmd); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go$' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no Go file of the binary names the fallback of the wait'"]
       expect_output: "no Go file of the binary names the fallback of the wait"

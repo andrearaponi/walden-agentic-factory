@@ -17,7 +17,7 @@ logs of each batch the export also makes histograms of the waits and holds of th
 the lines and files of the commits, as delta points.
 
 --sample reads the state of the factory once, a sample, and appends its records to the spool: the
-gauges of bin/status.py --json, a span for each phase an item left, and a log for each new question,
+gauges of bin/factory status --json, a span for each phase an item left, and a log for each new question,
 decision, finding, signal and Attention line of the boards. It sends nothing; the export does. The
 daemon takes a sample when it starts and every --sample-interval seconds (default 60). The sampler
 state is state/telemetry/lifecycle.json, and state/telemetry/sample.lock lets one sample run at a time.
@@ -136,7 +136,7 @@ def parse_args(argv):
 def run_sample(cfg):
     ok, why, count = sample(cfg)
     if not ok:
-        say("telemetry: bin/status.py --json failed (%s)" % why, sys.stderr)
+        say("telemetry: bin/factory status --json failed (%s)" % why, sys.stderr)
         return 1
     say("telemetry: sample taken (%d records)" % count)
     return 0

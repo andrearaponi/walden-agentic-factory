@@ -1,10 +1,7 @@
 package board
 
 import (
-	"os"
-	"regexp"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -109,29 +106,4 @@ func TestEventLog_R8_AC3_PhaseWordsOfTheScripts(t *testing.T) {
 	want := []string{"delivered", "dropped", "implementation", "integrated", "preparation", "queued", "ready",
 		"reproduction", "review", "round 0", "spec"}
 	same(t, met, want)
-
-	source, err := os.ReadFile("../../scripts/status.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// PHASES = (…) + OVER, where OVER = (…).
-	tuple := func(name string) string {
-		m := regexp.MustCompile(`(?ms)^` + name + ` = \((.*?)\)`).FindSubmatch(source)
-		if m == nil {
-			t.Fatalf("no %s in scripts/status.py", name)
-		}
-		return string(m[1])
-	}
-	if !strings.Contains(string(source), `"integrated") + OVER`) {
-		t.Fatal("PHASES of scripts/status.py no longer ends with + OVER")
-	}
-	words := map[string]bool{}
-	for _, m := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(tuple("PHASES")+tuple("OVER"), -1) {
-		words[m[1]] = true
-	}
-	for _, phase := range met {
-		if !words[phase] {
-			t.Errorf("%q is not a phase word of scripts/status.py", phase)
-		}
-	}
 }

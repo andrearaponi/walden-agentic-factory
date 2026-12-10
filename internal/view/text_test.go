@@ -149,6 +149,7 @@ func TestBoardViews_R10_AC4_OneLineAndCell(t *testing.T) {
 	views := f.render(time.UTC)
 	for _, row := range []string{
 		"| 0.1 | major | a &#124; b c | wf-spec | open |",
+		"| 0.2 | nit | x &#124; - | wf-spec | open |",
 		"| 0.3 | nit | d  | wf-spec | open |", // the break at the end is the first of the two spaces
 	} {
 		if !has(section(t, views["board/A-event-log.md"], "### Findings"), row) {
@@ -162,19 +163,6 @@ func TestBoardViews_R10_AC4_OneLineAndCell(t *testing.T) {
 		{"0.3", "nit", "wf-spec", "open", "d"}}
 	if encode(t, got) != encode(t, want) {
 		t.Errorf("read_findings: %s", encode(t, got))
-	}
-	// status.py reads the owner from the fourth cell: had the second title two
-	// cells, its owner would be "-", which status.py reports as nobody
-	var data struct {
-		Attention []string `json:"attention"`
-	}
-	if err := json.Unmarshal([]byte(script(t, f.dir, "status.py", "--json")), &data); err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range data.Attention {
-		if strings.Contains(line, "no owner") {
-			t.Errorf("status.py: %s", line)
-		}
 	}
 }
 

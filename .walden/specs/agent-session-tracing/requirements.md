@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-05T12:35:20Z
-last_modified: 2026-12-05T12:35:20Z
-approved_fingerprint: sha256:c35bf37be30122e6c0929263731cf50c1496ef10dec6f1d53044f883cd17af07
+approved_at: 2026-12-09T22:50:57Z
+last_modified: 2026-12-09T22:50:57Z
+approved_fingerprint: sha256:e08eede7d299f30743884e3300f454c4f8b62b9b193eead9963844f4093c84a3
 ---
 
 # Requirements Document
@@ -11,6 +11,7 @@ approved_fingerprint: sha256:c35bf37be30122e6c0929263731cf50c1496ef10dec6f1d5304
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision session-trace-hierarchy -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision tool-call-diagnostics -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 
 ## Introduction
 
@@ -29,9 +30,11 @@ factory.item (or factory.round, in the trace of the round)
    └─ agent.compaction
 ```
 
-It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and `bin/telemetry.py --final`, the last export of a round, which `bin/close.py` runs.
+It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and `bin/telemetry.py --final`, the last export of a round, which `bin/factory close` runs.
 
 **Revision `tool-call-diagnostics` (2026-12-05).** In round `wf-otel-r1` every one of the 33 failed tool call spans had an empty status message and no attribute that said why it failed, a lock that was held, a command that timed out and an edit that did not match all looked the same; a response the model never gave (no tokens, no response identifier) was not marked as an error; `agent.compaction` spans lasted 0 seconds and carried no model, no conversation and no size of the context; a `bash` call could be told from another only by parsing its arguments; and nothing said which skills an agent loaded (audit TEL-03, TEL-05, TEL-08, TEL-09). This revision gives a failed tool call an error type, its exit code and a status message (`R14`), marks a failed call of the model as an error (`R15`), completes `agent.compaction` (`R16`), classifies each shell command (`R17`), records the skills loaded (`R18`), and fills `gen_ai.response.model` from the requested model when the session does not record it (`R2.AC16`). It also reads a prompt that Claude Code takes while the agent is working (a queued prompt), which the first version skipped: such a prompt names its item (`R4.AC10`) and links to the dispatch that sent it (`R13.AC5`) (round 0 of `session-trace-hierarchy`, finding 0.3).
+
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/close.py`, `scripts/status.py`, `scripts/approve.sh` and the other legacy readers, replacing them with commands of `bin/factory`. `bin/factory close` (`factory-close`) runs `bin/telemetry.py --final` (`R11.AC5`, `C7`), and `bin/factory status --json` preserves format 1 (`C7`).
 
 In this document:
 
@@ -45,7 +48,7 @@ In this document:
 - *a prompt* is a pi `message` line whose `message.role` is `user`, a Claude Code `user` line whose content is text and not a `tool_result`, or a *queued prompt*: a Claude Code `attachment` line whose `attachment.type` is `queued_command`, whose `attachment.commandMode` is `prompt` and whose `attachment.prompt` is a text, which the CLI writes when it takes a prompt while the agent is working, after the tool result it took the prompt with; the text of a queued prompt is its `attachment.prompt`, and its time is the `timestamp` of its line, the time the prompt was sent;
 - *a compaction* is a pi `compaction` line, or a Claude Code `system` line whose `subtype` is `compact_boundary`;
 - *the turn* of a response is that response and the tool calls it holds. A turn is *complete* when a later prompt or a later response follows the response in its session file, when its session file has ended, or when the final export runs;
-- *the items* are the rows of `board/STATUS.md`, "## Items"; *the worktree name* of an item is the first word of its Feature cell, as `bin/approve.sh` reads it; *the holders* of an item are the agent names in its Holder cell; *the phase* of an item is the first word of its Phase cell;
+- *the items* are the rows of `board/STATUS.md`, "## Items"; *the worktree name* of an item is the first word of its Feature cell; *the holders* of an item are the agent names in its Holder cell; *the phase* of an item is the first word of its Phase cell;
 - *the agent* of a session is the name the session was given (pi `session_info.name`, Claude Code `agentName`), as `bin/session-costs.py` reads it; *its role* is the role of its row in `team.tsv`, and *its pane* the pane of its row in `state/panes.tsv`;
 - a session file *has ended* when another session file of the same agent has a first line whose time is later than the time of its last line, or when the final export runs;
 - *the spans of a session* are the `agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call` and `agent.compaction` spans of its session file;
@@ -361,8 +364,8 @@ In this document:
    - Acceptance check: after `--final` against a collector that answers 503, a following `--once` against one that answers 200 sends the `agent.turn`, `agent.session`, `factory.item` and `factory.round` spans, with the `spanId` values of the first attempt, each once.
 4. `R11.AC4` IF `--final` is given with `--daemon`, `--stop`, `--status`, `--sample` or `--once`, THEN the system SHALL exit with status 2 and the usage on standard error.
    - Acceptance check: `--final --daemon` and `--final --once` each exit 2, print the usage on standard error and send no request.
-5. `R11.AC5` WHEN `bin/close.py` closes a round while telemetry is enabled, the system SHALL run the final export as the last export of the round.
-   - Acceptance check: in a scratch factory with a session file and the mock collector, `bin/close.py` returns and the collector has received the `factory.round` span and the `agent.session` span of that session.
+5. `R11.AC5` WHEN `bin/factory close` closes a round while telemetry is enabled, the system SHALL run the final export as the last export of the round.
+   - Acceptance check: in a scratch factory with a session file and the mock collector, `bin/factory close` returns and the collector has received the `factory.round` span and the `agent.session` span of that session.
 6. `R11.AC6` IF the final export does not deliver every span, THEN `bin/telemetry.py --final` SHALL exit with a non-zero status.
    - Acceptance check: `--final` against a collector that answers 503 exits with a status other than 0.
 
@@ -507,7 +510,7 @@ In this document:
 - `C4` The session files of the checks are written by the tests, under a scratch `HOME` and a scratch `CLAUDE_CONFIG_DIR`. They hold made-up text only: no session of a real agent, and no real token, path or name, is copied into the repository.
 - `C5` `tests/lint.sh` and the test files that this revision changes or whose checks read its spans pass, `tests/sessions.test.sh` also under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`; `tests/run.sh`, under the default `PATH` and under that one, is run at the integration of the round, not by a task of this revision.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
-- `C7` The revision adds one option, `bin/telemetry.py --final`, and `bin/close.py` runs it in place of its last `--once`. The settings, `FACTORY_OTEL_CAPTURE`, the record of the spool and the format of `bin/status.py --json` do not change.
+- `C7` The revision adds one option, `bin/telemetry.py --final`, and `bin/factory close` (`factory-close`) runs it as the last export of the round. The settings, `FACTORY_OTEL_CAPTURE`, the record of the spool and format 1 of `bin/factory status --json` do not change.
 - `C8` The table "What is exported" of `references/running.md`, section 11, names the new spans `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round`, and `--final` is described with the daemon, because the end-to-end check of `otel-docs-and-integration-tests` requires every span name received in its round to be in that table. The checks of `tests/telemetry-round.test.sh` that this revision changes are updated with it.
 
 ## Out Of Scope

@@ -56,7 +56,7 @@
 # The files of a product are files: a link in factory/ is refused.
 #
 # A round that starts from a product is noted in the product's .open-rounds, which is of
-# this machine and never committed, until its bin/close.py has kept what stays of it. While
+# this machine and never committed, until its bin/factory close has kept what stays of it. While
 # one is open another is refused, unless it is started --with-open-rounds: a round that is
 # left open is a retrospective that nobody runs. A round takes a folder of its own, and a
 # name that no round kept in the product has: a closed folder and a used name are refused.
@@ -337,7 +337,7 @@ if [ -n "$PRODUCT" ]; then
   if [ -n "$stale" ] && [ "$AS_IT_IS" = 0 ]; then
     die "the skill changed these templates since the product took them:$stale. Run $0 --update-product $PRODUCT and read what it brings in, or start this round with --as-it-is"
   fi
-  # A folder that bin/close.py closed is the record of that round: its board, its plan and
+  # A folder that bin/factory close closed is the record of that round: its board, its plan and
   # its numbers. One product ran four rounds in one folder, and they could not be told apart.
   if [ -e "$DIR/state/closed" ]; then
     die "$DIR is the folder of a round that was closed ($(sed -n 's/^closed: //p' "$DIR/state/closed" | head -n 1)): a new round takes a folder of its own. To go on with that round instead, remove $DIR/state/closed and run this again"
@@ -357,7 +357,7 @@ if [ -n "$PRODUCT" ]; then
     echo "factory-init: note: the product has these rounds as open, and their folders are not there:$gone a folder that was moved is still a round to close" >&2
   fi
   if [ -n "$open" ]; then
-    die "a round of this product is not closed:$open run its bin/close.py, which keeps what stays of it, or start this one with --with-open-rounds"
+    die "a round of this product is not closed:$open run its bin/factory close, which keeps what stays of it, or start this one with --with-open-rounds"
   fi
 fi
 
@@ -390,11 +390,11 @@ if [ -n "$PRODUCT" ]; then
   esac
 fi
 if [ -z "$NAME" ]; then NAME=$(basename "$DIR"); fi
-# What stays of a round is kept in the product under its name: bin/close.py makes the same
+# What stays of a round is kept in the product under its name: bin/factory close makes the same
 # name of a folder out of it. The product is shared, so the name may be somebody else's.
 if [ -n "$PRODUCT" ] && [ ! -e "$DIR/state/origin" ]; then
   slug=$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')
-  if ! printf '%s' "$slug" | LC_ALL=C grep -q '^[a-z0-9]'; then slug=""; fi
+  if ! LC_ALL=C grep -q '^[a-z0-9]' <<< "$slug"; then slug=""; fi
   why=""
   if [ -z "$slug" ]; then
     why="the name of the round, \"$NAME\", has no letter from a to z or digit to start the name of a folder with: what stays of the round is kept in the product under its name"
@@ -461,7 +461,7 @@ if [ -n "$PRODUCT" ]; then
     printf '%s\n' "skill: ${version:-unknown}" "product: $PRODUCT" "product-commit: $commit" \
       "made: $(date '+%Y-%m-%d %H:%M')" > "$DIR/state/origin"
   fi
-  # The product remembers, on this machine, that this round is open: bin/close.py takes the line out.
+  # The product remembers, on this machine, that this round is open: bin/factory close takes the line out.
   # A name given to awk with -v would lose its backslashes.
   here=$(cd "$DIR" && pwd -P)
   if ! HERE="$here" awk -F'\t' '$1 == ENVIRON["HERE"] { found = 1 } END { exit found ? 0 : 1 }' "$PRODUCT/.open-rounds" 2> /dev/null; then
