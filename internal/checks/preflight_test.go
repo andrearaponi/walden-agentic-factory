@@ -133,12 +133,15 @@ func TestChecks_R3_AC2_UncommittedDirtyWorktree(t *testing.T) {
 		"a.txt": "leaks /home/myuser/src\n",
 		"b.txt": "clean\n",
 	})
-	// Modify a tracked file and add an untracked file.
+	// Modify a tracked file and add 9 untracked files (10 dirty paths total -> cap at 8).
 	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("dirty\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(wt, "extra.txt"), []byte("new\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for i := 1; i <= 9; i++ {
+		name := "extra-" + strconv.Itoa(i) + ".txt"
+		if err := os.WriteFile(filepath.Join(wt, name), []byte("new\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var out, errBuf bytes.Buffer
 	code := Preflight(context.Background(), PreflightOptions{
@@ -153,56 +156,80 @@ func TestChecks_R3_AC2_UncommittedDirtyWorktree(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("code = %d, want 1; out=%s err=%s", code, out.String(), errBuf.String())
 	}
-	// Reports uncommitted finding AND continues to report local-path finding.
-	if !strings.Contains(out.String(), "REFUSED uncommitted: 2 path(s)") ||
-		!strings.Contains(out.String(), "b.txt") || !strings.Contains(out.String(), "extra.txt") ||
-		!strings.Contains(out.String(), "REFUSED local paths:") ||
-		!strings.Contains(out.String(), "REFUSED, 2 finding(s)") {
-		t.Fatalf("unexpected stdout:\n%s", out.String())
+	s := out.String()
+	// Reports uncommitted finding with count 10 and exactly 8 path lines, AND continues to report local-path finding.
+	if !strings.Contains(s, "REFUSED uncommitted: 10 path(s)") ||
+		!strings.Contains(s, "b.txt") || !strings.Contains(s, "extra-1.txt") ||
+		!strings.Contains(s, "REFUSED local paths:") ||
+		!strings.Contains(s, "REFUSED, 2 finding(s)") {
+		t.Fatalf("unexpected stdout:\n%s", s)
+	}
+	dirtyLines := 0
+	inUncommitted := false
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, "REFUSED uncommitted:") {
+			inUncommitted = true
+			continue
+		}
+		if inUncommitted {
+			if strings.HasPrefix(line, "  ") {
+				dirtyLines++
+			} else {
+				break
+			}
+		}
+	}
+	if dirtyLines != 8 {
+		t.Fatalf("printed %d dirty path lines, want exactly 8:\n%s", dirtyLines, s)
 	}
 }
 
 func TestChecks_R3_AC3_LocalPathScanning(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	facParent := t.TempDir()
-	fac := filepath.Join(facParent, "my-factory-r6")
+	realFac := filepath.Join(facParent, "real-factory-r6")
 	for _, sub := range []string{"board", "state", "bin"} {
-		if err := os.MkdirAll(filepath.Join(fac, sub), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(realFac, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	realFac, _ := filepath.EvalSymlinks(fac)
+	symFac := filepath.Join(facParent, "my-factory-r6")
+	if err := os.Symlink(realFac, symFac); err != nil {
+		t.Fatal(err)
+	}
+	resolvedFac, _ := filepath.EvalSymlinks(symFac)
 
-	// Binary file with NUL and other-user path must pass.
+	// Binary file with NUL, other-user path, and longer user prefix (/home/testuser2/src) must pass.
 	wtClean := initTestRepo(t, map[string]string{
-		"bin.dat":  "prefix\x00/home/testuser/secret\n",
-		"docs.txt": "/home/otheruser/src and /Users/someone/dev\n",
+		"bin.dat":  "prefix\x00/var/lib/runner/secret\n",
+		"docs.txt": "/home/otheruser/src and /Users/someone/dev and /home/testuser2/src and /Users/testuser2/dev\n",
 	})
 	var out bytes.Buffer
 	code := Preflight(context.Background(), PreflightOptions{
-		Factory: fac, Worktree: wtClean, Home: "/home/testuser", User: "testuser",
+		Factory: symFac, Worktree: wtClean, Home: "/var/lib/runner", User: "testuser",
 		Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
 	})
 	if code != 0 {
-		t.Fatalf("binary + other-user should pass: code=%d out=%s", code, out.String())
+		t.Fatalf("binary + other-user + testuser2 should pass: code=%d out=%s", code, out.String())
 	}
 
-	// Each forbidden pattern triggers REFUSED local paths; 25 matching lines show 20 + "…".
+	// Each forbidden pattern triggers REFUSED local paths; distinct Home (/var/lib/runner) tests $HOME needle directly;
+	// symlinked factory tests both absFactory and realFactory; 25+ hits print exactly 20 hit lines before "  …".
 	var many strings.Builder
 	for i := 1; i <= 25; i++ {
-		many.WriteString("line " + strconv.Itoa(i) + " /home/testuser/dev/tool.sh " + strings.Repeat("x", 240) + "\n")
+		many.WriteString("line " + strconv.Itoa(i) + " /var/lib/runner/dev/tool.sh " + strings.Repeat("x", 240) + "\n")
 	}
 	wtLeaky := initTestRepo(t, map[string]string{
-		"1-home.txt":    "/home/testuser/dev/tool.sh\n",
-		"2-fac.txt":     realFac + "/tmp/e2e\n",
-		"3-base.txt":    "../my-factory-r6/tmp/logs\n",
-		"4-users.txt":   "/Users/testuser/src\n",
-		"5-many25.txt":  many.String(),
-		"6-symlink.txt": "placeholder\n",
+		"1-home.txt":    "/var/lib/runner/dev/tool.sh\n",
+		"2-absfac.txt":  symFac + "/tmp/e2e\n",
+		"3-realfac.txt": resolvedFac + "/tmp/real\n",
+		"4-base.txt":    "../my-factory-r6/tmp/logs\n",
+		"5-users.txt":   "/Users/testuser/src\n",
+		"6-many25.txt":  many.String(),
 	})
 	out.Reset()
 	code = Preflight(context.Background(), PreflightOptions{
-		Factory: fac, Worktree: wtLeaky, Home: "/home/testuser", User: "testuser",
+		Factory: symFac, Worktree: wtLeaky, Home: "/var/lib/runner", User: "testuser",
 		Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
 	})
 	if code != 1 {
@@ -210,21 +237,39 @@ func TestChecks_R3_AC3_LocalPathScanning(t *testing.T) {
 	}
 	s := out.String()
 	for _, want := range []string{
-		"REFUSED local paths: 29 line(s)",
+		"REFUSED local paths: 30 line(s)",
 		"  1-home.txt:1:",
-		"  2-fac.txt:1:",
-		"  3-base.txt:1:",
-		"  4-users.txt:1:",
+		"  2-absfac.txt:1:",
+		"  3-realfac.txt:1:",
+		"  4-base.txt:1:",
+		"  5-users.txt:1:",
 		"  …",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
+	hitLines := 0
+	inLocal := false
 	for _, line := range strings.Split(s, "\n") {
-		if strings.HasPrefix(line, "  5-many25.txt:") && len(line) > 220 {
-			t.Errorf("detail line exceeded 220 bytes: %d", len(line))
+		if strings.HasPrefix(line, "REFUSED local paths:") {
+			inLocal = true
+			continue
 		}
+		if inLocal {
+			if line == "  …" {
+				break
+			}
+			if strings.HasPrefix(line, "  ") {
+				hitLines++
+				if len(line) > 220 {
+					t.Errorf("detail line exceeded 220 bytes: %d", len(line))
+				}
+			}
+		}
+	}
+	if hitLines != 20 {
+		t.Fatalf("printed %d local-path hit lines before …, want exactly 20:\n%s", hitLines, s)
 	}
 }
 
@@ -246,6 +291,18 @@ func TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions(t *testing.T) {
 		Factory: fac, Worktree: wtNonToken, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
 	}); code != 0 {
 		t.Fatalf("non-token matches should pass: code=%d out=%s", code, out.String())
+	}
+
+	// Non-skill repo tracking scripts/with-lock.sh WITHOUT scripts/factory-init.sh must STILL refuse bin/with-lock.sh.
+	wtNonSkillScripts := initTestRepo(t, map[string]string{
+		"scripts/with-lock.sh": "#!/bin/sh\n",
+		"doc.md":               "run bin/with-lock.sh now\n",
+	})
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtNonSkillScripts, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 1 || !strings.Contains(out.String(), "doc.md:1:") {
+		t.Fatalf("non-skill repo with scripts/with-lock.sh must still refuse bin/with-lock.sh: code=%d out=%s", code, out.String())
 	}
 
 	wtBad := initTestRepo(t, map[string]string{"doc.md": "run bin/with-lock.sh now\n"})
@@ -280,7 +337,16 @@ func TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions(t *testing.T) {
 		t.Fatalf("skill repo exceptions should pass: code=%d out=%s", code, out.String())
 	}
 
-	commitFiles(t, wtSkill, map[string]string{"bad.md": "stale bin/legacy-only.py\n"}, "add stale bin ref")
+	// Absolute <factory>/bin/with-lock.sh still refused in skill repo.
+	commitFiles(t, wtSkill, map[string]string{"abs.md": fac + "/bin/with-lock.sh\n"}, "add abs factory bin ref")
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 1 || !strings.Contains(out.String(), "abs.md:1:") {
+		t.Fatalf("skill repo absolute <factory>/bin/with-lock.sh should fail: code=%d out=%s", code, out.String())
+	}
+
+	commitFiles(t, wtSkill, map[string]string{"abs.md": "clean\n", "bad.md": "stale bin/legacy-only.py\n"}, "add stale bin ref")
 	out.Reset()
 	if code := Preflight(context.Background(), PreflightOptions{
 		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
@@ -429,7 +495,16 @@ func TestChecks_R4_AC3_StaleEvidenceAndAfterDiff(t *testing.T) {
 		".walden/evidence/feat-a.json":         "{}\n",
 	})
 	evShort := gitRun(t, wt, "rev-parse", "--short", "HEAD")
-	commitFiles(t, wt, map[string]string{"docs/running.md": "updated\n"}, "doc edit after evidence")
+	// Modify 7 files after evidence to verify the 5-file cap as well as count=7.
+	commitFiles(t, wt, map[string]string{
+		"docs/f1.md": "1\n",
+		"docs/f2.md": "2\n",
+		"docs/f3.md": "3\n",
+		"docs/f4.md": "4\n",
+		"docs/f5.md": "5\n",
+		"docs/f6.md": "6\n",
+		"docs/f7.md": "7\n",
+	}, "doc edits after evidence")
 
 	fakeW := &waldentest.Fake{
 		ReleaseChecks: map[string]waldentest.Result{
@@ -456,12 +531,16 @@ func TestChecks_R4_AC3_StaleEvidenceAndAfterDiff(t *testing.T) {
 	for _, want := range []string{
 		"REFUSED evidence: walden release check feat-a: NOT RELEASABLE",
 		"  - feat-a: chain=pass evidence=FAIL",
-		"  feat-a: its evidence is of " + evShort + "; 1 commit(s) after it changed 1 file(s): docs/running.md",
+		"  - worktree: 0 uncommitted",
+		"  feat-a: its evidence is of " + evShort + "; 1 commit(s) after it changed 7 file(s): docs/f1.md docs/f2.md docs/f3.md docs/f4.md docs/f5.md",
 		"Evidence is the last commit of a head",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
+	}
+	if strings.Contains(s, "docs/f6.md") || strings.Contains(s, "docs/f7.md") {
+		t.Errorf("afterEvidence exceeded 5 files:\n%s", s)
 	}
 
 	// Unknown feature without "- " lines shows up to first 6 lines.

@@ -80,9 +80,16 @@ func TestChecks_Telemetry_DisabledAndItemLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// TelemetryEnabled: factory.env vs env override (including empty) and OTEL_SDK_DISABLED.
+	// TelemetryEnabled: factory.env-only (env vars unset), env override (including empty), and OTEL_SDK_DISABLED.
 	if err := os.WriteFile(filepath.Join(dir, "factory.env"), []byte("OTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:4318\"\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	_ = os.Unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	_ = os.Unsetenv("OTEL_SDK_DISABLED")
+	if !TelemetryEnabled(dir) {
+		t.Fatal("TelemetryEnabled should be true when enabled solely via factory.env")
 	}
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_SDK_DISABLED", "")

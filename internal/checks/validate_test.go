@@ -130,6 +130,26 @@ func TestChecks_R6_AC2_WorkflowPinCacheAndGoInstaller(t *testing.T) {
 			t.Fatal("GoInstaller created tools/ even when go is unavailable")
 		}
 	})
+
+	// Untrusted workflow pins (leading '-' module or invalid pinnedVer) must be rejected (0 install calls, PATH fallback).
+	for _, pinLine := range []string{
+		"go install -bad/cmd/walden@v0.16.1\n",
+		"go install example.com/cmd/walden@../evil\n",
+		"go install example.com/cmd/walden@-flag\n",
+	} {
+		wtUntrusted := initTestRepo(t, map[string]string{
+			".walden/specs/alpha/requirements.md": "# R\n",
+			".github/workflows/ci.yml":            pinLine,
+		})
+		instBad := &fakeInstaller{}
+		var bOut, bErr bytes.Buffer
+		c := ValidateCI(context.Background(), ValidateCIOptions{
+			Factory: fac, Worktree: wtUntrusted, Walden: &waldentest.Fake{}, Installer: instBad, Stdout: &bOut, Stderr: &bErr,
+		})
+		if c != 0 || len(instBad.calls) != 0 || !strings.Contains(bErr.String(), "NOT the CI's version") {
+			t.Errorf("untrusted pin %q: code=%d inst=%+v err=%q", pinLine, c, instBad.calls, bErr.String())
+		}
+	}
 }
 
 func TestChecks_R6_AC3_FallbackToPathWalden(t *testing.T) {
@@ -247,6 +267,43 @@ func TestChecks_R6_AC5_ValidateAllFeaturesSortedAndSummary(t *testing.T) {
 	})
 	if code != 0 || !strings.Contains(out.String(), "3 valid, 0 invalid") {
 		t.Fatalf("all valid: code=%d out=%s", code, out.String())
+	}
+
+	// Leading '-' spec directory fails closed without calling Walden, and Validate err != nil fails closed.
+	wtGuard := initTestRepo(t, map[string]string{
+		".walden/specs/alpha/requirements.md":  "# R\n",
+		".walden/specs/-evil/requirements.md":  "# R\n",
+		".walden/specs/broken/requirements.md": "# R\n",
+	})
+	shortSHA := gitRun(t, wtGuard, "rev-parse", "--short", "HEAD")
+	fakeGuard := &waldentest.Fake{
+		Validations: map[string]waldentest.Result{
+			"alpha":  {Out: `{"ok":true}`, OK: true},
+			"broken": {Err: errors.New("walden exec boom")},
+		},
+	}
+	out.Reset()
+	errBuf.Reset()
+	code = ValidateCI(context.Background(), ValidateCIOptions{
+		Factory: fac, Worktree: wtGuard, Walden: fakeGuard, Installer: &fakeInstaller{}, Stdout: &out, Stderr: &errBuf,
+	})
+	if code != 1 {
+		t.Fatalf("guard test code=%d, want 1; out=%s", code, out.String())
+	}
+	for _, c := range fakeGuard.Calls() {
+		if c.Method == "validate" && c.Feature == "-evil" {
+			t.Fatalf("Walden.Validate must not be called for leading-dash spec dir -evil")
+		}
+	}
+	gs := out.String()
+	for _, want := range []string{
+		"--- -evil:\n",
+		"--- broken:\nwalden exec boom",
+		"@ " + shortSHA + " with walden v0.16.1: 1 valid, 2 invalid (-evil broken)",
+	} {
+		if !strings.Contains(gs, want) {
+			t.Errorf("git/guard summary missing %q:\n%s", want, gs)
+		}
 	}
 }
 
