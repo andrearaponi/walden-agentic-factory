@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:24:15Z
+last_modified: 2026-12-10T21:27:21Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -160,7 +160,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R6_AC8_"
       covers: ["R6.AC8"]
 
-- [ ] 7. Implement `--run-timeout` process-group management, signal handling in hold and release, orphaned groups, and `incidents.log` all-kinds verification (`R5`, `R6.AC3`)
+- [x] 7. Implement `--run-timeout` process-group management, signal handling in hold and release, orphaned groups, and `incidents.log` all-kinds verification (`R5`, `R6.AC3`)
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R6.AC3`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`
   - Design: Architecture ("Execution, hooks, `--run-timeout`, and signals" `endGroup`, Case A, Case B), Verification Plan
   - Notes: Complete `--run-timeout` and hold/release signal handling across `internal/lock/exec.go`, `hooks.go`, and `acquire.go`, and add `internal/lock/timeout_test.go`. Implement `endGroup(pgid, after, pgidAlive, stderr)`: `SIGTERM` + `SIGCONT`, 5 x 1s polls via `after(time.Second)`, `SIGKILL`, 5 x 1s polls via `after(time.Second)`, stderr warning if still alive. In both Case A (`SysProcAttr{Setpgid: true}`, `Stdin = nil`) and Case B (`set -m`/`set +m`, `sh -c 'echo "$$" > "$1" && shift && exec "$@"' with-lock "$LOCK/group" "$@" < /dev/null 3>&- 4<&- &`, `pgid $!`), write `<lock>/group` before `exec` and remove `<lock>/group` on fast exit before limit without killing background children (allowing `--recover` from Task 6 to succeed while a background child still runs, `R5.AC1`). On timeout: write `1\n` to `<lock>/timed-out`, print timeout message, finish `endGroup` completely before running `$POST` (monitoring `sigCh` during kill window for `R5.AC4`), remove `<lock>/group`, log `timed-out` incident, exit `124` (`R5.AC2`). Verify wait-loop signal handling wired in Task 4 (`SIGHUP`->129, `SIGINT`->130, `SIGTERM`->143, leaving queue immediately, with telemetry disabled and enabled, `R5.AC3`); handle signals in hold (`SIGHUP`->129, `SIGINT`/`SIGTERM`->143 across `--run-timeout > 0`, post-timeout kill window, during `$PRE` via `"skip"`, and `--run-timeout == 0` via `cmd_pid` / `cmd.Process`, `R5.AC4`), signal masking during `$POST` via direct `signal.Ignore` (`R5.AC5`, tested with a short real subprocess using ready-file synchronization and zero whole-second wall sleeps), and orphaned `<lock>/group` holding lock after holder `SIGKILL` (`round.ProcessGroupAlive`) until group dies (including `--clear` and `--recover` from Task 6 exiting 1 while the group runs, `R5.AC6`, `R5.AC7`). Prove `R5.AC2` and `R5.AC4` (including `SIGTERM`-ignoring child and post-timeout kill window) in-process via `lock.Execute` with `clocktest.Clock` (`Options.After = clk.After`) + real child processes (`sh -c 'trap "" TERM; exec sleep 300'`) + real `bash` post hooks, advancing `clk` through timeout and 5x1s grace in milliseconds with zero whole-second wall sleeps. Verify all 5 incident kinds (`timed-out`, `dirty`, `recover-failed`, `recovered`, `cleared`) in `incidents.log` (`R6.AC3`).

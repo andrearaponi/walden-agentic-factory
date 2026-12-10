@@ -20,6 +20,9 @@ func (r *runner) executeHeld() int {
 }
 
 func (r *runner) executeNoHooks() int {
+	if r.opts.RunTimeout > 0 {
+		return r.executeNoHooksWithTimeout()
+	}
 	stateDir := filepath.Join(r.lockPath, "state")
 	cmd := exec.Command(r.opts.Command[0], r.opts.Command[1:]...)
 	cmd.Dir = r.cwd
@@ -45,6 +48,78 @@ func (r *runner) executeNoHooks() int {
 			_ = cmd.Process.Signal(sig)
 			<-waitCh
 			code = holdSignalExitCode(sig)
+		}
+	}
+
+	_ = os.RemoveAll(r.lockPath)
+	fmt.Fprintf(r.stderr, "with-lock: %s released\n", r.opts.Resource)
+	return code
+}
+
+func (r *runner) executeNoHooksWithTimeout() int {
+	stateDir := filepath.Join(r.lockPath, "state")
+	groupPath := filepath.Join(r.lockPath, "group")
+	args := append([]string{"-c", `echo "$$" > "$1" && shift && exec "$@"`, "with-lock", groupPath}, r.opts.Command...)
+	cmd := exec.Command("sh", args...)
+	cmd.Dir = r.cwd
+	cmd.Stdin = nil // /dev/null (R5.AC1)
+	cmd.Stdout = r.stdout
+	cmd.Stderr = r.stderr
+	cmd.Env = envWithLockState(stateDir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
+	var code int
+	if err := cmd.Start(); err != nil {
+		code = exitCodeFromStartErr(err, r.stderr)
+	} else {
+		pgid := cmd.Process.Pid
+		waitCh := make(chan error, 1)
+		go func() {
+			waitCh <- cmd.Wait()
+		}()
+		timeoutCh := r.after(r.opts.RunTimeout)
+		sigCh := r.sigCh
+
+		select {
+		case err := <-waitCh:
+			_ = os.Remove(groupPath)
+			code = exitCodeFromWait(cmd.ProcessState, err)
+		case <-timeoutCh:
+			_ = os.WriteFile(filepath.Join(r.lockPath, "timed-out"), []byte("1\n"), 0o644)
+			sec := int(r.opts.RunTimeout / time.Second)
+			fmt.Fprintf(r.stderr, "with-lock: %s command exceeded --run-timeout %ds; stopping its processes (group %d)\n",
+				r.opts.Resource, sec, pgid)
+			r.endGroup(pgid, sigCh, func(sig os.Signal) {
+				r.interrupted = true
+				code = holdSignalExitCode(sig)
+				r.ignoreSignals()
+				sigCh = nil
+			})
+			for {
+				select {
+				case <-waitCh:
+					goto timeoutDone
+				case sig := <-sigCh:
+					r.interrupted = true
+					code = holdSignalExitCode(sig)
+					r.ignoreSignals()
+					sigCh = nil
+				}
+			}
+		timeoutDone:
+			_ = os.Remove(groupPath)
+			if !r.interrupted {
+				r.timedOut = true
+				code = 124
+				r.appendIncident("timed-out", fmt.Sprintf("command exceeded --run-timeout %ds (%s)", sec, strings.Join(r.opts.Command, " ")))
+			}
+		case sig := <-sigCh:
+			r.interrupted = true
+			code = holdSignalExitCode(sig)
+			r.ignoreSignals()
+			r.endGroup(pgid, nil, nil)
+			<-waitCh
+			_ = os.Remove(groupPath)
 		}
 	}
 
