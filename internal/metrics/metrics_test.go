@@ -319,6 +319,23 @@ func TestMetrics_R1_AC5_CorruptLineAndInvalidTimestamp(t *testing.T) {
 		t.Fatalf("error %q does not name %q and factory log verify", err.Error(), badTS)
 	}
 
+	// Finding 1.2: calendar-invalid middle event (between valid logStart and logEnd) must be
+	// rejected in the snap.Events loop instead of leaving AddedAt as zero time.
+	midBadTS := "2026-12-32T00:00:00.000Z"
+	dirMidBadTS := makeFactory(t)
+	writeLog(t, dirMidBadTS,
+		eventLine(t, 1, "2026-12-09T09:00:00.000Z", "factory", "log.opened", "", openData(), "", 0),
+		eventLine(t, 2, midBadTS, "wf-orchestrator", "item.added", "A", itemData("A", "feature", "f-a", "f-a"), "", 0),
+		eventLine(t, 3, "2027-01-01T00:00:00.000Z", "wf-orchestrator", "signal", "", map[string]any{"fact": "later", "source": "s"}, "", 0),
+	)
+	_, err = Read(dirMidBadTS)
+	if err == nil {
+		t.Fatal("expected Compute error on calendar-invalid middle event timestamp")
+	}
+	if !strings.Contains(err.Error(), midBadTS) || !strings.Contains(err.Error(), "factory log verify") {
+		t.Fatalf("error %q does not name %q and factory log verify", err.Error(), midBadTS)
+	}
+
 	// Also check Compute directly on bad question and merge timestamps.
 	itemID := "A"
 	badQSnap := &round.Snapshot{
@@ -428,6 +445,37 @@ func TestMetrics_R2_AC2_OperatorDecisionsAndOpenQuestions(t *testing.T) {
 	if !strings.Contains(got, want) {
 		t.Fatalf("operator summary mismatch:\ngot:\n%s\nwant line:\n%s", got, want)
 	}
+
+	// Finding 1.3: asymmetric as-recommended (2: omitted + explicit false) vs changed (1: true).
+	t.Run("asymmetric recommended vs changed", func(t *testing.T) {
+		dirAsym := makeFactory(t)
+		writeLog(t, dirAsym,
+			eventLine(t, 1, "2026-12-09T09:00:00.000Z", "factory", "log.opened", "", openData(), "", 0),
+			eventLine(t, 2, "2026-12-09T09:10:00.000Z", "wf-orchestrator", "question.asked", "", map[string]any{
+				"number": 1, "audience": "operator", "blocking": true, "question": "Q1?",
+			}, "", 0),
+			eventLine(t, 3, "2026-12-09T09:20:00.000Z", "assistant", "question.answered", "", map[string]any{
+				"number": 1, "answer": "a", "by": "operator",
+			}, "", 0),
+			eventLine(t, 4, "2026-12-09T09:30:00.000Z", "wf-orchestrator", "question.asked", "", map[string]any{
+				"number": 2, "audience": "operator", "blocking": true, "question": "Q2?",
+			}, "", 0),
+			eventLine(t, 5, "2026-12-09T09:40:00.000Z", "assistant", "question.answered", "", map[string]any{
+				"number": 2, "answer": "b", "by": "operator", "changed": false,
+			}, "", 0),
+			eventLine(t, 6, "2026-12-09T09:50:00.000Z", "wf-orchestrator", "question.asked", "", map[string]any{
+				"number": 3, "audience": "operator", "blocking": true, "question": "Q3?",
+			}, "", 0),
+			eventLine(t, 7, "2026-12-09T10:00:00.000Z", "assistant", "question.answered", "", map[string]any{
+				"number": 3, "answer": "c", "by": "operator", "changed": true,
+			}, "", 0),
+		)
+		gotAsym := renderDir(t, dirAsym, time.UTC)
+		wantAsym := "- Operator: 3 decisions recorded: 2 as recommended, 1 changed. Still open: 0 blocking, 0 non-blocking questions, 0 of them decided by default.\n"
+		if !strings.Contains(gotAsym, wantAsym) {
+			t.Fatalf("asymmetric operator summary mismatch:\ngot:\n%s\nwant line:\n%s", gotAsym, wantAsym)
+		}
+	})
 }
 
 func TestMetrics_R2_AC3_AnswerWaitMedianAndLongest(t *testing.T) {
@@ -782,6 +830,29 @@ func TestMetrics_R3_AC4_ReviewRoundsAndCleanDeltaPasses(t *testing.T) {
 	if len(rows) != 1 || rows[0] != want {
 		t.Fatalf("review/delta row mismatch:\ngot:  %v\nwant: %s", rows, want)
 	}
+
+	// Finding 1.1: clean non-delta code review and delta rounds with blocker/major findings
+	// must all count as review rounds (never clean delta passes).
+	t.Run("non-delta clean and delta with blocker or major", func(t *testing.T) {
+		b2 := newLogBuilder(t, time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC))
+		b2.addItem("B", "Item B", "feature", "feat-b", "feat-b")
+		// 1. Clean non-delta code review (round 1, delta=false, 0 findings) -> review round, not delta.
+		b2.assign("B", "review", "wf-reviewer", "code")
+		b2.review("B", 1, false, "code", nil)
+		// 2. Delta round with 1 blocker -> review round, not delta.
+		b2.assign("B", "delta", "wf-reviewer", "code")
+		b2.review("B", 2, true, "code", []map[string]any{mkFinding("blocker", "b1")})
+		// 3. Delta round with 1 major -> review round, not delta.
+		b2.assign("B", "delta", "wf-reviewer", "code")
+		b2.review("B", 3, true, "code", []map[string]any{mkFinding("major", "m1")})
+
+		got2 := renderDir(t, b2.dir, time.UTC)
+		_, rows2 := tableRows(got2)
+		want2 := "| B | feat-b | 12-09 09:00 | — | — | 3 | 0 | 3 | 0 | 1 | 1 | 0 |"
+		if len(rows2) != 1 || rows2[0] != want2 {
+			t.Fatalf("non-delta/blocker/major delta row mismatch:\ngot:  %v\nwant: %s", rows2, want2)
+		}
+	})
 }
 
 func TestMetrics_R3_AC5_FindingSeveritySumsUnaffectedByCloseOrLeave(t *testing.T) {
