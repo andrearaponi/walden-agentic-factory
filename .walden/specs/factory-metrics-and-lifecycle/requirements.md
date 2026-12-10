@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:57Z
-last_modified: 2026-12-09T22:50:57Z
-approved_fingerprint: sha256:06e2def63616597987bd3ef7d6a7c03526ae1aec39e70f817b1d9c2715a9e768
+approved_at: 2026-12-10T01:18:03Z
+last_modified: 2026-12-10T01:18:03Z
+approved_fingerprint: sha256:f1092a5710a69134623e107c9189f8af38ff8eb610f0c146a1c4b85fd177898b
 ---
 
 # Requirements Document
@@ -454,7 +454,7 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R19.AC1` WHILE telemetry is enabled, WHEN `bin/factory close` runs its final export while a Claude Code agent of the factory has an open session, the system SHALL print on standard error one line that names the agent and says that the cost of its session reaches the export after the agent is stopped and `bin/factory close` runs again with `--remove-merged`.
+1. `R19.AC1` WHILE telemetry is enabled, WHEN `bin/factory close` runs its final export while a Claude Code agent of the factory has an open session, the system SHALL print on standard error one line that names the agent and says that the cost of its session reaches the export after the agent is stopped and `factory close` runs again with `--remove-merged`.
    - Acceptance check: with a stand-in Herdr that lists `t-impl` (kind `claude`, `idle`) and `t-spec` (kind `claude`, `working`) with open sessions, `t-rev` (kind `claude`) whose newest session file ends with a `cost-state` line, and `t-pi` (kind `pi`), the error output of `bin/factory close` has exactly one such line naming `t-impl`, one naming `t-spec`, and none naming `t-rev` or `t-pi`.
 2. `R19.AC2` IF a Claude Code agent that `state/panes.tsv` records is not listed by Herdr in its pane, THEN `bin/factory close` SHALL print no line of `R19.AC1` for it.
    - Acceptance check: after the run of `R19.AC1`, the stand-in Herdr no longer lists `t-impl`, whose session file now ends with a `cost-state` line, and still lists `t-spec`: the error output of a second run with `--remove-merged` has the line of `t-spec` and none naming `t-impl`.

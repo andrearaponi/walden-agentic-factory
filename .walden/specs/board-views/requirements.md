@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:56Z
-last_modified: 2026-12-09T22:50:56Z
-approved_fingerprint: sha256:262bc60bcca19ed0c3fba305e2e6c43cc18da38250dad8b4c67362155100a83d
+approved_at: 2026-12-10T01:18:03Z
+last_modified: 2026-12-10T01:18:03Z
+approved_fingerprint: sha256:5095da5c7d458131ffc945892a8a44dd493440b9cd2577c94478afdc40dc889d
 ---
 
 # Requirements Document
@@ -274,7 +274,7 @@ A Markdown quotation keeps a carried line from starting like a line of the board
 | `factory paused`, `factory resumed`, in any case, also inside a word | any line under `## Log` of `STATUS.md` | kept for stage-1 view shape |
 | `ready`, in any case, as a word | a log line of `STATUS.md`, after an item id | kept for stage-1 view shape |
 | `(as recommended)`, `(changed)`, `(asked `, in any case | a line under `## Decisions` | `telemetry_board.py` (`DECISION_MARK`, `DECISION_ASKED`) |
-| `decided by default`, in any case | a question line under `### Non-blocking` | kept for stage-1 view shape |
+| `decided by default`, in any case | a question line under `### Non-blocking` | `telemetry_sampler.py` (via `telemetry_board.py` `read_questions`); kept for stage-1 view shape |
 | `question`, in any case, as the first word of the text of a `decision` without an item, when no letter or digit comes before it in that text | a line under `## Decisions` | `telemetry_board.py` (`DECISION_QUESTION`) |
 | ` · ` | a line of the Signals block | `telemetry_board.py` (`read_signals`) |
 

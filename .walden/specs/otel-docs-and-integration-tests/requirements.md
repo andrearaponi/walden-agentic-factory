@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:57Z
-last_modified: 2026-12-09T22:50:57Z
-approved_fingerprint: sha256:1611eda5a192504b4313c141b255a37ec4b0056c0759451c08a01d106f9ec4e5
+approved_at: 2026-12-10T01:18:03Z
+last_modified: 2026-12-10T01:18:03Z
+approved_fingerprint: sha256:f52f49494abfef5c64685070d209b6194857b1499f20f3bf332e79b6c049fd31
 ---
 
 # Requirements Document
@@ -36,7 +36,7 @@ In this document:
 - *a module of `bin/telemetry.py`* is a file of `scripts/` whose name is `telemetry_`, then one or more lowercase letters, digits or `_`, then `.py`, such as `scripts/telemetry_core.py`;
 - *a loopback address* is `127.0.0.1`, `localhost` or `[::1]`;
 - *the round of the end-to-end check* is one scratch factory, made by `tests/lib.sh#new_factory`, with item `A` whose worktree is `wt/app/feat`, item `B`, a stand-in Herdr, a scratch `HOME` and `CLAUDE_CONFIG_DIR`, and the mock collector, in which these happen in order:
-  1. `bin/agents.py up` starts a team of two agents;
+  1. `bin/agents.py up` starts a team of agents;
   2. `bin/with-lock.sh` runs a command in `wt/app/feat` that exits 0, then one that `--run-timeout` stops, then one whose post hook fails, so the resource is dirty;
   3. `bin/factory approve` is run for item `A` (whose worktree is `wt/app/feat`), and `bin/factory preflight` on that worktree;
   4. `bin/notify.sh` notifies the operator;
@@ -161,8 +161,8 @@ In this document:
    <!-- assumed: the name follows the revision of factory-metrics-and-lifecycle in round wf-otel-r2 (its R6), which splits review.finding into review.finding.opened and review.finding.closed; the four attributes are unchanged -->
 6. `R5.AC6` WHEN `RETRO.md` holds a signal line written from the line that its template gives under "Signals", a sample SHALL export one `retro.signal` log with its who and its source.
    - Acceptance check: the line filled in with `t-spec` and `board/A1` gives a log with `retro.who` = `t-spec` and `retro.source` = `board/A1`.
-7. `R5.AC7` WHEN the Phase cell of an item holds one of the phases that the template of `board/STATUS.md` lists, a sample SHALL export its `factory.items` point with a phase other than `other`.
-   - Acceptance check: for each phase of the template's list, an item in that phase gives a `factory.items` point whose `factory.item.phase` is that phase, written with `_` for a space.
+7. `R5.AC7` WHEN an item is in one of the phases that the template of `board/STATUS.md` lists, a sample SHALL export its `factory.items` point with a phase other than `other`.
+   - Acceptance check: for each phase of the template's list, an item in that phase in `board/events.jsonl` gives a `factory.items` point whose `factory.item.phase` is that phase, written with `_` for a space.
 8. `R5.AC8` WHEN `bin/with-lock.sh` runs in the worktree of an item whose Feature cell is written as the template of `board/STATUS.md` says, the system SHALL export its `lock.run` span in the trace of that item.
    - Acceptance check: with the Feature cell written as the template says for the worktree `wt/app/feat-a`, the `lock.run` span of a call in that worktree has the `traceId` of item `A1`.
 
