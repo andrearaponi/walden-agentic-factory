@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:09:25Z
+last_modified: 2026-12-10T21:10:57Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -38,7 +38,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestRound_OTelSettingNamesAndProcessGroupAlive$", "./internal/round"]
       expect_output: "--- PASS: TestRound_OTelSettingNamesAndProcessGroupAlive"
 
-- [ ] 2. Add `SplitDash` and `Env.Notify` seams in `internal/cli/cli.go` and input validators (`ValidResource`, `ParseSeconds`) in `internal/lock`
+- [x] 2. Add `SplitDash` and `Env.Notify` seams in `internal/cli/cli.go` and input validators (`ValidResource`, `ParseSeconds`) in `internal/lock`
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `NFR1`, `NFR2`, `NFR3`, `C2`
   - Design: Architecture ("CLI parsing before `--` and `Env.Notify` (`internal/cli`)", "Core lock engine (`internal/lock`)")
   - Notes: Extend `internal/cli/cli.go` with `Command.SplitDash bool`, `Context.HasDash bool`, `Context.DashArgs []string`, and `Env.Notify func(title, body string)`. In `Main(env)`, when `command.SplitDash` is true, scan `rest` left-to-right skipping the next token whenever `takesValue(fs, arg)` is true (so `--factory --` passes `--` as the flag value, not the separator), split at the first bare `"--"` into `before = rest[:i]`, `dashArgs = rest[i+1:]`, `hasDash = true`, run `parse(fs, before)` on `before` only, and populate `c.HasDash` and `c.DashArgs` on `Context` (leaving all existing commands with `SplitDash == false` untouched). Create `internal/cli/cli_split_test.go` testing `SplitDash` (`--help`/`-h` before vs after `--`, `--factory --`, `--factory` after `--`, bare `--` with empty `DashArgs`, and `SplitDash == false` unchanged) and `Env.Notify` wiring. Create `internal/lock/validate.go` and `internal/lock/validate_test.go` implementing `ValidResource(name string) bool` (non-empty, not starting with `-`, no `/`) and `ParseSeconds(option, raw string, min int) (int, error)` (ASCII digits only, leading zeros stripped so `"08"` -> `8` and `"00"` -> `0`, values longer than 9 digits clamped to `999999999`, minimum check, returning single-line `with-lock: ...` error naming `option`).

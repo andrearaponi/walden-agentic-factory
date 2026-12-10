@@ -119,6 +119,80 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-10T21:09:25Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:e1f0e0eae41acfdb628812ff3496064c987a56b2a50f5a081ecb8fec743651be",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:224736adade948835ec560e4aa44ec9eb62936d8ecf0147f65c9c7c6d6a88602"
+      },
+      "requirements_fingerprint": "sha256:7264c1c9cdfef82b0a54203fb0f3edd020176f68654d93016413a4590b294437",
+      "design_fingerprint": "sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b",
+      "tasks_fingerprint": "sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90",
+      "code_identity": "sha256:224736adade948835ec560e4aa44ec9eb62936d8ecf0147f65c9c7c6d6a88602",
+      "tree": {
+        "commit": "4ca7aeb3351155ebd3d1359d18394a7bd9a044d8",
+        "paths": {
+          "internal/cli/cli.go": "100644:4bbf4408b151007719799096ee1cd41e11fb0e60",
+          "internal/cli/cli_split_test.go": "100644:23863c15eba9025bcefbafb6d5b22e86bdbdeb70",
+          "internal/lock/validate.go": "100644:399ead97ddd14b13d616589ef914db1e7316e6ca",
+          "internal/lock/validate_test.go": "100644:bc20f26e44fc2e7ecea289fed4494126ac5f474a"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:02d967a8c90178bebff106cc0c8a85829339912e5ce9d6094c5d8b19938f6cc8",
+          "NFR1": "sha256:c817c3eabb17dba53e2fadf9b17212331943a307ecbda5be78bdba8e6bb3627f",
+          "NFR2": "sha256:5987686ac88ededa8b374bdd7efa4694106e692b71a01a0ef23832be5e99e5c2",
+          "NFR3": "sha256:665ec5e96ca92c5dee88d9b8ec11e7f533faccb0d1092d7e691076e505b8bb48",
+          "R1.AC1": "sha256:7cf01fcb1d6f32b814ba5e99b6bc4947ee4b092e6d2933e2329f0a3a09ecabd3",
+          "R1.AC2": "sha256:a947d8a5aa9ee16745b8dc2ef245e56d603eb7260713c5277de1c3e444413fb5",
+          "R1.AC3": "sha256:8b4ba34ae94c3b7fe6919aa0d158647ff8a33ab5a2c586b017e5912cfe46dfd9"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCLI_SplitDashAndNotifySeam$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a5431bf1bfa104db3d97e547c453bee503c8dbfd13072ae7bfda7560b4b17219",
+          "duration_ms": 290
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestLock_ValidateResourceAndSeconds$",
+            "./internal/lock"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2decd581242f0d44f35b1681c9ed16dab6327161ab790eecb9af3ffcc7f5fd75",
+          "duration_ms": 133
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T21:10:57Z"
     }
   }
 }

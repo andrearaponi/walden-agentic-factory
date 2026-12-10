@@ -39,6 +39,7 @@ type Env struct {
 	OpenURL     func(string) error // browser opener for factory view --open; nil: OS opener
 	ViewReader  web.Reader         // folder reader for factory view; nil: in-process status.Read
 	GoInstaller checks.Installer   // Walden installer for factory validate-ci; nil: checks.GoInstaller
+	Notify      func(title, body string)
 }
 
 // LockHooks let a test see a command wait for the lock of a cursor.
@@ -46,20 +47,23 @@ type LockHooks struct{ BeforeLock, AfterLock func(actor string) }
 
 // Command is one command of the binary.
 type Command struct {
-	Path  []string            // the words that call it, such as {"log", "verify"}
-	Usage string              // the line after "usage: factory "
-	Help  string              // one sentence
-	Flags func(*flag.FlagSet) // its options, besides --factory; may be nil
-	Args  [2]int              // the least and the most arguments that are not options
-	Run   func(c *Context) error
+	Path      []string            // the words that call it, such as {"log", "verify"}
+	Usage     string              // the line after "usage: factory "
+	Help      string              // one sentence
+	Flags     func(*flag.FlagSet) // its options, besides --factory; may be nil
+	Args      [2]int              // the least and the most arguments that are not options
+	SplitDash bool                // split tokens before/after bare "--" into Context.HasDash and Context.DashArgs
+	Run       func(c *Context) error
 }
 
 // Context is what a command runs with.
 type Context struct {
-	Env     Env
-	Factory string        // the factory folder
-	Flags   *flag.FlagSet // the options, parsed
-	Args    []string      // the arguments that are not options
+	Env      Env
+	Factory  string        // the factory folder
+	Flags    *flag.FlagSet // the options, parsed
+	Args     []string      // the arguments that are not options
+	HasDash  bool          // true when a bare "--" separator was present (SplitDash commands)
+	DashArgs []string      // verbatim tokens after bare "--" (SplitDash commands)
 
 	log      appender
 	views    func(board.Event, *board.State) error // what every append writes after the event
@@ -128,7 +132,15 @@ func Main(env Env) int {
 	if command.Flags != nil {
 		command.Flags(fs)
 	}
-	args, err := parse(fs, rest)
+	before := rest
+	var (
+		hasDash  bool
+		dashArgs []string
+	)
+	if command.SplitDash {
+		before, dashArgs, hasDash = splitAtDash(fs, rest)
+	}
+	args, err := parse(fs, before)
 	usage := "usage: factory " + command.Usage
 	switch {
 	case errors.Is(err, flag.ErrHelp):
@@ -161,7 +173,7 @@ func Main(env Env) int {
 	if env.After == nil {
 		env.After = time.After
 	}
-	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args}
+	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args, HasDash: hasDash, DashArgs: dashArgs}
 	c.log = roundLog{dir: *factory, now: env.Now}
 	c.views = view.New(*factory, env.Stderr).FollowUp
 	if testHook != nil {
@@ -287,6 +299,21 @@ func parse(fs *flag.FlagSet, args []string) (rest []string, err error) {
 		rest = append(rest, left[0])
 		args = left[1:]
 	}
+}
+
+// splitAtDash splits args at the first bare "--" separator that is not the
+// value of a preceding option taking a value.
+func splitAtDash(fs *flag.FlagSet, args []string) (before, after []string, hasDash bool) {
+	for i := 0; i < len(args); i++ {
+		if takesValue(fs, args[i]) {
+			i++
+			continue
+		}
+		if args[i] == "--" {
+			return args[:i], args[i+1:], true
+		}
+	}
+	return args, nil, false
 }
 
 // takesValue says whether an argument is an option whose value is the next one.
