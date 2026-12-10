@@ -168,7 +168,7 @@ var steps = []stepRule{
 	{name: "implementation", phase: phaseImplementation},
 	{name: "review", phase: phaseReview, review: true},
 	{name: "delta", phase: phaseReview, review: true},
-	{name: "integration", review: true, round: true},
+	{name: "integration", round: true},
 	{name: "test", round: true},
 }
 
