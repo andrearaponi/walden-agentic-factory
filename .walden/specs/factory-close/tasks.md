@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-09T23:44:02Z
-last_modified: 2026-12-09T23:44:02Z
+last_modified: 2026-12-10T00:02:55Z
 approved_fingerprint: sha256:f976ba35f45f99d9811bb64487748c512cd880c9f2fd2393ebd08c8d577df5a5
 source_design_approved_at: 2026-12-09T23:17:39Z
 source_design_fingerprint: sha256:18bd608f6f1bda5d7d4880b920a06e77b6c84c82d2983e5d0368897d88e04fb6
@@ -17,7 +17,7 @@ Conventions of every task below:
 - **Test naming and non-vacuous proofs.** Each acceptance criterion has a dedicated Go test named `TestClose_R<n>_AC<m>_<ShortName>` (with trailing underscore keeping `AC1_` separate from `AC10_`), run with `go test -count=1 -v -run '^TestClose_R<n>_AC<m>_'` and matching `--- PASS: TestClose_R<n>_AC<m>_`. Expected values are hand-written literals (or `view.MachineZone()` formatting of known instants in `TestClose_EndToEnd_Binary`), never computed by the code under test.
 - **Read-only, determinism, and timing.** Every test uses `t.TempDir()`, local bare git repositories, zero network access, and zero `time.Sleep` calls (restoring any `chmod 000`/`555` permissions in `t.Cleanup`). Every `time.Second`, `time.Minute`, or `time.Hour` constant in new or modified `*_test.go` files carries `// clock-bound`. No task runs `tests/run.sh` or `go test ./...` (the whole suite runs once at integration).
 
-- [ ] 1. Add close-specific git helpers in `internal/git/close.go`
+- [x] 1. Add close-specific git helpers in `internal/git/close.go`
   - Requirements: `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC9`, `R4.AC8`, `R4.AC10`, `NFR1`, `NFR2`, `NFR3`
   - Design: Architecture ("Package layout and boundaries", "Git helpers (`internal/git/close.go`)"), Options Considered (2)
   - Notes: Add `internal/git/close.go` and `internal/git/close_test.go` in `package git` without editing `git.go` or `git_test.go`. Implement `Fetch(ctx, dir, remote)` (`git -C <dir> fetch -q -- <remote>`, `Stdin: nil`, `GIT_TERMINAL_PROMPT=0`, `Setpgid: true`, `syscall.Kill(-pid, syscall.SIGKILL)` + reap on `ctx.Done()`), `WorktreeList(dir)`, `SymbolicRefShort(dir, ref)` (`ErrNotFound` on exit 1), `StatusWithUntracked(dir, ignored)` (`--porcelain --untracked-files=normal`, adding `--ignored` when true, trimming only trailing newline, preserving leading status columns), `AheadCount(dir, base)`, `OverlookedCount(dir)` (`ls-files -v` counting `'S'` and `'a'..'z'`), `WorktreeRemove(checkout, path)` (`worktree remove -- <path>`, never `--force`), and `DeleteBranch(checkout, branch)` (`branch -q -D -- <branch>`).
@@ -33,7 +33,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCloseGit_WorktreeRemoveAndDeleteBranch$", "./internal/git"]
       expect_output: "--- PASS: TestCloseGit_WorktreeRemoveAndDeleteBranch"
 
-- [ ] 2. Implement `internal/closing` validation, checkout discovery, path scrubbing, and artifact keeping
+- [x] 2. Implement `internal/closing` validation, checkout discovery, path scrubbing, and artifact keeping
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R1.AC8`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `NFR1`, `NFR2`, `NFR3`, `C1`, `C4`
   - Design: Architecture ("Close engine (`internal/closing`)", steps 1–6, "Atomic file helper (`NFR3`)"), Options Considered (1)
   - Notes: Create `internal/closing` (`Options`, `Result`, `Run`, `SlugOf`, `HasAction`, `atomicWrite` with `0o644` temp file + `os.Rename`). Implement step 1 (regular `team.tsv`, `board/` dir, `round.Open`, zero files written and zero `bin/telemetry.py` calls on refusal), step 2 (`os.Stat` + `IsRegular` guard before `f.ReadLog()`, no lock, `roundName := f.Round(state)`), step 3 (`--product` -> `state/origin`, `<product>/factory/` dir, `SlugOf`), step 4 (`state/id` 16 lowercase hex chars, `<kept>/.round` conflict guard), step 5 (checkout discovery from `wt/<repo>/<name>` via `git.WorktreeList`, prior `state/close.checkouts`, and `PLAN.md` tables using `strings.TrimPrefix(line, "|")` so `|| \`/path\` |` yields `"a repository"`, written atomically to `state/close.checkouts` before keeping files), and step 6 (longest-first scrubber mapping `f.Dir`, `f.RealDir`, `Factory folder:` line, checkouts + real paths, and `strings.TrimRight(os.Getenv("HOME"), "/")`; keeping/deleting `RETRO.md` with `HasAction` and `PLAN.md`; `Options.Metrics` -> `numbers.txt` or deletion + notice on failure; uncommitted `<product>` reminder). Restore `chmod 555` permissions in `t.Cleanup` in `TestClose_R1_AC8_`.
@@ -87,7 +87,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R2_AC8_"
       covers: ["R2.AC8"]
 
-- [ ] 3. Implement `wt/` worktree inspection from `board/events.jsonl`, git state, and live lock holders
+- [x] 3. Implement `wt/` worktree inspection from `board/events.jsonl`, git state, and live lock holders
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `NFR1`, `NFR2`, `NFR3`, `C1`
   - Design: Architecture ("Close engine (`internal/closing`)", steps 7–8)
   - Notes: Scan `wt/<repo>/<name>` in sorted order (entering symlinked `<repo>` and including symlinked `<name>`). Reject links (`EvalSymlinks != <realFactory>/wt/<repo>/<name>`), non-git dirs (`TopLevel`), and standalone `.git` dirs (`R3.AC1`). Fetch at most once per `<repo>` via `Options.Fetch` bounded by `Options.After(60 * time.Second)` (`clocktest.Clock` in tests), printing one warning and continuing on error/timeout (`R3.AC2`, `R3.AC3`). Check `refs/remotes/<remote>/HEAD` (`R3.AC4`), `StatusWithUntracked(path, false)`, `OverlookedCount`, `AheadCount`, and squash detection requiring `err == nil && len(conflicts) == 0 && treeErr == nil && baseTree != "" && mergedTree == baseTree` (`R3.AC5` — include a modify/delete conflict case where `<base>` modifies `f.txt` and `HEAD` deletes `f.txt`, proving it stays needed). Build item ownership guarded by `snap != nil && snap.State != nil` solely from `board/events.jsonl` ignoring `board/STATUS.md` (covering all open phases vs `delivered`/`dropped`, `_` worktrees, lost not-over items vs over-item ownership, plus a direct helper/synthetic-state check for empty phase `"" -> "without a phase"`, `R3.AC6`, `R3.AC7`). Check live locks via `round.ReadLockHead` + `round.ProcessAlive` (`R3.AC8`), list up to 6 ignored paths + `, and <K> more` with `"?"` fallback on error (`R3.AC9`), and print the exact summary line and `--remove-merged` guidance (`R3.AC10`).
@@ -123,7 +123,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R3_AC10_"
       covers: ["R3.AC10"]
 
-- [ ] 4. Implement two-run confirmation, safe worktree and branch removal, and atomic close state
+- [x] 4. Implement two-run confirmation, safe worktree and branch removal, and atomic close state
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `NFR1`, `NFR2`, `NFR3`, `NFR5`, `C1`, `C4`
   - Design: Architecture ("Close engine (`internal/closing`)", steps 7–9), Options Considered (3)
   - Notes: Implement single `checkAgents` using `f.Panes()`, `opts.HerdrEnv`, `opts.Herdr.Agents` bounded by `opts.After(20 * time.Second)` (`clocktest.Clock` in `TestClose_R4_AC4_`, 0 Herdr calls when `panes.tsv` is empty). Gate removal on `opts.RemoveMerged && logReadable && agentsKnown && len(running) == 0`, matching exact `(shown, tip, ignored)` from prior `state/close.list`, retaining unremoved, new, changed, and failed-removal entries in `nextList`, and setting `Result.Unneeded = unneeded - removed`. Implement `stuck(path)` via `syscall.Access` (`R_OK|X_OK`, `W_OK`) walking without following symlinks (allowing empty read-only subdirs and symlinks; restore permissions in `t.Cleanup`). Invoke `opts.WorktreeRemove` (default `git.WorktreeRemove`, never `--force`), compare `evalOrClean(path)` against `evalOrClean` of `git.WorktreeList(checkout)` on error to distinguish halfway unregistration vs clean refusal (`R4.AC9`), and delete local branch via `git.DeleteBranch` only when all `R4.AC10` conditions hold. Atomically write `state/close.list`, `state/closed` (`opts.Now().In(opts.Zone)` independent of `TZ`), and `<product>/.open-rounds` (matching direct and symlink paths, leaving `.open-rounds` untouched if `state/close.list`/`state/closed` fail; for `R5.AC4` test unwritable `<product>` with pre-created writable `<product>/rounds/<slug>`, restoring permissions in `t.Cleanup`). Prove zero `state/events.lock` contention (while holding `syscall.Flock`) and unchanged `board/` files across repeated closes (`R5.AC5`).
@@ -174,7 +174,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R5_AC5_"
       covers: ["R5.AC5"]
 
-- [ ] 5. Implement post-close telemetry lifecycle and read-only Claude Code open-session reporting
+- [x] 5. Implement post-close telemetry lifecycle and read-only Claude Code open-session reporting
   - Requirements: `R6.AC1`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `NFR1`, `NFR2`, `NFR4`, `NFR5`, `C4`
   - Design: Architecture ("Close engine (`internal/closing`)", step 10), Options Considered (4)
   - Notes: Run step 10 only after step 9 succeeds, writing only to `opts.Stderr` and never altering exit status `0` or `opts.Stdout`. Check `f.TelemetryEnabled()` and `parseOTLPTimeout(f.TelemetrySetting("OTEL_EXPORTER_OTLP_TIMEOUT"))` (default 10000 ms). Emit `round.closed` with `Result.Needed`, `Result.Unneeded` (`unneeded - removed`), and `Result.Removed` (`TestClose_R6_AC1_` proves both `removed == 0` and `--remove-merged` with `removed > 0`, and zero item attribute). Probe `state/telemetry/daemon.lock` read-only (`O_RDONLY` + `syscall.Flock(LOCK_EX|LOCK_NB)`), invoking `--stop` bounded by `otlpTimeout + 15s` via `opts.After` whether enabled or disabled (`R6.AC3`, `R6.AC4`), and returning immediately with 0 calls when disabled and unlocked (`R6.AC5`). Reuse step 7's single Herdr result (zero second Herdr call, zero prompts) with `f.Team()` to scan direct `*.jsonl` files under `CLAUDE_CONFIG_DIR` (expanding leading `~`/`~/`) or `$HOME/.claude/projects` using `bufio.Reader.ReadString('\n')` (covering >64 KB lines and EOF-terminated `cost-state` lines without trailing `\n`) (`R6.AC6`), printing the Herdr-unreachable cost warning only when a `claude` agent is recorded and still proceeding to `--final` (`R6.AC7`). Run `--final` bounded by `otlpTimeout + 5s` via `opts.After` with explicit `os.Pipe()` + `Setpgid: true` + `SIGKILL(-pid)` -> close -> `wg.Wait()` -> reap (`R6.AC8`, verifying child `ESRCH` under `-race`) and stderr-only warning with byte-identical stdout on failure/timeout/missing (`R6.AC9`).
@@ -204,7 +204,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R6_AC9_"
       covers: ["R6.AC9"]
 
-- [ ] 6. Wire `factory close` into `internal/cli`, update `assistant` help, and verify CLI flags, caller access, and in-process `factory metrics`
+- [x] 6. Wire `factory close` into `internal/cli`, update `assistant` help, and verify CLI flags, caller access, and in-process `factory metrics`
   - Requirements: `R1.AC1`, `R2.AC6`, `R2.AC7`, `R6.AC2`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `C1`, `C2`, `C4`
   - Design: Architecture ("CLI integration (`internal/cli`)", "Shared files and merge order")
   - Notes: Add `internal/cli/close.go` (`closeCommand` with `Run: runClose` directly, never wrapped in `command(...)` and never rejecting panes, wiring `closing.Options` from existing `c.Env` fields plus `os.Getenv("HERDR_ENV") == "1"` and in-process `Main(subEnv)` invoking `factory metrics --factory <dir>`, wrapping `closing.Run` errors via `Refuse("close: %v", err)`). Register `closeCommand` in `internal/cli/commands.go`, add `"close": {assistant}` in `internal/cli/perm.go`, add `{"close", "factory close"}` in `internal/cli/help.go`, and add `"close"` to `assistant` in `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` of `internal/cli/help_test.go` without editing `internal/cli/cli.go`. Add `internal/cli/close_test.go` proving: CLI exit-1 refusal for invalid factory (`R1.AC1`), live in-process `factory metrics` wiring for `R2.AC6` (valid log -> scrubbed `numbers.txt`) and `R2.AC7` (corrupt log -> prior `numbers.txt` removed with notice, exit 0), zero `bin/telemetry.py` calls on both exit 1 (no product) and exit 2 (`--everything`) (`R6.AC2`), `--help`/`-h` with open-session note and missing `--factory` (`R7.AC1`), wrong flags/args exit 2 (`R7.AC2`), `--factory <other>` override (`R7.AC3`), and `factory --help`, `factory help <role>` for all 6 roles, and agent/foreign/no-pane caller access (`R7.AC4`).
@@ -228,7 +228,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R7_AC4_"
       covers: ["R7.AC4"]
 
-- [ ] 7. Prove built-binary end-to-end execution and enforce Go tree hygiene and lint guards
+- [x] 7. Prove built-binary end-to-end execution and enforce Go tree hygiene and lint guards
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C1`, `C2`, `C3`, `C4`, `C5`
   - Design: Verification Plan ("Built-binary end-to-end test", "Static and hygiene guards")
   - Notes: Add `TestClose_EndToEnd_Binary` in `internal/cli/close_test.go` building `./cmd/factory` into `t.TempDir()`, running real `factory close` and `factory close --remove-merged` on a round with local bare remotes, worktrees, `board/events.jsonl` (with conflicting `board/STATUS.md`), `PLAN.md`, `RETRO.md`, `state/origin`, `<product>/.open-rounds`, and a stand-in `bin/telemetry.py`, verifying scrubbed `RETRO.md`, `PLAN.md`, and `numbers.txt` (via real `factory metrics`), two-run worktree and branch removal, `state/closed` formatted in `view.MachineZone()`, `.open-rounds` update, unchanged `board/`, and telemetry hooks. Enforce `gofmt`, `go vet`, stdlib-only dependencies (`go.mod` + `go list -deps ./cmd/factory`), `// clock-bound` and no `time.Sleep` across all new/modified test files, absence of legacy stage-2 `bin/` script literals and bare legacy script names in non-test Go code, no tracked compiled binary, and `bash tests/lint.sh`.

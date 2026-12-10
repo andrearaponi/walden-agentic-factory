@@ -161,7 +161,7 @@ func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 			"inbox", "wait", "show", "status", "view", "metrics", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"inbox", "wait", "show", "status", "view", "metrics", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "close", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)
