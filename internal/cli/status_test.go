@@ -126,10 +126,12 @@ func TestStatus_R1_AC7_FactoryFlag(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		t.Fatalf("bad JSON: %v\n%s", err, stdout)
 	}
-	absOther, _ := filepath.Abs(other)
-	realOther, _ := filepath.EvalSymlinks(absOther)
-	if got.Factory != absOther {
-		t.Errorf("factory = %q, want %q", got.Factory, absOther)
+	realOther, err := filepath.EvalSymlinks(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Factory != realOther {
+		t.Errorf("factory = %q, want %q", got.Factory, realOther)
 	}
 	if got.Round != "other-round" || len(got.Agents) != 1 || got.Agents[0].Name != "o-orch" || len(got.Items) != 1 || got.Items[0].Item != "X" {
 		t.Errorf("unexpected data = %+v", got)
