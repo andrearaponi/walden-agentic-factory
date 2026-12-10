@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // own is the test's own git: no expected value comes from the package under test.
@@ -140,5 +141,29 @@ func TestCommands_Git_IsAncestor(t *testing.T) {
 	}
 	if _, err := IsAncestor(dir, "0123abc", "HEAD"); err == nil {
 		t.Error("IsAncestor of an absent commit: no error")
+	}
+}
+
+func TestStatus_GitHeadCommit(t *testing.T) {
+	dir, _ := repository(t)
+	t.Setenv("GIT_COMMITTER_DATE", "2026-12-09T14:30:00Z")
+	t.Setenv("GIT_AUTHOR_DATE", "2026-12-09T14:30:00Z")
+	full := commit(t, dir, "timed", "content\n")
+
+	wantShort := own(t, dir, "rev-parse", "--short", "HEAD")
+	gotShort, gotTime, err := HeadCommit(dir)
+	if err != nil {
+		t.Fatalf("HeadCommit: %v", err)
+	}
+	if gotShort != wantShort || !strings.HasPrefix(full, gotShort) {
+		t.Errorf("shortHash = %q, want %q (prefix of %q)", gotShort, wantShort, full)
+	}
+	wantTime := time.Date(2026, 12, 9, 14, 30, 0, 0, time.UTC)
+	if !gotTime.Equal(wantTime) || gotTime.Location() != time.UTC {
+		t.Errorf("commitTime = %v (%v), want %v (UTC)", gotTime, gotTime.Location(), wantTime)
+	}
+
+	if _, _, err := HeadCommit(t.TempDir()); err == nil {
+		t.Error("HeadCommit outside a repository: expected error")
 	}
 }
