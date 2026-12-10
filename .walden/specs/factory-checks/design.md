@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:17:25Z
+last_modified: 2026-12-10T22:39:31Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,10 +11,16 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Architecture
 
 This feature adds one new internal package (`internal/checks`) for `factory preflight` and `factory validate-ci`, extends `internal/walden` (and `internal/walden/waldentest`) with `ReleaseCheck`, `Validate`, `Version`, and `LookPath`, adds read-only git helpers in `internal/git`, and updates `internal/cli` to open `factory approve` to a holding `spec` agent with `--feature`, read the folded log through `internal/round` (from `factory-status`), and wire `factory preflight` and `factory validate-ci`. It uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/factory-init.sh` (replaced by `bin/factory init`, feature `factory-setup`) along with the other stage-3 scripts:
+- `internal/checks/preflight.go` updates `isSkill` (`R3.AC4`) from `trackedSet["scripts/factory-init.sh"]` to `trackedSet["scripts/factory-init.sh"] || (trackedSet["SKILL.md"] && hasCmdFactory)` so the skill repository is recognized without `scripts/factory-init.sh` while legacy skill trees remain recognized and non-skill repositories that track `SKILL.md` without `cmd/factory/` are still refused.
+- `internal/checks/preflight_test.go` (`TestChecks_R3_AC4_FactoryBinTokenBoundary`) updates to test `SKILL.md` + `cmd/factory/main.go` (without `scripts/factory-init.sh`), negative `SKILL.md` + `scripts/telemetry.py` without `cmd/factory/`, untracked `bin/helper.sh`, absolute `<factory>/bin/telemetry.py`, and legacy `scripts/factory-init.sh`.
+- `internal/checks/telemetry.go` is delegated to the shared `internal/spool` package by `factory-lock` (item F) while keeping its exported API and tests unchanged; item E does not edit `internal/checks/telemetry.go`.
 
 ### Package layout and boundaries
 
@@ -166,7 +172,7 @@ Execution flow inside `Preflight`:
 2. **Worktree check (`R3.AC5`):** `os.Stat(opts.Worktree)` must be a directory; `git.TopLevel(opts.Worktree)` must succeed (`top`); `git.ShortHead(top)` (`headShort`) and `git.Head(top)` (`fullHead`) must succeed. Any failure writes to `Stderr` and returns 2.
 3. **Clean worktree check (`R3.AC2`):** `git.StatusPorcelain(top)`. If non-empty, increment `findings`, print `REFUSED uncommitted: <N> path(s) differ from the head. Commit them or remove them: Walden counts each as a change`, and print up to 8 paths formatted with `detail` (`"  "` prefix, truncated at 220 bytes). Continue to remaining checks.
 4. **Local-path scan (`R3.AC3`, `R3.AC4`):**
-   - Get `tracked, err := git.TrackedFiles(top)` and build `trackedSet` plus `isSkill := trackedSet["scripts/factory-init.sh"]` and `hasCmdFactory` (any tracked file equal to `"cmd/factory"` or prefixed `"cmd/factory/"`).
+   - Get `tracked, err := git.TrackedFiles(top)` and build `trackedSet`, `hasCmdFactory` (any tracked file equal to `"cmd/factory"` or prefixed `"cmd/factory/"`), and `isSkill := trackedSet["scripts/factory-init.sh"] || (trackedSet["SKILL.md"] && hasCmdFactory)`.
    - Collect fixed-string needles: `home` (non-empty, `!= "/"`), `absFactory` (`!= "/"`), `realFactory` (`!= "/"`).
    - Compile path-token regexes using `const nameClass = "A-Za-z0-9_.-"`:
      - Factory base dir (only when `absFactory != "/"`): `(^|[^` + nameClass + `])` + `QuoteMeta(filepath.Base(absFactory))` + `/`
@@ -295,6 +301,7 @@ Key behaviors of `internal/checks/telemetry.go` (`R8.AC1`–`R8.AC7`, `C6`):
 | `internal/git/git.go`, `internal/git/git_test.go` | A (`HeadCommit`), C (6 read-only helpers); D places its 8 git helpers (`StatusWithUntracked`, etc.) in separate files `internal/git/close.go` / `close_test.go` with disjoint exported symbols | **A merges first** |
 | `internal/cli/merge_test.go` | C only among stage-2 items (updates stage-1 `factory-commands` test for `C2`) | Independent of B, D, M |
 | `internal/cli/approve_test.go` | M (`one-marker`) | **Avoided:** C leaves `approve_test.go` untouched and places all new approve tests in `internal/cli/approve_checks_test.go` |
+| `internal/checks/preflight.go`, `internal/checks/preflight_test.go` | Stage-3 revision `setup-out` (item E) only; F touches `internal/checks/telemetry.go` only | **F–I merge first, then E** |
 
 ## Options Considered
 
@@ -382,7 +389,7 @@ Verification runs at three levels, with no whole-suite runs inside individual ta
 | `R3.AC1` | `factory preflight <wt>` on clean repo with `/home/herdr/...` and `/Users/you/...` | Exit code, stdout, `waldentest.Fake.Calls()` | Exit 0, 0 Walden calls, `<top> @ <short-sha>: no local path in <N> tracked files; the evidence was not checked` | example | inner loop | none |
 | `R3.AC2` | Modified, staged, deleted tracked files and untracked file (including > 8 dirty paths alongside local-path hit) | Exit code, stdout | Exit 1, `REFUSED uncommitted:` with count and up to 8 paths, remaining checks still reported | example | inner loop | none |
 | `R3.AC3` | Tracked files with `$HOME/...`, `<factory>/...`, `<real-factory>/...`, `../<factory-base>/...`, `/home/<user>/...`, `/Users/<user>/...`, binary NUL + `$HOME`, `/home/other/...`, 25 hits + > 220 B line | Exit code, stdout | Exit 1 with `REFUSED local paths:`, sorted `file:line:` hits (max 20 + `…`, <= 220 B); exit 0 for binary & other user | example | inner loop | `Home` / `User` config fields (accepted) |
-| `R3.AC4` | Factory `bin/` files tested against ordinary repo, repo tracking `bin/<name>`, skill repo (`scripts/factory-init.sh` + `scripts/<name>` + `cmd/factory/main.go`), untracked `bin/wait.py`, absolute `<factory>/bin/<name>`, longer identifiers | Exit code, stdout | Exact exit 0/1 and `REFUSED local paths: 1 line` per case | example | inner loop | none |
+| `R3.AC4` | Factory `bin/` files tested against ordinary repo, repo tracking `bin/telemetry.py`, skill repo (`SKILL.md` + `cmd/factory/main.go` without `scripts/factory-init.sh`), `SKILL.md` without `cmd/factory/` (refused), legacy `scripts/factory-init.sh` skill repo, untracked `bin/helper.sh`, absolute `<factory>/bin/telemetry.py`, longer identifiers | Exit code, stdout | Exact exit 0/1 and `REFUSED local paths: 1 line` per case | example | inner loop | none |
 | `R3.AC5` | `factory preflight` on missing path, regular file, non-git dir, and `git init` repo with 0 commits | Exit code, stderr | Exit 2 naming the problem on stderr | example | inner loop | none |
 | `R3.AC6` | Passing, refused, and failed `factory preflight` (with telemetry disabled and with telemetry enabled) while test holds `flock` on `state/events.lock` | Non-blocking return and file path/size/mtime snapshots of `<wt>` and `<factory>` | Identical `<wt>` and `<factory>` snapshots when disabled; identical `<wt>` snapshot and only `state/telemetry/events.jsonl` touched in `<factory>` when enabled | example | inner loop | none |
 | `R4.AC1` | `factory preflight <wt> --all` on repo without `.walden/specs` and with empty `.walden/specs` | Exit code, stdout, `waldentest.Fake.Calls()` | Exit 0, 0 Walden calls, `no Walden feature in this repository` | example | inner loop | `walden.Client` extension (accepted) |

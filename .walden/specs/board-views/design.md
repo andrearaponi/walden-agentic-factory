@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:17:25Z
+last_modified: 2026-12-10T22:39:31Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,6 +11,7 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Architecture
 
@@ -19,9 +20,13 @@ One new package, `internal/view`, in the module of `event-log` (`C3`). It import
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py`, `scripts/metrics.py`, `scripts/approve.sh` (and `scripts/view.py`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `scripts/close.py`), replacing them with commands of `bin/factory` (`factory-status`, `factory-metrics`, `factory-checks`, `factory-close`) that read `board/events.jsonl` directly:
 - No production code in `internal/view` changes; all rendered views and carried-text marks keep their exact stage-1 bytes (`R11.AC1`).
 - `R11.AC2` (`status.py`, replaced by `internal/status` tests `TestStatus_R1_AC1_FoldFromLog`–`TestStatus_R3_AC8_PausedSinceNull` in `factory-status`), `R11.AC3` (`metrics.py`, replaced by `internal/metrics` tests `TestMetrics_R1_AC1_`–`TestMetrics_R4_AC2_` and `internal/cli` tests `TestMetrics_R1_AC7_`, `TestMetrics_R4_AC3_`–`TestMetrics_R4_AC7_`, `TestMetrics_EndToEnd_Binary` in `factory-metrics`), and `R11.AC4` (`approve.sh`, replaced by `internal/checks` / `internal/cli` `factory-checks` `R1`–`R2`) are retired.
-- `internal/view/scripts_test.go` drops the `R11.AC2`, `R11.AC3`, and `R11.AC4` tests and updates `TestBoardViews_R10_AC3_` to check the remaining 0.3.1 Markdown readers (`scripts/wait.py`, `scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`, i.e., `R11.AC5`–`R11.AC7`).
 - `internal/view/text_test.go` (`TestBoardViews_R10_AC4_`) drops its `status.py --json` check and verifies the five-cell row directly on the generated Markdown table and through `read_findings` of `scripts/telemetry_board.py`.
-- **Commit-history guard (`board-views` C4/C1):** edits to `internal/view/scripts_test.go` and `internal/view/text_test.go` must be committed in their own commit touching only `internal/view/` (and `.walden/`), separate from other files changed by item E.
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/wait.py` (alongside the other stage-3 scripts), leaving `bin/factory wait` (`factory-wait`, proven in Go under `./internal/wait` and `./internal/cli`) as the only wait command:
+- No production code in `internal/view` changes; all rendered views and carried-text marks keep their exact stage-1 bytes (`R11.AC1`).
+- `R11.AC5` (`wait.py`, replaced by `factory-wait` Go tests in `internal/wait` and `internal/cli`) is retired; its ID remains reserved alongside `R11.AC2`–`R11.AC4`.
+- `internal/view/scripts_test.go` removes `TestBoardViews_R11_AC5_Wait` and the `wait.py` invocation in `TestBoardViews_R10_AC3_`, keeping `R10.AC3`, `R11.AC6`, and `R11.AC7` against the three remaining 0.3.1 Python telemetry readers (`scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`).
+- **Commit-history guard (`board-views` C4/C1):** edits to `internal/view/scripts_test.go` must be committed in their own commit touching only `internal/view/` (and `.walden/`), separate from other files changed by item E.
 
 | File | What it holds |
 | --- | --- |
@@ -79,9 +84,9 @@ A time is the `at` of an event parsed as `2006-01-02T15:04:05.000Z`, put in the 
 
 ### Closing lines
 
-`ClosingLine` is the line of R5 for a `step.done`, `step.blocked`, `step.paused` or `review.round`, and `""` for any other type. It reads only the event: scope, step, reason, commits, `round`, `delta`, `counts` and the findings of the round. A `review.round` gives `DONE <scope> delta @ …: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise the label `round 0` or `review` with the counts (`R5.AC4`). The round step `test` gets no special case: its lines are `DONE test test` and `PAUSED test test`, and its text is quoted below them (the requirements' `assumed:` of STATUS q.29). R5.AC5 holds in the boards of items and of round steps, the place where the readers of 0.3.1 match these words (R10's table): every carried string written there gets the marks of `DONE`, `BLOCKED` and `PAUSED`, and the generated lines name a scope after other words (`<scope> <step> done`). `board/STATUS.md` may hold such a word in a carried text, unmarked, since `wait.py` skips it (round 0 of the tasks, finding 0.44).
+`ClosingLine` is the line of R5 for a `step.done`, `step.blocked`, `step.paused` or `review.round`, and `""` for any other type. It reads only the event: scope, step, reason, commits, `round`, `delta`, `counts` and the findings of the round. A `review.round` gives `DONE <scope> delta @ …: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise the label `round 0` or `review` with the counts (`R5.AC4`). The round step `test` gets no special case: its lines are `DONE test test` and `PAUSED test test`, and its text is quoted below them (the requirements' `assumed:` of STATUS q.29). R5.AC5 holds in the boards of items and of round steps (R10's table): every carried string written there gets the marks of `DONE`, `BLOCKED` and `PAUSED`, and the generated lines name a scope after other words (`<scope> <step> done`). `board/STATUS.md` may hold such a word in a carried text, unmarked, keeping the exact stage-1 view shape (round 0 of the tasks, finding 0.44).
 
-A second pause or block of a step leaves that step open (`event-log`: a `step.paused` or `step.blocked` does not end the open step), so a round step can write `PAUSED test test` twice with no `item.assigned` between them; a second `DONE test test` needs a new `item.assigned`. The `assumed:` of the requirements on the tester's lines names only the second case (review finding 0.25 of the requirements): the views write a closing line for every closing event either way (`R5.AC1`), and the proof of `R11.AC5` covers both.
+A second pause or block of a step leaves that step open (`event-log`: a `step.paused` or `step.blocked` does not end the open step), so a round step can write `PAUSED test test` twice with no `item.assigned` between them; a second `DONE test test` needs a new `item.assigned`. The `assumed:` of the requirements on the tester's lines names only the second case (review finding 0.25 of the requirements): the views write a closing line for every closing event either way (`R5.AC1`), verified directly in `R5.AC1` and `R11.AC1` (`R11.AC5` retired in stage 3).
 
 ### Carried text
 
@@ -136,7 +141,7 @@ Every file is attempted; the errors are collected. One or more give a `*view.Err
 - **The facts of the time of an event from a walk with `board.Apply` (chosen), or from the final state only (rejected).** The final state gives the wrong section to a `fixes` text written before a later round, and the text would move (R3's table, `R6.AC2`). A walk with `Apply` takes the fact from the state function of `event-log` and computes none.
 - **The zone from `/etc/localtime` (chosen), or `time.Local` (rejected).** Go sets `time.Local` from `TZ` when it is set, which `R1.AC7` forbids.
 - **The proof of shape as files kept in the repository (chosen), or as assertions on lines in the tests (rejected).** The kept views state every byte, so a line that a reader does not read but an agent does is checked too; the assertions of the other criteria name what each one is about.
-- **The readers of 0.3.1 run by the Go tests with `python3 -B` and `bash` (chosen), or by a test file of `tests/` (rejected).** One `go test` command runs a criterion; a shell test would need the fixture round written by a Go program first. The Go tests run the scripts of `scripts/` of the tree under test, copied into the `bin/` of a temporary factory folder, as `factory-init.sh` does.
+- **The remaining readers of 0.3.1 run by the Go tests with `python3 -B` (chosen), or by a test file of `tests/` (rejected).** One `go test` command runs a criterion; a shell test would need the fixture round written by a Go program first. The Go tests run the Python telemetry scripts of `scripts/` of the tree under test, copied into the `bin/` of a temporary factory folder, as `factory init` does.
 
 ## Simplicity And Elegance Review
 
@@ -152,7 +157,7 @@ Every file is attempted; the errors are collected. One or more give a `*view.Err
 - **A crash between two files of one follow-up** leaves some views one event behind. The next append writes them all. A crash inside one file's write leaves a temporary file, never a part of a view (`R1.AC3`); the next follow-up removes it.
 - **A hand edit of a view** is replaced at the next append (`R8.AC1`); a file that somebody wrote at a view's path is kept under `.orig-<seq>` (`R8.AC2`).
 - **The cost grows with the log.** Each append reads and walks the whole log. A round of `wf-r3`'s size, some thousand events, stays in milliseconds; stage 2 may keep a state on disk if a round outgrows it.
-- **`wait.py` does not list a closing line that its board already holds** (the requirements' `assumed:` on the tester's lines, `R11.AC5`): a second `PAUSED test test` wakes the orchestrator through the change of the tester's state in Herdr only. Accepted by STATUS q.29 and q.31.
+- **Historical stage 1–2 note (`wait.py` removed in stage 3):** `wait.py` hashed whole closing lines so a repeated `PAUSED test test` woke the orchestrator only via Herdr state; in stage 3 `bin/factory wait` reads `board/events.jsonl` by `seq` directly, while the views still write a closing line per closing event (`R5.AC1`).
 - **What `R10.AC5` keeps, and what it does not** (`NFR4`): it lists the free text of the events, the prose that agents and the operator write. The other strings that a caller gives are written in the shape of their line or not at all: a commit as its first 7 characters (the short commit list), a worktree path between backticks in the head of the item, a step, phase or agent name as itself; and `walden` and `feature` of an `approval`, `branch` and `conflicts` of a `merge.requested`, `pane` of an `agent.started`, `unblocker` of a `step.blocked`, `by` of a `question.answered` or a `decision`, and `resource` of a `lock.run` are in no line of R2 to R7 (reading 0.52). The `text` of a `lock.run` or a `signal` without an item has no board to go in: a `lock.run` is the telemetry of the lock, one per proof run, and stays out of the boards (`R2.AC9`); a `signal`'s content is its fact and source, in the Signals block, and no command of `factory-commands` writes a text for it. With an item, that text is under the item's `## Log` (R3's table). Every free text of the list is in a view: an answered question's fields are kept below its log line (`R2.AC10`) rather than dropped as 0.3.1 dropped them when a person moved the line to Decisions, since the record of what was asked and recommended is what the retrospective reads against the answer (finding 1.1).
 - **A reader run with another `TZ`** compares the times of the views with a clock of its zone. Accepted in the requirements.
 - **Summer time** gives one hour twice a year (requirements' `assumed:`); accepted.
@@ -171,17 +176,17 @@ The test data, in `internal/view/testdata/`:
 - `templates/`: a copy of `assets/factory/board/STATUS.md` and `assets/factory/RETRO.md` of 0.3.1. The tests of `R7.AC3` and `R8.AC4` run on this copy and also on `assets/factory/board/STATUS.md` and `assets/factory/RETRO.md` of the tree under test, with each `{{…}}` filled with a word: the copy keeps the criterion of 0.3.1, and the tree's files show on the integrated tree whether item F's templates still give a `STATUS.md` that is replaced without a copy and a `RETRO.md` whose block lands under its `## Signals` (design round 0, finding 0.33).
 - `probe.py`: run as `python3 -B testdata/probe.py <factory>/bin <function> <file>…`, it puts `<factory>/bin` first on `sys.path`, calls one of `read_item_rows`, `read_questions`, `read_decisions`, `read_findings`, `read_signals`, `read_items`, `item_of` or `board_files`, and prints its result as JSON (`R11.AC6`, `R11.AC7`, `R4.AC3`).
 
-The readers run in a temporary factory folder whose `bin/` holds a copy of `scripts/` of the tree, with a `PATH` that the test builds: `python3`, `bash`, `git` and the coreutils, and no `herdr` (`NFR5`). The tests import `time/tzdata`, so the zones `Europe/Rome`, `UTC` and `Asia/Tokyo` load on every machine. No test sleeps; the concurrent tests wait on child processes and channels.
+The remaining readers run in a temporary factory folder whose `bin/` holds a copy of `scripts/` of the tree, with a `PATH` that the test builds: `python3`, `git` and the coreutils, and no `herdr` (`NFR5`). The tests import `time/tzdata`, so the zones `Europe/Rome`, `UTC` and `Asia/Tokyo` load on every machine. No test sleeps; the concurrent tests wait on child processes and channels.
 
 - **Files and the lock (R1, R8):** child processes of the test binary (`os.Args[0] -test.run=^TestHelperAppend$`) append with the follow-up; the test takes `flock` on `state/events.lock` itself, as a second writer would. A folder or a link at a view's path is made in the temporary folder.
 - **Shapes (R2 to R5, R7):** small logs with their lines stated by hand, and the kept views.
-- **Carried text (R10):** stated lines for each mark; the fixture against the plain fixture through every reader.
-- **Readers (R11):** the remaining 0.3.1 Markdown readers (`scripts/wait.py`, `scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`) on the views and on the hand-written boards (`R11.AC5`–`R11.AC7`), plus byte-for-byte comparison with the kept views (`R11.AC1`). `R11.AC2`–`R11.AC4` are retired in stage 2.
+- **Carried text (R10):** stated lines for each mark; the fixture against the plain fixture through every remaining reader.
+- **Readers (R11):** the remaining 0.3.1 Markdown readers (`scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`) on the views and on the hand-written boards (`R11.AC6`–`R11.AC7`), plus byte-for-byte comparison with the kept views (`R11.AC1`). `R11.AC2`–`R11.AC4` were retired in stage 2 and `R11.AC5` (`wait.py`) is retired in stage 3.
 - **End to end:** the proofs of R11 run the views that real appends wrote, read by the remaining scripts of 0.3.1: they are the end-to-end proof of this feature. The commands that pass the follow-up are `factory-commands`', and its own end-to-end proof runs them with these views.
 
 ### Testability Matrix
 
-Review of the drafted design (updated for stage-2 revision `readers-out`: `R11.AC2`, `R11.AC3`, and `R11.AC4` retired). Go 1.22 (the `go` line of `event-log`), standard `testing` only; Python 3.9 and Bash 3.2 for the remaining readers. Footprint: the files of Architecture, `internal/view/scripts_test.go`, `internal/view/text_test.go`, `board.Fold`, `board.Apply`, `board.State`, `eventlog.Log.Read` and `eventlog.Log.Append` of `event-log`, and the remaining 0.3.1 readers (`scripts/wait.py`, `scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`).
+Review of the drafted design (updated for stage-3 revision `setup-out`: `R11.AC5` retired alongside stage 2's `R11.AC2`–`R11.AC4`). Go 1.22 (the `go` line of `event-log`), standard `testing` only; Python 3.9 for the remaining telemetry readers. Footprint: the files of Architecture, `internal/view/scripts_test.go`, `internal/view/text_test.go`, `board.Fold`, `board.Apply`, `board.State`, `eventlog.Log.Read` and `eventlog.Log.Append` of `event-log`, and the remaining 0.3.1 readers (`scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, `scripts/telemetry_session.py`).
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -236,11 +241,10 @@ Review of the drafted design (updated for stage-2 revision `readers-out`: `R11.A
 | `R9.AC4` | line 2 replaced by `{"seq": 2}`; `Text("", "integration")` before any event of the integration | `Text`'s result | stated: empty, error naming line 2; a `*view.NoBoardError`, not a read error | example | inner loop | none |
 | `R10.AC1` | note `first\n\nsecond` | lines | stated | example | inner loop | none |
 | `R10.AC2` | the strings of the check, in an item board and in `STATUS.md`; a worktree `release-ready` held by `wf-ready`; a decision `\nquestion 4 is moot` | the lines written | stated: marks only where matched; cells unmarked | example | inner loop | none |
-| `R10.AC3` | the fixture and the plain fixture | the R11.AC6–R11.AC7 values and `wait.py 0` twice | differential: equal values; lists line for line | differential | inner loop | none |
+| `R10.AC3` | the fixture and the plain fixture | the R11.AC6–R11.AC7 values | differential: equal values | differential | inner loop | none |
 | `R10.AC4` | finding title `a \| b\nc` | What cell; five-cell row in generated table and through `read_findings` | stated: `a &#124; b c`; five cells | example | inner loop | none |
 | `R10.AC5` | the fixture | each free text of `R10.AC5`'s list, taken from the log's JSON by type and key, searched in the views and the Signals block with `> ` removed, `&#n;` decoded by the test's own regexp, white space runs as one space | reference: `strings.Fields` of the log's string, joined by one space | example | inner loop | none |
 | `R11.AC1` | the fixture in `Europe/Rome` | every view and `RETRO.md` | the kept views | example | inner loop | none |
-| `R11.AC5` | `wait.py 0`; `step.done` of A; runs; a note; `step.done` of `test`; two pauses of `test`, with and without an assignment between | `new in the boards`; `step@test.md` | stated lines; `PAUSED test test` twice in the board, each under its log line | example | inner loop | oracle: closed by reading `step@test.md` (finding 0.24) |
 | `R11.AC6` | `probe.py` with the five functions on both folders and on `step@integration.md` | JSON | stated by hand on both, signals by number, time and actor; the fact and source of each signal stated on the views only (`board &#183; log` one field); hand files differ from kept views | differential | inner loop | none |
 | `R11.AC7` | `probe.py` with `read_items` and `item_of` on both folders with worktree folders | JSON | stated by hand | differential | inner loop | none |
 
@@ -249,7 +253,6 @@ Review of the drafted design (updated for stage-2 revision `readers-out`: `R11.A
 - `R11.AC7` (findings 0.27, 0.35, 0.42): both rounds have the item whose worktree is `wt/walden-factory/release-ready`, and the plain round keeps it, so the hand-written boards name `release-ready` and a view that wrote `release-&#114;eady` fails this proof. `R10.AC3` compares two generated sets, which would carry the same mark. No design change.
 - `R11.AC6`, `R10.AC3` (finding 0.36): the plain round replaces the fact and the source of a signal, so they are no oracle between the two sets. The proofs compare the number of signals and the time and actor of each, and state the fact and the source on the views by hand. No design change.
 - `R8.AC3`: the notice goes to a stream. Change: `Views.Stderr`, which `factory-commands` sets to `Env.Stderr`. Accepted.
-- `R11.AC5` (review finding 0.24 of the requirements): `wait.py` prints the same whether the view writes a repeated `PAUSED test test` or drops it, so its output alone is not an oracle for `R5.AC1`. Change: none in the product; the proof also reads `board/step@test.md` and requires `PAUSED test test` twice, each the line after the log line of its pause, for two pauses with no assignment between them (finding 0.25) and for two with an assignment. Accepted.
 - `R11.AC6`, `R11.AC7`, `R4.AC3`, `R7.AC1`: the telemetry readers are Python functions, not programs. Change: none in the product; `testdata/probe.py` calls them and prints JSON. Accepted.
 
 ## Requirement Coverage
@@ -266,20 +269,20 @@ Review of the drafted design (updated for stage-2 revision `readers-out`: `R11.A
 | `R8` | `write.go` steps 1 to 3 and the fixed set of paths; tests on hand-written files, folders and links |
 | `R9` | `Views.Text` on `eventlog.Log.Read` and `Render`; compared with the files |
 | `R10` | `text.go` (`quote`, `inline`, `cell`, the marks); stated lines and the plain-fixture differential against the remaining readers |
-| `R11` | the kept views (`R11.AC1`), the hand-written boards, and the remaining readers of `scripts/` (`wait.py`, `telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`) via `probe.py` (`R11.AC5`–`R11.AC7`); `R11.AC2`–`R11.AC4` retired in stage 2 |
+| `R11` | the kept views (`R11.AC1`), the hand-written boards, and the remaining readers of `scripts/` (`telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`) via `probe.py` (`R11.AC6`–`R11.AC7`); `R11.AC2`–`R11.AC4` retired in stage 2 and `R11.AC5` retired in stage 3 |
 | `NFR1` | `walk` takes every fact of several events from `board.Apply` and `board.State`; no state of its own |
 | `NFR2` | `Render(events, zone)`: no clock, git, Herdr, `TZ` or file; `R1.AC7`, `R6.AC1`, `R11.AC1` |
 | `NFR3` | rename of complete files under the lock; `*view.Error` and the catch-up at the next append; `R1.AC1`, `R1.AC3`, `R1.AC6`, `R8.AC5` |
 | `NFR4` | every carried string through `quote`, `inline` or `cell`; the fields of a question below its log line; `R2.AC10`, `R10.AC2` to `R10.AC5`, `R5.AC5` |
-| `NFR5` | no sleep; remaining readers with `python3 -B` and `bash`; `R11.AC5` to `R11.AC7` |
+| `NFR5` | no sleep; remaining readers with `python3 -B`; `R11.AC6` and `R11.AC7` |
 | `C1` | `internal/view` imports `board` and `eventlog` and defines no event, step or state |
 | `C2` | `New(...).FollowUp`, `Views.Text` and `ClosingLine`, called by `factory-commands`' `append.go`, `show.go` and `review submit` |
 | `C3` | `internal/view`, standard library only; `gofmt -l .`, `go vet ./...`, `go test ./...` before each commit |
-| `C4` | remaining 0.3.1 readers (`wait.py`, `telemetry_*.py`) stay unchanged; edits to `internal/view/{scripts_test.go,text_test.go}` are committed in an `internal/view/`-only commit |
+| `C4` | remaining 0.3.1 telemetry readers (`telemetry_*.py`) stay unchanged; edits to `internal/view/scripts_test.go` are committed in an `internal/view/`-only commit |
 | `C5` | the texts follow the two writing skills; the fixture names no real agent, path or product |
 
 ### Shared files
 
 - `internal/board`, `internal/eventlog`: read, not changed.
-- `internal/view` is imported by `internal/cli`, `internal/wait`, `internal/status` (A), `internal/web` (A), `internal/metrics` (B), and `internal/closing` (D) (`MachineZone`, `ClosingLine`, `New`, `FollowUp`, `Text`). None of A–D modifies `internal/view/`.
-- **Stage-2 revision `readers-out` (item E) merge order:** E depends on M (`one-marker`, merged at `7886754`) and merges **after A (`factory-status`), B (`factory-metrics`), C (`factory-checks`), and D (`factory-close`) are integrated**. E edits `internal/view/scripts_test.go` and `internal/view/text_test.go` in a dedicated `internal/view/`-only commit so `board-views` task 7's C4/C1 history guard stays green, while keeping `internal/view/testdata/` intact for `R11.AC1` and `R11.AC5`–`R11.AC7` (preserving its 19 historical `bin/` fixture lines; under stage-2 preflight, `factory preflight --factory <0.5.0 factory folder>` reports 0 findings on them, while a 0.4.0 preflight flags them as part of the known 43-line bootstrap set).
+- `internal/view` is imported by `internal/cli`, `internal/wait`, `internal/status`, `internal/web`, `internal/metrics`, `internal/closing`, `internal/notify` (G), and `internal/setup` (I) (`MachineZone`, `ClosingLine`, `New`, `FollowUp`, `Text`). None of F–I modifies `internal/view/`.
+- **Stage-3 revision `setup-out` (item E) merge order:** E merges **after F (`factory-lock`), G (`factory-worktree`), H (`factory-agents`), and I (`factory-setup`) are integrated** (and after K1/K2). E edits `internal/view/scripts_test.go` in a dedicated `internal/view/`-only commit so `board-views` task 7's C4/C1 history guard stays green, while keeping `internal/view/testdata/` intact for `R11.AC1`, `R11.AC6`, and `R11.AC7`.

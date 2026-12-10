@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:17:25Z
+last_modified: 2026-12-10T22:39:31Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,10 +11,16 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Architecture
 
 This feature adds one internal Go package (`internal/closing`), adds close-specific git helpers in a new file (`internal/git/close.go`), and registers `factory close` in `internal/cli`. It uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` and `scripts/worktree.sh`, replacing them with `bin/factory agents` (`factory-agents`, item H) and `bin/factory worktree` (`factory-worktree`, item G):
+- `internal/closing/worktrees.go` updates the running-agent refusal notice (`R4.AC5`) from `agents.py remove <name>` to `bin/factory agents remove <name>`, and updates the branch-retention notice (`R4.AC10`) from `worktree.sh` to `bin/factory worktree`.
+- `internal/closing/telemetry.go` updates the open Claude Code session notice (`R6.AC6`) from `agents.py remove %s` to `bin/factory agents remove %s`.
+- `internal/closing/r4_r5_test.go` (`TestClose_R4_AC5_`, `TestClose_R4_AC10_`) and `internal/closing/r6_test.go` (`TestClose_R6_AC6_`) update their asserted strings to match.
 
 ### Package layout and boundaries
 
@@ -158,7 +164,7 @@ func HasAction(retro string) bool
     - Name open Claude Code sessions (`R6.AC6`, `R6.AC7`) reusing `(agentsKnown, running, recorded)` from step 7 (zero second Herdr call, zero prompts):
       - Identify Claude Code agents from `f.Team()` (`len(m.Columns) >= 3 && m.Kind == "claude" && m.Name != ""`).
       - If `!agentsKnown`: if any Claude Code agent is in `recorded`, print the single Herdr-unreachable cost warning on `opts.Stderr`, skipping session-file scanning (and still proceeding to `bin/telemetry.py --final` below for `R6.AC8`).
-      - If `agentsKnown`: for Claude Code agents in `running`, scan direct `*.jsonl` files in the factory's Claude Code session folders (`CLAUDE_CONFIG_DIR` with leading `~`/`~/` expanded to `$HOME`, or `$HOME/.claude`, joined with `projects`, matching `f.Dir` and `f.RealDir` encoded with `[^A-Za-z0-9-]` -> `-`, prefix-matching at 200 chars) read-only using `bufio.Reader.ReadString('\n')` (no 64 KB line-length limit; processing any non-empty `line` returned alongside `io.EOF` so an EOF-terminated `cost-state` line is not dropped), parsing only lines containing `"agentName"` or `"cost-state"`, tracking newest `(modTimeNano, path)` per agent. For each running Claude Code agent whose newest file has no `"type": "cost-state"`, print one line on `opts.Stderr` naming the agent, `bin/agents.py remove <name>`, and `factory close --remove-merged`.
+      - If `agentsKnown`: for Claude Code agents in `running`, scan direct `*.jsonl` files in the factory's Claude Code session folders (`CLAUDE_CONFIG_DIR` with leading `~`/`~/` expanded to `$HOME`, or `$HOME/.claude`, joined with `projects`, matching `f.Dir` and `f.RealDir` encoded with `[^A-Za-z0-9-]` -> `-`, prefix-matching at 200 chars) read-only using `bufio.Reader.ReadString('\n')` (no 64 KB line-length limit; processing any non-empty `line` returned alongside `io.EOF` so an EOF-terminated `cost-state` line is not dropped), parsing only lines containing `"agentName"` or `"cost-state"`, tracking newest `(modTimeNano, path)` per agent. For each running Claude Code agent whose newest file has no `"type": "cost-state"`, print one line on `opts.Stderr` naming the agent, `bin/factory agents remove <name>`, and `factory close --remove-merged`.
     - Run `<factory>/bin/telemetry.py --final` with timeout `otlpTimeout + 5s` (`R6.AC8`) using explicit `os.Pipe()` + `Setpgid: true` + `opts.After(timeout)` (on timeout: `syscall.Kill(-pid, syscall.SIGKILL)` -> close read ends -> `wg.Wait()` -> reap; on normal exit: 50 ms read deadline -> `wg.Wait()` -> close read ends, race-free under `-race`). On failure/timeout/missing, print one line on `opts.Stderr` naming `not all exported` and `bin/telemetry.py --once` (`R6.AC9`).
 
 #### Atomic file helper (`NFR3`)
@@ -194,6 +200,7 @@ func HasAction(retro string) bool
 | `internal/cli/cli.go`, `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go` | A and C | **Not modified by D** (D uses existing `cli.Env` fields and existing `herdr.Client.Agents`) |
 | `internal/board`, `internal/eventlog`, `internal/view` | Stage 1 (including `board-views` C4/C1 guard) | **Not modified by D** |
 | Stage 1 `*_test.go` timing guards | M (`one-marker`, `// clock-bound`) | **Independent:** `internal/cli/help_test.go` has zero `time.(Second|Minute|Hour)` lines; all new D test files mark any fail-safe deadline with `// clock-bound` |
+| `internal/closing/{worktrees,telemetry}.go`, `internal/closing/{r4_r5,r6}_test.go` | Stage-3 revision `setup-out` (item E) only; item I (`factory-setup`) imports `closing.SlugOf` read-only without modifying `internal/closing/` | **F–I merge first, then E** |
 
 ## Options Considered
 
@@ -283,7 +290,7 @@ Verification runs at three levels, with zero whole-suite (`tests/run.sh`) runs i
 | `R4.AC2` | `--remove-merged` with newly unneeded worktree, changed `HEAD`, and newly added ignored file, then second `--remove-merged` | FS state, stdout, `state/close.list` | Stays on run 1 with relisting notice; removed on run 2 when unchanged | example | inner loop | none |
 | `R4.AC3` | `--remove-merged` with listed unneeded worktree and missing, empty, corrupt, and trailing-cut `board/events.jsonl` | FS state, stdout, `state/closed`, exit code | First 3 remove 0 (naming `factory log verify` on corrupt), still keep & close; trailing cut allows removal | example | inner loop | none |
 | `R4.AC4` | `--remove-merged` with `panes.tsv` (`t-impl`, `t-rev`) outside Herdr, failing fake Herdr, and hanging fake Herdr + `clocktest.Clock` advancing 20 s | FS state and stdout | 0 removed, stdout names `t-impl` and `t-rev` and Herdr unreachable | example | inner loop | `Herdr` + `After` seams (accepted) |
-| `R4.AC5` | `--remove-merged` with fake Herdr listing `t-impl` in recorded pane, `t-rev` in foreign pane, and unrecorded agent | FS state and stdout | 0 removed, stdout names only `t-impl` and `bin/agents.py remove` | example | inner loop | `Herdr` seam (accepted) |
+| `R4.AC5` | `--remove-merged` with fake Herdr listing `t-impl` in recorded pane, `t-rev` in foreign pane, and unrecorded agent | FS state and stdout | 0 removed, stdout names only `t-impl` and `bin/factory agents remove` | example | inner loop | `Herdr` seam (accepted) |
 | `R4.AC6` | `--remove-merged` with fake Herdr listing no matching recorded pane, and with empty `panes.tsv` outside Herdr | FS state and fake Herdr call count | Listed worktree removed; 0 Herdr calls when `panes.tsv` empty | example | inner loop | `Herdr` seam (accepted) |
 | `R4.AC7` | Unneeded worktree with `000` subdir, then `555` root, then writable with empty `555` subdir + symlink to external `555` dir | `git worktree list`, FS state, external target, stdout | First 2 stay registered naming relpath; third removed, external target untouched | example | inner loop | none (platform control: `os.Chmod` + `t.Cleanup`) |
 | `R4.AC8` | `--remove-merged` on normal unneeded worktree and on `git worktree lock` worktree | FS state, `git worktree list`, stdout | Normal removed; locked refused without `--force` | example | inner loop | none |
@@ -299,7 +306,7 @@ Verification runs at three levels, with zero whole-suite (`tests/run.sh`) runs i
 | `R6.AC3` | Process holding `flock` on `state/telemetry/daemon.lock`, run with telemetry enabled and disabled | Recorded `--stop` calls and `After` timeout duration | `--stop` invoked in both cases with `otlpTimeout + 15s` | example | inner loop | `After` seam (accepted) |
 | `R6.AC4` | Daemon lock held with failing, hanging (`clocktest.Clock` advancing `otlpTimeout+15s`), and missing `bin/telemetry.py` | Exit code and stderr | Exit 0, one warning line on stderr in all 3 cases | example | inner loop | `After` seam (accepted) |
 | `R6.AC5` | Telemetry disabled (`OTEL_EXPORTER_OTLP_ENDPOINT=""`, then `OTEL_SDK_DISABLED=true`) and no daemon lock | Stand-in call log and `state/telemetry/` absence | 0 invocations, missing `state/telemetry/` stays absent | example | inner loop | none |
-| `R6.AC6` | Telemetry enabled with `t-impl`/`t-spec` (`claude`, open, incl. >64 KB line), `t-rev` (`claude`, newest has `cost-state`, older open), `t-pi` (`pi`), plus telemetry-disabled control | Stderr lines, fake Herdr `Agents` call count, `Sent` prompt count | Lines only for `t-impl` and `t-spec` naming `bin/agents.py remove` and `factory close --remove-merged`; `<= 1` Herdr list call, 0 prompts; 0 lines when disabled | example | inner loop | `Herdr` seam (accepted) |
+| `R6.AC6` | Telemetry enabled with `t-impl`/`t-spec` (`claude`, open, incl. >64 KB line), `t-rev` (`claude`, newest has `cost-state`, older open), `t-pi` (`pi`), plus telemetry-disabled control | Stderr lines, fake Herdr `Agents` call count, `Sent` prompt count | Lines only for `t-impl` and `t-spec` naming `bin/factory agents remove` and `factory close --remove-merged`; `<= 1` Herdr list call, 0 prompts; 0 lines when disabled | example | inner loop | `Herdr` seam (accepted) |
 | `R6.AC7` | Telemetry enabled outside Herdr and with failing fake Herdr: first with `claude` agent in `panes.tsv`, then with only `pi` agent | Stderr lines | One Herdr-unreachable cost warning when `claude` recorded; 0 lines when only `pi` recorded | example | inner loop | `Herdr` seam (accepted) |
 | `R6.AC8` | Telemetry enabled, `OTEL_EXPORTER_OTLP_TIMEOUT=500`, stand-in `bin/telemetry.py --final` sleeping with child process + `clocktest.Clock` advancing `5500ms` | Observed `After` duration (`5500ms`), `syscall.Kill(childPID, 0)` after return (`-race`) | Stand-in and child terminated (`ESRCH`) when `closing.Run` returns | contract | inner loop | `After` seam (accepted) |
 | `R6.AC9` | Stand-in `bin/telemetry.py --final` exiting 1, timing out, and missing vs telemetry-disabled close | Exit code, stderr, stdout diff | Exit 0, one stderr line naming `not all exported` (no traceback), stdout byte-identical to disabled run | example | inner loop | `After` seam (accepted) |
