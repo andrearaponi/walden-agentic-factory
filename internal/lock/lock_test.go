@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,6 +56,32 @@ func makeGitRepo(t *testing.T, dir string) string {
 	}
 	runGit("add", "a.txt")
 	runGit("commit", "-q", "-m", "init")
+	head, err := git.Head(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
+func commitGitFile(t *testing.T, dir, filename, content string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, filename), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("add", filename)
+	runGit("commit", "-q", "-m", "update "+filename)
 	head, err := git.Head(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +206,6 @@ func TestLock_R2_AC2_AtomicExclusion(t *testing.T) {
 		return alive[pid]
 	}
 
-	var activeCount atomic.Int32
-	var sawOverlap atomic.Bool
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
@@ -205,9 +228,6 @@ func TestLock_R2_AC2_AtomicExclusion(t *testing.T) {
 					`if ! mkdir "$1" 2>/dev/null; then echo overlap > "$2"; exit 9; fi; rmdir "$1"`,
 					"sh", markerDir, overlapFile},
 			})
-			if activeCount.Load() != 0 {
-				sawOverlap.Store(true)
-			}
 			if code != 0 {
 				t.Errorf("worker %d exited %d, stderr=%q", id, code, errOut.String())
 			}
@@ -215,9 +235,6 @@ func TestLock_R2_AC2_AtomicExclusion(t *testing.T) {
 	}
 	wg.Wait()
 
-	if sawOverlap.Load() {
-		t.Fatal("detected concurrent lock holders")
-	}
 	if _, err := os.Stat(overlapFile); err == nil {
 		t.Fatal("overlap marker was created: two commands held lock simultaneously")
 	}
@@ -338,7 +355,8 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 		t.Errorf("missing state/ dir:\n%s", got)
 	}
 
-	// Outside git: head file must not exist.
+	// Outside git and with telemetry disabled: neither head nor pane may be written.
+	t.Setenv("OTEL_SDK_DISABLED", "true")
 	nonGitDir := t.TempDir()
 	var out bytes.Buffer
 	errOut.Reset()
@@ -346,12 +364,16 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 		Factory:  fac,
 		Resource: "nogit",
 		Cwd:      nonGitDir,
+		PaneID:   "w1:p2",
 		Stdout:   &out,
 		Stderr:   &errOut,
-		Command:  []string{"sh", "-c", `if [ -e "$LOCK_STATE/../head" ]; then echo HAS_HEAD; else echo NO_HEAD; fi`},
+		Command: []string{"sh", "-c", `
+if [ -e "$LOCK_STATE/../head" ]; then echo HAS_HEAD; else echo NO_HEAD; fi
+if [ -e "$LOCK_STATE/../pane" ]; then echo HAS_PANE; else echo NO_PANE; fi
+`},
 	})
-	if code != 0 || strings.TrimSpace(out.String()) != "NO_HEAD" {
-		t.Fatalf("outside git: code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	if code != 0 || strings.TrimSpace(out.String()) != "NO_HEAD\nNO_PANE" {
+		t.Fatalf("outside git / telemetry disabled: code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
 	}
 }
 
