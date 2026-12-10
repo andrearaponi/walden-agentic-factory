@@ -23,6 +23,7 @@ type helperSpec struct {
 	RunTimeout int      `json:"run_timeout"`
 	Cwd        string   `json:"cwd"`
 	Command    []string `json:"command"`
+	Setpgid    bool     `json:"-"`
 }
 
 // TestLockHelperProcess is invoked as a real OS subprocess by R5.AC5, R5.AC6,
@@ -60,6 +61,9 @@ func startLockHelper(t *testing.T, spec helperSpec) *exec.Cmd {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe, "-test.run=^TestLockHelperProcess$")
+	if spec.Setpgid {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	cmd.Env = append(os.Environ(),
 		"GO_LOCK_HELPER_SPEC="+string(payload),
 		"OTEL_EXPORTER_OTLP_ENDPOINT=",
@@ -260,11 +264,11 @@ fi
 		}
 	})
 
-	// Subtest 2: SIGSTOP-stopped command woken by SIGCONT and killed cleanly.
+	// Subtest 2: SIGSTOP-stopped command woken by SIGCONT and killed cleanly before SIGKILL grace.
 	t.Run("sigstop-command", func(t *testing.T) {
 		lockDir := t.TempDir()
 		fac := makeTestFactory(t, lockDir)
-		readyFile := filepath.Join(t.TempDir(), "stopped-ready")
+		pidFile := filepath.Join(t.TempDir(), "stopped.pid")
 		clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 		errBuf := newSyncBuffer()
 		doneCh := make(chan int, 1)
@@ -277,15 +281,56 @@ fi
 				After:      clk.After,
 				Cwd:        fac,
 				Stderr:     errBuf,
-				Command:    []string{"sh", "-c", `touch "$1"; kill -STOP $$`, "sh", readyFile},
+				Command:    []string{"sh", "-c", `echo $$ > "$1"; kill -STOP $$`, "sh", pidFile},
 			})
 		}()
 
-		waitForCondition(t, 5*time.Second, "sigstop ready", func() bool { return fileExists(readyFile) }) // clock-bound
+		var stoppedPID int
+		waitForCondition(t, 5*time.Second, "sigstop stopped", func() bool { // clock-bound
+			p, err := strconv.Atoi(strings.TrimSpace(readFileString(pidFile)))
+			if err != nil || p <= 0 {
+				return false
+			}
+			stoppedPID = p
+			out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(p)).Output()
+			return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "T")
+		})
+		t.Cleanup(func() {
+			if stoppedPID > 0 {
+				_ = syscall.Kill(-stoppedPID, syscall.SIGKILL)
+				_ = syscall.Kill(stoppedPID, syscall.SIGKILL)
+			}
+		})
 		clk.BlockUntil(1)
-		code := driveClockUntilDone(t, clk, doneCh, 1*time.Second, 20) // clock-bound
+		// Fire run-timeout once; then pace grace steps at 25ms so SIGTERM+SIGCONT
+		// reaps the stopped process well before 5 grace polls, while omitting SIGCONT
+		// exhausts all 5 grace polls (>= 6 timer asks).
+		clk.Advance(1 * time.Second)                 // clock-bound
+		deadline := time.Now().Add(10 * time.Second) // clock-bound
+		tick := time.NewTicker(25 * time.Millisecond)
+		defer tick.Stop()
+		var code int
+		steps := 0
+	waitStop:
+		for {
+			select {
+			case code = <-doneCh:
+				break waitStop
+			case <-tick.C:
+				if time.Now().After(deadline) {
+					t.Fatalf("timed out waiting for sigstop-command (asked=%v)", clk.Asked())
+				}
+				if steps < 20 {
+					clk.Advance(1 * time.Second) // clock-bound
+					steps++
+				}
+			}
+		}
 		if code != 124 {
 			t.Fatalf("code=%d, want 124 (stderr=%q)", code, errBuf.String())
+		}
+		if got := len(clk.Asked()); got >= 6 {
+			t.Fatalf("expected SIGCONT to wake stopped command before 5s SIGKILL grace (< 6 timer asks), got %d (%v)", got, clk.Asked())
 		}
 		if fileExists(filepath.Join(lockDir, "rt-stop.lock")) {
 			t.Fatal("lock left behind after SIGSTOP timeout")
@@ -407,13 +452,14 @@ func TestLock_R5_AC4_SignalsDuringHold(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_SDK_DISABLED", "true")
 
-	// 1. SIGTERM (143) and SIGHUP (129) during --run-timeout 60 with hooks + sleeping child.
+	// 1. SIGTERM (143), SIGINT (143), and SIGHUP (129) during --run-timeout 60 with hooks + sleeping child.
 	for _, tc := range []struct {
 		name string
 		sig  os.Signal
 		want int
 	}{
 		{"rt-SIGTERM", syscall.SIGTERM, 143},
+		{"rt-SIGINT", syscall.SIGINT, 143},
 		{"rt-SIGHUP", syscall.SIGHUP, 129},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -542,33 +588,95 @@ if [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null; then echo ALIVE > "`+postSaw+`
 		}
 	})
 
-	// 4. --run-timeout == 0 with hooks (cmd_pid path) and without hooks (Case A).
-	t.Run("no-rt-with-hooks", func(t *testing.T) {
+	// 4. --run-timeout == 0 with hooks (cmd_pid path: SIGTERM and SIGINT both -> 143 and terminate background job) and without hooks (Case A).
+	for _, tc := range []struct {
+		name string
+		sig  os.Signal
+		want int
+	}{
+		{"no-rt-with-hooks-SIGTERM", syscall.SIGTERM, 143},
+		{"no-rt-with-hooks-SIGINT", syscall.SIGINT, 143},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lockDir := t.TempDir()
+			fac := makeTestFactory(t, lockDir)
+			cmdPIDFile := filepath.Join(t.TempDir(), "cmd.pid")
+			postMarker := filepath.Join(t.TempDir(), "post-ran")
+			writeHook(t, fac, "nort", "post", `echo ran > "`+postMarker+`"`+"\n")
+			sigCh := make(chan os.Signal, 1)
+			doneCh := make(chan int, 1)
+			go func() {
+				doneCh <- Execute(Options{
+					Factory:  fac,
+					Resource: "nort",
+					Signals:  sigCh,
+					Cwd:      fac,
+					Command:  []string{"sh", "-c", `echo $$ > "$1"; exec sleep 60`, "sh", cmdPIDFile},
+				})
+			}()
+			waitForCondition(t, 5*time.Second, "cmd pid", func() bool { return strings.TrimSpace(readFileString(cmdPIDFile)) != "" }) // clock-bound
+			cmdPID, _ := strconv.Atoi(strings.TrimSpace(readFileString(cmdPIDFile)))
+			t.Cleanup(func() {
+				if cmdPID > 0 {
+					_ = syscall.Kill(cmdPID, syscall.SIGKILL)
+				}
+			})
+			sigCh <- tc.sig
+			var code int
+			select {
+			case code = <-doneCh:
+			case <-time.After(5 * time.Second): // clock-bound
+				t.Fatalf("%s: Execute hung waiting for child %d to terminate", tc.name, cmdPID)
+			}
+			if code != tc.want {
+				t.Fatalf("%s: code=%d, want %d", tc.name, code, tc.want)
+			}
+			if !fileExists(postMarker) {
+				t.Fatal("post hook did not run")
+			}
+			if fileExists(filepath.Join(lockDir, "nort.lock")) {
+				t.Fatal("lock left behind")
+			}
+		})
+	}
+
+	// 5. Case A (no hooks) with --run-timeout > 0 interrupted by SIGTERM (143).
+	t.Run("rt-no-hooks-SIGTERM", func(t *testing.T) {
 		lockDir := t.TempDir()
 		fac := makeTestFactory(t, lockDir)
-		cmdReady := filepath.Join(t.TempDir(), "cmd-ready")
-		postMarker := filepath.Join(t.TempDir(), "post-ran")
-		writeHook(t, fac, "nort", "post", `echo ran > "`+postMarker+`"`+"\n")
+		childPIDFile := filepath.Join(t.TempDir(), "plain-child.pid")
+		clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 		sigCh := make(chan os.Signal, 1)
 		doneCh := make(chan int, 1)
 		go func() {
 			doneCh <- Execute(Options{
-				Factory:  fac,
-				Resource: "nort",
-				Signals:  sigCh,
-				Cwd:      fac,
-				Command:  []string{"sh", "-c", `touch "$1"; exec sleep 60`, "sh", cmdReady},
+				Factory:    fac,
+				Resource:   "rt-plain-sig",
+				RunTimeout: 60 * time.Second, // clock-bound
+				Now:        clk.Now,
+				After:      clk.After,
+				Signals:    sigCh,
+				Cwd:        fac,
+				Command:    []string{"sh", "-c", `sleep 300 </dev/null >/dev/null 2>&1 & echo $! > "$1"; wait`, "sh", childPIDFile},
 			})
 		}()
-		waitForCondition(t, 5*time.Second, "cmd ready", func() bool { return fileExists(cmdReady) }) // clock-bound
+		waitForCondition(t, 5*time.Second, "plain child pid", func() bool { return strings.TrimSpace(readFileString(childPIDFile)) != "" }) // clock-bound
+		childPID, _ := strconv.Atoi(strings.TrimSpace(readFileString(childPIDFile)))
+		t.Cleanup(func() {
+			if childPID > 0 {
+				_ = syscall.Kill(childPID, syscall.SIGKILL)
+			}
+		})
+		clk.BlockUntil(1)
 		sigCh <- syscall.SIGTERM
-		if code := <-doneCh; code != 143 {
-			t.Fatalf("no-rt-with-hooks code=%d, want 143", code)
+		code := driveClockUntilDone(t, clk, doneCh, 1*time.Second, 20) // clock-bound
+		if code != 143 {
+			t.Fatalf("rt-no-hooks-SIGTERM: code=%d, want 143", code)
 		}
-		if !fileExists(postMarker) {
-			t.Fatal("post hook did not run")
+		if round.ProcessAlive(childPID) {
+			t.Fatalf("child %d still alive after Case A --run-timeout SIGTERM", childPID)
 		}
-		if fileExists(filepath.Join(lockDir, "nort.lock")) {
+		if fileExists(filepath.Join(lockDir, "rt-plain-sig.lock")) {
 			t.Fatal("lock left behind")
 		}
 	})
@@ -611,9 +719,7 @@ func TestLock_R5_AC5_SignalMaskingDuringPostHook(t *testing.T) {
 
 	writeHook(t, fac, "slowpost", "pre", `cp "`+shared+`" "$LOCK_STATE/orig"`+"\n")
 	writeHook(t, fac, "slowpost", "post", `
-touch "`+postReady+`"
-while [ ! -e "`+postGo+`" ]; do :; done
-cp "$LOCK_STATE/orig" "`+shared+`"
+sh -c 'touch "$1"; while [ ! -e "$2" ]; do :; done; cp "$3" "$4"' sh "`+postReady+`" "`+postGo+`" "$LOCK_STATE/orig" "`+shared+`"
 `)
 
 	cmd := startLockHelper(t, helperSpec{
@@ -621,18 +727,20 @@ cp "$LOCK_STATE/orig" "`+shared+`"
 		Resource: "slowpost",
 		Cwd:      fac,
 		Command:  []string{"sh", "-c", `echo branch > "$1"`, "sh", shared},
+		Setpgid:  true,
 	})
 	t.Cleanup(func() {
 		_ = os.WriteFile(postGo, []byte("go"), 0o644)
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
 
 	waitForCondition(t, 5*time.Second, "post hook started", func() bool { return fileExists(postReady) }) // clock-bound
 
-	// Send real SIGTERM and SIGHUP to the subprocess while the post hook runs.
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	_ = cmd.Process.Signal(syscall.SIGHUP)
+	// Send real SIGTERM and SIGHUP to the whole process group (Go wrapper, bash hook shell, and $POST child).
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP)
 	// Give the kernel a short moment to deliver signals, then let post hook complete.
 	<-time.After(50 * time.Millisecond)
 	_ = os.WriteFile(postGo, []byte("go"), 0o644)
@@ -739,10 +847,19 @@ func TestLock_R5_AC7_OrphanedGroupReleaseOrDirty(t *testing.T) {
 			Cwd:        fac,
 			Command:    []string{"sh", "-c", `sleep 300 </dev/null >/dev/null 2>&1 & touch "$1"; wait`, "sh", readyFile},
 		})
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
 		waitForCondition(t, 5*time.Second, "o7a ready", func() bool { // clock-bound
 			return fileExists(readyFile) && strings.TrimSpace(readFileString(filepath.Join(lockDir, "orphan7a.lock", "group"))) != ""
 		})
 		pgid, _ := strconv.Atoi(strings.TrimSpace(readFileString(filepath.Join(lockDir, "orphan7a.lock", "group"))))
+		t.Cleanup(func() {
+			if pgid > 0 {
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			}
+		})
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 
@@ -776,10 +893,19 @@ func TestLock_R5_AC7_OrphanedGroupReleaseOrDirty(t *testing.T) {
 			Cwd:        fac,
 			Command:    []string{"sh", "-c", `sleep 300 </dev/null >/dev/null 2>&1 & touch "$1"; wait`, "sh", readyFile},
 		})
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
 		waitForCondition(t, 5*time.Second, "o7b ready", func() bool { // clock-bound
 			return fileExists(readyFile) && strings.TrimSpace(readFileString(filepath.Join(lockDir, "orphan7b.lock", "group"))) != ""
 		})
 		pgid, _ := strconv.Atoi(strings.TrimSpace(readFileString(filepath.Join(lockDir, "orphan7b.lock", "group"))))
+		t.Cleanup(func() {
+			if pgid > 0 {
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			}
+		})
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 

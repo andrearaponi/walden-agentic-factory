@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -133,7 +134,7 @@ func TestLock_R1_AC3_WholeSecondsValidation(t *testing.T) {
 	if err := os.MkdirAll(clampLP, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(clampLP, "owner"), []byte("1 2026-12-10T12:00:00Z /tmp init\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(clampLP, "owner"), []byte(strconv.Itoa(os.Getpid())+" 2026-12-10T12:00:00Z /tmp self\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	doneCh := make(chan int, 1)
