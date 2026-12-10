@@ -239,7 +239,7 @@ Execution flow of `notify.Send(opts)`:
    - Starts with `sent := false` and `channel := "bell"`.
    - When `!silent`:
      1. If `os.Getenv("HERDR_ENV") == "1"`: calls `herdrClient.NotifySound(ctx, displayed, opts.Body, "request")` bounded by `NotifierLimit` on `after`. On `nil` error: `sent = true; channel = "herdr"` (`R5.AC1`).
-     2. If `!sent`: calls `desktop.OSAScript(ctx, displayed, opts.Body)` bounded by `NotifierLimit` on `after`. `OSDesktop.OSAScript` executes `osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' <displayed> <body>` with `Stdin = nil`, `Stdout = io.Discard`, `Stderr = io.Discard`, `WaitDelay = time.Second`. On `nil` error: `sent = true; channel = "desktop"` (`R5.AC2`).
+     2. If `!sent`: calls `desktop.OSAScript(ctx, displayed, opts.Body)` bounded by `NotifierLimit` on `after`. `OSDesktop.OSAScript` executes `osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' -- <displayed> <body>` (passing `--` before `<displayed>` so BSD `getopt(3)` never parses leading-`-` titles as `osascript` flags) with `Stdin = nil`, `Stdout = io.Discard`, `Stderr = io.Discard`, `WaitDelay = time.Second`. On `nil` error: `sent = true; channel = "desktop"` (`R5.AC2`).
      3. If `!sent`: calls `desktop.NotifySend(ctx, displayed, opts.Body)` bounded by `NotifierLimit` on `after`. `OSDesktop.NotifySend` executes `notify-send -- <displayed> <body>` with `Stdin = nil`, `Stdout = io.Discard`, `Stderr = io.Discard`, `WaitDelay = time.Second`. On `nil` error: `sent = true; channel = "desktop"` (`R5.AC2`).
    - Timeout helper `runWithTimeout(after, limit, fn)` cancels `ctx` when `<-after(limit)` fires and waits for `fn(ctx)` to return so goroutines never leak and `clocktest.Clock.Advance(10 * time.Second)` drives timeouts deterministically in-process (`NFR2`).
 5. **Standard output (`R4.AC4`, `R5.AC3`, `R5.AC4`):**
@@ -256,26 +256,29 @@ Execution flow of `notify.Send(opts)`:
 ### CLI wiring (`internal/cli`)
 
 1. **`internal/cli/cli.go`:**
-   - Adds `Desktop notify.DesktopNotifier` to `Env` (nil defaults to `notify.OSDesktop{}`).
-   - When `env.Notify == nil` (field introduced by F), sets:
+   - Adds `Desktop notify.DesktopNotifier` to `Env` (nil defaults to `notify.OSDesktop{}` inside `notify.Send`).
+   - In `Main(env)`, **after** `*factory`, `env.Herdr`, `env.Walden`, and `env.After` are defaulted (`internal/cli/cli.go:147-163`), initializes default `env.Notify` when `env.Notify == nil` (field introduced by F):
      ```go
-     factoryDir := *factory
-     env.Notify = func(title, body string) {
-     	_ = notify.Send(notify.Options{
-     		Factory: factoryDir,
-     		Title:   title,
-     		Body:    body,
-     		Stdout:  io.Discard,
-     		Stderr:  io.Discard,
-     		Now:     env.Now,
-     		Zone:    env.Zone,
-     		After:   env.After,
-     		Herdr:   env.Herdr,
-     		Desktop: env.Desktop,
-     	})
+     if env.Notify == nil {
+     	factoryDir := *factory
+     	env.Notify = func(title, body string) {
+     		_ = notify.Send(notify.Options{
+     			Factory: factoryDir,
+     			Title:   title,
+     			Body:    body,
+     			Stdout:  io.Discard,
+     			Stderr:  io.Discard,
+     			Now:     env.Now,
+     			Zone:    env.Zone,
+     			After:   env.After,
+     			Herdr:   env.Herdr,
+     			Desktop: env.Desktop,
+     		})
+     	}
      }
      ```
      This gives `factory lock` (item F) in-process dirty-mark notification through `Env.Notify` with zero `bin/notify.sh` subprocesses while preserving test-injected `Env.Notify` overrides.
+   - In `mainGroup(env, group, rest)`, when `parse(newFlagSet(), rest)` returns a non-`flag.ErrHelp` error, re-parses `rest` with a `FlagSet` defining only `--factory`; if that second parse returns `flag.ErrHelp`, treats the call as group help (prints the group usage and command list on stdout, exits 0, zero side effects, without checking whether `--factory` exists); otherwise returns the original exit-2 `wrong(...)` error. Thus `factory worktree --factory /no/such/dir --help` and `-h` exit 0 (`R7.AC1`), while `factory worktree --factory /no/such/dir add` and `factory worktree --bogus --help` keep exiting 2 with the exact original message (`R7.AC2`).
 2. **`internal/cli/worktree.go`:**
    - Defines four commands in group `worktree`:
      - `worktreeMainCommand`: `Path: []string{"worktree", "main"}`, `Usage: "worktree main <repo> <checkout> [--base <ref>] [--factory <folder>]"`, `Args: [2]int{2, 2}`, flag `--base`.
@@ -300,6 +303,9 @@ Execution flow of `notify.Send(opts)`:
      - `{"worktree list", "factory worktree list"}`
      - `{"notify", "factory notify \"A: decision needed\" \"Choose option A or B\""}`
    - `help_test.go`: update `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` expected lists for `orchestrator` and `assistant` only.
+5. **Updates to F's tests after wiring default `Env.Notify`:**
+   - `internal/lock/interop_test.go`: when implementing G on top of merged F, set `FACTORY_NOTIFY_SILENT=1` in the subprocess environment of `TestLock_R4_AC10_Interop050` so compiled-binary dirty marks never emit live Herdr or desktop notifications on hosts with `HERDR_ENV=1`, `osascript`, or `notify-send`.
+   - `internal/cli/cli_split_test.go`: update `TestCLI_SplitDashAndNotifySeam` if it asserts default `c.Env.Notify == nil` (asserting instead that default `c.Env.Notify` is non-nil and routes to in-process `notify.Send`, while explicit `Env.Notify` overrides remain preserved).
 
 ### Shared files and merge order
 
@@ -310,6 +316,8 @@ Execution flow of `notify.Send(opts)`:
 | `internal/cli/help.go` | K1, F, H, I | K1 first, then F, then G, then H, I |
 | `internal/cli/help_test.go` | K1, F, H, I | K1 first, then F, then G, then H, I |
 | `internal/cli/cli.go` | F (adds `SplitDash`, `HasDash`, `DashArgs`, `Env.Notify`) | F first, then G |
+| `internal/cli/cli_split_test.go` | F (adds `TestCLI_SplitDashAndNotifySeam`) | F first, then G |
+| `internal/lock/interop_test.go` | F (adds `TestLock_R4_AC10_Interop050`) | F first, then G |
 | `internal/herdr/herdr.go` | H (`factory-agents` adds pane/agent lifecycle methods) | G first, then H |
 | `internal/herdr/herdrtest/fake.go` | H (`factory-agents` adds matching fake methods) | G first, then H |
 | `internal/herdr/herdr_test.go` | H (`factory-agents` adds CLI argv tests) | G first, then H |
@@ -339,13 +347,13 @@ Execution flow of `notify.Send(opts)`:
 
 - **Pre-`MkdirAll` validation on unresolvable `--base` (`R1.AC5`):** Checking `git.Resolve(checkout, base)` before creating `wt/<repo>` prevents leaving behind an empty `wt/<repo>` directory when `--base` is wrong, at the cost of one fast local `rev-parse` call.
 - **Symlinked or nested-git directories at `wt/<repo>/_main` and in `worktree list`:** Checking `os.Lstat` plus `EvalSymlinks(dir) == EvalSymlinks(TopLevelNoLocks(dir))` prevents modifying a symlink target or mistaking a plain directory inside a parent git checkout for a worktree, matching `internal/cli/scope.go` and `internal/closing/worktrees.go`.
-- **Group-level `--help` with `--factory`:** Existing `internal/cli.mainGroup` parses group help (`factory worktree --help`) with a bare `FlagSet` (matching `factory log --help` and `factory merge --help`); subcommand help (`factory worktree main --help`, `factory notify --help`) accepts `--factory <missing>` and exits 0 with zero side effects (`R7.AC1`).
-- **Default `Env.Notify` in subprocess tests of `factory lock`:** Once G wires default `Env.Notify` in `internal/cli/cli.go`, a compiled `factory lock` binary marking a resource dirty will run `internal/notify.Send` in-process instead of looking for `bin/notify.sh`. Any subprocess test invoking `factory lock` dirty marks (such as `tests/lib.sh` after item E or F's subprocess interop tests after G merges) should set `FACTORY_NOTIFY_SILENT=1` in the subprocess environment so host desktop popups never fire during tests.
+- **Group-level `--help` with `--factory`:** `internal/cli.mainGroup` re-parses `rest` with a `--factory`-only `FlagSet` when initial parsing fails, accepting group help only if that re-parse returns `flag.ErrHelp`. This satisfies `R7.AC1` across all six help forms (`worktree --help/-h`, `worktree <subcommand> --help/-h`, `notify --help/-h`, each with `--factory <missing>` and zero side effects) while preserving exit-2 errors for non-help group calls with `--factory` (e.g. `worktree --factory <missing> add`) and unknown flags before `--help` (e.g. `worktree --bogus --help`).
+- **Default `Env.Notify` in subprocess tests of `factory lock`:** Once G wires default `Env.Notify` in `internal/cli/cli.go`, a compiled `factory lock` binary marking a resource dirty runs `internal/notify.Send` in-process instead of looking for `bin/notify.sh`. On hosts where `HERDR_ENV=1`, `osascript`, or `notify-send` is available, that would emit live notifications unless silenced. G therefore sets `FACTORY_NOTIFY_SILENT=1` in the subprocess environment of `TestLock_R4_AC10_Interop050` (`internal/lock/interop_test.go`) and updates `TestCLI_SplitDashAndNotifySeam` (`internal/cli/cli_split_test.go`) when implementing on top of merged F; downstream subprocess harnesses (such as `tests/lib.sh` in item E) likewise set `FACTORY_NOTIFY_SILENT=1`.
 - **Unresponsive external notifiers:** Bounding each of Herdr, `osascript`, and `notify-send` independently to 10 seconds (`NotifierLimit`) ensures one hung notifier falls through cleanly to the next channel rather than hanging the orchestrator or `factory lock`, while worst-case wall time when all three hang in production is 30 seconds.
 
 ## Verification Plan
 
-All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, `internal/notify`, and `internal/cli`, run with `go test -v -count=1`, make zero network requests, and use zero whole-second sleeps (`NFR2`).
+All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, `internal/notify`, `internal/cli`, and `internal/lock`, run with `go test -v -count=1`, make zero network requests, and contain zero `time.Sleep` calls (`NFR2`). To satisfy the repository-wide clock-bound check in `event-log` and `factory-commands`, every `time.Second`, `time.Minute`, or `time.Hour` literal in new or modified `*_test.go` files (including injected-clock advances such as `clocktest.Clock.Advance(10 * time.Second)` and duration assertions) carries a `// clock-bound` comment.
 
 - **Herdr CLI and Fake unit tests (`go test ./internal/herdr/...`):**
   - Fake `herdr` script on `PATH` verifies `CLI.NotifySound` emits exact argv `[notification][show][<title>][--body][<body>][--sound][request]` with non-empty body and `[notification][show][<title>][--sound][request]` (omitting `--body`) with empty body, while existing `TestCommands_C3_HerdrCLI` stays green unchanged (`R5.AC1`, `C2`).
@@ -355,19 +363,21 @@ All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, 
 - **Worktree engine and CLI tests (`go test ./internal/worktree ./internal/cli`):**
   - `R1.AC1`–`R1.AC11`: missing/file factory dir (zero git calls), non-git checkout and `REMOTE=-bad`, fetch with default `origin` and `REMOTE=upstream` keeping `<checkout>` unchanged, failing fetch, base resolution (`origin/HEAD`, fallback `origin/main`, `--base`, unresolvable `--base`), `main` create and in-place update, `main` refusals on file/symlink/non-git dir/dirty `_main`, `add` with `--branch`/`BRANCH_PREFIX`/default and no upstream, `integration` with `ROUND` slugging/`BRANCH_PREFIX`/`--branch`/default, and empty-slug `ROUND="---"` refusal.
   - `R2.AC1`–`R2.AC5`: existing destination (file, dir, symlink, dangling symlink), existing local branch, existing remote-only branch, non-2 `ls-remote` error (exit 128 via fake `git` shim), and exit-2 rejection of unsafe `<repo>`/`<feature>` and empty/dash `--base`/`--branch` with zero git calls.
-  - `R3.AC1`–`R3.AC3`: sorted `list` output with branch, `(detached)`, modified tracked + untracked files, skipped plain dirs/files; missing/empty `wt/`; held `flock` on `state/events.lock`, enabled telemetry untouched, `board/` untouched, and `.git/index` mtime preserved.
+  - `R3.AC1`–`R3.AC3`: sorted `list` output with branch, `(detached)`, modified tracked + untracked files, skipped plain dirs/files; missing/empty `wt/`; held `flock` on `state/events.lock`, enabled telemetry untouched, `board/` untouched, linked-worktree index resolved via `git --no-optional-locks -C <wt> rev-parse --git-path index` with backdated mtime and a touched clean tracked file whose index mtime stays unchanged across `worktree list`, and fake `git` confirming `--no-optional-locks`.
 - **Notify engine, desktop contract, Python spool contract, and CLI tests (`go test ./internal/notify ./internal/cli`):**
   - `R4.AC1`–`R4.AC5`: missing/file factory dir (zero side effects/calls), `ROUND` prefixing vs absent `ROUND`, `state/notifications.log` formatting with injected `Now` and synthetic non-host `Zone` (+05:45) plus subprocess `TZ` check for `nil` `Zone` -> `view.MachineZone()`, stdout em-dash vs no-dash formatting, and unwritable `state/notifications.log` warning with exit 0.
-  - `R5.AC1`–`R5.AC4`: `HERDR_ENV=1` Herdr call with `--sound request` and optional `--body`, `clocktest.Clock` 10-second timeout fallback across Herdr -> `osascript` -> `notify-send` -> `\a` (`bell`), `OSDesktop` fake-script argv contract (quotes and leading `-` safe in `osascript` and `notify-send --`), and `FACTORY_NOTIFY_SILENT=1` in process env vs `factory.env`.
+  - `R5.AC1`–`R5.AC4`: `HERDR_ENV=1` Herdr call with `--sound request` and optional `--body`, `clocktest.Clock` 10-second timeout fallback across Herdr -> `osascript` -> `notify-send` -> `\a` (`bell`), `OSDesktop` fake-script argv contract (asserting `--` before `<displayed> <body>` in both `osascript -e ... --` and `notify-send --` so quotes and leading `-` titles pass as literal data), and `FACTORY_NOTIFY_SILENT=1` in process env vs `factory.env`.
   - `R6.AC1`–`R6.AC6`: in-process `operator.notify` spool record via `internal/spool.EmitLog` (including `factory.env` with inline `#` comment and no trailing newline, invoked inside an item worktree), zero `bin/telemetry.py` subprocesses, zero HTTP requests to a local `httptest.NewServer`, `content["notify.body"]` present vs omitted `content`, disabled telemetry no-op (unset, empty env override, `OTEL_SDK_DISABLED=TRUE # off`), unwritable `state/telemetry` byte-identical stdout and stderr warning, no spool on exit 2 / exit 1 / `--help`, and Python contract test running `python3 -B` with `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once` (both `metadata` and `full` capture).
-  - `R7.AC1`–`R7.AC4` and `Env.Notify` wiring: all `--help`/`-h` forms, all exit-2 invalid forms, `--factory <other>` from another cwd, `factory --help` and `factory help <role>` for all 6 roles (including `TestCommands_R11_AC4_HelpWithExamples` and `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`), execution from implementer pane / foreign pane / unset `HERDR_PANE_ID` with zero `agent list` calls, and `cli.Main` wiring default `Env.Notify` to in-process `notify.Send`.
+  - `R7.AC1`–`R7.AC4` and `Env.Notify` wiring: all six `--help`/`-h` forms including `--factory <missing>` (and negative checks that `worktree --factory <missing> add` and `worktree --bogus --help` exit 2), all exit-2 invalid forms, `--factory <other>` from another cwd, `factory --help` and `factory help <role>` for all 6 roles (including `TestCommands_R11_AC4_HelpWithExamples` and `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`), execution from implementer pane / foreign pane / unset `HERDR_PANE_ID` with zero `agent list` calls, and `cli.Main` wiring default `Env.Notify` to in-process `notify.Send` (plus `TestCLI_SplitDashAndNotifySeam`).
+- **Lock interop regression (`go test -count=1 ./internal/lock`):**
+  - Verifies `TestLock_R4_AC10_Interop050` and the full `internal/lock` suite pass after default `Env.Notify` is wired in `internal/cli/cli.go`, with `FACTORY_NOTIFY_SILENT=1` preventing live Herdr/desktop notifications during dirty-mark interop runs.
 - **End-to-end binary test and repo gates:**
   - Compiled `cmd/factory` binary test in `internal/cli` exercising `worktree main`, `worktree add`, `worktree integration`, `worktree list`, and `notify` (with `FACTORY_NOTIFY_SILENT=1` and enabled telemetry verified through `scripts/telemetry_record.py`).
-  - `gofmt -l .`, `go vet ./...`, `go test ./...`, and `tests/lint.sh` (`NFR1`, `C3`).
+  - `gofmt -l .`, `go vet ./...`, `go test ./...`, `tests/lint.sh`, and the `// clock-bound` / zero `time.Sleep` grep check (`NFR1`, `NFR2`, `C3`).
 
 ### Testability Matrix
 
-*Mode: review of the drafted design. Language: Go (`go.mod` 1.22, stdlib only; no `testing/synctest`). Footprint: `internal/herdr/{herdr,herdr_test}.go`, `internal/herdr/herdrtest/fake.go`, `internal/git/{git,close,worktree}.go`, `internal/worktree/*`, `internal/notify/*`, `internal/cli/{cli,commands,perm,help,help_test,worktree,notify}.go`, `internal/round/round.go`, `internal/spool/*`, `internal/view/zone.go`.*
+*Mode: review of the drafted design. Language: Go (`go.mod` 1.22, stdlib only; no `testing/synctest`). Footprint: `internal/herdr/{herdr,herdr_test}.go`, `internal/herdr/herdrtest/fake.go`, `internal/git/{git,close,worktree}.go`, `internal/worktree/*`, `internal/notify/*`, `internal/cli/{cli,cli_split_test,commands,perm,help,help_test,worktree,notify}.go`, `internal/lock/interop_test.go`, `internal/round/round.go`, `internal/spool/*`, `internal/view/zone.go`.*
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -389,14 +399,14 @@ All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, 
 | `R2.AC5` | Pass `../escape`, `a/b`, `.`, `..`, `-bad` for `<repo>`/`<feature>`, or `--base ""`/`-x`, `--branch ""`/`-x` with fake `git` sentinel | Exit 2, empty stdout, usage on stderr, 0 git calls, 0 fs changes | Value stated by criterion | example | inner loop | none |
 | `R3.AC1` | Create clean branch wt, detached `_main`, dirty branch wt (1 modified tracked + 1 untracked), plain dir, and file under `wt/`; run `worktree list` | Sorted stdout lines matching `%-44s %-44s %s  %d uncommitted`, `(detached)`, `1 uncommitted`, plain dir/file skipped | Worked example | example | inner loop | none |
 | `R3.AC2` | Run `worktree list` with missing `wt/` and with only empty non-git folders under `wt/` | Empty stdout, exit 0 | Value stated by criterion | example | inner loop | none |
-| `R3.AC3` | Hold `flock` on `state/events.lock`, enable telemetry, run `main/add/integration/list`; check `.git/index` mtime and fake `git` `--no-optional-locks` on `list` | All succeed, `board/` and `state/telemetry/` untouched, `.git/index` mtime unchanged, `--no-optional-locks` passed | Invariant (lock-free, read-only) | example | inner loop | none |
+| `R3.AC3` | Hold `flock` on `state/events.lock`, enable telemetry, run `main/add/integration/list`; resolve linked worktree index via `git --no-optional-locks -C <wt> rev-parse --git-path index`, backdate its mtime, touch a clean tracked file, run `worktree list`, and check fake `git` `--no-optional-locks` | All succeed, `board/` and `state/telemetry/` untouched, resolved index mtime unchanged despite touched tracked file, `--no-optional-locks` passed | Invariant (lock-free, read-only) | example | inner loop | none |
 | `R4.AC1` | Call `cli.Main` with `notify --factory <missing-or-file> "t" "b"`, fake Herdr, fake Desktop, telemetry enabled | Exit 1, empty stdout, stderr naming folder, no dir created, 0 notifier calls, 0 spool writes | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
 | `R4.AC2` | Run `notify` with `ROUND="r1"` in `factory.env` and without `ROUND` (and missing `factory.env`) | Displayed title `[r1] title` vs `title` in `notifications.log`, notifier input, stdout, and spool `body` | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
 | `R4.AC3` | Run `notify "Alert" "Need OK"` and `notify "Ping"` with injected `Now` and fixed `Zone` (+05:45), plus subprocess `TZ` check for nil `Zone` | Two TAB lines in `state/notifications.log` with exact local `YYYY-MM-DD HH:MM` timestamps and trailing `\tNeed OK\n` / `\t\n` | Value stated by criterion | example | inner loop | Gap 1 (accepted) |
 | `R4.AC4` | Run `notify` with non-empty body, omitted body, and empty `""` body | Stdout ends with `notify: <displayed> — <body>\n` vs `notify: <displayed>\n` | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
 | `R4.AC5` | Place directory at `state/notifications.log` and run `notify "Alert" "body"` | Exit 0, stderr warns naming `state/notifications.log`, notifier still invoked, stdout summary intact | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
 | `R5.AC1` | Run `notify "t" "b"` and `notify "t"` with `HERDR_ENV=1`, fake Herdr, fake Desktop; run `herdr.CLI.NotifySound` against fake `herdr` script | Exact Herdr argv (`--sound request`, `--body` only when non-empty), 0 desktop calls, no `\a`, channel `herdr` | Value stated by criterion | contract | inner loop | Gap 1, Gap 2, Gap 3 (accepted) |
-| `R5.AC2` | Run with `HERDR_ENV` unset or Herdr failing/hanging (`clocktest.Clock.Advance(10s)`), testing `osascript` success then `osascript` fail/hang -> `notify-send`; run `OSDesktop` fake scripts with quotes and leading `-` | First succeeding desktop notifier called with safe argv (`on run argv` / `--`), channel `desktop`, output suppressed | Value stated by criterion | contract | inner loop | Gap 1, Gap 2, Gap 3 (accepted) |
+| `R5.AC2` | Run with `HERDR_ENV` unset or Herdr failing/hanging (`clocktest.Clock.Advance(10s)`), testing `osascript` success then `osascript` fail/hang -> `notify-send`; run `OSDesktop` fake scripts with quotes and leading `-` | First succeeding desktop notifier called with safe argv (`osascript -e ... -- <displayed> <body>` / `notify-send -- <displayed> <body>`), channel `desktop`, output suppressed | Value stated by criterion | contract | inner loop | Gap 1, Gap 2, Gap 3 (accepted) |
 | `R5.AC3` | Make Herdr, `osascript`, and `notify-send` fail or hang past 10s on `clocktest.Clock` | Stdout starts with `\a` followed by `notify: ...`, channel `bell`, exit 0 | Value stated by criterion | example | inner loop | Gap 1, Gap 2, Gap 3 (accepted) |
 | `R5.AC4` | Run with `FACTORY_NOTIFY_SILENT=1` in process env + `HERDR_ENV=1`, and contrast with `FACTORY_NOTIFY_SILENT=1` only in `factory.env` | Process env: 0 notifier calls, no `\a`, log written, spool `notify.channel="bell"`, exit 0; `factory.env` alone still calls Herdr | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
 | `R6.AC1` | Enable telemetry (incl. `factory.env` with `#` comment and no trailing newline), run `notify` inside item worktree with `httptest.NewServer` and injected `Now` | 1 spool v1 JSON line in `state/telemetry/events.jsonl`, 0 subprocesses, 0 HTTP, exact fields, no `item`/`factory.item.id`, accepted by `telemetry_record.py#parse_line` and `telemetry.py --once` | Contract (`telemetry_record.py` + `telemetry.py`) | contract | inner loop | Gap 1, Gap 4 (accepted) |
@@ -405,7 +415,7 @@ All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, 
 | `R6.AC4` | Run `notify` with endpoint unset, env `OTEL_EXPORTER_OTLP_ENDPOINT=""` overriding `factory.env`, and `OTEL_SDK_DISABLED=TRUE # off` in `factory.env` | Zero subprocesses, `state/telemetry/` stays absent or unchanged | Value stated by criterion | example | inner loop | none |
 | `R6.AC5` | Place regular file at `state/telemetry` and run enabled `notify "t" "b"` | Exit 0, stdout byte-identical to disabled run, 1 stderr line naming `state/telemetry` with no `Traceback` or `goroutine` | Value stated by criterion | example | inner loop | none |
 | `R6.AC6` | With telemetry enabled, run `notify` with no args, `""`, unknown flag, missing `--factory`, and `--help` | `state/notifications.log` and `state/telemetry/` remain absent | Value stated by criterion | example | inner loop | none |
-| `R7.AC1` | Call `cli.Main` with `worktree --help/-h`, `worktree <subcmd> --help/-h` (incl. `--factory <missing>`), and `notify --help/-h` | Exit 0, matching `usage:` on stdout, empty stderr, 0 side effects | Value stated by criterion | example | inner loop | none |
+| `R7.AC1` | Call `cli.Main` with `worktree --help/-h`, `worktree <subcmd> --help/-h`, and `notify --help/-h` — each also with `--factory <missing>` — plus negative check on `worktree --factory <missing> add` and `worktree --bogus --help` | All six help forms (with and without `--factory <missing>`) exit 0 with matching `usage:` on stdout, empty stderr, 0 side effects; negative calls still exit 2 | Value stated by criterion | example | inner loop | none |
 | `R7.AC2` | Call `cli.Main` with missing/unknown subcommand, wrong flags (`--branch` on `main`/`list`, `--base` on `list`), wrong arg counts, empty notify title, extra notify args | Exit 2, empty stdout, error+usage on stderr, 0 side effects | Value stated by criterion | example | inner loop | none |
 | `R7.AC3` | Run all 5 commands from another cwd with `--factory <other>` | Reads `<other>/factory.env`, writes only under `<other>/wt/` or `<other>/state/` | Value stated by criterion | example | inner loop | none |
 | `R7.AC4` | Check `factory --help`, `factory help` for all 6 roles (`TestCommands_R11_AC4`/`AC5`), and run `worktree list` and `notify` from implementer pane, foreign pane, and unset `HERDR_PANE_ID` | Listed only in `--help`, `orchestrator`, and `assistant` with passing `--help` examples; runs for all callers with 0 `agent list` calls on `herdrtest.Fake` | Value stated by criterion | example | inner loop | Gap 2, Gap 3 (accepted) |
@@ -414,7 +424,7 @@ All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, 
 
 - **Gap 1** (`R4.AC3`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R6.AC1`): controllability gap on wall clock, notifier timeouts, and machine time zone. Proposed change: inject `Now func() time.Time`, `Zone *time.Location`, and `After func(time.Duration) <-chan time.Time` in `internal/notify#Options` (wired from `internal/cli#Env.Now`, `Env.Zone`, `Env.After`) and drive with `internal/clocktest.Clock` and a fixed `*time.Location`, plus one subprocess `TZ` check verifying `nil` `Zone` defaults to `view.MachineZone()`. State: **accepted**.
 - **Gap 2** (`R4.AC1`, `R4.AC2`, `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R7.AC4`): controllability and observability gap on Herdr notification with `--sound request` and optional `--body`. Proposed change: add `NotifySound(ctx context.Context, title, body, sound string) error` to `internal/herdr#Client`, `internal/herdr#CLI`, and `internal/herdr/herdrtest#Fake`, inject `Herdr herdr.Client` in `internal/notify#Options` (wired from `internal/cli#Env.Herdr`), and verify exact `CLI.NotifySound` argv via a fake `herdr` script in `internal/herdr/herdr_test.go`. State: **accepted**.
-- **Gap 3** (`R4.AC1`, `R4.AC2`, `R4.AC4`, `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R7.AC4`): controllability and observability gap on host desktop notifiers (`osascript`, `notify-send`). Proposed change: introduce `DesktopNotifier` (`OSAScript`, `NotifySend`) with production `OSDesktop{}` in `internal/notify`, inject `Desktop DesktopNotifier` in `internal/notify#Options` and `internal/cli#Env` (forwarded to default `Env.Notify`), and verify exact `OSDesktop` argv (`on run argv` and `--`) with fake `osascript`/`notify-send` scripts on `PATH`. State: **accepted**.
+- **Gap 3** (`R4.AC1`, `R4.AC2`, `R4.AC4`, `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R7.AC4`): controllability and observability gap on host desktop notifiers (`osascript`, `notify-send`). Proposed change: introduce `DesktopNotifier` (`OSAScript`, `NotifySend`) with production `OSDesktop{}` in `internal/notify`, inject `Desktop DesktopNotifier` in `internal/notify#Options` and `internal/cli#Env` (forwarded to default `Env.Notify`), and verify exact `OSDesktop` argv (`osascript -e ... --` and `notify-send --`) with fake `osascript`/`notify-send` scripts on `PATH`. State: **accepted**.
 - **Gap 4** (`R6.AC1`, `R6.AC2`, `R6.AC3`): oracle gap for Python telemetry exporter compatibility. Proposed change: validate Go-emitted `operator.notify` spool records with `python3 -B` running `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once` against an offline `httptest.NewServer` mock collector in `internal/notify` tests. State: **accepted**.
 
 ## Requirement Coverage
@@ -429,7 +439,7 @@ All Go proofs live under `internal/herdr`, `internal/git`, `internal/worktree`, 
 | `R6` | `internal/notify.Send` calling `internal/spool.EmitLog` (reused from F) for `operator.notify` with `content["notify.body"]` when non-empty and omitted `content` when empty; verified by `R6.AC1`–`R6.AC6` and Python `telemetry_record.py`/`telemetry.py` contract tests. |
 | `R7` | `internal/cli/{worktree,notify,cli,commands,perm,help,help_test}.go` (uniform `--help`, exit 2 wrong calls, `--factory`, role help visibility without pane rejection, default `Env.Notify` wiring); verified by `R7.AC1`–`R7.AC4` tests. |
 | `NFR1` | Stdlib-only Go 1.22 (`go.mod` zero `require`), no GNU-only CLI flags; verified by `gofmt -l .`, `go vet ./...`, and `go test ./...`. |
-| `NFR2` | Local temporary git repos, `internal/clocktest.Clock`, fixed `*time.Location`, `herdrtest.Fake`, `DesktopNotifier` fake, offline `httptest.NewServer`, zero whole-second sleeps. |
-| `NFR3` | Direct `exec.Command`/`exec.CommandContext` with no shell, `ValidPathSegment`/`ValidOptionValue` and `REMOTE`/`BRANCH_PREFIX` leading-`-` checks, `osascript` `on run argv`, `notify-send --`. |
+| `NFR2` | Local temporary git repos, `internal/clocktest.Clock`, fixed `*time.Location`, `herdrtest.Fake`, `DesktopNotifier` fake, offline `httptest.NewServer`, zero `time.Sleep` calls, and `// clock-bound` on every `time.Second`/`time.Minute`/`time.Hour` literal in new or modified `*_test.go` files. |
+| `NFR3` | Direct `exec.Command`/`exec.CommandContext` with no shell, `ValidPathSegment`/`ValidOptionValue` and `REMOTE`/`BRANCH_PREFIX` leading-`-` checks, `osascript` `on run argv` with `--` before `<displayed> <body>`, `notify-send --`. |
 | `NFR4` | `notify.Send` catches `notifications.log`, Herdr, desktop, and `spool.EmitLog` errors without altering stdout or exit 0; disabled telemetry returns early in `spool.EmitLog`. |
 | `NFR5` | Neither `internal/worktree` nor `internal/notify` touches `state/events.lock` or `board/`; `internal/worktree.List` uses `--no-optional-locks` on every git call. |
