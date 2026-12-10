@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:30Z
-last_modified: 2026-12-10T03:24:30Z
+last_modified: 2026-12-10T03:49:50Z
 approved_fingerprint: sha256:ba82e7e8c5f1dd262cfa57ab681da97fe7e1f768f30e96256414735f6ee77acd
 source_design_approved_at: 2026-12-10T02:20:39Z
 source_design_fingerprint: sha256:8ee72bab609a1b0f38a92cb43bb29f792bfa2c8002e516d856b8825c30274cc8
@@ -878,7 +878,7 @@ Conventions of every task below:
     - `CHANGELOG.md`, under `[Unreleased]`, `### Changed`: one line that says that `bin/with-lock.sh` gives a busy lock to the call that has waited longest, that a call that releases a lock and asks for it again waits behind the calls already waiting, that a waiting call that has ended loses its turn, and that a factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`. The second step looks for that line anywhere in the file, so item D's rename of `[Unreleased]` to `[0.3.1]` keeps it (design, Shared files).
     - The third step is the feature's own end-to-end proof: the whole file, the checks of before, the sixteen functions of `R13` and the seven of `R15`, which prints the line of `R15.AC7` last and exits 0 only when every check passed (about 110 seconds). It is not the whole suite. The steps of tasks 20 and 22, which expect the lines of `R13.AC11` and `R13.AC16`, still hold.
 
-- [ ] 27. Switch `tests/hooks.test.sh` and `tests/with-lock.test.sh` to `bin/factory approve`, `bin/factory preflight`, `bin/factory close`, and `bin/factory status` (revision `readers-out`)
+- [x] 27. Switch `tests/hooks.test.sh` and `tests/with-lock.test.sh` to `bin/factory approve`, `bin/factory preflight`, `bin/factory close`, and `bin/factory status` (revision `readers-out`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC9`, `R2.AC11`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `R10.AC6`, `R14.AC1`, `R14.AC3`
   - Design: Architecture (revision `readers-out`, "`bin/factory approve`", "`bin/factory preflight`", "`bin/factory close`", "Tests"), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R2.AC5`–`R2.AC7`, `R5`, `R6`, `R9`, `R14.AC1`)
   - Notes: Update `tests/hooks.test.sh` to use the subcommand-aware JSON stand-in `walden` (with toggleable failing `walden status`), populate `board/events.jsonl` via `bin/factory item add`, `bin/factory assign`, and `bin/factory review submit` (using orchestrator/reviewer rows in `team.tsv` and `state/panes.tsv`), update `six_setup` and `six` (covering `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`) to invoke `bin/factory approve`, `bin/factory preflight`, and `bin/factory close`, make one new commit (`HEAD_AFTER`) in `$WT` before Call 3 of `three_approvals` to bypass `a.done()` idempotency (`R5.AC1`, `R5.AC6` with `NOPE` contrast), update `R6` to `bin/factory preflight` and `R9` to `bin/factory close` (including `c_R9_AC8` printing `ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)`), and update `tests/with-lock.test.sh` to call `bin/factory status`. Task 10 replaces `bash tests/run.sh with-lock approve preflight agents close` with direct `tests/with-lock.test.sh`, `tests/agents.test.sh`, and individual `factory-checks`/`factory-close` Go tests.

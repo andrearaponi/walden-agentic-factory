@@ -1791,6 +1791,381 @@
       "result": "passed",
       "verified_at": "2026-12-09T14:51:51Z"
     },
+    "27": {
+      "task_fingerprint": "sha256:03bf837f98004f1e829ed93a890ada92c94ec5194cb85339dff6aed89f02564f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b87d9806dc54ed1c0b95ee8bd5cb8c22b6051882a49ec4379015cc1969aa8bef"
+      },
+      "requirements_fingerprint": "sha256:f3951fce45b8d71fa65ae2f9fb554031b16da7d8d916116cb6b3f20335f31bdd",
+      "design_fingerprint": "sha256:8ee72bab609a1b0f38a92cb43bb29f792bfa2c8002e516d856b8825c30274cc8",
+      "tasks_fingerprint": "sha256:ba82e7e8c5f1dd262cfa57ab681da97fe7e1f768f30e96256414735f6ee77acd",
+      "code_identity": "sha256:b87d9806dc54ed1c0b95ee8bd5cb8c22b6051882a49ec4379015cc1969aa8bef",
+      "tree": {
+        "commit": "96ad114fd9dda21f7ac7e7733592e8a60710c77e",
+        "paths": {
+          "tests/hooks.test.sh": "100755:5a7f830c8778fa116a56310cffb18457b0a6e246",
+          "tests/with-lock.test.sh": "100755:bdfb5ac7c92682ac6b7454ea8716232d4a6669c2"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R1.AC1": "sha256:7ee9be8f38f2133b991d54ac5447c64c6963571ce38af317af64c2946e924812",
+          "R1.AC2": "sha256:fc1d53cd535e390b8352789013d7ef80a1d3d8d245f7783029e2dbd49177ca02",
+          "R1.AC3": "sha256:01739753db5b36d91fac0b4f4c6c4624881f33fcf4b5bbde8971691cf5901eae",
+          "R10.AC6": "sha256:c39112bda8a246b706b0b9d0dcfb0db48767ddb1d415c3458b180e003aad40ca",
+          "R14.AC1": "sha256:6f7185260d09c41eb9cabc657448c1fdadd9daeb2dccd025710b54e3a0b6b3cf",
+          "R14.AC3": "sha256:c691e794526535e16b0fe4c5f0c91de5dd32b79b39e9a0d93fb3609f83457b78",
+          "R2.AC1": "sha256:491f85874c6acafdbf8dbd7db89d8b0f91be93350cb3046fe93115095a8830ca",
+          "R2.AC11": "sha256:ac064da9f7857e23003eca8950685ea1eff764fc99d63df2c97e5e3ecd00346c",
+          "R2.AC4": "sha256:b7d59aec341df9be0665e3841713c10d2ba8dbe30fd53a016ceae25f8b490b67",
+          "R2.AC5": "sha256:d02334a0a08ed006659bb2e2e33692fde50683fd2a38b11769eff96db42cb169",
+          "R2.AC6": "sha256:0773902943b7a64dcf5a04d5715bea3f35e577b7a1e26d2982d1981c51972d1e",
+          "R2.AC7": "sha256:0eb0c739aa50741aaf65559ab7a04d765f71d05f729ec50953cb746760139f17",
+          "R2.AC9": "sha256:8a971a8da29238c0b9658e0b0de5150d205c50ff017a4da5308ef1a6dcda54d4",
+          "R5.AC1": "sha256:bc815f771cb3b107867bdfd09023e6b174b15001a59506a04c9a6fdd5211cd6c",
+          "R5.AC2": "sha256:fa4aa0bbf24f8b521da3f4854d7441437496fe4469275255daf1fd3491e3d477",
+          "R5.AC3": "sha256:7f6a20c280bfbe71528215bc0118d79aac2388c14f1671aae32ce3d82ccb6178",
+          "R5.AC4": "sha256:64977551d9f88c3da934eafdd27d292fc53ecb4c2ee682b822aeee9736acbf2a",
+          "R5.AC5": "sha256:97e5a4f9faef88ef76395960c08a80a3da93833be5366dc8061a5524260cc3e4",
+          "R5.AC6": "sha256:a50332d5aa5f58c5781904561e92002609a21686a125cc1a3028e2d32051a42b",
+          "R5.AC7": "sha256:52b935b388188dd8869cf4afdea04957e2c04b103399937a70dba62ea220443b",
+          "R6.AC1": "sha256:e442aa06ad9a7baebfc9af68b5ccb2bd2325d3d5893b0079ebe4efbff1ac44ae",
+          "R6.AC2": "sha256:781f56f9e820ef6d8985365bc7d343bbf947357b50cefeff01c0b50a4d2de53e",
+          "R6.AC3": "sha256:45c6d2aa6b0c9808b2b706002bf2560ada94c57214ef9204a67ad1a43a6d7e55",
+          "R6.AC4": "sha256:3ad0eda557663011f196af8f2d575ff7427eb31c10d5cd0357c9e8fdf23f3082",
+          "R6.AC5": "sha256:c0ca1938ecf4dee8469917ff2dd563a967b489b1018b40f6aca47ee4ebc2597e",
+          "R6.AC6": "sha256:e78bbbf1aa5dc03be3cd0ff1f861e6c8ca093ab454cc68dfdb641272c4784bcf",
+          "R6.AC7": "sha256:d104ac85f3db081a414bafe9110f5c5897d104f961f2202e4b7005b8258950cd",
+          "R9.AC1": "sha256:38e0721ec59e864b6647c11dc73ec0e1cc2269813c80559d79be77c09784748c",
+          "R9.AC2": "sha256:acec3281bd1349a6fa0476084e131d44cae87225fee212397b4d733994de1525",
+          "R9.AC3": "sha256:6875c9f7e403676ee8546d07b009f8befa404eb745fe14239b98cd9abc91efeb",
+          "R9.AC4": "sha256:1661c6b264a1495cabd924b8487c5257ec7d9671c1e54ec52df5753397286bb4",
+          "R9.AC5": "sha256:c778e2210686be052a605b1a695b3f90318907fe858f1d5032e2a375f9f15846",
+          "R9.AC6": "sha256:684a5b8b73608ae06fe575825ddb8b573a4060288f50b63918821f21e16b721e",
+          "R9.AC7": "sha256:be61711d1a783d41aa5c9b9471cb259f1bc1ae73ec0bcb2228af125ca8588fa7",
+          "R9.AC8": "sha256:e01688658af2f739e112e13ac0a941c0acad1a866a6549cf2e3a8214af5e6e4b"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'bin/(approve\\.sh|preflight-delivery\\.sh|close\\.py|status\\.py)' tests/hooks.test.sh tests/with-lock.test.sh; then exit 1; fi; echo 'hooks.test.sh and with-lock.test.sh use bin/factory'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b3557a2f746efccf692802ca64744a8b0e4a2ebab724baae03b3253555d8fd20",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "bash",
+            "tests/hooks.test.sh",
+            "R1.AC1",
+            "R1.AC2",
+            "R2.AC1",
+            "R2.AC4",
+            "R2.AC5",
+            "R2.AC6",
+            "R2.AC7",
+            "R2.AC9",
+            "R2.AC11",
+            "R5.AC1",
+            "R5.AC2",
+            "R5.AC3",
+            "R5.AC4",
+            "R5.AC5",
+            "R5.AC6",
+            "R5.AC7",
+            "R6.AC1",
+            "R6.AC2",
+            "R6.AC3",
+            "R6.AC4",
+            "R6.AC5",
+            "R6.AC6",
+            "R6.AC7",
+            "R9.AC1",
+            "R9.AC2",
+            "R9.AC3",
+            "R9.AC4",
+            "R9.AC5",
+            "R9.AC6",
+            "R9.AC7",
+            "R9.AC8",
+            "R10.AC6",
+            "R14.AC1",
+            "R14.AC3"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0aedadd955458c6165a348d8f44959cce09a7389135e2da91f3f8191e2db02f3",
+          "duration_ms": 52967
+        },
+        {
+          "command": [
+            "bash",
+            "tests/with-lock.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a7410647a398c6cdc3cc56c43572abee583c45debbd0b70d1a44030bb79c015d",
+          "duration_ms": 105087
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC1_ApproveDisabled$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:229d94d96d01d5a4896aefd46ccc70241c547395644374a2ae0401fde4d8233e",
+          "duration_ms": 345
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC2_ApproveTelemetrySpans$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f0c03c623895c8e563fde3735e27db145098f1536453908a8e0c156a1a7f0114",
+          "duration_ms": 494
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC3_ApproveRejectedNoSpan$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f6ddb8326d35635a2196aa60a216c3f59e9f32fdeddf05a3eae9b3364c4d9faa",
+          "duration_ms": 306
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC6_ApproveUnwritable$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1fb2960d2c9410128b8710974c1f036e420f13281aee251b35c7d68430d3ee5b",
+          "duration_ms": 370
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC1_PreflightDisabled$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:38410d43c1cc28b1cc5d79719199cbd50f94396a481def9497046a3afe4d9666",
+          "duration_ms": 333
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC4_PreflightTelemetrySpans$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5a3da8fcac67324747a00ec494af8bdbcf3d737cab5125fb21d3e79c076afcf6",
+          "duration_ms": 211
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC5_PreflightRejectedNoSpan$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:79deca46730aa05a72b0baf444c2df66b569df52057e18d8969aab8e54d17e64",
+          "duration_ms": 166
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC6_PreflightUnwritable$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9765be1db76106d23a4c67e248b52b45dad5111415486fc0f3fcc7fab97e2dca",
+          "duration_ms": 181
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R8_AC7_ConcurrentSpoolAppends$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5fb73d4e5d479e6c39e372235b2a686481c6c53a9546aeafea6c7fd768402e94",
+          "duration_ms": 161
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC1_EmitRoundClosedCounts$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:283566d8481cc189b1396d09c4b7f64be0f012ead454f22e5e268a40c9d7952e",
+          "duration_ms": 330
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC3_DaemonStopEnabledAndDisabled$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:556fd47e58db4595b9ee4027381406f12bdcf31b7b6613544319a74824c505ba",
+          "duration_ms": 155
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0a8172742c3dd87b7d0b4f512f46ca2f708df04621353703d31e34b40a8af69b",
+          "duration_ms": 155
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC5_DisabledAndUnlockedMakesZeroTelemetryCalls$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:77dbb7bafcab3dc1d8043aec74e4d959f4d3c57fa9fb1ab5c12b951efb509dbd",
+          "duration_ms": 153
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:afb3454961f23bd99623afc85b40be230b2d3675b3d2696acef668ed03482282",
+          "duration_ms": 165
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0193085710d76c914e02829a958c645dba6dba4426016834c30ea8d9ea2edc9c",
+          "duration_ms": 153
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:205fbed2d937531b53ce07b1be755dbfa5dd67bcbd0d0ced5d36b7b5d9a09e17",
+          "duration_ms": 285
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T03:49:50Z"
+    },
     "3": {
       "task_fingerprint": "sha256:4d53fb7605df32d5b42de5ea10da9bda8c020d459ad3dd05ca4f5bde5c5c3b84",
       "task_fingerprint_scheme": "walden/task-definition/v2",

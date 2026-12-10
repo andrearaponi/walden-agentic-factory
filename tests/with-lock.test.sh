@@ -811,7 +811,7 @@ echo operator > "$SHARED"
 expect_eq "the command runs between the hooks" "$(cat "$SCRATCH/seen")" "operator"
 expect_eq "the post hook puts the shared state back" "$(cat "$SHARED")" "operator"
 
-# The journal says where the command runs, and at which commit: bin/status.py reads it.
+# The journal says where the command runs, and at which commit: bin/factory status reads it.
 if new_repo app feat-a; then
   # shellcheck disable=SC2016  # LOCK_STATE is expanded by the shell of the command
   ( cd "$WT" && "$WITH_LOCK" plain -- sh -c 'cat "$LOCK_STATE/../head"' ) > "$SCRATCH/out" 2> /dev/null
@@ -873,8 +873,8 @@ expect_exists "the lock of the dead holder is kept" "$LOCKS/old.lock/owner"
 expect_eq "every later call exits 76" "$?" "76"
 expect_eq "the operator is told once" "$(lines "$F/state/notifications.log")" "1"
 expect_grep "the incident is logged" "	old	dirty	" "$LOCKS/incidents.log"
-env -u HERDR_ENV "$F/bin/status.py" > "$SCRATCH/status.out" 2>&1
-expect_grep "status.py shows it under Attention" '^  ! old was left dirty' "$SCRATCH/status.out"
+env -u HERDR_ENV "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1
+expect_grep "bin/factory status shows it under Attention" '^  ! old was left dirty' "$SCRATCH/status.out"
 
 "$WITH_LOCK" old --recover 2> "$SCRATCH/err"
 expect_eq "--recover refuses hooks that saved nothing in LOCK_STATE" "$?" "1"
