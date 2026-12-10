@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# telemetry-round.test.sh — one round, every source, one backend: the scripts that write records
-# (bin/with-lock.sh, bin/approve.sh, bin/preflight-delivery.sh, bin/notify.sh, bin/agents.py,
-# bin/close.py), the boards, the sessions of pi and of Claude Code and the daemon of bin/telemetry.py
+# telemetry-round.test.sh — one round, every source, one backend: the commands and scripts that write records
+# (bin/with-lock.sh, bin/factory approve, bin/factory preflight, bin/notify.sh, bin/agents.py,
+# bin/factory close), the boards, the sessions of pi and of Claude Code and the daemon of bin/telemetry.py
 # all write at once, and one mock collector (tests/mock-collector.py, on 127.0.0.1) receives it.
 #
 #   tests/telemetry-round.test.sh                  every criterion of otel-docs-and-integration-tests
@@ -9,7 +9,7 @@
 #
 # The round runs in three modes, each at most once per run of the file, the first time a criterion
 # asks for it, in a folder of its own: full (the mock answers 200), metadata (it answers 503 until
-# bin/close.py has returned, then 200, and one bin/telemetry.py --once ends the round) and off (no
+# bin/factory close has returned, then 200, and one bin/telemetry.py --once ends the round) and off (no
 # endpoint). Each criterion first checks the exit status of the steps of its round, so a round whose
 # stand-in broke fails every criterion instead of passing one on nothing. Every check ends its name
 # with "(otel-docs-and-integration-tests <criterion>)", and a criterion that ran at least one check,
@@ -173,7 +173,27 @@ answer(code=1)
 STUB
   printf '#!/bin/sh\nexit 0\n' > "$1/osascript"
   printf '#!/bin/sh\nexit 0\n' > "$1/notify-send"
-  printf '#!/bin/sh\necho "Summary: review gate approved"\nexit 0\n' > "$1/walden"
+  cat > "$1/walden" <<'WSTUB'
+#!/bin/sh
+case "$1" in
+  status)
+    printf '{"ok":true,"result":{"documents":[{"name":"requirements.md","status":"in-review","fresh":true},{"name":"design.md","status":"in-review","fresh":true},{"name":"tasks.md","status":"in-review","fresh":true}]}}\n'
+    exit 0
+    ;;
+  review)
+    echo "Summary: review gate approved"
+    exit 0
+    ;;
+  release)
+    echo "RELEASABLE"
+    exit 0
+    ;;
+  *)
+    echo "Summary: ok"
+    exit 0
+    ;;
+esac
+WSTUB
   chmod +x "$1/herdr" "$1/osascript" "$1/notify-send" "$1/walden"
 }
 
@@ -274,7 +294,7 @@ run_round() {
   write_standins "$R/standin"
   local pi_args='--name {name} --model test/model --append-system-prompt {role_file}'
   local claude_args='--name {name} --model test-model --permission-mode auto --append-system-prompt-file {role_file}'
-  printf '%s\t%s\t%s\t%s\n' t-spec spec pi "$pi_args" t-reviewer reviewer claude "$claude_args" > "$F/team.tsv"
+  printf '%s\t%s\t%s\t%s\n' t-orch orchestrator pi "$pi_args" t-spec spec pi "$pi_args" t-reviewer reviewer claude "$claude_args" > "$F/team.tsv"
   SCRATCH=$R
   new_repo app feat || fail "a worktree for item A of the $mode round ($OT $CUR)"
   SCRATCH=$saved
@@ -282,11 +302,12 @@ run_round() {
   printf '%s\n' "---" "status: in-review" "approved_at:" "---" "" "# The requirements" "" "One sentence." > "$WT/.walden/specs/feat/requirements.md"
   tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "requirements of feat"
   echo "false" > "$F/hooks/r-dirty.post.sh"
-  cp "$F/board/STATUS.md" "$R/STATUS.template"
-  printf '%s\n' '| 1 | A | `feat` | spec | t-spec | |' '| 2 | B | `other` | spec | t-reviewer | |' > "$R/rows"
-  awk -v rowsfile="$R/rows" '
-    { print } /^\| --- / && !done { while ((getline line < rowsfile) > 0) print line; done = 1 }' "$R/STATUS.template" > "$F/board/STATUS.md"
-  cp "$F/board/_ITEM.md" "$F/board/A-feat.md"
+  mkdir -p "$F/state"
+  printf 't-orch\tw0:orch\n' > "$F/state/panes.tsv"
+  rr env HERDR_PANE_ID=w0:orch "$F/bin/factory" item add A --title "Item A" --kind feature --source "test" --worktree "app=wt/app/feat" --feature feat > "$R/out.init-a" 2>&1 || fail "item add A ($OT $CUR)" "$(cat "$R/out.init-a")"
+  rr env HERDR_PANE_ID=w0:orch "$F/bin/factory" assign A --to t-spec --step spec > "$R/out.assign-a" 2>&1 || fail "assign A spec ($OT $CUR)" "$(cat "$R/out.assign-a")"
+  rr env HERDR_PANE_ID=w0:orch "$F/bin/factory" item add B --title "Item B" --kind feature --source "test" --worktree "app=wt/app/other" --feature other > "$R/out.init-b" 2>&1 || fail "item add B ($OT $CUR)" "$(cat "$R/out.init-b")"
+  rm -f "$F/state/panes.tsv"
   "$SKILL/scripts/factory-init.sh" --new-product "$R/product" > "$R/product.out" 2>&1
   : > "$R/steps"
   # Step 1: the team and its daemon.
@@ -294,6 +315,10 @@ run_round() {
   DPID=$(sed -n 's/^telemetry: daemon started (pid \([0-9]*\)).*$/\1/p' "$R/out.up" | head -n 1)
   printf '%s\n' "$DPID" > "$R/daemon.pid.printed"
   BG_PIDS="$BG_PIDS $DPID"
+  local orch_pane spec_pane rev_pane
+  orch_pane=$(awk -F '\t' '$1 == "t-orch" { print $2; exit }' "$F/state/panes.tsv")
+  spec_pane=$(awk -F '\t' '$1 == "t-spec" { print $2; exit }' "$F/state/panes.tsv")
+  rev_pane=$(awk -F '\t' '$1 == "t-reviewer" { print $2; exit }' "$F/state/panes.tsv")
   # Step 2: three runs of the lock in the worktree of A.
   ( cd "$WT" && step r-ok rr "$F/bin/with-lock.sh" r-ok -- true "$MK_COMMAND" "$SEC_BEARER" )
   # Its standard output goes to /dev/null, so that no pipe of the caller stays open while the stopped
@@ -301,31 +326,36 @@ run_round() {
   ( cd "$WT" && rr "$F/bin/with-lock.sh" r-timeout --run-timeout 1 -- sleep 30 > /dev/null 2>&1; printf 'r-timeout %s\n' "$?" >> "$R/steps" )
   ( cd "$WT" && step r-dirty rr "$F/bin/with-lock.sh" r-dirty -- true )
   # Step 3: an approval and a preflight.
-  ( cd "$WT" && step approve rr env PATH="$R/standin:$PATH" "$F/bin/approve.sh" feat requirements "$WT" )
-  step preflight rr env PATH="$R/standin:$PATH" "$F/bin/preflight-delivery.sh" "$WT" feat
+  ( cd "$WT" && step approve rr env -u HERDR_PANE_ID PATH="$R/standin:$PATH" "$F/bin/factory" approve A requirements )
+  step preflight rr env PATH="$R/standin:$PATH" "$F/bin/factory" preflight "$WT" feat
   # Step 4: a notification.
   step notify rr env HERDR_ENV=1 "$F/bin/notify.sh" "a decision waits" "$MK_NOTIFY"
-  # Step 5: question 1 of A and question 2 of B, and a sample.
-  local question default decision
-  question=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Options' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/1/' -e 's/<item>/A/' -e 's/<operator|assistant>/operator/' -e "s/<the question>/Which contract? $MK_QUESTION $SEC_GHP/")
-  default=$(given '- \*\*<n>\*\* (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Decided by default' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:05/' -e 's/<n>/2/' -e 's/<item>/B/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which name?/')
-  awk -v question="$question" -v chosen="$default" '
-    { print }
-    /^### Blocking/ { print ""; print question }
-    /^### Non-blocking/ { print ""; print chosen }' "$F/board/STATUS.md" > "$R/STATUS.new" && mv "$R/STATUS.new" "$F/board/STATUS.md"
+  # Step 5: question 1 of A and question 2 of B via bin/factory ask, and a sample.
+  python3 -B - "$R/q1.json" "$R/q2.json" "$MK_QUESTION" "$SEC_GHP" <<'PY'
+import json, sys
+q1, q2, mk, sec = sys.argv[1:5]
+json.dump({"audience": "operator", "blocking": True, "question": "Which contract? %s %s" % (mk, sec),
+           "options": ["A", "B"], "recommended": "A"}, open(q1, "w", encoding="utf-8"))
+json.dump({"audience": "operator", "blocking": False, "question": "Which name?", "default": "A"},
+          open(q2, "w", encoding="utf-8"))
+PY
+  rr env HERDR_PANE_ID="$orch_pane" "$F/bin/factory" ask --item A --file "$R/q1.json" > "$R/out.ask1" 2>&1 || fail "ask q1 ($OT $CUR)" "$(cat "$R/out.ask1")"
+  rr env HERDR_PANE_ID="$orch_pane" "$F/bin/factory" ask --item B --file "$R/q2.json" > "$R/out.ask2" 2>&1 || fail "ask q2 ($OT $CUR)" "$(cat "$R/out.ask2")"
   step sample1 rr env HERDR_ENV=1 "$F/bin/telemetry.py" --sample
-  # Step 6: A moves to round 0, the decision, a finding, a signal.
-  sed 's/^\(| 1 | A | [^|]*| \)spec/\1round 0/' "$F/board/STATUS.md" > "$R/STATUS.new" && mv "$R/STATUS.new" "$F/board/STATUS.md"
-  decision=$(given '- YYYY-MM-DD HH:MM — question' | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/1/' -e "s/<the decision>/A $MK_DECISION/")
-  awk -v decision="$decision" '/^## Waiting on the operator/ { print decision; print "" } { print }' "$F/board/STATUS.md" > "$R/STATUS.new" && mv "$R/STATUS.new" "$F/board/STATUS.md"
-  local row
-  row=$(grep -E '^\| <round>\.<number> \|' "$F/board/_ITEM.md" | sed -e 's/<round>\.<number>/1.1/' -e 's/<blocker, major, minor or nit>/major/' \
-    -e "s/<one line>/$MK_FINDING/" -e 's/<the agent that acts>/t-implementer/' -e 's/<open, closed @ sha, or left: why>/open/')
-  awk -v row="$row" '{ print } /^\| <round>\.<number> \|/ { print row }' "$F/board/A-feat.md" > "$R/board.new" && mv "$R/board.new" "$F/board/A-feat.md"
-  local signal
-  signal=$(grep -o '`- YYYY-MM-DD HH:MM · who[^`]*`' "$F/RETRO.md" | tr -d '`' | head -n 1 \
-    | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 18:00/' -e 's/who/t-spec/' -e "s/fact/the round was told $MK_SIGNAL/" -e 's|source|board/A|')
-  awk -v line="$signal" '{ print } /^## Signals/ { print ""; print line }' "$F/RETRO.md" > "$R/RETRO.new" && mv "$R/RETRO.new" "$F/RETRO.md"
+  # Step 6: A moves to round 0, the decision, a finding, a signal via bin/factory.
+  local head_a
+  head_a=$(git -C "$WT" rev-parse HEAD)
+  rr env HERDR_PANE_ID="$orch_pane" "$F/bin/factory" assign A --to t-reviewer --step round0 --on design --commit "app=$head_a" > "$R/out.round0" 2>&1 || fail "assign A round0 ($OT $CUR)" "$(cat "$R/out.round0")"
+  rr env -u HERDR_PANE_ID "$F/bin/factory" answer 1 --by operator --text "A $MK_DECISION" > "$R/out.answer1" 2>&1 || fail "answer 1 ($OT $CUR)" "$(cat "$R/out.answer1")"
+  python3 -B - "$R/round.json" "$head_a" "$MK_FINDING" <<'PY'
+import json, sys
+out, sha, mk = sys.argv[1:4]
+json.dump({"round": 0, "on": "design", "commits": {"app": sha},
+           "findings": [{"severity": "major", "owner": "t-spec", "place": "design.md:1", "title": mk}]},
+          open(out, "w", encoding="utf-8"))
+PY
+  rr env HERDR_PANE_ID="$rev_pane" "$F/bin/factory" review submit A --file "$R/round.json" > "$R/out.review" 2>&1 || fail "review submit A ($OT $CUR)" "$(cat "$R/out.review")"
+  rr env HERDR_PANE_ID="$spec_pane" "$F/bin/factory" signal "the round was told $MK_SIGNAL" --source "board/A" > "$R/out.signal" 2>&1 || fail "signal ($OT $CUR)" "$(cat "$R/out.signal")"
   # Step 7: the sessions.
   write_sessions
   # Step 8: a sample while the lock of another resource is held, from the folder of the factory.
@@ -338,7 +368,7 @@ run_round() {
   wait "$holder" 2> /dev/null
   # Steps 9 and 10: remove an agent, close the round.
   step remove rr env HERDR_ENV=1 "$F/bin/agents.py" remove t-reviewer
-  step close rr "$F/bin/close.py" --product "$R/product"
+  step close rr env -u HERDR_ENV "$F/bin/factory" close --product "$R/product"
   # Step 11 (metadata): the collector answers 200 now, and one export sends everything.
   if [ "$mode" = metadata ]; then
     printf '200\n' > "$R/mock/answer"
@@ -480,7 +510,7 @@ c_R6_AC8() {
   local R="$SCRATCH/full" pid left
   pid=$(cat "$R/daemon.pid.printed")
   if [ -n "$pid" ]; then pass "$(nm "bin/agents.py up printed the pid of the daemon")"; else fail "$(nm "bin/agents.py up printed the pid of the daemon")" "$(cat "$R/out.up")"; fi
-  eq "the daemon that up started is not running after bin/close.py" "$(if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then echo running; else echo gone; fi)" gone
+  eq "the daemon that up started is not running after bin/factory close" "$(if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then echo running; else echo gone; fi)" gone
   left=$(ps -Aww -o pid=,command= | NEEDLE="$R/factory/bin/telemetry.py" python3 -B -c '
 import os, sys
 for line in sys.stdin:
