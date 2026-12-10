@@ -167,14 +167,87 @@ func TestEventLog_R5_AC12_DesignAndTasksApprovalNeedARef(t *testing.T) {
 
 func TestEventLog_R5_AC13_ReviewStepClosesWithItsRound(t *testing.T) {
 	j := newJournal(t)
-	j.must(added("A"), assigned("A", "round0"), assigned("", "integration"))
-	for _, e := range []Event{done("A", "round0"), done("", "integration")} {
-		err := j.add(e)
+	j.must(added("A"))
+	for _, step := range []string{"round0", "review", "delta"} {
+		j.must(assigned("A", step))
+		err := j.add(done("A", step))
 		refused(t, err, "data.step")
 		if !strings.Contains(err.Error(), "review.round") {
-			t.Fatalf("error %q does not name review.round", err)
+			t.Fatalf("step %q: error %q does not name review.round", step, err)
 		}
 	}
+}
+
+func TestEventLog_R5_AC13_DoneIntegration(t *testing.T) {
+	for _, step := range []string{"round0", "review", "delta"} {
+		if !ReviewStep(step) {
+			t.Fatalf("ReviewStep(%q) = false, want true", step)
+		}
+	}
+	for _, step := range []string{"integration", "test"} {
+		if ReviewStep(step) {
+			t.Fatalf("ReviewStep(%q) = true, want false", step)
+		}
+	}
+
+	j := newJournal(t)
+	j.must(added("A"))
+	for _, step := range []string{"round0", "review", "delta"} {
+		j.must(assigned("A", step))
+		err := j.add(done("A", step))
+		refused(t, err, "data.step")
+		if !strings.Contains(err.Error(), "review.round") {
+			t.Fatalf("step %q: error %q does not name review.round", step, err)
+		}
+	}
+
+	for _, step := range []string{"integration", "test"} {
+		j.must(assigned("", step))
+		accepted(t, j.add(done("", step)))
+		if got := j.s.RoundSteps[step].Step; got != nil {
+			t.Fatalf("RoundSteps[%q].Step = %+v, want nil", step, got)
+		}
+		refused(t, j.add(done("", step)), "data.step")
+	}
+}
+
+func TestEventLog_R5_AC14_ReviewAfterIntegrationDone(t *testing.T) {
+	j := newJournal(t)
+	roundA := reviewed("A", "1", "code", "[]", "")
+	roundInt := reviewed("", "1", "code", "[]", "")
+	checkNoOpenReview := func(err error) {
+		t.Helper()
+		refused(t, err, "item")
+		if !strings.Contains(err.Error(), "has no open review step") {
+			t.Fatalf("error %q does not say %q", err, "has no open review step")
+		}
+	}
+
+	j.must(added("A"))
+	checkNoOpenReview(j.add(roundA))
+	j.must(assigned("A", "implementation"))
+	checkNoOpenReview(j.add(roundA))
+	j.must(assigned("A", "review"))
+	accepted(t, j.add(roundA))
+	j.must(assigned("A", "delta"))
+	accepted(t, j.add(roundA))
+
+	// Round-scoped review.round (no item).
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "test"))
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "integration"), done("", "integration"))
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "integration"))
+	accepted(t, j.add(roundInt))
+	checkNoOpenReview(j.add(roundInt))
+}
+
+func TestEventLog_R5_AC15_IntegrationRound0Refused(t *testing.T) {
+	j := newJournal(t)
+	j.must(assigned("", "integration"))
+	refused(t, j.add(reviewed("", "0", "code", "[]", "")), "data.round")
+	accepted(t, j.add(reviewed("", "1", "code", "[]", "")))
 }
 
 func TestEventLog_R5_AC14_RoundNeedsAnOpenReviewStep(t *testing.T) {

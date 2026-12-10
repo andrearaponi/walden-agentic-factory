@@ -122,7 +122,7 @@ func checkType(s *State, e Event, data map[string]any) error {
 		}
 	case "review.round":
 		t := s.track(e.Item, reviewScope)
-		if t == nil || t.Step == nil || !stepNamed(t.Step.Step).review {
+		if t == nil || t.Step == nil || !acceptsReviewRound(t.Step.Step) {
 			return refuse("item", "%s has no open review step", scopeName(e.Item, reviewScope))
 		}
 		if (number(data, "round") == 0) != (t.Step.Step == "round0") {
@@ -179,6 +179,10 @@ func checkApproval(s *State, e Event, phase string) error {
 		return refuse("ref", "%d is not a round 0 of item %q on %s", *e.Ref, *e.Item, phase)
 	}
 	return nil
+}
+
+func acceptsReviewRound(step string) bool {
+	return stepNamed(step).review || step == reviewScope
 }
 
 func hasIntegrated(s *State) bool {
