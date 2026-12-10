@@ -39,6 +39,7 @@ var examples = []struct{ name, call string }{
 	{"preflight", `factory preflight wt/app/feat-a --all`},
 	{"validate-ci", `factory validate-ci wt/app/feat-a`},
 	{"close", `factory close`},
+	{"init", `factory init ./my-round --name my-round --prefix r1`},
 	{"help", `factory help reviewer`},
 }
 
