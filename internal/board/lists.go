@@ -9,7 +9,8 @@ func Sections() []string { return append([]string(nil), sections...) }
 // Phases are the phases of a specification that an approval may name.
 func Phases() []string { return append([]string(nil), phases...) }
 
-// ReviewStep says whether a step is closed by a review round.
+// ReviewStep says whether a step is an item review step (round0, review or
+// delta) closed only by a review round.
 func ReviewStep(name string) bool { return stepNamed(name).review }
 
 // RoundStep says whether a step belongs to the round, with no item.
