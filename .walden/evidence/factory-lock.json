@@ -1,0 +1,124 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "factory-lock",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:53a29f7d597bd4ed6e2c656f41af5f27ccf4b749e83f195fb1b0d5f8a611dc55",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:bf067b7063823f135ed2c98e58e4526d5efa1d061588a9a5e4135083999110aa"
+      },
+      "requirements_fingerprint": "sha256:7264c1c9cdfef82b0a54203fb0f3edd020176f68654d93016413a4590b294437",
+      "design_fingerprint": "sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b",
+      "tasks_fingerprint": "sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90",
+      "code_identity": "sha256:bf067b7063823f135ed2c98e58e4526d5efa1d061588a9a5e4135083999110aa",
+      "tree": {
+        "commit": "f86b594c25c67d03d4bc74bfc765cd669f6e28cb",
+        "paths": {
+          "internal/checks/telemetry.go": "100644:d6e4e470d885575238b54b6c812592068806b03f",
+          "internal/round/locks.go": "100644:a3d68562d5ad1e0fbfe1452dab24c6826f51b0fa",
+          "internal/round/round.go": "100644:ee1c0968d2e3881b4963459c55b2be5102be1170",
+          "internal/round/round_test.go": "100644:7594c1aed56c0b29b340055135346aa79dac2691",
+          "internal/spool/spool.go": "100644:18f015332c138a578a03454f5eacf42bb4008ab2",
+          "internal/spool/spool_test.go": "100644:8b093c317636303535399b30404aec17cb0d4f76"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:1f53e2f00f2fc3ae3d827e7493efcd23cef86994a09508dad5d1991c0e270436",
+          "NFR1": "sha256:c817c3eabb17dba53e2fadf9b17212331943a307ecbda5be78bdba8e6bb3627f",
+          "NFR2": "sha256:5987686ac88ededa8b374bdd7efa4694106e692b71a01a0ef23832be5e99e5c2",
+          "NFR5": "sha256:673c6b413ba4b222c2f8800b3fb194b40c295d18931e65975434862558121b9d",
+          "R7.AC1": "sha256:ccb35859f51ff399fd8a4f5694e9ed25a42705101df98799156039a40560cb23",
+          "R7.AC7": "sha256:0a4d43f8c1f7d8fcd987719a1db502e96bd565d391bdc5cc02b4ec1ec52ce7d2",
+          "R7.AC8": "sha256:e1b13733e95ca7c644253c10d42e70215963da7421792af1121c81e69aad31a6"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSpool_TelemetryEnabledAndGuards$",
+            "./internal/spool"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1702b9dade29e995b5f6e4393515b1d114b5300eeb38873dfc6bb8f7701056fb",
+          "duration_ms": 138
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSpool_SpanAndLogContract$",
+            "./internal/spool"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b58719086e756f845895bce43aa113012bd1e343810317a686160c5caead54d6",
+          "duration_ms": 163
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSpool_ConcurrentAppendAndErrorIsolation$",
+            "./internal/spool"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e0f97c83c7786fb347bd0c9a8060a4db20a868a509073b3ffdc7354d1ea64150",
+          "duration_ms": 1257
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "imports=$(go list -f '{{.Imports}}' ./internal/checks) || exit 1; printf '%s\\n' \"$imports\" | grep -q 'github.com/andrearaponi/walden-agentic-factory/internal/spool' || { echo 'internal/checks does not import internal/spool'; exit 1; }; go test -count=1 -v -run '^(TestChecks_Telemetry_|TestChecks_R8_AC7_ConcurrentSpoolAppends$)' ./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5c545967e76149ab6ce618bc26efd92de9b816a1cd7e345c53778f7deb66e6cf",
+          "duration_ms": 202
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestRound_OTelSettingNamesAndProcessGroupAlive$",
+            "./internal/round"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:689cb6735e965b20562b31e556af8d22814b7bbd2e05f5f4307054ae1232adb2",
+          "duration_ms": 139
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T21:09:25Z"
+    }
+  }
+}
