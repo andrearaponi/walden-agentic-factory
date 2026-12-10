@@ -394,7 +394,7 @@ if [ -z "$NAME" ]; then NAME=$(basename "$DIR"); fi
 # name of a folder out of it. The product is shared, so the name may be somebody else's.
 if [ -n "$PRODUCT" ] && [ ! -e "$DIR/state/origin" ]; then
   slug=$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')
-  if ! printf '%s' "$slug" | LC_ALL=C grep -q '^[a-z0-9]'; then slug=""; fi
+  if ! LC_ALL=C grep -q '^[a-z0-9]' <<< "$slug"; then slug=""; fi
   why=""
   if [ -z "$slug" ]; then
     why="the name of the round, \"$NAME\", has no letter from a to z or digit to start the name of a folder with: what stays of the round is kept in the product under its name"
