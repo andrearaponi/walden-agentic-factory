@@ -36,6 +36,30 @@ type Client interface {
 	AgentGet(ctx context.Context, name string) (Agent, error)
 	// AgentWait answers once the agent has one of the statuses until.
 	AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (Agent, error)
+	TabCreate(ctx context.Context, workspace, cwd, label string, noFocus bool) (Tab, error)
+	PaneLayout(ctx context.Context, paneID string) ([]LayoutPane, error)
+	PaneSplit(ctx context.Context, paneID, direction, cwd string, noFocus bool) (string, error)
+	AgentStart(ctx context.Context, name, kind, paneID string, timeout time.Duration, extraArgs []string) error
+	PaneClose(ctx context.Context, paneID string) error
+}
+
+// CommandError carries the trimmed stderr of a failed herdr call, falling back
+// to trimmed stdout when stderr is empty, while unwrapping the underlying error.
+type CommandError struct {
+	Subcmd string
+	Output string
+	Err    error
+}
+
+func (e *CommandError) Error() string {
+	if e.Output != "" {
+		return fmt.Sprintf("herdr %s: %v: %s", e.Subcmd, e.Err, e.Output)
+	}
+	return fmt.Sprintf("herdr %s: %v", e.Subcmd, e.Err)
+}
+
+func (e *CommandError) Unwrap() error {
+	return e.Err
 }
 
 // CLI is Herdr on its command line.
@@ -61,10 +85,12 @@ func (c CLI) run(ctx context.Context, args ...string) ([]byte, error) {
 		case "timeout":
 			return nil, fmt.Errorf("herdr %s %s: %w", args[0], args[1], ErrTimeout)
 		}
-		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return nil, fmt.Errorf("herdr %s %s: %w: %s", args[0], args[1], err, message)
+		subcmd := args[0] + " " + args[1]
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = strings.TrimSpace(stdout.String())
 		}
-		return nil, fmt.Errorf("herdr %s %s: %w", args[0], args[1], err)
+		return nil, &CommandError{Subcmd: subcmd, Output: message, Err: err}
 	}
 	return stdout.Bytes(), nil
 }
