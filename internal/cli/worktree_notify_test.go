@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
@@ -65,33 +67,51 @@ func cliGitSentinel(t *testing.T) string {
 	return marker
 }
 
+func cliGit(t *testing.T, dir string, argv ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, argv...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Test",
+		"GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test",
+		"GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", argv, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func cliPushCommit(t *testing.T, bare, branch, filename, content string) string {
+	t.Helper()
+	root := t.TempDir()
+	pusher := filepath.Join(root, "pusher")
+	cliGit(t, root, "clone", "-b", branch, bare, pusher)
+	if err := os.WriteFile(filepath.Join(pusher, filename), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cliGit(t, pusher, "add", filename)
+	cliGit(t, pusher, "commit", "-m", "update "+filename)
+	cliGit(t, pusher, "push", "origin", branch)
+	return cliGit(t, pusher, "rev-parse", "HEAD")
+}
+
 func cliMakeBareAndClone(t *testing.T) (bare, checkout string) {
 	t.Helper()
-	run := func(dir string, argv ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, argv...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test",
-			"GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test",
-			"GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", argv, err, out)
-		}
-	}
 	root := t.TempDir()
 	bare = filepath.Join(root, "remote.git")
-	run(root, "init", "--bare", "-b", "main", bare)
+	cliGit(t, root, "init", "--bare", "-b", "main", bare)
 	seed := filepath.Join(root, "seed")
-	run(root, "clone", bare, seed)
+	cliGit(t, root, "clone", bare, seed)
 	if err := os.WriteFile(filepath.Join(seed, "a.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(seed, "add", "a.txt")
-	run(seed, "commit", "-m", "initial")
-	run(seed, "push", "-u", "origin", "main")
+	cliGit(t, seed, "add", "a.txt")
+	cliGit(t, seed, "commit", "-m", "initial")
+	cliGit(t, seed, "push", "-u", "origin", "main")
 	checkout = filepath.Join(root, "checkout")
-	run(root, "clone", bare, checkout)
+	cliGit(t, root, "clone", bare, checkout)
 	return bare, checkout
 }
 
@@ -409,7 +429,8 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 	cliIsolateNotifyEnv(t)
 	t.Setenv("HERDR_ENV", "1")
 
-	_, checkout := cliMakeBareAndClone(t)
+	bare, checkout := cliMakeBareAndClone(t)
+	firstCommit := cliGit(t, checkout, "rev-parse", "HEAD")
 	exeFactory := t.TempDir()
 	otherFactory := t.TempDir()
 	unrelatedCwd := t.TempDir()
@@ -427,6 +448,14 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(origWD) }()
 
+	npt := time.FixedZone("NPT", 5*3600+45*60)
+	clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
+	afterCalled := false
+	wrappedAfter := func(d time.Duration) <-chan time.Time {
+		afterCalled = true
+		return clk.After(d)
+	}
+
 	run := func(argv ...string) (int, string, string) {
 		var out, errOut bytes.Buffer
 		code := Main(Env{
@@ -434,8 +463,9 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 			Stdout:  &out,
 			Stderr:  &errOut,
 			Exe:     filepath.Join(exeFactory, "bin", "factory"),
-			Now:     func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) },
-			Zone:    time.UTC,
+			Now:     clk.Now,
+			Zone:    npt,
+			After:   wrappedAfter,
 			Herdr:   &herdrtest.Fake{},
 			Desktop: &cliFakeDesktop{},
 		})
@@ -454,8 +484,134 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 	if code, out, errOut := run("worktree", "list", "--factory", otherFactory); code != 0 || !strings.Contains(out, "wt/app/feat-1") || !strings.Contains(out, "wt/app/_main") || !strings.Contains(out, "wt/app/_integration") {
 		t.Fatalf("worktree list: code=%d out=%q err=%q", code, out, errOut)
 	}
+
+	// Verify CLI forwarding of --base and --branch on worktree main|add|integration.
+	secondCommit := cliPushCommit(t, bare, "main", "b.txt", "v2\n")
+	if secondCommit == firstCommit {
+		t.Fatalf("expected second commit to advance HEAD")
+	}
+	if code, out, errOut := run("worktree", "main", "--factory", otherFactory, "--base", firstCommit, "app2", checkout); code != 0 {
+		t.Fatalf("worktree main --base: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if got := cliGit(t, filepath.Join(otherFactory, "wt", "app2", "_main"), "rev-parse", "HEAD"); got != firstCommit {
+		t.Fatalf("worktree main --base HEAD = %s, want %s", got, firstCommit)
+	}
+	if code, out, errOut := run("worktree", "add", "--factory", otherFactory, "--base", firstCommit, "--branch", "custom/add", "app2", checkout, "feat-custom"); code != 0 {
+		t.Fatalf("worktree add --base --branch: code=%d out=%q err=%q", code, out, errOut)
+	}
+	wtCustomAdd := filepath.Join(otherFactory, "wt", "app2", "feat-custom")
+	if got := cliGit(t, wtCustomAdd, "rev-parse", "HEAD"); got != firstCommit {
+		t.Fatalf("worktree add --base HEAD = %s, want %s", got, firstCommit)
+	}
+	if got := cliGit(t, wtCustomAdd, "branch", "--show-current"); got != "custom/add" {
+		t.Fatalf("worktree add --branch = %q, want custom/add", got)
+	}
+	if code, out, errOut := run("worktree", "integration", "--factory", otherFactory, "--base", firstCommit, "--branch", "custom/int", "app2", checkout); code != 0 {
+		t.Fatalf("worktree integration --base --branch: code=%d out=%q err=%q", code, out, errOut)
+	}
+	wtCustomInt := filepath.Join(otherFactory, "wt", "app2", "_integration")
+	if got := cliGit(t, wtCustomInt, "rev-parse", "HEAD"); got != firstCommit {
+		t.Fatalf("worktree integration --base HEAD = %s, want %s", got, firstCommit)
+	}
+	if got := cliGit(t, wtCustomInt, "branch", "--show-current"); got != "custom/int" {
+		t.Fatalf("worktree integration --branch = %q, want custom/int", got)
+	}
+
+	// Verify notify seam forwarding (Now, Zone, After, Herdr) via CLI.
 	if code, out, errOut := run("notify", "--factory", otherFactory, "Hello", "World"); code != 0 || out != "notify: [other-r7] Hello — World\n" {
 		t.Fatalf("notify: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if !afterCalled {
+		t.Fatalf("Env.After was not forwarded by cli notify")
+	}
+	logBytes, err := os.ReadFile(filepath.Join(otherFactory, "state", "notifications.log"))
+	if err != nil {
+		t.Fatalf("read notifications.log: %v", err)
+	}
+	if !strings.Contains(string(logBytes), "2026-12-10 17:45\t[other-r7] Hello\tWorld\n") {
+		t.Fatalf("notifications.log = %q, want NPT (+05:45) timestamp from Env.Now/Env.Zone", string(logBytes))
+	}
+
+	// Verify Env.Desktop forwarding when HERDR_ENV is unset.
+	cliUnsetEnv(t, "HERDR_ENV")
+	dfDesktop := &cliFakeDesktop{}
+	var deskOut, deskErr bytes.Buffer
+	deskCode := Main(Env{
+		Args:    []string{"notify", "--factory", otherFactory, "DesktopPing", "Body"},
+		Stdout:  &deskOut,
+		Stderr:  &deskErr,
+		Exe:     filepath.Join(exeFactory, "bin", "factory"),
+		Now:     clk.Now,
+		Zone:    npt,
+		After:   wrappedAfter,
+		Herdr:   &herdrtest.Fake{},
+		Desktop: dfDesktop,
+	})
+	if deskCode != 0 || dfDesktop.osaCalls != 1 {
+		t.Fatalf("desktop forwarding: code=%d osaCalls=%d err=%q", deskCode, dfDesktop.osaCalls, deskErr.String())
+	}
+
+	// Verify 1-argument `factory notify <title>` and explicit-empty `factory notify <title> ""`
+	// through internal/cli (stdout without em-dash, log ending \t\n, Herdr omitting --body, spool omitting content).
+	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	notifyFac := t.TempDir()
+	if err := os.WriteFile(filepath.Join(notifyFac, "factory.env"), []byte("ROUND=one-arg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range [][]string{
+		{"notify", "--factory", notifyFac, "Ping"},
+		{"notify", "--factory", notifyFac, "Ping", ""},
+	} {
+		var nOut, nErr bytes.Buffer
+		hf := &herdrtest.Fake{}
+		nCode := Main(Env{
+			Args:    argv,
+			Stdout:  &nOut,
+			Stderr:  &nErr,
+			Exe:     filepath.Join(exeFactory, "bin", "factory"),
+			Now:     clk.Now,
+			Zone:    npt,
+			After:   wrappedAfter,
+			Herdr:   hf,
+			Desktop: &cliFakeDesktop{},
+		})
+		if nCode != 0 || nErr.Len() != 0 || nOut.String() != "notify: [one-arg] Ping\n" {
+			t.Fatalf("%v: code=%d out=%q err=%q", argv, nCode, nOut.String(), nErr.String())
+		}
+		calls := hf.Calls()
+		if len(calls) != 1 || calls[0].Method != "notification show" || len(calls[0].Args) != 3 ||
+			calls[0].Args[0] != "[one-arg] Ping" || calls[0].Args[1] != "--sound" || calls[0].Args[2] != "request" {
+			t.Fatalf("%v: herdr calls = %+v, want title + --sound request without --body", argv, calls)
+		}
+	}
+	oneArgLog, err := os.ReadFile(filepath.Join(notifyFac, "state", "notifications.log"))
+	if err != nil {
+		t.Fatalf("read one-arg notifications.log: %v", err)
+	}
+	wantLog := "2026-12-10 17:45\t[one-arg] Ping\t\n2026-12-10 17:45\t[one-arg] Ping\t\n"
+	if string(oneArgLog) != wantLog {
+		t.Fatalf("one-arg notifications.log = %q, want %q", string(oneArgLog), wantLog)
+	}
+	oneArgSpool, err := os.ReadFile(filepath.Join(notifyFac, "state", "telemetry", "events.jsonl"))
+	if err != nil {
+		t.Fatalf("read one-arg spool: %v", err)
+	}
+	spoolLines := strings.Split(strings.TrimSuffix(string(oneArgSpool), "\n"), "\n")
+	if len(spoolLines) != 2 {
+		t.Fatalf("expected 2 spool lines, got %d:\n%s", len(spoolLines), string(oneArgSpool))
+	}
+	for i, line := range spoolLines {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(line), &obj); err != nil {
+			t.Fatalf("spool line %d invalid JSON: %v", i, err)
+		}
+		if _, hasContent := obj["content"]; hasContent {
+			t.Fatalf("spool line %d unexpectedly includes content: %s", i, line)
+		}
+		if obj["body"] != "[one-arg] Ping" {
+			t.Fatalf("spool line %d body = %v, want [one-arg] Ping", i, obj["body"])
+		}
 	}
 
 	// Verify nothing was written to exeFactory or unrelatedCwd.
@@ -620,6 +776,88 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	if code2 != 0 || customTitle != "res is dirty" || customBody != "post hook failed" || len(hf2.Calls()) != 0 {
 		t.Fatalf("override Env.Notify: code=%d got=(%q,%q) herdr=%+v", code2, customTitle, customBody, hf2.Calls())
 	}
+
+	// 3. No --factory flag: default Env.Notify must initialize AFTER *factory is defaulted from Env.Exe.
+	facNoFlag := t.TempDir()
+	if err := os.WriteFile(filepath.Join(facNoFlag, "factory.env"), []byte("ROUND=no-flag\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	npt := time.FixedZone("NPT", 5*3600+45*60)
+	var out3, errOut3 bytes.Buffer
+	hf3 := &herdrtest.Fake{}
+	df3 := &cliFakeDesktop{}
+	code3 := Main(Env{
+		Args:    []string{"_notifyprobe"},
+		Stdout:  &out3,
+		Stderr:  &errOut3,
+		Exe:     filepath.Join(facNoFlag, "bin", "factory"),
+		Now:     func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) },
+		Zone:    npt,
+		Herdr:   hf3,
+		Desktop: df3,
+	})
+	if code3 != 0 || out3.Len() != 0 || errOut3.Len() != 0 {
+		t.Fatalf("no---factory default Env.Notify: code=%d stdout=%q stderr=%q", code3, out3.String(), errOut3.String())
+	}
+	if calls := hf3.Calls(); len(calls) != 1 || calls[0].Method != "notification show" || calls[0].Args[0] != "[no-flag] res is dirty" {
+		t.Fatalf("no---factory Herdr calls = %+v", calls)
+	}
+	logBytes3, err := os.ReadFile(filepath.Join(facNoFlag, "state", "notifications.log"))
+	if err != nil || !strings.Contains(string(logBytes3), "2026-12-10 17:45\t[no-flag] res is dirty\tpost hook failed\n") {
+		t.Fatalf("no---factory notifications.log = %q, %v", string(logBytes3), err)
+	}
+	spoolBytes3, err := os.ReadFile(filepath.Join(facNoFlag, "state", "telemetry", "events.jsonl"))
+	if err != nil || !strings.Contains(string(spoolBytes3), `"event.name":"operator.notify"`) {
+		t.Fatalf("no---factory spool = %q, %v", string(spoolBytes3), err)
+	}
+
+	// 4. Default Env.Notify forwards Env.After timeout seam (hanging Herdr times out at 10s and falls back to Desktop).
+	facTimeout := t.TempDir()
+	if err := os.WriteFile(filepath.Join(facTimeout, "factory.env"), []byte("ROUND=timeout-r7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
+	afterCalled := false
+	entered := make(chan struct{}, 1)
+	hfHang := &herdrtest.Fake{
+		Silent: true,
+		OnCall: func(herdrtest.Call) { entered <- struct{}{} },
+	}
+	dfHang := &cliFakeDesktop{}
+	var out4, errOut4 bytes.Buffer
+	done4 := make(chan int, 1)
+	go func() {
+		done4 <- Main(Env{
+			Args:   []string{"_notifyprobe"},
+			Stdout: &out4,
+			Stderr: &errOut4,
+			Exe:    filepath.Join(facTimeout, "bin", "factory"),
+			Now:    clk.Now,
+			Zone:   npt,
+			After: func(d time.Duration) <-chan time.Time {
+				afterCalled = true
+				return clk.After(d)
+			},
+			Herdr:   hfHang,
+			Desktop: dfHang,
+		})
+	}()
+	<-entered
+	clk.Advance(10 * time.Second) // clock-bound
+	code4 := <-done4
+	if code4 != 0 || out4.Len() != 0 || errOut4.Len() != 0 {
+		t.Fatalf("default Env.Notify timeout: code=%d stdout=%q stderr=%q", code4, out4.String(), errOut4.String())
+	}
+	if !afterCalled {
+		t.Fatalf("default Env.Notify did not forward Env.After")
+	}
+	if dfHang.osaCalls != 1 {
+		t.Fatalf("expected fallback to Desktop after Herdr timeout, got osaCalls=%d", dfHang.osaCalls)
+	}
+	spoolBytes4, err := os.ReadFile(filepath.Join(facTimeout, "state", "telemetry", "events.jsonl"))
+	if err != nil || !strings.Contains(string(spoolBytes4), `"notify.channel":"desktop"`) {
+		t.Fatalf("timeout spool = %q, %v", string(spoolBytes4), err)
+	}
 }
 
 func TestWorktreeNotify_EndToEnd_Binary(t *testing.T) {
@@ -696,13 +934,19 @@ func TestWorktreeNotify_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("worktree list output:\n%s", out)
 	}
 
-	// 5. notify (silent external delivery, real notifications.log + operator.notify spool)
+	// 5. notify (2-arg and 1-arg: silent external delivery, real notifications.log + operator.notify spool)
 	out, errOut = runBin("notify", "--factory", fac, "Decision waits", "Pick A or B")
 	if errOut != "" || out != "notify: [E2E Round 7] Decision waits — Pick A or B\n" {
 		t.Fatalf("notify: out=%q err=%q", out, errOut)
 	}
+	out, errOut = runBin("notify", "--factory", fac, "Ping only")
+	if errOut != "" || out != "notify: [E2E Round 7] Ping only\n" {
+		t.Fatalf("notify 1-arg: out=%q err=%q", out, errOut)
+	}
 	logBytes, err := os.ReadFile(filepath.Join(fac, "state", "notifications.log"))
-	if err != nil || !strings.Contains(string(logBytes), "\t[E2E Round 7] Decision waits\tPick A or B\n") {
+	if err != nil ||
+		!strings.Contains(string(logBytes), "\t[E2E Round 7] Decision waits\tPick A or B\n") ||
+		!strings.Contains(string(logBytes), "\t[E2E Round 7] Ping only\t\n") {
 		t.Fatalf("notifications.log = %q, %v", string(logBytes), err)
 	}
 	spoolPath := filepath.Join(fac, "state", "telemetry", "events.jsonl")
@@ -711,13 +955,19 @@ func TestWorktreeNotify_EndToEnd_Binary(t *testing.T) {
 		t.Fatal(err)
 	}
 	scriptsDir := filepath.Clean(filepath.Join(wd, "..", "..", "scripts"))
-	pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
+	pyCode := "import json, sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
 		"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l.strip()]\n" +
-		"assert len(lines) == 1, lines\n" +
-		"r = telemetry_record.parse_line(lines[0])\n" +
-		"assert r['kind'] == 'log' and r['body'] == '[E2E Round 7] Decision waits', r\n" +
-		"assert r['attrs']['event.name'] == 'operator.notify' and r['attrs']['notify.channel'] == 'bell', r\n" +
-		"assert r['content'] == {'notify.body': 'Pick A or B'}, r\n"
+		"assert len(lines) == 2, lines\n" +
+		"r0 = telemetry_record.parse_line(lines[0])\n" +
+		"assert r0['kind'] == 'log' and r0['body'] == '[E2E Round 7] Decision waits', r0\n" +
+		"assert r0['attrs']['event.name'] == 'operator.notify' and r0['attrs']['notify.channel'] == 'bell', r0\n" +
+		"assert r0['content'] == {'notify.body': 'Pick A or B'}, r0\n" +
+		"raw1 = json.loads(lines[1])\n" +
+		"assert 'content' not in raw1, raw1\n" +
+		"r1 = telemetry_record.parse_line(lines[1])\n" +
+		"assert r1['kind'] == 'log' and r1['body'] == '[E2E Round 7] Ping only', r1\n" +
+		"assert r1['attrs']['event.name'] == 'operator.notify' and r1['attrs']['notify.channel'] == 'bell', r1\n" +
+		"assert r1['content'] == {}, r1\n"
 	pyCmd := exec.Command("python3", "-B", "-c", pyCode, scriptsDir, spoolPath)
 	if pyOut, err := pyCmd.CombinedOutput(); err != nil {
 		t.Fatalf("telemetry_record.py#parse_line failed: %v\n%s", err, pyOut)

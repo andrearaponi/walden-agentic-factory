@@ -203,22 +203,30 @@ func TestWorktree_R1_AC2_NonGitCheckoutAndBadRemote(t *testing.T) {
 	}
 
 	_, checkout := makeRepoFixture(t, "main")
-	writeFactoryEnv(t, factory, "REMOTE=-bad\n")
-	for _, fn := range []struct {
-		name string
-		call func() error
+	for _, envCase := range []struct {
+		content string
+		wantKey string
 	}{
-		{"main", func() error { return Main(ctx, MainOptions{Factory: factory, Repo: "app", Checkout: checkout}) }},
-		{"add", func() error {
-			return Add(ctx, AddOptions{Factory: factory, Repo: "app", Checkout: checkout, Feature: "f"})
-		}},
-		{"integration", func() error {
-			return Integration(ctx, IntegrationOptions{Factory: factory, Repo: "app", Checkout: checkout})
-		}},
+		{"REMOTE=-bad\n", "REMOTE"},
+		{"BRANCH_PREFIX=-bad\n", "BRANCH_PREFIX"},
 	} {
-		err := fn.call()
-		if err == nil || !strings.Contains(err.Error(), "REMOTE") {
-			t.Errorf("%s with REMOTE=-bad: err = %v, want error naming REMOTE", fn.name, err)
+		writeFactoryEnv(t, factory, envCase.content)
+		for _, fn := range []struct {
+			name string
+			call func() error
+		}{
+			{"main", func() error { return Main(ctx, MainOptions{Factory: factory, Repo: "app", Checkout: checkout}) }},
+			{"add", func() error {
+				return Add(ctx, AddOptions{Factory: factory, Repo: "app", Checkout: checkout, Feature: "f"})
+			}},
+			{"integration", func() error {
+				return Integration(ctx, IntegrationOptions{Factory: factory, Repo: "app", Checkout: checkout})
+			}},
+		} {
+			err := fn.call()
+			if err == nil || !strings.Contains(err.Error(), envCase.wantKey) {
+				t.Errorf("%s with %s: err = %v, want error naming %s", fn.name, strings.TrimSpace(envCase.content), err, envCase.wantKey)
+			}
 		}
 	}
 	if _, err := os.Stat(filepath.Join(factory, "wt")); !os.IsNotExist(err) {
@@ -445,9 +453,12 @@ func TestWorktree_R1_AC8_MainRefusesInvalidOrDirtyTarget(t *testing.T) {
 		t.Fatalf("regular file altered: %q, %v", string(data), err)
 	}
 
-	// 2. Symlink at _main.
+	// 2. Symlink at _main pointing to a real git clone of bare.
 	factorySym := t.TempDir()
-	target := t.TempDir()
+	targetRoot := t.TempDir()
+	target := filepath.Join(targetRoot, "real-clone")
+	runGit(t, targetRoot, "clone", bare, target)
+	targetHead := runGit(t, target, "rev-parse", "HEAD")
 	dstSym := filepath.Join(factorySym, "wt", "app", "_main")
 	if err := os.MkdirAll(filepath.Dir(dstSym), 0o755); err != nil {
 		t.Fatal(err)
@@ -455,16 +466,28 @@ func TestWorktree_R1_AC8_MainRefusesInvalidOrDirtyTarget(t *testing.T) {
 	if err := os.Symlink(target, dstSym); err != nil {
 		t.Fatal(err)
 	}
-	if err := Main(ctx, MainOptions{Factory: factorySym, Repo: "app", Checkout: checkout, Stdout: &out}); err == nil {
-		t.Fatalf("Main succeeded over symlink")
+	out.Reset()
+	if err := Main(ctx, MainOptions{Factory: factorySym, Repo: "app", Checkout: checkout, Stdout: &out}); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("Main over symlink: err = %v, want error naming symlink", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", out.String())
 	}
 	if info, err := os.Lstat(dstSym); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("symlink was altered")
 	}
+	if got := runGit(t, target, "branch", "--show-current"); got != "main" {
+		t.Fatalf("symlink target branch = %q, want main", got)
+	}
+	if got := runGit(t, target, "rev-parse", "HEAD"); got != targetHead {
+		t.Fatalf("symlink target HEAD = %s, want %s", got, targetHead)
+	}
 
-	// 3. Plain non-git directory (even inside a parent git repo).
-	parentGit := t.TempDir()
-	runGit(t, parentGit, "init", "-b", "main")
+	// 3. Plain non-git directory inside a parent git repo that has origin/main.
+	parentRoot := t.TempDir()
+	parentGit := filepath.Join(parentRoot, "parent-repo")
+	runGit(t, parentRoot, "clone", bare, parentGit)
+	parentHead := runGit(t, parentGit, "rev-parse", "HEAD")
 	dstPlain := filepath.Join(parentGit, "wt", "app", "_main")
 	if err := os.MkdirAll(dstPlain, 0o755); err != nil {
 		t.Fatal(err)
@@ -473,8 +496,18 @@ func TestWorktree_R1_AC8_MainRefusesInvalidOrDirtyTarget(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep-dir\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Main(ctx, MainOptions{Factory: parentGit, Repo: "app", Checkout: checkout, Stdout: &out}); err == nil {
-		t.Fatalf("Main succeeded over plain non-git dir inside parent git repo")
+	out.Reset()
+	if err := Main(ctx, MainOptions{Factory: parentGit, Repo: "app", Checkout: checkout, Stdout: &out}); err == nil || !strings.Contains(err.Error(), "not a git worktree") {
+		t.Fatalf("Main over plain non-git dir inside parent git repo: err = %v, want error naming not a git worktree", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", out.String())
+	}
+	if got := runGit(t, parentGit, "branch", "--show-current"); got != "main" {
+		t.Fatalf("parent git repo branch = %q, want main", got)
+	}
+	if got := runGit(t, parentGit, "rev-parse", "HEAD"); got != parentHead {
+		t.Fatalf("parent git repo HEAD = %s, want %s", got, parentHead)
 	}
 	if data, err := os.ReadFile(sentinel); err != nil || string(data) != "keep-dir\n" {
 		t.Fatalf("plain dir altered: %q, %v", string(data), err)
