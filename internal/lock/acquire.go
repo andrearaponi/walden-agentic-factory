@@ -47,11 +47,13 @@ func (r *runner) acquire() (exitCode int, acquired bool) {
 		if firstFailure {
 			firstFailure = false
 			r.queueJoin()
-			if r.opts.Watch != nil {
-				if w, err := r.opts.Watch(r.locksDir, r.queueDir); err == nil && w != nil {
-					watcher = w
-					watchCh = w.Events()
-				}
+			watchFn := r.opts.Watch
+			if watchFn == nil {
+				watchFn = newOSWatcher
+			}
+			if w, err := watchFn(r.locksDir, r.queueDir); err == nil && w != nil {
+				watcher = w
+				watchCh = w.Events()
 			}
 			// Re-check immediately after queue join and watch registration so
 			// a lock release or dirty mark between failed Mkdir and watch setup

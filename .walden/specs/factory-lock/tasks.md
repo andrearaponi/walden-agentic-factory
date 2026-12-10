@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:15:41Z
+last_modified: 2026-12-10T21:19:37Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -75,7 +75,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R2_AC7_"
       covers: ["R2.AC7"]
 
-- [ ] 4. Implement FIFO wait queue, OS-native directory watchers (`inotify`/`kqueue`), paced stderr, and wait timeout (`R4.AC1`–`R4.AC9`)
+- [x] 4. Implement FIFO wait queue, OS-native directory watchers (`inotify`/`kqueue`), paced stderr, and wait timeout (`R4.AC1`–`R4.AC9`)
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `NFR1`, `NFR2`, `NFR4`, `C1`
   - Design: Architecture ("FIFO queue and folder watching (`internal/lock/queue.go`, `watcher_*.go`)"), Verification Plan (`R4.AC6` benchmark-checklist)
   - Notes: Create `internal/lock/queue.go`, `internal/lock/watcher_linux.go` (`//go:build linux`, `syscall.InotifyInit1(IN_CLOEXEC|IN_NONBLOCK)` wrapped in `os.NewFile` so `Close()` unblocks the reader goroutine cleanly), `internal/lock/watcher_darwin.go` (`//go:build darwin`, `syscall.Kqueue()` + `syscall.CloseOnExec(kq)`, `O_EVTONLY|O_CLOEXEC`, `EVFILT_VNODE` + close pipe `EVFILT_READ`), `internal/lock/watcher_other.go` (`//go:build !linux && !darwin`, nil-channel fallback), and `internal/lock/queue_test.go`. Wire the full wait loop in `internal/lock/acquire.go`: `queueJoin` (monotonic integer turns via `os.Link` from `.<res>.queue.<pid>`, `R4.AC1`), `queueLeave` on every exit path (`R4.AC2`), wait-loop `sigCh` handling in the `select` loop (`SIGHUP`->129, `SIGINT`->130, `SIGTERM`->143, calling `queueLeave` immediately without acquiring the lock or running the command, so `TestLock_R4_AC2_` verifies acquire, timeout 75, dirty 76, and signal exit paths), never calling `os.Mkdir` while `ahead > 0` (`R4.AC3`), dead and own-PID eviction with re-read race guard (`R4.AC4`), external turn-deletion self-heal (`R4.AC5`), lost-wakeup re-check immediately after watch registration, graceful degradation to `--poll` on watch setup error, paced stderr waiting lines matching exact templates (`; 1 call waits before this one`, `; <N> calls wait before this one`, `is free; ...; the first is <line> (<file>)`, `process group <pgid> of a holder that is gone`, `R4.AC7`), monotonic `--timeout` deadline printing `with-lock: <res> is still held after <waited>s (...)` and exiting 75 (`R4.AC8`), and acquisition before timeout (`R4.AC9`). For `TestLock_R4_AC6_FolderWatchHandOver` (benchmark-checklist): run in-process via `lock.Execute` with real OS `Watch` and real `time.After` (`--poll 30`) across 5 alternating runs (5 lock-release hand-overs and 5 `.dirty`-creation wakeups), synchronizing each run by waiting until `<res>.queue/1` exists and the waiter's stderr writer signals `"waiting 30s"` before removing `<res>.lock` or linking `<res>.dirty`; assert every run finishes in `< 1s` (`// clock-bound`) with 0 errors and log median and range via `t.Logf`; also assert a no-op watcher (`Watch` returning nil channel) does not wake before the next clock tick and a turn-2 waiter does not steal a free lock while turn 1 is live.
