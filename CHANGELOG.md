@@ -6,6 +6,20 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- `bin/factory status` and `bin/factory view`, which read `board/events.jsonl` directly without parsing Markdown. `bin/factory status` prints the plain text status and format 1 `--json`, supports `--for operator` and `--for assistant`, shows the telemetry lag line, and runs bounded `checks/*.status.sh` checks. `bin/factory view` serves the read-only local browser page and `/status.json`.
+- `bin/factory metrics`, which computes the round's Markdown numbers report from `board/events.jsonl`. It calculates elapsed hours from UTC event timestamps and prints displayed timestamps in the local machine time zone.
+- `bin/factory preflight` and `bin/factory validate-ci`. `bin/factory preflight` checks a worktree, runs `checks/*.delivery.sh`, and writes `delivery.preflight` spans to the telemetry spool when telemetry is enabled. `bin/factory validate-ci` runs Walden CI validation against the pinned version or a local fallback.
+- `bin/factory close`, with `--product` and `--remove-merged`, which closes a round from `board/events.jsonl`. It archives scrubbed `RETRO.md`, `PLAN.md`, and `numbers.txt` from `bin/factory metrics`. It checks worktrees against the event log, git state, squash-merged branches, and live locks, and removes confirmed worktrees and branches on a second run. It updates `state/closed` and `.open-rounds`, runs the OpenTelemetry close hooks, and reports running Claude Code agents with open sessions on standard error.
+
+### Changed
+
+- `bin/factory approve` now accepts delegated approvals from the spec agent that holds the item and takes `--feature` to pick a Walden feature. When telemetry is enabled, it writes `walden.approve` spans to the telemetry spool.
+- Go test guards for whole-second deadlines across the specifications and test files now use one marker, `// clock-bound`.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
