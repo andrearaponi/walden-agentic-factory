@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T21:03:56Z
-last_modified: 2026-12-10T21:19:37Z
+last_modified: 2026-12-10T21:22:27Z
 approved_fingerprint: sha256:1b543287d40b2e4fdd4a86347c12b7469678a72f5cf8fc4ebbbf7985c6f67f90
 source_design_approved_at: 2026-12-10T20:40:04Z
 source_design_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
@@ -109,7 +109,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLock_R4_AC9_"
       covers: ["R4.AC9"]
 
-- [ ] 5. Implement single-shell Bash 3.2 hook runner (`R3`)
+- [x] 5. Implement single-shell Bash 3.2 hook runner (`R3`)
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`
   - Design: Architecture ("Execution, hooks, `--run-timeout`, and signals" Case B), Options Considered (2)
   - Notes: Create `internal/lock/hooks.go` and `internal/lock/hooks_test.go`. When `hooks/<res>.pre.sh` or `hooks/<res>.post.sh` exists, create `<res>.lock/post-owed` BEFORE launching `bash` (`R3.AC1`). Launch one `bash` process (`set -uo pipefail`) with control pipes on fd `3` (bash -> Go) and fd `4` (Go -> bash) via `cmd.ExtraFiles`: step 1 saves present variables from `round.OTelSettingNames()`, sources `"$_WL_ROOT/factory.env"` if present, restores and exports the saved OTel variables; step 2 assigns `ROOT`, `LOCKS`, `RES`, `LOCK`, `DIRTY`, `PRE`, `POST`, `LOCK_STATE` from `_WL_*`, exports `LOCK_STATE`, marks all 8 `readonly`, and `unset`s all `_WL_*`; step 3 installs `trap '_wl_sig=129' HUP; trap '_wl_sig=143' INT TERM`; step 4 sources `$PRE` (on failure printing `with-lock: the pre hook of $RES failed`, writing `pre_failed 70\n`, skipping step 5; otherwise writing `pre_ok\n` and reading `"run"`/`"skip"`/EOF from fd 4 with signal-retry on `read`, exiting without running `"$@"` or `$POST` on EOF); step 5 runs `"$@"` closing `3>&- 4<&-` (with `--run-timeout == 0` duplicating stdin via `exec 5<&0`, starting `"$@" 0<&5 3>&- 4<&- 5<&- &`, closing `exec 5<&-`, writing `cmd_pid $!\n`, waiting in the signal-safe `wait` loop `2>/dev/null`, writing `done $_wl_rc\n`); step 6 sets `trap '' HUP INT TERM`, reads `"go"` from fd 4 (unless entered via `"skip"`), sources `$POST`, and writes `post $_wl_post\n`. Go defaults `exitCode = 70` before `pre_ok`/`pre_failed`, masks signals via `signal.Ignore` directly (when `opts.Signals == nil`, without `signal.Stop`) before writing `"skip\n"`/`"go\n"`, removes `post-owed` before `os.RemoveAll(lockPath)` on `post 0` (`R3.AC5`), and marks dirty while preserving `exitCode` on non-zero `post` or unexpected EOF (`R3.AC4`, `R3.AC6`). Test `LOCK_STATE` hooks, legacy non-exported shell variable (`SAVED=$(mktemp)`) hooks, `hooks/README.md` container-tag hooks, OTel empty-env override across `factory.env`, `ROOT` overwrite resistance (`factory.env` setting `ROOT=/evil`), and `LOCK="<precious>"` readonly guard (`R3.AC2`, `R3.AC3`).

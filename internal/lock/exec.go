@@ -9,17 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func (r *runner) executeHeld() int {
 	if regularFileExists(r.prePath) || regularFileExists(r.postPath) {
 		return r.executeWithHooks()
 	}
-	return r.executeNoHooks()
-}
-
-// Placeholder expanded in Task 5.
-func (r *runner) executeWithHooks() int {
 	return r.executeNoHooks()
 }
 
@@ -95,4 +91,42 @@ func holdSignalExitCode(sig os.Signal) int {
 		return 129
 	}
 	return 143
+}
+
+// endGroup terminates every process in pgid: SIGTERM + SIGCONT, up to 5 x 1s
+// grace polls via r.after, then SIGKILL and up to 5 x 1s polls, warning on
+// stderr if any process still remains.
+func (r *runner) endGroup(pgid int, sigCh <-chan os.Signal, onSig func(os.Signal)) {
+	if pgid <= 0 {
+		return
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	_ = syscall.Kill(-pgid, syscall.SIGCONT)
+	for n := 0; n < 5 && r.pgidAlive(pgid); n++ {
+		sigCh = r.waitEndGroupStep(sigCh, onSig)
+	}
+	if r.pgidAlive(pgid) {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		for n := 0; n < 5 && r.pgidAlive(pgid); n++ {
+			sigCh = r.waitEndGroupStep(sigCh, onSig)
+		}
+		if r.pgidAlive(pgid) {
+			fmt.Fprintf(r.stderr, "with-lock: processes of the command still run after SIGKILL (group %d)\n", pgid)
+		}
+	}
+}
+
+func (r *runner) waitEndGroupStep(sigCh <-chan os.Signal, onSig func(os.Signal)) <-chan os.Signal {
+	tick := r.after(time.Second)
+	for {
+		select {
+		case <-tick:
+			return sigCh
+		case sig := <-sigCh:
+			if onSig != nil {
+				onSig(sig)
+			}
+			sigCh = nil
+		}
+	}
 }
