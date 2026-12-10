@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:28:36Z
 approved_fingerprint: sha256:06c5741b9160664cb47a35252b8099a4d436d0ce87c4ff15bbebcf02248d7db5
 source_design_approved_at: 2026-12-10T02:20:39Z
 source_design_fingerprint: sha256:6bf8c158b051aa4a25727175a918b5bc23875e8564e11285b1a774ad92a8ef0e
@@ -293,7 +293,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestBoardViews_R11_AC1_"
       covers: ["R11.AC1"]
       timeout: 10m
-- [ ] 9. Retire `R11.AC2`–`R11.AC4` and remove retired stage-0 reader calls from `internal/view` tests (revision `readers-out`)
+- [x] 9. Retire `R11.AC2`–`R11.AC4` and remove retired stage-0 reader calls from `internal/view` tests (revision `readers-out`)
   - Requirements: `R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
   - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC5`–`R11.AC7`), Shared files
   - Notes: Edit `internal/view/scripts_test.go` (remove `TestBoardViews_R11_AC2_`, `TestBoardViews_R11_AC3_`, `TestBoardViews_R11_AC4_` and drop `status.py`/`metrics.py`/`approve.sh` from `TestBoardViews_R10_AC3_`, keeping `wait.py`, `telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`) and `internal/view/text_test.go` (drop `status.py --json` from `TestBoardViews_R10_AC4_`, asserting the five-cell Markdown table row and `read_findings` directly). Keep `internal/view/testdata/` intact. Commit these two test files in a dedicated `internal/view/`-only commit so the `C4`/`C1` commit-history guard stays green, and mark any whole-second deadline constant with `// clock-bound`. Because `board-views/requirements.md` reserves the retired IDs `R11.AC2`, `R11.AC3`, and `R11.AC4` in prose, the replacement Go tests in `internal/status`, `internal/metrics`, and `internal/cli` carry their `covers` links here.

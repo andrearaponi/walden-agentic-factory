@@ -1415,6 +1415,228 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-09T20:48:35Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:b474b4dbde0f033b51451b0cf31ffbc370ad032760168caa4fb744e074f268af",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:103e713a4eb91ec9e68e5e65270829f0e974af4689a068d1ebb4a4f4ae5e783d"
+      },
+      "requirements_fingerprint": "sha256:5095da5c7d458131ffc945892a8a44dd493440b9cd2577c94478afdc40dc889d",
+      "design_fingerprint": "sha256:6bf8c158b051aa4a25727175a918b5bc23875e8564e11285b1a774ad92a8ef0e",
+      "tasks_fingerprint": "sha256:06c5741b9160664cb47a35252b8099a4d436d0ce87c4ff15bbebcf02248d7db5",
+      "code_identity": "sha256:103e713a4eb91ec9e68e5e65270829f0e974af4689a068d1ebb4a4f4ae5e783d",
+      "tree": {
+        "commit": "8b2eaad750139742e50b5e73dbc37cd01a03ef97"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:79f891e80f585713fbfc060e91a7300d362a03abf7c17f2d5708ffc5f2d1981b",
+          "NFR5": "sha256:2b502ea51ab0372b95e2d2a96032be5e901dcb16d8257243f51ca80576a9eb15",
+          "R10.AC3": "sha256:168fa6a5fac13615afedab6f70f92a8c3cf46a345f181e2bc9ca5b5e2e446057",
+          "R10.AC4": "sha256:6e7f322aa64f623c1472e9279a7aad636ac20e84609c6da33276a754624ae078",
+          "R11.AC1": "sha256:5cb65ea3236b4f11300e09d37317b02ee47b7d0f6e71d8f3d9e6fb3c30be8528",
+          "R11.AC5": "sha256:fe054efed504e0be0823f65b38ecae9e685b779a6c755030866f99bff8f4a087",
+          "R11.AC6": "sha256:b56ad1c8100ea89eb88a3d551784d5db80cdd474adf113fde5522599e051b589",
+          "R11.AC7": "sha256:bff273ed5226313a71307ffdb9695e534bd0f23247145d81845f1ae01fc451da"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'status\\.py|metrics\\.py|approve\\.sh' internal/view/scripts_test.go internal/view/text_test.go; then exit 1; fi; echo 'internal/view tests drop retired stage-0 readers'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c0b7b31bcfad0b11d9e54337d74e719115feed9e375b74f96e014071c48d5664",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC3_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6660bf5bf72b132e46e4633caea3ce077ece1adb51d23ef794892fe0898e1059",
+          "duration_ms": 1363
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC4_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b9d8ee3301131d3b0d5e0c3740e98cde48304605b5198ce558c98fd3ac2fa264",
+          "duration_ms": 173
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R11_AC1_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:93aad93532f575ce587b111d451a6839fb1938fcd55aedf32773c317c2be04cc",
+          "duration_ms": 301
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R11_AC5_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:acd52e600da20fd1efdbc6922e5e6d5a96ff29a26a20ff62610a2ac51c0af2b0",
+          "duration_ms": 448
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R11_AC6_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d0048320b3e7bdd6a50f08b8af7cb797f0bb2747d5ab7c8d7586e4f07c0d2986",
+          "duration_ms": 778
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R11_AC7_",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:60486ce4f53bb5af892f7d38482592aa31be43af1f2da3925c36b895248c408d",
+          "duration_ms": 435
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R1_AC1_FoldFromLog$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:726ff6f4b88a841212ee615fb79b0b04f292c5ab36ba3e3c70e33a714d382171",
+          "duration_ms": 158
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestMetrics_R4_AC1_BoardViewsFixtureGoldenAndDifferential$",
+            "./internal/metrics"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7d7fc6321d5fa86057c40f92ca0b3bb94773a5133b289a386b8f373eb5b8806d",
+          "duration_ms": 212
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestMetrics_EndToEnd_Binary$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8cef94cb397ed40d54f9c5fe972cbfabd1b6098a856f00ae6b9d3b615200af52",
+          "duration_ms": 1256
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R2_AC1_ReadsOnlyEventLog$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6bab3b42a9d2cf57e43b42d6476308e0e0196b07d34d083346a5c274a946940c",
+          "duration_ms": 343
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c040f08ebd501bdeb8f747a216af93964580124403079c977a91a1663930b31f",
+          "duration_ms": 53
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:946e1a2d2471ff2dbc49e5e81660c8b8fcf995ecfa6d4efa8cc2658072847a37",
+          "duration_ms": 6
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T03:28:36Z"
     }
   }
 }
