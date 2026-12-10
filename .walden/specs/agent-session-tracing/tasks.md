@@ -878,7 +878,7 @@ Conventions of every task below:
 - [ ] 23. Switch `R11.AC5` and `C7` from removed `close.py` to `bin/factory close` (revision `readers-out`)
   - Requirements: `R11.AC5`, `C5`, `C6`, `C7`
   - Design: Architecture (revision `readers-out`, "`bin/factory close`"), Verification Plan, Testability Matrix (`R11.AC5`), Shared files
-  - Notes: Update `tests/sessions.test.sh` (`c_R11_AC5`) to invoke `$F/bin/factory close --product "$prod"` (using `bin/factory` built/installed by `tests/lib.sh#new_factory`) in place of removed `close.py`. Task 9 replaces `tests/close.test.sh` with `factory-close` Go proofs and removes `scripts/close.py` from the `C6` grep; task 13 updates `c_R9_AC8`'s check label in `tests/hooks.test.sh` to `bin/factory close`.
+  - Notes: Update `tests/sessions.test.sh` (`c_R11_AC5`) to invoke `$F/bin/factory close --product "$prod"` (using `bin/factory` built/installed by `tests/lib.sh#new_factory`) in place of removed `close.py`. Task 9 replaces `tests/close.test.sh` with `factory-close` Go proofs and removes `scripts/close.py` from the `C6` grep; task 13 updates `c_R9_AC8`'s check label in `tests/hooks.test.sh` to `bin/factory close` (complete `script-event-hooks` task 27 before running Step 3 here).
   - Verification:
     - command: ["sh", "-c", "if grep -n 'close\\.py' tests/sessions.test.sh; then exit 1; fi; echo 'sessions.test.sh invokes bin/factory close'"]
       expect_output: "sessions.test.sh invokes bin/factory close"

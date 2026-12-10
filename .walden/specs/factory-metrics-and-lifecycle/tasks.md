@@ -846,26 +846,47 @@ Conventions of every task below:
   - Notes: in step 6 of "When the round is over" of `SKILL.md`, one sentence names `bin/factory close`, `still open`, `the export of the second run`, and `bin/agents.py remove`; and `$F/bin/factory close --help` (`factory-close#R7.AC1`) exits 0 naming `open Claude Code sessions` and `reaches the export of the second run`.
 
 - [ ] 26. Switch telemetry sampler, daemon, `SKILL.md` step 6, and `tests/lifecycle.test.sh` to `bin/factory status` and `bin/factory close` (revision `readers-out`)
-  - Requirements: `R1.AC3`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC8`, `R9.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `C3`, `C4`, `C5`, `C12`
-  - Design: Architecture (revision `readers-out`, "Running `bin/factory status`", "`bin/factory status`", "Revision `close-session-costs`", "Tests"), Verification Plan, Testability Matrix (`R1.AC3`, `R2.AC6`–`R2.AC9`, `R3.AC1`, `R11`, `R19`)
-  - Notes: Update `scripts/telemetry_sampler.py` to invoke `[os.path.join(ROOT, "bin", "factory"), "status", "--json"]`, and update failure messages in `scripts/telemetry.py` and `scripts/telemetry_daemon.py` to name `bin/factory status --json` (`R2.AC8`). Update `SKILL.md` step 6 to name `bin/factory close` (`R19.AC8`). Update `tests/lifecycle.test.sh`: populate `board/events.jsonl` via `bin/factory` (with git worktrees and orchestrator pane for non-`preparation` `assign` steps) where gauges read `bin/factory status --json`, use the two-sample split for `R3.AC1` (real `bin/factory` for `spec`/`round 0` + stand-in JSON `waiting` for `other`), stub `bin/factory` for `R2.AC6`–`R2.AC9` and `R9.AC4`, invoke `bin/factory status` for `R1.AC3`/`R11`, and invoke `bin/factory close` for `R19` (checking `open Claude Code sessions` and `reaches the export of the second run` in `bin/factory close --help` for `R19.AC8`). Task 10 replaces `bash tests/run.sh status` with the five `factory-status` Go tests.
+  - Requirements: `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R6.AC6`, `R6.AC7`, `R9.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `C3`, `C4`, `C5`, `C12`
+  - Design: Architecture (revision `readers-out`, "Running `bin/factory status`", "`bin/factory status`", "Revision `close-session-costs`", "Tests"), Verification Plan, Testability Matrix (`R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`–`R2.AC9`, `R3.AC1`, `R3.AC6`, `R3.AC9`–`R3.AC11`, `R6.AC6`–`R6.AC7`, `R11`, `R19`)
+  - Notes: Update `scripts/telemetry_sampler.py` (including line 97 `[os.path.join(ROOT, "bin", "factory"), "status", "--json"]`), and update failure messages in `scripts/telemetry.py` and `scripts/telemetry_daemon.py` to name `bin/factory status --json` (`R2.AC8`). Update `SKILL.md` step 6 to name `bin/factory close` (`R19.AC8`). Update `tests/lifecycle.test.sh`: populate `board/events.jsonl` via `bin/factory` (with git worktrees and orchestrator pane for non-`preparation` `assign` steps) wherever `bin/factory status --json` reads items or questions (including `R2.AC1`, `R2.AC4`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC9`, `R3.AC10`, `R3.AC11`), update `timed_finding()` (`R6.AC6`, `R6.AC7`) to use `stub_status slow` on `bin/factory`, use the two-sample split for `R3.AC1` (real `bin/factory` for `spec`/`round 0` + stand-in JSON `waiting` for `other`), stub `bin/factory` for `R2.AC6`–`R2.AC9` and `R9.AC4`, invoke `bin/factory status` for `R1.AC3`/`R11`, and invoke `bin/factory close` for `R19` (checking `open Claude Code sessions` and `reaches the export of the second run` in `bin/factory close --help` for `R19.AC8`). Task 10 replaces `bash tests/run.sh status` with the five `factory-status` Go tests.
   - Verification:
-    - command: ["sh", "-c", "if grep -nE 'bin/(status|close)\\.py' scripts/telemetry_sampler.py scripts/telemetry.py scripts/telemetry_daemon.py tests/lifecycle.test.sh; then exit 1; fi; echo 'telemetry runtime and lifecycle.test.sh use bin/factory'"]
+    - command: ["sh", "-c", "if grep -nE '(status|close)\\.py' scripts/telemetry_sampler.py scripts/telemetry.py scripts/telemetry_daemon.py tests/lifecycle.test.sh; then exit 1; fi; echo 'telemetry runtime and lifecycle.test.sh use bin/factory'"]
       expect_output: "telemetry runtime and lifecycle.test.sh use bin/factory"
       covers: ["C3", "C4", "C12"]
     - command: ["sh", "-c", "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/agents.py remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-close\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-close' && echo skill-step-6-uses-factory-close"]
       expect_output: "skill-step-6-uses-factory-close"
       covers: ["R19.AC8", "C12"]
-    - command: ["bash", "tests/lifecycle.test.sh", "R1.AC3", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC1", "R3.AC3", "R3.AC4", "R3.AC8", "R9.AC4", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
+    - command: ["bash", "tests/lifecycle.test.sh", "R1.AC3", "R2.AC1", "R2.AC4", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC1", "R3.AC3", "R3.AC4", "R3.AC6", "R3.AC8", "R3.AC9", "R3.AC10", "R3.AC11", "R6.AC6", "R6.AC7", "R9.AC4", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
       expect_output: " passed, 0 failed"
-      covers: ["R1.AC3", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC1", "R3.AC3", "R3.AC4", "R3.AC8", "R9.AC4", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
-      timeout: 10m
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R(4_AC4_TelemetryLagLine|4_AC5_TelemetryDisabled|4_AC6_TelemetryMalformedReadOnly|4_AC7_JSONNoTelemetryKey|1_AC8_ReadOnlyNoLock)$", "./internal/status"]
+      covers: ["R1.AC3", "R2.AC1", "R2.AC4", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC1", "R3.AC3", "R3.AC4", "R3.AC6", "R3.AC8", "R3.AC9", "R3.AC10", "R3.AC11", "R6.AC6", "R6.AC7", "R9.AC4", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
+      timeout: 15m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC4_TelemetryLagLine$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R4_AC4_TelemetryLagLine"
+      covers: ["R11.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC5_TelemetryDisabled$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R4_AC5_TelemetryDisabled"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC6_TelemetryMalformedReadOnly$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R4_AC6_TelemetryMalformedReadOnly"
+      covers: ["R11.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC7_JSONNoTelemetryKey$", "./internal/status"]
       expect_output: "--- PASS: TestStatus_R4_AC7_JSONNoTelemetryKey"
-      covers: ["R1.AC3", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "C5"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC(6_OpenClaudeSessionsSingleHerdrReadOnly|7_HerdrUnreachableClaudeWarningStillRunsFinal|8_FinalExportBoundedKillsProcessGroup|9_FinalExportFailuresIsolateStdoutAndExitZero)$", "./internal/closing"]
+      covers: ["R11.AC2", "C5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R1_AC8_ReadOnlyNoLock$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R1_AC8_ReadOnlyNoLock"
+      covers: ["R11.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly$", "./internal/closing"]
       expect_output: "--- PASS: TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly"
-      covers: ["R19.AC1", "R19.AC2", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7"]
+      covers: ["R19.AC1", "R19.AC2", "R19.AC4", "R19.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal"
+      covers: ["R19.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup"
+      covers: ["R19.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero"
+      covers: ["R19.AC7"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R7_AC1_HelpAndOpenSessionNote$", "./internal/cli"]
       expect_output: "--- PASS: TestClose_R7_AC1_HelpAndOpenSessionNote"
       covers: ["R19.AC8"]
