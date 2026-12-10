@@ -38,6 +38,7 @@ var examples = []struct{ name, call string }{
 	{"metrics", `factory metrics`},
 	{"preflight", `factory preflight wt/app/feat-a --all`},
 	{"validate-ci", `factory validate-ci wt/app/feat-a`},
+	{"lock", `factory lock wf-suite -- tests/run.sh`},
 	{"close", `factory close`},
 	{"help", `factory help reviewer`},
 }

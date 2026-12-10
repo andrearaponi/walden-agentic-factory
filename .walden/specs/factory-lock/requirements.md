@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T19:40:11Z
-last_modified: 2026-12-10T19:40:11Z
-approved_fingerprint: sha256:b76cdadb72e054c009141e2d732ffacb58bd53f9c8f8de3fec727fb189212205
+approved_at: 2026-12-10T20:35:52Z
+last_modified: 2026-12-10T20:35:52Z
+approved_fingerprint: sha256:7264c1c9cdfef82b0a54203fb0f3edd020176f68654d93016413a4590b294437
 ---
 
 # Requirements Document
@@ -212,7 +212,7 @@ In this document:
 - `C1` **Shared on-disk lock protocol (`design-go-runtime.md` section 10).** The directory and file layout under `$LOCKS` (`<resource>.lock/{pane,owner,root,state,head,post-owed,group,timed-out}`, `<resource>.dirty`, `<resource>.queue/<turn>`, `.<resource>.queue.<pid>`, `incidents.log`) and the exit codes (command status, 2, 70, 75, 76, 124, 129, 143) are fixed contracts shared with 0.5.0 `scripts/with-lock.sh`, `factory status` (`internal/round/locks.go`), and `factory close` (`internal/closing/worktrees.go`).
 - `C2` **Shared files with other stage-3 items and existing CLI tests.** Adding `factory lock` touches `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/help_test.go`, and `internal/cli/cli.go` (for required `--` separation before command arguments). Adding `lock` to `permissions` and `examples` updates the exact role command lists checked by `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` and the `--help` check in `TestCommands_R11_AC4_HelpWithExamples` (`internal/cli/help_test.go`), because appending `--help` after `--` passes `--help` to the locked command instead of `factory lock`. Items G, H, and I also register commands in these CLI files and can reuse the shared spool writer and `internal/round` helpers designed in F. When item G replaces `notify.sh` with in-process notification and item E removes `scripts/notify.sh`, item G and item E coordinate wiring `factory lock`'s dirty-notifier default and updating `tests/lib.sh` so Bash tests do not trigger real desktop or Herdr notifications.
 - `C3` **Legacy scripts and specifications stay until item E; interop proof survives item E.** `scripts/with-lock.sh`, `scripts/notify.sh`, `scripts/telemetry-hook.sh`, `tests/with-lock.test.sh`, `tests/hooks.test.sh`, templates, roles, and existing specifications (`script-event-hooks`, `agent-session-tracing`, `otel-docs-and-integration-tests`, `factory-status`) are not removed or revised in this feature; `tests/lint.sh` and existing tests keep passing. Because item E later removes `scripts/with-lock.sh`, the `R4.AC10` interoperability proof must not depend on `scripts/with-lock.sh` existing in `scripts/` after item E.
-- `C4` **Preserved telemetry catalog (`script-event-hooks` and `otel-core-and-exporter`).** Spool records written by `factory lock` (`lock.run` and `lock.incident`) are appended directly in-process in spool record version 1 without invoking `scripts/telemetry.py`, so `scripts/telemetry.py --once` exports them unchanged, including deriving `factory.lock.wait.duration` and `factory.lock.held.duration` histograms. No new environment variable is added. Item E updates `tests/hooks.test.sh` where `script-event-hooks` `R1.AC2` and `R3.AC12` previously intercepted `telemetry.py --now`/`--emit` subprocess calls.
+- `C4` **Preserved telemetry catalog (`script-event-hooks` and `otel-core-and-exporter`).** Spool records written by `factory lock` (`lock.run` and `lock.incident`) are appended directly in-process in spool record version 1 without invoking `scripts/telemetry.py`, so `scripts/telemetry.py --once` exports them unchanged, including deriving `factory.lock.wait.duration` and `factory.lock.held.duration` histograms. No new environment variable is added. Item E updates `tests/hooks.test.sh` where `script-event-hooks` (R1.AC2 and R3.AC12) previously intercepted `telemetry.py --now`/`--emit` subprocess calls.
 - `C5` **Public repository hygiene.** No private product names, user home paths, host names, LAN addresses, observability vendor names, or local factory script paths appear in any tracked file.
 
 ## Out Of Scope
