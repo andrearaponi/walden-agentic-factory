@@ -296,7 +296,7 @@ func TestEventLog_R2_AC1_AnAppendWaitsForTheLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second): // NFR4 bound
+	case <-time.After(30 * time.Second): // clock-bound
 		t.Fatal("the append did not end after the lock was released")
 	}
 	if len(lines(t, dir)) != 3 {
@@ -377,7 +377,7 @@ func TestHelperAppend(t *testing.T) {
 
 func TestEventLog_R2_AC3_ConcurrentProcesses(t *testing.T) {
 	dir := factory(t)
-	limit, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // NFR4 bound
+	limit, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // clock-bound
 	defer cancel()
 	var children []*exec.Cmd
 	var gates []io.Closer

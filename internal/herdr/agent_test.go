@@ -51,7 +51,7 @@ func TestWait_C3_AgentGet(t *testing.T) {
 func TestWait_C3_AgentWait(t *testing.T) {
 	ctx := context.Background()
 	record := script(t, answers(agentInfo))
-	got, err := CLI{}.AgentWait(ctx, "wf-spec", []string{"idle", "done"}, 90*time.Second) // NFR4 bound
+	got, err := CLI{}.AgentWait(ctx, "wf-spec", []string{"idle", "done"}, 90*time.Second) // clock-bound
 	if err != nil || got != spec {
 		t.Errorf("AgentWait = %+v, %v", got, err)
 	}
@@ -60,11 +60,11 @@ func TestWait_C3_AgentWait(t *testing.T) {
 	}
 
 	script(t, refusing(notFound))
-	if _, err := (CLI{}).AgentWait(ctx, "wf-gone", []string{"idle"}, time.Second); !errors.Is(err, ErrNotFound) { // NFR4 bound
+	if _, err := (CLI{}).AgentWait(ctx, "wf-gone", []string{"idle"}, time.Second); !errors.Is(err, ErrNotFound) { // clock-bound
 		t.Errorf("an unknown name: %v", err)
 	}
 	script(t, refusing(timedOut))
-	if _, err := (CLI{}).AgentWait(ctx, "wf-spec", []string{"idle"}, time.Second); !errors.Is(err, ErrTimeout) { // NFR4 bound
+	if _, err := (CLI{}).AgentWait(ctx, "wf-spec", []string{"idle"}, time.Second); !errors.Is(err, ErrTimeout) { // clock-bound
 		t.Errorf("the time limit: %v", err)
 	}
 
@@ -78,10 +78,10 @@ func TestWait_C3_AgentWait(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		_, err := CLI{}.AgentWait(cancelled, "wf-spec", []string{"idle"}, time.Hour) // NFR4 bound
+		_, err := CLI{}.AgentWait(cancelled, "wf-spec", []string{"idle"}, time.Hour) // clock-bound
 		done <- err
 	}()
-	deadline := time.Now().Add(5 * time.Second) // NFR4 bound
+	deadline := time.Now().Add(5 * time.Second) // clock-bound
 	for {
 		if _, err := os.Stat(started); err == nil {
 			break
@@ -96,7 +96,7 @@ func TestWait_C3_AgentWait(t *testing.T) {
 		if err == nil {
 			t.Error("a cancelled call gave no error")
 		}
-	case <-time.After(5 * time.Second): // NFR4 bound
+	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatal("a cancelled call did not end")
 	}
 }
