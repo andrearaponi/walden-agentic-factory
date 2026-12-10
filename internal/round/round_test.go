@@ -375,6 +375,13 @@ func TestRound_HelpersAndLocks(t *testing.T) {
 	if lastAt, ok := LastItemEventTime(events, st, "A"); !ok || !lastAt.Equal(time.Date(2026, 12, 9, 10, 7, 0, 0, time.UTC)) {
 		t.Errorf("LastItemEventTime = %v, %v", lastAt, ok)
 	}
+	// Verify question.answered advances LastItemEventTime when it is the latest event of item A.
+	eventsWithLaterAnswer := append(append([]board.Event(nil), events...),
+		board.Event{Seq: 6, At: "2026-12-09T10:09:00.000Z", Actor: "assistant", Type: "question.answered", Data: ansRaw},
+	)
+	if lastAt, ok := LastItemEventTime(eventsWithLaterAnswer, st, "A"); !ok || !lastAt.Equal(time.Date(2026, 12, 9, 10, 9, 0, 0, time.UTC)) {
+		t.Errorf("LastItemEventTime with later question.answered = %v, %v; want 10:09", lastAt, ok)
+	}
 	if pausedAt, ok := PausedSince(events, st); !ok || !pausedAt.Equal(time.Date(2026, 12, 9, 10, 8, 0, 0, time.UTC)) {
 		t.Errorf("PausedSince = %v, %v", pausedAt, ok)
 	}

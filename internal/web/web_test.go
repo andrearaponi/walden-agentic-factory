@@ -122,17 +122,81 @@ func TestWeb_R8_AC7_CacheReuse(t *testing.T) {
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("reader calls = %d, want 1 within cache TTL", got)
 	}
+
+	t.Run("cancelled request does not poison cache for healthy clients", func(t *testing.T) {
+		clk2 := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+		var calls2 atomic.Int32
+		started := make(chan struct{})
+		cfg2 := DefaultConfig()
+		cfg2.Folders = []string{"/f1", "/f2"}
+		cfg2.Keep = 5 * time.Second // clock-bound
+		cfg2.Now = clk2.Now
+		cfg2.After = clk2.After
+		cfg2.Zone = time.UTC
+		cfg2.Read = func(ctx context.Context, folder string) (*status.Data, error) {
+			n := calls2.Add(1)
+			if n == 1 {
+				close(started)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return sampleData("healthy-" + filepath.Base(folder)), nil
+		}
+		h2 := New(cfg2).Handler([]string{"127.0.0.1:4780"})
+
+		reqCtx, cancel := context.WithCancel(context.Background())
+		req1 := httptest.NewRequest(http.MethodGet, "/status.json", nil).WithContext(reqCtx)
+		req1.Host = "127.0.0.1:4780"
+		done1 := make(chan struct{})
+		go func() {
+			defer close(done1)
+			h2.ServeHTTP(httptest.NewRecorder(), req1)
+		}()
+		<-started
+		cancel()
+		select {
+		case <-done1:
+		case <-time.After(5 * time.Second): // clock-bound
+			t.Fatal("cancelled request did not finish")
+		}
+		// Remaining folder /f2 must not have been read after cancellation.
+		if got := calls2.Load(); got != 1 {
+			t.Fatalf("calls after cancelled first folder = %d, want 1", got)
+		}
+
+		// 1 s later (within 5 s Keep window), a healthy client must get fresh healthy data.
+		clk2.Advance(1 * time.Second) // clock-bound
+		rec2 := httptest.NewRecorder()
+		req2 := httptest.NewRequest(http.MethodGet, "/status.json", nil)
+		req2.Host = "127.0.0.1:4780"
+		h2.ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusOK {
+			t.Fatalf("healthy client status = %d, want 200", rec2.Code)
+		}
+		var entries []Entry
+		if err := json.Unmarshal(rec2.Body.Bytes(), &entries); err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 2 || entries[0].Data == nil || entries[0].Data.Round != "healthy-f1" ||
+			entries[1].Data == nil || entries[1].Data.Round != "healthy-f2" {
+			t.Fatalf("cache was poisoned by cancelled request: %+v", entries)
+		}
+		if got := calls2.Load(); got != 3 {
+			t.Fatalf("calls = %d, want 3 (1 cancelled + 2 healthy)", got)
+		}
+	})
 }
 
 func TestWeb_R8_AC8_BrokenAndTimeoutFolder(t *testing.T) {
 	validDir := makeScratchFactory(t, "good-round")
 	plainDir := t.TempDir()
 	failDir := "/virtual/fail"
+	badFmtDir := "/virtual/badformat"
 	hangDir := "/virtual/hang"
 
 	clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
 	cfg := DefaultConfig()
-	cfg.Folders = []string{validDir, plainDir, failDir, hangDir}
+	cfg.Folders = []string{validDir, plainDir, failDir, badFmtDir, hangDir}
 	cfg.ReadTimeout = 10 * time.Second // clock-bound
 	cfg.Now = clk.Now
 	cfg.After = clk.After
@@ -142,6 +206,8 @@ func TestWeb_R8_AC8_BrokenAndTimeoutFolder(t *testing.T) {
 		switch folder {
 		case failDir:
 			return nil, errors.New("disk read boom")
+		case badFmtDir:
+			return &status.Data{Format: 2, Factory: folder, Round: "future"}, nil
 		case hangDir:
 			close(hangEntered)
 			<-ctx.Done()
@@ -171,9 +237,9 @@ func TestWeb_R8_AC8_BrokenAndTimeoutFolder(t *testing.T) {
 		req.Host = "127.0.0.1:4780"
 		h.ServeHTTP(rec, req)
 	}()
-	// Wait until hangDir is running and all 4 folders have registered their timeout timers.
+	// Wait until hangDir is running and all 5 folders have registered their timeout timers.
 	<-hangEntered
-	clk.BlockUntil(4)
+	clk.BlockUntil(5)
 	clk.Advance(11 * time.Second) // clock-bound
 	select {
 	case <-done:
@@ -188,19 +254,22 @@ func TestWeb_R8_AC8_BrokenAndTimeoutFolder(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
-	if len(entries) != 4 {
-		t.Fatalf("len(entries) = %d, want 4", len(entries))
+	if len(entries) != 5 {
+		t.Fatalf("len(entries) = %d, want 5", len(entries))
 	}
 	if entries[0].Data == nil || entries[0].Data.Round != "good-round" || entries[0].Error != "" {
 		t.Fatalf("entry 0 = %+v", entries[0])
 	}
-	for i := 1; i < 4; i++ {
+	for i := 1; i < 5; i++ {
 		if entries[i].Data != nil || entries[i].Error == "" {
 			t.Fatalf("entry %d should have error and nil data: %+v", i, entries[i])
 		}
 	}
-	if !strings.Contains(entries[3].Error, "took more than 10 seconds") {
-		t.Errorf("timeout error = %q", entries[3].Error)
+	if !strings.Contains(entries[3].Error, "form that this page does not know") {
+		t.Errorf("bad format error = %q", entries[3].Error)
+	}
+	if !strings.Contains(entries[4].Error, "took more than 10 seconds") {
+		t.Errorf("timeout error = %q", entries[4].Error)
 	}
 
 	// GET / renders valid panel and "not read" panels for failed folders (cached).
@@ -212,7 +281,7 @@ func TestWeb_R8_AC8_BrokenAndTimeoutFolder(t *testing.T) {
 		t.Fatalf("HTML status = %d", recHTML.Code)
 	}
 	body := recHTML.Body.String()
-	if !strings.Contains(body, "good-round") || strings.Count(body, `<p class="lampword">not read</p>`) != 3 {
+	if !strings.Contains(body, "good-round") || strings.Count(body, `<p class="lampword">not read</p>`) != 4 {
 		t.Errorf("HTML missing expected panels:\n%s", body)
 	}
 }
