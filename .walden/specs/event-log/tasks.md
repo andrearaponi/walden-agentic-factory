@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:24:29Z
+last_modified: 2026-12-10T03:26:54Z
 approved_fingerprint: sha256:96ad10e3de9cca1505ec658482f13f618198f2854da93f37b102572a748f66b6
 source_design_approved_at: 2026-12-10T02:20:38Z
 source_design_fingerprint: sha256:df8e2a1bce2141c5056c28e6b27c3801351062ae955ead735f2317d97f2300b3
@@ -303,7 +303,7 @@ Conventions of every task below:
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
-- [ ] 8. Decouple `R8.AC3` from removed `scripts/status.py` and repoint `tests/init.test.sh` to `bin/factory` (revision `readers-out`)
+- [x] 8. Decouple `R8.AC3` from removed `scripts/status.py` and repoint `tests/init.test.sh` to `bin/factory` (revision `readers-out`)
   - Requirements: `R8.AC3`, `C1`
   - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R8.AC3`), Shared files
   - Notes: Update `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) to assert directly that the phase words produced across `R8.AC1` are the exact eleven words of `R8.AC3` without reading `../../scripts/status.py` (any new duration constant in `*_test.go` must carry `// clock-bound`). Update `tests/init.test.sh` to invoke `bin/factory status`, `bin/factory metrics`, and `bin/factory preflight` in place of the removed stage-0 scripts.

@@ -1555,6 +1555,105 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-09T20:47:49Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:e95ff8b7b4f1dc2992b027f9a8f0391cecfc142f923abe8c45c9bca4e8294ec0",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:adb4821bc6486700a35850816e168dd470b96aa2b08f84c75c8cb6ce8e88052a"
+      },
+      "requirements_fingerprint": "sha256:49d129fd742a964426f9d344e17f4679831489745410f14e709e422c6971ab8c",
+      "design_fingerprint": "sha256:df8e2a1bce2141c5056c28e6b27c3801351062ae955ead735f2317d97f2300b3",
+      "tasks_fingerprint": "sha256:96ad10e3de9cca1505ec658482f13f618198f2854da93f37b102572a748f66b6",
+      "code_identity": "sha256:adb4821bc6486700a35850816e168dd470b96aa2b08f84c75c8cb6ce8e88052a",
+      "tree": {
+        "commit": "3273ab3d2b33f0b182915cf04983197f85390521",
+        "paths": {
+          "internal/board/phase_test.go": "100644:04503e260503cc7f8d2ef349babb6164e872f5be",
+          "tests/init.test.sh": "100755:a4e3f1a61ce0e74b248584916c9fdd5ac322ef6e"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:921d1baa1da754bef87f9b3e8166791f7f2ccfd2be50352d241111c7844c1ffa",
+          "R8.AC3": "sha256:86cf214bb146ca4334e1e9df2ebf83d2d5611abfdd839678ab978e9ebc4d7738"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -n 'status\\.py' internal/board/phase_test.go; then exit 1; fi; echo 'phase_test.go asserts R8.AC3 without reading scripts/status.py'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:50ed8bb567176e836007877bd7e3c2d841302b006cbce4e00be0a1283cc86067",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R8_AC3_",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f65b1f2382ab91695ef65f944c89501f80886a7ba63062c9b9fc9123ca06d0ff",
+          "duration_ms": 144
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R1_AC1_FoldFromLog$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:622a9c3fec8afbd4efb67a8e00f456aa433b0dbd01e943176f9b60ed4d228cb6",
+          "duration_ms": 144
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'status\\.py|metrics\\.py|preflight-delivery\\.sh' tests/init.test.sh; then exit 1; fi; echo 'init.test.sh invokes bin/factory'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8313f2082ce59b498ef74552a5efab0b164ceee6ea2aab29f4adce13c90a4a19",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "bash",
+            "tests/init.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3834cb1e322a51bd47323e9acfeb78b6fe04815bfeda3b5034257d983825ee8a",
+          "duration_ms": 6046
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-10T03:26:54Z"
     }
   }
 }
