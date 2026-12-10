@@ -363,7 +363,7 @@ while IFS= read -r line; do
   # the usage line is what tells.
   # shellcheck disable=SC2086  # the command is one word or two
   "$F/bin/factory" $command --help > "$SCRATCH/usage" 2>&1
-  if ! head -n 1 "$SCRATCH/usage" | grep -q -E "^usage: factory $command( |\$)" || grep -q '^commands:$' "$SCRATCH/usage"; then
+  if ! grep -q -E "^usage: factory $command( |\$)" <<< "$(head -n 1 "$SCRATCH/usage")" || grep -q '^commands:$' "$SCRATCH/usage"; then
     unknown="$unknown [$command]"; continue
   fi
   while IFS= read -r option; do
