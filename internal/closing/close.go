@@ -435,26 +435,36 @@ func collectCheckouts(root, planText string) []checkoutPair {
 
 func buildScrubber(f *round.Folder, known []checkoutPair, planText string) func(string) string {
 	pairs := make(map[string]string)
+	home := strings.TrimRight(os.Getenv("HOME"), "/")
+	realHome := ""
+	if home != "" {
+		realHome = strings.TrimRight(evalOrKeep(home), "/")
+	}
+
 	madeAs := ""
 	if m := reFactoryFolder.FindStringSubmatch(planText); len(m) == 2 {
 		madeAs = strings.TrimRight(m[1], "/")
 	}
 	for _, folder := range []string{f.Dir, f.RealDir, madeAs} {
 		if filepath.IsAbs(folder) {
-			pairs[folder] = "<the folder of the round>"
+			for _, spelling := range pathSpellings(folder, home, realHome) {
+				pairs[spelling] = "<the folder of the round>"
+			}
 		}
 	}
 	for _, pair := range known {
 		target := "<the checkout of " + pair.repo + ">"
-		for _, spelling := range []string{pair.path, evalOrKeep(pair.path)} {
+		for _, spelling := range pathSpellings(pair.path, home, realHome) {
 			if _, exists := pairs[spelling]; !exists {
 				pairs[spelling] = target
 			}
 		}
 	}
-	if home := strings.TrimRight(os.Getenv("HOME"), "/"); home != "" {
-		if _, exists := pairs[home]; !exists {
-			pairs[home] = "~"
+	if home != "" {
+		for _, spelling := range pathSpellings(home, "", "") {
+			if _, exists := pairs[spelling]; !exists {
+				pairs[spelling] = "~"
+			}
 		}
 	}
 
@@ -477,6 +487,69 @@ func buildScrubber(f *round.Folder, known []checkoutPair, planText string) func(
 		}
 		return text
 	}
+}
+
+// pathSpellings returns known absolute spellings of p for scrubbing:
+// p itself, any symlink targets reached directly from p before ancestor
+// symlinks are resolved, p's fully resolved real path (evalOrKeep), and —
+// when $HOME traverses a symlink (home != realHome) — the counterpart
+// spellings with the home and realHome prefixes swapped at a path boundary.
+func pathSpellings(p, home, realHome string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	add := func(s string) {
+		s = strings.TrimRight(s, "/")
+		if !filepath.IsAbs(s) || s == "/" || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+
+	cur := strings.TrimRight(p, "/")
+	for i := 0; i < 40 && cur != ""; i++ {
+		add(cur)
+		target, err := os.Readlink(cur)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(cur), target)
+		}
+		cur = filepath.Clean(target)
+		if seen[cur] {
+			break
+		}
+	}
+
+	add(evalOrKeep(p))
+
+	if home != "" && realHome != "" && home != realHome {
+		snapshot := append([]string(nil), out...)
+		for _, s := range snapshot {
+			if alt, ok := swapPathPrefix(s, realHome, home); ok {
+				add(alt)
+			}
+			if alt, ok := swapPathPrefix(s, home, realHome); ok {
+				add(alt)
+			}
+		}
+	}
+
+	return out
+}
+
+func swapPathPrefix(p, from, to string) (string, bool) {
+	if from == "" || to == "" || from == to || from == "/" || to == "/" {
+		return "", false
+	}
+	if p == from {
+		return to, true
+	}
+	if strings.HasPrefix(p, from+"/") {
+		return to + p[len(from):], true
+	}
+	return "", false
 }
 
 func keepArtifacts(ctx context.Context, root, kept string, scrub func(string) string, opts Options) (names, notes []string, err error) {

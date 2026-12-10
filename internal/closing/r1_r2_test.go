@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClose_R1_AC1_InvalidFactoryRefused(t *testing.T) {
@@ -444,6 +445,185 @@ func TestClose_R2_AC2_ScrubberReplacesLocalPaths(t *testing.T) {
 		if !strings.Contains(body, "<the folder of the round>") || !strings.Contains(body, "<the checkout of app>") || !strings.Contains(body, "~/") {
 			t.Fatalf("%s missing expected scrubbed placeholders:\n%s", name, body)
 		}
+	}
+}
+
+func TestClose_R2_AC2_ScrubberUnderSymlinkedParent(t *testing.T) {
+	// Reproduce the macOS /var -> /private/var layout on Linux by placing
+	// factory, HOME, and checkouts under a symlinked parent folder.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realBase := filepath.Join(root, "private-root", "base")
+	linkBase := filepath.Join(root, "base")
+	if err := os.MkdirAll(realBase, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realBase, linkBase); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeHome := filepath.Join(linkBase, "home-user")
+	realHome := filepath.Join(realBase, "home-user")
+	if err := os.MkdirAll(fakeHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", fakeHome+"/")
+
+	factoryDir := filepath.Join(linkBase, "factory-round")
+	factoryReal := filepath.Join(realBase, "factory-round")
+	for _, sub := range []string{"board", "state", "bin"} {
+		if err := os.MkdirAll(filepath.Join(factoryDir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locks := filepath.Join(realBase, "locks")
+	product := filepath.Join(realBase, "product")
+	if err := os.MkdirAll(locks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(product, "factory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(factoryDir, "team.tsv"), "wf-orchestrator\torchestrator\tpi\n")
+	writeTestFile(t, filepath.Join(factoryDir, "factory.env"), "ROUND=\"wf-r2-ac2-link\"\nLOCK_DIR=\""+locks+"\"\n")
+	writeTestFile(t, filepath.Join(factoryDir, "state", "origin"), "product: "+product+"\n")
+
+	// (1) Symlinked checkout under symlinked HOME (the exact macOS CI failure):
+	// checkoutLink -> checkoutTarget (under linkBase), whose EvalSymlinks is checkoutReal (under realBase).
+	checkoutTarget := filepath.Join(fakeHome, "dev", "my-app")
+	checkoutReal := filepath.Join(realHome, "dev", "my-app")
+	checkoutLink := filepath.Join(fakeHome, "dev", "my-app-link")
+	if err := os.MkdirAll(checkoutTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(checkoutTarget, checkoutLink); err != nil {
+		t.Fatal(err)
+	}
+
+	// (2) Real git checkout under symlinked HOME: git worktree list --porcelain
+	// reports gitAppReal (under realBase), while docs may spell it via fakeHome.
+	gitBare := filepath.Join(realBase, "git-app.git")
+	gitAppLink := filepath.Join(fakeHome, "dev", "git-app")
+	gitAppReal := filepath.Join(realHome, "dev", "git-app")
+	if err := os.MkdirAll(gitBare, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, gitBare, "init", "--bare", "-b", "main")
+	runGit(t, filepath.Dir(gitAppLink), "clone", gitBare, gitAppLink)
+	writeTestFile(t, filepath.Join(gitAppLink, "README.md"), "hello\n")
+	runGit(t, gitAppLink, "add", "README.md")
+	runGit(t, gitAppLink, "commit", "-m", "init")
+	runGit(t, gitAppLink, "push", "-u", "origin", "main")
+	runGit(t, gitAppLink, "remote", "set-head", "origin", "main")
+	addWorktree(t, gitAppLink, filepath.Join(factoryDir, "wt", "gitapp", "feat-a"), "feat-a", "origin/main")
+
+	// (3) Relative symlinked checkout outside HOME under symlinked parent.
+	extTarget := filepath.Join(linkBase, "repos", "ext-app")
+	extReal := filepath.Join(realBase, "repos", "ext-app")
+	extLink := filepath.Join(linkBase, "repos", "ext-app-link")
+	if err := os.MkdirAll(extTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("ext-app", extLink); err != nil {
+		t.Fatal(err)
+	}
+
+	aliasFactory := filepath.Join(fakeHome, "alias-factory")
+	aliasFactoryReal := filepath.Join(realHome, "alias-factory")
+	writeTestFile(t, filepath.Join(factoryDir, "state", "close.checkouts"),
+		"app\t"+checkoutLink+"\next\t"+extLink+"\n")
+	writeTestFile(t, filepath.Join(factoryDir, "PLAN.md"),
+		"Factory folder: `"+aliasFactory+"/`\n"+
+			"Factory alias real: "+aliasFactoryReal+"\n"+
+			"Factory link: "+factoryDir+"\n"+
+			"Factory real: "+factoryReal+"\n"+
+			"App link: "+checkoutLink+"\n"+
+			"App target: "+checkoutTarget+"\n"+
+			"App real: "+checkoutReal+"\n"+
+			"GitApp link: "+gitAppLink+"/README.md\n"+
+			"GitApp real: "+gitAppReal+"/README.md\n"+
+			"Ext link: "+extLink+"\n"+
+			"Ext target: "+extTarget+"\n"+
+			"Ext real: "+extReal+"\n"+
+			"Home link: "+fakeHome+"/notes.txt\n"+
+			"Home real: "+realHome+"/real-notes.txt\n")
+	writeTestFile(t, filepath.Join(factoryDir, "RETRO.md"),
+		"# Retro\n"+
+			"Path "+factoryDir+" and "+factoryReal+"\n"+
+			"App "+checkoutTarget+" and "+checkoutReal+" and "+checkoutLink+"\n"+
+			"GitApp "+gitAppLink+"/README.md and "+gitAppReal+"/README.md\n"+
+			"Ext "+extLink+" and "+extTarget+" and "+extReal+"\n"+
+			"Home "+fakeHome+"/secret and "+realHome+"/real-secret\n\n"+
+			"## Actions\n| Action |\n| --- |\n| Done |\n")
+
+	var stdout, stderr bytes.Buffer
+	opts := Options{
+		Now:  func() time.Time { return time.Date(2026, 12, 9, 12, 34, 0, 0, time.UTC) },
+		Zone: time.UTC,
+		Fetch: func(_ context.Context, _, _ string) error {
+			return nil
+		},
+		Metrics: func(_ context.Context, _ string) (string, error) {
+			return "Metrics " + factoryDir + " " + factoryReal + " " + checkoutTarget + " " + gitAppLink + " " + extTarget + " " + fakeHome + "/x " + realHome + "/y\n", nil
+		},
+		Stdout: &stdout,
+		Stderr: &stderr,
+	}
+	if _, err := Run(context.Background(), factoryDir, opts); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	keptDir := filepath.Join(product, "rounds", "wf-r2-ac2-link")
+	forbidden := []string{
+		factoryDir, factoryReal, aliasFactory, aliasFactoryReal,
+		checkoutLink, checkoutTarget, checkoutReal,
+		gitAppLink, gitAppReal,
+		extLink, extTarget, extReal,
+		fakeHome, realHome,
+	}
+	for _, name := range []string{"PLAN.md", "RETRO.md", "numbers.txt"} {
+		body := readTestFile(t, filepath.Join(keptDir, name))
+		for _, raw := range forbidden {
+			if strings.Contains(body, raw) {
+				t.Fatalf("%s still contains raw path %q:\n%s", name, raw, body)
+			}
+		}
+	}
+
+	wantRetro := "# Retro\n" +
+		"Path <the folder of the round> and <the folder of the round>\n" +
+		"App <the checkout of app> and <the checkout of app> and <the checkout of app>\n" +
+		"GitApp <the checkout of gitapp>/README.md and <the checkout of gitapp>/README.md\n" +
+		"Ext <the checkout of ext> and <the checkout of ext> and <the checkout of ext>\n" +
+		"Home ~/secret and ~/real-secret\n\n" +
+		"## Actions\n| Action |\n| --- |\n| Done |\n"
+	if got := readTestFile(t, filepath.Join(keptDir, "RETRO.md")); got != wantRetro {
+		t.Fatalf("RETRO.md scrubbed mismatch:\ngot:\n%s\nwant:\n%s", got, wantRetro)
+	}
+
+	wantPlan := "Factory folder: `<the folder of the round>/`\n" +
+		"Factory alias real: <the folder of the round>\n" +
+		"Factory link: <the folder of the round>\n" +
+		"Factory real: <the folder of the round>\n" +
+		"App link: <the checkout of app>\n" +
+		"App target: <the checkout of app>\n" +
+		"App real: <the checkout of app>\n" +
+		"GitApp link: <the checkout of gitapp>/README.md\n" +
+		"GitApp real: <the checkout of gitapp>/README.md\n" +
+		"Ext link: <the checkout of ext>\n" +
+		"Ext target: <the checkout of ext>\n" +
+		"Ext real: <the checkout of ext>\n" +
+		"Home link: ~/notes.txt\n" +
+		"Home real: ~/real-notes.txt\n"
+	if got := readTestFile(t, filepath.Join(keptDir, "PLAN.md")); got != wantPlan {
+		t.Fatalf("PLAN.md scrubbed mismatch:\ngot:\n%s\nwant:\n%s", got, wantPlan)
+	}
+
+	wantNumbers := "Metrics <the folder of the round> <the folder of the round> <the checkout of app> <the checkout of gitapp> <the checkout of ext> ~/x ~/y\n"
+	if got := readTestFile(t, filepath.Join(keptDir, "numbers.txt")); got != wantNumbers {
+		t.Fatalf("numbers.txt scrubbed mismatch:\ngot:\n%s\nwant:\n%s", got, wantNumbers)
 	}
 }
 
