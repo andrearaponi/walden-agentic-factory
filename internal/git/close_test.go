@@ -310,6 +310,20 @@ func TestCloseGit_WorktreeRemoveAndDeleteBranch(t *testing.T) {
 		t.Fatalf("locked worktree disappeared: %v", err)
 	}
 
+	// Dirty/untracked worktree must be refused (proves --force is never passed,
+	// since single --force deletes dirty worktrees while still refusing locked ones).
+	dirtyWT := filepath.Join(t.TempDir(), "wt-dirty")
+	runTestGit(t, clone, "worktree", "add", "-b", "dirty-branch", dirtyWT, "origin/main")
+	if err := os.WriteFile(filepath.Join(dirtyWT, "untracked.txt"), []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WorktreeRemove(clone, dirtyWT); err == nil {
+		t.Fatal("expected WorktreeRemove to refuse dirty/untracked worktree without --force")
+	}
+	if _, err := os.Stat(dirtyWT); err != nil {
+		t.Fatalf("dirty worktree disappeared: %v", err)
+	}
+
 	// Unlock -> WorktreeRemove succeeds -> DeleteBranch removes del-branch.
 	runTestGit(t, clone, "worktree", "unlock", wt)
 	if err := WorktreeRemove(clone, wt); err != nil {

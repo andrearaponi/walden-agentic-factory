@@ -103,6 +103,35 @@ func TestClose_R3_AC2_FetchOncePerRepoAnd60sBound(t *testing.T) {
 	if len(asked) != 1 || asked[0] != 60*time.Second { // clock-bound
 		t.Fatalf("After durations = %v, want [60s]", asked)
 	}
+
+	// Finding 1.5: custom REMOTE in factory.env overrides default "origin".
+	t.Run("custom REMOTE from factory.env", func(t *testing.T) {
+		fu := newTestFixture(t, "wf-r3-ac2-upstream")
+		writeTestFile(t, filepath.Join(fu.dir, "factory.env"),
+			"ROUND=\"wf-r3-ac2-upstream\"\nLOCK_DIR=\""+fu.locks+"\"\nREMOTE=\"upstream\"\n")
+		bare, co := makeBareAndCheckout(t, "app")
+		runGit(t, co, "remote", "add", "upstream", bare)
+		runGit(t, co, "fetch", "-q", "upstream")
+		runGit(t, co, "remote", "set-head", "upstream", "main")
+		addWorktree(t, co, filepath.Join(fu.dir, "wt", "app", "feat-u"), "feat-u", "upstream/main")
+
+		var gotRemotes []string
+		var outU, errU bytes.Buffer
+		optsU := fu.defaultOpts(&outU, &errU)
+		optsU.Fetch = func(_ context.Context, _, remote string) error {
+			gotRemotes = append(gotRemotes, remote)
+			return nil
+		}
+		if _, err := Run(context.Background(), fu.dir, optsU); err != nil {
+			t.Fatalf("Run custom REMOTE: %v", err)
+		}
+		if len(gotRemotes) != 1 || gotRemotes[0] != "upstream" {
+			t.Fatalf("Fetch remotes = %v, want [upstream]", gotRemotes)
+		}
+		if !strings.Contains(outU.String(), "wt/app/feat-u: not needed any more. Everything in it is in upstream/main") {
+			t.Fatalf("stdout did not inspect against upstream/main:\n%s", outU.String())
+		}
+	})
 }
 
 func TestClose_R3_AC3_FetchFailureAndTimeoutWarnOnceAndContinue(t *testing.T) {

@@ -533,14 +533,19 @@ func TestClose_R4_AC10_BranchDeletionRules(t *testing.T) {
 		"ROUND=\"wf-r4-ac10\"\nLOCK_DIR=\""+f.locks+"\"\nBRANCH_PREFIX=\"wf\"\n")
 
 	_, checkout := makeBareAndCheckout(t, "app")
-	// Put operator checkout on operator-work so we prove close never switches its branch.
+	// Put operator checkout on operator-work with its own commit so we prove close
+	// never switches its branch and have a distinct commit for the moved-ref check.
 	runGit(t, checkout, "checkout", "-b", "operator-work")
+	writeTestFile(t, filepath.Join(checkout, "op.txt"), "operator work\n")
+	runGit(t, checkout, "add", "op.txt")
+	runGit(t, checkout, "commit", "-m", "operator commit")
+	opCommit := runGit(t, checkout, "rev-parse", "HEAD")
 
 	// 1. Matching branch wf/feat-a (ahead=0) -> branch MUST be deleted.
 	addWorktree(t, checkout, filepath.Join(f.dir, "wt", "app", "feat-a"), "wf/feat-a", "origin/main")
 	// 2. Custom branch special-g -> branch MUST stay.
 	addWorktree(t, checkout, filepath.Join(f.dir, "wt", "app", "feat-g"), "special-g", "origin/main")
-	// 3. _main on branch main (or wt-main) -> branch MUST stay.
+	// 3. _main on branch wf/_main -> branch MUST stay.
 	addWorktree(t, checkout, filepath.Join(f.dir, "wt", "app", "_main"), "wf/_main", "origin/main")
 	// 4. _integration -> branch MUST stay.
 	addWorktree(t, checkout, filepath.Join(f.dir, "wt", "app", "_integration"), "integration-wf", "origin/main")
@@ -561,8 +566,11 @@ func TestClose_R4_AC10_BranchDeletionRules(t *testing.T) {
 	runGit(t, tmpMain, "push", "origin", "HEAD:main")
 	runGit(t, checkout, "worktree", "remove", "--", tmpMain)
 	runGit(t, checkout, "branch", "-D", "tmp-push")
+	// 6. Matching branch wf/feat-moved whose ref moves after inspection -> branch MUST stay (finding 1.4).
+	wtMoved := filepath.Join(f.dir, "wt", "app", "feat-moved")
+	addWorktree(t, checkout, wtMoved, "wf/feat-moved", "origin/main")
 
-	// Valid log with all items delivered so all 5 worktrees are unneeded.
+	// Valid log with all items delivered so all 6 worktrees are unneeded.
 	eb := newEvBuilder(t, f.dir)
 	eb.addItem("A", "app", "feat-a")
 	eb.markDelivered("A", "app", "feat-a")
@@ -574,19 +582,44 @@ func TestClose_R4_AC10_BranchDeletionRules(t *testing.T) {
 	stdout.Reset()
 	optsRM := f.defaultOpts(&stdout, &stderr)
 	optsRM.RemoveMerged = true
+	optsRM.WorktreeRemove = func(co, p string) error {
+		if err := git.WorktreeRemove(co, p); err != nil {
+			return err
+		}
+		if filepath.Base(p) == "feat-moved" {
+			// Advance refs/heads/wf/feat-moved to a different commit before branch deletion.
+			runGit(t, co, "update-ref", "refs/heads/wf/feat-moved", opCommit)
+		}
+		return nil
+	}
 	res, err := Run(context.Background(), f.dir, optsRM)
 	if err != nil {
 		t.Fatalf("Run 2: %v", err)
 	}
-	if res.Removed != 5 || res.Unneeded != 0 {
-		t.Fatalf("Run 2 counts = (unneeded=%d, removed=%d), want (0, 5)\nstdout:\n%s", res.Unneeded, res.Removed, stdout.String())
+	if res.Removed != 6 || res.Unneeded != 0 {
+		t.Fatalf("Run 2 counts = (unneeded=%d, removed=%d), want (0, 6)\nstdout:\n%s", res.Unneeded, res.Removed, stdout.String())
+	}
+
+	// Assert stdout states why each kept branch stayed (finding 1.4).
+	out := stdout.String()
+	for _, want := range []string{
+		"wt/app/feat-a: removed, with its branch wf/feat-a",
+		"wt/app/feat-e: removed. Its branch wf/feat-e stays: origin/main does not have its commits, only their work",
+		"wt/app/feat-g: removed. Its branch special-g stays: factory close deletes only the branch that bin/worktree.sh made for an item",
+		"wt/app/_main: removed. Its branch wf/_main stays: factory close deletes only the branch that bin/worktree.sh made for an item",
+		"wt/app/_integration: removed. Its branch integration-wf stays: factory close deletes only the branch that bin/worktree.sh made for an item",
+		"wt/app/feat-moved: removed. Its branch wf/feat-moved stays: git did not delete it",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("Run 2 stdout missing %q:\n%s", want, out)
+		}
 	}
 
 	// wf/feat-a deleted; all others kept!
 	if _, err := git.Resolve(checkout, "refs/heads/wf/feat-a"); !errors.Is(err, git.ErrNotFound) {
 		t.Fatalf("wf/feat-a should have been deleted, err=%v", err)
 	}
-	for _, keptBranch := range []string{"special-g", "wf/_main", "integration-wf", "wf/feat-e"} {
+	for _, keptBranch := range []string{"special-g", "wf/_main", "integration-wf", "wf/feat-e", "wf/feat-moved"} {
 		if _, err := git.Resolve(checkout, "refs/heads/"+keptBranch); err != nil {
 			t.Fatalf("branch %q should have stayed, err=%v", keptBranch, err)
 		}
@@ -599,21 +632,19 @@ func TestClose_R4_AC10_BranchDeletionRules(t *testing.T) {
 
 func TestClose_R5_AC1_CloseListAndClosedState(t *testing.T) {
 	f, _, _ := setupDeliveredWorktree(t, "wf-r5-ac1", "api", "feat-b")
-	rome, err := time.LoadLocation("Europe/Rome")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Synthetic offset +05:45 matches no host MachineZone() (finding 1.2).
+	zone := time.FixedZone("TEST+0545", 5*3600+45*60)
 	t.Setenv("TZ", "UTC")
 
 	var stdout, stderr bytes.Buffer
 	opts := f.defaultOpts(&stdout, &stderr)
 	opts.Now = func() time.Time { return time.Date(2026, 12, 9, 10, 15, 0, 0, time.UTC) }
-	opts.Zone = rome
+	opts.Zone = zone
 
 	if _, err := Run(context.Background(), f.dir, opts); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	wantClosed := "closed: 2026-12-09 11:15\nproduct: " + f.product + "\nkept: " + filepath.Join(f.product, "rounds", "wf-r5-ac1") + "\n"
+	wantClosed := "closed: 2026-12-09 16:00\nproduct: " + f.product + "\nkept: " + filepath.Join(f.product, "rounds", "wf-r5-ac1") + "\n"
 	if got := readTestFile(t, filepath.Join(f.dir, "state", "closed")); got != wantClosed {
 		t.Fatalf("state/closed:\ngot:\n%s\nwant:\n%s", got, wantClosed)
 	}

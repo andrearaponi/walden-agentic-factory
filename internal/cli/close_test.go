@@ -83,13 +83,11 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 		t.Fatalf("missing board/: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
-	// R2.AC6 + finding 0.5 (b): valid log + fixed c.Env.Now and c.Env.Zone (Europe/Rome under TZ=UTC)
-	// formats BOTH state/closed AND in-process numbers.txt in c.Env.Zone, scrubbing local paths.
+	// R2.AC6 + finding 0.5 (b) + finding 1.2: valid log + fixed c.Env.Now and synthetic c.Env.Zone
+	// (+05:45, matching no real host MachineZone) under TZ=UTC formats BOTH state/closed AND
+	// in-process numbers.txt in c.Env.Zone, scrubbing local paths.
 	t.Setenv("TZ", "UTC")
-	rome, err := time.LoadLocation("Europe/Rome")
-	if err != nil {
-		t.Fatal(err)
-	}
+	customZone := time.FixedZone("TEST+0545", 5*3600+45*60)
 	const sha1 = "66fed9d0000000000000000000000000000000a1"
 	const sha2 = "8e20abf0000000000000000000000000000000b2"
 	const tree = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
@@ -136,11 +134,11 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	t.Setenv("HERDR_ENV", "1")
 	runningHerdr := &herdrtest.Fake{List: []herdr.Agent{{Name: "wf-impl", PaneID: "w1:p2"}}}
 
-	// Run 1: lists wt/app/feat-a, writes numbers.txt and state/closed in Europe/Rome.
+	// Run 1: lists wt/app/feat-a, writes numbers.txt and state/closed in customZone (+05:45).
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir},
 		Now:   fixedNow,
-		Zone:  rome,
+		Zone:  customZone,
 		Herdr: runningHerdr,
 	})
 	if code != 0 || stderr != "" {
@@ -152,9 +150,9 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 		t.Fatalf("read numbers.txt: %v", err)
 	}
 	numbersText := string(numbersBytes)
-	// 09:00Z -> 10:00 CET, 11:40Z -> 12:40 CET in Europe/Rome!
-	if !strings.Contains(numbersText, "- Log from 2026-12-09 10:00 to 2026-12-09 12:40:") {
-		t.Fatalf("in-process numbers.txt did not format timestamps in c.Env.Zone (Europe/Rome):\n%s", numbersText)
+	// 09:00Z -> 14:45 (+05:45), 11:40Z -> 17:25 (+05:45)!
+	if !strings.Contains(numbersText, "- Log from 2026-12-09 14:45 to 2026-12-09 17:25:") {
+		t.Fatalf("in-process numbers.txt did not format timestamps in c.Env.Zone (+05:45):\n%s", numbersText)
 	}
 	if strings.Contains(numbersText, dir) {
 		t.Fatalf("numbers.txt was not scrubbed:\n%s", numbersText)
@@ -163,9 +161,9 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read state/closed: %v", err)
 	}
-	// 12:15Z -> 13:15 CET in Europe/Rome!
-	if !strings.Contains(string(closedBytes), "closed: 2026-12-09 13:15\n") {
-		t.Fatalf("state/closed did not format c.Env.Now in c.Env.Zone (Europe/Rome):\n%s", string(closedBytes))
+	// 12:15Z -> 18:00 (+05:45)!
+	if !strings.Contains(string(closedBytes), "closed: 2026-12-09 18:00\n") {
+		t.Fatalf("state/closed did not format c.Env.Now in c.Env.Zone (+05:45):\n%s", string(closedBytes))
 	}
 
 	// Finding 0.5 (a): with recorded pane, HERDR_ENV=1, and herdrtest.Fake listing wf-impl in w1:p2,
@@ -173,7 +171,7 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir, "--remove-merged"},
 		Now:   fixedNow,
-		Zone:  rome,
+		Zone:  customZone,
 		Herdr: runningHerdr,
 	})
 	if code != 0 || stderr != "" {
@@ -191,7 +189,7 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir, "--remove-merged"},
 		Now:   fixedNow,
-		Zone:  rome,
+		Zone:  customZone,
 		Herdr: stoppedHerdr,
 	})
 	if code != 0 || stderr != "" {
@@ -208,7 +206,7 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir},
 		Now:   fixedNow,
-		Zone:  rome,
+		Zone:  customZone,
 		Herdr: stoppedHerdr,
 	})
 	if code != 0 || stderr != "" {

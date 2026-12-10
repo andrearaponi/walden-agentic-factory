@@ -192,8 +192,13 @@ func TestClose_R6_AC4_DaemonStopFailureTimeoutMissingWarnsAndExitsZero(t *testin
 	}()
 	clk.BlockUntil(1)
 	clk.Advance(16 * time.Second) // clock-bound
-	if err := <-doneCh; err != nil {
-		t.Fatalf("hanging --stop must exit 0, got %v", err)
+	select {
+	case err := <-doneCh:
+		if err != nil {
+			t.Fatalf("hanging --stop must exit 0, got %v", err)
+		}
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatal("Run did not return promptly after --stop timeout (process group not killed)")
 	}
 	if !strings.Contains(stderr.String(), "daemon did not stop") || !strings.Contains(stderr.String(), "no answer") {
 		t.Fatalf("hanging --stop stderr:\n%s", stderr.String())
@@ -472,8 +477,13 @@ func TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup(t *testing.T) {
 	}
 
 	clk.Advance(5500 * time.Millisecond)
-	if err := <-doneCh; err != nil {
-		t.Fatalf("Run after --final timeout must exit 0, got %v", err)
+	select {
+	case err := <-doneCh:
+		if err != nil {
+			t.Fatalf("Run after --final timeout must exit 0, got %v", err)
+		}
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatal("Run did not return promptly after --final timeout (process group not killed)")
 	}
 	if !strings.Contains(stderr.String(), "not all exported") {
 		t.Fatalf("expected not all exported warning on stderr:\n%s", stderr.String())

@@ -141,6 +141,25 @@ func TestClose_R1_AC2_ProductResolution(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(other, "rounds", "wf-r1-ac2", "PLAN.md")); err != nil {
 		t.Fatalf("expected kept PLAN.md in --product override: %v", err)
 	}
+
+	// Finding 1.5: when ROUND is unset in factory.env, round name falls back to log.opened.
+	t.Run("round name fallback from log.opened", func(t *testing.T) {
+		fl := newTestFixture(t, "ignored")
+		writeTestFile(t, filepath.Join(fl.dir, "factory.env"), "LOCK_DIR=\""+fl.locks+"\"\n")
+		writeTestFile(t, filepath.Join(fl.dir, "board", "events.jsonl"),
+			`{"seq":1,"at":"2026-12-09T09:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"wf-from-log","version":"0.5.0"},"text":""}`+"\n")
+		var outL, errL bytes.Buffer
+		resL, err := Run(context.Background(), fl.dir, fl.defaultOpts(&outL, &errL))
+		if err != nil {
+			t.Fatalf("Run log.opened fallback: %v", err)
+		}
+		if resL.Round != "wf-from-log" {
+			t.Fatalf("Round = %q, want wf-from-log", resL.Round)
+		}
+		if _, err := os.Stat(filepath.Join(fl.product, "rounds", "wf-from-log", "PLAN.md")); err != nil {
+			t.Fatalf("expected kept PLAN.md under rounds/wf-from-log/: %v", err)
+		}
+	})
 }
 
 func TestClose_R1_AC3_MissingProductRefused(t *testing.T) {
@@ -328,6 +347,7 @@ func TestClose_R2_AC1_CheckoutDiscoveryAndCheckoutsFile(t *testing.T) {
 
 	priorPath := filepath.Join(t.TempDir(), "prior-repo")
 	planRepoPath := filepath.Join(t.TempDir(), "plan-repo")
+	boldRepoPath := filepath.Join(t.TempDir(), "bold-repo")
 	emptyRepoPath := filepath.Join(t.TempDir(), "anon-repo")
 
 	writeTestFile(t, filepath.Join(f.dir, "state", "close.checkouts"), "prior\t"+priorPath+"/\n")
@@ -337,9 +357,10 @@ func TestClose_R2_AC1_CheckoutDiscoveryAndCheckoutsFile(t *testing.T) {
 		"| Short name | Operator's checkout | Base |\n" +
 		"| --- | --- | --- |\n" +
 		"| `plan-app` | `" + planRepoPath + "/` | origin/main |\n" +
+		"| **bold-app** | " + boldRepoPath + "/ | origin/main |\n" +
 		"|| `" + emptyRepoPath + "/` | origin/main |\n" +
 		"| skipped | relative/not-abs | origin/main |\n\n" +
-		"Mentioning " + realCheckout + ", " + priorPath + ", " + planRepoPath + ", " + emptyRepoPath + "\n"
+		"Mentioning " + realCheckout + ", " + priorPath + ", " + planRepoPath + ", " + boldRepoPath + ", " + emptyRepoPath + "\n"
 	writeTestFile(t, filepath.Join(f.dir, "PLAN.md"), plan)
 
 	var stdout, stderr bytes.Buffer
@@ -352,6 +373,7 @@ func TestClose_R2_AC1_CheckoutDiscoveryAndCheckoutsFile(t *testing.T) {
 		"app\t" + realCheckout,
 		"prior\t" + priorPath,
 		"plan-app\t" + planRepoPath,
+		"bold-app\t" + boldRepoPath,
 		"a repository\t" + emptyRepoPath,
 	}
 	if strings.TrimSuffix(gotCheckouts, "\n") != strings.Join(wantLines, "\n") {
@@ -368,12 +390,12 @@ func TestClose_R2_AC1_CheckoutDiscoveryAndCheckoutsFile(t *testing.T) {
 		t.Fatalf("second Run after wt removal: %v", err)
 	}
 	keptPlan := readTestFile(t, filepath.Join(f.product, "rounds", "wf-r2-ac1", "PLAN.md"))
-	for _, raw := range []string{realCheckout, priorPath, planRepoPath, emptyRepoPath} {
+	for _, raw := range []string{realCheckout, priorPath, planRepoPath, boldRepoPath, emptyRepoPath} {
 		if strings.Contains(keptPlan, raw) {
 			t.Fatalf("kept PLAN.md still contains raw path %q:\n%s", raw, keptPlan)
 		}
 	}
-	for _, want := range []string{"<the checkout of app>", "<the checkout of prior>", "<the checkout of plan-app>", "<the checkout of a repository>"} {
+	for _, want := range []string{"<the checkout of app>", "<the checkout of prior>", "<the checkout of plan-app>", "<the checkout of bold-app>", "<the checkout of a repository>"} {
 		if !strings.Contains(keptPlan, want) {
 			t.Fatalf("kept PLAN.md missing %q:\n%s", want, keptPlan)
 		}
@@ -454,22 +476,35 @@ func TestClose_R2_AC4_MissingRetroOrPlanDeletesPriorCopy(t *testing.T) {
 		t.Fatalf("first Run: %v", err)
 	}
 	keptRetro := filepath.Join(f.product, "rounds", "wf-r2-ac4", "RETRO.md")
+	keptPlan := filepath.Join(f.product, "rounds", "wf-r2-ac4", "PLAN.md")
 	if _, err := os.Stat(keptRetro); err != nil {
 		t.Fatalf("first Run did not keep RETRO.md: %v", err)
+	}
+	if _, err := os.Stat(keptPlan); err != nil {
+		t.Fatalf("first Run did not keep PLAN.md: %v", err)
 	}
 
 	if err := os.Remove(filepath.Join(f.dir, "RETRO.md")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(f.dir, "PLAN.md")); err != nil {
+		t.Fatal(err)
+	}
 	stdout.Reset()
 	if _, err := Run(context.Background(), f.dir, f.defaultOpts(&stdout, &stderr)); err != nil {
-		t.Fatalf("second Run without RETRO.md: %v", err)
+		t.Fatalf("second Run without RETRO.md/PLAN.md: %v", err)
 	}
 	if _, err := os.Stat(keptRetro); !os.IsNotExist(err) {
 		t.Fatalf("prior kept RETRO.md was not removed: %v", err)
 	}
+	if _, err := os.Stat(keptPlan); !os.IsNotExist(err) {
+		t.Fatalf("prior kept PLAN.md was not removed: %v", err)
+	}
 	if !strings.Contains(stdout.String(), "RETRO.md is not in this folder: nothing of it is kept") {
 		t.Fatalf("stdout missing missing-RETRO notice:\n%s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "PLAN.md is not in this folder: nothing of it is kept") {
+		t.Fatalf("stdout missing missing-PLAN notice:\n%s", stdout.String())
 	}
 }
 
