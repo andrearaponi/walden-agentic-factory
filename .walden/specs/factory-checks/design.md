@@ -19,7 +19,7 @@ This feature adds one new internal package (`internal/checks`) for `factory pref
 
 **Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/factory-init.sh` (replaced by `bin/factory init`, feature `factory-setup`) along with the other stage-3 scripts:
 - `internal/checks/preflight.go` updates `isSkill` (`R3.AC4`) from `trackedSet["scripts/factory-init.sh"]` to `trackedSet["scripts/factory-init.sh"] || (trackedSet["SKILL.md"] && hasCmdFactory)` so the skill repository is recognized without `scripts/factory-init.sh` while legacy skill trees remain recognized and non-skill repositories that track `SKILL.md` without `cmd/factory/` are still refused.
-- `internal/checks/preflight_test.go` (`TestChecks_R3_AC4_FactoryBinTokenBoundary`) updates to test `SKILL.md` + `cmd/factory/main.go` (without `scripts/factory-init.sh`), negative `SKILL.md` + `scripts/telemetry.py` without `cmd/factory/`, untracked `bin/helper.sh`, absolute `<factory>/bin/telemetry.py`, and legacy `scripts/factory-init.sh`.
+- `internal/checks/preflight_test.go` (`TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions`) updates to test `SKILL.md` + `cmd/factory/main.go` (without `scripts/factory-init.sh`), negative `SKILL.md` + `scripts/telemetry.py` without `cmd/factory/`, untracked `bin/helper.sh`, absolute `<factory>/bin/telemetry.py`, and legacy `scripts/factory-init.sh`.
 - `internal/checks/telemetry.go` is delegated to the shared `internal/spool` package by `factory-lock` (item F) while keeping its exported API and tests unchanged; item E does not edit `internal/checks/telemetry.go`.
 
 ### Package layout and boundaries
