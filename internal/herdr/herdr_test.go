@@ -117,3 +117,43 @@ func TestStatus_R2_HerdrCLIStatus(t *testing.T) {
 		t.Fatalf("Agents = %+v, want %+v", agents, want)
 	}
 }
+
+func TestWorktree_HerdrCLI_NotifySound(t *testing.T) {
+	record := script(t, "")
+	ctx := context.Background()
+
+	if err := (CLI{}).NotifySound(ctx, "[r1] Alert", "Need OK", "request"); err != nil {
+		t.Fatalf("NotifySound with body: %v", err)
+	}
+	if err := (CLI{}).NotifySound(ctx, "[r1] Ping", "", "request"); err != nil {
+		t.Fatalf("NotifySound empty body: %v", err)
+	}
+	if err := (CLI{}).NotifySound(ctx, "Quiet", "", ""); err != nil {
+		t.Fatalf("NotifySound empty body and sound: %v", err)
+	}
+	want := "[notification][show][[r1] Alert][--body][Need OK][--sound][request]\n" +
+		"[notification][show][[r1] Ping][--sound][request]\n" +
+		"[notification][show][Quiet]\n"
+	if got := recorded(t, record); got != want {
+		t.Fatalf("recorded:\n%s\nwant:\n%s", got, want)
+	}
+
+	t.Run("failing herdr", func(t *testing.T) {
+		script(t, "echo 'notify failed' >&2; exit 2")
+		err := (CLI{}).NotifySound(ctx, "t", "b", "request")
+		if err == nil || !strings.Contains(err.Error(), "notify failed") {
+			t.Fatalf("err = %v, want error containing 'notify failed'", err)
+		}
+	})
+
+	t.Run("cancelled context", func(t *testing.T) {
+		script(t, "while :; do :; done")
+		cancelled, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- CLI{}.NotifySound(cancelled, "t", "b", "request") }()
+		cancel()
+		if err := <-done; err == nil {
+			t.Fatalf("expected error on cancelled context")
+		}
+	})
+}

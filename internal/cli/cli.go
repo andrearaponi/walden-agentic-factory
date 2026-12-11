@@ -16,6 +16,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/checks"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/notify"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden"
 	"github.com/andrearaponi/walden-agentic-factory/internal/web"
@@ -33,12 +34,14 @@ type Env struct {
 	Walden walden.Client                        // nil: walden.CLI{}
 	After  func(time.Duration) <-chan time.Time // the clock of the time limits; nil: time.After
 
-	Signals     <-chan os.Signal   // what stops a wait; nil: wait asks the system for SIGTERM and SIGINT
-	LockHooks   LockHooks          // set by tests only
-	Zone        *time.Location     // the zone of the times that wait and inbox print; nil: the machine's
-	OpenURL     func(string) error // browser opener for factory view --open; nil: OS opener
-	ViewReader  web.Reader         // folder reader for factory view; nil: in-process status.Read
-	GoInstaller checks.Installer   // Walden installer for factory validate-ci; nil: checks.GoInstaller
+	Signals     <-chan os.Signal       // what stops a wait; nil: wait asks the system for SIGTERM and SIGINT
+	LockHooks   LockHooks              // set by tests only
+	Zone        *time.Location         // the zone of the times that wait and inbox print; nil: the machine's
+	OpenURL     func(string) error     // browser opener for factory view --open; nil: OS opener
+	ViewReader  web.Reader             // folder reader for factory view; nil: in-process status.Read
+	GoInstaller checks.Installer       // Walden installer for factory validate-ci; nil: checks.GoInstaller
+	Desktop     notify.DesktopNotifier // desktop notifier for factory notify; nil: notify.OSDesktop{}
+	Notify      func(title, body string)
 }
 
 // LockHooks let a test see a command wait for the lock of a cursor.
@@ -46,20 +49,23 @@ type LockHooks struct{ BeforeLock, AfterLock func(actor string) }
 
 // Command is one command of the binary.
 type Command struct {
-	Path  []string            // the words that call it, such as {"log", "verify"}
-	Usage string              // the line after "usage: factory "
-	Help  string              // one sentence
-	Flags func(*flag.FlagSet) // its options, besides --factory; may be nil
-	Args  [2]int              // the least and the most arguments that are not options
-	Run   func(c *Context) error
+	Path      []string            // the words that call it, such as {"log", "verify"}
+	Usage     string              // the line after "usage: factory "
+	Help      string              // one sentence
+	Flags     func(*flag.FlagSet) // its options, besides --factory; may be nil
+	Args      [2]int              // the least and the most arguments that are not options
+	SplitDash bool                // split tokens before/after bare "--" into Context.HasDash and Context.DashArgs
+	Run       func(c *Context) error
 }
 
 // Context is what a command runs with.
 type Context struct {
-	Env     Env
-	Factory string        // the factory folder
-	Flags   *flag.FlagSet // the options, parsed
-	Args    []string      // the arguments that are not options
+	Env      Env
+	Factory  string        // the factory folder
+	Flags    *flag.FlagSet // the options, parsed
+	Args     []string      // the arguments that are not options
+	HasDash  bool          // true when a bare "--" separator was present (SplitDash commands)
+	DashArgs []string      // verbatim tokens after bare "--" (SplitDash commands)
 
 	log      appender
 	views    func(board.Event, *board.State) error // what every append writes after the event
@@ -128,7 +134,15 @@ func Main(env Env) int {
 	if command.Flags != nil {
 		command.Flags(fs)
 	}
-	args, err := parse(fs, rest)
+	before := rest
+	var (
+		hasDash  bool
+		dashArgs []string
+	)
+	if command.SplitDash {
+		before, dashArgs, hasDash = splitAtDash(fs, rest)
+	}
+	args, err := parse(fs, before)
 	usage := "usage: factory " + command.Usage
 	switch {
 	case errors.Is(err, flag.ErrHelp):
@@ -161,7 +175,24 @@ func Main(env Env) int {
 	if env.After == nil {
 		env.After = time.After
 	}
-	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args}
+	if env.Notify == nil {
+		factoryDir := *factory
+		env.Notify = func(title, body string) {
+			_ = notify.Send(notify.Options{
+				Factory: factoryDir,
+				Title:   title,
+				Body:    body,
+				Stdout:  io.Discard,
+				Stderr:  io.Discard,
+				Now:     env.Now,
+				Zone:    env.Zone,
+				After:   env.After,
+				Herdr:   env.Herdr,
+				Desktop: env.Desktop,
+			})
+		}
+	}
+	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args, HasDash: hasDash, DashArgs: dashArgs}
 	c.log = roundLog{dir: *factory, now: env.Now}
 	c.views = view.New(*factory, env.Stderr).FollowUp
 	if testHook != nil {
@@ -201,6 +232,13 @@ func mainGroup(env Env, group, rest []string) int {
 	prefix := strings.Join(append([]string{"usage: factory"}, group...), " ")
 	usage := prefix + " <command> [options]"
 	args, err := parse(newFlagSet(), rest)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		fs := newFlagSet()
+		fs.String("factory", "", "")
+		if _, helpErr := parse(fs, rest); errors.Is(helpErr, flag.ErrHelp) {
+			err = flag.ErrHelp
+		}
+	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		fmt.Fprintf(env.Stdout, "%s\n\ncommands:\n", usage)
@@ -287,6 +325,21 @@ func parse(fs *flag.FlagSet, args []string) (rest []string, err error) {
 		rest = append(rest, left[0])
 		args = left[1:]
 	}
+}
+
+// splitAtDash splits args at the first bare "--" separator that is not the
+// value of a preceding option taking a value.
+func splitAtDash(fs *flag.FlagSet, args []string) (before, after []string, hasDash bool) {
+	for i := 0; i < len(args); i++ {
+		if takesValue(fs, args[i]) {
+			i++
+			continue
+		}
+		if args[i] == "--" {
+			return args[:i], args[i+1:], true
+		}
+	}
+	return args, nil, false
 }
 
 // takesValue says whether an argument is an option whose value is the next one.

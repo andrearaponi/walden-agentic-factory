@@ -452,3 +452,51 @@ func TestRound_HelpersAndLocks(t *testing.T) {
 		t.Errorf("ProcessAlive(exited %d) = true", cmd.Process.Pid)
 	}
 }
+
+func TestRound_OTelSettingNamesAndProcessGroupAlive(t *testing.T) {
+	want := []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS",
+		"OTEL_EXPORTER_OTLP_COMPRESSION",
+		"OTEL_EXPORTER_OTLP_TIMEOUT",
+		"OTEL_SERVICE_NAME",
+		"OTEL_RESOURCE_ATTRIBUTES",
+		"OTEL_SDK_DISABLED",
+		"FACTORY_OTEL_CAPTURE",
+	}
+	got := OTelSettingNames()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("OTelSettingNames() = %v, want %v", got, want)
+	}
+	// Mutating the returned slice must not affect subsequent calls.
+	got[0] = "MUTATED"
+	if got2 := OTelSettingNames(); !reflect.DeepEqual(got2, want) {
+		t.Fatalf("OTelSettingNames() was mutated across calls: %v", got2)
+	}
+
+	if ProcessGroupAlive(0) || ProcessGroupAlive(-1) {
+		t.Fatal("ProcessGroupAlive must return false for non-positive pgid")
+	}
+
+	// Start a real process in its own process group, verify alive, kill it, verify dead.
+	cmd := exec.Command("sh", "-c", "exec sleep 60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid := cmd.Process.Pid
+	t.Cleanup(func() {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	})
+	if !ProcessGroupAlive(pgid) {
+		t.Fatalf("ProcessGroupAlive(%d) = false while process group runs", pgid)
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if ProcessGroupAlive(pgid) {
+		t.Fatalf("ProcessGroupAlive(%d) = true after group exited", pgid)
+	}
+}
