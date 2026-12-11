@@ -1,0 +1,961 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
+)
+
+func serveScrubEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{
+		"HERDR_PANE_ID",
+		"HERDR_ENV",
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS",
+		"OTEL_SDK_DISABLED",
+		"FACTORY_OTEL_CAPTURE",
+		"FACTORY_NOTIFY_SILENT",
+		"HTTP_PROXY",
+		"HTTPS_PROXY",
+		"ALL_PROXY",
+		"http_proxy",
+		"https_proxy",
+		"all_proxy",
+	} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
+}
+
+func serveChildEnv(extra ...string) []string {
+	drop := map[string]bool{
+		"HERDR_PANE_ID":                       true,
+		"HERDR_ENV":                           true,
+		"OTEL_EXPORTER_OTLP_ENDPOINT":         true,
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT":  true,
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":    true,
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": true,
+		"OTEL_EXPORTER_OTLP_HEADERS":          true,
+		"OTEL_SDK_DISABLED":                   true,
+		"FACTORY_OTEL_CAPTURE":                true,
+		"FACTORY_NOTIFY_SILENT":               true,
+		"HTTP_PROXY":                          true,
+		"HTTPS_PROXY":                         true,
+		"ALL_PROXY":                           true,
+		"http_proxy":                          true,
+		"https_proxy":                         true,
+		"all_proxy":                           true,
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if drop[k] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "NO_PROXY=127.0.0.1,localhost")
+	env = append(env, extra...)
+	return env
+}
+
+func buildServeBinary(t *testing.T) string {
+	t.Helper()
+	binPath := filepath.Join(t.TempDir(), "factory")
+	cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build cmd/factory: %v\n%s", err, out)
+	}
+	return binPath
+}
+
+func newServeCLIFactory(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, sub := range []string{"state", "board"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	team := "wf-orchestrator\torchestrator\tpi\nwf-spec\tspec\tpi\n"
+	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), []byte(team), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	openEv := `{"seq":1,"at":"2026-12-11T20:00:00.000Z","actor":"assistant","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"wf-cli-test","version":"0.6.0"},"text":""}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), []byte(openEv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func serveWaitUntil(t *testing.T, cond func() bool, desc string) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for !cond() {
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", desc)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func readFirstLine(t *testing.T, r io.Reader) string {
+	t.Helper()
+	ch := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		line, err := bufio.NewReader(r).ReadString('\n')
+		if err != nil {
+			errCh <- err
+			return
+		}
+		ch <- line
+	}()
+	select {
+	case line := <-ch:
+		return strings.TrimSpace(line)
+	case err := <-errCh:
+		t.Fatalf("failed reading startup line: %v", err)
+		return ""
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out reading startup line")
+		return ""
+	}
+}
+
+func TestServeCLI_R1_AC1_StartLockPIDAndTelemetryStatus(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	col := telemetrytest.NewCollector(t)
+
+	cmd := exec.Command(bin, "serve", "--factory", dir)
+	cmd.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start factory serve: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+
+	line := readFirstLine(t, stdout)
+	childPID := cmd.Process.Pid
+	wantLine := fmt.Sprintf("serve: running (pid %d)", childPID)
+	if line != wantLine {
+		t.Fatalf("startup line = %q, want %q (stderr=%q)", line, wantLine, stderrBuf.String())
+	}
+
+	stateDir := filepath.Join(dir, "state")
+	if got := serve.ReadServePID(stateDir); got != childPID {
+		t.Fatalf("state/serve.pid = %d, want %d", got, childPID)
+	}
+	if lk, err := serve.AcquireLock(dir); err == nil {
+		lk.Release()
+		t.Fatalf("expected state/serve.lock to be held")
+	}
+
+	// Wait for telemetry daemon lock/pid, then verify `factory telemetry status`.
+	telDir := filepath.Join(stateDir, "telemetry")
+	serveWaitUntil(t, func() bool {
+		return telemetry.ProbeDaemon(telDir) && telemetry.ReadPID(telDir) == childPID
+	}, "factory serve telemetry daemon.lock and daemon.pid")
+
+	statusCmd := exec.Command(bin, "telemetry", "status", "--factory", dir)
+	statusCmd.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	statusOut, err := statusCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("factory telemetry status failed: %v\n%s", err, statusOut)
+	}
+	wantStatus := fmt.Sprintf("daemon: running (pid %d)", childPID)
+	if !strings.Contains(string(statusOut), wantStatus) {
+		t.Fatalf("telemetry status missing %q:\n%s", wantStatus, statusOut)
+	}
+
+	// Still running until signaled.
+	if err := syscall.Kill(childPID, 0); err != nil {
+		t.Fatalf("factory serve exited prematurely: %v", err)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal SIGTERM: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("factory serve wait after SIGTERM: %v (stderr=%q)", err, stderrBuf.String())
+	}
+}
+
+func TestServeCLI_R1_AC2_SecondServeRefused(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	col := telemetrytest.NewCollector(t)
+
+	// Start first factory serve with telemetry enabled (holds both serve.lock and daemon.lock).
+	first := exec.Command(bin, "serve", "--factory", dir)
+	first.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	stdout, err := first.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if first.Process != nil {
+			_ = first.Process.Kill()
+			_ = first.Wait()
+		}
+	})
+	_ = readFirstLine(t, stdout)
+	firstPID := first.Process.Pid
+	telDir := filepath.Join(dir, "state", "telemetry")
+	serveWaitUntil(t, func() bool {
+		return telemetry.ProbeDaemon(telDir)
+	}, "first serve holds daemon.lock")
+
+	// Second factory serve must report R1.AC2 (already running + kill <pid>), NOT R2.AC2.
+	second := exec.Command(bin, "serve", "--factory", dir)
+	second.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	var out2, err2 bytes.Buffer
+	second.Stdout, second.Stderr = &out2, &err2
+	runErr := second.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("second serve exit=%v, want 1 (stdout=%q stderr=%q)", runErr, out2.String(), err2.String())
+	}
+	wantKill := fmt.Sprintf("kill %d", firstPID)
+	if !strings.Contains(err2.String(), strconv.Itoa(firstPID)) || !strings.Contains(err2.String(), wantKill) {
+		t.Fatalf("second serve stderr missing PID/%q: %q", wantKill, err2.String())
+	}
+	if serve.ReadServePID(filepath.Join(dir, "state")) != firstPID {
+		t.Fatalf("state/serve.pid was altered by second serve")
+	}
+	if err := syscall.Kill(firstPID, 0); err != nil {
+		t.Fatalf("first serve was disturbed: %v", err)
+	}
+
+	// With missing/unreadable state/serve.pid, third serve reports "unknown" and "kill <pid>".
+	pidPath := filepath.Join(dir, "state", "serve.pid")
+	if err := os.Remove(pidPath); err != nil {
+		t.Fatal(err)
+	}
+	third := exec.Command(bin, "serve", "--factory", dir)
+	third.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	var err3 bytes.Buffer
+	third.Stderr = &err3
+	runErr3 := third.Run()
+	if !errors.As(runErr3, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("third serve exit=%v, want 1 (stderr=%q)", runErr3, err3.String())
+	}
+	if !strings.Contains(err3.String(), "unknown") || !strings.Contains(err3.String(), "kill <pid>") {
+		t.Fatalf("third serve stderr missing unknown / kill <pid>: %q", err3.String())
+	}
+	if err := syscall.Kill(firstPID, 0); err != nil {
+		t.Fatalf("first serve was disturbed on third check: %v", err)
+	}
+
+	if err := first.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Wait(); err != nil {
+		t.Fatalf("first serve stop failed: %v", err)
+	}
+}
+
+func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	col := telemetrytest.NewCollector(t)
+
+	// Start a standalone telemetry daemon holding state/telemetry/daemon.lock.
+	daemon := exec.Command(bin, "telemetry", "daemon", "--foreground", "--factory", dir)
+	daemon.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	if err := daemon.Start(); err != nil {
+		t.Fatalf("start standalone daemon: %v", err)
+	}
+	t.Cleanup(func() {
+		if daemon.Process != nil {
+			_ = daemon.Process.Kill()
+			_ = daemon.Wait()
+		}
+	})
+	daemonPID := daemon.Process.Pid
+	telDir := filepath.Join(dir, "state", "telemetry")
+	serveWaitUntil(t, func() bool {
+		return telemetry.ProbeDaemon(telDir) && telemetry.ReadPID(telDir) == daemonPID
+	}, "standalone telemetry daemon lock and pid")
+
+	// 1. Compiled factory serve must exit 1 (not 0 or 2), name daemonPID + factory telemetry stop,
+	// leave serve.pid absent and serve.lock unlocked, and leave standalone daemon undisturbed.
+	srv := exec.Command(bin, "serve", "--factory", dir)
+	srv.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
+	var outBuf, errBuf bytes.Buffer
+	srv.Stdout, srv.Stderr = &outBuf, &errBuf
+	runErr := srv.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("compiled serve exit=%v, want 1 (stdout=%q stderr=%q)", runErr, outBuf.String(), errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), strconv.Itoa(daemonPID)) || !strings.Contains(errBuf.String(), "factory telemetry stop") {
+		t.Fatalf("compiled serve stderr missing daemon PID or stop hint: %q", errBuf.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "state", "serve.pid")); !os.IsNotExist(statErr) {
+		t.Fatalf("state/serve.pid must be absent after daemon refusal, err=%v", statErr)
+	}
+	slk, lockErr := serve.AcquireLock(dir)
+	if lockErr != nil {
+		t.Fatalf("state/serve.lock must be unlocked after daemon refusal: %v", lockErr)
+	}
+	slk.Release()
+	if err := syscall.Kill(daemonPID, 0); err != nil || !telemetry.ProbeDaemon(telDir) {
+		t.Fatalf("standalone daemon was disturbed: killErr=%v probe=%v", err, telemetry.ProbeDaemon(telDir))
+	}
+
+	// 2. Unreadable/missing daemon.pid via cli.Main("serve") -> exit 1 naming "unknown" + "factory telemetry stop".
+	if err := os.Remove(filepath.Join(telDir, "daemon.pid")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	var cliOut, cliErr bytes.Buffer
+	code := Main(Env{
+		Args:    []string{"serve", "--factory", dir},
+		Stdout:  &cliOut,
+		Stderr:  &cliErr,
+		Exe:     filepath.Join(dir, "bin", "factory"),
+		Signals: make(chan os.Signal, 1),
+	})
+	if code != 1 {
+		t.Fatalf("cli.Main serve exit=%d, want 1 (stderr=%q)", code, cliErr.String())
+	}
+	if !strings.Contains(cliErr.String(), "unknown") || !strings.Contains(cliErr.String(), "factory telemetry stop") {
+		t.Fatalf("cli.Main stderr missing unknown / factory telemetry stop: %q", cliErr.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "state", "serve.pid")); !os.IsNotExist(statErr) {
+		t.Fatalf("state/serve.pid must be absent after cli.Main refusal")
+	}
+	if err := syscall.Kill(daemonPID, 0); err != nil {
+		t.Fatalf("standalone daemon disturbed after cli.Main check: %v", err)
+	}
+
+	if err := daemon.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = daemon.Wait()
+}
+
+func writeFakeHerdr(t *testing.T, binDir string) {
+	t.Helper()
+	script := `#!/bin/sh
+if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
+  name="$3"
+  printf '{"result":{"agent":{"name":"%s","pane_id":"w1:p1","agent_status":"working","state_change_seq":1}}}\n' "$name"
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
+  if [ -n "$FAKE_HERDR_PID_FILE" ]; then
+    printf '%d\n' "$$" > "${FAKE_HERDR_PID_FILE}.tmp" && mv "${FAKE_HERDR_PID_FILE}.tmp" "$FAKE_HERDR_PID_FILE"
+  fi
+  exec sleep 60
+fi
+printf '{"result":{"agents":[]}}\n'
+exit 0
+`
+	p := filepath.Join(binDir, "herdr")
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake herdr: %v", err)
+	}
+}
+
+func readPIDFile(path string) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
+func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	fakeBin := t.TempDir()
+	writeFakeHerdr(t, fakeBin)
+
+	for _, sigCase := range []struct {
+		name string
+		sig  syscall.Signal
+	}{
+		{name: "SIGTERM", sig: syscall.SIGTERM},
+		{name: "SIGINT", sig: syscall.SIGINT},
+	} {
+		// Order A: block in-flight /v1/logs export, wait for BOTH <-logStarted AND fake herdr PID file,
+		// send signal, wait for fake herdr PID to exit (ESRCH), THEN close Release -> verify committed export.
+		t.Run(sigCase.name+"_orderA_inflight_export", func(t *testing.T) {
+			dir := newServeCLIFactory(t)
+			// Append a signal event so lifecycle emits a /v1/logs batch advancing lifecycle.json last_seq,
+			// AND seed state/telemetry/events.jsonl so cursors.json advances too!
+			sigEv := `{"seq":2,"at":"2026-12-11T20:01:00.000Z","actor":"wf-orchestrator","type":"signal","item":null,"ref":null,"data":{"fact":"shutdown test","source":"test"},"text":""}` + "\n"
+			f, err := os.OpenFile(filepath.Join(dir, "board", "events.jsonl"), os.O_WRONLY|os.O_APPEND, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = f.WriteString(sigEv)
+			_ = f.Close()
+
+			telDir := filepath.Join(dir, "state", "telemetry")
+			if err := os.MkdirAll(telDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			spoolLine := `{"signal":"log","name":"operator.notify","time_ns":1765483260000000000,"body":"hello","severity":"INFO","attrs":{"notify.channel":"bell"}}` + "\n"
+			if err := os.WriteFile(filepath.Join(telDir, "events.jsonl"), []byte(spoolLine), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			col := telemetrytest.NewCollector(t)
+			logStarted := make(chan struct{}, 1)
+			release := make(chan struct{})
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			t.Cleanup(unblock)
+
+			col.SetOnRequest(func(rec telemetrytest.RecordedRequest) {
+				if strings.HasSuffix(rec.Path, "/v1/logs") {
+					select {
+					case logStarted <- struct{}{}:
+					default:
+					}
+					<-release
+				}
+			})
+
+			pidFile := filepath.Join(t.TempDir(), "herdr-wait.pid")
+			cmd := exec.Command(bin, "serve", "--factory", dir)
+			cmd.Env = serveChildEnv(
+				"PATH="+fakeBin+":"+os.Getenv("PATH"),
+				"FAKE_HERDR_PID_FILE="+pidFile,
+				"OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL,
+			)
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stderrBuf bytes.Buffer
+			cmd.Stderr = &stderrBuf
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				unblock()
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+				if p := readPIDFile(pidFile); p > 0 {
+					_ = syscall.Kill(p, syscall.SIGKILL)
+				}
+			})
+
+			_ = readFirstLine(t, stdout)
+
+			// Wait for BOTH <-logStarted AND fake herdr PID file before signaling (finding 0.9).
+			select {
+			case <-logStarted:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("timed out waiting for in-flight /v1/logs request (stderr=%q)", stderrBuf.String())
+			}
+			var herdrPID int
+			serveWaitUntil(t, func() bool {
+				herdrPID = readPIDFile(pidFile)
+				return herdrPID > 0
+			}, "fake herdr agent wait PID file")
+
+			// Send signal while /v1/logs is still blocked!
+			if err := cmd.Process.Signal(sigCase.sig); err != nil {
+				t.Fatalf("send %s: %v", sigCase.name, err)
+			}
+
+			// Wait for fake herdr child PID to exit (ESRCH) BEFORE closing Release (proving signal received while HTTP blocked).
+			serveWaitUntil(t, func() bool {
+				return errors.Is(syscall.Kill(herdrPID, 0), syscall.ESRCH)
+			}, "fake herdr child ESRCH before closing collector Release")
+
+			// Now allow the in-flight export batch to finish cleanly.
+			unblock()
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("serve exit after %s: %v (stderr=%q)", sigCase.name, err, stderrBuf.String())
+			}
+
+			// Assert in-flight cycle committed cleanly without premature final roots (finding 0.1).
+			rawCursors, err := os.ReadFile(filepath.Join(telDir, "cursors.json"))
+			if err != nil {
+				t.Fatalf("read cursors.json: %v", err)
+			}
+			var cursors struct {
+				Sources map[string]struct {
+					Offset int64 `json:"offset"`
+				} `json:"sources"`
+				Tree struct {
+					RootsSent bool `json:"roots_sent"`
+					Final     bool `json:"final"`
+				} `json:"tree"`
+			}
+			if err := json.Unmarshal(rawCursors, &cursors); err != nil {
+				t.Fatalf("unmarshal cursors.json: %v", err)
+			}
+			if cursors.Sources["events.jsonl"].Offset <= 0 {
+				t.Fatalf("expected cursors.json events.jsonl offset > 0 after committed export, got %s", string(rawCursors))
+			}
+			if cursors.Tree.RootsSent || cursors.Tree.Final {
+				t.Fatalf("premature final roots emitted on shutdown: %s", string(rawCursors))
+			}
+
+			rawLC, err := os.ReadFile(filepath.Join(telDir, "lifecycle.json"))
+			if err != nil {
+				t.Fatalf("read lifecycle.json: %v", err)
+			}
+			var lc struct {
+				LastSeq int64 `json:"last_seq"`
+			}
+			if err := json.Unmarshal(rawLC, &lc); err != nil || lc.LastSeq < 2 {
+				t.Fatalf("expected lifecycle.json last_seq >= 2 after committed export, got %s (err=%v)", string(rawLC), err)
+			}
+
+			rawLast, err := os.ReadFile(filepath.Join(telDir, "last.json"))
+			if err != nil {
+				t.Fatalf("read last.json: %v", err)
+			}
+			var last struct {
+				OK bool `json:"ok"`
+			}
+			if err := json.Unmarshal(rawLast, &last); err != nil || !last.OK {
+				t.Fatalf("expected last.json ok==true, got %s (err=%v)", string(rawLast), err)
+			}
+			for _, sp := range col.Spans() {
+				name, _ := sp["name"].(string)
+				if name == "factory.round" || name == "factory.item" {
+					t.Fatalf("unexpected premature root span %q at collector", name)
+				}
+			}
+
+			// Valid serve-watch.json, both PID files removed, both locks unlocked.
+			rawWatch, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
+			if err != nil {
+				t.Fatalf("read serve-watch.json: %v", err)
+			}
+			if _, err := serve.ReadWatchState(rawWatch); err != nil {
+				t.Fatalf("invalid serve-watch.json: %v", err)
+			}
+			for _, pidP := range []string{
+				filepath.Join(dir, "state", "serve.pid"),
+				filepath.Join(telDir, "daemon.pid"),
+			} {
+				if _, statErr := os.Stat(pidP); !os.IsNotExist(statErr) {
+					t.Fatalf("PID file %s still exists after shutdown", pidP)
+				}
+			}
+			slk, lockErr := serve.AcquireLock(dir)
+			if lockErr != nil {
+				t.Fatalf("serve.lock still locked after shutdown: %v", lockErr)
+			}
+			slk.Release()
+			if telemetry.ProbeDaemon(telDir) {
+				t.Fatalf("daemon.lock still locked after shutdown")
+			}
+		})
+
+		// Order B: unblocked collector, send signal immediately after reading startup line from stdout.
+		t.Run(sigCase.name+"_orderB_immediate_signal", func(t *testing.T) {
+			dir := newServeCLIFactory(t)
+			if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			col := telemetrytest.NewCollector(t)
+			pidFile := filepath.Join(t.TempDir(), "herdr-wait-b.pid")
+
+			cmd := exec.Command(bin, "serve", "--factory", dir)
+			cmd.Env = serveChildEnv(
+				"PATH="+fakeBin+":"+os.Getenv("PATH"),
+				"FAKE_HERDR_PID_FILE="+pidFile,
+				"OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL,
+			)
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stderrBuf bytes.Buffer
+			cmd.Stderr = &stderrBuf
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+				if p := readPIDFile(pidFile); p > 0 {
+					_ = syscall.Kill(p, syscall.SIGKILL)
+				}
+			})
+
+			_ = readFirstLine(t, stdout)
+			if err := cmd.Process.Signal(sigCase.sig); err != nil {
+				t.Fatalf("send immediate %s: %v", sigCase.name, err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("serve exit after immediate %s: %v (stderr=%q)", sigCase.name, err, stderrBuf.String())
+			}
+
+			if p := readPIDFile(pidFile); p > 0 {
+				serveWaitUntil(t, func() bool {
+					return errors.Is(syscall.Kill(p, 0), syscall.ESRCH)
+				}, "fake herdr child ESRCH in order B")
+			}
+			rawWatch, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
+			if err != nil {
+				t.Fatalf("read serve-watch.json: %v", err)
+			}
+			if _, err := serve.ReadWatchState(rawWatch); err != nil {
+				t.Fatalf("invalid serve-watch.json: %v", err)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, "state", "serve.pid")); !os.IsNotExist(statErr) {
+				t.Fatalf("serve.pid still exists after immediate %s", sigCase.name)
+			}
+			slk, lockErr := serve.AcquireLock(dir)
+			if lockErr != nil {
+				t.Fatalf("serve.lock still locked after immediate %s: %v", sigCase.name, lockErr)
+			}
+			slk.Release()
+			if telemetry.ProbeDaemon(filepath.Join(dir, "state", "telemetry")) {
+				t.Fatalf("daemon.lock still locked after immediate %s", sigCase.name)
+			}
+		})
+	}
+}
+
+func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
+	serveScrubEnv(t)
+
+	// 1. Agent's pane (wf-spec) -> exit 1 naming wf-spec, zero files touched.
+	t.Run("agent_pane", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshotTree(t, dir)
+		t.Setenv("HERDR_PANE_ID", "w1:p1")
+
+		var out, errOut bytes.Buffer
+		code := Main(Env{
+			Args:    []string{"serve", "--factory", dir},
+			Stdout:  &out,
+			Stderr:  &errOut,
+			Exe:     filepath.Join(dir, "bin", "factory"),
+			Herdr:   &herdrtest.Fake{},
+			Signals: make(chan os.Signal, 1),
+		})
+		if code != 1 || !strings.Contains(errOut.String(), "wf-spec") {
+			t.Fatalf("agent pane: code=%d stderr=%q, want 1 naming wf-spec", code, errOut.String())
+		}
+		if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
+			t.Fatalf("agent pane refusal modified factory folder")
+		}
+	})
+
+	// 2. Foreign pane -> exit 1 naming state/panes.tsv, zero files touched.
+	t.Run("foreign_pane", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		before := snapshotTree(t, dir)
+		t.Setenv("HERDR_PANE_ID", "w9:p9")
+
+		fk := &herdrtest.Fake{
+			List: []herdr.Agent{{Name: "other-agent", PaneID: "w9:p9", Status: "idle"}},
+		}
+		var out, errOut bytes.Buffer
+		code := Main(Env{
+			Args:    []string{"serve", "--factory", dir},
+			Stdout:  &out,
+			Stderr:  &errOut,
+			Exe:     filepath.Join(dir, "bin", "factory"),
+			Herdr:   fk,
+			Signals: make(chan os.Signal, 1),
+		})
+		if code != 1 || !strings.Contains(errOut.String(), "state/panes.tsv") {
+			t.Fatalf("foreign pane: code=%d stderr=%q, want 1 naming state/panes.tsv", code, errOut.String())
+		}
+		if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
+			t.Fatalf("foreign pane refusal modified factory folder")
+		}
+	})
+
+	// 3. Missing state/ directory -> exit 1 naming state/, zero files touched.
+	t.Run("missing_state_dir", func(t *testing.T) {
+		dir := t.TempDir()
+		before := snapshotTree(t, dir)
+		t.Setenv("HERDR_PANE_ID", "")
+
+		var out, errOut bytes.Buffer
+		code := Main(Env{
+			Args:    []string{"serve", "--factory", dir},
+			Stdout:  &out,
+			Stderr:  &errOut,
+			Exe:     filepath.Join(dir, "bin", "factory"),
+			Herdr:   &herdrtest.Fake{},
+			Signals: make(chan os.Signal, 1),
+		})
+		if code != 1 || !strings.Contains(errOut.String(), "state/") {
+			t.Fatalf("missing state/: code=%d stderr=%q, want 1 naming state/", code, errOut.String())
+		}
+		if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
+			t.Fatalf("missing state/ refusal modified factory folder")
+		}
+	})
+}
+
+func TestServeCLI_R1_AC6_HelpFlag(t *testing.T) {
+	serveScrubEnv(t)
+	dir := t.TempDir()
+	before := snapshotTree(t, dir)
+
+	var out, errOut bytes.Buffer
+	code := Main(Env{
+		Args:   []string{"serve", "--help"},
+		Stdout: &out,
+		Stderr: &errOut,
+		Exe:    filepath.Join(dir, "bin", "factory"),
+	})
+	if code != 0 || errOut.Len() != 0 {
+		t.Fatalf("serve --help: code=%d stderr=%q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "usage: factory serve") {
+		t.Fatalf("serve --help missing usage prefix:\n%s", out.String())
+	}
+	if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
+		t.Fatalf("serve --help modified factory folder")
+	}
+}
+
+func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
+	serveScrubEnv(t)
+
+	// Part A: invalid flags and extra positional argument exit 2 with usage on stderr, touching no file.
+	t.Run("invalid_flags_exit_2", func(t *testing.T) {
+		dir := t.TempDir()
+		before := snapshotTree(t, dir)
+
+		cases := [][]string{
+			{"serve", "--interval", "0"},
+			{"serve", "--interval", "nan"},
+			{"serve", "--interval", "inf"},
+			{"serve", "--sample-interval", "-1"},
+			{"serve", "--stall", "0"},
+			{"serve", "--question-age", "1441"},
+			{"serve", "--merge-age", "0"},
+			{"serve", "--unknown"},
+			{"serve", "extra"},
+		}
+		for _, argv := range cases {
+			var out, errOut bytes.Buffer
+			code := Main(Env{
+				Args:   argv,
+				Stdout: &out,
+				Stderr: &errOut,
+				Exe:    filepath.Join(dir, "bin", "factory"),
+			})
+			if code != 2 || !strings.Contains(errOut.String(), "usage: factory serve") {
+				t.Errorf("%v: code=%d stderr=%q, want exit 2 with usage", argv, code, errOut.String())
+			}
+		}
+		if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
+			t.Fatalf("invalid flags modified factory folder")
+		}
+	})
+
+	// Part B: all 4 float clamps (finding 0.12).
+	t.Run("float_clamps", func(t *testing.T) {
+		cmd, _, _ := lookup([]string{"serve"})
+		if cmd == nil {
+			t.Fatal("serve command not registered")
+		}
+		parse := func(argv ...string) serve.Config {
+			t.Helper()
+			fs := newFlagSet()
+			fs.String("factory", "", "")
+			cmd.Flags(fs)
+			if _, err := parse(fs, argv); err != nil {
+				t.Fatalf("parse %v: %v", argv, err)
+			}
+			cfg, err := parseServeConfig(&Context{Factory: "/tmp/f", Flags: fs})
+			if err != nil {
+				t.Fatalf("parseServeConfig %v: %v", argv, err)
+			}
+			return cfg
+		}
+
+		if got := parse("--interval", "1e-12").Interval; got != time.Nanosecond {
+			t.Fatalf("--interval 1e-12 = %v, want 1ns", got)
+		}
+		if got := parse("--sample-interval", "1e-12").SampleInterval; got != time.Nanosecond {
+			t.Fatalf("--sample-interval 1e-12 = %v, want 1ns", got)
+		}
+		if got := parse("--interval", "1e30").Interval; got != time.Duration(math.MaxInt64) {
+			t.Fatalf("--interval 1e30 = %v, want MaxInt64", got)
+		}
+		if got := parse("--sample-interval", "1e30").SampleInterval; got != time.Duration(math.MaxInt64) {
+			t.Fatalf("--sample-interval 1e30 = %v, want MaxInt64", got)
+		}
+	})
+
+	// Part C: custom thresholds (--stall 2 --question-age 5 --merge-age 10 --interval 3 --sample-interval 12)
+	// and Env seams (Now, After, Zone, Herdr, Notify, Signals) reach serve.Run through cli.Main (finding 0.12).
+	t.Run("cli_flags_and_env_seams_reach_serve_run", func(t *testing.T) {
+		serveScrubEnv(t)
+		dir := newServeCLIFactory(t)
+		cet := time.FixedZone("CET", 3600)
+		// 19:41 UTC == 20:41 CET.
+		t0 := time.Date(2026, 12, 11, 19, 41, 0, 0, time.UTC)
+
+		events := []board.Event{
+			{Seq: 1, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "assistant", Type: "log.opened", Data: json.RawMessage(`{"format":1,"round":"wf-wire","version":"0.6.0"}`)},
+			{Seq: 2, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "wf-orchestrator", Type: "item.added", Item: strPtrCLI("A"), Data: json.RawMessage(`{"title":"t","kind":"feature","worktrees":[{"repo":"walden-factory","path":"wt/walden-factory/a","branch":"a","base":"origin/main"}],"source":"s"}`)},
+			{Seq: 3, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "wf-orchestrator", Type: "item.assigned", Item: strPtrCLI("A"), Data: json.RawMessage(`{"to":"wf-spec","step":"design"}`)},
+			{Seq: 4, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "wf-orchestrator", Type: "question.asked", Item: strPtrCLI("A"), Data: json.RawMessage(`{"audience":"operator","blocking":true,"question":"q","number":1}`)},
+			{Seq: 5, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "wf-orchestrator", Type: "item.added", Item: strPtrCLI("B"), Data: json.RawMessage(`{"title":"t2","kind":"feature","worktrees":[{"repo":"walden-factory","path":"wt/walden-factory/b","branch":"b","base":"origin/main"}],"source":"s"}`)},
+			{Seq: 6, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "wf-orchestrator", Type: "merge.requested", Item: strPtrCLI("B"), Data: json.RawMessage(`{"repo":"walden-factory","branch":"b","commit":"1111111","against":"2222222"}`)},
+		}
+		var rawLog bytes.Buffer
+		for _, e := range events {
+			line, _ := json.Marshal(e)
+			rawLog.Write(line)
+			rawLog.WriteByte('\n')
+		}
+		if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), rawLog.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		clk := clocktest.New(t0)
+		fk := &herdrtest.Fake{}
+		fk.Set("wf-spec", "idle", 1, "w1:p1")
+		sigCh := make(chan os.Signal, 1)
+
+		var (
+			mu     sync.Mutex
+			alerts []string
+		)
+		notifyRec := func(title, body string) {
+			mu.Lock()
+			alerts = append(alerts, title+" | "+body)
+			mu.Unlock()
+		}
+		countAlerts := func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(alerts)
+		}
+
+		var out, errOut bytes.Buffer
+		done := make(chan int, 1)
+		go func() {
+			done <- Main(Env{
+				Args: []string{
+					"serve", "--factory", dir,
+					"--stall", "2", "--question-age", "5", "--merge-age", "10",
+					"--interval", "3", "--sample-interval", "12",
+				},
+				Stdout:  &out,
+				Stderr:  &errOut,
+				Exe:     filepath.Join(dir, "bin", "factory"),
+				Now:     clk.Now,
+				After:   clk.After,
+				Zone:    cet,
+				Herdr:   fk,
+				Notify:  notifyRec,
+				Signals: sigCh,
+			})
+		}()
+
+		if !fk.Waiting("wf-spec") {
+			t.Fatalf("wf-spec did not reach blocked AgentWait")
+		}
+		clk.BlockUntil(1)
+		clk.Advance(200 * time.Millisecond) // record initial idle observation
+
+		// At +2m: stall fires with CET time 20:41; question (5m) and merge (10m) have NOT fired.
+		clk.BlockUntil(1)
+		clk.Advance(2 * time.Minute)
+		serveWaitUntil(t, func() bool { return countAlerts() == 1 }, "stall alert at 2m")
+
+		// At +5m total (+3m more): blocking question fires; merge (10m) has NOT fired.
+		clk.BlockUntil(1)
+		clk.Advance(3 * time.Minute)
+		serveWaitUntil(t, func() bool { return countAlerts() == 2 }, "question alert at 5m")
+
+		// At +10m total (+5m more): merge request fires.
+		clk.BlockUntil(1)
+		clk.Advance(5 * time.Minute)
+		serveWaitUntil(t, func() bool { return countAlerts() == 3 }, "merge alert at 10m")
+
+		sigCh <- syscall.SIGTERM
+		select {
+		case code := <-done:
+			if code != 0 {
+				t.Fatalf("cli.Main serve exit=%d, want 0 (stderr=%q)", code, errOut.String())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for cli.Main serve exit")
+		}
+
+		mu.Lock()
+		joined := strings.Join(alerts, "\n")
+		mu.Unlock()
+		for _, want := range []string{"wf-spec", "20:41", "Blocking question 1", "Merge request waiting: B (walden-factory)"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("alerts missing %q:\n%s", want, joined)
+			}
+		}
+	})
+}

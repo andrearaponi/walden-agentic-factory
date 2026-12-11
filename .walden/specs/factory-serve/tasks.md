@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T21:58:20Z
-last_modified: 2026-12-11T21:58:20Z
+last_modified: 2026-12-11T22:19:45Z
 approved_fingerprint: sha256:11f7bc5a626715409162e72e6aa892e9c9956f38ad55b57182d9a0991104ec93
 source_design_approved_at: 2026-12-11T21:08:30Z
 source_design_fingerprint: sha256:dd1609ac762031a21f964e1f391344a95a9f9558cbdd5e4570f2066a46f37b95
@@ -25,7 +25,7 @@ Conventions for all tasks below:
 - **Ambient environment scrubbing (`0.13`).** Every test in `internal/serve/run_test.go` and `internal/cli/serve_test.go` (including child processes spawned for compiled `factory serve`) scrubs ambient `HERDR_PANE_ID`, `HERDR_ENV`, `OTEL_*`, `FACTORY_OTEL_CAPTURE`, `FACTORY_NOTIFY_SILENT`, and `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` (setting `NO_PROXY=127.0.0.1` where needed) so tests pass identically inside an agent Herdr pane.
 - **Test naming, injected clocks, and non-vacuous proofs.** Every acceptance criterion `R<n>.AC<m>` has a dedicated test (`TestServeLock_R<n>_AC<m>_`, `TestServeWatch_R<n>_AC<m>_`, `TestServe_R<n>_AC<m>_`, or `TestServeCLI_R<n>_AC<m>_`) verified with `-count=1 -v` matching `--- PASS: <prefix>`. All time-dependent tests inject `Now`/`After` with zero whole-second sleeps (`NFR1`). Full `tests/run.sh` runs once at integration (`C5`).
 
-- [ ] 1. Implement single-instance locking (`internal/serve/lock.go`) and pure watch state machine (`internal/serve/watch.go`, `internal/serve/watch_test.go`)
+- [x] 1. Implement single-instance locking (`internal/serve/lock.go`) and pure watch state machine (`internal/serve/watch.go`, `internal/serve/watch_test.go`)
   - Requirements: `R1.AC3`, `R3.AC2`, `R3.AC3`, `R3.AC6`, `R3.AC11`, `R3.AC12`, `R4.AC2`, `R4.AC5`, `R4.AC7`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR5`, `C2`, `C3`
   - Design: Architecture ("Package layout", "Single-instance locking and startup", "Watch state, open merge requests, and persistence"), Verification Plan
   - Notes: Create `internal/serve/lock.go` (`AlreadyRunningError`, `DaemonRunningError`, `ServeLock`, `AcquireLock` checking `state/` directory first then non-blocking `LOCK_EX|LOCK_NB` on `state/serve.lock` and atomic `state/serve.pid` write, `ServeLock.Release` with PID-checked removal, `ReadServePID`, `WriteAtomic` via unique temp + `Sync` + `Close` + `Rename`). Create `internal/serve/watch.go` (`WatchState` schema `version: 1`, `AgentWatch`, `Spell`, `MergeKey`, `OpenMerge`, `Alert`, `AlertMessage(a, zone)`, `OpenMerges(events, state)` computing `lastAssigned[item]` from `events`, `LastResumeSeq(events)`, `NewWatchState`, strict `ReadWatchState` with `DisallowUnknownFields` + EOF + field validation, `MarshalWatchState`, `Observe`, `Lose`, `Log`, `Due` enforcing `open := state.Status == "open"` and pruning `a.Spell.Steps` for steps no longer `working`, and `MarkNotified`). Add `internal/serve/watch_test.go` covering:
@@ -73,7 +73,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServeWatch_R4_AC10_"
       covers: ["R4.AC10"]
 
-- [ ] 2. Implement `serve.Run` watch loop, dynamic Herdr goroutines, log resilience, and notifier delivery (`internal/serve/run.go`, `internal/serve/run_test.go`)
+- [x] 2. Implement `serve.Run` watch loop, dynamic Herdr goroutines, log resilience, and notifier delivery (`internal/serve/run.go`, `internal/serve/run_test.go`)
   - Requirements: `R3.AC1`, `R3.AC4`, `R3.AC5`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC12`, `R4.AC1`, `R4.AC3`, `R4.AC4`, `R4.AC6`, `R4.AC8`, `R4.AC10`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `NFR4`, `NFR5`, `NFR6`, `C3`, `C5`
   - Design: Architecture ("Telemetry export loop and signal coordination", "Event-log reading, dynamic Herdr watches, and non-interference", "Testability seams"), Failure Modes And Tradeoffs, Verification Plan
   - Notes: Create `internal/serve/run.go` implementing `Config`, `Deps`, and `Run(ctx, cfg, deps)`: arm buffered `signal.Notify(SIGTERM, SIGINT)` when `deps.Signals == nil` before `AcquireLock` and start dedicated signal-watcher goroutine calling `cancelRun()` (`0.4`); check telemetry settings and launch `deps.RunTelemetry` (default `lifecycle.RunLoop`) goroutine with safe `telDone = nil` draining (`0.5`); read `board/events.jsonl` strictly read-only via `eventlog.Log.Read()` with once-per-fault warning and instant repair detection (`R5.AC3`), and call `watch.Log(state, LastResumeSeq(events), now)` on every healthy log iteration before `watch.Due(...)` (`0.10`); reconcile `state/panes.tsv` via `round.Folder.Panes()` cleaning both `runners` and `agentStopped` on removal or pane change (`0.6`); run per-agent `watchAgent` goroutines with `defer agentCancel()`, single `AgentGet` + `24h` `AgentWait` loop (`ErrTimeout` silent retry, immediate exit on moved pane `agent.PaneID != pane` to avoid busy-spin per `0.6`, global `notInstalled` vs per-agent failure isolation); deliver alerts via `deps.Notify` (default `notify.Send` with `Stdout: io.Discard`, `Stderr: deps.Stderr`) and persist `state/serve-watch.json` atomically on every notification and clean shutdown. Add `internal/serve/run_test.go` (scrubbing ambient `HERDR_PANE_ID`, `HERDR_ENV`, `OTEL_*`, `FACTORY_NOTIFY_SILENT`, and proxy env vars per `0.13`) with injectable manual clock (`Now` + fake `After`), `herdrtest.Fake`, and `t.TempDir()`:
@@ -141,7 +141,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServe_R5_AC5_"
       covers: ["R5.AC5"]
 
-- [ ] 3. Prove telemetry export loop integration, daemon exclusion, disabled no-touch, and failure resilience (`internal/serve/run_test.go`)
+- [x] 3. Prove telemetry export loop integration, daemon exclusion, disabled no-touch, and failure resilience (`internal/serve/run_test.go`)
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `NFR3`, `C1`, `C4`
   - Design: Architecture ("Telemetry export loop and signal coordination"), Failure Modes And Tradeoffs, Verification Plan
   - Notes: Add telemetry integration tests in `internal/serve/run_test.go` using `telemetrytest.NewCollector(t)` on `127.0.0.1`, clearing ambient `OTEL_*`/proxy vars, and wiring L's real `lifecycle.RunLoop`:
@@ -163,7 +163,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServe_R2_AC4_"
       covers: ["R2.AC4"]
 
-- [ ] 4. Wire self-registering `factory serve` CLI command and real-process lock/signal proofs (`internal/cli/serve.go`, `internal/cli/serve_test.go`)
+- [x] 4. Wire self-registering `factory serve` CLI command and real-process lock/signal proofs (`internal/cli/serve.go`, `internal/cli/serve_test.go`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R2.AC2`, `NFR2`, `NFR7`, `C1`, `C2`, `C5`
   - Design: Architecture ("Command line", "Boundaries and shared files with other Queue items", "Telemetry export loop and signal coordination"), Verification Plan
   - Notes: Create `internal/cli/serve.go` registering `serve` via `register(...)` (`Roles: []string{assistant}`, `Example: "factory serve"`, `Args: [2]int{0, 0}`, unset `Order`/`HelpOrder`), validating `--interval`/`--sample-interval` (finite float `> 0`, clamping huge floats `>= math.MaxInt64/time.Second` to `math.MaxInt64` and sub-nanosecond positive floats to `time.Nanosecond` per `0.8`, `0.12`) and `--stall`/`--question-age`/`--merge-age` via `c.number(..., 1440)`, enforcing `c.caller("serve")`, arming buffered `signal.Notify(own, syscall.SIGTERM, syscall.SIGINT)` + `defer signal.Stop(own)` when `c.Env.Signals == nil` before calling `serve.Run` (`0.4`), and translating refusal errors (`*serve.AlreadyRunningError`, `*serve.DaemonRunningError`, missing `state/`) to `Refuse(...)` (exit 1). Add `internal/cli/serve_test.go` compiling `./cmd/factory` into `t.TempDir()` (scrubbing `HERDR_PANE_ID`, `HERDR_ENV`, `OTEL_*`, `FACTORY_NOTIFY_SILENT`, and proxy vars in all child and `cli.Main` envs per `0.13`):
@@ -197,7 +197,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServeCLI_R1_AC7_"
       covers: ["R1.AC7"]
 
-- [ ] 5. Run end-to-end feature scenario, race checks, registration contract, cross-platform build, and repository gates
+- [x] 5. Run end-to-end feature scenario, race checks, registration contract, cross-platform build, and repository gates
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `NFR6`, `NFR7`, `C1`, `C2`, `C3`, `C4`, `C5`, `C6`
   - Design: Verification Plan, Requirement Coverage
   - Notes: Verify all `internal/serve` and `TestServeCLI_*` tests plus M's 0.6.0 registration contract under `-race`, confirm clean `gofmt`, `go vet`, macOS cross-build, zero `require` in `go.mod`, and `tests/lint.sh`, and confirm zero edits to other commands, legacy Python scripts, docs, or `CHANGELOG.md` (`C2`, `C6`). Full `tests/run.sh` runs once at integration on the merged tree (`C5`).
