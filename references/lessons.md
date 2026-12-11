@@ -72,6 +72,11 @@ The round of 2026-11-26 ran with the choices that can be undone taken by default
 - Two questions were answered with an option that had not been offered: the options had assumed a vendor.
 - The 23 defaults were never brought to the operator before the pull request, and its description had to say so.
 
+The round that released version 0.6.0 of this skill (2026-12-11) showed another way a question stalls a round:
+- The assistant opened a blocking dialog for two non-blocking questions while items were still in flight. Nothing could wake it until the operator answered, 3 h 52 min later, and three merge requests waited behind it.
+
+So while any item is not integrated, the assistant asks in its message and keeps `bin/factory wait` running. A dialog waits for delivery, when no merge request can arrive.
+
 ## 2. Size the team on the queue
 
 What happened:
@@ -179,6 +184,17 @@ The round that released version 0.3.0 of this skill:
 - A revision was first written in the integration worktree. `approve.sh` refused it, as it is made to, and one round of questions was lost. The rule was in the script, and no text said it.
 
 So the documentation is read before the final verify, a release is an item of the Queue from the start, and the integration worktree only receives merges.
+
+The round that released version 0.3.1 of this skill (2026-12-07), and issue #5 (lesson 2, from the round of 2026-12-02):
+- Two items each added lines under `[Unreleased]` of `CHANGELOG.md`, conflicted at integration, and resolving the conflict cost a new verify of 20 minutes.
+
+So in a round that releases, only the release item writes `CHANGELOG.md`. Every other item writes its changelog line in the Implementation section of its board, and the release item gathers them.
+
+The rounds that released versions 0.5.0 (2026-12-10) and 0.6.0 (2026-12-11) of this skill ran on Linux while CI also tested macOS:
+- In the 0.5.0 round, macOS CI found defects twice after the final verify had run, and the two extra verify runs took 3 h 40 min in all.
+- In the 0.6.0 round, macOS CI found one more defect after the final verify, and the extra verify run took 72 minutes.
+
+So when CI covers a platform that the factory machine does not have, the assistant checks the release branch with `bin/factory preflight`, pushes a draft pull request after the operator's OK, and starts the final verify only after every platform job in CI is green.
 
 ## 6. The orchestrator must not stop
 
