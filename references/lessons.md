@@ -60,7 +60,7 @@ What happened:
 Why: nothing notified the operator, foreseeable decisions were asked when they became urgent, and the operator did not know that anything was waiting.
 
 What the factory does now:
-- a blocking question notifies at once (`bin/notify.sh`), and the status view says when everything waits on the operator;
+- a blocking question notifies at once (`bin/factory notify`), and the status view says when everything waits on the operator;
 - every question carries its options and a recommendation;
 - the decisions that the next hours will need are raised before the operator leaves;
 - non-blocking questions are decided by default and listed at the end;
@@ -211,7 +211,7 @@ What happened:
 - Two branch names were still on the remote, left by merged pull requests.
 - End-to-end builds moved the image tags that the operator's running environment used. The wrapper put them back every time, and that environment was never damaged.
 
-What the factory does now: exclusive resources run through `bin/with-lock.sh` with hooks that save and restore shared state, `bin/worktree.sh` refuses a branch name in use, and the plan forbids stash, plain copies and unpinned installs.
+What the factory does now: exclusive resources run through `bin/factory lock` with hooks that save and restore shared state, `bin/factory worktree` refuses a branch name in use, and the plan forbids stash, plain copies and unpinned installs.
 
 The round of 2026-11-26 left less behind, and still something: a backend of an early run that listened on `127.0.0.1` for 14 hours, a stand-in `ssh` that looped for 20 minutes, two files in `/tmp` and two in a folder of the operator's home. Each check of "nothing left running" had looked only for the processes of its own run. Three times an `rm` on a path held in a variable stopped at the approval of Claude Code, and was left to decline.
 
@@ -226,14 +226,14 @@ The round of 2026-11-27 had one lock for four uses: the end-to-end suite, `walde
 - A merge moved the head of the integration worktree one minute after the end-to-end suite had started there.
 - The build of the integration checks ran outside the lock. It rebuilt the output folder while the tester's instance served it, and the tester saw a page that was half built.
 
-So the build and the suite of a shared worktree run in one call of the lock. `bin/with-lock.sh` records the worktree of its command and the commit it is at, and `bin/factory status` lists a worktree whose head moved while the lock is held.
+So the build and the suite of a shared worktree run in one call of the lock. `bin/factory lock` records the worktree of its command and the commit it is at, and `bin/factory status` lists a worktree whose head moved while the lock is held.
 
 The round of 2026-12-02 (seven items on a greenfield desktop application) exercised the dirty-lock rule live and found two more failure modes:
-- A long mutation-testing command under a shared build-cache lock stopped before its post hook ran. `bin/with-lock.sh` marked the resource dirty in `incidents.log` (cleared in 7 minutes); zero agents retried on the dirty cache, and dependent items stopped cleanly with `BLOCKED`.
+- A long mutation-testing command under a shared build-cache lock stopped before its post hook ran. The lock wrapper marked the resource dirty in `incidents.log` (cleared in 7 minutes); zero agents retried on the dirty cache, and dependent items stopped cleanly with `BLOCKED`.
 - A UI integration test hung for 25 minutes on loopback sockets while holding the shared build lock behind an unguarded `| grep` pipe without `set -o pipefail`, silently blocking other items until manual `SIGTERM` freed the child so the post hook could run.
 - Locked-screen live GUI runs during item work returned `RESULT INCOMPLETE` and skipped real accessibility checks, hiding both a systemic accessibility gap (missed by 360 headless tests and 4 reviews) and a locked login Keychain in an SSH `Background` session until post-integration manual testing.
 
-So the dirty-lock rule moves here from section 12 with live round evidence; `bin/factory status` flags any lock held longer than `LOCK_STALE_MINUTES` (15 minutes by default, `FACTORY_LOCK_STALE_MIN`), `bin/with-lock.sh` gains `--run-timeout` so a hung command stops cleanly with its post hook intact (exit 124), the roles forbid unguarded `cmd | grep` without `pipefail` and reject skipped/incomplete live checks as a pass, and the setup interview checks host prerequisites (toolchain, disk, GUI display and Keychain access) before launching workers.
+So the dirty-lock rule moves here from section 12 with live round evidence; `bin/factory status` flags any lock held longer than `LOCK_STALE_MINUTES` (15 minutes by default, `FACTORY_LOCK_STALE_MIN`), `bin/factory lock` gains `--run-timeout` so a hung command stops cleanly with its post hook intact (exit 124), the roles forbid unguarded `cmd | grep` without `pipefail` and reject skipped/incomplete live checks as a pass, and the setup interview checks host prerequisites (toolchain, disk, GUI display and Keychain access) before launching workers.
 
 ## 8. What worked
 
@@ -289,14 +289,14 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 
 | Rule of `SKILL.md` | Held by | Text only | Backlog, or why no check can hold it |
 | --- | --- | --- | --- |
-| 1. The operator's answers are the critical path | `bin/notify.sh` tells the operator at once. `bin/factory status` says when nobody works and questions wait. `bin/factory metrics` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/factory metrics` show the result |
+| 1. The operator's answers are the critical path | `bin/factory notify` tells the operator at once. `bin/factory status` says when nobody works and questions wait. `bin/factory metrics` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/factory metrics` show the result |
 | 2. The team is sized on the queue | nothing | all of it | Backlog 1 |
 | 3. A specification is read critically before any code | `bin/factory approve` approves a design or a task plan only after a round 0 of the reviewer that found no blocker and no major, and only the text that round 0 read | the reading itself: two agents run every proof by hand; approving through the command, and not with Walden's own command | Backlog 2. No check for the last: Walden's command stays within reach of every agent |
-| 4. One writer per worktree, and never the operator's checkouts | `bin/worktree.sh` starts from the fetched base, refuses a branch name in use, and sets no upstream | the holder named in the board; no `git stash`; no plain copy of a worktree | Backlog 3, for the stash. For the holder, no check: git does not record which agent wrote |
-| 5. Exclusive resources go through the lock | `bin/with-lock.sh` and the hooks (with `--run-timeout` for commands that can hang). A holder that dies leaves the resource dirty: exit 76, a notification, and a line under Attention in every factory. `bin/factory status` says when the head of a worktree moved under the command that holds a lock there, and when a lock has been held longer than `LOCK_STALE_MINUTES` | running the command through the lock; building a shared worktree in the same call; writing the hooks as `hooks/README.md` asks | No check for the first two: the command belongs to the repository and stays portable, so it cannot refuse to run outside the lock. Backlog 4 and 5, for the lock itself, and 25 |
-| 6. Integrate early, and test the whole with fresh eyes | `bin/worktree.sh integration` makes the branch, without an upstream | when to start; a tester that built nothing | Backlog 6 |
+| 4. One writer per worktree, and never the operator's checkouts | `bin/factory worktree` starts from the fetched base, refuses a branch name in use, and sets no upstream | the holder named in the board; no `git stash`; no plain copy of a worktree | Backlog 3, for the stash. For the holder, no check: git does not record which agent wrote |
+| 5. Exclusive resources go through the lock | `bin/factory lock` and the hooks (with `--run-timeout` for commands that can hang). A holder that dies leaves the resource dirty: exit 76, a notification, and a line under Attention in every factory. `bin/factory status` says when the head of a worktree moved under the command that holds a lock there, and when a lock has been held longer than `LOCK_STALE_MINUTES` | running the command through the lock; building a shared worktree in the same call; writing the hooks as `hooks/README.md` asks | No check for the first two: the command belongs to the repository and stays portable, so it cannot refuse to run outside the lock. Backlog 4 and 5, for the lock itself, and 25 |
+| 6. Integrate early, and test the whole with fresh eyes | `bin/factory worktree integration` makes the branch, without an upstream | when to start; a tester that built nothing | Backlog 6 |
 | 7. The orchestrator never leaves work in flight with nothing to wake it | `bin/factory wait` returns for what concerns the orchestrator, and the assistant's wait reports an orchestrator that is free with no wait running. `bin/factory status` says when nobody works with items open, when the factory is paused, and when a commit of an open item has no line of its board after it for 15 minutes | starting the next wait | Backlog 7, 12 and 23 |
-| 8. Nothing leaves the machine without the operator's OK | `bin/worktree.sh` sets no upstream, so a bare `git push` has no target. `bin/factory preflight` refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale | pushing, opening pull requests, commenting; running the command before "ready" and before the push; what a commit message says; committing nothing after the final verify, which the plan names in a field | Backlog 8, 11 and 24 |
+| 8. Nothing leaves the machine without the operator's OK | `bin/factory worktree` sets no upstream, so a bare `git push` has no target. `bin/factory preflight` refuses a head that names this machine or the factory in a tracked file, that differs from its worktree, or whose Walden evidence is stale | pushing, opening pull requests, commenting; running the command before "ready" and before the push; what a commit message says; committing nothing after the final verify, which the plan names in a field | Backlog 8, 11 and 24 |
 | 9. The process changes by decision, not by drift | nothing | all of it | Backlog 9 and 26 |
 
 **Backlog:** what a script or a check could hold, and does not yet. A retrospective does not edit it. Whoever maintains the skill adds to it what they accept from the proposals of the rounds, "To propose to the skill" in each `RETRO.md`, and takes from it the next changes of the skill.
@@ -304,20 +304,20 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 1. `bin/factory status`: a line under Attention when three items have an approved specification and no implementer, and one when two implementers are free and features wait for their specification.
 2. A script that runs every proof of a task plan on the base, and expects each one to fail. Today the spec agent and the reviewer both do it by hand.
 3. `bin/factory status`: a line when the stash of a repository grew after the round started.
-4. A kernel lock for `bin/with-lock.sh`, and recovery without a command. Two waiters that find the same lock of a dead holder can both take it: read in the code, not reproduced.
+4. A kernel lock for `bin/factory lock`, and recovery without a command. Two waiters that find the same lock of a dead holder can both take it: read in the code, not reproduced.
 5. A model of the lock and its hooks, checked before two factories share a machine.
 6. `bin/factory status`: a line when two items are ready and no integration worktree exists.
 7. A watcher that prompts the orchestrator when nobody works and items are open. Today a person has to look.
 8. Pushes disabled in the agents' panes, by a git setting of the process.
 9. `bin/factory status`: a line when a role or the plan of a factory changed after its start, without a line under Decisions.
-10. `scripts/factory-init.sh` skips what is not a file in `scripts/`. A folder there, such as a `__pycache__`, stops it before it copies a script. The lint guards this repository, and an installed copy has no guard.
+10. `scripts/factory init` skips what is not a file in `scripts/`. A folder there, such as a `__pycache__`, stops it before it copies a script. The lint guards this repository, and an installed copy has no guard.
 11. `bin/factory status`: a line when an item is ready and its board has no line of `bin/factory preflight` at the commit its worktree is at. Today running the command is a sentence in the orchestrator's role. The command also does not read commit messages: a path there cannot be taken out by a later commit, so it has to be seen when the commit is made.
 12. A line of the board that a command can read for each hand-off: who was given which step, and when. `bin/factory status` sees a commit that no line follows, and not a step that was finished and logged and then waited for its next one: in one round five steps waited 27 to 42 minutes that way, and nothing showed them.
-13. `bin/notify.sh --needs-answer`: a field in `state/notifications.log` that says whether the operator must answer. Whoever filters that log by the words of a title loses a notification: one waited 20 minutes.
+13. `bin/factory notify` with a `--needs-answer` option: a field in `state/notifications.log` that says whether the operator must answer. Whoever filters that log by the words of a title loses a notification: one waited 20 minutes.
 14. `bin/factory status`: a line for two questions with the same number in `board/STATUS.md`. It happened twice in one round.
-15. `bin/wait.py`: refuse to run for an agent that is not the orchestrator. Two workers ran it, and disturbed its state.
+15. `bin/factory wait`: refuse to run for an agent that is not the orchestrator. Two workers ran it, and disturbed its state.
 16. A check of what a run left behind that compares the processes before and after it, by the folder of the factory and not by the name of the run. A backend lived 14 hours.
-17. `bin/agents.py`: an environment for the agents with `TMPDIR` inside the factory folder, so that a stray file or socket cannot land in `/tmp` or in a folder of the system.
+17. `bin/factory agents`: an environment for the agents with `TMPDIR` inside the factory folder, so that a stray file or socket cannot land in `/tmp` or in a folder of the system.
 18. A dry run of the manual checklist by the reviewer against the designs, before the tester's first session: 4 steps were corrected after use.
 19. A fixed format for `board/integration.md`, written by a script from the merge. The format drifted after the third integration, when the checks passed to an implementer.
 20. `bin/factory metrics` counted 12 clean delta passes where the boards had 14: its pattern misses two wordings.

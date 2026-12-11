@@ -1,6 +1,6 @@
 # Hooks of the exclusive resources
 
-`bin/with-lock.sh <resource> -- <command>` sources two optional files around the command, in its own shell:
+`bin/factory lock <resource> -- <command>` sources two optional files around the command, in a bash shell:
 
 - `hooks/<resource>.pre.sh`, before the command: export what the command needs, and save the shared state it is going to overwrite;
 - `hooks/<resource>.post.sh`, after the command, whatever its outcome: put that state back.
@@ -9,7 +9,7 @@ Both run while the lock is held, so they never race with another agent.
 
 ## A hook must survive the death of its shell
 
-A holder can be killed, and the machine can restart, between the two hooks. The shared state is then what the command left, and the shell that knew how to put it back is gone. `with-lock.sh` does not let the next command run on that: it marks the resource dirty, tells the operator, and exits 76. It does so until `bin/with-lock.sh <resource> --recover` runs the post hook again, in a new shell. Write the hooks so that this works:
+A holder can be killed, and the machine can restart, between the two hooks. The shared state is then what the command left, and the shell that knew how to put it back is gone. `bin/factory lock` does not let the next command run on that: it marks the resource dirty, tells the operator, and exits 76. It does so until `bin/factory lock <resource> --recover` runs the post hook again, in a new shell. Write the hooks so that this works:
 
 - **Keep what the pre hook saves in `$LOCK_STATE`.** It is a folder inside the lock, and it outlives the shell. A variable or a `mktemp` file does not: with those, `--recover` refuses, and a person has to put the state back by hand before `--clear`.
 - **The post hook reads only `$LOCK_STATE`.** In a recovery it has `$ROOT`, `$RES`, `$LOCK_STATE` and the values of `factory.env`, and nothing that the pre hook set.
@@ -51,6 +51,6 @@ fi
 [ "$failed" = 0 ]
 ```
 
-An agent then runs `bin/with-lock.sh e2e -- <the end-to-end command>`, or `BACKEND_DIR=<its worktree> bin/with-lock.sh e2e -- walden task complete <feature> <id>` when the item changes the backend.
+An agent then runs `bin/factory lock e2e -- <the end-to-end command>`, or `BACKEND_DIR=<its worktree> bin/factory lock e2e -- walden task complete <feature> <id>` when the item changes the backend.
 
 Keep cleaning out of the hooks unless the plan allows it: removing images, containers or volumes that another agent or the operator still uses is worse than a full disk.

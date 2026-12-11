@@ -20,7 +20,7 @@ The retrospective proposes, and the operator decides. It changes no repository, 
 
 ### The factory's ladder
 
-1. **A script that does it, or refuses it.** `bin/worktree.sh` refuses a branch name that is in use. `bin/with-lock.sh` exits 76 on a resource that was left dirty.
+1. **A command that does it, or refuses it.** `bin/factory worktree` refuses a branch name that is in use. `bin/factory lock` exits 76 on a resource that was left dirty.
 2. **A line under Attention in `bin/factory status`,** for what a command can see and cannot prevent: a worktree that moved after its review, a factory where nobody works.
 3. **A field in a template:** of the board, of `PLAN.md`, of `RETRO.md`. An empty field is seen. A missing sentence is not.
 4. **A sentence in a role, last.** Nothing fails when an agent skips it, and a role has a limit of lines: a sentence that goes in pushes another one out.

@@ -401,7 +401,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 					Mark:  &mark,
 				})
 				data.Attention = append(data.Attention, fmt.Sprintf(
-					"%s was left dirty: nobody can use it until `bin/with-lock.sh %s --recover`, or `--clear` after its shared state was put back by hand",
+					"%s was left dirty: nobody can use it until `bin/factory lock %s --recover`, or `--clear` after its shared state was put back by hand",
 					lk.Name, lk.Name))
 				continue
 			}

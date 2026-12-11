@@ -149,7 +149,7 @@ Start from this, and adjust to the queue:
 
 ## 5. Writing the plan
 
-`scripts/factory-init.sh <factory-dir> --name "<round>" --prefix <prefix>` creates the folder, with `PLAN.md` from the template and the agent names already prefixed. Fill every `<…>`:
+`scripts/factory init <factory-dir> --name "<round>" --prefix <prefix>` creates the folder, with `PLAN.md` from the template and the agent names already prefixed. Fill every `<…>`:
 
 - **Write commands, not descriptions.** "Run the unit tests" makes each agent guess; the exact command does not.
 - **Write what an agent cannot guess:** the environment variable that makes a suite fail, the generated file that is never edited, how a worktree gets its dependencies, the command that would erase the operator's data.
@@ -163,7 +163,7 @@ Start from this, and adjust to the queue:
 - **Check host prerequisites before starting workers.** Confirm the installed toolchain meets each repository's minimum version, free disk has headroom for builds, and — when the round verifies a GUI or Keychain-backed application live — that the agents' session can reach an unlocked display and Keychain (an SSH `Background` session on macOS cannot write to a locked login Keychain).
 - **Copy the goal** into `RETRO.md`, "Goal and cost", and what the round has to judge into "To judge in this round": the actions of the last retrospective, the rules of `references/lessons.md`, section 12, and each skill that the operator added for a framework, with the agents that have it. The number that judges a skill is how many times its agents loaded it. On Claude Code, a session records the load of an installed skill as a call of the Skill tool.
 
-Then fill `team.tsv`, with one row per agent, its CLI, its model and its skills, and `factory.env`, with the branch prefix and the tab label. `bin/agents.py up --dry-run`, run inside Herdr, confirms that the names are free and that each CLI finds the skills of its rows, before anything starts.
+Then fill `team.tsv`, with one row per agent, its CLI, its model and its skills, and `factory.env`, with the branch prefix and the tab label. `bin/factory agents up --dry-run`, run inside Herdr, confirms that the names are free and that each CLI finds the skills of its rows, before anything starts.
 
 ## 6. The OK
 

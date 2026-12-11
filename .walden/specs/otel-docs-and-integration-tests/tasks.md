@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:04Z
-last_modified: 2026-12-11T01:54:41Z
+last_modified: 2026-12-11T02:13:55Z
 approved_fingerprint: sha256:c921e397c2abda1d3891ad35b7ab1fba6cba0b7b1ae28900afdef4c3ef11b5ee
 source_design_approved_at: 2026-12-11T01:27:31Z
 source_design_fingerprint: sha256:4d77d2876757e4a633ebb5d24704876492d42f3095f19e2451607e647b50ef55
@@ -402,7 +402,7 @@ Conventions of every task below:
       covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R6.AC8", "R6.AC9", "R6.AC10", "R7.AC1", "R7.AC2", "R7.AC3", "R7.AC4", "R7.AC5", "R7.AC6", "NFR2", "NFR3"]
       timeout: 15m
 
-- [ ] 15. Remove the 8 stage-3 scripts and 6 Bash test files atomically with updating docs, roles, templates, `tests/lint.sh`, `tests/lint.test.sh`, `scripts/telemetry.py`, and `internal/status/status.go` (revision `setup-out`)
+- [x] 15. Remove the 8 stage-3 scripts and 6 Bash test files atomically with updating docs, roles, templates, `tests/lint.sh`, `tests/lint.test.sh`, `scripts/telemetry.py`, and `internal/status/status.go` (revision `setup-out`)
   - Requirements: `R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `C2`, `C4`, `C5`
   - Design: Architecture (revision `setup-out`, "`tests/lint.sh`", "`tests/lint.test.sh`", stage-3 preflight gate), Verification Plan, Testability Matrix (`R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`)
   - Notes: Complete after task 14, `board-views` task 10, `factory-checks` task 9, `factory-close` task 8, `script-event-hooks` task 28, `factory-metrics-and-lifecycle` task 27, and `agent-session-tracing` task 24 so every surviving test already runs on `bin/factory`. Perform the removal and document/lint updates together in one atomic transition so `tests/lint.sh` passes immediately:

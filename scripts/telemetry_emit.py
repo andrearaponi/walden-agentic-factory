@@ -76,7 +76,7 @@ def _pane_agent(panes, pane):
 
 
 def _lock_parties(plain, attrs):
-    """The agent of a call of bin/with-lock.sh and of the holder it found, from pane= and holder-*=.
+    """The agent of a call of bin/factory lock and of the holder it found, from pane= and holder-*=.
     Of a holder of another factory only that fact is said."""
     pane, holder_root = plain.get("pane"), plain.get("holder-root")
     if not pane and not holder_root:

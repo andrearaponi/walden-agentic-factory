@@ -459,7 +459,7 @@ def read_items():
 
 
 def _read_table(path, role):
-    """{name: column 2} of team.tsv (role=True) or state/panes.tsv, read as scripts/agents.py reads them."""
+    """{name: column 2} of team.tsv (role=True) or state/panes.tsv, read as bin/factory agents reads them."""
     table = {}
     try:
         with open(path, encoding="utf-8") as handle:

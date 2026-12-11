@@ -65,8 +65,8 @@ A round has two folders, both outside every repository of the product.
 
 ```bash
 SKILL=<the folder of this skill>
-"$SKILL/scripts/factory-init.sh" --new-product <product-dir>
-"$SKILL/scripts/factory-init.sh" --new-product <product-dir> --from <the factory folder of that round>
+"$SKILL/scripts/factory" init --new-product <product-dir>
+"$SKILL/scripts/factory" init --new-product <product-dir> --from <the factory folder of that round>
 ```
 
 The second command lists what only a person can decide: read the list with the operator. In the files of `<product-dir>/factory/` the folder of a round is written `{{FACTORY}}`, its name `{{NAME}}`, and an agent `{{PREFIX}}reviewer`: each round fills in its own. Keep them when you edit those files.
@@ -74,7 +74,7 @@ The second command lists what only a person can decide: read the list with the o
 **The factory folder** is the work folder of one round, made from this skill and from the product:
 
 ```bash
-"$SKILL/scripts/factory-init.sh" <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>
+"$SKILL/scripts/factory" init <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>
 cd <factory-dir>
 ```
 
@@ -88,15 +88,15 @@ Fill from the interview. What lasts is written in the product, with the operator
 - `checks/`: what only this product needs to see or to refuse. `bin/factory status` puts the lines of a status check under Attention, and `bin/factory preflight` lets a delivery check refuse a head (`checks/README.md` has an example of each). They last too: `factory/checks/`.
 - `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, which the product keeps in `rounds/`, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
 
-Several factories can work on one machine, in the same Herdr session. Each has its own folder, its own tab and its own agent names: `<prefix>-orchestrator`, `<prefix>-spec` and so on. `bin/agents.py` refuses a name that another agent of the session already uses, and treats as its own only the agents it started. What the factories share is the machine: its capacity, and the locks of the exclusive resources, which are machine-wide.
+Several factories can work on one machine, in the same Herdr session. Each has its own folder, its own tab and its own agent names: `<prefix>-orchestrator`, `<prefix>-spec` and so on. `bin/factory agents` refuses a name that another agent of the session already uses, and treats as its own only the agents it started. What the factories share is the machine: its capacity, and the locks of the exclusive resources, which are machine-wide.
 
 Then start:
 
 ```bash
-bin/worktree.sh main <repo> <checkout>       # once per repository: a clean checkout of the base
-bin/agents.py up --dry-run                   # the commands it will run, and that the names are free
-bin/agents.py up                             # a new Herdr tab with the team
-bin/agents.py list                           # the names to use with herdr
+bin/factory worktree main <repo> <checkout>  # once per repository: a clean checkout of the base
+bin/factory agents up --dry-run              # the commands it will run, and that the names are free
+bin/factory agents up                        # a new Herdr tab with the team
+bin/factory agents list                      # the names to use with herdr
 herdr agent prompt <prefix>-orchestrator "Read <factory-dir>/PLAN.md and start."
 ```
 
@@ -110,7 +110,7 @@ The factory now works by itself. Its state is a log of events, `board/events.jso
 - **Check before you ask.** Before a question reaches the operator, verify what you can verify yourself, and say what you found. A recommendation with its evidence gets a one-word answer.
 - **Record the answers.** `bin/factory answer <n> --text "<the answer>" --by operator`, with `--changed` when it is not the recommended one. The command tells the orchestrator.
 - **Approve through the command.** When the plan gives you the phase approvals: `bin/factory approve <item> <phase>`. It approves a design or a task plan only after the reviewer's round 0, and only the text that round 0 read. When it refuses, the phase goes to the reviewer first.
-- **Scale the team.** When items with an approved specification wait for an implementer: `bin/agents.py add implementer3 --like implementer`, then tell the orchestrator. When implementers wait for specifications: `bin/agents.py add spec2 --like spec`. `bin/agents.py remove <name>` when its queue is empty. The script takes the names with or without the factory's prefix.
+- **Scale the team.** When items with an approved specification wait for an implementer: `bin/factory agents add implementer3 --like implementer`, then tell the orchestrator. When implementers wait for specifications: `bin/factory agents add spec2 --like spec`. `bin/factory agents remove <name>` when its queue is empty. The command takes the names with or without the factory's prefix.
 - **Watch for stalls.** Nobody working while items are open means the orchestrator ended its turn with no wait running: prompt it with what has finished. An agent in the `blocked` state has a question in its pane: read it and bring it to the operator.
 - **Stop and resume.** To stop the factory, for the night, a restart or a budget that is reached, have the orchestrator hold: the workers leave a `wip:` commit and a Handover on the item's board. After a stop of any kind, start the agents that are not running, and have the orchestrator resume from the boards. After a usage limit of the session the workers go on by themselves at the reset; the orchestrator, when its turn ended there, needs that prompt.
 - **Change the process only by a decision of the operator.** Update `PLAN.md`, record it with `bin/factory decide --by operator` and `bin/factory signal`, and tell the orchestrator.
@@ -145,7 +145,7 @@ When the round is over:
 3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook, a check or a script of its own, a field or a line of its plan, and a sentence in a role last.
 4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product is written in it, in step 6.
 5. Never edit this skill: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. Write what the round would teach the skill in `RETRO.md`, "To propose to the skill": each lesson with its evidence, and with the script, the check or the text that could hold it. Propose a lesson only when it will still hold in six months and would change what an agent does. A rule of the skill that the round judged goes there too, with its number. Show the list to the operator. Whether a proposal reaches the people who maintain the skill is the operator's decision: after their OK, an issue in the repository of the skill, https://github.com/andrearaponi/walden-agentic-factory.
-6. Close the round. A product that has no factory yet gets one out of this round first: `factory-init.sh --new-product <product-dir> --from <factory-dir>`. Write in the factory of the product what the actions change: edit its file in `<product-dir>/factory/`, or bring a file that this round changed or wrote with `factory-init.sh --take <path> --from <factory-dir> --product <product-dir>` (pass `--update` when `<product-dir>/factory/` already has that file), which puts the placeholders back. A lesson about working on the product is a row of its `LESSONS.md`. Then run `bin/factory close`, with `--product <product-dir>` in a folder that was made without one. It keeps `RETRO.md`, the plan and the numbers of the round in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. Show that list to the operator. After their OK, stop the agents (`bin/factory agents remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs. While telemetry is enabled, the first run of `bin/factory close` names on standard error each Claude Code agent whose session is still open: the cost of the sessions still open is written when their agents stop, and reaches the export of the second run, after `bin/factory agents remove`. Show the operator what changed in the product folder, and commit it there after their OK.
+6. Close the round. A product that has no factory yet gets one out of this round first: `scripts/factory init --new-product <product-dir> --from <factory-dir>`. Write in the factory of the product what the actions change: edit its file in `<product-dir>/factory/`, or bring a file that this round changed or wrote with `scripts/factory init --take <path> --from <factory-dir> --product <product-dir>` (pass `--update` when `<product-dir>/factory/` already has that file), which puts the placeholders back. A lesson about working on the product is a row of its `LESSONS.md`. Then run `bin/factory close`, with `--product <product-dir>` in a folder that was made without one. It keeps `RETRO.md`, the plan and the numbers of the round in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. Show that list to the operator. After their OK, stop the agents (`bin/factory agents remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs. While telemetry is enabled, the first run of `bin/factory close` names on standard error each Claude Code agent whose session is still open: the cost of the sessions still open is written when their agents stop, and reaches the export of the second run, after `bin/factory agents remove`. Show the operator what changed in the product folder, and commit it there after their OK.
 
 ## What holds a factory together
 
@@ -163,26 +163,19 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 
 ## Scripts
 
-`scripts/factory-init.sh` copies the others into the factory's `bin/`, so that the agents call them by a fixed path, and puts next to them `bin/factory`, the program built from `cmd/factory`. Each prints its usage with `--help`.
+`scripts/factory init` copies itself and the Python scripts into the factory's `bin/`, so that the agents call them by a fixed path. Each prints its usage with `--help`.
 
 | Script | Used by | What it does |
 | --- | --- | --- |
-| `scripts/factory-init.sh` | you | creates the factory folder of a round, from `assets/factory/` and from the factory of the product (`--product`); makes the factory of a product (`--new-product`, also `--from` the folder of a round), brings a file of a round into it (`--take`), and merges into it what the skill changed (`--update-product`) |
-| `bin/agents.py` | you | `up`, `add`, `remove`, `list`: the agents and their panes in Herdr; refuses a name already used in the session, and a row that would start an agent of pi or of Claude Code without its role; gives each agent only the skills of its row |
-| `bin/worktree.sh` | orchestrator, you | `main`, `add`, `integration`, `list`: worktrees and their branches; refuses a branch name already in use |
-| `bin/factory` | every agent, you | writes the log of the round and the boards made from it (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `signal`, and the rest) and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
-| `bin/wait.py` | orchestrator | the fallback of `bin/factory wait`: waits until an agent stops working or a board says DONE or BLOCKED |
-| `bin/notify.sh` | orchestrator, you | tells the operator that a decision waits |
-| `bin/with-lock.sh` | workers; you, to recover | runs a command while holding an exclusive resource of the machine, with pre and post hooks; calls that wait get the lock first come, first served, a call that asks again after a release goes behind them, and a waiting call that has ended loses its turn; `--timeout` bounds the wait for the lock to the second, whatever `--poll` is; `--run-timeout` ends a command that can hang, with its whole process group, so the post hook still runs; `--recover` and `--clear` free a resource that a dead holder left dirty |
+| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), and operator notifications (`notify`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
 | `bin/session-costs.py` | you | what each agent used and cost, read from the sessions of pi and of Claude Code; `--since` for what was used after a time |
-| `bin/telemetry.py` | the other scripts, you | sends what a round does to an OpenTelemetry collector, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: `--once` sends the spool once, `--daemon` keeps sending (`bin/agents.py up` starts it), `--stop` ends it, `--status` tells its state, `--sample` reads the boards and `bin/factory status --json` into the spool once. Its code is in the modules `bin/telemetry_*.py` next to it, which it imports and nobody runs |
-| `bin/telemetry-hook.sh` | `bin/with-lock.sh`, `bin/notify.sh` | a file that these scripts source and nobody runs, so it has no `--help`: it appends a record to the spool without touching the network, and does nothing when telemetry is off |
+| `bin/telemetry.py` | `bin/factory`, you | sends what a round does to an OpenTelemetry collector, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: `--once` sends the spool once, `--daemon` keeps sending (`bin/factory agents up` starts it), `--stop` ends it, `--status` tells its state, `--sample` reads the boards and `bin/factory status --json` into the spool once. Its code is in the modules `bin/telemetry_*.py` next to it, which it imports and nobody runs |
 
 Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`. Sending it to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator, as rule 8 says. [references/running.md](references/running.md), section 11, has the settings, the daemon, and every name that a round exports.
 
 ## Borrowed skills
 
-`assets/factory/skills/` holds procedures taken from someone else's practice and adapted. `scripts/factory-init.sh` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed.
+`assets/factory/skills/` holds procedures taken from someone else's practice and adapted. `scripts/factory init` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed.
 
 | Skill | Used by | For |
 | --- | --- | --- |
