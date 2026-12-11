@@ -1030,7 +1030,7 @@ func TestHooks_R2_AC6_UnwritableStatePreservesStdout(t *testing.T) {
 	if strings.TrimSpace(en["lock"].stdout) != "cmd-out" {
 		t.Fatalf("lock stdout = %q, want \"cmd-out\"", en["lock"].stdout)
 	}
-	for _, cmd := range []string{"approve", "preflight", "agents", "close"} {
+	for _, cmd := range []string{"approve", "preflight", "notify", "agents", "close"} {
 		if strings.TrimSpace(en[cmd].stdout) == "" {
 			t.Fatalf("%s had empty stdout", cmd)
 		}
@@ -1357,6 +1357,7 @@ func TestHooks_R3_AC4_LockSpanStatusCodes(t *testing.T) {
 
 	hf.run([]string{"lock", "s-ok", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	hf.run([]string{"lock", "s-fail", "--factory", hf.dir, "--", "sh", "-c", "exit 7"}, hooksCLIOpts{Zone: time.UTC})
+	runTimeoutLockWithClock(t, hf, "s-to", "", []string{"sleep", "60"})
 	hf.export(t)
 
 	got := map[string]string{}
@@ -1364,8 +1365,8 @@ func TestHooks_R3_AC4_LockSpanStatusCodes(t *testing.T) {
 		res := telemetrytest.AttrMap(sp["attributes"])["lock.resource"]["stringValue"].(string)
 		got[res] = sp["status"].(map[string]any)["code"].(json.Number).String()
 	}
-	if got["s-ok"] != "1" || got["s-fail"] != "2" {
-		t.Fatalf("status codes = %v, want s-ok=1 s-fail=2", got)
+	if got["s-ok"] != "1" || got["s-fail"] != "2" || got["s-to"] != "2" {
+		t.Fatalf("status codes = %v, want s-ok=1 s-fail=2 s-to=2", got)
 	}
 }
 
@@ -1545,6 +1546,11 @@ func TestHooks_R3_AC11_LockCommandCaptureGating(t *testing.T) {
 			if _, ok := a["command"]; ok {
 				t.Fatalf("metadata mode unexpectedly exported command attr: %#v", a["command"])
 			}
+			for _, req := range col.Requests() {
+				if strings.Contains(string(req.RawBody), marker) {
+					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
+				}
+			}
 		}
 	}
 }
@@ -1640,12 +1646,17 @@ func TestHooks_R3_AC13_HolderSignalsRecordExitCode(t *testing.T) {
 				Stdout:  io.Discard, Stderr: io.Discard, Signals: sigCh, Notify: func(string, string) {},
 			})
 		}()
-		deadline := time.Now().Add(2 * time.Second)
+		readyOK := false
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(readyFile); err == nil {
+				readyOK = true
 				break
 			}
 			runtimeGosched()
+		}
+		if !readyOK {
+			t.Fatalf("%s: ready file %s was not created within 10s", tc.res, readyFile)
 		}
 		sigCh <- tc.sig
 		if rc := <-done; rc != tc.want {
@@ -1792,11 +1803,16 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 			Stdout:  io.Discard, Stderr: io.Discard, Signals: sigH, Notify: func(string, string) {},
 		})
 	}()
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+	readyOK := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if _, err := os.Stat(ready); err == nil {
+			readyOK = true
 			break
 		}
 		runtimeGosched()
+	}
+	if !readyOK {
+		t.Fatalf("o-hsig: ready file %s was not created within 10s", ready)
 	}
 	sigH <- syscall.SIGTERM
 	<-d4
@@ -2069,6 +2085,11 @@ func TestHooks_R4_AC4_IncidentDetailCaptureGating(t *testing.T) {
 			if _, ok := a["lock.incident.detail"]; ok {
 				t.Fatalf("metadata mode unexpectedly exported lock.incident.detail: %#v", a["lock.incident.detail"])
 			}
+			for _, req := range col.Requests() {
+				if strings.Contains(string(req.RawBody), marker) {
+					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
+				}
+			}
 		}
 	}
 }
@@ -2194,22 +2215,33 @@ func TestHooks_R10_AC4_LockHistogramBoundsBucketsAndSeriesContinuity(t *testing.
 	wantBounds := `[0.1,1,5,15,30,60,120,300,600,900,1800,3600]`
 	waitM := filterMetricsByName(col, "factory.lock.wait.duration")[0]
 	heldM := filterMetricsByName(col, "factory.lock.held.duration")[0]
+	if waitM["unit"] != "s" || heldM["unit"] != "s" {
+		t.Fatalf("units = (%v, %v), want (\"s\", \"s\")", waitM["unit"], heldM["unit"])
+	}
 
 	waitHist := waitM["histogram"].(map[string]any)
 	if waitHist["aggregationTemporality"].(json.Number).String() != "1" {
-		t.Fatalf("temporality = %v, want 1", waitHist["aggregationTemporality"])
+		t.Fatalf("wait temporality = %v, want 1", waitHist["aggregationTemporality"])
 	}
 	waitDP1 := waitHist["dataPoints"].([]any)[0].(map[string]any)
 	gotBounds, _ := json.Marshal(waitDP1["explicitBounds"])
 	if string(gotBounds) != wantBounds {
-		t.Fatalf("explicitBounds = %s, want %s", gotBounds, wantBounds)
+		t.Fatalf("wait explicitBounds = %s, want %s", gotBounds, wantBounds)
 	}
 	gotWaitBuckets, _ := json.Marshal(waitDP1["bucketCounts"])
 	wantWaitBuckets := `["0","1","1","0","0","0","0","0","0","0","0","0","0"]`
 	if string(gotWaitBuckets) != wantWaitBuckets {
 		t.Fatalf("wait bucketCounts = %s, want %s", gotWaitBuckets, wantWaitBuckets)
 	}
-	heldDP1 := heldM["histogram"].(map[string]any)["dataPoints"].([]any)[0].(map[string]any)
+	heldHist := heldM["histogram"].(map[string]any)
+	if heldHist["aggregationTemporality"].(json.Number).String() != "1" {
+		t.Fatalf("held temporality = %v, want 1", heldHist["aggregationTemporality"])
+	}
+	heldDP1 := heldHist["dataPoints"].([]any)[0].(map[string]any)
+	gotHeldBounds, _ := json.Marshal(heldDP1["explicitBounds"])
+	if string(gotHeldBounds) != wantBounds {
+		t.Fatalf("held explicitBounds = %s, want %s", gotHeldBounds, wantBounds)
+	}
 	gotHeldBuckets, _ := json.Marshal(heldDP1["bucketCounts"])
 	wantHeldBuckets := `["0","0","2","0","0","0","0","0","0","0","0","0","0"]`
 	if string(gotHeldBuckets) != wantHeldBuckets {
@@ -2635,6 +2667,11 @@ func TestHooks_R7_AC3_NotifyBodyCaptureGating(t *testing.T) {
 		} else {
 			if _, ok := a["notify.body"]; ok {
 				t.Fatalf("metadata mode unexpectedly exported notify.body: %#v", a["notify.body"])
+			}
+			for _, req := range col.Requests() {
+				if strings.Contains(string(req.RawBody), marker) {
+					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
+				}
 			}
 		}
 	}

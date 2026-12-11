@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -238,14 +239,21 @@ func TestHooks_R11_AC1_UnpushedCommitsEmitLogs(t *testing.T) {
 	cf := newCommitFactory(t)
 	col := telemetrytest.NewCollector(t)
 	wt := cf.addWorktree(t, "repo", "feat", "feat")
-	cf.commitFile(t, wt, "a.txt", "one\n", "first", 1764843001)
-	cf.commitFile(t, wt, "b.txt", "two\n", "second", 1764843002)
+	sha1 := cf.commitFile(t, wt, "a.txt", "one\n", "first", 1764843001)
+	sha2 := cf.commitFile(t, wt, "b.txt", "two\n", "second", 1764843002)
 
 	if err := cf.exportWith(t, col, "metadata", nil); err != nil {
 		t.Fatal(err)
 	}
-	if logs := commitLogs(col); len(logs) != 2 {
+	logs := commitLogs(col)
+	if len(logs) != 2 {
 		t.Fatalf("got %d factory.git.commit logs, want 2", len(logs))
+	}
+	// Oldest-first export order (commits.go:429).
+	r0 := telemetrytest.AttrMap(logs[0]["attributes"])["vcs.ref.head.revision"]["stringValue"]
+	r1 := telemetrytest.AttrMap(logs[1]["attributes"])["vcs.ref.head.revision"]["stringValue"]
+	if r0 != sha1 || r1 != sha2 {
+		t.Fatalf("commit order = [%v, %v], want oldest-first [%s, %s]", r0, r1, sha1, sha2)
 	}
 }
 
@@ -445,6 +453,42 @@ func TestHooks_R11_AC9_FirstParentOwnershipAndTracePlacement(t *testing.T) {
 	}
 	if byRev[shaMerge]["traceId"] != wantTraceRound {
 		t.Fatalf("_integration merge traceId = %v, want round traceId %s", byRev[shaMerge]["traceId"], wantTraceRound)
+	}
+
+	// Pass 2 fallback (ownOnly=false): commit on a branch with NO worktree under wt/, merged via --no-ff
+	// into two worktrees -> must be exported and attributed to the first worktree in path order (aaa-holder).
+	gitRun(t, cf.checkout, nil, "checkout", "-b", "orphan-br", "origin/main")
+	shaOrphan := cf.commitFile(t, cf.checkout, "orphan.txt", "orphan\n", "orphan branch commit", 1764843030)
+	gitRun(t, cf.checkout, nil, "checkout", "main")
+
+	wtFirst := cf.addWorktree(t, "repo", "aaa-holder", "aaa-holder")
+	wtSecond := cf.addWorktree(t, "repo", "zzz-holder", "zzz-holder")
+	cf.addItem(t, "A1", "repo", "wt/repo/aaa-holder", "aaa-holder", "wf-impl")
+	cf.addItem(t, "Z1", "repo", "wt/repo/zzz-holder", "zzz-holder", "wf-impl2")
+	mergeEnv := []string{"GIT_AUTHOR_DATE=1764843040 +0000", "GIT_COMMITTER_DATE=1764843040 +0000"}
+	gitRun(t, wtFirst, mergeEnv, "merge", "--no-ff", "-m", "merge orphan into aaa", "orphan-br")
+	gitRun(t, wtSecond, mergeEnv, "merge", "--no-ff", "-m", "merge orphan into zzz", "orphan-br")
+
+	col.Reset()
+	if err := cf.exportWith(t, col, "metadata", nil); err != nil {
+		t.Fatal(err)
+	}
+	byRev2 := map[string]map[string]any{}
+	for _, lg := range commitLogs(col) {
+		a := telemetrytest.AttrMap(lg["attributes"])
+		byRev2[a["vcs.ref.head.revision"]["stringValue"].(string)] = lg
+	}
+	orphanLog, ok := byRev2[shaOrphan]
+	if !ok {
+		t.Fatalf("pass-2 fallback commit %s was dropped (expected export via first path-ordered worktree)", shaOrphan)
+	}
+	wantTraceA1 := indTraceID(cf.dir, "r-commits", "A1")
+	if orphanLog["traceId"] != wantTraceA1 {
+		t.Fatalf("pass-2 commit traceId = %v, want A1 traceId %s", orphanLog["traceId"], wantTraceA1)
+	}
+	orphanAttrs := telemetrytest.AttrMap(orphanLog["attributes"])
+	if orphanAttrs["factory.item.id"]["stringValue"] != "A1" {
+		t.Fatalf("pass-2 commit factory.item.id = %#v, want A1", orphanAttrs["factory.item.id"])
 	}
 }
 
@@ -950,6 +994,71 @@ func TestHooks_CommitsNoOpAndSymlinkGuard(t *testing.T) {
 	if _, hasItem := attrs["factory.item.id"]; hasItem {
 		t.Fatalf("outside-factory symlink was falsely attributed to item: %#v", attrs["factory.item.id"])
 	}
+	// Direct symlink guard in resolveItemAndAgent (even when wtTop is passed uncanonicalized).
+	if snap, err := (&round.Folder{Dir: cf.dir}).ReadLog(); err != nil {
+		t.Fatal(err)
+	} else if gotItem, gotAgent := resolveItemAndAgent(evalPath(cf.dir), linkPath, snap.State); gotItem != "" || gotAgent != "" {
+		t.Fatalf("resolveItemAndAgent on outside symlink = (%q, %q), want (\"\", \"\")", gotItem, gotAgent)
+	}
+
+	// 4. Non-worktree subdirectory guard (evalPath(top) != evalPath(folder)):
+	// symlink wt/repo/sublink -> subdirectory inside an external git checkout must emit 0 logs.
+	subExt := filepath.Join(t.TempDir(), "sub-ext-wt")
+	gitRun(t, cf.checkout, nil, "worktree", "add", "-b", "sub-ext-br", subExt, "origin/main")
+	subDir := filepath.Join(subExt, "nested")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cf.commitFile(t, subExt, "nested/f.txt", "nested\n", "nested commit", 1764843025)
+	subLink := filepath.Join(cf.dir, "wt", "repo", "sublink")
+	if err := os.Symlink(subDir, subLink); err != nil {
+		t.Fatal(err)
+	}
+	col.Reset()
+	if err := cf.exportWith(t, col, "metadata", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(commitLogs(col)) != 0 {
+		t.Fatalf("non-worktree subdirectory emitted %d commit logs, want 0", len(commitLogs(col)))
+	}
+
+	// 5. cleanGitEnv strips all five GIT_* hook vars and adds GIT_OPTIONAL_LOCKS=0,
+	// and real export succeeds even when GIT_DIR/GIT_WORK_TREE point to nonexistent paths.
+	cleaned := cleanGitEnv([]string{
+		"PATH=/usr/bin",
+		"GIT_DIR=/bad/dir",
+		"GIT_WORK_TREE=/bad/wt",
+		"GIT_INDEX_FILE=/bad/idx",
+		"GIT_COMMON_DIR=/bad/common",
+		"GIT_OBJECT_DIRECTORY=/bad/obj",
+		"GIT_OPTIONAL_LOCKS=1",
+	})
+	sawOptLocks := false
+	for _, kv := range cleaned {
+		for _, forbidden := range []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_COMMON_DIR=", "GIT_OBJECT_DIRECTORY="} {
+			if strings.HasPrefix(kv, forbidden) {
+				t.Fatalf("cleanGitEnv failed to strip %s: %v", forbidden, cleaned)
+			}
+		}
+		if kv == "GIT_OPTIONAL_LOCKS=0" {
+			sawOptLocks = true
+		}
+	}
+	if !sawOptLocks {
+		t.Fatalf("cleanGitEnv missing GIT_OPTIONAL_LOCKS=0: %v", cleaned)
+	}
+	wtClean := cf.addWorktree(t, "repo", "env-clean", "env-clean")
+	shaClean := cf.commitFile(t, wtClean, "env.txt", "ok\n", "env clean commit", 1764843028)
+	t.Setenv("GIT_DIR", "/nonexistent-git-dir")
+	t.Setenv("GIT_WORK_TREE", "/nonexistent-wt")
+	col.Reset()
+	if err := cf.exportWith(t, col, "metadata", nil); err != nil {
+		t.Fatalf("export with poisoned GIT_DIR/GIT_WORK_TREE failed: %v", err)
+	}
+	envLogs := commitLogs(col)
+	if len(envLogs) != 1 || telemetrytest.AttrMap(envLogs[0]["attributes"])["vcs.ref.head.revision"]["stringValue"] != shaClean {
+		t.Fatalf("expected clean commit %s exported despite poisoned GIT_DIR, got %+v", shaClean, envLogs)
+	}
 }
 
 func TestHooks_CommitsBatchAndEdgeGuards(t *testing.T) {
@@ -1054,12 +1163,19 @@ func TestHooks_CommitsBatchAndEdgeGuards(t *testing.T) {
 		t.Fatalf("65x65KiB commits batch sizes = %v, want [64, 1]", got)
 	}
 
-	// 3. Empty and uint64-overflowing %ct skip cleanly without panicking or emitting.
+	// 3. Empty, uint64-overflowing, and sec*1e9-overflowing %ct skip cleanly without panicking or emitting;
+	// maxCommitUnixSec (18446744073) is accepted while maxCommitUnixSec+1 (18446744074) is rejected.
 	if _, ok := parseCommits([]byte("\x1e" + strings.Repeat("a", 40) + "\x1f\x1f\x1fempty-ts\n")); ok {
 		t.Fatal("parseCommits accepted empty committer timestamp")
 	}
 	if _, ok := parseCommits([]byte("\x1e" + strings.Repeat("a", 40) + "\x1f\x1f99999999999999999999\x1foverflow-ts\n")); ok {
 		t.Fatal("parseCommits accepted uint64-overflowing committer timestamp")
+	}
+	if _, ok := parseCommits([]byte("\x1e" + strings.Repeat("a", 40) + "\x1f\x1f18446744074\x1fsec-nano-overflow\n")); ok {
+		t.Fatal("parseCommits accepted sec = maxCommitUnixSec+1 (18446744074) which overflows sec*1e9")
+	}
+	if parsed, ok := parseCommits([]byte("\x1e" + strings.Repeat("a", 40) + "\x1f\x1f18446744073\x1fsec-max-ok\n")); !ok || len(parsed) != 1 || parsed[0].sec != 18446744073 {
+		t.Fatalf("parseCommits rejected maxCommitUnixSec (18446744073): ok=%v parsed=%+v", ok, parsed)
 	}
 
 	// 4. commits.txt strict 40/64-char lowercase hex filter.
