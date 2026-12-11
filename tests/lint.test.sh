@@ -4,11 +4,13 @@
 # shellcheck disable=SC1091
 . "$(dirname "$0")/lib.sh"
 scratch
+ensure_factory_bin
 TREE="$SCRATCH/tree"
 
 copy() {
   rm -rf "$TREE"; mkdir "$TREE"
   cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/tests" "$TREE/"
+  cp -p "$FACTORY_BIN" "$TREE/scripts/factory"
   # The page for the operator, the files that it links to, and the script that installs the
   # skill: a tree older than them has none. cp -p keeps the script executable.
   local f
@@ -32,10 +34,10 @@ else fail "the lint passes on a copy of the tree" "$(grep -A 6 '^FAIL' "$SCRATCH
 copy; mkdir "$TREE/scripts/__pycache__"
 caught "a folder in scripts/ is caught" "scripts/ holds only files"
 
-copy; echo 'if then' >> "$TREE/scripts/notify.sh"
+copy; echo 'if then' >> "$TREE/install.sh"
 caught "a shell syntax error is caught" "bash -n"
 
-copy; echo 'def broken(:' >> "$TREE/scripts/wait.py"
+copy; echo 'def broken(:' >> "$TREE/scripts/telemetry.py"
 caught "a python syntax error is caught" "python syntax"
 
 copy; echo 'See [the missing page](references/nowhere.md).' >> "$TREE/SKILL.md"

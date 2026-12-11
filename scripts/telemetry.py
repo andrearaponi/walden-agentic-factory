@@ -91,7 +91,7 @@ except ImportError as error:
     missing = getattr(error, "name", None) or ""
     if not missing.startswith("telemetry_"):
         raise
-    sys.stderr.write("telemetry: bin/%s.py is missing: run scripts/factory-init.sh <factory-dir> --update-scripts\n" % missing)
+    sys.stderr.write("telemetry: bin/%s.py is missing: run factory init <factory-dir> --update-scripts\n" % missing)
     sys.exit(1)
 
 

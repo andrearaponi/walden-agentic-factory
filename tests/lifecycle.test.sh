@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lifecycle.test.sh — bin/telemetry.py --sample, the daemon that samples, bin/agents.py up, and
+# lifecycle.test.sh — bin/telemetry.py --sample, the daemon that samples, bin/factory agents up, and
 # the telemetry line of bin/factory status: the state of the round as records of the spool.
 #
 #   tests/lifecycle.test.sh                 every criterion of factory-metrics-and-lifecycle
@@ -1429,7 +1429,7 @@ c_R2_AC9() {
 
 # agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file (the one of
 # tests/agents.test.sh, with `test restart`), and a team of two agents on and a third row that is
-# off. ag [VAR=value ...] -- <arguments> runs bin/agents.py as inside Herdr; $RC is its status,
+# off. ag [VAR=value ...] -- <arguments> runs bin/factory agents as inside Herdr; $RC is its status,
 # $SCRATCH/out and $SCRATCH/err what it printed. The agents the stand-in holds: nagents.
 agents_setup() {
   FAKE="$SCRATCH/fake"; mkdir -p "$FAKE" "$SCRATCH/home"
@@ -1507,7 +1507,7 @@ ag() {
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do e+=("$1"); shift; done
   shift
   RC=0
-  env ${e[@]+"${e[@]}"} HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  env ${e[@]+"${e[@]}"} HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/factory" agents "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 restart_herdr() { HERDR_ENV=1 "$FAKE/herdr" test restart > /dev/null; }
 nagents() { json_of "$FAKE_HERDR" "len(d['agents'])"; }
@@ -1606,6 +1606,7 @@ c_R10_AC5() {
   local endpoint="OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9"
   ag "$endpoint" -- up --dry-run; eq "up --dry-run exits 0" "$RC" 0
   ag "$endpoint" -- list; eq "list exits 0" "$RC" 0
+  ag "$endpoint" -- kinds; eq "kinds exits 0" "$RC" 0
   ag "$endpoint" -- add t-implementer; eq "add exits 0" "$RC" 0
   eq "add started one agent" "$(nagents)" 1
   ag "$endpoint" -- up
@@ -2605,7 +2606,7 @@ r19_said() { grep -c "^close: $1 has a Claude Code session still open: " "$SCRAT
 # r19_product: a product for bin/factory close of the scratch factory ($P), as tests/hooks.test.sh#close_setup makes it.
 r19_product() {
   P="$SCRATCH/product"
-  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+  "$F/bin/factory" init --new-product "$P" --skill "$SKILL" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
 }
 # r19_sessions: the setting of R19.AC1: team.tsv, panes.tsv, the stand-in and the session files.
 r19_sessions() {
@@ -2635,7 +2636,7 @@ c_R19_AC1() {
   eq "none names t-pi, which is not a Claude Code agent" "$(grep -c 't-pi' "$SCRATCH/err" || true)" 0
   lacks "Herdr answered: no line says it could not be asked" "$(cat "$SCRATCH/err")" "Herdr could not be asked which agents run"
   has "the line says how the cost reaches the export" "$(cat "$SCRATCH/err")" \
-    "close: t-impl has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove t-impl) and factory close runs again with --remove-merged"
+    "close: t-impl has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/factory agents remove t-impl) and factory close runs again with --remove-merged"
   end_crit
 }
 
@@ -2732,11 +2733,11 @@ c_R19_AC7() {
 
 c_R19_AC8() {
   begin R19.AC8
-  eq "one sentence of step 6 of SKILL.md names bin/factory close, a session still open, the export of the second run and bin/agents.py remove" \
+  eq "one sentence of step 6 of SKILL.md names bin/factory close, a session still open, the export of the second run and bin/factory agents remove" \
     "$(python3 -B -c '
 import sys
 items = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l.startswith("6. Close the round.")]
-needles = ("bin/factory close", "still open", "the export of the second run", "bin/agents.py remove")
+needles = ("bin/factory close", "still open", "the export of the second run", "bin/factory agents remove")
 print(len(items), any(all(n in s for n in needles) for i in items for s in i.split(". ")))' "$SKILL/SKILL.md")" "1 True"
   RC=0; "$F/bin/factory" close --help > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
   eq "bin/factory close --help exits 0" "$RC" 0

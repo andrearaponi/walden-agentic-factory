@@ -221,7 +221,7 @@ fi
 if [ "$link" != no ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
   echo "  CLAUDE_CONFIG_DIR is set to $CLAUDE_CONFIG_DIR: a Claude Code that keeps its skills there does not look in $CLAUDE_SKILLS"
 fi
-if [ -n "$(git -C "$ROOT" status --porcelain -- "${PARTS[@]}" go.mod cmd internal 2> /dev/null)" ]; then
+if [ -n "$(git -C "$ROOT" status --porcelain -- "${PARTS[@]}" go.mod skill.go cmd internal 2> /dev/null)" ]; then
   echo "  what is not committed in $ROOT was not installed: the copy is the commit"
 fi
 echo "Nothing else was installed. README.md, \"Check what you need\", lists what a factory needs."

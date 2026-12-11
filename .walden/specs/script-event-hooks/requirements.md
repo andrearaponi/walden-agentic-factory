@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:50:57Z
-last_modified: 2026-12-09T22:50:57Z
-approved_fingerprint: sha256:f3951fce45b8d71fa65ae2f9fb554031b16da7d8d916116cb6b3f20335f31bdd
+approved_at: 2026-12-10T20:17:54Z
+last_modified: 2026-12-10T20:17:54Z
+approved_fingerprint: sha256:e53e267b7c3274a8d06539eddc11e4d5af0ae8bcc76717e78784535a0b66ee69
 ---
 
 # Requirements Document
@@ -12,61 +12,64 @@ approved_fingerprint: sha256:f3951fce45b8d71fa65ae2f9fb554031b16da7d8d916116cb6b
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision lock-and-git-telemetry -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-07, for the revision lock-queue -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Introduction
 
-The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of a spool file, `state/telemetry/events.jsonl`, to an OpenTelemetry collector. Nothing writes that spool yet. This feature makes six scripts and commands of the factory write to it: each one appends a record when something the operator wants to see in a backend happens.
+The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of a spool file, `state/telemetry/events.jsonl`, to an OpenTelemetry collector. Nothing writes that spool yet. This feature makes six commands of the factory write to it: each one appends a record when something the operator wants to see in a backend happens.
 
 | Command | What it records | Record |
 | --- | --- | --- |
-| `bin/with-lock.sh` | one run under an exclusive resource: waiting, holding, outcome | span `lock.run` |
-| `bin/with-lock.sh` | each line it writes to `incidents.log` | log |
+| `bin/factory lock` | one run under an exclusive resource: waiting, holding, outcome | span `lock.run` |
+| `bin/factory lock` | each line it writes to `incidents.log` | log |
 | `bin/factory approve` | one approval of a Walden phase, given or refused | span `walden.approve` |
 | `bin/factory preflight` | one check of a head before delivery | span `delivery.preflight` |
-| `bin/notify.sh` | one notification to the operator | log `operator.notify` |
-| `bin/agents.py` | an agent started, failed to start, or removed | log `agent.lifecycle` |
+| `bin/factory notify` | one notification to the operator | log `operator.notify` |
+| `bin/factory agents` | an agent started, failed to start, or removed | log `agent.lifecycle` |
 | `bin/factory close` | the round closed; then the last export and the end of the exporter | log `round.closed` |
 
 **Revision `lock-and-git-telemetry` (2026-12-05).** The audit of round `wf-otel-r1` (TEL-06, TEL-09) asks for two things that a backend cannot answer today. The first is who blocked a run under a lock, and whether a run waited at all. The `lock.run` span already splits the wait from the hold (`wait_ms`, `hold_ms`), but it does not name the agent that made the call, the holder it waited behind, or how the run ended. It also gives no distribution of the waits. The second is how much code each item and each agent produced, whether an agent writes files with an editor tool or with a shell command. This revision adds to `lock.run` the agent of the call, whether the lock was contended, the holder found and the outcome (`R3.AC15` to `R3.AC21`). It adds two histograms of the waits and holds of a lock (`R10`), a log `factory.git.commit` for each new commit of a worktree of the factory (`R11`), and three counters of the code those commits changed (`R12`).
 
-**Revision `lock-timeouts` (2026-12-06).** Two limits of `bin/with-lock.sh` do not hold, and a third option can break the lock itself. A call checks `--timeout` only after each sleep of `--poll` seconds, 30 by default: with `--timeout 1` it waits 30 seconds, and when the holder has gone by then, it takes the lock and runs its command (round `wf-otel-r2`, manual test E.2). `--run-timeout` sends its signals to the command's own process only: a child of that process keeps running after the call has run its post hook and released the lock (round `wf-otel-r1`: a `walden verify` ran for 24 minutes outside the lock, its parent being 1). And a `--poll` or `--timeout` that is not a whole number is not refused: `--poll 0.5` makes the arithmetic of the wait fail, the call leaves its wait loop, runs its command while the holder still runs, and removes the holder's lock when it ends (checked on `origin/main` 383afed); `--timeout 1.5` and `--timeout nope` wait without limit. This revision adds `R13`: a call gives up after `--timeout` seconds of waiting whatever `--poll` is, `--run-timeout` and a signal end every process of the command's process group before the post hook runs, and `--poll` and `--timeout` take whole seconds only. The records of the earlier versions do not change.
+**Revision `lock-timeouts` (2026-12-06).** Two limits of `with-lock.sh` did not hold, and a third option could break the lock itself. A call checked `--timeout` only after each sleep of `--poll` seconds, 30 by default: with `--timeout 1` it waited 30 seconds, and when the holder had gone by then, it took the lock and ran its command (round `wf-otel-r2`, manual test E.2). `--run-timeout` sent its signals to the command's own process only: a child of that process kept running after the call had run its post hook and released the lock (round `wf-otel-r1`: a `walden verify` ran for 24 minutes outside the lock, its parent being 1). And a `--poll` or `--timeout` that is not a whole number was not refused: `--poll 0.5` made the arithmetic of the wait fail, the call left its wait loop, ran its command while the holder still ran, and removed the holder's lock when it ended (checked on `origin/main` 383afed); `--timeout 1.5` and `--timeout nope` waited without limit. This revision adds `R13`: a call gives up after `--timeout` seconds of waiting whatever `--poll` is, `--run-timeout` and a signal end every process of the command's process group before the post hook runs, and `--poll` and `--timeout` take whole seconds only. The records of the earlier versions do not change.
 
 The code review of the revision found one more path to the same defect (round `wf-r3`, finding 1.1). With `--run-timeout`, the command has a process group of its own, so a `SIGKILL` to the group of the call (`kill -KILL -- -<group>`, GNU `timeout -s KILL`) ends the call and its timer, and the command keeps running. The next call then finds the holder's pid gone, removes the lock as stale, and runs its command beside it. A resource with a post hook is refused as dirty, but a resource without hooks, such as the factory's `wf-suite`, is not. Before the revision the same kill ended the command, which was in the group of the call. `R13.AC12` to `R13.AC15` keep the lock while a process of that group runs.
 
 **Revision `item-id-records` (2026-12-06).** A record of this feature that names an item goes into the trace of that item, but it does not carry the attribute `factory.item.id`, which the spans of sessions, the board logs and the points of the metrics carry. A backend that filters on that attribute finds the sessions of an item and not its runs under a lock, its approvals, its preflights, the incidents of its locks or its commits (round `wf-otel-r2`, manual test, "observations that no step asked for"). This revision adds `R14`: each of those records carries `factory.item.id` with its item, and a record of no item carries none.
 
-**Revision `lock-queue` (2026-12-07).** `bin/with-lock.sh` gives a busy lock to the call that tries first after the holder releases it. A waiting call tries once after each sleep of `--poll` seconds, 30 by default, so a call that releases the lock and asks for it again at once takes it back before any call that waits. In round `wf-r3` two verifies waited 51 and 41 minutes for `wf-suite` behind a chain of five verifies run one after the other. Checked on `origin/main` 4eaf1d5: the wait loop of `scripts/with-lock.sh` tries `mkdir` of the lock after each sleep, and nothing records which calls wait. This revision adds `R15`: the calls that wait for a resource form one queue, shared by every factory that shares the lock folder. A released lock goes to the live call that began to wait first, a call that is gone loses its turn, and a call that asks while others wait goes behind them, also when the lock is free at that moment. `R13.AC3` now says that a call takes a free lock only at its turn. `--timeout`, `--poll`, `--run-timeout`, the guard of a holder's process group, the exit statuses and the `lock.run` records keep their meaning.
+**Revision `lock-queue` (2026-12-07).** `with-lock.sh` gave a busy lock to the call that tried first after the holder released it. A waiting call tried once after each sleep of `--poll` seconds, 30 by default, so a call that released the lock and asked for it again at once took it back before any call that waited. In round `wf-r3` two verifies waited 51 and 41 minutes for `wf-suite` behind a chain of five verifies run one after the other. Checked on `origin/main` 4eaf1d5: the wait loop of `scripts/with-lock.sh` tried `mkdir` of the lock after each sleep, and nothing recorded which calls waited. This revision adds `R15`: the calls that wait for a resource form one queue, shared by every factory that shares the lock folder. A released lock goes to the live call that began to wait first, a call that is gone loses its turn, and a call that asks while others wait goes behind them, also when the lock is free at that moment. `R13.AC3` now says that a call takes a free lock only at its turn. `--timeout`, `--poll`, `--run-timeout`, the guard of a holder's process group, the exit statuses and the `lock.run` records keep their meaning.
 
-**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/close.py`, `scripts/status.py`, `scripts/metrics.py`, `scripts/view.py` and `scripts/validate-ci-walden.sh` and replaces them with commands of `bin/factory`. `bin/factory approve` and `bin/factory preflight` (`factory-checks`) keep writing the `walden.approve` (`R5`) and `delivery.preflight` (`R6`) spool spans, resolving item ownership from `board/events.jsonl`, and `bin/factory close` (`factory-close`) keeps emitting `round.closed`, stopping the daemon and running the bounded final export (`R9`). `bin/with-lock.sh`, `bin/notify.sh` and `bin/agents.py` remain scripts until stage 3.
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/close.py`, `scripts/status.py`, `scripts/metrics.py`, `scripts/view.py` and `scripts/validate-ci-walden.sh` and replaces them with commands of `bin/factory`. `bin/factory approve` and `bin/factory preflight` (`factory-checks`) keep writing the `walden.approve` (`R5`) and `delivery.preflight` (`R6`) spool spans, resolving item ownership from `board/events.jsonl`, and `bin/factory close` (`factory-close`) keeps emitting `round.closed`, stopping the daemon and running the bounded final export (`R9`).
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/with-lock.sh`, `scripts/notify.sh`, `scripts/agents.py`, `scripts/telemetry-hook.sh` (alongside `worktree.sh`, `factory-init.sh`, `factory-adopt.py`, `wait.py`, and their Bash tests `tests/with-lock.test.sh` and `tests/agents.test.sh`) and replaces them with commands of `bin/factory`. `bin/factory lock` (`factory-lock`), `bin/factory notify` (`factory-worktree`), and `bin/factory agents` (`factory-agents`) now write the `lock.run` (`R3`), `lock.incident` (`R4`), `operator.notify` (`R7`), and `agent.lifecycle` (`R8`) spool records directly in-process (without spawning `bin/telemetry.py`), resolving item ownership of `bin/factory lock` from `board/events.jsonl`, and `bin/factory lock` carries the limits (`R13`) and FIFO wait queue (`R15`). `scripts/telemetry.py` (and its modules) stays Python for metric derivation (`R10`, `R12`) and commit sampling (`R11`) until stage 4.
 
 A command that writes a record only appends one line to a local file. It never talks to the collector and never changes its own exit status or output for telemetry. `bin/factory close` is the one command that runs the exporter: it sends what is left in the spool when the round closes, and stops the exporter's daemon.
 
 In this document:
 
 - *telemetry is enabled* and *telemetry is disabled*, *a setting*, *the spool*, *a record*, *the content* of a record, *the mock collector* and *spool record version 1* have the meanings that the requirements and the design of `otel-core-and-exporter` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; a setting is read from the environment, or else from `factory.env`, and the environment wins; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`;
-- *a hooked script* is one of `bin/with-lock.sh`, `bin/notify.sh`, `bin/agents.py`, `bin/factory approve`, `bin/factory preflight` and `bin/factory close` of a factory folder;
+- *a hooked script* (or *hooked command*) is one of `bin/factory lock`, `bin/factory notify`, `bin/factory agents`, `bin/factory approve`, `bin/factory preflight` and `bin/factory close` of a factory folder;
 - *the exported span* or *the exported log* of a record is what the mock collector receives for it after `bin/telemetry.py --once`;
-- *the worktree of a call* is the top folder of the git worktree that a call of `bin/with-lock.sh` was started in, that a call of `bin/factory approve` acts on, or that `bin/factory preflight` was given;
-- *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item that owns that worktree: read from `board/events.jsonl` by `bin/factory approve` and `bin/factory preflight`, and from the row of `board/STATUS.md`, "## Items", whose Feature cell starts with `<name>` by the Python and Bash hooks until stage 4;
+- *the worktree of a call* is the top folder of the git worktree that a call of `bin/factory lock` was started in, that a call of `bin/factory approve` acts on, or that `bin/factory preflight` was given;
+- *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item that owns that worktree: read from `board/events.jsonl` by `bin/factory lock`, `bin/factory approve` and `bin/factory preflight`, and from the row of `board/STATUS.md`, "## Items", whose Feature cell starts with `<name>` by the Python sampler (`R11`) until stage 4;
 - *the agent of a call* is the agent whose row of `state/panes.tsv` names, as its pane, the value of `HERDR_PANE_ID` in the environment of the call; a call whose environment has no `HERDR_PANE_ID`, or whose pane no row names, has no agent;
-- *the holder found by a call* of `bin/with-lock.sh` is the call that held the lock of the resource the first time the call found the lock held by a holder that runs or has not signed its journal yet; before the revision `lock-queue` that was always the first try that failed;
+- *the holder found by a call* of `bin/factory lock` is the call that held the lock of the resource the first time the call found the lock held by a holder that runs or has not signed its journal yet; before the revision `lock-queue` that was always the first try that failed;
 - *a sample* and *the sampler* have the meanings that the requirements of `factory-metrics-and-lifecycle` give them: one run of the reading of the factory that `bin/telemetry.py --sample` does, and that the daemon does at each sample interval;
 - *a worktree of the factory* is a folder `wt/<repo>/<name>` of the factory folder that is the top folder of a git worktree, other than `wt/<repo>/_main`;
 - *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier sample of the factory recorded, from that worktree or from another;
 - *a merge commit* is a commit with more than one parent;
 - *the worktree of a new commit* is the worktree of the factory whose `HEAD` reaches the commit by first parents only, or, when no worktree does, the first worktree in the order of their paths whose `HEAD` reaches it; when several reach it by first parents, the first of those in the order of their paths;
 - *an export cycle* and *the cursor* have the meanings that `otel-core-and-exporter` gives them;
-- *the wait* of a call of `bin/with-lock.sh` is the time from its first try to take the lock that fails to the moment it takes the lock or gives up; *the limit of the wait* is the value of `--timeout`, in seconds, when it is greater than 0;
+- *the wait* of a call of `bin/factory lock` is the time from its first try to take the lock that fails to the moment it takes the lock or gives up; *the limit of the wait* is the value of `--timeout`, in seconds, when it is greater than 0;
 - *a try fails* when the lock is held, or when a live waiting call has a turn before the call's (revision `lock-queue`);
-- *a waiting call* of a resource is a call of `bin/with-lock.sh` in run mode whose wait has begun and that has not taken the lock; it is *gone* when its process no longer runs, because it gave up, was interrupted or was killed, and *live* otherwise;
+- *a waiting call* of a resource is a call of `bin/factory lock` in run mode whose wait has begun and that has not taken the lock; it is *gone* when its process no longer runs, because it gave up, was interrupted or was killed, and *live* otherwise;
 - *the turn* of a waiting call is its place among the waiting calls of the resource, in the order in which their waits began; the lock *becomes the turn* of a waiting call when the lock is free and every call whose wait began before its own has taken the lock or is gone;
-- *the process group of the command* is the process group in which `bin/with-lock.sh`, given `--run-timeout`, starts its command: the command and the processes it starts, unless one of them moves to a process group of its own.
+- *the process group of the command* is the process group in which `bin/factory lock`, given `--run-timeout`, starts its command: the command and the processes it starts, unless one of them moves to a process group of its own.
 
 <!-- assumed: the "<1 ms" of PLAN.md, Queue row B, is the cost of the append itself: one write of one line to a local file, with no network, no lock and no fsync. Bash 3.2 has no clock finer than a second without starting a process, so building a record with times finer than a second can start one process while telemetry is enabled. While it is disabled a hook adds no process. The requirements state these properties (NFR2, NFR4) and prove that a hook sends nothing to a collector that does not answer (R2.AC6); they state no measured time for the append. -->
 <!-- assumed: the attribute names `wait_ms`, `hold_ms`, `exit_code`, `timed_out`, `dirty`, `worktree`, `commit_sha` and `command` are those of PLAN.md, Queue row B; `exit_code`, `worktree` and `commit_sha` mean the same on every span of this feature. Names this feature adds take a prefix of their own area: `lock.`, `walden.`, `approve.`, `delivery.`, `notify.`, `agent.`, `close.`. -->
 <!-- assumed: the text of an incident and the body of a notification can hold a command line or a message written by an agent, so they are content, exported only in `full` capture. -->
 <!-- assumed (revision lock-and-git-telemetry): the audit's names `factory.lock.name`, `factory.lock.wait_ms` and `factory.lock.held_ms` already exist as `lock.resource`, `wait_ms` and `hold_ms` (R3.AC2, R3.AC5, R3.AC6), and `exit_code` as the exit status. Their names stay, so the records that a running factory already writes keep their meaning; the new names take the prefix `lock.`, as the first version decided. The audit read "no distinction between wait and hold" from round wf-otel-r1, whose hooks were not installed while it ran: its data holds no `lock.run` span at all (source: audit, section 1, "3.237 spans": agent spans only; `scripts/with-lock.sh`, `with_lock_span`). -->
-<!-- assumed: Herdr gives every pane the variable `HERDR_PANE_ID`, and `bin/agents.py` records the pane of each agent in `state/panes.tsv` (checked in a pane of this factory on 2026-12-05); reading that variable adds no environment variable to the factory (C3). -->
+<!-- assumed: Herdr gives every pane the variable `HERDR_PANE_ID`, and `bin/factory agents` records the pane of each agent in `state/panes.tsv` (checked in a pane of this factory on 2026-12-05); reading that variable adds no environment variable to the factory (C3). -->
 <!-- assumed (round 0 of the design): a call that did not take the lock waited until its end, so every `lock.run` span counts in the wait histogram (R10.AC1); a lock left by a dead holder is removed without a wait, so it does not make a call contended; `wait_timeout` and `dirty` name the two ways a call ends without the lock, and a command's own 75 or 76 is a failure of the command; a signal ends a call as `interrupted` whether it came during the wait or the hold. A commit merged elsewhere belongs to the worktree whose own line of work holds it (its first parents), so an item's commits stay in its trace after they are merged into `_integration` or into another item's branch. -->
 <!-- assumed (revision lock-timeouts): `--poll` and `--timeout` take whole seconds, as `--run-timeout` does: bash 3.2 has no arithmetic on fractions without a process, and no test or document of the repository passes a fraction (source: `tests/with-lock.test.sh`, `--poll 1`; `SKILL.md`, `references/`). A `--poll` of 0 is refused too: a wait that sleeps 0 seconds counts no time, and never reaches its limit. A refused value is an argument that the call refuses, so it writes no `lock.run` span (`R3.AC14`). -->
 <!-- assumed (revision lock-timeouts): the wait is counted in the seconds the call slept, as today, and each sleep is the smaller of `--poll` and the time left: a call never gives up before its limit, and gives up at most the time of one try after it. `SECONDS` of bash counts whole seconds and could end a wait of 1 second at once. -->
@@ -98,7 +101,7 @@ In this document:
 2. `R1.AC2` WHILE telemetry is disabled, WHEN a hooked script runs in a factory folder that has no `state/telemetry/`, the system SHALL run no `bin/telemetry.py`.
    - Acceptance check: with `bin/telemetry.py` of the scratch factory replaced by a stand-in that records each call, runs of the six hooked scripts leave its record empty.
 3. `R1.AC3` WHILE telemetry is disabled, each hooked script SHALL give the exit status and the output that it gives without telemetry.
-   - Acceptance check: the existing test files of the remaining hooked scripts (`with-lock`, `agents`) and the Go tests of `factory approve`, `factory preflight` and `factory close` pass with every `OTEL_*` variable unset.
+   - Acceptance check: the Go tests of all six hooked commands (`factory lock`, `factory notify`, `factory agents`, `factory approve`, `factory preflight` and `factory close`) pass with every `OTEL_*` variable unset.
 
 ### R2 One whole line in the spool, and nothing else
 
@@ -107,27 +110,27 @@ In this document:
 #### Acceptance Criteria
 
 1. `R2.AC1` WHILE telemetry is enabled, WHEN a hooked script writes a record, the system SHALL append it to `state/telemetry/events.jsonl` of the factory folder as one line, ended by a newline, that is a valid record of spool record version 1.
-   - Acceptance check: after the checks of this feature have run the six scripts, every line of the spool parses as a JSON object, and `bin/telemetry.py --once` exports as many spans and logs as the spool has lines.
+   - Acceptance check: after the checks of this feature have run the six commands, every line of the spool parses as a JSON object, and `bin/telemetry.py --once` exports as many spans and logs as the spool has lines.
 2. `R2.AC2` WHILE telemetry is enabled, IF `state/telemetry/` does not exist, THEN the system SHALL create it before it appends a record.
-   - Acceptance check: in a factory with no `state/telemetry/`, one call of `bin/with-lock.sh` leaves a spool with one `lock.run` record.
+   - Acceptance check: in a factory with no `state/telemetry/`, one call of `bin/factory lock` leaves a spool with one `lock.run` record.
 3. `R2.AC3` WHEN several hooked scripts append records at the same time, the system SHALL keep each record on a line of its own, whole.
-   - Acceptance check: 8 calls of `bin/with-lock.sh` started together, on 8 resources, 25 times each, with a command line of 3000 bytes in `full` capture, leave 200 lines that each parse as a record, and 200 `lock.run` spans are exported.
+   - Acceptance check: 8 calls of `bin/factory lock` started together, on 8 resources, 25 times each, with a command line of 3000 bytes in `full` capture, leave 200 lines that each parse as a record, and 200 `lock.run` spans are exported.
 4. `R2.AC4` WHILE telemetry is enabled, WHEN a hooked script other than `bin/factory close` runs, the system SHALL send no request to the endpoint.
    - Acceptance check: with the endpoint at a listening mock collector, runs of the five other hooked commands each append their records, and the mock collector has received no request.
 5. `R2.AC5` IF a hooked script cannot append to the spool, THEN it SHALL exit with the status that it gives with telemetry disabled.
-   - Acceptance check: with `state/telemetry` made a regular file, `bin/with-lock.sh` with a command that exits 7 exits 7, and the other hooked scripts exit as in the same run with telemetry disabled.
+   - Acceptance check: with `state/telemetry` made a regular file, `bin/factory lock` with a command that exits 7 exits 7, and the other hooked commands exit as in the same run with telemetry disabled.
 6. `R2.AC6` IF a hooked script cannot append to the spool, THEN it SHALL give on standard output what it gives with telemetry disabled.
-   - Acceptance check: in the run of `R2.AC5`, the standard output of `bin/with-lock.sh` is the command's alone, and that of each other hooked script is the same as with telemetry disabled.
-7. `R2.AC7` IF a hooked script cannot append to the spool, THEN it SHALL print on standard error a line that names `state/telemetry`, with no Python traceback.
-   - Acceptance check: in the run of `R2.AC5`, the error output of each hooked script has a line naming `state/telemetry`, and no line `Traceback`.
+   - Acceptance check: in the run of `R2.AC5`, the standard output of `bin/factory lock` is the command's alone, and that of each other hooked command is the same as with telemetry disabled.
+7. `R2.AC7` IF a hooked script cannot append to the spool, THEN it SHALL print on standard error a line that names `state/telemetry`, with no stack trace.
+   - Acceptance check: in the run of `R2.AC5`, the error output of each hooked command has a line naming `state/telemetry`, and no stack trace (no `Traceback` or `goroutine`).
 8. `R2.AC8` WHEN `OTEL_EXPORTER_OTLP_ENDPOINT` is absent from the environment and set in `factory.env`, the system SHALL write records.
-   - Acceptance check: with the endpoint only in `factory.env`, a call of `bin/with-lock.sh` and one of `bin/notify.sh` each append a record.
+   - Acceptance check: with the endpoint only in `factory.env`, a call of `bin/factory lock` and one of `bin/factory notify` each append a record.
 9. `R2.AC9` WHEN a hooked script writes a record about a worktree of the factory folder that has an item, the system SHALL name that item in the record.
-   - Acceptance check: in a scratch factory whose log and generated `board/STATUS.md` give `wt/repo/feat` to item `B`, a call of `bin/with-lock.sh` started in `wt/repo/feat`, a call of `bin/factory approve` for item `B`, and a call of `bin/factory preflight` given that worktree are each exported with the `traceId` of item `B` that `otel-core-and-exporter` defines.
+   - Acceptance check: in a scratch factory whose log (`board/events.jsonl`) and generated `board/STATUS.md` give `wt/repo/feat` to item `B`, a call of `bin/factory lock` started in `wt/repo/feat`, a call of `bin/factory approve` for item `B`, and a call of `bin/factory preflight` given that worktree are each exported with the `traceId` of item `B` that `otel-core-and-exporter` defines.
 10. `R2.AC10` WHEN a hooked script writes a record about no worktree, or about a worktree that has no item, the system SHALL name no item in the record.
-    - Acceptance check: a call of `bin/with-lock.sh` started outside any git worktree, and one started in a worktree that no row of `board/STATUS.md` names, are exported with the `traceId` of the round.
+    - Acceptance check: a call of `bin/factory lock` started outside any git worktree, and one started in a worktree that no item in `board/events.jsonl` owns, are exported with the `traceId` of the round.
 11. `R2.AC11` WHEN a hooked script writes a span, the system SHALL give it the time at which the call began as its start and the time at which it ended as its end, to the millisecond.
-    - Acceptance check: for a call of each script that writes a span, the test reads the clock to the microsecond just before and just after the call; the exported start is not before the first reading and the end not after the second, with 10 ms allowed for rounding, and the start is not after the end.
+    - Acceptance check: for a call of each command that writes a span, the test reads the clock to the microsecond just before and just after the call; the exported start is not before the first reading and the end not after the second, with 10 ms allowed for rounding, and the start is not after the end.
 
 ### R3 A span for each run under a lock
 
@@ -135,11 +138,11 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R3.AC1` WHEN a call of `bin/with-lock.sh` that took the lock of its resource ends, the system SHALL write one span named `lock.run`.
-   - Acceptance check: one call of `bin/with-lock.sh plain -- true` is exported as exactly one span named `lock.run`.
+1. `R3.AC1` WHEN a call of `bin/factory lock` that took the lock of its resource ends, the system SHALL write one span named `lock.run`.
+   - Acceptance check: one call of `bin/factory lock plain -- true` is exported as exactly one span named `lock.run`.
 2. `R3.AC2` The system SHALL give each `lock.run` span the attribute `lock.resource`, whose value is the name of the resource.
    - Acceptance check: the span of a call on the resource `plain` has `lock.resource` = `plain`.
-3. `R3.AC3` The system SHALL give each `lock.run` span the integer attribute `exit_code`, whose value is the exit status of that call of `bin/with-lock.sh`.
+3. `R3.AC3` The system SHALL give each `lock.run` span the integer attribute `exit_code`, whose value is the exit status of that call of `bin/factory lock`.
    - Acceptance check: calls whose command exits 0 and 7, and one stopped by `--run-timeout`, are exported with `exit_code` 0, 7 and 124.
 4. `R3.AC4` The system SHALL give a `lock.run` span the status `error` when its `exit_code` is not 0, and the status `ok` when it is 0.
    - Acceptance check: the spans of the calls of `R3.AC3` have `status.code` 1, 2 and 2.
@@ -151,23 +154,23 @@ In this document:
    - Acceptance check: the call stopped by `--run-timeout` has `timed_out` = `true`; the others of `R3.AC3` have `false`.
 8. `R3.AC8` The system SHALL give each `lock.run` span the boolean attribute `dirty`, true when the resource is marked dirty at the end of the call and false otherwise.
    - Acceptance check: a call on a resource whose post hook fails has `dirty` = `true`, and the resource's `.dirty` file exists; a call whose post hook succeeds has `dirty` = `false`.
-9. `R3.AC9` WHEN a call of `bin/with-lock.sh` is started in a git worktree, the system SHALL give its `lock.run` span the attribute `worktree`, whose value is the top folder of that worktree.
+9. `R3.AC9` WHEN a call of `bin/factory lock` is started in a git worktree, the system SHALL give its `lock.run` span the attribute `worktree`, whose value is the top folder of that worktree.
    - Acceptance check: a call started in a subfolder of `wt/repo/feat` of the scratch factory is exported with `worktree` = `<factory>/wt/repo/feat`; a call started outside any git worktree has no `worktree` attribute.
-10. `R3.AC10` WHEN a call of `bin/with-lock.sh` is started in a git worktree, the system SHALL give its `lock.run` span the attribute `commit_sha`, the full identifier of the commit that the worktree's `HEAD` named when the call took the lock.
+10. `R3.AC10` WHEN a call of `bin/factory lock` is started in a git worktree, the system SHALL give its `lock.run` span the attribute `commit_sha`, the full identifier of the commit that the worktree's `HEAD` named when the call took the lock.
     - Acceptance check: the exported `commit_sha` equals `git rev-parse HEAD` of that worktree, read by the test before the call.
-11. `R3.AC11` The system SHALL put the command line of a call of `bin/with-lock.sh` in the content of its `lock.run` span, under the name `command`.
+11. `R3.AC11` The system SHALL put the command line of a call of `bin/factory lock` in the content of its `lock.run` span, under the name `command`.
     - Acceptance check: a call whose command holds a marker text is exported in `full` capture with an attribute `command` that holds the marker; in `metadata` capture no received body holds the marker.
-12. `R3.AC12` WHEN a call of `bin/with-lock.sh` in run mode ends without taking the lock, the system SHALL write one `lock.run` span with its `exit_code` and without `hold_ms`.
+12. `R3.AC12` WHEN a call of `bin/factory lock` in run mode ends without taking the lock, the system SHALL write one `lock.run` span with its `exit_code` and without `hold_ms`.
     - Acceptance check: a call that gives up after `--timeout` behind a holder, a call on a dirty resource, and a call sent `SIGTERM` while it waits behind a holder, are exported as `lock.run` spans with `exit_code` 75, 76 and 143 and no `hold_ms` attribute.
-13. `R3.AC13` WHEN a call of `bin/with-lock.sh` that holds the lock is ended by `SIGTERM`, `SIGINT` or `SIGHUP`, the system SHALL write its `lock.run` span with the exit status the call ends with.
+13. `R3.AC13` WHEN a call of `bin/factory lock` that holds the lock is ended by `SIGTERM`, `SIGINT` or `SIGHUP`, the system SHALL write its `lock.run` span with the exit status the call ends with.
     - Acceptance check: a call whose wrapper and command are both sent `SIGTERM` while the command sleeps is exported as a `lock.run` span with `exit_code` 143.
-14. `R3.AC14` WHEN `bin/with-lock.sh` runs with `--recover`, with `--clear`, or with arguments it refuses, the system SHALL write no `lock.run` span.
+14. `R3.AC14` WHEN `bin/factory lock` runs with `--recover`, with `--clear`, or with arguments it refuses, the system SHALL write no `lock.run` span.
     - Acceptance check: after one call of each, the spool has no `lock.run` record.
 15. `R3.AC15` The system SHALL give each `lock.run` span the boolean attribute `lock.contended`, true when the call found the lock held by a holder that is running or has not signed its journal yet, and false otherwise; a lock that the call removes as left by a dead holder does not count.
     - Acceptance check: a call that waits behind a holder and a call that gives up after `--timeout` behind a holder have `lock.contended` = `true`; a call on a free resource, a call on a dirty resource, and a call that finds the lock of a dead process and removes it, have `false`.
 16. `R3.AC16` The system SHALL give each `lock.run` span the attribute `lock.outcome`: `run_timeout` when `--run-timeout` stopped the command; `interrupted` when a signal ended the call, in its wait or in its hold; `wait_timeout` when the call gave up waiting without taking the lock (exit status 75); `dirty` when the call was refused at a dirty resource without taking the lock (exit status 76); `completed` when the command ran and the call exits 0; and `failed` for any other end, a command that itself exits 75 or 76 under the lock included.
     - Acceptance check: calls that exit 0, 7, 75, 76 and 124 (by `--run-timeout`), a call whose pre hook fails, a call sent `SIGTERM` while it holds the lock, a call sent `SIGTERM` while it waits, and a call whose command is `sh -c 'exit 75'` under the lock carry `completed`, `failed`, `wait_timeout`, `dirty`, `run_timeout`, `failed`, `interrupted`, `interrupted` and `failed`.
-17. `R3.AC17` WHEN a call of `bin/with-lock.sh` has an agent, the system SHALL give its `lock.run` span the attribute `agent.name` with that agent.
+17. `R3.AC17` WHEN a call of `bin/factory lock` has an agent, the system SHALL give its `lock.run` span the attribute `agent.name` with that agent.
     - Acceptance check: with `state/panes.tsv` giving `wf-impl` the pane `p-7`, a call with `HERDR_PANE_ID=p-7` carries `agent.name` = `wf-impl`; a call with `HERDR_PANE_ID=p-9`, and a call without `HERDR_PANE_ID`, carry no `agent.name`.
 18. `R3.AC18` WHEN the holder found by a call is a call of the same factory folder that has an agent, the system SHALL give the `lock.run` span the attribute `lock.holder.agent` with the agent of the holder.
     - Acceptance check: a call of `wf-impl` that holds the resource for 2 seconds and a call of `wf-rev` that starts during that hold: the span of `wf-rev` carries `lock.holder.agent` = `wf-impl`; the span of `wf-impl`, which found the resource free, carries no `lock.holder.agent`.
@@ -175,7 +178,7 @@ In this document:
     - Acceptance check: in the check of `R3.AC18`, with the holder started in `wt/repo/feat` of item `B`, the span of `wf-rev` carries `lock.holder.item` = `B`; with the holder started outside any worktree, it carries no `lock.holder.item`.
 20. `R3.AC20` WHEN the holder found by a call belongs to another factory folder, the system SHALL give the `lock.run` span the boolean attribute `lock.holder.other_factory` = `true`, and neither `lock.holder.agent` nor `lock.holder.item`.
     - Acceptance check: a holder started from a second scratch factory that shares the lock folder, with an agent and an item there, gives the waiting call of the first factory `lock.holder.other_factory` = `true` and no holder agent or item; the span of `R3.AC18` has no `lock.holder.other_factory`.
-21. `R3.AC21` WHEN a call of `bin/with-lock.sh` took the lock, the system SHALL give its `lock.run` span a `wait_ms` and a `hold_ms` whose sum equals the duration of the span, within 2 milliseconds.
+21. `R3.AC21` WHEN a call of `bin/factory lock` took the lock, the system SHALL give its `lock.run` span a `wait_ms` and a `hold_ms` whose sum equals the duration of the span, within 2 milliseconds.
     - Acceptance check: for a call that waited behind a holder and a call on a free resource, `wait_ms` + `hold_ms` differs from (`endTimeUnixNano` − `startTimeUnixNano`) / 10⁶ by at most 2.
 
 ### R4 A log for each incident of a lock
@@ -184,7 +187,7 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R4.AC1` WHEN `bin/with-lock.sh` appends a line to `incidents.log`, the system SHALL write one log record for that line.
+1. `R4.AC1` WHEN `bin/factory lock` appends a line to `incidents.log`, the system SHALL write one log record for that line.
    - Acceptance check: after a run stopped by `--run-timeout`, a run whose post hook fails, a `--recover` that fails, a `--recover` that succeeds and a `--clear`, the number of exported incident logs equals the number of lines those calls added to `incidents.log`.
 2. `R4.AC2` The system SHALL give each incident log the attributes `lock.resource`, the name of the resource, and `lock.incident`, the kind of the incident as `incidents.log` names it.
    - Acceptance check: the logs of `R4.AC1` carry `lock.incident` = `timed-out`, `dirty`, `recover-failed`, `recovered` and `cleared`, each with its resource.
@@ -192,7 +195,7 @@ In this document:
    - Acceptance check: the logs of `R4.AC1` arrive with `severityText` `WARN` for the first three kinds and `INFO` for `recovered` and `cleared`.
 4. `R4.AC4` The system SHALL put the text of the incident line in the content of its log, under the name `lock.incident.detail`.
    - Acceptance check: the log of a run stopped by `--run-timeout`, whose command holds a marker text, has `lock.incident.detail` with the marker in `full` capture; in `metadata` capture no received body holds the marker.
-5. `R4.AC5` WHEN a call of `bin/with-lock.sh` in run mode writes an incident, the system SHALL give its log the span identifier of that call's `lock.run` span.
+5. `R4.AC5` WHEN a call of `bin/factory lock` in run mode writes an incident, the system SHALL give its log the span identifier of that call's `lock.run` span.
    - Acceptance check: the log of the run stopped by `--run-timeout` has the `spanId` and `traceId` of that run's `lock.run` span.
 
 ### R5 A span for each approval
@@ -243,15 +246,15 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R7.AC1` WHEN `bin/notify.sh` notifies the operator, the system SHALL write one log record with the attribute `event.name` = `operator.notify`.
-   - Acceptance check: one call of `bin/notify.sh "title" "body"` is exported as exactly one log with `event.name` = `operator.notify`.
-2. `R7.AC2` The system SHALL give each `operator.notify` log the body of the title that the notification showed, with the name of the round in front of it as `bin/notify.sh` writes it.
+1. `R7.AC1` WHEN `bin/factory notify` notifies the operator, the system SHALL write one log record with the attribute `event.name` = `operator.notify`.
+   - Acceptance check: one call of `bin/factory notify "title" "body"` is exported as exactly one log with `event.name` = `operator.notify`.
+2. `R7.AC2` The system SHALL give each `operator.notify` log the body of the title that the notification showed, with the name of the round in front of it as `bin/factory notify` writes it.
    - Acceptance check: with `ROUND=r1` in `factory.env`, the call of `R7.AC1` is exported with the body `[r1] title`.
 3. `R7.AC3` The system SHALL put the body of a notification in the content of its log, under the name `notify.body`.
    - Acceptance check: a call whose body is a marker text is exported in `full` capture with `notify.body` holding the marker; in `metadata` capture no received body holds the marker.
 4. `R7.AC4` The system SHALL give each `operator.notify` log the attribute `notify.channel`: `herdr`, `desktop` or `bell`, the way the notification was shown.
    - Acceptance check: inside a stand-in Herdr the log carries `herdr`; with stand-ins for `herdr`, `osascript` and `notify-send` that all fail first on the path, it carries `bell`.
-5. `R7.AC5` WHEN `bin/notify.sh` runs without a title, the system SHALL write no `operator.notify` record.
+5. `R7.AC5` WHEN `bin/factory notify` runs without a title, the system SHALL write no `operator.notify` record.
    - Acceptance check: a call with no argument and one with `--help` leave the spool with no record.
 
 ### R8 A log for each change of the team
@@ -260,16 +263,16 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R8.AC1` WHEN `bin/agents.py up` or `bin/agents.py add` starts an agent, the system SHALL write one log record with `event.name` = `agent.lifecycle` and `agent.action` = `start` for that agent.
+1. `R8.AC1` WHEN `bin/factory agents up` or `bin/factory agents add` starts an agent, the system SHALL write one log record with `event.name` = `agent.lifecycle` and `agent.action` = `start` for that agent.
    - Acceptance check: with a stand-in Herdr, `up` with a team of two agents and then `add` of a third are exported as three such logs.
 2. `R8.AC2` The system SHALL give each `agent.lifecycle` log of a started agent the attributes `agent.name`, `agent.role`, `agent.kind` and `agent.pane`, from its row of `team.tsv` and the pane it was started in.
    - Acceptance check: the log of each agent of `R8.AC1` carries its name, role and kind as `team.tsv` gives them, and the pane that `state/panes.tsv` records for it.
-3. `R8.AC3` WHEN `bin/agents.py remove` removes an agent, the system SHALL write one log record with `event.name` = `agent.lifecycle`, `agent.action` = `remove` and `agent.name` of that agent.
+3. `R8.AC3` WHEN `bin/factory agents remove` removes an agent, the system SHALL write one log record with `event.name` = `agent.lifecycle`, `agent.action` = `remove` and `agent.name` of that agent.
    - Acceptance check: `remove` of one agent is exported as one such log with its name.
-4. `R8.AC4` IF `bin/agents.py` fails to start an agent, THEN the system SHALL write one log record with `event.name` = `agent.lifecycle`, `agent.action` = `start-failed`, severity `ERROR` and `agent.name` of that agent.
+4. `R8.AC4` IF `bin/factory agents` fails to start an agent, THEN the system SHALL write one log record with `event.name` = `agent.lifecycle`, `agent.action` = `start-failed`, severity `ERROR` and `agent.name` of that agent.
    - Acceptance check: with a stand-in Herdr whose `agent start` always fails, `add` exits 1 and is exported as one such log.
-5. `R8.AC5` WHEN `bin/agents.py` runs `list`, or runs with `--dry-run`, the system SHALL write no record.
-   - Acceptance check: after `list`, `up --dry-run` and `add <name> --dry-run`, the spool has no record.
+5. `R8.AC5` WHEN `bin/factory agents` runs `list` or `kinds`, or runs with `--dry-run`, the system SHALL write no record.
+   - Acceptance check: after `list`, `kinds`, `up --dry-run` and `add <name> --dry-run`, the spool has no record.
 
 ### R9 Closing the round closes its telemetry
 
@@ -397,9 +400,9 @@ In this document:
 14. `R13.AC14` WHILE a call waits behind a lock whose holder is gone and whose command's process group still runs, the system SHALL print on standard error a line that names that process group.
     - Acceptance check: the error output of the later call of `R13.AC12` has a line that starts with `with-lock:`, holds the words `process group`, and holds the process group of the child, read by the test with `ps -o pgid= -p <pid>`.
 15. `R13.AC15` IF `--clear` is asked for a resource whose holder ended while its `--run-timeout` command was running, and a process of that command's process group still runs, THEN the system SHALL exit with status 1 and leave the lock in place.
-    - Acceptance check: in the setting of `R13.AC12`, while the child runs, `with-lock.sh <resource> --clear` exits 1, and the lock folder is still there with its owner.
+    - Acceptance check: in the setting of `R13.AC12`, while the child runs, `bin/factory lock <resource> --clear` exits 1, and the lock folder is still there with its owner.
 16. `R13.AC16` IF the post hook of a call fails after its `--run-timeout` command ended before the limit, THEN the system SHALL let `--recover` run the post hook again while processes that the command left still run.
-    - Acceptance check: a resource with a pre hook that saves a file in `LOCK_STATE`, and a post hook that fails until the test allows it; a call with `--run-timeout 60` whose command starts a child that writes its pid and sleeps 300 seconds, and ends at once. The resource is marked dirty. The test then allows the post hook, and `with-lock.sh <resource> --recover`, run while the child runs, exits 0, and the resource is no longer dirty.
+    - Acceptance check: a resource with a pre hook that saves a file in `LOCK_STATE`, and a post hook that fails until the test allows it; a call with `--run-timeout 60` whose command starts a child that writes its pid and sleeps 300 seconds, and ends at once. The resource is marked dirty. The test then allows the post hook, and `bin/factory lock <resource> --recover`, run while the child runs, exits 0, and the resource is no longer dirty.
 
 <!-- assumed (revision lock-timeouts): `SIGINT` shares the trap of `SIGTERM` in the hold, so the checks of `R13.AC9` send `SIGTERM` and `SIGHUP`; a test script cannot send `SIGINT` to a call that it started in the background, because bash starts such a call with `SIGINT` ignored, and a trap cannot catch a signal ignored at entry. -->
 
@@ -410,11 +413,11 @@ In this document:
 #### Acceptance Criteria
 
 1. `R14.AC1` WHEN a hooked script writes a record that names an item, the system SHALL give its exported span or log the attribute `factory.item.id` with that item.
-   - Acceptance check: in a scratch factory whose log and generated `board/STATUS.md` give `wt/repo/feat` to item `B`, a call of `bin/with-lock.sh` started in `wt/repo/feat`, a call there stopped by `--run-timeout`, a call of `bin/factory approve` for item `B`, and a call of `bin/factory preflight` given that worktree are exported as `lock.run`, incident log, `walden.approve` and `delivery.preflight` records that each carry `factory.item.id` = `B` and the `traceId` of item `B`.
+   - Acceptance check: in a scratch factory whose log (`board/events.jsonl`) and generated `board/STATUS.md` give `wt/repo/feat` to item `B`, a call of `bin/factory lock` started in `wt/repo/feat`, a call there stopped by `--run-timeout`, a call of `bin/factory approve` for item `B`, and a call of `bin/factory preflight` given that worktree are exported as `lock.run`, incident log, `walden.approve` and `delivery.preflight` records that each carry `factory.item.id` = `B` and the `traceId` of item `B`.
 2. `R14.AC2` WHEN a sample writes a `factory.git.commit` log for a commit whose worktree has an item, the system SHALL give the log the attribute `factory.item.id` with that item.
    - Acceptance check: the log of a commit of `wt/repo/feat`, which `board/STATUS.md` gives to item `B`, carries `factory.item.id` = `B`; so does the log of a commit of `feat` merged into `wt/repo/_integration` before any sample.
 3. `R14.AC3` WHEN the system writes a record of this feature that names no item, the system SHALL export the record without the attribute `factory.item.id`.
-   - Acceptance check: a call of `bin/with-lock.sh` started outside any git worktree, one started in a worktree that no row of `board/STATUS.md` names, a call of `bin/notify.sh`, the `agent.lifecycle` log of `bin/agents.py add`, the `round.closed` log, and the log of a commit of `wt/repo/_integration` carry no `factory.item.id`.
+   - Acceptance check: a call of `bin/factory lock` started outside any git worktree, one started in a worktree that no item in `board/events.jsonl` owns, a call of `bin/factory notify`, the `agent.lifecycle` log of `bin/factory agents add`, the `round.closed` log, and the log of a commit of `wt/repo/_integration` carry no `factory.item.id`.
 
 ### R15 A busy lock goes to the call that has waited longest
 
@@ -439,52 +442,51 @@ In this document:
 
 ## Non-Functional Requirements
 
-- `NFR1` Zero dependencies and portability: the hooks use Bash 3.2 and the standard library of Python 3.9 or later and nothing else, no GNU-only option, and leave no `__pycache__` or `.pyc` in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
+- `NFR1` Zero dependencies and portability: the hooked commands of `bin/factory` use only the Go standard library (with Bash 3.2 only for product hooks sourced by `factory lock`), and `scripts/telemetry.py` uses only the standard library of Python 3.9 or later, with no GNU-only option and no `__pycache__` or `.pyc` left in `scripts/` or `bin/`. Bridged by every criterion: Go tests and the Bash telemetry checks pass on Linux and macOS.
 - `NFR2` No cost when off: while telemetry is disabled a hook writes no file, starts no process for telemetry and sends nothing. Bridged by `R1.AC1`, `R1.AC2` and `R1.AC3`.
-- `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked script or its standard output, also when the spool cannot be written or the collector is down. One case is outside this: a `SIGINT` sent to a waiting call of `bin/with-lock.sh` alone, not to its process group, ends the call while telemetry is enabled, as `SIGHUP` and `SIGTERM` do; while it is disabled, bash drops a `SIGINT` that only it received during a foreground command, and the call goes on waiting and runs its command.
-  <!-- assumed (round 1, finding 1.1): the exception is named, and the code keeps its traps. A trap cannot tell whether bash was running a foreground command when the signal came, so no trap can repeat bash's own handling of `SIGINT` in every window before the lock; a `SIGINT` to the process group (Ctrl-C in a terminal) ends the call in both cases, with the same status; no script of the factory sends `SIGINT` to a process; and ending the call is what the sender of a `SIGINT` asks for. --> Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
+- `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked command or its standard output, also when the spool cannot be written or the collector is down (in stage 3 `factory lock` also handles `SIGINT` while waiting uniformly whether telemetry is enabled or disabled, removing the stage-0 Bash exception). Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
 - `NFR4` Non-blocking: a hook appends one line to a local file. It opens no network connection, takes no lock and does not wait for the exporter; only `bin/factory close` runs the exporter, and waits at most the bound of `R9.AC8`. Bridged by `R2.AC3`, `R2.AC4` and `R9.AC8`.
 - `NFR5` One format: every record that a hook writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to that script's reading of the spool. Bridged by `R2.AC1`.
 - `NFR6` Privacy: a command line, the text of an incident, the body of a notification and the subject of a commit are content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R3.AC11`, `R4.AC4`, `R7.AC3` and `R11.AC11`.
 - `NFR7` History over current state: a commit is logged at its own time, and the holder of a lock is the one the call found, not the one that holds the lock when the record is exported. Bridged by `R3.AC18`, `R3.AC19` and `R11.AC2`.
 - `NFR8` Low cardinality: the attributes of the points of the histograms and counters are names of resources, outcomes, items and agents, never a path, a commit or a command. Bridged by `R10.AC3` and `R12.AC2`.
-- `NFR9` Limits that hold: a call of `bin/with-lock.sh` never runs its command after it has given up, never waits more than one second past its limit, never leaves a process of its command's group running once it has released a lock that `--run-timeout` or a signal made it give up, and never runs its command beside a process of the group of a holder that is gone. Bridged by `R13.AC1`, `R13.AC2`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC12`, `R13.AC13` and `R13.AC15`.
+- `NFR9` Limits that hold: a call of `bin/factory lock` never runs its command after it has given up, never waits more than one second past its limit, never leaves a process of its command's group running once it has released a lock that `--run-timeout` or a signal made it give up, and never runs its command beside a process of the group of a holder that is gone. Bridged by `R13.AC1`, `R13.AC2`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC12`, `R13.AC13` and `R13.AC15`.
 - `NFR10` A fair lock: no call that asks for a resource after a live waiting call has its turn passes that call, from any factory that shares the lock folder, and a call that is gone delays the calls behind it by at most one poll of theirs. Bridged by `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC6`.
 
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`: on its spool record version 1, its settings rule, its identifiers of items and of the round, `bin/telemetry.py --once`, `--stop` and `--status`, and its mock collector `tests/mock-collector.py`. That feature is merged into this worktree before the design of this one is written.
-- `C2` In stage 2, the scripts of this feature are `scripts/with-lock.sh`, `scripts/notify.sh`, `scripts/agents.py`, `scripts/telemetry-hook.sh` and `scripts/telemetry.py` (with its modules, for the sampler `R11` and metric export `R10`, `R12`), while `bin/factory approve`, `bin/factory preflight` (`factory-checks`) and `bin/factory close` (`factory-close`) carry `R5`, `R6` and `R9`.
+- `C2` In stage 3, all six hooked commands live in `bin/factory` (`factory-lock` for `R3`, `R4`, `R13`, `R15`; `factory-worktree` for `R7`; `factory-agents` for `R8`; `factory-checks` for `R5`, `R6`; `factory-close` for `R9`), while `scripts/telemetry.py` (with its modules) stays Python for the sampler (`R11`) and metric export (`R10`, `R12`). `scripts/telemetry-hook.sh` is removed.
 - `C3` No environment variable is added. The hooks read the settings of `otel-core-and-exporter`, and only to know whether telemetry is enabled.
-- `C4` The checks run against a scratch factory made by `tests/lib.sh#new_factory`, with stand-ins for Herdr and Walden as the existing tests use them, and a mock collector on `127.0.0.1`. No check touches the lock folder of the machine, a real Herdr, or any address but `127.0.0.1`, and no check notifies the person who runs it: the checks of `bin/notify.sh` run the real script with stand-ins for `herdr`, `osascript` and `notify-send`.
-- `C5` `tests/lint.sh`, the test files of the remaining hooked scripts (`with-lock`, `agents`), the Go tests of `factory approve`, `factory preflight` and `factory close`, and the test files of the other features that read `scripts/telemetry.py` pass, and `tests/hooks.test.sh` passes also under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`; `tests/run.sh`, under the default `PATH` and under that one, is run at the integration of the round, not by a task of this revision.
+- `C4` The checks run against a scratch factory made by `tests/lib.sh#new_factory` or in Go tests, with stand-ins or fakes for Herdr and Walden, and a mock collector on `127.0.0.1`. No check touches the lock folder of the machine, a real Herdr, or any address but `127.0.0.1`, and no check notifies the person who runs it: the checks of `bin/factory notify` run with stand-ins or fakes for `herdr`, `osascript` and `notify-send` (or `FACTORY_NOTIFY_SILENT=1` in unrelated tests).
+- `C5` `tests/lint.sh`, the Go tests of all six hooked commands (`factory lock`, `factory notify`, `factory agents`, `factory approve`, `factory preflight` and `factory close`), `tests/hooks.test.sh` and the test files of the other features that read `scripts/telemetry.py` pass; `tests/run.sh` is run at the integration of the round, not by a task of this revision.
 - `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
 - `C7` This revision depends on `factory-metrics-and-lifecycle` for the sampler and its state, and on `otel-core-and-exporter` for the export cycle and its cursor. The spool record version 1, the settings, `FACTORY_OTEL_CAPTURE` and format 1 of `bin/factory status --json` do not change. The lock journal keeps the files that `bin/factory status` reads, as they are.
 - `C8` The checks of commits make their repositories in the scratch factory, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
 - `C9` The table "What is exported" of `references/running.md`, section 11, names `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters, because the end-to-end check of `otel-docs-and-integration-tests` requires every name received in its round to be in that table.
-- `C10` For the revision `lock-timeouts`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`. The exit statuses of the script (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal gains one file, `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/factory status` and `bin/factory close` do not read it. `references/running.md` gains one row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5). Process groups use only bash 3.2 builtins (`set -m`, `kill` with a negative pid), with no `setsid`, which macOS does not ship.
-- `C11` For the revision `item-id-records`, the attribute is added where the records of this feature are written or exported in `scripts/telemetry.py` (and in `factory-checks` for `walden.approve` and `delivery.preflight`); the spool record version 1 does not change, and the bash hooks do not change. The checks go in `tests/hooks.test.sh`.
-- `C12` For the revision `lock-queue`, only `scripts/with-lock.sh` changes, with its usage comment, and its checks go in `tests/with-lock.test.sh`; `CHANGELOG.md` gains one line under `[Unreleased]`. The queue of a resource is kept in the lock folder, beside its lock. The exit statuses keep their meanings, no record or attribute changes, and the files of the lock journal that `bin/factory status` and `bin/factory close` read do not change. The queue uses Bash 3.2 builtins and the commands that the script already starts, and leaves no process running after its call ends.
+- `C10` The limits of revision `lock-timeouts` (`R13`) are carried in stage 3 by `bin/factory lock` (`factory-lock`), with their checks in Go tests under `internal/lock`. The exit statuses (0 to 255 of the command, 2, 70, 75, 76, 124) keep their meanings, and no record or attribute changes. The lock journal keeps `group`, the process group of a command run with `--run-timeout` while the call answers for it (finding 1.1); its other files do not change, and `bin/factory status` and `bin/factory close` do not read it. `references/running.md` keeps its row in the table of its section 5, for the line of `R13.AC14`: what it means and how to end that group (round 0 of the guard, finding 2.5).
+- `C11` For the revision `item-id-records`, the attribute is added where the records of this feature are written or exported in `scripts/telemetry.py` and in the Go commands (`factory-lock`, `factory-checks`); the spool record version 1 does not change. The checks go in `tests/hooks.test.sh` and the Go tests.
+- `C12` The FIFO queue of revision `lock-queue` (`R15`) is carried in stage 3 by `bin/factory lock` (`factory-lock`), with its checks in Go tests under `internal/lock`. The queue of a resource is kept in the lock folder, beside its lock, interoperable with 0.5.0 `with-lock.sh`. The exit statuses keep their meanings, no record or attribute changes, and the files of the lock journal that `bin/factory status` and `bin/factory close` read do not change.
 
 ## Out Of Scope
 
-- Starting the daemon of `bin/telemetry.py` from `bin/agents.py up`, spans of item phases, metrics of the factory, and logs read from the board: the feature `factory-metrics-and-lifecycle`.
+- Starting the daemon of `bin/telemetry.py` from `bin/factory agents up`, spans of item phases, metrics of the factory, and logs read from the board: the feature `factory-metrics-and-lifecycle`.
 - Spans of agent turns and tool calls, and linking a `lock.run` span to the tool call that started it: the feature `agent-session-tracing`.
 - Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`.
-- Passing trace context to the command that `bin/with-lock.sh` runs, such as a `TRACEPARENT` variable.
-- Records from the other scripts and commands of the factory (`bin/factory status`, `bin/worktree.sh`, `bin/wait.py`, `bin/factory metrics`, `bin/factory view`, `bin/session-costs.py`, `bin/factory-adopt.py`, `bin/factory-init.sh`).
-- A span for a call of `bin/with-lock.sh` that is killed with `SIGKILL`, or for `--recover` and `--clear`: their incidents are logged (`R4`), not timed.
+- Passing trace context to the command that `bin/factory lock` runs, such as a `TRACEPARENT` variable.
+- Records from the other scripts and commands of the factory (`bin/factory status`, `bin/factory worktree`, `bin/factory wait`, `bin/factory metrics`, `bin/factory view`, `bin/session-costs.py`, `bin/factory init`).
+- A span for a call of `bin/factory lock` that is killed with `SIGKILL`, or for `--recover` and `--clear`: their incidents are logged (`R4`), not timed.
 - A measured time for the append of a record; see the note on "<1 ms" in the Introduction.
 - Renaming `lock.resource`, `wait_ms`, `hold_ms` or `exit_code` to the audit's `factory.lock.*` or to `process.exit_code`.
 - Every holder that a call waited behind after the first one.
-- Revision `lock-queue`: calls of a `bin/with-lock.sh` older than the revision, from a factory of the machine that shares the lock folder. They do not join the queue, and can take a free lock before the calls that wait in it.
+- Revision `lock-queue`: calls of a `with-lock.sh` older than the revision, from a factory of the machine that shares the lock folder. They do not join the queue, and can take a free lock before the calls that wait in it.
 - Revision `lock-queue`: priorities between calls, and a turn kept by a call after it gave up or ended.
 - Revision `lock-queue`: the queue in `bin/factory status`, in `bin/factory close` and in the records: no record or attribute gives a turn or the length of a queue.
 - Commits outside the worktrees of the factory, such as those of the operator's checkout, and commits made after the last sample of the round.
 - The author or committer identity of a commit, and any change to how agents commit.
 - The skills that a session loaded (`factory.skills.loaded`): the revision `tool-call-diagnostics` of `agent-session-tracing`.
 - Linking a `factory.git.commit` log to the tool call that made the commit.
-- A process that a command of `bin/with-lock.sh` moves to a process group or a session of its own, such as a daemon: `R13` ends the process group of the command, and that process is no longer in it.
+- A process that a command of `bin/factory lock` moves to a process group or a session of its own, such as a daemon: `R13` ends the process group of the command, and that process is no longer in it.
 - The processes that a command run with `--run-timeout` leaves running when it ends before the limit: the call returns its status, as today, and does not look for them.
 - A process group for a command run without `--run-timeout`, and fractions of a second for `--poll`, `--timeout` and `--run-timeout`.
 - A limit of time for the processes of a holder that is gone (finding 1.1): they keep the lock until they end, and the waiting call names their group (`R13.AC14`).

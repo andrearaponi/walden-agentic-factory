@@ -151,7 +151,7 @@ Install the skill globally with the [Skills CLI](https://skills.sh):
 npx skills add andrearaponi/walden-agentic-factory --global
 ```
 
-Add `--agent pi` or `--agent claude-code` to target a specific CLI, and `--yes` to skip confirmations. The CLI copies the skill into `~/.agents/skills/walden-agentic-factory` (and links it into `~/.claude/skills/` for Claude Code), keeping executable permissions on `scripts/`. This copy has the source of the `factory` command and not the command itself: `factory-init.sh` builds it when it creates a factory. Update later with `npx skills update`.
+Add `--agent pi` or `--agent claude-code` to target a specific CLI, and `--yes` to skip confirmations. The CLI copies the skill into `~/.agents/skills/walden-agentic-factory` (and links it into `~/.claude/skills/` for Claude Code), keeping executable permissions on `scripts/`. This copy has the source of the `factory` command and not the built binary: build it once with `cd ~/.agents/skills/walden-agentic-factory && go build -o scripts/factory ./cmd/factory` (or install from a clone with `./install.sh` below). Update later with `npx skills update`.
 
 To install from a local clone instead (for example to pin a tag, work on the repository, or run `tests/run.sh`), use `install.sh`:
 
@@ -163,9 +163,9 @@ cd walden-agentic-factory
 
 The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.5.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.6.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
-A factory keeps the scripts it was created with. To give an existing factory the scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory-init.sh <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
+A factory keeps the scripts it was created with. To give an existing factory the binary and scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory init <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
 ### 3. Start a round
 
@@ -206,7 +206,7 @@ Ask the assistant for everything else:
 | --- | --- |
 | "Where is the factory at?" | The assistant runs `bin/factory status` and reports the items by state, the open questions, and an estimate. |
 | "35 A, 36 b" | One line answers several questions. The assistant carries the answers to the orchestrator. |
-| "Add another implementer" | The assistant starts one more agent with `bin/agents.py add`. It pays when three or more items have an approved specification and nobody to implement them. It is a cost, so the decision is yours. |
+| "Add another implementer" | The assistant starts one more agent with `bin/factory agents add`. It pays when three or more items have an approved specification and nobody to implement them. It is a cost, so the decision is yours. |
 | "I am leaving for the night" | The assistant lists the decisions that the next hours will need, so that you take them now. |
 | "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
@@ -263,16 +263,16 @@ A product keeps its way of working in a folder of its own, which lasts from roun
 
 The assistant runs these commands for you:
 
-- `scripts/factory-init.sh --new-product <product-dir>` makes the folder. With `--from <factory-dir>` it makes it out of a round that the product already had, and lists what only you can decide.
-- `scripts/factory-init.sh <factory-dir> --product <product-dir>` starts a round from it. It refuses while a round of the product is not closed.
-- `scripts/factory-init.sh --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit. It wants the product in a git repository, with nothing uncommitted in `factory/`.
+- `scripts/factory init --new-product <product-dir>` makes the folder. With `--from <factory-dir>` it makes it out of a round that the product already had, and lists what only you can decide.
+- `scripts/factory init <factory-dir> --product <product-dir>` starts a round from it. It refuses while a round of the product is not closed.
+- `scripts/factory init --update-product <product-dir>` merges into the files of the product what a new version of the skill changed in their templates, for you to read and commit. It wants the product in a git repository, with nothing uncommitted in `factory/`.
 - `bin/factory close`, in the factory folder of a round, ends the round. It keeps what stays of it in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. It removes them only when it is run again with `--remove-merged`, after your OK: those that it had listed, and none while an agent of the factory runs.
 
 Nothing is committed in that folder without your OK. A path of your machine, a key and a password never go in it.
 
 ## The factory folder
 
-It is the work folder of one round. `scripts/factory-init.sh <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>` creates it. The assistant runs the command for you.
+It is the work folder of one round. `scripts/factory init <factory-dir> --product <product-dir> --name "<round>" --prefix <prefix>` creates it. The assistant runs the command for you.
 
 | Path | What it is |
 | --- | --- |
@@ -300,7 +300,7 @@ One page shows them all. Name the other folders after the command, `bin/factory 
 
 ## Telemetry
 
-A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/agents.py up` starts the exporter. It works with any collector that speaks OTLP, needs no package, and costs nothing while it is off.
+A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts the exporter. It works with any collector that speaks OTLP, needs no package, and costs nothing while it is off.
 
 `FACTORY_OTEL_CAPTURE` chooses what leaves the machine. `metadata`, the default, sends names, times, numbers and identifiers. `full` also sends prompts, completions, tool calls, the first line of each commit message and the texts of the boards. In both, a secret becomes `[REDACTED]`, the folder of the factory becomes `<factory>`, your home folder becomes `~`, and the folder of any user under `/home/` or `/Users/` becomes `<user>`, as does your user name where it is a whole word of 3 characters or more. Long texts are cut: the arguments and the result of a tool call at 4 KB, the thinking at 2 KB, every other text at 64 KB. A collector that is not on your machine, and `full`, are your decisions: the assistant asks before it uses either. [Running the round](references/running.md), section 11, has every setting and every name that is exported.
 
@@ -341,8 +341,8 @@ Section 10 of the lessons has the whole list.
 | `SKILL.md` | what the assistant reads first: the cast, the round step by step, and the rules |
 | `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
 | `assets/factory/` | the templates of a factory folder |
-| `assets/product/` | the pages of the factory of a product, which `factory-init.sh --new-product` makes |
-| `scripts/` | `factory-init.sh` and `factory-adopt.py`, which make factories, and the scripts that the first copies into the `bin/` of a factory |
+| `assets/product/` | the pages of the factory of a product, which `scripts/factory init --new-product` makes |
+| `scripts/` | the Python telemetry and cost scripts that `scripts/factory init` copies into the `bin/` of a factory (and `scripts/factory` once `./install.sh` builds it) |
 | `install.sh` | installs the skill for your user: the four parts above, as they are committed |
 | `tests/` | the checks of this repository |
 

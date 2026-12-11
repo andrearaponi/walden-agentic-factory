@@ -10,7 +10,7 @@ The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below
 
 1. **Read.** The item's board, the approved specification (requirements, design with its testability matrix, tasks), the repository's rules file, `.walden/constitution.md` and `.walden/lessons.md`. `walden status <feature>` must show the tasks approved and fresh: never implement a plan that is not approved, or that is stale.
 2. **For each task:** `walden task start <feature> <id>`, implement it together with the tests its proof names, run the focused tests, then `walden task complete <feature> <id>`. Never tick a checkbox by hand.
-3. **A proof that uses an exclusive resource** (PLAN.md, "Exclusive resources") is completed through its lock: `{{FACTORY}}/bin/with-lock.sh <resource> -- walden task complete <feature> <id>`.
+3. **A proof that uses an exclusive resource** (PLAN.md, "Exclusive resources") is completed through its lock: `{{FACTORY}}/bin/factory lock <resource> -- walden task complete <feature> <id>`.
 4. **When the specification is wrong or incomplete,** stop: a proof that cannot run, a contract gap, a criterion the design cannot meet. Run `bin/factory blocked <item> --reason "<one line>" --file <what you found>`, which writes `BLOCKED <item> <reason>`, and end your turn. The spec agent revises it. Never edit approved documents yourself, and never bend the code to make a wrong proof pass.
 5. **When every task is complete,** run in each worktree the checks that PLAN.md lists for the repository, then `walden verify <feature>`, through the lock when its proofs need one.
 6. **Commit locally** in each worktree, evidence included, with the commit convention of the repository and a message that names the outcome. Never push.

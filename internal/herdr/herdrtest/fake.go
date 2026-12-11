@@ -20,15 +20,22 @@ type Call struct {
 
 // Fake records every call. The zero value answers each one, with no agent.
 type Fake struct {
-	List   []herdr.Agent
-	Err    error      // every call fails with it
-	Silent bool       // no call answers: it ends only with its context
-	OnCall func(Call) // runs while the call is being made
+	List         []herdr.Agent
+	Err          error      // every call fails with it
+	Silent       bool       // no call answers: it ends only with its context
+	OnCall       func(Call) // runs while the call is being made
+	DefaultRect  herdr.Rect
+	AgentsErr    error
+	TabCreateErr error
+	PaneSplitErr error
+	StartFunc    func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error
 
 	mu      sync.Mutex
 	calls   []Call
 	agents  map[string]*agent
 	changed chan struct{} // closed and replaced at each change
+	nextID  int
+	panes   map[string]*fakePane
 }
 
 // agent is what the fake says of one agent.
@@ -83,12 +90,17 @@ func (f *Fake) receive(ctx context.Context, c Call) error {
 	return f.Err
 }
 
-// Agents answers `herdr agent list` with List.
+// Agents answers `herdr agent list` with a copy of List.
 func (f *Fake) Agents(ctx context.Context) ([]herdr.Agent, error) {
 	if err := f.receive(ctx, Call{Method: "agent list"}); err != nil {
 		return nil, err
 	}
-	return f.List, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.AgentsErr != nil {
+		return nil, f.AgentsErr
+	}
+	return append([]herdr.Agent(nil), f.List...), nil
 }
 
 // Prompt records a prompt.
@@ -99,6 +111,18 @@ func (f *Fake) Prompt(ctx context.Context, target, text string) error {
 // Notify records a notification.
 func (f *Fake) Notify(ctx context.Context, title, body string) error {
 	return f.receive(ctx, Call{Method: "notification show", Args: []string{title, body}})
+}
+
+// NotifySound records a notification with optional body and sound flags.
+func (f *Fake) NotifySound(ctx context.Context, title, body, sound string) error {
+	args := []string{title}
+	if body != "" {
+		args = append(args, "--body", body)
+	}
+	if sound != "" {
+		args = append(args, "--sound", sound)
+	}
+	return f.receive(ctx, Call{Method: "notification show", Args: args})
 }
 
 // locked returns the agent of a name. The caller holds the mutex.

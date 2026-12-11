@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # telemetry-round.test.sh — one round, every source, one backend: the commands and scripts that write records
-# (bin/with-lock.sh, bin/factory approve, bin/factory preflight, bin/notify.sh, bin/agents.py,
+# (bin/factory lock, bin/factory approve, bin/factory preflight, bin/factory notify, bin/factory agents,
 # bin/factory close), the boards, the sessions of pi and of Claude Code and the daemon of bin/telemetry.py
 # all write at once, and one mock collector (tests/mock-collector.py, on 127.0.0.1) receives it.
 #
@@ -279,9 +279,10 @@ run_round() {
   if ! wait_for "$R/mock/port"; then fail "the mock collector of the $mode round starts ($OT $CUR)" "$(cat "$R/mock.log")"; return 1; fi
   local port; port=$(cat "$R/mock/port")
   # Step 0: the factory, its team, the worktree of A, the boards.
+  ensure_factory_bin
   F="$R/factory"; LOCKS="$R/locks"
-  if ! "$SKILL/scripts/factory-init.sh" "$F" --name "e2e round" --prefix t > "$R/init.out" 2>&1; then
-    fail "factory-init.sh makes the factory of the $mode round ($OT $CUR)" "$(cat "$R/init.out")"; return 1
+  if ! "$FACTORY_BIN" init "$F" --skill "$SKILL" --name "e2e round" --prefix t > "$R/init.out" 2>&1; then
+    fail "factory init makes the factory of the $mode round ($OT $CUR)" "$(cat "$R/init.out")"; return 1
   fi
   grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"
   printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$F/factory.env.new"
@@ -290,7 +291,6 @@ run_round() {
     full) printf 'OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:%s"\nFACTORY_OTEL_CAPTURE="full"\n' "$port" >> "$F/factory.env" ;;
     metadata) printf 'OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:%s"\n' "$port" >> "$F/factory.env"; printf '503\n' > "$R/mock/answer" ;;
   esac
-  cp "$SKILL/scripts/notify.sh" "$F/bin/notify.sh"
   write_standins "$R/standin"
   local pi_args='--name {name} --model test/model --append-system-prompt {role_file}'
   local claude_args='--name {name} --model test-model --permission-mode auto --append-system-prompt-file {role_file}'
@@ -308,10 +308,10 @@ run_round() {
   rr env HERDR_PANE_ID=w0:orch "$F/bin/factory" assign A --to t-spec --step spec > "$R/out.assign-a" 2>&1 || fail "assign A spec ($OT $CUR)" "$(cat "$R/out.assign-a")"
   rr env HERDR_PANE_ID=w0:orch "$F/bin/factory" item add B --title "Item B" --kind feature --source "test" --worktree "app=wt/app/other" --feature other > "$R/out.init-b" 2>&1 || fail "item add B ($OT $CUR)" "$(cat "$R/out.init-b")"
   rm -f "$F/state/panes.tsv"
-  "$SKILL/scripts/factory-init.sh" --new-product "$R/product" > "$R/product.out" 2>&1
+  "$FACTORY_BIN" init --new-product "$R/product" --skill "$SKILL" > "$R/product.out" 2>&1
   : > "$R/steps"
   # Step 1: the team and its daemon.
-  step up rr env HERDR_ENV=1 "$F/bin/agents.py" up
+  step up rr env HERDR_ENV=1 "$F/bin/factory" agents up
   DPID=$(sed -n 's/^telemetry: daemon started (pid \([0-9]*\)).*$/\1/p' "$R/out.up" | head -n 1)
   printf '%s\n' "$DPID" > "$R/daemon.pid.printed"
   BG_PIDS="$BG_PIDS $DPID"
@@ -320,16 +320,16 @@ run_round() {
   spec_pane=$(awk -F '\t' '$1 == "t-spec" { print $2; exit }' "$F/state/panes.tsv")
   rev_pane=$(awk -F '\t' '$1 == "t-reviewer" { print $2; exit }' "$F/state/panes.tsv")
   # Step 2: three runs of the lock in the worktree of A.
-  ( cd "$WT" && step r-ok rr "$F/bin/with-lock.sh" r-ok -- true "$MK_COMMAND" "$SEC_BEARER" )
+  ( cd "$WT" && step r-ok rr "$F/bin/factory" lock r-ok -- true "$MK_COMMAND" "$SEC_BEARER" )
   # Its standard output goes to /dev/null, so that no pipe of the caller stays open while the stopped
   # command ends.
-  ( cd "$WT" && rr "$F/bin/with-lock.sh" r-timeout --run-timeout 1 -- sleep 30 > /dev/null 2>&1; printf 'r-timeout %s\n' "$?" >> "$R/steps" )
-  ( cd "$WT" && step r-dirty rr "$F/bin/with-lock.sh" r-dirty -- true )
+  ( cd "$WT" && rr "$F/bin/factory" lock r-timeout --run-timeout 1 -- sleep 30 > /dev/null 2>&1; printf 'r-timeout %s\n' "$?" >> "$R/steps" )
+  ( cd "$WT" && step r-dirty rr "$F/bin/factory" lock r-dirty -- true )
   # Step 3: an approval and a preflight.
   ( cd "$WT" && step approve rr env -u HERDR_PANE_ID PATH="$R/standin:$PATH" "$F/bin/factory" approve A requirements )
   step preflight rr env PATH="$R/standin:$PATH" "$F/bin/factory" preflight "$WT" feat
   # Step 4: a notification.
-  step notify rr env HERDR_ENV=1 "$F/bin/notify.sh" "a decision waits" "$MK_NOTIFY"
+  step notify rr env -u FACTORY_NOTIFY_SILENT HERDR_ENV=1 "$F/bin/factory" notify "a decision waits" "$MK_NOTIFY"
   # Step 5: question 1 of A and question 2 of B via bin/factory ask, and a sample.
   python3 -B - "$R/q1.json" "$R/q2.json" "$MK_QUESTION" "$SEC_GHP" <<'PY'
 import json, sys
@@ -359,7 +359,7 @@ PY
   # Step 7: the sessions.
   write_sessions
   # Step 8: a sample while the lock of another resource is held, from the folder of the factory.
-  ( cd "$F" && rr "$F/bin/with-lock.sh" r-held -- sh -c 'touch "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 1200 ]; do n=$((n + 1)); sleep 0.05; done' sh "$R/held" "$R/release" > /dev/null 2>&1; printf 'r-held %s\n' "$?" >> "$R/steps" ) &
+  ( cd "$F" && rr "$F/bin/factory" lock r-held -- sh -c 'touch "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 1200 ]; do n=$((n + 1)); sleep 0.05; done' sh "$R/held" "$R/release" > /dev/null 2>&1; printf 'r-held %s\n' "$?" >> "$R/steps" ) &
   local holder=$!
   BG_PIDS="$BG_PIDS $holder"
   if wait_for "$R/held"; then step sample2 rr env HERDR_ENV=1 "$F/bin/telemetry.py" --sample
@@ -367,7 +367,7 @@ PY
   : > "$R/release"
   wait "$holder" 2> /dev/null
   # Steps 9 and 10: remove an agent, close the round.
-  step remove rr env HERDR_ENV=1 "$F/bin/agents.py" remove t-reviewer
+  step remove rr env HERDR_ENV=1 "$F/bin/factory" agents remove t-reviewer
   step close rr env -u HERDR_ENV "$F/bin/factory" close --product "$R/product"
   # Step 11 (metadata): the collector answers 200 now, and one export sends everything.
   if [ "$mode" = metadata ]; then
@@ -389,7 +389,7 @@ import os, sys
 for line in sys.stdin:
     if os.environ["NEEDLE"] in line:
         print(line.rstrip())' > "$R/off.procs"
-  rr env HERDR_ENV=1 OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$F/bin/notify.sh" "contrast" "a notification" > /dev/null 2>&1
+  rr env HERDR_ENV=1 OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$F/bin/factory" notify "contrast" "a notification" > /dev/null 2>&1
   rr env OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$port" "$F/bin/telemetry.py" --once > /dev/null 2>&1
   if [ -f "$R/mock/requests.jsonl" ]; then wc -l < "$R/mock/requests.jsonl" | tr -d ' ' > "$R/off.after"; else echo 0 > "$R/off.after"; fi
 }
@@ -509,7 +509,7 @@ c_R6_AC8() {
   begin R6.AC8; round full
   local R="$SCRATCH/full" pid left
   pid=$(cat "$R/daemon.pid.printed")
-  if [ -n "$pid" ]; then pass "$(nm "bin/agents.py up printed the pid of the daemon")"; else fail "$(nm "bin/agents.py up printed the pid of the daemon")" "$(cat "$R/out.up")"; fi
+  if [ -n "$pid" ]; then pass "$(nm "bin/factory agents up printed the pid of the daemon")"; else fail "$(nm "bin/factory agents up printed the pid of the daemon")" "$(cat "$R/out.up")"; fi
   eq "the daemon that up started is not running after bin/factory close" "$(if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then echo running; else echo gone; fi)" gone
   left=$(ps -Aww -o pid=,command= | NEEDLE="$R/factory/bin/telemetry.py" python3 -B -c '
 import os, sys

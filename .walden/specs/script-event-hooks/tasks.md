@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T03:24:30Z
-last_modified: 2026-12-10T03:49:50Z
-approved_fingerprint: sha256:ba82e7e8c5f1dd262cfa57ab681da97fe7e1f768f30e96256414735f6ee77acd
-source_design_approved_at: 2026-12-10T02:20:39Z
-source_design_fingerprint: sha256:8ee72bab609a1b0f38a92cb43bb29f792bfa2c8002e516d856b8825c30274cc8
+approved_at: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T02:00:11Z
+approved_fingerprint: sha256:fedf28b563c5093d497aaadd0ccae4efeb9c63d4c5738996288bed2365dee645
+source_design_approved_at: 2026-12-11T01:00:12Z
+source_design_fingerprint: sha256:27aa7bdad0e3949ff4db390594226eb241af862c7bf47c71a7d782a2b8d0e557
 ---
 
 # Implementation Plan
@@ -370,14 +370,27 @@ Conventions of every task below:
     - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "OTEL_EXPORTER_OTLP_HEADERS=x-a=b", "OTEL_EXPORTER_OTLP_COMPRESSION=none", "OTEL_EXPORTER_OTLP_TIMEOUT=500", "OTEL_SERVICE_NAME=s", "OTEL_RESOURCE_ATTRIBUTES=a=b", "OTEL_SDK_DISABLED=false", "FACTORY_OTEL_CAPTURE=full", "bash", "-c", ". tests/lib.sh; for v in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE; do if [ -n \"${!v+set}\" ]; then echo \"still set: $v\"; exit 1; fi; done; echo lib.sh-unsets-the-otel-settings"]
       expect_output: "lib.sh-unsets-the-otel-settings"
       covers: ["R1.AC3"]
-    - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "FACTORY_OTEL_CAPTURE=full", "bash", "tests/with-lock.test.sh"]
-      expect_output: " passed, 0 failed"
-      covers: ["R1.AC3", "NFR2", "NFR3"]
-      timeout: 15m
-    - command: ["env", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9", "FACTORY_OTEL_CAPTURE=full", "bash", "tests/agents.test.sh"]
-      expect_output: " passed, 0 failed"
-      covers: ["R1.AC3", "NFR2", "NFR3"]
-      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSpool_TelemetryEnabledAndGuards$", "./internal/spool"]
+      expect_output: "--- PASS: TestSpool_TelemetryEnabledAndGuards"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC1_DisabledTelemetryNoOp$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC1_DisabledTelemetryNoOp"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC8_TelemetryWriteErrorIsolation$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC8_TelemetryWriteErrorIsolation"
+      covers: ["NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC4_DisabledTelemetryNoOp$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC4_DisabledTelemetryNoOp"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero"
+      covers: ["NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC1_DisabledTelemetryIsNoOp$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC1_DisabledTelemetryIsNoOp"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit"
+      covers: ["NFR3"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_ApproveDisabled$", "./internal/cli"]
       expect_output: "--- PASS: TestChecks_R8_AC1_ApproveDisabled"
       covers: ["R1.AC3"]
@@ -478,8 +491,8 @@ Conventions of every task below:
     - command: ["bash", "tests/hooks.test.sh", "R3.AC12"]
       expect_output: "ok    a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms (script-event-hooks R3.AC12)"
       covers: ["R3.AC12", "NFR3"]
-    - command: ["bash", "tests/hooks.test.sh", "R3.AC12"]
-      expect_output: "ok    a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75 (script-event-hooks R3.AC12)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC9_SignalDuringFinalSpanEmit$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC9_SignalDuringFinalSpanEmit"
       covers: ["R3.AC12"]
   - Notes: in `bin/with-lock.sh`: `_telemetry_contended` and `_telemetry_signal` (set empty at step 1), the contended flag at the first try that finds the lock held by a live or not yet signed holder (after the checks that remove a stale lock), the traps after the lock with `_telemetry_signal=1`, and, while telemetry is enabled, the traps on `HUP`, `INT` and `TERM` before the lock with `_telemetry_die`, the `EXIT` trap before the lock that keeps the status and ignores the three signals while it writes the span (round 0, finding 0.7), and the poll sleep run in the background with `wait`; `wait_ms` to the end of a call that did not take the lock; `lock.contended` and `lock.outcome` in `with_lock_span`. While telemetry is disabled the wait loop and the traps are those of the first version, but the assignment `_telemetry_signal=1` in the traps after the lock. Where a check has several spans, it tells them apart by their `command`, in `full` capture. Checks:
     - `R3.AC15`: a holder keeps `plain`; a call `--poll 1 -- echo behind`, released once it waits, and a call `--timeout 1 --poll 1 -- echo gave-up`: `lock.contended` `{"boolValue": true}` on both. A call on a free resource, a call on a resource left dirty by a post hook that fails (exit 76), and a call on a resource whose lock was left by a dead process (exit 0; its standard error says the stale lock was removed): `false` on the three.
@@ -632,36 +645,31 @@ Conventions of every task below:
 
 - [x] 17. Read `--timeout`, `--poll` and `--run-timeout` as whole seconds, and refuse any other value with exit 2
   - Requirements: `R13.AC4`, `R13.AC5`
-  - Design: Architecture ("The limits of a call": "Whole seconds"), Failure Modes And Tradeoffs ("The messages change"), Testability Matrix (rows `R13.AC4`, `R13.AC5`)
+  - Design: Architecture ("The limits of a call": "Whole seconds", revision `setup-out`), Failure Modes And Tradeoffs ("The messages change"), Testability Matrix (rows `R13.AC4`, `R13.AC5`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC4"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC4)"
-      covers: ["R13.AC4"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC5"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC5)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R1_AC3_WholeSecondsValidation$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R1_AC3_WholeSecondsValidation"
+      covers: ["R13.AC4", "R13.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R1_AC2_InvalidResourceName$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R1_AC2_InvalidResourceName"
       covers: ["R13.AC5"]
-      timeout: 2m
   - Notes: first the frame of `tests/with-lock.test.sh` (the selector, `clock`, `within`, the eleven function names, each still failing until its task), then `seconds <option> <value>` in `bin/with-lock.sh`: digits only, leading zeros dropped (an empty rest is 0), more than 9 digits taken as 999999999, `--poll` at least 1, otherwise `with-lock: <option> needs whole seconds` (`, at least 1` for `--poll`) on standard error and exit 2, before the call is accepted; the `${2:?…}` expansions go. Checks:
     - `R13.AC4`: a holder keeps `r4`; six calls through `within 5`, each `-- touch <marker>`: `--timeout nope`, `--timeout 1.5`, `--timeout ""`, `--poll 0.5`, `--poll 0`, `--poll -1`. Each exits 2 in under 1 second by the test's clock, the marker is absent, and the holder's `owner` file is the one the test read before the calls. Contrast in the same function, once the holder of `r4` is stopped: `--timeout 08 --poll 1 -- touch <marker>` exits 0 and creates the marker (round 0 of the tasks, finding 0.12).
     - `R13.AC5`: the error files of the six calls: each has exactly one line that starts with `with-lock:` and holds the option given (`--timeout` or `--poll`).
 
 - [x] 18. Give up a wait within one second of `--timeout`, whatever `--poll` is
   - Requirements: `R13.AC1`, `R13.AC2`, `R13.AC3`, `NFR9`
-  - Design: Architecture ("The limits of a call": "The wait"), Testability Matrix (rows `R13.AC1` to `R13.AC3`, gap lines `R13.AC1`, `R13.AC2`, `R13.AC4` and `R13.AC3`, `R13.AC10`, `R13.AC11`)
+  - Design: Architecture ("The limits of a call": "The wait", revision `setup-out`), Testability Matrix (rows `R13.AC1` to `R13.AC3`, gap lines `R13.AC1`, `R13.AC2`, `R13.AC4` and `R13.AC3`, `R13.AC10`, `R13.AC11`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC1"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC1)"
-      covers: ["R13.AC1", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC2"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC2)"
-      covers: ["R13.AC2", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC3"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC3)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC8_WaitTimeoutExactness$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC8_WaitTimeoutExactness"
+      covers: ["R13.AC1", "R13.AC2", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract"
+      covers: ["R13.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC9_AcquireBeforeTimeout$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC9_AcquireBeforeTimeout"
       covers: ["R13.AC3"]
-      timeout: 2m
   - Notes: the loop keeps `waited`; before each sleep `nap=$POLL`, capped at `TIMEOUT - waited` when `TIMEOUT` is greater than 0; it prints `waiting ${nap}s`, sleeps `nap` (the backgrounded `sleep` and `wait` while telemetry is enabled), adds `nap` to `waited`; the test of the limit stays after the try. Checks:
     - `R13.AC1`: a holder keeps `r1`; `within 10 … with-lock.sh r1 --timeout 1 -- true` with telemetry disabled, then with `OTEL_EXPORTER_OTLP_ENDPOINT` set to a port of `127.0.0.1` where nothing listens: each exits 75, and each duration by the test's clock is at least 1 and under 2 seconds.
     - `R13.AC2`: a holder that releases `r2` 3 seconds after it starts; `within 10 … with-lock.sh r2 --timeout 1 --poll 30 -- touch <marker>` exits 75; the test then waits for the holder to end, and the marker is absent.
@@ -669,32 +677,20 @@ Conventions of every task below:
 
 - [x] 19. Run the command of `--run-timeout` in a process group of its own, and end the whole group at the limit and on a signal
   - Requirements: `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC10`, `R13.AC11`, `NFR9`
-  - Design: Architecture ("The limits of a call": "The process group of the command", `end_group`, the timer, the call, `release`), Options Considered (10 to 13), Failure Modes And Tradeoffs ("a command that reads the terminal", "A process that leaves the group", "The identifier of a group used again", "Bash 3.2"), Testability Matrix (rows `R13.AC6` to `R13.AC11`, gap lines `R13.AC6`, `R13.AC7`, `R13.AC9`, `R13.AC6` to `R13.AC9`, `R13.AC8`)
+  - Design: Architecture ("The limits of a call": "The process group of the command", revision `setup-out`), Options Considered (10 to 13), Failure Modes And Tradeoffs, Testability Matrix (rows `R13.AC6` to `R13.AC11`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC6"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC6)"
-      covers: ["R13.AC6", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC7"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC7)"
-      covers: ["R13.AC7", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC8"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC8)"
-      covers: ["R13.AC8", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC9"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC9)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin"
+      covers: ["R13.AC6", "R13.AC10", "R13.AC11", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC2_RunTimeoutKillsProcessGroup$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC2_RunTimeoutKillsProcessGroup"
+      covers: ["R13.AC6", "R13.AC7", "R13.AC8", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC4_SignalsDuringHold$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC4_SignalsDuringHold"
       covers: ["R13.AC9", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC10"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC10)"
-      covers: ["R13.AC10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC11"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC11)"
-      covers: ["R13.AC11"]
-      timeout: 2m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC5_SignalMaskingDuringPostHook$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC5_SignalMaskingDuringPostHook"
+      covers: ["R13.AC9", "NFR9"]
   - Notes: the command started as the design writes it, one command per line: `set -m`, `"$@" < /dev/null &`, `_with_lock_cmd_pid=$!`, `_with_lock_cmd_group=$_with_lock_cmd_pid`, `set +m` (round 0 of the tasks, finding 0.11); `end_group <pgid>` (TERM, CONT, up to 5 one-second checks of `kill -0 -- -<pgid>`, KILL, up to 5 more, then the line `with-lock: processes of the command still run after SIGKILL (group <pgid>)`); the timer ignores TERM and INT once its sleep is over and calls `end_group` on the group; the call kills and waits for the timer, then clears the group unless `$LOCK/timed-out` exists and the group is not empty; `release` stops and waits for the timer, then ends what is left of the group and clears it. Checks:
     - `R13.AC6`: `within 10 … with-lock.sh r6 --run-timeout 1 -- sh -c 'sleep 300 & echo $! > <pid file>; wait'`: exit 124, duration under 6 seconds by the test's clock, and `kill -0` on the pid fails.
     - `R13.AC7`: the same call, `r7` with a post hook that writes `running` or `gone` for that pid: the post hook's file holds `gone`.
@@ -703,17 +699,25 @@ Conventions of every task below:
     - `R13.AC10`: `--run-timeout 10 -- sh -c 'exit 7'` exits 7; `--run-timeout 10 -- true` exits 0.
     - `R13.AC11`: `printf 'line\n' | with-lock.sh r11 --run-timeout 10 -- sh -c 'read -r x; echo "[$x]"'` prints `[]`.
 
-- [x] 20. Say the limits in the usage comment, and run the whole file of `bin/with-lock.sh`
+- [x] 20. Say the limits in help, and prove `bin/factory lock` limit handling (updated in `setup-out`)
   - Requirements: `C10`
-  - Design: Architecture ("The limits of a call": the usage comment), Verification Plan (revision `lock-timeouts`)
+  - Design: Architecture ("The limits of a call", revision `setup-out`), Verification Plan
   - Verification:
-    - command: ["python3", "-B", "-c", "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = t.split('\\nset ', 1)[0]; bad = [w for w, ok in (('set -m', '\\nset -m\\n' in t or '\\n  set -m\\n' in t), ('whole seconds', 'whole seconds' in head), ('process group', 'process group' in head), ('no setsid', 'setsid' not in t)) if not ok]; print('with-lock.sh: whole seconds, its own process group, no setsid' if not bad else 'missing: %s' % ', '.join(bad))"]
-      expect_output: "with-lock.sh: whole seconds, its own process group, no setsid"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R1_AC5_HelpBeforeDash$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R1_AC5_HelpBeforeDash"
       covers: ["C10"]
-    - command: ["bash", "tests/with-lock.test.sh"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC11)"
-      covers: ["R13.AC1", "R13.AC6", "R13.AC9", "R13.AC11", "C10"]
-      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC8_WaitTimeoutExactness$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC8_WaitTimeoutExactness"
+      covers: ["R13.AC1", "C10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin"
+      covers: ["R13.AC6", "R13.AC11", "C10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC2_RunTimeoutKillsProcessGroup$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC2_RunTimeoutKillsProcessGroup"
+      covers: ["R13.AC6", "C10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC4_SignalsDuringHold$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC4_SignalsDuringHold"
+      covers: ["R13.AC9", "C10"]
   - Notes: the usage comment at the top of `scripts/with-lock.sh` says that `--timeout` and `--poll` take whole seconds, that a call gives up within one try of its limit whatever `--poll` is, and that `--run-timeout` ends the whole process group of the command. The second step is the feature's own end-to-end proof: the whole file, the checks of before and the eleven functions, which prints the line of `R13.AC11` last and exits 0 only when every check passed; it is not the whole suite (`tests/run.sh` runs at integration, on the merged tree). Bash 3.2: the CI job `tests (macos-latest)` runs this file; the premise of `set -m` on bash 3.2.57 was measured before these tasks (operator's question 5).
 
 - [x] 21. Give each record of an item the attribute `factory.item.id`, and refuse it as a field of `--emit`
@@ -739,38 +743,23 @@ Conventions of every task below:
 
 - [x] 22. Keep the lock while the process group of a holder that is gone still runs
   - Requirements: `R13.AC12`, `R13.AC13`, `R13.AC14`, `R13.AC15`, `R13.AC16`, `NFR9`, `C10`
-  - Design: Architecture ("The limits of a call": the start of the job, "The group of a holder that is gone", the usage comment), Options Considered (13), Failure Modes And Tradeoffs (code review 1.1), Verification Plan (revision `lock-timeouts`, code review 1.1), Testability Matrix (rows `R13.AC12` to `R13.AC15`)
+  - Design: Architecture ("The limits of a call", revision `setup-out`), Options Considered (13), Failure Modes And Tradeoffs (code review 1.1), Verification Plan, Testability Matrix (rows `R13.AC12` to `R13.AC16`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC12"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC12)"
-      covers: ["R13.AC12", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC13"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC13)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC6_OrphanedGroupHoldsLock$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC6_OrphanedGroupHoldsLock"
+      covers: ["R13.AC12", "R13.AC13", "R13.AC14", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC7_OrphanedGroupReleaseOrDirty$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC7_OrphanedGroupReleaseOrDirty"
       covers: ["R13.AC13", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC14"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC14)"
-      covers: ["R13.AC14"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC15"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC15)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R6_AC8_ClearRefusesLiveHolderOrGroup$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R6_AC8_ClearRefusesLiveHolderOrGroup"
       covers: ["R13.AC15", "NFR9"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC16"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC16)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R6_AC4_RecoverHappyPath$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R6_AC4_RecoverHappyPath"
       covers: ["R13.AC16"]
-      timeout: 2m
     - command: ["sh", "-c", "grep -F 'of a holder that is gone' references/running.md | grep -F 'pgrep -l -g' | grep -q 'kill -- -' && echo running-md-names-the-group-of-a-holder-that-is-gone"]
       expect_output: "running-md-names-the-group-of-a-holder-that-is-gone"
       covers: ["C10"]
-    - command: ["python3", "-B", "-c", "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = t.split('\\nset ', 1)[0]; bad = [w for w, ok in (('the job writes its group', 'exec \"$@\"' in t and '$LOCK/group' in t), ('group_runs', 'group_runs()' in t), ('usage: the group keeps the lock', 'group' in head and 'gone' in head), ('no setsid', 'setsid' not in t)) if not ok]; print('with-lock.sh: the lock keeps the group of a holder that is gone' if not bad else 'missing: %s' % ', '.join(bad))"]
-      expect_output: "with-lock.sh: the lock keeps the group of a holder that is gone"
-      covers: ["C10"]
-    - command: ["bash", "tests/with-lock.test.sh"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC16)"
-      covers: ["R13.AC12", "R13.AC13", "R13.AC14", "R13.AC15", "R13.AC16", "C10"]
-      timeout: 5m
   - Notes:
     - `scripts/with-lock.sh`, as the design writes it:
       - the start of the job under `set -m`: `sh -c 'echo "$$" > "$1" && shift && exec "$@"' with-lock "$LOCK/group" "$@" < /dev/null &`;
@@ -796,24 +785,20 @@ Conventions of every task below:
 
 - [x] 23. Give a busy lock to the live call that has waited longest, and put a call that asks while others wait behind them
   - Requirements: `R15.AC1`, `R15.AC2`, `R15.AC6`, `R13.AC3`, `NFR10`, `C12`
-  - Design: Architecture ("The queue of a resource": the turns, `queue_join`, `queue_ahead`, `queue_leave`, the wait loop, "The end of a call that did not take the lock"), Options Considered (16 to 22), Failure Modes And Tradeoffs (revision `lock-queue`), Verification Plan (revision `lock-queue`: the frame, the helpers, `r15_ac1`, `r15_ac2`, `r15_ac6`), Testability Matrix (rows `R13.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC6`, gap line `R15.AC1`, `R15.AC2`, `R15.AC6`)
+  - Design: Architecture ("The queue of a resource", revision `setup-out`), Options Considered (16 to 22), Failure Modes And Tradeoffs (revision `lock-queue`), Verification Plan, Testability Matrix (rows `R13.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC6`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC1"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC1)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC1_QueueJoin$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC1_QueueJoin"
       covers: ["R15.AC1", "NFR10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC2"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC2)"
-      covers: ["R15.AC2", "NFR10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC6"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC6)"
-      covers: ["R15.AC6", "NFR10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R13.AC3"]
-      expect_output: "ok    criterion holds (script-event-hooks R13.AC3)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC3_FIFOOrderAndMonotonicTurns$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC3_FIFOOrderAndMonotonicTurns"
+      covers: ["R15.AC1", "R15.AC2", "R15.AC6", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC9_AcquireBeforeTimeout$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC9_AcquireBeforeTimeout"
       covers: ["R13.AC3"]
-      timeout: 2m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC10_Interop050$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC10_Interop050"
+      covers: ["R15.AC6", "C12"]
   - Notes:
     - First the frame of the revision in `tests/with-lock.test.sh` (`CRITERIA`, the dispatch, `begin_crit`, the helpers of the conventions, the seven function names, each failing until its task), then the code.
     - `scripts/with-lock.sh`, as the design writes it: `QUEUE="$LOCKS/$RESOURCE.queue"`, `TURN` empty until the call joins; `queue_join` (`[ -d "$QUEUE" ] || mkdir -p "$QUEUE"`, the largest number by a glob and `10#<name>`, the line `<pid> <factory folder>` written to `$LOCKS/.<resource>.queue.<pid>`, `ln` of that file to the next free number, the line `with-lock: cannot join the queue of <resource>: waiting without a turn` when `ln` fails and the name does not exist); `queue_ahead` (`AHEAD` and `FIRST`; a pid that does not run, or `$$` under a number that is not the call's turn, is a call that is gone, whose file is read again and removed with its own file only when it still holds that pid, not the own file of `$$`; the link of the call's turn again when its name is missing or holds another pid); `queue_leave` (`$QUEUE/<turn>` only when it holds `$$`, and the call's own file, in one `rm -f`); the wait loop of the design, with `mkdir` of the lock only when `AHEAD` is 0, `queue_join` after the first try that fails, the checks of a dead holder, of an unsigned lock and the reading of the holder found under `[ -d "$LOCK" ]`, and `queue_leave` once the lock is taken; `trap queue_leave EXIT` before the loop while telemetry is disabled, `queue_leave` in the telemetry `EXIT` trap (after it ignores the three signals, before `with_lock_span`) and in `_telemetry_die`; `trap release EXIT` replacing both once the lock is taken. Builtins, `mkdir`, `ln` and `rm` only (`C12`).
@@ -825,20 +810,20 @@ Conventions of every task below:
 
 - [x] 24. Pass the turn of a call that is gone, take a free lock at once, and remove the files of a call when it ends
   - Requirements: `R15.AC3`, `R15.AC4`, `R15.AC5`, `NFR10`
-  - Design: Architecture ("The queue of a resource": `queue_ahead`, `queue_leave`, "The end of a call that did not take the lock"), Failure Modes And Tradeoffs ("a pid used again", "two calls remove the file of one call that is gone", "a dirty resource"), Verification Plan (revision `lock-queue`: `gone_ahead`, `r15_ac3`, `r15_ac4`, `r15_ac5`), Testability Matrix (rows `R15.AC3` to `R15.AC5`, gap lines `R15.AC3`, `R15.AC4`, `R15.AC5` and `R15.AC4`, `R15.AC5`)
+  - Design: Architecture ("The queue of a resource", revision `setup-out`), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (rows `R15.AC3` to `R15.AC5`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC3"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC3)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC2_QueueLeaveOnAllExits$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC2_QueueLeaveOnAllExits"
       covers: ["R15.AC3", "NFR10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC4"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC4)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC4_DeadAndOwnPIDEviction$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC4_DeadAndOwnPIDEviction"
+      covers: ["R15.AC3", "R15.AC5", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC5_ExternalTurnDeletionSelfHeal$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC5_ExternalTurnDeletionSelfHeal"
+      covers: ["R15.AC3", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC6_FolderWatchHandOver$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC6_FolderWatchHandOver"
       covers: ["R15.AC4", "NFR10"]
-      timeout: 2m
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC5"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC5)"
-      covers: ["R15.AC5", "NFR10"]
-      timeout: 2m
   - Notes:
     - The code of task 23 carries these criteria; this task adds their checks, and fixes what they find.
     - `gone_ahead <resource>`: `gate`; call A `--poll 1` appending `A` to `order` of the criterion's folder; call B `--timeout 2 --poll 1`; call C `--poll 1 -- stamp <file>`; each once the one before waits. Then `kill -KILL -- -<A>` and `await_end` of A; `await_end` of B; the test's clock, then `go`; `await_end` of C; then `queue_empty <resource>`: A's files are removed by the try of a call behind it, B's by its own end, C's when it takes the lock, so `r15_ac3` and the second part of `r15_ac4` each see a call that waited and then took the lock leave nothing (finding 0.8).
@@ -849,51 +834,54 @@ Conventions of every task below:
 
 - [x] 25. Say in the waiting line how many live calls wait before the call, and which one is first while the lock is free
   - Requirements: `R15.AC7`
-  - Design: Architecture ("The queue of a resource": the waiting line, the line of a call that gives up), Failure Modes And Tradeoffs ("a pid used again"), Verification Plan (revision `lock-queue`: `r15_ac7`), Testability Matrix (row `R15.AC7`, gap line `R15.AC7`)
+  - Design: Architecture ("The queue of a resource", revision `setup-out`), Failure Modes And Tradeoffs ("a pid used again"), Verification Plan, Testability Matrix (row `R15.AC7`)
   - Verification:
-    - command: ["bash", "tests/with-lock.test.sh", "R15.AC7"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC7)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC7_PacedStderrMessages$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC7_PacedStderrMessages"
       covers: ["R15.AC7"]
-      timeout: 2m
   - Notes:
     - `scripts/with-lock.sh`: when `AHEAD` is greater than 0, the waiting line gives `; <n> call waits before this one` (`calls wait` for more than one) before `; waiting <n>s`; while the lock is free it gives `with-lock: <resource> is free; <n> calls wait before this one; the first is <pid> <factory folder> (<file of FIRST>); waiting <n>s`. With `AHEAD` at 0 the lines are those of today. The line of a call that gives up keeps `with-lock: <resource> is still held after <s>s (`, and its parenthesis gives, while the lock is free, `<n> calls wait before this one; the first is <pid> <factory folder> (<file>)`.
     - `r15_ac7`: `gate q7`; three calls `--poll 1`, each once the one before waits; once the third waits, `go`. The error file of the third has a line that starts with `with-lock:` and holds `; 2 calls wait before this one;`, and that of the second a line that holds `; 1 call waits before this one;`; once the three have ended, `queue_empty q7` holds. Then `gate q7b`; call X `--poll 1` (its pid is the `BGPID` of `start_bg`); once it waits, `kill -STOP` X, `go`, and the test waits for the holder; call Y `--poll 1`; once Y's error file has a line with `is free`, `kill -CONT` X. That line holds `; 1 call waits before this one; the first is <pid of X> `, X and Y exit 0, and `queue_empty q7b` holds.
 
-- [x] 26. Say the queue in the usage comment and in `CHANGELOG.md`, and run the whole file of `bin/with-lock.sh`
+- [x] 26. Keep the queue record in `CHANGELOG.md`, and prove `bin/factory lock` queue and 0.5.0 interoperability (updated in `setup-out`)
   - Requirements: `C12`, `R15.AC1`, `R15.AC3`, `R15.AC5`, `R15.AC7`
-  - Design: Architecture ("The queue of a resource": the usage comment, `CHANGELOG.md`), Verification Plan (revision `lock-queue`), Shared files
+  - Design: Architecture ("The queue of a resource", revision `setup-out`), Verification Plan, Shared files
   - Verification:
-    - command: ["python3", "-B", "-c", "t = open('scripts/with-lock.sh', encoding='utf-8').read(); head = ' '.join(l.lstrip('#').strip() for l in t.split('\\nset ', 1)[0].splitlines()); bad = [w for w, ok in (('turns in the order the waits began', 'began to wait' in head), ('one file per waiting call', 'one file per waiting call' in head), ('the own file of a call', '.<resource>.queue.<pid>' in head), ('an older with-lock.sh', 'older with-lock.sh' in head), ('queue_join, queue_ahead, queue_leave', all(f in t for f in ('queue_join()', 'queue_ahead()', 'queue_leave()'))), ('no flock', 'flock' not in t)) if not ok]; print('with-lock.sh: the queue of a resource in the usage comment and the script' if not bad else 'missing: %s' % ', '.join(bad))"]
-      expect_output: "with-lock.sh: the queue of a resource in the usage comment and the script"
-      covers: ["C12"]
     - command: ["sh", "-c", "grep -F 'with-lock.sh' CHANGELOG.md | grep -F 'waited longest' | grep -q -F -- '--update-scripts' && echo changelog-names-the-queue-of-with-lock"]
       expect_output: "changelog-names-the-queue-of-with-lock"
       covers: ["C12"]
-    - command: ["bash", "tests/with-lock.test.sh"]
-      expect_output: "ok    criterion holds (script-event-hooks R15.AC7)"
-      covers: ["R15.AC1", "R15.AC3", "R15.AC5", "R15.AC7", "C12"]
-      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC3_FIFOOrderAndMonotonicTurns$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC3_FIFOOrderAndMonotonicTurns"
+      covers: ["R15.AC1", "C12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC4_DeadAndOwnPIDEviction$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC4_DeadAndOwnPIDEviction"
+      covers: ["R15.AC3", "R15.AC5", "C12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC7_PacedStderrMessages$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC7_PacedStderrMessages"
+      covers: ["R15.AC7", "C12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC10_Interop050$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC10_Interop050"
+      covers: ["C12"]
   - Notes:
     - The usage comment of `scripts/with-lock.sh` gains the paragraph of the design after "The limits": the calls that wait for a resource take turns in the order in which they began to wait; a call takes a free lock only when no live call waits before it, so a call that asks while others wait goes behind them; a call that is gone loses its turn; `<resource>.queue` holds one file per waiting call, named by its turn and holding `<pid> <factory folder>`, linked from the call's own file `.<resource>.queue.<pid>` of the lock folder; a file of either kind whose process is not a waiting `with-lock.sh` can be removed by hand, and while the lock is free the waiting line names the first file that the calls wait for; a call of an older `with-lock.sh` does not see the queue. The sentence on the files of the lock folder names `<resource>.queue` and `.<resource>.queue.<pid>`.
     - `CHANGELOG.md`, under `[Unreleased]`, `### Changed`: one line that says that `bin/with-lock.sh` gives a busy lock to the call that has waited longest, that a call that releases a lock and asks for it again waits behind the calls already waiting, that a waiting call that has ended loses its turn, and that a factory gets the queue with `scripts/factory-init.sh <factory-dir> --update-scripts`. The second step looks for that line anywhere in the file, so item D's rename of `[Unreleased]` to `[0.3.1]` keeps it (design, Shared files).
     - The third step is the feature's own end-to-end proof: the whole file, the checks of before, the sixteen functions of `R13` and the seven of `R15`, which prints the line of `R15.AC7` last and exits 0 only when every check passed (about 110 seconds). It is not the whole suite. The steps of tasks 20 and 22, which expect the lines of `R13.AC11` and `R13.AC16`, still hold.
 
-- [x] 27. Switch `tests/hooks.test.sh` and `tests/with-lock.test.sh` to `bin/factory approve`, `bin/factory preflight`, `bin/factory close`, and `bin/factory status` (revision `readers-out`)
+- [x] 27. Switch `tests/hooks.test.sh` to `bin/factory approve`, `bin/factory preflight`, `bin/factory close`, and `bin/factory status` (revision `readers-out`, updated in `setup-out`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC9`, `R2.AC11`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R9.AC1`, `R9.AC2`, `R9.AC3`, `R9.AC4`, `R9.AC5`, `R9.AC6`, `R9.AC7`, `R9.AC8`, `R10.AC6`, `R14.AC1`, `R14.AC3`
   - Design: Architecture (revision `readers-out`, "`bin/factory approve`", "`bin/factory preflight`", "`bin/factory close`", "Tests"), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R2.AC5`–`R2.AC7`, `R5`, `R6`, `R9`, `R14.AC1`)
-  - Notes: Update `tests/hooks.test.sh` to use the subcommand-aware JSON stand-in `walden` (with toggleable failing `walden status`), populate `board/events.jsonl` via `bin/factory item add`, `bin/factory assign`, and `bin/factory review submit` (using orchestrator/reviewer rows in `team.tsv` and `state/panes.tsv`), update `six_setup` and `six` (covering `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`) to invoke `bin/factory approve`, `bin/factory preflight`, and `bin/factory close`, make one new commit (`HEAD_AFTER`) in `$WT` before Call 3 of `three_approvals` to bypass `a.done()` idempotency (`R5.AC1`, `R5.AC6` with `NOPE` contrast), update `R6` to `bin/factory preflight` and `R9` to `bin/factory close` (including `c_R9_AC8` printing `ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)`), and update `tests/with-lock.test.sh` to call `bin/factory status`. Task 10 replaces `bash tests/run.sh with-lock approve preflight agents close` with direct `tests/with-lock.test.sh`, `tests/agents.test.sh`, and individual `factory-checks`/`factory-close` Go tests.
+  - Notes: Update `tests/hooks.test.sh` to use the subcommand-aware JSON stand-in `walden` (with toggleable failing `walden status`), populate `board/events.jsonl` via `bin/factory item add`, `bin/factory assign`, and `bin/factory review submit` (using orchestrator/reviewer rows in `team.tsv` and `state/panes.tsv`), update `six_setup` and `six` (covering `R1.AC1`, `R1.AC2`, `R2.AC1`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC11`) to invoke `bin/factory approve`, `bin/factory preflight`, and `bin/factory close`, make one new commit (`HEAD_AFTER`) in `$WT` before Call 3 of `three_approvals` to bypass `a.done()` idempotency (`R5.AC1`, `R5.AC6` with `NOPE` contrast), update `R6` to `bin/factory preflight` and `R9` to `bin/factory close` (including `c_R9_AC8` printing `ok    bin/factory close runs bin/telemetry.py --final within its bound (script-event-hooks R9.AC8)`). In stage 3 (`setup-out`, task 28), `tests/with-lock.test.sh` is removed and replaced by `internal/lock` Go tests.
   - Verification:
-    - command: ["sh", "-c", "if grep -nE 'bin/(approve\\.sh|preflight-delivery\\.sh|close\\.py|status\\.py)' tests/hooks.test.sh tests/with-lock.test.sh; then exit 1; fi; echo 'hooks.test.sh and with-lock.test.sh use bin/factory'"]
-      expect_output: "hooks.test.sh and with-lock.test.sh use bin/factory"
+    - command: ["sh", "-c", "if grep -nE 'bin/(approve\\.sh|preflight-delivery\\.sh|close\\.py|status\\.py)' tests/hooks.test.sh; then exit 1; fi; echo 'hooks.test.sh uses bin/factory'"]
+      expect_output: "hooks.test.sh uses bin/factory"
       covers: ["R5.AC1", "R6.AC1", "R9.AC1"]
     - command: ["bash", "tests/hooks.test.sh", "R1.AC1", "R1.AC2", "R2.AC1", "R2.AC4", "R2.AC5", "R2.AC6", "R2.AC7", "R2.AC9", "R2.AC11", "R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6", "R5.AC7", "R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R9.AC1", "R9.AC2", "R9.AC3", "R9.AC4", "R9.AC5", "R9.AC6", "R9.AC7", "R9.AC8", "R10.AC6", "R14.AC1", "R14.AC3"]
       expect_output: " passed, 0 failed"
       covers: ["R1.AC1", "R1.AC2", "R2.AC1", "R2.AC4", "R2.AC5", "R2.AC6", "R2.AC7", "R2.AC9", "R2.AC11", "R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6", "R5.AC7", "R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R9.AC1", "R9.AC2", "R9.AC3", "R9.AC4", "R9.AC5", "R9.AC6", "R9.AC7", "R9.AC8", "R10.AC6", "R14.AC1", "R14.AC3"]
       timeout: 15m
-    - command: ["bash", "tests/with-lock.test.sh"]
-      expect_output: " passed, 0 failed"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC1_DisabledTelemetryNoOp$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC1_DisabledTelemetryNoOp"
       covers: ["R1.AC3"]
-      timeout: 15m
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R8_AC1_ApproveDisabled$", "./internal/cli"]
       expect_output: "--- PASS: TestChecks_R8_AC1_ApproveDisabled"
       covers: ["R1.AC3"]
@@ -942,3 +930,166 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2$", "./internal/cli"]
       expect_output: "--- PASS: TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2"
       covers: ["R9.AC3"]
+
+- [x] 28. Switch `tests/hooks.test.sh` to `bin/factory lock`, `notify`, `agents`, `worktree`, and `init`, and map `R1.AC3`, `R7`, `R8`, `R13`, and `R15` to stage-3 Go proofs (revision `setup-out`)
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC8`, `R2.AC9`, `R2.AC11`, `R3.AC1`, `R3.AC3`, `R3.AC5`, `R3.AC12`, `R3.AC13`, `R3.AC15`, `R3.AC16`, `R3.AC17`, `R3.AC18`, `R3.AC19`, `R3.AC20`, `R3.AC21`, `R4.AC1`, `R4.AC4`, `R4.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R9.AC5`, `R10.AC3`, `R10.AC6`, `R11.AC4`, `R11.AC9`, `R13.AC1`, `R13.AC2`, `R13.AC3`, `R13.AC4`, `R13.AC5`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC10`, `R13.AC11`, `R13.AC12`, `R13.AC13`, `R13.AC14`, `R13.AC15`, `R13.AC16`, `R14.AC1`, `R14.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5`, `R15.AC6`, `R15.AC7`, `NFR2`, `NFR3`, `NFR9`, `NFR10`, `C2`, `C5`, `C10`, `C12`
+  - Design: Architecture (revision `setup-out`), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R3.AC12`, `R7`, `R8`, `R13`, `R14`, `R15`), Shared files
+  - Notes: Complete after `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh` `ensure_factory_bin`, `FACTORY_BIN`, `FACTORY_NOTIFY_SILENT=1`, `new_factory`, and `new_repo`). Update `tests/hooks.test.sh` to repoint all wrappers (`lock`, `hold`, `waiter`, `notify`, `agents`, `post_fails_run`, `worktree_setup`, `integration_setup`, and the second factory in `c_R3_AC20`) to `bin/factory lock`, `env -u FACTORY_NOTIFY_SILENT bin/factory notify`, `bin/factory agents`, `bin/factory worktree`, and `ensure_factory_bin` + `"$FACTORY_BIN" init --skill "$SKILL"` (dropping all `scripts/notify.sh` copies). Apply all five Go adaptations:
+    1. `wait_waiting`: replace `pgrep -P "$1" sleep` with polling the waiter's captured stderr file for `waiting ` or `$LOCKS/<resource>.queue/` for a turn file (Go `factory lock` spawns no `sleep` child);
+    2. `item_row`: populate canonical `board/events.jsonl` via `bin/factory item add` (passing `bin/factory log verify`) alongside `board/STATUS.md` for `c_R3_AC19`, `c_R3_AC20`'s second factory, `c_R4_AC5`, `c_R10_AC3`, and `integration_setup` so `internal/spool.ItemOfWorktree` resolves item ownership: (a) read the orchestrator agent name from `$F/team.tsv` (row whose role column is `orchestrator`, handling `--prefix u` / `u-orchestrator` in `c_R3_AC20`'s second factory) and derive `<repo>=wt/<repo>/<feat>` from `$WT` relative to `$F` (handling `wt/elsewhere/feat` in `c_R3_AC20`); (b) save and restore `$F/state/panes.tsv` around `bin/factory item add` (preserving rows written earlier by `panes()` in `c_R3_AC19`, `c_R3_AC20`, and `c_R10_AC3`); (c) skip `bin/factory item add` when `$F/board/events.jsonl` already records that item (idempotent across repeat `item_row` calls in `c_R11_AC10` and `integration_setup`); and (d) run `rm -f "$F/board/STATUS.md"` before redirecting `> "$F/board/STATUS.md"` because `bin/factory item add` writes `board/STATUS.md` with mode `0444`. In `c_R14_AC3`, run `rm -f "$F/board/STATUS.md" "$F/board/events.jsonl"` before `cp "$SCRATCH/STATUS.template" "$F/board/STATUS.md"` so both Markdown and log item ownership are cleared (`bin/factory close --product` exits 0 without `board/events.jsonl`);
+    3. `c_R7_AC5`: assert exit `0` for `bin/factory notify --help` (keeping zero spool lines), and in `c_R8_AC5` add `bin/factory agents kinds`;
+    4. `c_R1_AC2`: verify zero `bin/telemetry.py` calls across all six hooked commands while disabled, and use `bin/factory close` for the enabled `--emit`/`--final` contrast (while `bin/factory lock` writes directly in Go with zero `bin/telemetry.py` calls);
+    5. `c_R3_AC12`: keep `--timeout` 75, dirty 76, and waiter-`SIGTERM` 143 checks in `tests/hooks.test.sh`, and drop the removed Bash stand-in `bin/telemetry.py` mid-emit trap sleep (proven in Go by `TestLock_R7_AC9_SignalDuringFinalSpanEmit` in `./internal/lock`, replacing Task 11's Bash mid-emit step).
+    (Note: `factory approve` R8 Go tests use `^TestChecks_R8_AC` in `./internal/cli`, as wired in Tasks 10 and 27.)
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'with-lock\\.sh|notify\\.sh|agents\\.py|factory-init\\.sh|worktree\\.sh' tests/hooks.test.sh; then exit 1; fi; echo 'hooks.test.sh uses bin/factory for all six hooked commands'"]
+      expect_output: "hooks.test.sh uses bin/factory for all six hooked commands"
+      covers: ["R1.AC1", "R3.AC1", "R7.AC1", "R8.AC1", "C2"]
+    - command: ["bash", "tests/hooks.test.sh"]
+      expect_output: "ok    every criterion of script-event-hooks holds ("
+      covers: ["R1.AC1", "R1.AC2", "R2.AC1", "R2.AC2", "R2.AC3", "R2.AC5", "R2.AC6", "R2.AC8", "R2.AC9", "R2.AC11", "R3.AC1", "R3.AC3", "R3.AC5", "R3.AC12", "R3.AC13", "R3.AC15", "R3.AC16", "R3.AC17", "R3.AC18", "R3.AC19", "R3.AC20", "R3.AC21", "R4.AC1", "R4.AC4", "R4.AC5", "R7.AC1", "R7.AC2", "R7.AC3", "R7.AC4", "R7.AC5", "R8.AC1", "R8.AC2", "R8.AC3", "R8.AC4", "R8.AC5", "R9.AC5", "R10.AC3", "R10.AC6", "R11.AC4", "R11.AC9", "R14.AC1", "R14.AC3"]
+      timeout: 15m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSpool_TelemetryEnabledAndGuards$", "./internal/spool"]
+      expect_output: "--- PASS: TestSpool_TelemetryEnabledAndGuards"
+      covers: ["R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSpool_SpanAndLogContract$", "./internal/spool"]
+      expect_output: "--- PASS: TestSpool_SpanAndLogContract"
+      covers: ["R2.AC1", "R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSpool_ConcurrentAppendAndErrorIsolation$", "./internal/spool"]
+      expect_output: "--- PASS: TestSpool_ConcurrentAppendAndErrorIsolation"
+      covers: ["R2.AC3", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC1_DisabledTelemetryNoOp$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC1_DisabledTelemetryNoOp"
+      covers: ["R1.AC2", "R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract"
+      covers: ["R3.AC1", "R3.AC3", "R3.AC16", "R13.AC1", "R14.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC3_ContentionHolderAttribution$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC3_ContentionHolderAttribution"
+      covers: ["R3.AC15", "R3.AC18", "R3.AC19", "R3.AC20"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC4_UncontendedCallsOmitHolder$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC4_UncontendedCallsOmitHolder"
+      covers: ["R3.AC15", "R3.AC17"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC5_RecoverAndClearEmitNoSpan$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC5_RecoverAndClearEmitNoSpan"
+      covers: ["R4.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC5_CLINoSpan$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R7_AC5_CLINoSpan"
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC6_IncidentSpoolLogs$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC6_IncidentSpoolLogs"
+      covers: ["R4.AC1", "R4.AC4", "R4.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC7_ConcurrentSpoolAppendsNoHTTP$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC7_ConcurrentSpoolAppendsNoHTTP"
+      covers: ["R2.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC8_TelemetryWriteErrorIsolation$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC8_TelemetryWriteErrorIsolation"
+      covers: ["R2.AC5", "R2.AC6", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R7_AC9_SignalDuringFinalSpanEmit$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R7_AC9_SignalDuringFinalSpanEmit"
+      covers: ["R3.AC12", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R1_AC2_InvalidResourceName$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R1_AC2_InvalidResourceName"
+      covers: ["R13.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R1_AC3_WholeSecondsValidation$", "./internal/cli"]
+      expect_output: "--- PASS: TestLock_R1_AC3_WholeSecondsValidation"
+      covers: ["R13.AC4", "R13.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC1_QueueJoin$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC1_QueueJoin"
+      covers: ["R15.AC1", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC2_QueueLeaveOnAllExits$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC2_QueueLeaveOnAllExits"
+      covers: ["R15.AC3", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC3_FIFOOrderAndMonotonicTurns$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC3_FIFOOrderAndMonotonicTurns"
+      covers: ["R15.AC1", "R15.AC2", "R15.AC6", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC4_DeadAndOwnPIDEviction$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC4_DeadAndOwnPIDEviction"
+      covers: ["R15.AC3", "R15.AC5", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC5_ExternalTurnDeletionSelfHeal$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC5_ExternalTurnDeletionSelfHeal"
+      covers: ["R15.AC3", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC6_FolderWatchHandOver$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC6_FolderWatchHandOver"
+      covers: ["R15.AC4", "NFR10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC7_PacedStderrMessages$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC7_PacedStderrMessages"
+      covers: ["R15.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC8_WaitTimeoutExactness$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC8_WaitTimeoutExactness"
+      covers: ["R13.AC1", "R13.AC2", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC9_AcquireBeforeTimeout$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC9_AcquireBeforeTimeout"
+      covers: ["R13.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R4_AC10_Interop050$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R4_AC10_Interop050"
+      covers: ["R15.AC6", "C12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC1_RunTimeoutFastExitAndEmptyStdin"
+      covers: ["R13.AC6", "R13.AC10", "R13.AC11", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC2_RunTimeoutKillsProcessGroup$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC2_RunTimeoutKillsProcessGroup"
+      covers: ["R13.AC6", "R13.AC7", "R13.AC8", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC4_SignalsDuringHold$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC4_SignalsDuringHold"
+      covers: ["R13.AC9", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC5_SignalMaskingDuringPostHook$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC5_SignalMaskingDuringPostHook"
+      covers: ["R13.AC9", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC6_OrphanedGroupHoldsLock$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC6_OrphanedGroupHoldsLock"
+      covers: ["R13.AC12", "R13.AC13", "R13.AC14", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R5_AC7_OrphanedGroupReleaseOrDirty$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R5_AC7_OrphanedGroupReleaseOrDirty"
+      covers: ["R13.AC13", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R6_AC4_RecoverHappyPath$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R6_AC4_RecoverHappyPath"
+      covers: ["R13.AC16"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestLock_R6_AC8_ClearRefusesLiveHolderOrGroup$", "./internal/lock"]
+      expect_output: "--- PASS: TestLock_R6_AC8_ClearRefusesLiveHolderOrGroup"
+      covers: ["R13.AC15", "NFR9"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R5_AC1_HerdrSuccessAndTimeout$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R5_AC1_HerdrSuccessAndTimeout"
+      covers: ["R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R5_AC2_DesktopCascadeAndTimeouts$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R5_AC2_DesktopCascadeAndTimeouts"
+      covers: ["R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R5_AC3_AllFailOrHangFallsBackToBell$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R5_AC3_AllFailOrHangFallsBackToBell"
+      covers: ["R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract"
+      covers: ["R1.AC2", "R7.AC1", "R7.AC2", "R7.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC2_ContentBodyOnlyAndCaptureModes$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC2_ContentBodyOnlyAndCaptureModes"
+      covers: ["R7.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC3_EmptyBodyOmitsContentKey$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC3_EmptyBodyOmitsContentKey"
+      covers: ["R7.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC4_DisabledTelemetryNoOp$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC4_DisabledTelemetryNoOp"
+      covers: ["R1.AC2", "R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero$", "./internal/notify"]
+      expect_output: "--- PASS: TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero"
+      covers: ["R2.AC5", "R2.AC6", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWorktreeNotify_R6_AC6_NoLogOrSpoolOnErrorOrHelp$", "./internal/cli"]
+      expect_output: "--- PASS: TestWorktreeNotify_R6_AC6_NoLogOrSpoolOnErrorOrHelp"
+      covers: ["R7.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC1_DisabledTelemetryIsNoOp$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC1_DisabledTelemetryIsNoOp"
+      covers: ["R1.AC2", "R1.AC3", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC2_StartLifecycleSpoolRecords$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC2_StartLifecycleSpoolRecords"
+      covers: ["R8.AC1", "R8.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC3_StartFailedSpoolRecord$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC3_StartFailedSpoolRecord"
+      covers: ["R8.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC4_RemoveLifecycleSpoolRecord$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC4_RemoveLifecycleSpoolRecord"
+      covers: ["R8.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC5_ReadOnlyDryRunAndRefusalsWriteZeroSpool$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC5_ReadOnlyDryRunAndRefusalsWriteZeroSpool"
+      covers: ["R8.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit"
+      covers: ["R2.AC5", "R2.AC6", "NFR3"]

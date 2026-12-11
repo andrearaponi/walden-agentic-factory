@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:26:54Z
-approved_fingerprint: sha256:96ad10e3de9cca1505ec658482f13f618198f2854da93f37b102572a748f66b6
-source_design_approved_at: 2026-12-10T02:20:38Z
-source_design_fingerprint: sha256:df8e2a1bce2141c5056c28e6b27c3801351062ae955ead735f2317d97f2300b3
+approved_at: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T02:14:11Z
+approved_fingerprint: sha256:8e41911bd39390fc221fc70de12a4c6292caaecd95d9d09e6999192a3349f432
+source_design_approved_at: 2026-12-10T20:41:19Z
+source_design_fingerprint: sha256:08dd36e21e5b8f6bbb6f0fa40e288ec9b6ba2b09cc7be512a592535a75db8d29
 ---
 
 # Implementation Plan
@@ -26,7 +26,10 @@ Conventions of every task below:
 - **Task 6 and the change that builds the command.** `tests/install.test.sh` and `tests/init.test.sh` gain, in the change that ships the command with the skill (the branch that builds `./cmd/factory` in `install.sh` and `scripts/factory-init.sh`), copies of the tree that take `go.mod`, `cmd` and `internal` and build the command from them. The package `skill` of this feature is a file at the root, so those copies must take it too, or the build fails on its import (review finding 0.28). That branch is merged into this one with `git merge --no-ff` before task 6 starts. Task 6 makes the two copies take every `*.go` file at the root of the tree as well, so a later root file needs no change of the tests. The step of `tests/init.test.sh` holds today and is a guard: after task 4, without task 6, the copy of `init.test.sh` lacks `skill.go`, `factory-init.sh` fails in it, and the step fails; task 6 fails today through its step of `tests/install.test.sh`, whose line is printed only once the tree has the command and its copy builds. Both files are shared with that change, which is merged first.
 - **Shared files.** `internal/cli/commands.go` is extended by the features that add commands; this feature is merged first. `SKILL.md` is read, never changed.
 - **The end-to-end test,** `TestEventLog_EndToEnd_` in `internal/cli` (task 7): it builds the binary into `<tmp>/bin/factory`, makes a factory folder in `<tmp>` with `board/`, `state/` and `factory.env`, appends events with `eventlog.Append`, and runs the binary from another folder: `factory log verify` exits 0 on that log, 1 after a line is edited by hand, and 1 after 30 bytes are added without a newline, with the log's bytes unchanged by each run. It asserts the exit codes and the unchanged bytes; the fields of `log.opened` and the count of problem lines are asserted by the tests of `R1.AC7` and `R9.AC2`, so its step does not cover them (review finding 0.32).
-- **Proofs run when this plan was written.** Every proof was run once on this worktree at `b680c56` (approved design, no Go code), again at `d948166` after round 0 of the tasks moved them and changed three steps, and the step of `R3.AC1` once more at `5b3c79b` in task 4 (it printed `go: go.mod file not found` and exited 1): the 77 steps of `go test` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `go.mod` exited 2 (`grep: go.mod: No such file or directory`); the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of `NFR4` printed `no test waits whole seconds` and holds today, as a guard must, and task 7 fails through its other steps. On a scratch folder outside the repository the step of `NFR4` exited 1 and printed the line of a test holding `time.Sleep(time.Duration(n) * time.Second)`, `<-time.After(3 * time.Second)` and `d := time.Second`, and passed over a line marked `NFR4 bound`; the step of the tracked binary exited 1 where `git ls-files` fails. Task 6: `tests/install.test.sh` ended `73 passed, 0 failed` without the line of the step (1 second), and `tests/init.test.sh` printed the line of its guard (1.3 seconds). On a clone of this branch with the change that builds the command merged, `tests/install.test.sh` printed `skip  this tree has no cmd/factory yet` and ended `94 passed, 0 failed`, so the step fails until the command exists and its copy builds. The form of a `go test` step was checked in a scratch module outside the repository: with only `TestEventLog_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestEventLog_R4_AC1_UnknownType` added, it printed `--- PASS: TestEventLog_R4_AC1_UnknownType`. The step of `R5.AC16` in `internal/cli`, added by the revision of `R5.AC16`, was run once at `60c4061` with the revised text: it printed `go: go.mod file not found` and exited 1, as did the unchanged step of `R5.AC16` in `internal/board`.
+- **Revision `delivery-merged` (task 9).** Adds `case "delivery.merged":` with pure helper `hasIntegrated(s)` in `internal/board/check.go#checkType` (`R5.AC18`), leaving `delivery.merged` fields (`R4`), format 1 (`C6`), and `R8.AC2` unchanged. Shared with K2 (`done-integration`) on `internal/board/check.go` and `internal/board/check_test.go`; K1 merges first.
+- **Revision `done-integration` (task 10).** Removes `review: true` from `integration` in `internal/board/types.go#steps`, guards `case "review.round":` in `internal/board/check.go#checkType` with pure helper `acceptsReviewRound(step string) bool { return stepNamed(step).review || step == reviewScope }`, updates the comment on `board.ReviewStep` in `internal/board/lists.go`, updates `TestEventLog_R5_AC13_ReviewStepClosesWithItsRound` (`internal/board/check_test.go:171`) to check the three item review steps (`round0`, `review`, `delta`) rather than expecting `integration` to be refused, and adds four exact-anchored tests (`TestEventLog_R5_AC13_DoneIntegration`, `TestEventLog_R5_AC14_ReviewAfterIntegrationDone`, `TestEventLog_R5_AC15_IntegrationRound0Refused`, `TestEventLog_R7_AC11_IntegrationStepDone`) so every proof fails on today's code before implementation (design round 0 finding 0.1) while still matching the prefix patterns of tasks 2 and 3 on `walden verify`. Shared with K1 (`delivery-merged`) on `internal/board/check.go` and `internal/board/check_test.go`; K1 merges first.
+- **Revision `setup-out` (task 11).** Stage 3 removes `scripts/factory-init.sh` and `tests/init.test.sh` (replaced by `bin/factory init`, feature `factory-setup`). Tasks 6 and 8 replace their `tests/init.test.sh` steps with `factory-setup` Go tests (`TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash` and `TestSetup_R8_AC2_InstallNoticesDirtySkillGo` in `./internal/setup`), while `tests/install.test.sh` stays and continues proving `install.sh` builds `./cmd/factory` with root `skill.go`.
+- **Proofs run when this plan was written.** Every proof was run once on this worktree at `b680c56` (approved design, no Go code), again at `d948166` after round 0 of the tasks moved them and changed three steps, and the step of `R3.AC1` once more at `5b3c79b` in task 4 (it printed `go: go.mod file not found` and exited 1): the 77 steps of `go test` printed `go: go.mod file not found in current directory or any parent directory` and exited 1; the step of `go.mod` exited 2 (`grep: go.mod: No such file or directory`); the step of `gofmt` and `go vet` exited 1 (`directory prefix . does not contain main module`); the step of the tracked binary printed `no go.mod` and exited 1; the step of `NFR4` printed `no test waits whole seconds` and holds today, as a guard must, and task 7 fails through its other steps. On a scratch folder outside the repository the step of `NFR4` exited 1 and printed the line of a test holding `time.Sleep(time.Duration(n) * time.Second)`, `<-time.After(3 * time.Second)` and `d := time.Second`, and passed over a line marked `NFR4 bound`; the step of the tracked binary exited 1 where `git ls-files` fails. Task 6: `tests/install.test.sh` ended `73 passed, 0 failed` without the line of the step (1 second), and `tests/init.test.sh` printed the line of its guard (1.3 seconds). On a clone of this branch with the change that builds the command merged, `tests/install.test.sh` printed `skip  this tree has no cmd/factory yet` and ended `94 passed, 0 failed`, so the step fails until the command exists and its copy builds. The form of a `go test` step was checked in a scratch module outside the repository: with only `TestEventLog_R4_AC10_Other`, the step of `R4.AC1` printed `testing: warning: no tests to run` and no `--- PASS:` line; with `TestEventLog_R4_AC1_UnknownType` added, it printed `--- PASS: TestEventLog_R4_AC1_UnknownType`. The step of `R5.AC16` in `internal/cli`, added by the revision of `R5.AC16`, was run once at `60c4061` with the revised text: it printed `go: go.mod file not found` and exited 1, as did the unchanged step of `R5.AC16` in `internal/board`. For revision `delivery-merged` (task 9), the proof of `R5.AC18` was run at `31feda6` and failed as expected (`testing: warning: no tests to run`, no `--- PASS: TestEventLog_R5_AC18_` line); the three regression guards (`TestEventLog_R8_AC2_`, `TestEventLog_NFR1_BoardImports`, and `gofmt`/`go vet` on `internal/board`) ran and passed. For revision `done-integration` (task 10), all four new exact-anchored proofs (`TestEventLog_R5_AC13_DoneIntegration`, `TestEventLog_R5_AC14_ReviewAfterIntegrationDone`, `TestEventLog_R5_AC15_IntegrationRound0Refused`, `TestEventLog_R7_AC11_IntegrationStepDone`) were run at `7b44a2e` and failed as expected (`testing: warning: no tests to run`, no `--- PASS:` line); the five regression test guards (`TestEventLog_R5_AC13_ReviewStepClosesWithItsRound`, `TestEventLog_R5_AC14_RoundNeedsAnOpenReviewStep`, `TestEventLog_R5_AC15_Round0ExactlyForStepRound0`, `TestEventLog_R7_AC11_RoundSteps`, `TestEventLog_NFR1_BoardImports`) and `gofmt`/`go vet` on `internal/board` ran and passed.
 
 - [x] 1. Add the Go module, the event and the table of types, with `Prepare` and the checks of one event
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR5`, `C1`, `C2`
@@ -280,16 +283,17 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC1_", "./internal/eventlog"]
       expect_output: "--- PASS: TestEventLog_R7_AC1_"
       covers: ["R7.AC1"]
-- [x] 6. Copy the root package `skill.go` into the trees that the install and init tests build
+- [x] 6. Copy the root package `skill.go` into the trees that the install and setup tests build
   - Requirements: `C1`
   - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
   - Verification:
     - command: ["bash", "tests/install.test.sh"]
       expect_output: "ok    install.sh builds the command of this tree"
       timeout: 15m
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
-      timeout: 15m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R8_AC2_InstallNoticesDirtySkillGo$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R8_AC2_InstallNoticesDirtySkillGo"
 - [x] 7. Prove the feature end to end with the built binary, and keep the Go tree clean
   - Requirements: `R9.AC1`, `R9.AC3`, `R10.AC5`, `NFR4`, `C3`, `C4`
   - Design: Verification Plan
@@ -303,10 +307,10 @@ Conventions of every task below:
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
-- [x] 8. Decouple `R8.AC3` from removed `scripts/status.py` and repoint `tests/init.test.sh` to `bin/factory` (revision `readers-out`)
+- [x] 8. Decouple `R8.AC3` from removed `scripts/status.py` and keep `C1` coverage (revision `readers-out`, updated in `setup-out`)
   - Requirements: `R8.AC3`, `C1`
   - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R8.AC3`), Shared files
-  - Notes: Update `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) to assert directly that the phase words produced across `R8.AC1` are the exact eleven words of `R8.AC3` without reading `../../scripts/status.py` (any new duration constant in `*_test.go` must carry `// clock-bound`). Update `tests/init.test.sh` to invoke `bin/factory status`, `bin/factory metrics`, and `bin/factory preflight` in place of the removed stage-0 scripts.
+  - Notes: Update `internal/board/phase_test.go` (`TestEventLog_R8_AC3_`) to assert directly that the phase words produced across `R8.AC1` are the exact eleven words of `R8.AC3` without reading `../../scripts/status.py` (any new duration constant in `*_test.go` must carry `// clock-bound`). In stage 3 (`setup-out`, task 11), `tests/init.test.sh` is removed and its `C1` check is replaced by `TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash` in `./internal/setup`.
   - Verification:
     - command: ["sh", "-c", "if grep -n 'status\\.py' internal/board/phase_test.go; then exit 1; fi; echo 'phase_test.go asserts R8.AC3 without reading scripts/status.py'"]
       expect_output: "phase_test.go asserts R8.AC3 without reading scripts/status.py"
@@ -317,10 +321,67 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R1_AC1_FoldFromLog$", "./internal/status"]
       expect_output: "--- PASS: TestStatus_R1_AC1_FoldFromLog"
       covers: ["R8.AC3"]
-    - command: ["sh", "-c", "if grep -nE 'status\\.py|metrics\\.py|preflight-delivery\\.sh' tests/init.test.sh; then exit 1; fi; echo 'init.test.sh invokes bin/factory'"]
-      expect_output: "init.test.sh invokes bin/factory"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash"
       covers: ["C1"]
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    a folder among the scripts of the skill does not stop factory-init.sh"
+- [x] 9. Refuse `delivery.merged` when no item has phase `integrated` (revision `delivery-merged`)
+  - Requirements: `R5.AC18`, `NFR1`, `C4`, `C6`
+  - Design: Architecture ("Prepare, Check, Apply, Fold", revision `delivery-merged`), Verification Plan, Testability Matrix (`R5.AC18`), Shared files
+  - Notes: Add `case "delivery.merged":` in `internal/board/check.go#checkType` using a pure helper `hasIntegrated(s)` over `s.Items`, returning `refuse("type", "no item has phase %s", phaseIntegrated)` when zero items have phase `integrated`. Add `TestEventLog_R5_AC18_DeliveryMergedRequiresIntegrated` in `internal/board/check_test.go` covering: empty log (refused on field `type` naming `integrated`), items only in `review` or `ready` (refused), at least one item in `integrated` (accepted), an immediate second `delivery.merged` after items moved to `delivered` (refused), and a second `delivery.merged` after another item reaches `integrated` (accepted). Keep `internal/board` free of new imports (`NFR1`) and format 1 (`C6`) unchanged.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC18_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC18_"
+      covers: ["R5.AC18"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R8_AC2_", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R8_AC2_"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_NFR1_BoardImports$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
+    - command: ["sh", "-c", "out=$(gofmt -l internal/board) && [ -z \"$out\" ] && go vet ./internal/board && echo 'internal/board: gofmt and go vet clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+      expect_output: "internal/board: gofmt and go vet clean"
+- [x] 10. Allow `step.done` on the round step `integration` while keeping `review.round` on open `integration` (revision `done-integration`)
+  - Requirements: `R5.AC13`, `R5.AC14`, `R5.AC15`, `R7.AC11`, `NFR1`, `C4`, `C6`
+  - Design: Architecture ("The table of types", "Prepare, Check, Apply, Fold", "The state", revision `done-integration`), Verification Plan, Testability Matrix (`R5.AC13`, `R5.AC14`, `R5.AC15`, `R7.AC11`), Shared files
+  - Notes: In `internal/board/types.go#steps`, remove `review: true` from `{name: "integration", round: true}` so `stepRule.review` marks exclusively the three item review steps (`round0`, `review`, `delta`). Update the doc comment on `ReviewStep` in `internal/board/lists.go` to reflect item review steps (`round0`, `review`, `delta`). In `internal/board/check.go#checkType`, keep `case "step.done", "step.blocked", "step.paused":` unchanged and in `case "review.round":` replace `!stepNamed(t.Step.Step).review` with `!acceptsReviewRound(t.Step.Step)` where `acceptsReviewRound(step string) bool { return stepNamed(step).review || step == reviewScope }`, preserving the existing refusal field `"item"`, error text `"%s has no open review step"`, and round-0 check. Leave `internal/board/apply.go`, format 1 (`C6`), event types (`R4`), and item phases (`R8`) unchanged, and add no imports to `internal/board` (`NFR1`). Update `TestEventLog_R5_AC13_ReviewStepClosesWithItsRound` (`internal/board/check_test.go:171`) to check the three item review steps (`round0`, `review`, `delta`) instead of expecting `done("", "integration")` to be refused (design round 0 finding 0.1). Add four exact-anchored tests with hand-written expected literals and no whole-second waits: (1) `TestEventLog_R5_AC13_DoneIntegration` in `internal/board/check_test.go` asserting `ReviewStep` is true for `round0`, `review` and `delta` and false for `integration` and `test`, `step.done` on `round0`, `review` and `delta` is refused on `data.step` naming `review.round`, first `step.done` on open `integration` and `test` is accepted (clearing `RoundSteps[<step>].Step`), and a second `step.done` on each is refused on `data.step`; (2) `TestEventLog_R5_AC14_ReviewAfterIntegrationDone` in `internal/board/check_test.go` asserting `review.round` on `A` is refused with no open step or `implementation` and accepted with `review` or `delta`, and `review.round` with no item is refused with no open step, with `test` open, and after `integration` was closed by `step.done` (field `item`, `"has no open review step"`), accepted while `integration` is open, and refused immediately after; (3) `TestEventLog_R5_AC15_IntegrationRound0Refused` in `internal/board/check_test.go` asserting that with `integration` open, round 0 is refused on `data.round` and round 1 is accepted; (4) `TestEventLog_R7_AC11_IntegrationStepDone` in `internal/board/state_test.go` asserting that after `integration` review round 1 with finding `1.1` and open `test`, a subsequent `item.assigned` of `integration` to `wf-implementer` and `step.done` of `integration` with commits leaves `RoundSteps["integration"].Step == nil`, updates `LastDone` with `integration`, `wf-implementer` and those commits, keeps round 1 and open finding `1.1` intact, keeps `test` held by `wf-tester`, and keeps `len(Items) == 0`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC13_DoneIntegration$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC13_DoneIntegration"
+      covers: ["R5.AC13"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC14_ReviewAfterIntegrationDone$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC14_ReviewAfterIntegrationDone"
+      covers: ["R5.AC14"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC15_IntegrationRound0Refused$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC15_IntegrationRound0Refused"
+      covers: ["R5.AC15"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC11_IntegrationStepDone$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC11_IntegrationStepDone"
+      covers: ["R7.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC13_ReviewStepClosesWithItsRound$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC13_ReviewStepClosesWithItsRound"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC14_RoundNeedsAnOpenReviewStep$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC14_RoundNeedsAnOpenReviewStep"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC15_Round0ExactlyForStepRound0$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC15_Round0ExactlyForStepRound0"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC11_RoundSteps$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC11_RoundSteps"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_NFR1_BoardImports$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
+    - command: ["sh", "-c", "out=$(gofmt -l internal/board) && [ -z \"$out\" ] && go vet ./internal/board && echo 'internal/board: gofmt and go vet clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+      expect_output: "internal/board: gofmt and go vet clean"
+- [x] 11. Replace removed `tests/init.test.sh` `C1` proofs with `factory-setup` Go tests (revision `setup-out`)
+  - Requirements: `C1`
+  - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
+  - Notes: Complete after `otel-docs-and-integration-tests` task 15 removes `scripts/factory-init.sh` and `tests/init.test.sh`. Tasks 6 and 8 replace their `tests/init.test.sh` steps with `factory-setup` Go proofs (`TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash` and `TestSetup_R8_AC2_InstallNoticesDirtySkillGo` in `./internal/setup`), while `tests/install.test.sh` stays and continues proving `install.sh` builds `./cmd/factory` with root `skill.go`.
+  - Verification:
+    - command: ["sh", "-c", "if [ -e tests/init.test.sh ] || [ -e scripts/factory-init.sh ]; then echo 'init script or test still present'; exit 1; fi; echo 'init.test.sh and factory-init.sh removed'"]
+      expect_output: "init.test.sh and factory-init.sh removed"
+      covers: ["C1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash"
+      covers: ["C1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R8_AC2_InstallNoticesDirtySkillGo$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R8_AC2_InstallNoticesDirtySkillGo"
+      covers: ["C1"]
+    - command: ["bash", "tests/install.test.sh"]
+      expect_output: "ok    install.sh builds the command of this tree"
       covers: ["C1"]
       timeout: 15m

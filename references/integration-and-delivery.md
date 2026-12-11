@@ -24,11 +24,11 @@ Start when two items are ready, and repeat every day. The later the items meet, 
 ## 2. Integration branches
 
 ```bash
-bin/worktree.sh integration <repo> <checkout>     # wt/<repo>/_integration, local only
+bin/factory worktree integration <repo> <checkout>     # wt/<repo>/_integration, local only
 ```
 
 - **Never push an integration branch.** It has no upstream on purpose.
-- **The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head, with `bin/worktree.sh add <repo> <checkout> <feature> --base <integration branch>`. `bin/factory approve` approves no specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence are committed on the release branch, in a worktree of its own (section 6).
+- **The integration worktree only receives merges.** A specification or a fix that has to change after integration starts goes to an item: an existing one, or a new one branched from the integration head, with `bin/factory worktree add <repo> <checkout> <feature> --base <integration branch>`. `bin/factory approve` approves no specification in the integration worktree. The documentation of the delivery, the fixes of its text and the final evidence are committed on the release branch, in a worktree of its own (section 6).
 - **Predict the conflicts first,** read-only: `git merge-tree --write-tree <branch-a> <branch-b>` for each pair of item branches. The table tells who must talk to whom. Start from the files that the boards name under "Shared files": two items that change one file were known before either was built.
 - **Merge in the order of delivery:** the repository that owns a contract before the ones that consume it; inside a repository, an item before the items based on it.
 - **One merge per item,** with recorded resolutions:
@@ -48,7 +48,7 @@ On the integration worktrees, with nothing real involved:
 - the unit suites of every repository;
 - lint and types;
 - the contract checks between repositories;
-- the build and the end-to-end suite, in one call of the lock, built from the integration worktrees of all the repositories: `bin/with-lock.sh <resource> -- sh -c '<build> && <end-to-end>'`.
+- the build and the end-to-end suite, in one call of the lock, built from the integration worktrees of all the repositories: `bin/factory lock <resource> -- sh -c '<build> && <end-to-end>'`.
 
 Green here, at the first attempt, is what makes one pull request per repository safe.
 
@@ -61,7 +61,7 @@ An integration worktree is shared: you merge into it, an implementer checks it, 
 Automated proofs check what the specifications thought of. A person using the product checks the rest.
 
 1. **The checklist.** The spec agent writes `board/checklist.md` from `board/_CHECKLIST.md` and the approved specifications: for each item, two to five steps with what is expected. Read it before the tester does. Check the commands against the tools they call: a restart command without the right options can silently put back the old build. When the repository has a verify skill, the checklist points to it for the launch, the restart and the check of the build under test, and does not write them again: those commands were proven by running them.
-2. **The tester.** `bin/agents.py add tester`, have the orchestrator assign it the step `test` (`bin/factory assign --to <the tester> --step test`), which its closing commands need, and tell it what to test. It follows its role: test data only, never a repair, the outcome updated after every step. A skipped or incomplete live run (such as `RESULT INCOMPLETE` on a locked screen) never counts as a pass for a live verification step.
+2. **The tester.** `bin/factory agents add tester`, have the orchestrator assign it the step `test` (`bin/factory assign --to <the tester> --step test`), which its closing commands need, and tell it what to test. It follows its role: test data only, never a repair, the outcome updated after every step. A skipped or incomplete live run (such as `RESULT INCOMPLETE` on a locked screen) never counts as a pass for a live verification step.
 3. **What stays with the operator.** Steps that need a desktop application, a device or a credential that cannot be shared. List them, and ask the operator to do them.
 4. **Outside effects.** A disposable repository, a bounded number of real model calls: only what the operator approved. Check the rules of the place first: an organisation may refuse a repository name, and a connection may not reach a personal repository. Never ask for a credential in the conversation: the operator enters it where it belongs.
 5. **The outcome.** For each failure decide with the operator: a defect of the product goes back to its item, through the normal cycle; a problem of the environment is noted. Then integrate again, deploy again, and test again the steps that failed.
@@ -94,7 +94,7 @@ A disposable environment is safer. The operator's own has their real data, which
 - **one per item** when the items are few and independent. It is what most repositories' rules ask for; say so in the description when you depart from it.
 
 **Prepare,** without pushing, in this order:
-1. a release branch from each integration branch, on top of the current base, in a worktree of its own: `bin/worktree.sh add <repo> <checkout> <name> --base <integration branch>`. What the next steps commit goes there;
+1. a release branch from each integration branch, on top of the current base, in a worktree of its own: `bin/factory worktree add <repo> <checkout> <name> --base <integration branch>`. What the next steps commit goes there;
 2. every change that the repository still gets: the documentation, its screenshots and other images, and the ticks of the roadmap or the changelog in a commit of their own. The plan names the last of them, under "Integration and delivery";
 3. the reviewer's reading of those changes, and the fixes of what it finds. It comes before the final verify, because a fix of the text after the verify makes the evidence stale;
 4. the specifications validated with the CI's Walden: `bin/factory validate-ci <worktree>`. Run locally whatever else the CI checks and is cheap to run. A CI job that checks the evidence of every feature can fail for a feature the pull request never touched;

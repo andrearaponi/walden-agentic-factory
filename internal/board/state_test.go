@@ -221,3 +221,55 @@ func TestEventLog_R7_AC11_RoundSteps(t *testing.T) {
 		t.Fatalf("%d items", len(j.s.Items))
 	}
 }
+
+func TestEventLog_R7_AC11_IntegrationStepDone(t *testing.T) {
+	j := newJournal(t)
+	j.must(in("item.assigned", "", `{"to":"wf-reviewer","step":"integration"}`))
+	j.at = "2026-12-07T09:00:00.000Z"
+	round := j.must(by("wf-reviewer", reviewed("", "1", "code", findingsOf("major"), "")))
+	testAssign := j.must(in("item.assigned", "", `{"to":"wf-tester","step":"test"}`))
+
+	j.at = "2026-12-07T09:15:00.000Z"
+	j.must(in("item.assigned", "", `{"to":"wf-implementer","step":"integration"}`))
+	j.at = "2026-12-07T09:30:00.000Z"
+	doneSeq := j.must(by("wf-implementer", in("step.done", "", `{"step":"integration","commits":{"walden-factory":"8e20abf"}}`)))
+
+	integration := j.s.RoundSteps["integration"]
+	if integration.Step != nil {
+		t.Fatalf("open step %+v, want nil", integration.Step)
+	}
+	same(t, *integration.LastDone, Done{
+		Step:    "integration",
+		Actor:   "wf-implementer",
+		Commits: map[string]string{"walden-factory": "8e20abf"},
+		Seq:     doneSeq,
+		At:      "2026-12-07T09:30:00.000Z",
+	})
+	same(t, integration.Rounds, []Round{{
+		Seq:     round,
+		Round:   1,
+		On:      "code",
+		Commits: map[string]string{"r": "0123abc"},
+		Counts:  Counts{Major: 1},
+		At:      "2026-12-07T09:00:00.000Z",
+	}})
+	same(t, integration.Findings, []*Finding{{
+		ID:       "1.1",
+		Round:    1,
+		Severity: "major",
+		Owner:    "wf-spec",
+		Place:    "a.go:1",
+		Title:    "t",
+		State:    "open",
+	}})
+	same(t, *j.s.RoundSteps["test"].Step, Step{
+		Step:   "test",
+		Holder: "wf-tester",
+		Seq:    testAssign,
+		At:     "2026-12-07T09:00:00.000Z",
+		Status: "working",
+	})
+	if len(j.s.Items) != 0 {
+		t.Fatalf("%d items, want 0", len(j.s.Items))
+	}
+}

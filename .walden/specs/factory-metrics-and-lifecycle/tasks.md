@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:38:33Z
-approved_fingerprint: sha256:a955236b3655a1d688654536de460fe08dcf70cb365faf5b66d078c7b842473b
-source_design_approved_at: 2026-12-10T02:20:39Z
-source_design_fingerprint: sha256:edc9adeafa26cbf52b1e640d636fd22ae33bebad318499f1ffc91507cf79369e
+approved_at: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T02:01:15Z
+approved_fingerprint: sha256:aa9dbd9e0beb5a1699d4f3e4000091473c02552062d9c62bc980bbcf401b261d
+source_design_approved_at: 2026-12-11T01:00:12Z
+source_design_fingerprint: sha256:12f3f52249fba1d73bd715be1eb837a4c4c2456bebd3ae54f0bee137fbf22e87
 ---
 
 # Implementation Plan
@@ -334,9 +334,9 @@ Conventions of every task below:
     - `R2.AC4`: an item in `## Items`; `--daemon --interval 0.2 --sample-interval 1`, the test's clock read when it returns: the mock receives `factory.items` points with three distinct times within 10 seconds; consecutive times are at least 0.9 seconds apart; the distinct times are no more than the whole seconds elapsed since the start, plus one; `--stop`. Then `--daemon --interval 0.2` alone: once the first `factory.items` point arrived, 3 seconds later the points have exactly one distinct time; `--stop`.
     - `R2.AC9`: the stand-in `bin/factory` that exits 1; `--daemon --interval 0.2 --sample-interval 1`; after 2.5 seconds `kill -0` of its pid succeeds and `daemon.log` has a line `sample failed`; the real `bin/factory` put back: `factory.items` points reach the mock within 10 seconds with no other command; `--stop`.
 
-- [x] 9. Start the daemon from `bin/agents.py up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
+- [x] 9. Start the daemon from `bin/factory agents up` when telemetry is enabled, and stop it in the tests of `script-event-hooks`
   - Requirements: `R1.AC2`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `NFR2`, `NFR3`
-  - Design: Architecture ("`bin/agents.py up`", "What the sampling changes for the tests of `otel-core-and-exporter`": `tests/hooks.test.sh`)
+  - Design: Architecture ("`bin/factory agents up`", "What the sampling changes for the tests of `otel-core-and-exporter`": `tests/hooks.test.sh`)
   - Verification:
     - command: ["bash", "tests/lifecycle.test.sh", "R1.AC2"]
       expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R1.AC2)"
@@ -811,7 +811,7 @@ Conventions of every task below:
       expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC6)"
       covers: ["R19.AC6", "NFR10"]
       timeout: 2m
-  - Notes: in stage 2 (`readers-out`, task 26), `internal/closing` (`factory-close#R6.AC6`) implements this check, printing one line per running Claude Code agent with an open session: `close: <name> has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove <name>) and factory close runs again with --remove-merged`. No second call to Herdr is added. Checks, in the settings of the design (Verification Plan):
+  - Notes: in stage 2–3 (`readers-out`, task 26; `setup-out`, task 27), `internal/closing` (`factory-close#R6.AC6`) implements this check, printing one line per running Claude Code agent with an open session: `close: <name> has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/factory agents remove <name>) and factory close runs again with --remove-merged`. No second call to Herdr is added. Checks, in the settings of the design (Verification Plan):
     - `R19.AC1`: `t-impl` (`claude`, `idle`) and `t-spec` (`claude`, `working`) with open sessions, `t-impl` also with an older file ending with `totalCostUSD` 0; `t-rev` (`claude`, `idle`) whose newest file ends with `totalCostUSD` 0 and an older file with no `cost-state` line; `t-pi` (`pi`, `idle`); the older files' modification times set one hour back with `os.utime`. The error output has exactly one line for `t-impl`, one for `t-spec`, none naming `t-rev` or `t-pi`, and no `Herdr could not be asked` line.
     - `R19.AC2`: after that run, `{"type": "cost-state", "totalCostUSD": 0.75}` appended to `t-impl`'s open session, the stand-in no longer lists `t-impl` (`state/panes.tsv` still records it), and a second run with `--remove-merged`: the line of `t-spec`, none naming `t-impl`.
     - `R19.AC3`: the two runs of `R19.AC2`: no `factory.cost.usd` point of `t-impl` in the requests of the first run; one of 0.75 with `agent.name` `t-impl` in those logged after it (counted from the mock's request count then).
@@ -843,17 +843,17 @@ Conventions of every task below:
       expect_output: "ok    criterion holds (factory-metrics-and-lifecycle R19.AC8)"
       covers: ["R19.AC8", "C12"]
       timeout: 2m
-  - Notes: in step 6 of "When the round is over" of `SKILL.md`, one sentence names `bin/factory close`, `still open`, `the export of the second run`, and `bin/agents.py remove`; and `$F/bin/factory close --help` (`factory-close#R7.AC1`) exits 0 naming `open Claude Code sessions` and `reaches the export of the second run`.
+  - Notes: in step 6 of "When the round is over" of `SKILL.md`, one sentence names `bin/factory close`, `still open`, `the export of the second run`, and `bin/factory agents remove`; and `$F/bin/factory close --help` (`factory-close#R7.AC1`) exits 0 naming `open Claude Code sessions` and `reaches the export of the second run`.
 
-- [x] 26. Switch telemetry sampler, daemon, `SKILL.md` step 6, and `tests/lifecycle.test.sh` to `bin/factory status` and `bin/factory close` (revision `readers-out`)
+- [x] 26. Switch telemetry sampler, daemon, `SKILL.md` step 6, and `tests/lifecycle.test.sh` to `bin/factory status` and `bin/factory close` (revision `readers-out`, updated in `setup-out`)
   - Requirements: `R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R6.AC6`, `R6.AC7`, `R9.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `C3`, `C4`, `C5`, `C12`
   - Design: Architecture (revision `readers-out`, "Running `bin/factory status`", "`bin/factory status`", "Revision `close-session-costs`", "Tests"), Verification Plan, Testability Matrix (`R1.AC3`, `R2.AC1`, `R2.AC4`, `R2.AC6`–`R2.AC9`, `R3.AC1`, `R3.AC6`, `R3.AC9`–`R3.AC11`, `R6.AC6`–`R6.AC7`, `R11`, `R19`)
-  - Notes: Update `scripts/telemetry_sampler.py` (including line 97 `[os.path.join(ROOT, "bin", "factory"), "status", "--json"]`), and update failure messages in `scripts/telemetry.py` and `scripts/telemetry_daemon.py` to name `bin/factory status --json` (`R2.AC8`). Update `SKILL.md` step 6 to name `bin/factory close` (`R19.AC8`). Update `tests/lifecycle.test.sh`: populate `board/events.jsonl` via `bin/factory` (with git worktrees and orchestrator pane for non-`preparation` `assign` steps) wherever `bin/factory status --json` reads items or questions (including `R2.AC1`, `R2.AC4`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC9`, `R3.AC10`, `R3.AC11`), update `timed_finding()` (`R6.AC6`, `R6.AC7`) to use `stub_status slow` on `bin/factory`, use the two-sample split for `R3.AC1` (real `bin/factory` for `spec`/`round 0` + stand-in JSON `waiting` for `other`), stub `bin/factory` for `R2.AC6`–`R2.AC9` and `R9.AC4`, invoke `bin/factory status` for `R1.AC3`/`R11`, and invoke `bin/factory close` for `R19` (checking `open Claude Code sessions` and `reaches the export of the second run` in `bin/factory close --help` for `R19.AC8`). Task 10 replaces `bash tests/run.sh status` with the five `factory-status` Go tests.
+  - Notes: Update `scripts/telemetry_sampler.py` (including line 97 `[os.path.join(ROOT, "bin", "factory"), "status", "--json"]`), and update failure messages in `scripts/telemetry.py` and `scripts/telemetry_daemon.py` to name `bin/factory status --json` (`R2.AC8`). Update `SKILL.md` step 6 to name `bin/factory close` (and `bin/factory agents remove` in stage-3 revision `setup-out`, task 27) (`R19.AC8`). Update `tests/lifecycle.test.sh`: populate `board/events.jsonl` via `bin/factory` (with git worktrees and orchestrator pane for non-`preparation` `assign` steps) wherever `bin/factory status --json` reads items or questions (including `R2.AC1`, `R2.AC4`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R3.AC6`, `R3.AC9`, `R3.AC10`, `R3.AC11`), update `timed_finding()` (`R6.AC6`, `R6.AC7`) to use `stub_status slow` on `bin/factory`, use the two-sample split for `R3.AC1` (real `bin/factory` for `spec`/`round 0` + stand-in JSON `waiting` for `other`), stub `bin/factory` for `R2.AC6`–`R2.AC9` and `R9.AC4`, invoke `bin/factory status` for `R1.AC3`/`R11`, and invoke `bin/factory close` for `R19` (checking `open Claude Code sessions` and `reaches the export of the second run` in `bin/factory close --help` for `R19.AC8`). Task 10 replaces `bash tests/run.sh status` with the five `factory-status` Go tests.
   - Verification:
     - command: ["sh", "-c", "if grep -nE '(status|close)\\.py' scripts/telemetry_sampler.py scripts/telemetry.py scripts/telemetry_daemon.py tests/lifecycle.test.sh; then exit 1; fi; echo 'telemetry runtime and lifecycle.test.sh use bin/factory'"]
       expect_output: "telemetry runtime and lifecycle.test.sh use bin/factory"
       covers: ["C3", "C4", "C12"]
-    - command: ["sh", "-c", "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/agents.py remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-close\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-close' && echo skill-step-6-uses-factory-close"]
+    - command: ["sh", "-c", "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/factory agents remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-close\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-close' && echo skill-step-6-uses-factory-close"]
       expect_output: "skill-step-6-uses-factory-close"
       covers: ["R19.AC8", "C12"]
     - command: ["bash", "tests/lifecycle.test.sh", "R1.AC3", "R2.AC1", "R2.AC4", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC1", "R3.AC3", "R3.AC4", "R3.AC6", "R3.AC8", "R3.AC9", "R3.AC10", "R3.AC11", "R6.AC6", "R6.AC7", "R9.AC4", "R11.AC1", "R11.AC2", "R11.AC3", "R11.AC4", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
@@ -890,3 +890,34 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R7_AC1_HelpAndOpenSessionNote$", "./internal/cli"]
       expect_output: "--- PASS: TestClose_R7_AC1_HelpAndOpenSessionNote"
       covers: ["R19.AC8"]
+
+- [x] 27. Switch `SKILL.md` step 6 and `tests/lifecycle.test.sh` to `bin/factory agents` and `bin/factory init` (revision `setup-out`)
+  - Requirements: `R1.AC2`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `NFR2`, `NFR3`, `C3`, `C4`, `C12`
+  - Design: Architecture (revision `setup-out`, "`bin/factory agents up`", "Tests"), Verification Plan, Testability Matrix (`R1.AC2`, `R10.AC1`–`R10.AC5`, `R19.AC8`), Shared files
+  - Notes: Complete after `factory-close` task 8 (so `bin/factory close` prints `bin/factory agents remove <name>`) and `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh`). Update `SKILL.md` step 6 ("6. Close the round.", line 148, which contains `bin/agents.py remove` twice — update both occurrences to `bin/factory agents remove`, leaving the Scripts table removal for `otel-docs-and-integration-tests` task 15). Update `tests/lifecycle.test.sh`: repoint the `ag` helper (`:1432,1510`) to `"$F/bin/factory" agents`, add `kinds` to `R10.AC5`, repoint `R19`'s product creation (`:2608`) to `"$F/bin/factory" init --new-product "$P" --skill "$SKILL"`, update `R19.AC1` expected stderr (`:2638`) to `bin/factory agents remove`, and update `R19.AC8` `SKILL.md` check (`:2735,2739`) to `bin/factory agents remove`. Task 26's `SKILL.md` step 6 check is updated in lockstep to `bin/factory agents remove`.
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'agents\\.py|factory-init\\.sh' tests/lifecycle.test.sh; then exit 1; fi; echo 'lifecycle.test.sh uses bin/factory agents and bin/factory init'"]
+      expect_output: "lifecycle.test.sh uses bin/factory agents and bin/factory init"
+      covers: ["C3", "C4", "C12"]
+    - command: ["sh", "-c", "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/factory agents remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-agents\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-agents' && echo skill-step-6-uses-factory-agents"]
+      expect_output: "skill-step-6-uses-factory-agents"
+      covers: ["R19.AC8", "C12"]
+    - command: ["bash", "tests/lifecycle.test.sh", "R1.AC2", "R10.AC1", "R10.AC2", "R10.AC3", "R10.AC4", "R10.AC5", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8"]
+      expect_output: " passed, 0 failed"
+      covers: ["R1.AC2", "R10.AC1", "R10.AC2", "R10.AC3", "R10.AC4", "R10.AC5", "R19.AC1", "R19.AC2", "R19.AC3", "R19.AC4", "R19.AC5", "R19.AC6", "R19.AC7", "R19.AC8", "NFR2", "NFR3"]
+      timeout: 15m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC1_DisabledTelemetryIsNoOp$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC1_DisabledTelemetryIsNoOp"
+      covers: ["R1.AC2", "NFR2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC7_UpStartsTelemetryDaemon$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC7_UpStartsTelemetryDaemon"
+      covers: ["R10.AC1", "R10.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC8_OnlyLiveUpStartsDaemon$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC8_OnlyLiveUpStartsDaemon"
+      covers: ["R10.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill"
+      covers: ["R10.AC3", "R10.AC4", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly"
+      covers: ["R19.AC1", "R19.AC2", "R19.AC4", "R19.AC6"]

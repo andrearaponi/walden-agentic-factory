@@ -171,6 +171,21 @@ func unquote(value string) string {
 	return value
 }
 
+// OTelSettingNames returns a fresh slice of the 8 OpenTelemetry setting names
+// whose process-environment values take precedence over factory.env.
+func OTelSettingNames() []string {
+	return []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS",
+		"OTEL_EXPORTER_OTLP_COMPRESSION",
+		"OTEL_EXPORTER_OTLP_TIMEOUT",
+		"OTEL_SERVICE_NAME",
+		"OTEL_RESOURCE_ATTRIBUTES",
+		"OTEL_SDK_DISABLED",
+		"FACTORY_OTEL_CAPTURE",
+	}
+}
+
 // TelemetrySetting returns a telemetry setting: the process environment wins
 // whenever key is set (even if empty), falling back to factory.env.
 func (f *Folder) TelemetrySetting(key string) string {
