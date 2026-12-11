@@ -46,14 +46,50 @@ func postSingleSpan(t *testing.T, col *telemetrytest.Collector, dir string, env 
 	return cfg, spans[len(spans)-1], string(rawJSON)
 }
 
+func postSingleLog(t *testing.T, col *telemetrytest.Collector, dir string, env map[string]string, opts telemetry.Options, rec telemetry.Record) (*telemetry.Config, map[string]any, string) {
+	t.Helper()
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	e := map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL}
+	for k, v := range env {
+		e[k] = v
+	}
+	opts.LookupEnv = makeEnvLookup(e)
+	cfg := telemetry.NewConfig(dir, telemetry.ReadSettings(dir, opts), opts)
+	rec.Kind = "log"
+	if rec.TimeNano == 0 {
+		rec.TimeNano = 1000
+	}
+	if rec.Severity == "" {
+		rec.Severity = "INFO"
+	}
+	logRec := telemetry.ToLog(rec, cfg)
+	if detail := telemetry.Post(context.Background(), "logs", telemetry.Payload("logs", []telemetry.OTLPLogRecord{logRec}, cfg), cfg); detail != "" {
+		t.Fatalf("Post logs failed: %s", detail)
+	}
+	reqs := col.Requests()
+	lastReq := reqs[len(reqs)-1]
+	rawJSON, err := telemetry.MarshalJSONNoEscape(lastReq.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := col.Logs()
+	return cfg, logs[len(logs)-1], string(rawJSON)
+}
+
 func TestTelemetry_R4_AC1_MetadataCaptureExcludesContent(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir()
 	const marker = "SECRET_CONTENT_MARKER_R4AC1"
 
-	rec := telemetry.Record{
+	spanRec := telemetry.Record{
 		Kind:    "span",
 		Name:    "cmd",
+		Attrs:   map[string]any{"meta": "ok"},
+		Content: map[string]any{"prompt": marker},
+	}
+	logRec := telemetry.Record{
+		Kind:    "log",
+		Body:    "msg",
 		Attrs:   map[string]any{"meta": "ok"},
 		Content: map[string]any{"prompt": marker},
 	}
@@ -63,9 +99,13 @@ func TestTelemetry_R4_AC1_MetadataCaptureExcludesContent(t *testing.T) {
 		if mode != "" {
 			env["FACTORY_OTEL_CAPTURE"] = mode
 		}
-		_, _, body := postSingleSpan(t, col, dir, env, telemetry.Options{}, rec)
-		if strings.Contains(body, marker) {
-			t.Fatalf("capture=%q leaked content marker in body", mode)
+		_, _, spanBody := postSingleSpan(t, col, dir, env, telemetry.Options{}, spanRec)
+		if strings.Contains(spanBody, marker) {
+			t.Fatalf("capture=%q leaked span content marker in body", mode)
+		}
+		_, _, logBody := postSingleLog(t, col, dir, env, telemetry.Options{}, logRec)
+		if strings.Contains(logBody, marker) {
+			t.Fatalf("capture=%q leaked log content marker in body", mode)
 		}
 	}
 }
@@ -75,7 +115,7 @@ func TestTelemetry_R4_AC2_FullCaptureExportsContent(t *testing.T) {
 	dir := t.TempDir()
 	const marker = "FULL_CONTENT_MARKER_R4AC2"
 
-	rec := telemetry.Record{
+	spanRec := telemetry.Record{
 		Kind:    "span",
 		Name:    "cmd",
 		Attrs:   map[string]any{"meta": "ok"},
@@ -83,11 +123,24 @@ func TestTelemetry_R4_AC2_FullCaptureExportsContent(t *testing.T) {
 	}
 	_, span, _ := postSingleSpan(t, col, dir, map[string]string{
 		"FACTORY_OTEL_CAPTURE": "full",
-	}, telemetry.Options{}, rec)
+	}, telemetry.Options{}, spanRec)
+	spanAttrs := telemetrytest.AttrMap(span["attributes"])
+	if spanAttrs["prompt"]["stringValue"] != marker {
+		t.Fatalf("full capture span prompt attr = %#v, want %q", spanAttrs["prompt"], marker)
+	}
 
-	attrs := telemetrytest.AttrMap(span["attributes"])
-	if attrs["prompt"]["stringValue"] != marker {
-		t.Fatalf("full capture prompt attr = %#v, want %q", attrs["prompt"], marker)
+	logRec := telemetry.Record{
+		Kind:    "log",
+		Body:    "msg",
+		Attrs:   map[string]any{"meta": "ok"},
+		Content: map[string]any{"prompt": marker},
+	}
+	_, logItem, _ := postSingleLog(t, col, dir, map[string]string{
+		"FACTORY_OTEL_CAPTURE": "full",
+	}, telemetry.Options{}, logRec)
+	logAttrs := telemetrytest.AttrMap(logItem["attributes"])
+	if logAttrs["prompt"]["stringValue"] != marker {
+		t.Fatalf("full capture log prompt attr = %#v, want %q", logAttrs["prompt"], marker)
 	}
 }
 
@@ -97,6 +150,8 @@ func TestTelemetry_R4_AC3_SecretRedaction(t *testing.T) {
 
 	// Construct secret samples from pieces so no tracked line looks like a real token.
 	bearerSecret := "tok_bearer_sample_998877"
+	standaloneBearerSecret := "tok_standalone_bearer_445566"
+	userInBearer := "zqxuser.bearer_suffix_77"
 	ghpSample := "gh" + "p_" + strings.Repeat("aB12", 6)
 	ghPatSample := "github_" + "pat_" + strings.Repeat("Xy_9", 6)
 	skSample := "sk-" + strings.Repeat("k9M_", 5)
@@ -108,20 +163,22 @@ func TestTelemetry_R4_AC3_SecretRedaction(t *testing.T) {
 		Kind: "span",
 		Name: "secret-test",
 		Attrs: map[string]any{
-			"bearer":        "Authorization: Bearer " + bearerSecret,
-			"ghp":           "found " + ghpSample + " here",
-			"ghpat":         "found " + ghPatSample + " here",
-			"sk":            "found " + skSample + " here",
-			"pem":           pemSample,
-			"rsapem":        rsaPemSample,
-			"kv_quoted":     `passwords="abc12345" secretKey=myval123 api_keys=mykey999 authorizationHeader: myauthval`,
-			"kv_empty":      `password="" and passwd=''`,
-			"kv_slash":      `secret/foo=keepme`,
-			"tokens_ok":     `gen_ai.usage.input_tokens=1500 max_tokens=200 tokenizer=cl100k`,
-			"user_in_tok":   userInToken,
-			"api_token":     "should-be-redacted-by-attr-name",
-			"secret_number": 42,
-			"secret_bool":   true,
+			"bearer":            "Authorization: Bearer " + bearerSecret,
+			"bearer_standalone": "sent Bearer " + standaloneBearerSecret,
+			"bearer_with_user":  "Bearer " + userInBearer,
+			"ghp":               "found " + ghpSample + " here",
+			"ghpat":             "found " + ghPatSample + " here",
+			"sk":                "found " + skSample + " here",
+			"pem":               pemSample,
+			"rsapem":            rsaPemSample,
+			"kv_quoted":         `passwords="abc12345" secretKey=myval123 api_keys=mykey999 authorizationHeader: myauthval`,
+			"kv_empty":          `password="" and passwd=''`,
+			"kv_slash":          `secret/foo=keepme`,
+			"tokens_ok":         `gen_ai.usage.input_tokens=1500 max_tokens=200 tokenizer=cl100k`,
+			"user_in_tok":       userInToken,
+			"api_token":         "should-be-redacted-by-attr-name",
+			"secret_number":     42,
+			"secret_bool":       true,
 		},
 		Content: map[string]any{
 			"body": `{"password": "jsonpw99", "token_type": "secretval"}`,
@@ -134,7 +191,8 @@ func TestTelemetry_R4_AC3_SecretRedaction(t *testing.T) {
 	}, telemetry.Options{OSUser: func() string { return "redacted" }}, rec)
 
 	for _, leaked := range []string{
-		bearerSecret, ghpSample, ghPatSample, skSample,
+		bearerSecret, standaloneBearerSecret, userInBearer, "bearer_suffix_77",
+		ghpSample, ghPatSample, skSample,
 		"MIIEvQIBADANBgkqhkiG", "MIIEpAIBAAKCAQEA",
 		"abc12345", "myval123", "mykey999", "myauthval",
 		"should-be-redacted-by-attr-name", "jsonpw99", "secretval", userInToken,
@@ -145,6 +203,12 @@ func TestTelemetry_R4_AC3_SecretRedaction(t *testing.T) {
 	}
 
 	attrs := telemetrytest.AttrMap(span["attributes"])
+	if attrs["bearer_standalone"]["stringValue"] != "sent Bearer [REDACTED]" {
+		t.Fatalf("bearer_standalone = %q, want \"sent Bearer [REDACTED]\"", attrs["bearer_standalone"]["stringValue"])
+	}
+	if attrs["bearer_with_user"]["stringValue"] != "Bearer [REDACTED]" {
+		t.Fatalf("bearer_with_user = %q, want \"Bearer [REDACTED]\" (Bearer must redact before user name)", attrs["bearer_with_user"]["stringValue"])
+	}
 	if attrs["api_token"]["stringValue"] != "[REDACTED]" {
 		t.Fatalf("api_token = %#v, want [REDACTED]", attrs["api_token"])
 	}
@@ -214,17 +278,34 @@ func TestTelemetry_R4_AC5_TruncatedBoolAttribute(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir()
 
+	// Span with pre-existing truncated=false must replace (not duplicate) truncated with true.
 	_, cutSpan, _ := postSingleSpan(t, col, dir, nil, telemetry.Options{}, telemetry.Record{
 		Kind:  "span",
 		Name:  "cut",
-		Attrs: map[string]any{"big": strings.Repeat("a", 70000)},
+		Attrs: map[string]any{"big": strings.Repeat("a", 70000), "truncated": false},
 	})
 	_, uncutSpan, _ := postSingleSpan(t, col, dir, nil, telemetry.Options{}, telemetry.Record{
 		Kind:  "span",
 		Name:  "uncut",
 		Attrs: map[string]any{"small": "hello"},
 	})
+	// Log with cut 70000-byte body must carry truncated=true without factory.attr.truncated_fields.
+	_, cutLog, _ := postSingleLog(t, col, dir, nil, telemetry.Options{}, telemetry.Record{
+		Kind: "log",
+		Body: strings.Repeat("m", 70000),
+	})
 
+	rawAttrs := cutSpan["attributes"].([]any)
+	truncCount := 0
+	for _, item := range rawAttrs {
+		m := item.(map[string]any)
+		if m["key"] == "truncated" {
+			truncCount++
+		}
+	}
+	if truncCount != 1 {
+		t.Fatalf("cut span has %d truncated attributes, want 1 (pre-existing truncated must be replaced)", truncCount)
+	}
 	cutAttrs := telemetrytest.AttrMap(cutSpan["attributes"])
 	if cutAttrs["truncated"]["boolValue"] != true {
 		t.Fatalf("cut span truncated = %#v, want true", cutAttrs["truncated"])
@@ -232,6 +313,14 @@ func TestTelemetry_R4_AC5_TruncatedBoolAttribute(t *testing.T) {
 	uncutAttrs := telemetrytest.AttrMap(uncutSpan["attributes"])
 	if _, exists := uncutAttrs["truncated"]; exists {
 		t.Fatalf("uncut span unexpectedly has truncated = %#v", uncutAttrs["truncated"])
+	}
+
+	logAttrs := telemetrytest.AttrMap(cutLog["attributes"])
+	if logAttrs["truncated"]["boolValue"] != true {
+		t.Fatalf("cut log body truncated = %#v, want true", logAttrs["truncated"])
+	}
+	if _, exists := logAttrs["factory.attr.truncated_fields"]; exists {
+		t.Fatalf("cut log body should not set factory.attr.truncated_fields: %#v", logAttrs)
 	}
 }
 
@@ -326,6 +415,21 @@ func TestTelemetry_R4_AC9_UserNameWholeWordCaseInsensitiveAndPlaceholders(t *tes
 	if attrs["placeholders"]["stringValue"] != wantPH {
 		t.Fatalf("placeholders = %q, want %q", attrs["placeholders"]["stringValue"], wantPH)
 	}
+
+	// Verify alternation backtracking: when longer punctuation-containing username ("foo-bar")
+	// fails trailing word boundary ("foo-barx"), shorter username ("foo") still matches at index 0.
+	_, btSpan, _ := postSingleSpan(t, col, dir, map[string]string{
+		"USER":    "zqxuser",
+		"LOGNAME": "foo-bar",
+	}, telemetry.Options{OSUser: func() string { return "foo" }}, telemetry.Record{
+		Kind:  "span",
+		Name:  "backtrack",
+		Attrs: map[string]any{"line": "foo-barx foo-bar xfoo-bar bar-foo"},
+	})
+	btAttrs := telemetrytest.AttrMap(btSpan["attributes"])
+	if got := btAttrs["line"]["stringValue"]; got != "<user>-barx <user> xfoo-bar bar-<user>" {
+		t.Fatalf("backtrack line = %q, want \"<user>-barx <user> xfoo-bar bar-<user>\"", got)
+	}
 }
 
 func TestTelemetry_R4_AC10_ShortUserNameSparedOutsidePaths(t *testing.T) {
@@ -399,7 +503,8 @@ func TestTelemetry_R4_AC11_UserHomeFolderPatterns(t *testing.T) {
 
 func TestTelemetry_R4_AC12_DashEncodedFactoryPaths(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
-	factoryDir := filepath.Join(t.TempDir(), "fac_run.1")
+	// Include a multi-byte UTF-8 rune ('é') to verify rune-based (not byte-based) Claude dash encoding.
+	factoryDir := filepath.Join(t.TempDir(), "fac_café.1")
 	if err := os.MkdirAll(factoryDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -624,6 +729,23 @@ func TestTelemetry_R4_AC17_TruncatedFieldsArray(t *testing.T) {
 	if _, ok := a2["factory.attr.truncated_fields"]; ok {
 		t.Fatal("uncut span should not have factory.attr.truncated_fields")
 	}
+
+	// Log with a cut attribute must also report factory.attr.truncated_fields and truncated=true.
+	_, cutLog, _ := postSingleLog(t, col, dir, map[string]string{
+		"FACTORY_OTEL_CAPTURE": "full",
+	}, telemetry.Options{}, telemetry.Record{
+		Kind:    "log",
+		Body:    "ok",
+		Content: map[string]any{"gen_ai.tool.call.result": strings.Repeat("r", 5000)},
+	})
+	logAttrs := telemetrytest.AttrMap(cutLog["attributes"])
+	if logAttrs["truncated"]["boolValue"] != true {
+		t.Fatalf("cut log truncated = %#v, want true", logAttrs["truncated"])
+	}
+	logArr := logAttrs["factory.attr.truncated_fields"]["arrayValue"].(map[string]any)["values"].([]any)
+	if len(logArr) != 1 || logArr[0].(map[string]any)["stringValue"] != "gen_ai.tool.call.result" {
+		t.Fatalf("cut log truncated_fields = %#v, want [gen_ai.tool.call.result]", logArr)
+	}
 }
 
 func TestTelemetry_R4_AC18_OriginalBytesAttributes(t *testing.T) {
@@ -641,6 +763,8 @@ func TestTelemetry_R4_AC18_OriginalBytesAttributes(t *testing.T) {
 		Content: map[string]any{
 			"gen_ai.tool.call.result":    strings.Repeat("r", 5000),
 			"gen_ai.tool.call.arguments": strings.Repeat("a", 100),
+			// 2000 runes of '€' (3 UTF-8 bytes each) = 6000 bytes > 2048 cap.
+			"factory.thinking": strings.Repeat("€", 2000),
 		},
 	})
 
@@ -654,10 +778,13 @@ func TestTelemetry_R4_AC18_OriginalBytesAttributes(t *testing.T) {
 	if attrs["factory.attr.big.original_bytes"]["intValue"] != "70000" {
 		t.Fatalf("big original_bytes = %#v, want \"70000\"", attrs["factory.attr.big.original_bytes"])
 	}
+	if attrs["factory.attr.factory.thinking.original_bytes"]["intValue"] != "6000" {
+		t.Fatalf("thinking original_bytes = %#v, want \"6000\" (UTF-8 bytes, not 2000 runes)", attrs["factory.attr.factory.thinking.original_bytes"])
+	}
 
-	// Verify truncated_fields is sorted alphabetically: ["big", "gen_ai.tool.call.result"].
+	// Verify truncated_fields is sorted alphabetically: ["big", "factory.thinking", "gen_ai.tool.call.result"].
 	rawArr, _ := json.Marshal(attrs["factory.attr.truncated_fields"]["arrayValue"].(map[string]any)["values"])
-	wantArr := `[{"stringValue":"big"},{"stringValue":"gen_ai.tool.call.result"}]`
+	wantArr := `[{"stringValue":"big"},{"stringValue":"factory.thinking"},{"stringValue":"gen_ai.tool.call.result"}]`
 	if string(rawArr) != wantArr {
 		t.Fatalf("truncated_fields = %s, want %s", rawArr, wantArr)
 	}
