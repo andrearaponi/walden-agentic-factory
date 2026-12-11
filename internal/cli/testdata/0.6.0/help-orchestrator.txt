@@ -1,0 +1,58 @@
+factory item add <id> --title <title> --kind <kind> --source <source> --worktree <repo>=<path>... [--feature <feature>] [--branch <branch>] [--base <ref>] [--scope <scope>]
+  example: factory item add A --title "The log" --kind feature --feature event-log --source "plan, row 1" --worktree walden-factory=wt/walden-factory/event-log
+factory assign [<item>] --to <agent or role> --step <step> [--on <subject>] [--commit [<repo>=]<sha>]... [--text <text> | --file <path>]
+  example: factory assign A --to reviewer --step round0 --on design --commit 66fed9d
+factory done [<item>] --step <step> [--commit [<repo>=]<sha>]... [--text <text> | --file <path>]
+  example: factory done A --step design --commit 66fed9d --text "The design, ready for round 0."
+factory blocked [<item>] --reason <reason> [--step <step>] [--text <text> | --file <path>]
+  example: factory blocked A --reason "the proof of a criterion cannot run"
+factory paused [<item>] (--text <handover> | --file <path>) [--step <step>] [--commit [<repo>=]<sha>]...
+  example: factory paused A --commit 66fed9d --file handover.md
+factory note [<item>] [--section <section>] (--text <text> | --file <path>)
+  example: factory note A --section implementation --file note.md
+factory signal <fact> --source <source>
+  example: factory signal "a verify waited 20 minutes for the lock" --source "the log of A"
+factory finding leave [<item>] <finding> --reason <reason> [--question <n>]
+  example: factory finding leave A 0.2 --reason "accepted risk" --question 6
+factory ask (--file <question.json> [--item <item>] | --approval <item> <phase>)
+  example: factory ask --approval A design
+factory drop <item> (--decision <seq> | --question <n>)
+  example: factory drop C --question 7
+factory hold (--text <reason> | --file <path>)
+  example: factory hold --text "weekly usage limit"
+factory resume [--text <text> | --file <path>]
+  example: factory resume
+factory merge request <item>
+  example: factory merge request A
+factory inbox [--since <seq>]
+  example: factory inbox
+factory wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>]
+  example: factory wait --limit 3600
+factory show (<item> | --step <integration|test>)
+  example: factory show A
+factory status [--json] [--for operator|assistant]
+  example: factory status
+factory view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]
+  example: factory view
+factory metrics
+  example: factory metrics
+factory preflight <worktree> [<feature> ... | --all]
+  example: factory preflight wt/app/feat-a --all
+factory validate-ci <worktree> [<version>]
+  example: factory validate-ci wt/app/feat-a
+factory lock <resource> [--timeout <sec>] [--run-timeout <sec>] [--poll <sec>] -- <command...> | lock <resource> (--recover | --clear)
+  example: factory lock wf-suite -- tests/run.sh
+factory worktree main <repo> <checkout> [--base <ref>]
+  example: factory worktree main app /path/to/app
+factory worktree add <repo> <checkout> <feature> [--base <ref>] [--branch <name>]
+  example: factory worktree add app /path/to/app feat-a
+factory worktree integration <repo> <checkout> [--base <ref>] [--branch <name>]
+  example: factory worktree integration app /path/to/app
+factory worktree list
+  example: factory worktree list
+factory notify <title> [<body>]
+  example: factory notify "A: decision needed" "Choose option A or B"
+factory agents list
+  example: factory agents list
+factory help <orchestrator|spec|implementer|reviewer|tester|assistant>
+  example: factory help reviewer

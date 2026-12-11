@@ -46,10 +46,17 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 	return set
 }
 
+func init() {
+	register(agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand)
+}
+
 var agentsUpCommand = Command{
-	Path:  []string{"agents", "up"},
-	Usage: "agents up [--dry-run] [--factory <folder>]",
-	Help:  "Start every enabled agent of team.tsv in Herdr panes.",
+	Path:    []string{"agents", "up"},
+	Usage:   "agents up [--dry-run] [--factory <folder>]",
+	Help:    "Start every enabled agent of team.tsv in Herdr panes.",
+	Roles:   []string{assistant},
+	Example: `factory agents up --dry-run`,
+	Order:   390,
 	Flags: func(fs *flag.FlagSet) {
 		fs.Bool("dry-run", false, "print the Herdr commands without starting any agent")
 	},
@@ -63,9 +70,12 @@ var agentsUpCommand = Command{
 }
 
 var agentsAddCommand = Command{
-	Path:  []string{"agents", "add"},
-	Usage: "agents add <name> [--like <other>] [--dry-run] [--factory <folder>]",
-	Help:  "Start an agent from team.tsv, or clone another row under a new name.",
+	Path:    []string{"agents", "add"},
+	Usage:   "agents add <name> [--like <other>] [--dry-run] [--factory <folder>]",
+	Help:    "Start an agent from team.tsv, or clone another row under a new name.",
+	Roles:   []string{assistant},
+	Example: `factory agents add implementer3 --like implementer`,
+	Order:   400,
 	Flags: func(fs *flag.FlagSet) {
 		fs.String("like", "", "name of an existing agent in team.tsv to copy")
 		fs.Bool("dry-run", false, "print the Herdr command without starting the agent")
@@ -84,9 +94,12 @@ var agentsAddCommand = Command{
 }
 
 var agentsRemoveCommand = Command{
-	Path:  []string{"agents", "remove"},
-	Usage: "agents remove <name> [--force] [--factory <folder>]",
-	Help:  "Close an agent's recorded pane and disable its row in team.tsv.",
+	Path:    []string{"agents", "remove"},
+	Usage:   "agents remove <name> [--force] [--factory <folder>]",
+	Help:    "Close an agent's recorded pane and disable its row in team.tsv.",
+	Roles:   []string{assistant},
+	Example: `factory agents remove implementer3`,
+	Order:   410,
 	Flags: func(fs *flag.FlagSet) {
 		fs.Bool("force", false, "close the pane even if the agent is working")
 	},
@@ -100,10 +113,13 @@ var agentsRemoveCommand = Command{
 }
 
 var agentsListCommand = Command{
-	Path:  []string{"agents", "list"},
-	Usage: "agents list [--factory <folder>]",
-	Help:  "List every row of team.tsv with its recorded pane and live Herdr state.",
-	Args:  [2]int{0, 0},
+	Path:    []string{"agents", "list"},
+	Usage:   "agents list [--factory <folder>]",
+	Help:    "List every row of team.tsv with its recorded pane and live Herdr state.",
+	Args:    [2]int{0, 0},
+	Roles:   []string{anyone},
+	Example: `factory agents list`,
+	Order:   420,
 	Run: func(c *Context) error {
 		if err := agents.List(context.Background(), agentsOptions(c)); err != nil {
 			return Refuse("agents: %v", err)
@@ -113,9 +129,12 @@ var agentsListCommand = Command{
 }
 
 var agentsKindsCommand = Command{
-	Path:  []string{"agents", "kinds"},
-	Usage: "agents kinds [--json] [--factory <folder>]",
-	Help:  "List the agent CLIs known to factory agents.",
+	Path:    []string{"agents", "kinds"},
+	Usage:   "agents kinds [--json] [--factory <folder>]",
+	Help:    "List the agent CLIs known to factory agents.",
+	Roles:   []string{assistant},
+	Example: `factory agents kinds --json`,
+	Order:   430,
 	Flags: func(fs *flag.FlagSet) {
 		fs.Bool("json", false, "print the known CLIs as JSON")
 	},
