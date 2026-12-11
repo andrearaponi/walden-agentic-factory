@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:17:54Z
-last_modified: 2026-12-10T20:17:54Z
-approved_fingerprint: sha256:0ec8e1dee1804964a3f1c3f6940591c7b5f0d15f9e18fa3496ec51a31a4bff67
+approved_at: 2026-12-11T01:24:16Z
+last_modified: 2026-12-11T01:24:16Z
+approved_fingerprint: sha256:e400929c0fbd5e67527e9dc0e4cee72c39de3939f967d03835b92ba10cbcb9e1
 ---
 
 # Requirements Document
@@ -54,7 +54,7 @@ In this document:
 <!-- assumed: the catalog of what the factory exports (span names, log events, metrics) goes in a section of references/running.md, not in a new reference file: PLAN.md, Queue row E, lists the files to change, and running.md is where the assistant reads how to run a round (source: PLAN.md, Queue row E). -->
 <!-- assumed: references/interview.md is changed too, although Queue row E does not name it: the assistant writes PLAN.md from the interview, so a line of the template that the interview never asks about stays a placeholder. -->
 <!-- assumed: sending telemetry to a collector that is not on the machine, and choosing `full` capture, are decisions of the operator: rule 8 of SKILL.md ("Nothing leaves the machine without the operator's OK") and hard invariant 5 of the constitution. The documents say so; no script enforces it. -->
-<!-- assumed: in stage 3, `factory-setup` (`R2.AC5`, `R2.AC6`, `R2.AC7`) replaces `tests/init.test.sh` and proves that `factory init` and `--update-scripts` copy and restore `bin/telemetry.py` and its `bin/telemetry_*.py` modules while `telemetry-hook.sh` is removed. -->
+<!-- assumed: in stage 3, `factory-setup` (`factory-setup#R2.AC5`, `factory-setup#R2.AC6`, `factory-setup#R2.AC7`) replaces `tests/init.test.sh` and proves that `factory init` and `--update-scripts` copy and restore `bin/telemetry.py` and its `bin/telemetry_*.py` modules while `telemetry-hook.sh` is removed. -->
 <!-- assumed (revision telemetry-modules): the modules are exempt from the Scripts table by their name, and are named together in the row of `bin/telemetry.py`, rather than one row each, so that the table lists what a user runs (decision 15 of round `wf-r3`, option (b), taken by default on the reviewer's recommendation). A file named like a module that is in fact run by hand is not caught by this check; the review of a change that adds a file to `scripts/` sees it. -->
 <!-- assumed (revision changelog-release): the version number is the operator's choice, made when the skill is released (round wf-r3: 0.3.0, decision 44); this feature does not choose it, and its checks hold before and after a release (source: PLAN.md, Goal; decision 45 of round wf-r3). -->
 <!-- assumed (revision changelog-release): the telemetry may be described under any numbered entry, not only the newest. Decision 45 named the newest one, but the entry of 0.3.0 stops being the newest at the next release, and the lint would fail again there for the same reason. The criterion still fails when no entry describes the telemetry. -->

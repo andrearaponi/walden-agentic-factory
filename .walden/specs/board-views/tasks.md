@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-10T20:17:25Z
+last_modified: 2026-12-11T01:24:04Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -228,9 +228,9 @@ Conventions of every task below:
       expect_output: "--- PASS: TestBoardViews_C2_"
       covers: ["C2"]
 - [x] 7. Run the remaining readers of 0.3.1 on the views of the fixture round, and keep the tree clean
-  - Requirements: `R3.AC4`, `R10.AC3`, `R11.AC1`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `NFR5`, `C3`, `C4`, `C5`
+  - Requirements: `R3.AC4`, `R10.AC3`, `R11.AC1`, `R11.AC6`, `R11.AC7`, `NFR5`, `C3`, `C4`, `C5`
   - Design: Verification Plan, Testability Matrix
-  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the remaining scripts of 0.3.1 (`wait.py`, `telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`; `R11.AC2`–`R11.AC4` were retired in stage-2 revision `readers-out`, task 9, and replaced by `factory-status`, `factory-metrics`, and `factory-checks` reading `board/events.jsonl` directly). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). `git show --no-renames` names both paths of a move, so a file moved out of `scripts/` into `internal/view/` fails it (finding 0.50). The guard sees only committed changes and only the commits that touch `internal/view`: a commit of this branch that changes only `scripts/`, or an edit not committed, passes it. That part of `C4` and `C1` is the code review's, on `git diff <base>...HEAD` of the branch (finding 0.51). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49). The guard skips two commits of `factory-commands` (B), named by their full hashes, that STATUS q.50 and q.53 let change `internal/view` from B's branch: `0f8fb65` (the `NFR5 bound` mark in `write_test.go`, q.50) and `3631b52` (`BoardPath` and `SamePath` exported from `render.go` with `internal/cli/items.go` and `boardpath_test.go`, q.53). Any other commit of `internal/view` that names a file outside `internal/view/` and `.walden/` still fails it (release 0.4.0, STATUS q.60). Revision `one-marker`: updating `internal/view/write_test.go` to `// clock-bound` goes in a commit touching only `internal/view/` (and `.walden/` if needed), so this C4/C1 guard passes as written without adding another commit hash. Revision `readers-out` (task 9): edits to `internal/view/scripts_test.go` and `internal/view/text_test.go` follow the same rule—commit them in a dedicated commit touching only `internal/view/` (and `.walden/` if needed).
+  - Notes: `R3.AC4` is here and not in task 2: its oracle is the `## Review` of A in the kept view, typed in this task (finding 0.46). This task is the end-to-end proof of the feature: real appends with the follow-up, read by the remaining scripts of 0.3.1 (`telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`; `R11.AC2`–`R11.AC4` were retired in stage-2 revision `readers-out`, task 9, and `R11.AC5` (`wait.py`) was retired in stage-3 revision `setup-out`, task 10, replaced by `factory-status`, `factory-metrics`, `factory-checks`, and `factory-wait` reading `board/events.jsonl` directly). The kept views and the hand-written boards are typed here; `R11.AC6` first checks that no hand-written file equals the kept view of its path. The guards of `go vet`, `NFR5`, `C4` and `C5` stop at `no internal/view` until the package exists; the tests of the step fail first. The guard of `C4` and `C1` reads only the non-merge commits since `04af5aa` that touch `internal/view`, and fails when one of them names a file outside `internal/view/` and `.walden/`, so it holds on any tree that merges other items, the release branch included (finding 0.45). `git show --no-renames` names both paths of a move, so a file moved out of `scripts/` into `internal/view/` fails it (finding 0.50). The guard sees only committed changes and only the commits that touch `internal/view`: a commit of this branch that changes only `scripts/`, or an edit not committed, passes it. That part of `C4` and `C1` is the code review's, on `git diff <base>...HEAD` of the branch (finding 0.51). The guards keep the status of `grep` and `git` and fail on an error (finding 0.49). The guard skips two commits of `factory-commands` (B), named by their full hashes, that STATUS q.50 and q.53 let change `internal/view` from B's branch: `0f8fb65` (the `NFR5 bound` mark in `write_test.go`, q.50) and `3631b52` (`BoardPath` and `SamePath` exported from `render.go` with `internal/cli/items.go` and `boardpath_test.go`, q.53). Any other commit of `internal/view` that names a file outside `internal/view/` and `.walden/` still fails it (release 0.4.0, STATUS q.60). Revision `one-marker`: updating `internal/view/write_test.go` to `// clock-bound` goes in a commit touching only `internal/view/` (and `.walden/` if needed), so this C4/C1 guard passes as written without adding another commit hash. Revisions `readers-out` (task 9) and `setup-out` (task 10): edits to `internal/view/scripts_test.go` and `internal/view/text_test.go` follow the same rule—commit them in a dedicated commit touching only `internal/view/` (and `.walden/` if needed).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R3_AC4_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R3_AC4_"
@@ -242,10 +242,6 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC1_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R11_AC1_"
       covers: ["R11.AC1"]
-      timeout: 10m
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC5_", "./internal/view"]
-      expect_output: "--- PASS: TestBoardViews_R11_AC5_"
-      covers: ["R11.AC5"]
       timeout: 10m
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC6_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R11_AC6_"
@@ -294,9 +290,9 @@ Conventions of every task below:
       covers: ["R11.AC1"]
       timeout: 10m
 - [x] 9. Retire `R11.AC2`–`R11.AC4` and remove retired stage-0 reader calls from `internal/view` tests (revision `readers-out`)
-  - Requirements: `R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
-  - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC5`–`R11.AC7`), Shared files
-  - Notes: Edit `internal/view/scripts_test.go` (remove `TestBoardViews_R11_AC2_`, `TestBoardViews_R11_AC3_`, `TestBoardViews_R11_AC4_` and drop `status.py`/`metrics.py`/`approve.sh` from `TestBoardViews_R10_AC3_`, keeping `wait.py`, `telemetry_board.py`, `telemetry_emit.py`, `telemetry_session.py`) and `internal/view/text_test.go` (drop `status.py --json` from `TestBoardViews_R10_AC4_`, asserting the five-cell Markdown table row and `read_findings` directly). Keep `internal/view/testdata/` intact. Commit these two test files in a dedicated `internal/view/`-only commit so the `C4`/`C1` commit-history guard stays green, and mark any whole-second deadline constant with `// clock-bound`. Because `board-views/requirements.md` reserves the retired IDs `R11.AC2`, `R11.AC3`, and `R11.AC4` in prose, the replacement Go tests in `internal/status`, `internal/metrics`, and `internal/cli` carry their `covers` links here.
+  - Requirements: `R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC2`, `R11.AC3`, `R11.AC4`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
+  - Design: Architecture (revision `readers-out`), Verification Plan, Testability Matrix (`R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC6`–`R11.AC7`), Shared files
+  - Notes: Edit `internal/view/scripts_test.go` (remove `TestBoardViews_R11_AC2_`, `TestBoardViews_R11_AC3_`, `TestBoardViews_R11_AC4_` and drop `status.py`/`metrics.py`/`approve.sh` from `TestBoardViews_R10_AC3_`) and `internal/view/text_test.go` (drop `status.py --json` from `TestBoardViews_R10_AC4_`, asserting the five-cell Markdown table row and `read_findings` directly). Keep `internal/view/testdata/` intact. Commit these two test files in a dedicated `internal/view/`-only commit so the `C4`/`C1` commit-history guard stays green, and mark any whole-second deadline constant with `// clock-bound`. Because `board-views/requirements.md` reserves the retired IDs `R11.AC2`, `R11.AC3`, and `R11.AC4` in prose, the replacement Go tests in `internal/status`, `internal/metrics`, and `internal/cli` carry their `covers` links here. (`R11.AC5` / `wait.py` is retired in stage-3 revision `setup-out`, task 10.)
   - Verification:
     - command: ["sh", "-c", "if grep -nE 'status\\.py|metrics\\.py|approve\\.sh' internal/view/scripts_test.go internal/view/text_test.go; then exit 1; fi; echo 'internal/view tests drop retired stage-0 readers'"]
       expect_output: "internal/view tests drop retired stage-0 readers"
@@ -311,10 +307,6 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC1_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R11_AC1_"
       covers: ["R11.AC1"]
-      timeout: 10m
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC5_", "./internal/view"]
-      expect_output: "--- PASS: TestBoardViews_R11_AC5_"
-      covers: ["R11.AC5"]
       timeout: 10m
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC6_", "./internal/view"]
       expect_output: "--- PASS: TestBoardViews_R11_AC6_"
@@ -336,6 +328,45 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestChecks_R2_AC1_ReadsOnlyEventLog$", "./internal/cli"]
       expect_output: "--- PASS: TestChecks_R2_AC1_ReadsOnlyEventLog"
       covers: ["R11.AC4"]
+    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden'"]
+      expect_output: "the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden"
+      covers: ["C4"]
+    - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"]
+      expect_output: "no test of internal/view sleeps, skips or waits whole seconds"
+      covers: ["NFR5"]
+- [ ] 10. Retire `R11.AC5` and remove retired `wait.py` calls from `internal/view/scripts_test.go` (revision `setup-out`)
+  - Requirements: `R10.AC3`, `R11.AC1`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
+  - Design: Architecture (revision `setup-out`), Verification Plan, Testability Matrix (`R10.AC3`, `R11.AC1`, `R11.AC6`, `R11.AC7`), Shared files
+  - Notes: Edit `internal/view/scripts_test.go` to remove `TestBoardViews_R11_AC5_Wait`, helper `newInBoards`, and the `wait.py` block in `TestBoardViews_R10_AC3_` (keeping `R10.AC3`, `R11.AC1`, `R11.AC6`, and `R11.AC7` against the three remaining 0.3.1 Python telemetry readers `scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, and `scripts/telemetry_session.py`). Keep `internal/view/testdata/` intact. Commit `internal/view/scripts_test.go` in a dedicated `internal/view/`-only commit so the `C4`/`C1` commit-history guard stays green, and mark any whole-second deadline constant with `// clock-bound`. Because `board-views/requirements.md` reserves retired ID `R11.AC5` in prose, the replacement `factory-wait` Go tests in `internal/wait` carry its `covers` links here.
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'wait\\.py|TestBoardViews_R11_AC5' internal/view/scripts_test.go; then exit 1; fi; echo 'internal/view tests drop retired wait.py'"]
+      expect_output: "internal/view tests drop retired wait.py"
+      covers: ["R10.AC3", "C4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R10_AC3_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R10_AC3_"
+      covers: ["R10.AC3"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC1_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R11_AC1_"
+      covers: ["R11.AC1"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC6_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R11_AC6_"
+      covers: ["R11.AC6"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R11_AC7_", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R11_AC7_"
+      covers: ["R11.AC7"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R2_AC1_Table$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R2_AC1_Table"
+      covers: ["R11.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC1_Lines$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R9_AC1_Lines"
+      covers: ["R11.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC2_LineUnder$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R9_AC2_LineUnder"
+      covers: ["R11.AC5"]
     - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || { echo 'git log failed'; exit 2; }; [ -n \"$commits\" ] || { echo 'no commit of internal/view'; exit 1; }; bad=; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || { echo 'git show failed'; exit 2; }; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden'"]
       expect_output: "the commits of internal/view, but for 0f8fb65 and 3631b52 of factory-commands, change no file outside it and .walden"
       covers: ["C4"]
