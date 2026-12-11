@@ -810,12 +810,15 @@ func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testi
 	})
 	stateDir := filepath.Join(factory, "state", "telemetry")
 	pid := telemetry.ReadPID(stateDir)
-	// Wait for initial tick to finish so stateDir is steady, then snapshot before & after telemetry status (Finding 1.6).
+	// Wait for initial tick to finish writing both last.json and "export ok" in daemon.log so stateDir is steady (Finding 2.1).
 	if !waitUntil(t, 3*time.Second, func() bool { // clock-bound
-		_, err := os.Stat(filepath.Join(stateDir, "last.json"))
-		return err == nil
+		if _, err := os.Stat(filepath.Join(stateDir, "last.json")); err != nil {
+			return false
+		}
+		rawLog, err := os.ReadFile(filepath.Join(stateDir, "daemon.log"))
+		return err == nil && strings.Contains(string(rawLog), "export ok")
 	}) {
-		t.Fatal("initial tick did not write last.json")
+		t.Fatal("initial tick did not finish writing last.json and daemon.log export ok")
 	}
 
 	beforeRunSnap, beforeRunExists := snapshotDir(stateDir)
