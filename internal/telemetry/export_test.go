@@ -1095,17 +1095,17 @@ func TestTelemetry_ExportContext_Contract(t *testing.T) {
 			}
 			pass.WidenTree([]telemetry.Record{lockRec})
 
-			// Feed duplicate + MaxDispatches+10 unique dispatches to verify dedup & newest-1024 cap.
+			// Feed MaxDispatches+10 unique dispatches plus a duplicate of the last entry
+			// so dedup is asserted inside the retained newest-1024 window (not evicted by trimming).
 			dispatches := make([]telemetry.Dispatch, 0, telemetry.MaxDispatches+11)
-			first := telemetry.Dispatch{
+			dispatches = append(dispatches, telemetry.Dispatch{
 				Agent:     "agent-0",
 				Digest:    "",
 				StartNano: 100,
 				EndNano:   200,
 				TraceID:   "0123456789abcdef0123456789abcdef",
 				SpanID:    "0123456789abcdef",
-			}
-			dispatches = append(dispatches, first, first) // duplicate
+			})
 			for i := 1; i < telemetry.MaxDispatches+10; i++ {
 				dispatches = append(dispatches, telemetry.Dispatch{
 					Agent:     fmt.Sprintf("agent-%d", i),
@@ -1116,6 +1116,8 @@ func TestTelemetry_ExportContext_Contract(t *testing.T) {
 					SpanID:    "0123456789abcdef",
 				})
 			}
+			// Duplicate the newest dispatch so broken dedup leaves a duplicate inside the retained window.
+			dispatches = append(dispatches, dispatches[len(dispatches)-1])
 			pass.KeepDispatches(dispatches)
 			return pass.SaveCursors()
 		},
@@ -1137,9 +1139,16 @@ func TestTelemetry_ExportContext_Contract(t *testing.T) {
 	if len(saved.Tree.Dispatches) != telemetry.MaxDispatches {
 		t.Fatalf("dispatches len = %d, want MaxDispatches %d", len(saved.Tree.Dispatches), telemetry.MaxDispatches)
 	}
-	if saved.Tree.Dispatches[0].Agent != "agent-10" || saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent != fmt.Sprintf("agent-%d", telemetry.MaxDispatches+9) {
-		t.Fatalf("dispatches cap did not retain newest 1024: first=%q last=%q",
-			saved.Tree.Dispatches[0].Agent, saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent)
+	wantLast := fmt.Sprintf("agent-%d", telemetry.MaxDispatches+9)
+	wantPrev := fmt.Sprintf("agent-%d", telemetry.MaxDispatches+8)
+	if saved.Tree.Dispatches[0].Agent != "agent-10" ||
+		saved.Tree.Dispatches[telemetry.MaxDispatches-2].Agent != wantPrev ||
+		saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent != wantLast {
+		t.Fatalf("dispatches dedup/cap failed: first=%q prev=%q last=%q (want agent-10, %s, %s)",
+			saved.Tree.Dispatches[0].Agent,
+			saved.Tree.Dispatches[telemetry.MaxDispatches-2].Agent,
+			saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent,
+			wantPrev, wantLast)
 	}
 }
 
