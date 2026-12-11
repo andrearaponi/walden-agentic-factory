@@ -99,12 +99,17 @@ type serveHarness struct {
 	doneCh  chan error
 	readyCh chan struct{}
 
-	mu          sync.Mutex
-	cond        *sync.Cond
-	loops       int64
-	watchTimers int64
-	alerts      []recordedAlert
-	stopped     bool
+	mu             sync.Mutex
+	cond           *sync.Cond
+	loops          int64
+	watchTimers    int64
+	doneAll        chan struct{}
+	cancelPrev     chan struct{}
+	needTick       bool
+	timerConsumed  int64
+	consumedAtLoop int64
+	alerts         []recordedAlert
+	stopped        bool
 }
 
 func newScratchFactory(t *testing.T) string {
@@ -145,6 +150,7 @@ func startHarness(t *testing.T, dir string, clk *clocktest.Clock, cfg serve.Conf
 		sigCh:   make(chan os.Signal, 2),
 		doneCh:  make(chan error, 1),
 		readyCh: make(chan struct{}),
+		doneAll: make(chan struct{}),
 	}
 	h.cond = sync.NewCond(&h.mu)
 
@@ -161,14 +167,46 @@ func startHarness(t *testing.T, dir string, clk *clocktest.Clock, cfg serve.Conf
 	deps.Now = clk.Now
 	logInt := cfg.LogInterval
 	deps.After = func(d time.Duration) <-chan time.Time {
-		ch := clk.After(d)
-		if d <= logInt {
-			h.mu.Lock()
-			h.watchTimers++
-			h.cond.Broadcast()
-			h.mu.Unlock()
+		if d > logInt {
+			return clk.After(d)
 		}
-		return ch
+		h.mu.Lock()
+		if h.cancelPrev != nil {
+			close(h.cancelPrev)
+		}
+		cancel := make(chan struct{})
+		h.cancelPrev = cancel
+		loopAtRegister := h.loops
+		var src <-chan time.Time
+		if h.needTick {
+			src = clk.After(0)
+		} else {
+			src = clk.After(d)
+		}
+		h.watchTimers++
+		h.cond.Broadcast()
+		h.mu.Unlock()
+
+		out := make(chan time.Time)
+		go func() {
+			select {
+			case ts := <-src:
+				select {
+				case out <- ts:
+					h.mu.Lock()
+					h.needTick = false
+					h.timerConsumed++
+					h.consumedAtLoop = loopAtRegister
+					h.cond.Broadcast()
+					h.mu.Unlock()
+				case <-cancel:
+				case <-h.doneAll:
+				}
+			case <-cancel:
+			case <-h.doneAll:
+			}
+		}()
+		return out
 	}
 	if deps.Zone == nil {
 		deps.Zone = time.UTC
@@ -266,9 +304,30 @@ func (h *serveHarness) watchTimerCount() int64 {
 func (h *serveHarness) tick(d time.Duration) {
 	h.t.Helper()
 	h.waitWatchParked()
-	before := h.loopCount()
+	h.mu.Lock()
+	h.needTick = true
+	wantConsumed := h.timerConsumed + 1
+	h.mu.Unlock()
 	h.clk.Advance(d)
-	h.waitLoops(before + 1)
+
+	deadline := time.After(5 * time.Second)
+	done := make(chan struct{})
+	go func() {
+		h.mu.Lock()
+		for h.timerConsumed < wantConsumed || h.loops <= h.consumedAtLoop {
+			h.cond.Wait()
+		}
+		h.mu.Unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-deadline:
+		h.mu.Lock()
+		tc, cal, lp := h.timerConsumed, h.consumedAtLoop, h.loops
+		h.mu.Unlock()
+		h.t.Fatalf("timed out in tick(%v): timerConsumed=%d (want %d), loops=%d (want > %d)", d, tc, wantConsumed, lp, cal)
+	}
 }
 
 func (h *serveHarness) waitForAgent(name string) {
@@ -307,8 +366,10 @@ func (h *serveHarness) stop() error {
 	h.sigCh <- syscall.SIGTERM
 	select {
 	case err := <-h.doneCh:
+		close(h.doneAll)
 		return err
 	case <-time.After(5 * time.Second):
+		close(h.doneAll)
 		h.t.Fatalf("timed out waiting for serve.Run shutdown")
 		return nil
 	}
@@ -672,8 +733,9 @@ func TestServe_R3_AC9_DynamicPanesRemoveAndPaneChange(t *testing.T) {
 	// Finding 0.6: agent stops on pane A (moved pane), then panes.tsv updates directly to pane B -> re-watched.
 	fk.Set("wf-impl2", "idle", 6, "w1:p9")
 	writePanesFile(t, dir, "wf-impl2\tw1:p2") // mismatch with Herdr's w1:p9 -> agentStopped["wf-impl2"]="w1:p2"
+	beforeMove := h.loopCount()
 	h.tick(200 * time.Millisecond)
-	h.tick(200 * time.Millisecond)
+	h.waitLoops(beforeMove + 2)
 
 	// Now panes.tsv updates to w1:p9 -> agentStopped cleared, re-watched, and alerts after --stall.
 	writePanesFile(t, dir, "wf-impl2\tw1:p9")
