@@ -16,6 +16,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/checks"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/notify"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden"
 	"github.com/andrearaponi/walden-agentic-factory/internal/web"
@@ -33,12 +34,13 @@ type Env struct {
 	Walden walden.Client                        // nil: walden.CLI{}
 	After  func(time.Duration) <-chan time.Time // the clock of the time limits; nil: time.After
 
-	Signals     <-chan os.Signal   // what stops a wait; nil: wait asks the system for SIGTERM and SIGINT
-	LockHooks   LockHooks          // set by tests only
-	Zone        *time.Location     // the zone of the times that wait and inbox print; nil: the machine's
-	OpenURL     func(string) error // browser opener for factory view --open; nil: OS opener
-	ViewReader  web.Reader         // folder reader for factory view; nil: in-process status.Read
-	GoInstaller checks.Installer   // Walden installer for factory validate-ci; nil: checks.GoInstaller
+	Signals     <-chan os.Signal       // what stops a wait; nil: wait asks the system for SIGTERM and SIGINT
+	LockHooks   LockHooks              // set by tests only
+	Zone        *time.Location         // the zone of the times that wait and inbox print; nil: the machine's
+	OpenURL     func(string) error     // browser opener for factory view --open; nil: OS opener
+	ViewReader  web.Reader             // folder reader for factory view; nil: in-process status.Read
+	GoInstaller checks.Installer       // Walden installer for factory validate-ci; nil: checks.GoInstaller
+	Desktop     notify.DesktopNotifier // desktop notifier for factory notify; nil: notify.OSDesktop{}
 	Notify      func(title, body string)
 }
 
@@ -172,6 +174,23 @@ func Main(env Env) int {
 	}
 	if env.After == nil {
 		env.After = time.After
+	}
+	if env.Notify == nil {
+		factoryDir := *factory
+		env.Notify = func(title, body string) {
+			_ = notify.Send(notify.Options{
+				Factory: factoryDir,
+				Title:   title,
+				Body:    body,
+				Stdout:  io.Discard,
+				Stderr:  io.Discard,
+				Now:     env.Now,
+				Zone:    env.Zone,
+				After:   env.After,
+				Herdr:   env.Herdr,
+				Desktop: env.Desktop,
+			})
+		}
 	}
 	c := &Context{Env: env, Factory: *factory, Flags: fs, Args: args, HasDash: hasDash, DashArgs: dashArgs}
 	c.log = roundLog{dir: *factory, now: env.Now}

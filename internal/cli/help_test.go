@@ -44,6 +44,7 @@ func TestCommands_R10_AC6_NoOtherPrompt(t *testing.T) {
 	quiet(pOrch, "merge", "request", "A")
 	f.mergeInto(integration, f.head(dir))
 	quiet(noPane, "merge", "done", "A")
+	quiet(noPane, "delivery", "merged", f.head(integration))
 }
 
 func TestCommands_R11_AC3_UnknownItem(t *testing.T) {
@@ -170,14 +171,16 @@ func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"}
 	for role, want := range map[string][]string{
 		"orchestrator": {"item add", "assign", "done", "blocked", "paused", "note", "signal", "finding leave",
-			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"},
+			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock",
+			"worktree main", "worktree add", "worktree integration", "worktree list", "notify", "agents list", "help"},
 		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"},
 		"implementer": agent,
 		"reviewer": {"done", "blocked", "paused", "note", "signal", "review submit", "finding leave",
 			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "close",
+			"delivery merged", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "close",
+			"worktree main", "worktree add", "worktree integration", "worktree list", "notify",
 			"agents up", "agents add", "agents remove", "agents list", "agents kinds", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
@@ -393,8 +396,8 @@ func TestCommands_R12_AC3_Help(t *testing.T) {
 	f.itemA()
 	all := []string{"item add", "assign", "done", "blocked", "paused", "note", "signal", "review submit",
 		"finding leave", "ask", "answer", "decide", "drop", "hold", "resume", "approve", "merge request",
-		"merge done", "show", "help"}
-	if len(all) != 20 {
+		"merge done", "delivery merged", "show", "help"}
+	if len(all) != 21 {
 		t.Fatalf("%d commands", len(all))
 	}
 	before := f.logBytes()

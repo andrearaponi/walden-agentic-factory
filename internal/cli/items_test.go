@@ -30,11 +30,46 @@ func TestCommands_R2_AC2_OnlyTheHolderCloses(t *testing.T) {
 	wantEvent(t, f.last(), "step.done", "wf-tester", "", `{"step":"test"}`)
 }
 
+func TestCommands_R2_AC2_IntegrationHolder(t *testing.T) {
+	f := newFixture(t)
+	f.worktree("walden-factory", "_integration")
+	f.assigned("", "wf-implementer", "integration", "")
+
+	f.refused(pSpec, args("done --step integration"), "wf-spec", "next: factory show --step integration")
+	f.refused(noPane, args("done --step integration"))
+	f.ok(pImpl, args("done --step integration")...)
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "", `{"step":"integration"}`)
+	f.refused(pImpl, args("done --step integration"))
+}
+
 func TestCommands_R2_AC7_ReviewStepNeedsARound(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
 	f.assigned("A", "wf-reviewer", "round0", "design")
 	f.refused(pRev, args("done A --step round0"), "factory review submit", "next: factory review submit")
+}
+
+func TestCommands_R2_AC7_DoneIntegration(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	f.worktree("walden-factory", "_integration")
+
+	for _, c := range []struct{ step, on string }{
+		{"round0", "design"},
+		{"review", ""},
+		{"delta", ""},
+	} {
+		f.assigned("A", "wf-reviewer", c.step, c.on)
+		f.refused(pRev, []string{"done", "A", "--step", c.step}, "factory review submit", "next: factory review submit")
+	}
+
+	f.assigned("", "wf-implementer", "integration", "")
+	f.ok(pImpl, args("done --step integration")...)
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "", `{"step":"integration"}`)
+
+	f.assigned("", "wf-reviewer", "integration", "")
+	f.ok(pRev, args("done --step integration")...)
+	wantEvent(t, f.last(), "step.done", "wf-reviewer", "", `{"step":"integration"}`)
 }
 
 func TestCommands_R2_AC8_AnotherStep(t *testing.T) {
@@ -81,6 +116,31 @@ func TestCommands_R3_AC1_CommitsOfAScope(t *testing.T) {
 	f.refused(pTester, []string{"done", "--step", "test", "--commit", unmerged}, unmerged)
 	f.ok(pTester, "done", "--step", "test", "--commit", head)
 	wantType(t, f, "step.done")
+}
+
+func TestCommands_R3_AC1_DoneIntegrationCommits(t *testing.T) {
+	f := newFixture(t)
+	dir := f.itemA()
+	integration := f.worktree("walden-factory", "_integration")
+	older := f.head(integration)
+	head := f.commit(integration, "merged.txt", "merged\n")
+	unmerged := f.commit(dir, "item.txt", "not merged\n")
+	f.gitIn(integration, "cat-file", "-e", unmerged)
+
+	f.assigned("", "wf-implementer", "integration", "")
+	f.refused(pImpl, []string{"done", "--step", "integration", "--commit", "0123abc"},
+		"0123abc", "next: factory show --step integration")
+	f.refused(pImpl, []string{"done", "--step", "integration", "--commit", unmerged},
+		unmerged, "next: factory show --step integration")
+
+	f.ok(pImpl, "done", "--step", "integration", "--commit", head[:7])
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "",
+		`{"step":"integration","commits":{"walden-factory":"`+head+`"}}`)
+
+	f.assigned("", "wf-implementer", "integration", "")
+	f.ok(pImpl, "done", "--step", "integration", "--commit", older[:7])
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "",
+		`{"step":"integration","commits":{"walden-factory":"`+older+`"}}`)
 }
 
 func TestCommands_R3_AC3_WorktreeThatIsNotOne(t *testing.T) {
@@ -315,6 +375,42 @@ func TestCommands_R4_AC15_RoundSteps(t *testing.T) {
 	f.ok(pTester, "done", "--step", "test", "--text", "3/0/1")
 	wantEvent(t, f.last(), "step.done", "wf-tester", "", `{"step":"test"}`)
 	f.refused(pOrch, args("assign A --to wf-tester --step test"), "step of the round")
+}
+
+func TestCommands_R4_AC15_IntegrationDoneAndReview(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	integration := f.worktree("walden-factory", "_integration")
+	head := f.head(integration)
+
+	f.ok(pOrch, args("assign --to wf-implementer --step integration")...)
+	wantEvent(t, f.last(), "item.assigned", "wf-orchestrator", "", `{"to":"wf-implementer","step":"integration"}`)
+
+	sentBefore := len(f.herdr.Sent())
+	f.ok(pImpl, "done", "--step", "integration", "--commit", head[:7], "--text", "final verify ok")
+	e := f.last()
+	wantEvent(t, e, "step.done", "wf-implementer", "",
+		`{"step":"integration","commits":{"walden-factory":"`+head+`"}}`)
+	if e.Text != "final verify ok" {
+		t.Fatalf("text = %q, want %q", e.Text, "final verify ok")
+	}
+	if sentAfter := len(f.herdr.Sent()); sentAfter != sentBefore {
+		t.Fatalf("done sent %d Herdr prompt(s), want 0", sentAfter-sentBefore)
+	}
+
+	whole := round(1, head)
+	whole["on"] = "code"
+	file := f.roundFile(whole)
+	f.refused(pRev, submit(file), "has no open review step")
+
+	f.ok(pOrch, args("assign --to wf-reviewer --step integration")...)
+	wantEvent(t, f.last(), "item.assigned", "wf-orchestrator", "", `{"to":"wf-reviewer","step":"integration"}`)
+	f.ok(pRev, submit(file)...)
+	wantEvent(t, f.last(), "review.round", "wf-reviewer", "",
+		`{"round":1,"on":"code","commits":{"walden-factory":"`+head+`"},"findings":[],"counts":{"blocker":0,"major":0,"minor":0,"nit":0}}`)
+
+	f.refused(pOrch, args("assign A --to wf-tester --step test"), "step of the round")
+	f.refused(pOrch, args("assign A --to wf-implementer --step integration"), "step of the round")
 }
 
 func TestCommands_R4_AC16_NoItemNoRoundStep(t *testing.T) {

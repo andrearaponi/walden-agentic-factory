@@ -167,14 +167,87 @@ func TestEventLog_R5_AC12_DesignAndTasksApprovalNeedARef(t *testing.T) {
 
 func TestEventLog_R5_AC13_ReviewStepClosesWithItsRound(t *testing.T) {
 	j := newJournal(t)
-	j.must(added("A"), assigned("A", "round0"), assigned("", "integration"))
-	for _, e := range []Event{done("A", "round0"), done("", "integration")} {
-		err := j.add(e)
+	j.must(added("A"))
+	for _, step := range []string{"round0", "review", "delta"} {
+		j.must(assigned("A", step))
+		err := j.add(done("A", step))
 		refused(t, err, "data.step")
 		if !strings.Contains(err.Error(), "review.round") {
-			t.Fatalf("error %q does not name review.round", err)
+			t.Fatalf("step %q: error %q does not name review.round", step, err)
 		}
 	}
+}
+
+func TestEventLog_R5_AC13_DoneIntegration(t *testing.T) {
+	for _, step := range []string{"round0", "review", "delta"} {
+		if !ReviewStep(step) {
+			t.Fatalf("ReviewStep(%q) = false, want true", step)
+		}
+	}
+	for _, step := range []string{"integration", "test"} {
+		if ReviewStep(step) {
+			t.Fatalf("ReviewStep(%q) = true, want false", step)
+		}
+	}
+
+	j := newJournal(t)
+	j.must(added("A"))
+	for _, step := range []string{"round0", "review", "delta"} {
+		j.must(assigned("A", step))
+		err := j.add(done("A", step))
+		refused(t, err, "data.step")
+		if !strings.Contains(err.Error(), "review.round") {
+			t.Fatalf("step %q: error %q does not name review.round", step, err)
+		}
+	}
+
+	for _, step := range []string{"integration", "test"} {
+		j.must(assigned("", step))
+		accepted(t, j.add(done("", step)))
+		if got := j.s.RoundSteps[step].Step; got != nil {
+			t.Fatalf("RoundSteps[%q].Step = %+v, want nil", step, got)
+		}
+		refused(t, j.add(done("", step)), "data.step")
+	}
+}
+
+func TestEventLog_R5_AC14_ReviewAfterIntegrationDone(t *testing.T) {
+	j := newJournal(t)
+	roundA := reviewed("A", "1", "code", "[]", "")
+	roundInt := reviewed("", "1", "code", "[]", "")
+	checkNoOpenReview := func(err error) {
+		t.Helper()
+		refused(t, err, "item")
+		if !strings.Contains(err.Error(), "has no open review step") {
+			t.Fatalf("error %q does not say %q", err, "has no open review step")
+		}
+	}
+
+	j.must(added("A"))
+	checkNoOpenReview(j.add(roundA))
+	j.must(assigned("A", "implementation"))
+	checkNoOpenReview(j.add(roundA))
+	j.must(assigned("A", "review"))
+	accepted(t, j.add(roundA))
+	j.must(assigned("A", "delta"))
+	accepted(t, j.add(roundA))
+
+	// Round-scoped review.round (no item).
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "test"))
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "integration"), done("", "integration"))
+	checkNoOpenReview(j.add(roundInt))
+	j.must(assigned("", "integration"))
+	accepted(t, j.add(roundInt))
+	checkNoOpenReview(j.add(roundInt))
+}
+
+func TestEventLog_R5_AC15_IntegrationRound0Refused(t *testing.T) {
+	j := newJournal(t)
+	j.must(assigned("", "integration"))
+	refused(t, j.add(reviewed("", "0", "code", "[]", "")), "data.round")
+	accepted(t, j.add(reviewed("", "1", "code", "[]", "")))
 }
 
 func TestEventLog_R5_AC14_RoundNeedsAnOpenReviewStep(t *testing.T) {
@@ -248,5 +321,51 @@ func TestEventLog_R5_AC17_LogOpenedIsTheFirstEventOnly(t *testing.T) {
 	}
 	if _, err := Fold([]Event{opened(1), note(2)}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEventLog_R5_AC18_DeliveryMergedRequiresIntegrated(t *testing.T) {
+	merged := in("delivery.merged", "", `{"head":"0123abc"}`)
+
+	// Empty log (only log.opened): refused on field "type" naming "integrated".
+	j := newJournal(t)
+	err := j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// Items only in review or ready: refused.
+	j.must(added("A"), added("B"),
+		assigned("A", "review"),
+		assigned("B", "review"), mergeRequested("B"))
+	err = j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// At least one item in integrated: accepted; moves integrated to delivered.
+	j.must(mergeDone("B"))
+	accepted(t, j.add(merged))
+	if got := j.s.items["B"].Phase; got != "delivered" {
+		t.Fatalf("item B phase = %q, want delivered", got)
+	}
+	if got := j.s.items["A"].Phase; got != "review" {
+		t.Fatalf("item A phase = %q, want review", got)
+	}
+
+	// Immediate second delivery.merged after items moved to delivered: refused.
+	err = j.add(merged)
+	refused(t, err, "type")
+	if !strings.Contains(err.Error(), "integrated") {
+		t.Fatalf("error %q does not name integrated", err)
+	}
+
+	// Second delivery.merged after another item reaches integrated: accepted.
+	j.must(mergeRequested("A"), mergeDone("A"))
+	accepted(t, j.add(merged))
+	if got := j.s.items["A"].Phase; got != "delivered" {
+		t.Fatalf("item A phase = %q, want delivered", got)
 	}
 }
