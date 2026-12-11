@@ -26,6 +26,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 func serveScrubEnv(t *testing.T) {
@@ -114,6 +115,23 @@ func newServeCLIFactory(t *testing.T) string {
 	return dir
 }
 
+type serveSafeBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *serveSafeBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *serveSafeBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func serveWaitUntil(t *testing.T, cond func() bool, desc string) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -162,7 +180,7 @@ func TestServeCLI_R1_AC1_StartLockPIDAndTelemetryStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stderrBuf bytes.Buffer
+	var stderrBuf serveSafeBuf
 	cmd.Stderr = &stderrBuf
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start factory serve: %v", err)
@@ -190,11 +208,11 @@ func TestServeCLI_R1_AC1_StartLockPIDAndTelemetryStatus(t *testing.T) {
 		t.Fatalf("expected state/serve.lock to be held")
 	}
 
-	// Wait for telemetry daemon lock/pid, then verify `factory telemetry status`.
+	// Check ReadPID before ProbeDaemon so we never contend with RunLoop startup (finding 1.1).
 	telDir := filepath.Join(stateDir, "telemetry")
 	serveWaitUntil(t, func() bool {
-		return telemetry.ProbeDaemon(telDir) && telemetry.ReadPID(telDir) == childPID
-	}, "factory serve telemetry daemon.lock and daemon.pid")
+		return telemetry.ReadPID(telDir) == childPID && telemetry.ProbeDaemon(telDir)
+	}, "factory serve telemetry daemon.pid and daemon.lock")
 
 	statusCmd := exec.Command(bin, "telemetry", "status", "--factory", dir)
 	statusCmd.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
@@ -232,6 +250,8 @@ func TestServeCLI_R1_AC2_SecondServeRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var firstStderr serveSafeBuf
+	first.Stderr = &firstStderr
 	if err := first.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -245,8 +265,8 @@ func TestServeCLI_R1_AC2_SecondServeRefused(t *testing.T) {
 	firstPID := first.Process.Pid
 	telDir := filepath.Join(dir, "state", "telemetry")
 	serveWaitUntil(t, func() bool {
-		return telemetry.ProbeDaemon(telDir)
-	}, "first serve holds daemon.lock")
+		return telemetry.ReadPID(telDir) == firstPID && telemetry.ProbeDaemon(telDir)
+	}, fmt.Sprintf("first serve holds daemon.pid/daemon.lock (stderr=%q)", firstStderr.String()))
 
 	// Second factory serve must report R1.AC2 (already running + kill <pid>), NOT R2.AC2.
 	second := exec.Command(bin, "serve", "--factory", dir)
@@ -318,10 +338,10 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	daemonPID := daemon.Process.Pid
 	telDir := filepath.Join(dir, "state", "telemetry")
 	serveWaitUntil(t, func() bool {
-		return telemetry.ProbeDaemon(telDir) && telemetry.ReadPID(telDir) == daemonPID
-	}, "standalone telemetry daemon lock and pid")
+		return telemetry.ReadPID(telDir) == daemonPID && telemetry.ProbeDaemon(telDir)
+	}, "standalone telemetry daemon pid and lock")
 
-	// 1. Compiled factory serve must exit 1 (not 0 or 2), name daemonPID + factory telemetry stop,
+	// 1. Compiled factory serve must exit 1 (not 0 or 2), empty stdout, name daemonPID + factory telemetry stop,
 	// leave serve.pid absent and serve.lock unlocked, and leave standalone daemon undisturbed.
 	srv := exec.Command(bin, "serve", "--factory", dir)
 	srv.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
@@ -331,6 +351,9 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	var exitErr *exec.ExitError
 	if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 {
 		t.Fatalf("compiled serve exit=%v, want 1 (stdout=%q stderr=%q)", runErr, outBuf.String(), errBuf.String())
+	}
+	if outBuf.Len() != 0 {
+		t.Fatalf("compiled serve refusal wrote stdout: %q", outBuf.String())
 	}
 	if !strings.Contains(errBuf.String(), strconv.Itoa(daemonPID)) || !strings.Contains(errBuf.String(), "factory telemetry stop") {
 		t.Fatalf("compiled serve stderr missing daemon PID or stop hint: %q", errBuf.String())
@@ -347,7 +370,7 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 		t.Fatalf("standalone daemon was disturbed: killErr=%v probe=%v", err, telemetry.ProbeDaemon(telDir))
 	}
 
-	// 2. Unreadable/missing daemon.pid via cli.Main("serve") -> exit 1 naming "unknown" + "factory telemetry stop".
+	// 2. Unreadable/missing daemon.pid via cli.Main("serve") -> exit 1, empty stdout, naming "unknown" + "factory telemetry stop".
 	if err := os.Remove(filepath.Join(telDir, "daemon.pid")); err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +385,9 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	})
 	if code != 1 {
 		t.Fatalf("cli.Main serve exit=%d, want 1 (stderr=%q)", code, cliErr.String())
+	}
+	if cliOut.Len() != 0 {
+		t.Fatalf("cli.Main serve refusal wrote stdout: %q", cliOut.String())
 	}
 	if !strings.Contains(cliErr.String(), "unknown") || !strings.Contains(cliErr.String(), "factory telemetry stop") {
 		t.Fatalf("cli.Main stderr missing unknown / factory telemetry stop: %q", cliErr.String())
@@ -481,7 +507,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var stderrBuf bytes.Buffer
+			var stderrBuf serveSafeBuf
 			cmd.Stderr = &stderrBuf
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
@@ -624,7 +650,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var stderrBuf bytes.Buffer
+			var stderrBuf serveSafeBuf
 			cmd.Stderr = &stderrBuf
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
@@ -847,14 +873,22 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		}
 	})
 
-	// Part C: custom thresholds (--stall 2 --question-age 5 --merge-age 10 --interval 3 --sample-interval 12)
-	// and Env seams (Now, After, Zone, Herdr, Notify, Signals) reach serve.Run through cli.Main (finding 0.12).
+	// Part C: custom thresholds (--stall 2 --question-age 5 --merge-age 10 --interval 7 --sample-interval 25)
+	// and Env seams (Now, After, Zone, Herdr, Notify, Signals) reach serve.Run through cli.Main (findings 0.12, 1.2).
 	t.Run("cli_flags_and_env_seams_reach_serve_run", func(t *testing.T) {
 		serveScrubEnv(t)
 		dir := newServeCLIFactory(t)
-		cet := time.FixedZone("CET", 3600)
-		// 19:41 UTC == 20:41 CET.
+		col := telemetrytest.NewCollector(t)
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+
 		t0 := time.Date(2026, 12, 11, 19, 41, 0, 0, time.UTC)
+		// Fixed zone guaranteed to differ from both UTC and view.MachineZone().
+		_, localOff := t0.In(view.MachineZone()).Zone()
+		zone := time.FixedZone("IST", 5*3600+30*60)
+		if localOff == 5*3600+30*60 {
+			zone = time.FixedZone("AST", -4*3600)
+		}
+		wantClock := t0.In(zone).Format("15:04")
 
 		events := []board.Event{
 			{Seq: 1, At: t0.Format("2006-01-02T15:04:05.000Z"), Actor: "assistant", Type: "log.opened", Data: json.RawMessage(`{"format":1,"round":"wf-wire","version":"0.6.0"}`)},
@@ -891,10 +925,19 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 			alerts = append(alerts, title+" | "+body)
 			mu.Unlock()
 		}
-		countAlerts := func() int {
+		snapshotAlerts := func() []string {
 			mu.Lock()
 			defer mu.Unlock()
-			return len(alerts)
+			return append([]string(nil), alerts...)
+		}
+		countMetrics := func() int {
+			n := 0
+			for _, r := range col.Requests() {
+				if strings.HasSuffix(r.Path, "/v1/metrics") {
+					n++
+				}
+			}
+			return n
 		}
 
 		var out, errOut bytes.Buffer
@@ -904,14 +947,14 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 				Args: []string{
 					"serve", "--factory", dir,
 					"--stall", "2", "--question-age", "5", "--merge-age", "10",
-					"--interval", "3", "--sample-interval", "12",
+					"--interval", "7", "--sample-interval", "25",
 				},
 				Stdout:  &out,
 				Stderr:  &errOut,
 				Exe:     filepath.Join(dir, "bin", "factory"),
 				Now:     clk.Now,
 				After:   clk.After,
-				Zone:    cet,
+				Zone:    zone,
 				Herdr:   fk,
 				Notify:  notifyRec,
 				Signals: sigCh,
@@ -921,23 +964,39 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		if !fk.Waiting("wf-spec") {
 			t.Fatalf("wf-spec did not reach blocked AgentWait")
 		}
-		clk.BlockUntil(1)
-		clk.Advance(200 * time.Millisecond) // record initial idle observation
+		// Prove custom --interval 7 (not default 5s) reached lifecycle.RunLoop!
+		serveWaitUntil(t, func() bool {
+			return clk.Count(7*time.Second) >= 1 && clk.Count(200*time.Millisecond) >= 1 && countMetrics() >= 1
+		}, "custom --interval 7s timer and initial live sample")
+		if got := clk.Count(5 * time.Second); got != 0 {
+			t.Fatalf("unexpected default 5s timer calls (%d); --interval 7 was ignored", got)
+		}
 
-		// At +2m: stall fires with CET time 20:41; question (5m) and merge (10m) have NOT fired.
-		clk.BlockUntil(1)
+		// Record initial idle observation + prove custom --sample-interval 25s (below default 60s) fires!
+		beforeWatch := clk.Count(200 * time.Millisecond)
+		metricsBefore := countMetrics()
+		clk.Advance(25 * time.Second)
+		serveWaitUntil(t, func() bool {
+			return countMetrics() > metricsBefore && clk.Count(200*time.Millisecond) > beforeWatch
+		}, "custom --sample-interval 25s live sample")
+
+		// At +2m25s total: stall (2m) fires; question (5m) and merge (10m) have NOT fired.
+		beforeWatch = clk.Count(200 * time.Millisecond)
 		clk.Advance(2 * time.Minute)
-		serveWaitUntil(t, func() bool { return countAlerts() == 1 }, "stall alert at 2m")
+		serveWaitUntil(t, func() bool {
+			return len(snapshotAlerts()) == 1 && clk.Count(200*time.Millisecond) > beforeWatch
+		}, "stall alert at 2m")
 
-		// At +5m total (+3m more): blocking question fires; merge (10m) has NOT fired.
-		clk.BlockUntil(1)
+		// At +5m25s total (+3m more): blocking question (5m) fires; merge (10m) has NOT fired.
+		beforeWatch = clk.Count(200 * time.Millisecond)
 		clk.Advance(3 * time.Minute)
-		serveWaitUntil(t, func() bool { return countAlerts() == 2 }, "question alert at 5m")
+		serveWaitUntil(t, func() bool {
+			return len(snapshotAlerts()) == 2 && clk.Count(200*time.Millisecond) > beforeWatch
+		}, "question alert at 5m")
 
-		// At +10m total (+5m more): merge request fires.
-		clk.BlockUntil(1)
+		// At +10m25s total (+5m more): merge request (10m) fires.
 		clk.Advance(5 * time.Minute)
-		serveWaitUntil(t, func() bool { return countAlerts() == 3 }, "merge alert at 10m")
+		serveWaitUntil(t, func() bool { return len(snapshotAlerts()) == 3 }, "merge alert at 10m")
 
 		sigCh <- syscall.SIGTERM
 		select {
@@ -949,13 +1008,19 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 			t.Fatalf("timed out waiting for cli.Main serve exit")
 		}
 
-		mu.Lock()
-		joined := strings.Join(alerts, "\n")
-		mu.Unlock()
-		for _, want := range []string{"wf-spec", "20:41", "Blocking question 1", "Merge request waiting: B (walden-factory)"} {
-			if !strings.Contains(joined, want) {
-				t.Fatalf("alerts missing %q:\n%s", want, joined)
-			}
+		got := snapshotAlerts()
+		if len(got) != 3 {
+			t.Fatalf("got %d alerts, want 3: %v", len(got), got)
+		}
+		// Per-index order checks kill swapped --question-age/--merge-age and ignored Env.Zone (finding 1.2).
+		if !strings.Contains(got[0], "wf-spec") || !strings.Contains(got[0], wantClock) {
+			t.Fatalf("alerts[0] = %q, want stall naming wf-spec and local time %s", got[0], wantClock)
+		}
+		if !strings.Contains(got[1], "Blocking question 1") || !strings.Contains(got[1], "5 min") {
+			t.Fatalf("alerts[1] = %q, want Blocking question 1 at 5 min", got[1])
+		}
+		if !strings.Contains(got[2], "Merge request waiting: B (walden-factory)") || !strings.Contains(got[2], "10 min") {
+			t.Fatalf("alerts[2] = %q, want Merge request waiting: B (walden-factory) at 10 min", got[2])
 		}
 	})
 }

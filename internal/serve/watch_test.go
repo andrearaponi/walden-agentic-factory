@@ -226,6 +226,20 @@ func TestServeLock_R1_AC3_StalePIDOverwritten(t *testing.T) {
 	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
 		t.Fatalf("serve.pid should be removed after Release, stat err=%v", err)
 	}
+
+	// Finding 1.5: Release must NOT remove state/serve.pid if another PID now owns it.
+	lk2, err := serve.AcquireLock(factoryDir)
+	if err != nil {
+		t.Fatalf("second AcquireLock failed: %v", err)
+	}
+	if err := os.WriteFile(pidPath, []byte("777777\n"), 0o644); err != nil {
+		lk2.Release()
+		t.Fatal(err)
+	}
+	lk2.Release()
+	if got := serve.ReadServePID(stateDir); got != 777777 {
+		t.Fatalf("Release deleted foreign serve.pid: got %d, want 777777", got)
+	}
 }
 
 func TestServeWatch_R3_AC2_NonStalledAgentsProduceNoAlert(t *testing.T) {

@@ -300,10 +300,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	settings := telemetry.ReadSettings(cfg.Factory, telOpts)
 	telEnabled := telemetry.DisabledReason(settings) == ""
 
-	if telEnabled && telemetry.ProbeDaemon(telStateDir) {
-		return &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
-	}
-
 	watch := loadWatchState(stateDir, stderr)
 
 	runCtx, cancelRun := context.WithCancel(ctx)
@@ -337,8 +333,8 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 
 	var telDone chan error
 	if telEnabled {
-		telDone = make(chan error, 1)
 		runTel := deps.RunTelemetry
+		waitForDaemonPID := runTel == nil
 		if runTel == nil {
 			runTel = lifecycle.RunLoop
 		}
@@ -360,9 +356,59 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 			TelemetryOpts:  telOpts,
 			SampleOpts:     sampleOpts,
 		}
-		go func() {
-			telDone <- runTel(runCtx, cfg.Factory, loopOpts)
-		}()
+
+		startTel := func() chan error {
+			ch := make(chan error, 1)
+			go func() {
+				ch <- runTel(runCtx, cfg.Factory, loopOpts)
+			}()
+			return ch
+		}
+
+		telDone = startTel()
+		if waitForDaemonPID {
+			me := os.Getpid()
+			const maxStartRetries = 5
+			retries := 0
+			ticker := time.NewTicker(time.Millisecond)
+			defer ticker.Stop()
+
+		waitDaemon:
+			for telemetry.ReadPID(telStateDir) != me {
+				select {
+				case <-runCtx.Done():
+					if telDone != nil {
+						<-telDone
+						telDone = nil
+					}
+					persistWatchState(watch, stateDir, stderr)
+					return nil
+				case err := <-telDone:
+					telDone = nil
+					if errors.Is(err, lifecycle.ErrDaemonAlreadyRunning) {
+						if retries < maxStartRetries {
+							retries++
+							backoff := time.NewTimer(5 * time.Millisecond)
+							select {
+							case <-runCtx.Done():
+								backoff.Stop()
+								persistWatchState(watch, stateDir, stderr)
+								return nil
+							case <-backoff.C:
+							}
+							telDone = startTel()
+							continue waitDaemon
+						}
+						return &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
+					}
+					if err != nil {
+						fmt.Fprintf(stderr, "factory serve: warning: telemetry loop stopped: %v\n", err)
+					}
+					break waitDaemon
+				case <-ticker.C:
+				}
+			}
+		}
 	}
 
 	_, _ = fmt.Fprintf(stdout, "serve: running (pid %d)\n", os.Getpid())

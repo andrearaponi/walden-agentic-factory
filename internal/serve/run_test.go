@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 func scrubServeEnv(t *testing.T) {
@@ -312,15 +314,44 @@ func (h *serveHarness) stop() error {
 	}
 }
 
+// nonLocalZone returns a fixed zone guaranteed to differ from both UTC and view.MachineZone() at ref.
+func nonLocalZone(ref time.Time) *time.Location {
+	_, localOff := ref.In(view.MachineZone()).Zone()
+	if localOff != 5*3600+30*60 {
+		return time.FixedZone("IST", 5*3600+30*60)
+	}
+	return time.FixedZone("AST", -4*3600)
+}
+
+type scriptedHerdr struct {
+	*herdrtest.Fake
+	getFn  func(ctx context.Context, name string) (herdr.Agent, error)
+	waitFn func(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error)
+}
+
+func (s *scriptedHerdr) AgentGet(ctx context.Context, name string) (herdr.Agent, error) {
+	if s.getFn != nil {
+		return s.getFn(ctx, name)
+	}
+	return s.Fake.AgentGet(ctx, name)
+}
+
+func (s *scriptedHerdr) AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
+	if s.waitFn != nil {
+		return s.waitFn(ctx, name, until, timeout)
+	}
+	return s.Fake.AgentWait(ctx, name, until, timeout)
+}
+
 func TestServe_R3_AC1_StalledAgentNotification(t *testing.T) {
 	scrubServeEnv(t)
 
-	// Part 1: default --stall 45 with local timezone formatting (20:41 in UTC+1).
+	// Part 1: default --stall 45 with non-local, non-UTC timezone formatting (finding 1.2).
 	t.Run("default_45m_and_round_step", func(t *testing.T) {
 		dir := newScratchFactory(t)
-		cet := time.FixedZone("CET", 3600)
-		// 19:41 UTC == 20:41 CET.
 		tAssign := time.Date(2026, 12, 11, 19, 41, 0, 0, time.UTC)
+		zone := nonLocalZone(tAssign)
+		wantClock := tAssign.In(zone).Format("15:04")
 		eb := newEventBuilder(t, tAssign)
 		eb.addItem(tAssign, "A", "walden-factory")
 		eb.assign(tAssign, "A", "wf-spec", "design")
@@ -333,7 +364,7 @@ func TestServe_R3_AC1_StalledAgentNotification(t *testing.T) {
 		fk.Set("wf-spec", "idle", 10, "w1:p1")
 		fk.Set("wf-tester", "idle", 20, "w1:p2")
 
-		h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk, Zone: cet}, true)
+		h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk, Zone: zone}, true)
 		h.waitForAgent("wf-spec")
 		h.waitForAgent("wf-tester")
 
@@ -353,12 +384,12 @@ func TestServe_R3_AC1_StalledAgentNotification(t *testing.T) {
 		for _, a := range alerts {
 			text := a.title + " | " + a.body
 			if strings.Contains(text, "wf-spec") && strings.Contains(text, "A") &&
-				strings.Contains(text, "design") && strings.Contains(text, "20:41") &&
+				strings.Contains(text, "design") && strings.Contains(text, wantClock) &&
 				strings.Contains(text, "45 min") {
 				sawItem = true
 			}
 			if strings.Contains(text, "wf-tester") && strings.Contains(text, "test") &&
-				strings.Contains(text, "20:41") && strings.Contains(text, "45 min") {
+				strings.Contains(text, wantClock) && strings.Contains(text, "45 min") {
 				sawRound = true
 			}
 		}
@@ -790,6 +821,173 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 			t.Fatalf("stop: %v", err)
 		}
 	})
+
+	// Finding 1.3: ErrTimeout retries silently without extra AgentGet and delivers stall alert.
+	t.Run("err_timeout_retries_silently", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "A", "wf-spec", "design")
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-spec\tw1:p1")
+
+		var getCalls, waitCalls atomic.Int32
+		idleReturned := make(chan struct{})
+		stub := &scriptedHerdr{
+			Fake: &herdrtest.Fake{},
+			getFn: func(ctx context.Context, name string) (herdr.Agent, error) {
+				getCalls.Add(1)
+				return herdr.Agent{Name: name, PaneID: "w1:p1", Status: "working", Change: 1}, nil
+			},
+			waitFn: func(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
+				n := waitCalls.Add(1)
+				if n == 1 {
+					return herdr.Agent{}, herdr.ErrTimeout
+				}
+				if n == 2 {
+					close(idleReturned)
+					return herdr.Agent{Name: name, PaneID: "w1:p1", Status: "idle", Change: 2}, nil
+				}
+				<-ctx.Done()
+				return herdr.Agent{}, ctx.Err()
+			},
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		select {
+		case <-idleReturned:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for AgentWait retry after ErrTimeout")
+		}
+		h.waitUntil(func() bool { return waitCalls.Load() >= 3 }, "watchAgent parked on 3rd wait")
+		h.tick(200 * time.Millisecond)
+		h.tick(5 * time.Minute)
+
+		if got := getCalls.Load(); got != 1 {
+			t.Fatalf("expected 1 AgentGet call total across ErrTimeout retry, got %d", got)
+		}
+		if h.stderr.String() != "" {
+			t.Fatalf("ErrTimeout must not warn on stderr: %q", h.stderr.String())
+		}
+		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "wf-spec") {
+			t.Fatalf("expected stall alert after ErrTimeout retry, got %+v", alerts)
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+
+	// Finding 1.3: ErrNotFound clears spell silently (0 warnings, 0 stall alerts, 0 further calls).
+	t.Run("err_not_found_clears_spell_silently", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "A", "wf-spec", "design")
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-spec\tw1:p1")
+
+		var totalCalls atomic.Int32
+		waitDone := make(chan struct{})
+		stub := &scriptedHerdr{
+			Fake: &herdrtest.Fake{},
+			getFn: func(ctx context.Context, name string) (herdr.Agent, error) {
+				totalCalls.Add(1)
+				return herdr.Agent{Name: name, PaneID: "w1:p1", Status: "idle", Change: 1}, nil
+			},
+			waitFn: func(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
+				totalCalls.Add(1)
+				close(waitDone)
+				return herdr.Agent{}, herdr.ErrNotFound
+			},
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		select {
+		case <-waitDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for AgentWait ErrNotFound")
+		}
+		h.tick(200 * time.Millisecond)
+		callsAfter := totalCalls.Load()
+		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute)
+
+		if h.stderr.String() != "" {
+			t.Fatalf("ErrNotFound must not warn on stderr: %q", h.stderr.String())
+		}
+		if len(h.getAlerts()) != 0 {
+			t.Fatalf("ErrNotFound must clear spell with 0 stall alerts, got %+v", h.getAlerts())
+		}
+		if got := totalCalls.Load(); got != callsAfter {
+			t.Fatalf("expected 0 further Herdr calls after ErrNotFound (%d -> %d)", callsAfter, got)
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+
+	// Finding 1.3: AgentWait error clarified by AgentGet returning moved pane exits cleanly without warning or hot loop.
+	t.Run("agent_wait_error_clarified_by_moved_pane", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "A", "wf-spec", "design")
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-spec\tw1:p1")
+
+		var getCalls, waitCalls atomic.Int32
+		clarified := make(chan struct{})
+		stub := &scriptedHerdr{
+			Fake: &herdrtest.Fake{},
+			getFn: func(ctx context.Context, name string) (herdr.Agent, error) {
+				n := getCalls.Add(1)
+				if n == 1 {
+					return herdr.Agent{Name: name, PaneID: "w1:p1", Status: "working", Change: 1}, nil
+				}
+				if n == 2 {
+					close(clarified)
+				}
+				return herdr.Agent{Name: name, PaneID: "w1:p99", Status: "idle", Change: 2}, nil
+			},
+			waitFn: func(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
+				waitCalls.Add(1)
+				return herdr.Agent{}, errors.New("wait aborted because pane moved")
+			},
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		select {
+		case <-clarified:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for clarifying AgentGet after AgentWait error")
+		}
+		h.tick(200 * time.Millisecond)
+		for i := 0; i < 4; i++ {
+			h.tick(2 * time.Minute)
+		}
+
+		if h.stderr.String() != "" {
+			t.Fatalf("moved pane after AgentWait error must not warn on stderr: %q", h.stderr.String())
+		}
+		if got := waitCalls.Load(); got != 1 {
+			t.Fatalf("watchAgent must exit after 1 AgentWait on clarified moved pane, got %d wait calls", got)
+		}
+		if got := getCalls.Load(); got != 2 {
+			t.Fatalf("expected 2 AgentGet calls (initial + clarifying), got %d", got)
+		}
+		if len(h.getAlerts()) != 0 {
+			t.Fatalf("moved pane must produce 0 stall alerts, got %+v", h.getAlerts())
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
 }
 
 func TestServe_R3_AC12_RoundResumeRestartsStallInServeRun(t *testing.T) {
@@ -1210,6 +1408,30 @@ func TestServe_R5_AC2_CorruptWatchStateRecovery(t *testing.T) {
 			}
 		})
 	}
+
+	// Finding 1.4: strict ReadWatchState schema validation rejects all invalid shapes.
+	t.Run("strict_schema_rejections", func(t *testing.T) {
+		badPayloads := []struct {
+			name string
+			raw  string
+		}{
+			{name: "unknown_field", raw: `{"version":1,"extra":true}`},
+			{name: "trailing_json", raw: `{"version":1}{}`},
+			{name: "invalid_agent_status", raw: `{"version":1,"agents":{"wf-spec":{"last":"bogus"}}}`},
+			{name: "negative_resumed", raw: `{"version":1,"resumed":-1}`},
+			{name: "non_positive_step_seq", raw: `{"version":1,"agents":{"wf-spec":{"last":"idle","spell":{"changes":[1],"steps":{"0":"2026-12-11T20:00:00Z"},"reported":{}}}}}`},
+			{name: "non_positive_reported_seq", raw: `{"version":1,"agents":{"wf-spec":{"last":"idle","spell":{"changes":[1],"steps":{},"reported":{"0":true}}}}}`},
+			{name: "non_positive_question", raw: `{"version":1,"questions":[0]}`},
+			{name: "merge_empty_item", raw: `{"version":1,"merges":[{"item":"","repo":"walden-factory","first_request_seq":1}]}`},
+			{name: "merge_empty_repo", raw: `{"version":1,"merges":[{"item":"B","repo":"","first_request_seq":1}]}`},
+			{name: "merge_non_positive_seq", raw: `{"version":1,"merges":[{"item":"B","repo":"walden-factory","first_request_seq":0}]}`},
+		}
+		for _, tc := range badPayloads {
+			if _, err := serve.ReadWatchState([]byte(tc.raw)); err == nil {
+				t.Errorf("%s: ReadWatchState unexpectedly accepted %s", tc.name, tc.raw)
+			}
+		}
+	})
 }
 
 func TestServe_R5_AC3_LogResilience(t *testing.T) {
@@ -1279,6 +1501,58 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		h.tick(10 * time.Minute)
 		if alerts := h.getAlerts(); len(alerts) != 1 {
 			t.Fatalf("expected 1 alert after repair, got %+v", alerts)
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+
+	// Finding 1.5: corrupt a previously valid log (logLoaded==true), then repair to the EXACT same size and ModTime as logInfo.
+	t.Run("valid_then_corrupt_then_same_size_same_mtime_repair", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "B", "walden-factory")
+		eb.askQuestion(t0, 1, "B", "operator", false) // non-blocking initially ("blocking":false -> 16 bytes)
+		eb.writeLog(dir)
+
+		logPath := filepath.Join(dir, "board", "events.jsonl")
+		origBytes, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixedMtime := time.Date(2026, 12, 11, 20, 1, 0, 0, time.UTC)
+		if err := os.Chtimes(logPath, fixedMtime, fixedMtime); err != nil {
+			t.Fatal(err)
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{QuestionAge: 10 * time.Minute}, serve.Deps{}, true)
+		h.tick(200 * time.Millisecond) // logLoaded is now true, logInfo caches (len(origBytes), fixedMtime)
+
+		// Corrupt with a different size so pollLog reads it, sets logFault=true, keeping logInfo=(len(origBytes), fixedMtime).
+		if err := os.WriteFile(logPath, []byte("not-json\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		h.tick(200 * time.Millisecond)
+		if !strings.Contains(h.stderr.String(), "board/events.jsonl") {
+			t.Fatalf("expected fault warning on corrupt log, got %q", h.stderr.String())
+		}
+
+		// Repair with blocking=true padded by 1 space so len(repairedBytes) == len(origBytes) AND ModTime == fixedMtime!
+		repairedBytes := bytes.Replace(origBytes, []byte(`"blocking":false`), []byte(`"blocking":true `), 1)
+		if len(repairedBytes) != len(origBytes) || bytes.Equal(repairedBytes, origBytes) {
+			t.Fatalf("failed constructing same-size repaired log (orig=%d rep=%d)", len(origBytes), len(repairedBytes))
+		}
+		if err := os.WriteFile(logPath, repairedBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(logPath, fixedMtime, fixedMtime); err != nil {
+			t.Fatal(err)
+		}
+		h.tick(10 * time.Minute)
+		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "Blocking question 1") {
+			t.Fatalf("pollLog failed to bypass stat cache during logFault on same-size/same-mtime repair: %+v", alerts)
 		}
 		if err := h.stop(); err != nil {
 			t.Fatalf("stop: %v", err)
@@ -1509,21 +1783,22 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 	eb.signal(t0, "initial signal")
 	eb.writeLog(dir)
 
+	// Non-default intervals (7s export, 25s sample) to prove Config.Interval and Config.SampleInterval are wired (finding 1.2).
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{
-		Interval:       5 * time.Second,
-		SampleInterval: 60 * time.Second,
+		Interval:       7 * time.Second,
+		SampleInterval: 25 * time.Second,
 	}, serve.Deps{}, true)
 
 	telDir := filepath.Join(dir, "state", "telemetry")
 	h.waitUntil(func() bool {
-		return telemetry.ProbeDaemon(telDir) &&
-			telemetry.ReadPID(telDir) == os.Getpid() &&
+		return telemetry.ReadPID(telDir) == os.Getpid() &&
+			telemetry.ProbeDaemon(telDir) &&
 			countSignalReqs(col, "/v1/metrics") >= 1 &&
 			countSignalReqs(col, "/v1/logs") >= 1 &&
 			strings.Contains(readDaemonLog(dir), "export ok") &&
-			clk.Count(5*time.Second) >= 1
-	}, "initial daemon lock, pid, sample, and export")
+			clk.Count(7*time.Second) >= 1
+	}, "initial daemon pid, lock, sample, and export")
 
 	var statusBuf bytes.Buffer
 	if err := telemetry.FormatStatus(&statusBuf, dir, telemetry.Options{}); err != nil {
@@ -1537,19 +1812,24 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 	logsBefore := len(col.Logs())
 	metricsBefore := countSignalReqs(col, "/v1/metrics")
 
-	// Append a new event to board/events.jsonl and advance by --interval (5s) -> exported.
-	eb.signal(clk.Now().Add(5*time.Second), "second signal")
+	// Append a new event: at +5s (default interval) it must NOT have exported yet; at +7s it exports.
+	eb.signal(clk.Now().Add(7*time.Second), "second signal")
 	eb.writeLog(dir)
 	clk.Advance(5 * time.Second)
+	h.tick(200 * time.Millisecond)
+	if len(col.Logs()) != logsBefore {
+		t.Fatalf("exported early at 5.2s instead of custom --interval 7s (logs %d -> %d)", logsBefore, len(col.Logs()))
+	}
+	clk.Advance(2 * time.Second)
 	h.waitUntil(func() bool {
-		return len(col.Logs()) > logsBefore && clk.Count(5*time.Second) >= 2
-	}, "periodic --interval export of appended event")
+		return len(col.Logs()) > logsBefore && clk.Count(7*time.Second) >= 2
+	}, "periodic custom --interval 7s export of appended event")
 
-	// Advance by --sample-interval (60s) -> periodic live sample delivered.
-	clk.Advance(60 * time.Second)
+	// Advance remaining 18s (total ~25.2s, well below default 60s) -> custom --sample-interval 25s fires!
+	clk.Advance(18 * time.Second)
 	h.waitUntil(func() bool {
 		return countSignalReqs(col, "/v1/metrics") > metricsBefore
-	}, "periodic --sample-interval live sample")
+	}, "periodic custom --sample-interval 25s live sample")
 
 	if err := h.stop(); err != nil {
 		t.Fatalf("stop: %v", err)
@@ -1560,6 +1840,42 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(telDir, "daemon.pid")); !os.IsNotExist(err) {
 		t.Fatalf("daemon.pid should be removed after stop, stat err=%v", err)
 	}
+
+	// Finding 1.1: hammer telemetry.ProbeDaemon during serve.Run startup (5 trials) -> must survive without dying.
+	t.Run("startup_survives_concurrent_probe_daemon", func(t *testing.T) {
+		for trial := 0; trial < 5; trial++ {
+			tDir := newScratchFactory(t)
+			tCol := telemetrytest.NewCollector(t)
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tCol.URL)
+			tTelDir := filepath.Join(tDir, "state", "telemetry")
+			if err := os.MkdirAll(tTelDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stopHammer := make(chan struct{})
+			hammerDone := make(chan struct{})
+			go func() {
+				defer close(hammerDone)
+				for {
+					select {
+					case <-stopHammer:
+						return
+					default:
+						_ = telemetry.ProbeDaemon(tTelDir)
+					}
+				}
+			}()
+			tClk := clocktest.New(t0)
+			th := startHarness(t, tDir, tClk, serve.Config{}, serve.Deps{}, true)
+			close(stopHammer)
+			<-hammerDone
+			if got := telemetry.ReadPID(tTelDir); got != os.Getpid() {
+				t.Fatalf("trial %d: daemon.pid = %d after startup ready, want %d", trial, got, os.Getpid())
+			}
+			if err := th.stop(); err != nil {
+				t.Fatalf("trial %d stop: %v", trial, err)
+			}
+		}
+	})
 }
 
 func TestServe_R2_AC2_DaemonExclusionAndRunLoopErrors(t *testing.T) {
