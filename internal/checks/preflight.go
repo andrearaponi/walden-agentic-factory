@@ -301,7 +301,7 @@ func scanLocalPaths(top string, tracked []string, absFactory, realFactory, homeO
 			hasCmdFactory = true
 		}
 	}
-	isSkill := trackedSet["scripts/factory-init.sh"]
+	isSkill := trackedSet["scripts/factory-init.sh"] || (trackedSet["SKILL.md"] && hasCmdFactory)
 
 	home := homeOpt
 	if home == "" {

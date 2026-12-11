@@ -1303,6 +1303,116 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-10T13:17:12Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:f8a86c5d3eca1370b3de45ede2402fce3134b2ec270a973c9d95d005ddf936c7",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:715d2b9101dc6c76f085aa91dd23418ffec4d8e47ddefea7b737c02be8358518"
+      },
+      "requirements_fingerprint": "sha256:5a9ddcd80c71ebd5837cf9e2a47b7094f8c790dc3691f9ce9c3b078c0de4d11a",
+      "design_fingerprint": "sha256:18cbda19a60a9c24eb6e042ca79fcb7a278b618dd53b85588c4c0f9eccec7871",
+      "tasks_fingerprint": "sha256:40c3e6e3eb7c86a8de161847d4b6113cdae955f26db4cc820694373938437a9b",
+      "code_identity": "sha256:715d2b9101dc6c76f085aa91dd23418ffec4d8e47ddefea7b737c02be8358518",
+      "tree": {
+        "commit": "772a66a1c89a26c96db6c003950fa2262eb64d1d",
+        "paths": {
+          "internal/checks/preflight.go": "100644:d4ff7c589ccc6bbb28a7ec96c1e518a0f7e54632",
+          "internal/checks/preflight_test.go": "100644:91d1c8710b8aec932f0f7e03512c5be37e8f4f04",
+          "internal/closing/r4_r5_test.go": "100644:48762dff7b11d75210f78dd01f9becc960506075",
+          "internal/closing/r6_test.go": "100644:b4c4e3729a3b745642b6308949af367ddc50ab97",
+          "internal/closing/telemetry.go": "100644:51cc8cf012178504bc25fb7e4f9eb14d124ab446",
+          "internal/closing/worktrees.go": "100644:37c1d1ac9895d2df753b72fb13536ee20b2b5fc0"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:04f8ebdc7ea1733fc448339e3999230697c2c614de762d1738231495192d363c",
+          "R4.AC10": "sha256:53ea6e1dc5aaff7c6240c7e09595691f18981815f0d5075e9685f828a145e197",
+          "R4.AC5": "sha256:8b46ca2031d44690a0a5cfc3683a4a73183bc2422ca4b13c9048b6f84916fc19",
+          "R6.AC6": "sha256:67346f2ab4ebc8b973aefd0fffd3511f7c70f0793c55dc66f87ed6686207608f"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'bin/(agents\\.py|worktree\\.sh)' internal/closing/worktrees.go internal/closing/telemetry.go internal/closing/r4_r5_test.go internal/closing/r6_test.go; then exit 1; fi; echo 'internal/closing uses bin/factory agents and bin/factory worktree'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c0967b430fa7eb1d7f2a13eb6883e1d977d465462b5e356eb4c8a4316a9263a5",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c2483447924d14caa195e5797e549c42c2e4a062c03a69896ae483ee2e226424",
+          "duration_ms": 241
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R4_AC10_BranchDeletionRules$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a0dd4fc8fe5254336451dabbbdf93b5c584a695397006d72247b74e1f03fcb75",
+          "duration_ms": 551
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:06889f58398259e821645303c682c73b298e0271a55cb875df0ea1c374fc5afa",
+          "duration_ms": 160
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(gofmt -l internal/closing) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/closing \u0026\u0026 echo 'internal/closing: gofmt and go vet clean' || { printf '%s\\n' \"$out\"; exit 1; }"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ec2033b48ec53132ffd285f7c873d6ea0c395e93a8718a20b89790a66353ec64",
+          "duration_ms": 113
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-11T01:50:58Z"
     }
   }
 }

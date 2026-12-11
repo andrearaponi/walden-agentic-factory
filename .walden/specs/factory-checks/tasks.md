@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T01:50:17Z
 approved_fingerprint: sha256:5666005d1cf0fe3e6b6646023d3154a21ba9dbb5283d8a770bc7dfb3f4885fb9
 source_design_approved_at: 2026-12-11T01:00:11Z
 source_design_fingerprint: sha256:0c6dd15b3c274469956194dbaeb3507b1ce0de2f10deb0fa0b7c19112221eb1c
@@ -275,7 +275,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/checks internal/cli/preflight.go internal/cli/validate_ci.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
 
-- [ ] 9. Recognize the skill repository via `SKILL.md` + `cmd/factory/` without `scripts/factory-init.sh` (revision `setup-out`)
+- [x] 9. Recognize the skill repository via `SKILL.md` + `cmd/factory/` without `scripts/factory-init.sh` (revision `setup-out`)
   - Requirements: `R3.AC4`, `C1`
   - Design: Architecture (revision `setup-out`, "Delivery preflight (`internal/checks/preflight.go`, `delivery.go`)" step 4), Testability Matrix (`R3.AC4`), Shared files
   - Notes: Update `internal/checks/preflight.go` (`R3.AC4`) from `isSkill := trackedSet["scripts/factory-init.sh"]` to `isSkill := trackedSet["scripts/factory-init.sh"] || (trackedSet["SKILL.md"] && hasCmdFactory)` so `factory preflight` continues to recognize the skill repository once `scripts/factory-init.sh` is removed while keeping legacy skill trees recognized and non-skill repositories that track `SKILL.md` without `cmd/factory/` refused. Add exact-anchored test `TestChecks_R3_AC4_SkillRepoWithoutFactoryInit` in `internal/checks/preflight_test.go` covering: (1) skill repo tracking `SKILL.md`, `cmd/factory/main.go`, and `scripts/telemetry.py` without `scripts/factory-init.sh` exempts `bin/factory` and `bin/telemetry.py`; (2) non-skill repo tracking `SKILL.md` and `scripts/telemetry.py` without `cmd/factory/` still refuses `bin/telemetry.py`; (3) skill repo without `scripts/factory-init.sh` still refuses untracked `bin/helper.sh` and absolute `<factory>/bin/telemetry.py`; (4) legacy skill repo tracking `scripts/factory-init.sh` continues to pass. Keep `TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions` green and do not edit `internal/checks/telemetry.go` (delegated to `internal/spool` by `factory-lock`). Mark any duration constant in `*_test.go` with `// clock-bound`.

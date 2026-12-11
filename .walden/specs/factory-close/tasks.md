@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T01:50:58Z
 approved_fingerprint: sha256:40c3e6e3eb7c86a8de161847d4b6113cdae955f26db4cc820694373938437a9b
 source_design_approved_at: 2026-12-11T01:00:12Z
 source_design_fingerprint: sha256:18cbda19a60a9c24eb6e042ca79fcb7a278b618dd53b85588c4c0f9eccec7871
@@ -247,7 +247,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/git/close.go internal/closing internal/cli/close.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
 
-- [ ] 8. Update running-agent, branch-retention, and open-session notices to `bin/factory agents` and `bin/factory worktree` (revision `setup-out`)
+- [x] 8. Update running-agent, branch-retention, and open-session notices to `bin/factory agents` and `bin/factory worktree` (revision `setup-out`)
   - Requirements: `R4.AC5`, `R4.AC10`, `R6.AC6`, `C4`
   - Design: Architecture (revision `setup-out`, "Close engine (`internal/closing`)" step 10), Testability Matrix (`R4.AC5`, `R4.AC10`, `R6.AC6`), Shared files
   - Notes: Update `internal/closing/worktrees.go` (`R4.AC5` running-agent refusal notice `bin/agents.py remove <name>` -> `bin/factory agents remove <name>`, and `R4.AC10` branch-retention notice `bin/worktree.sh` -> `bin/factory worktree`), `internal/closing/telemetry.go` (`R6.AC6` open Claude Code session notice `bin/agents.py remove %s` -> `bin/factory agents remove %s`), and the asserted strings in `internal/closing/r4_r5_test.go` (`TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval`, `TestClose_R4_AC10_BranchDeletionRules`) and `internal/closing/r6_test.go` (`TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly`). Mark any new duration constant with `// clock-bound`.

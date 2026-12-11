@@ -355,6 +355,75 @@ func TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions(t *testing.T) {
 	}
 }
 
+func TestChecks_R3_AC4_SkillRepoWithoutFactoryInit(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	fac := makeFactoryDir(t)
+	for _, name := range []string{"factory", "telemetry.py", "helper.sh"} {
+		if err := os.WriteFile(filepath.Join(fac, "bin", name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// (1) Skill repo tracking SKILL.md, cmd/factory/main.go, and scripts/telemetry.py
+	// without scripts/factory-init.sh exempts bin/factory and bin/telemetry.py.
+	wtSkill := initTestRepo(t, map[string]string{
+		"SKILL.md":             "Use bin/factory and bin/telemetry.py here.\n",
+		"cmd/factory/main.go":  "package main\n",
+		"scripts/telemetry.py": "#!/usr/bin/env python3\n",
+	})
+	var out bytes.Buffer
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 0 {
+		t.Fatalf("skill repo without scripts/factory-init.sh should pass: code=%d out=%s", code, out.String())
+	}
+
+	// (2) Non-skill repo tracking SKILL.md and scripts/telemetry.py without cmd/factory/
+	// still refuses bin/telemetry.py.
+	wtNonSkill := initTestRepo(t, map[string]string{
+		"SKILL.md":             "Use bin/telemetry.py here.\n",
+		"scripts/telemetry.py": "#!/usr/bin/env python3\n",
+	})
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtNonSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 1 || !strings.Contains(out.String(), "SKILL.md:1:") {
+		t.Fatalf("non-skill repo without cmd/factory/ must refuse bin/telemetry.py: code=%d out=%s", code, out.String())
+	}
+
+	// (3a) Skill repo without scripts/factory-init.sh still refuses untracked bin/helper.sh.
+	commitFiles(t, wtSkill, map[string]string{"bad.md": "run bin/helper.sh\n"}, "add untracked helper ref")
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 1 || !strings.Contains(out.String(), "bad.md:1:") {
+		t.Fatalf("skill repo must refuse untracked bin/helper.sh: code=%d out=%s", code, out.String())
+	}
+
+	// (3b) Skill repo without scripts/factory-init.sh still refuses absolute <factory>/bin/telemetry.py.
+	commitFiles(t, wtSkill, map[string]string{"bad.md": "clean\n", "abs.md": fac + "/bin/telemetry.py\n"}, "add abs telemetry ref")
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 1 || !strings.Contains(out.String(), "abs.md:1:") {
+		t.Fatalf("skill repo must refuse absolute <factory>/bin/telemetry.py: code=%d out=%s", code, out.String())
+	}
+
+	// (4) Legacy skill repo tracking scripts/factory-init.sh continues to pass.
+	wtLegacy := initTestRepo(t, map[string]string{
+		"scripts/factory-init.sh": "#!/bin/sh\n",
+		"scripts/telemetry.py":    "#!/usr/bin/env python3\n",
+		"cmd/factory/main.go":     "package main\n",
+		"doc.md":                  "Use bin/factory and bin/telemetry.py.\n",
+	})
+	out.Reset()
+	if code := Preflight(context.Background(), PreflightOptions{
+		Factory: fac, Worktree: wtLegacy, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
+	}); code != 0 {
+		t.Fatalf("legacy skill repo with scripts/factory-init.sh should pass: code=%d out=%s", code, out.String())
+	}
+}
+
 func TestChecks_R3_AC5_InvalidWorktreeExit2(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	fac := makeFactoryDir(t)

@@ -498,7 +498,7 @@ func removeWorktree(e wtEntry, facts *wtFacts, prefix string, removeFn func(chec
 		made = prefix + "/" + e.name
 	}
 	if strings.HasPrefix(e.name, "_") || branch != made {
-		return true, fmt.Sprintf("removed. Its branch %s stays: factory close deletes only the branch that bin/worktree.sh made for an item%s", branch, went)
+		return true, fmt.Sprintf("removed. Its branch %s stays: factory close deletes only the branch that bin/factory worktree made for an item%s", branch, went)
 	}
 	if facts.ahead > 0 {
 		return true, fmt.Sprintf("removed. Its branch %s stays: %s does not have its commits, only their work%s", branch, facts.base, went)
@@ -608,7 +608,7 @@ func inspectAndRemoveWorktrees(
 		fmt.Fprintf(opts.Stdout, "  nothing was removed: state/panes.tsv has agents of this factory (%s), and Herdr could not be asked whether they run. Run this in a pane inside Herdr\n",
 			strings.Join(agState.recorded, ", "))
 	case opts.RemoveMerged && len(agState.running) > 0:
-		fmt.Fprintf(opts.Stdout, "  nothing was removed: agents of this factory are running (%s). Stop them, bin/agents.py remove <name>, and run this again\n",
+		fmt.Fprintf(opts.Stdout, "  nothing was removed: agents of this factory are running (%s). Stop them, bin/factory agents remove <name>, and run this again\n",
 			strings.Join(agState.running, ", "))
 	}
 

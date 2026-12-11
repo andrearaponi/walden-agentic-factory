@@ -1440,6 +1440,84 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-10T13:16:39Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:36b95b86d3b838f3058dcc2cb600cd2868b556998cdedad8420d5fdf53b0f273",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:7876bce43f6e6ce6c195be85270a0092e959c1d3440d963903848aa5974bade4"
+      },
+      "requirements_fingerprint": "sha256:a1a1eb873388cf949f753650a3ef70091f65900eea6d11aaa998b47e79276f5f",
+      "design_fingerprint": "sha256:0c6dd15b3c274469956194dbaeb3507b1ce0de2f10deb0fa0b7c19112221eb1c",
+      "tasks_fingerprint": "sha256:5666005d1cf0fe3e6b6646023d3154a21ba9dbb5283d8a770bc7dfb3f4885fb9",
+      "code_identity": "sha256:7876bce43f6e6ce6c195be85270a0092e959c1d3440d963903848aa5974bade4",
+      "tree": {
+        "commit": "772a66a1c89a26c96db6c003950fa2262eb64d1d",
+        "paths": {
+          "internal/checks/preflight.go": "100644:d4ff7c589ccc6bbb28a7ec96c1e518a0f7e54632",
+          "internal/checks/preflight_test.go": "100644:91d1c8710b8aec932f0f7e03512c5be37e8f4f04"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:f82f215cd901c1d8e65da87f256f6e18b874a79867f277155949554661ac8faa",
+          "R3.AC4": "sha256:077dbf1ffdd07f58719ab58b6b016427742fb1f5556b0b129cc7098fa8c3f40a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R3_AC4_SkillRepoWithoutFactoryInit$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c6b4150b2b3a143f28bff257a6ead848cf43c6dadb7e928f4480a334eb9cfa8f",
+          "duration_ms": 257
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions$",
+            "./internal/checks"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:35d1df7fc244f635658ca414bdb2a161aa73036e8e89053104c2cc84c3cdda2e",
+          "duration_ms": 285
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(gofmt -l internal/checks) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/checks \u0026\u0026 echo 'internal/checks: gofmt and go vet clean' || { printf '%s\\n' \"$out\"; exit 1; }"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d760cf24f8cc0a6ba697162daa806faac991a446abdba8d59db4c251da3ed656",
+          "duration_ms": 99
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-11T01:50:17Z"
     }
   }
 }

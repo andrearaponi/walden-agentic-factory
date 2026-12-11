@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T01:49:46Z
 approved_fingerprint: sha256:b6edc2225a6bbe5b215de7e4f260bc1f9340c90fa4ebaf1648e0238a8b1b47ef
 source_design_approved_at: 2026-12-11T01:00:11Z
 source_design_fingerprint: sha256:9071f6ef6f66a3da5ebce49e96797322aed91fe8037bc76dd5fe9d3600e857bf
@@ -334,7 +334,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"]
       expect_output: "no test of internal/view sleeps, skips or waits whole seconds"
       covers: ["NFR5"]
-- [ ] 10. Retire `R11.AC5` and remove retired `wait.py` calls from `internal/view/scripts_test.go` (revision `setup-out`)
+- [x] 10. Retire `R11.AC5` and remove retired `wait.py` calls from `internal/view/scripts_test.go` (revision `setup-out`)
   - Requirements: `R10.AC3`, `R11.AC1`, `R11.AC5`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
   - Design: Architecture (revision `setup-out`), Verification Plan, Testability Matrix (`R10.AC3`, `R11.AC1`, `R11.AC6`, `R11.AC7`), Shared files
   - Notes: Edit `internal/view/scripts_test.go` to remove `TestBoardViews_R11_AC5_Wait`, helper `newInBoards`, and the `wait.py` block in `TestBoardViews_R10_AC3_` (keeping `R10.AC3`, `R11.AC1`, `R11.AC6`, and `R11.AC7` against the three remaining 0.3.1 Python telemetry readers `scripts/telemetry_board.py`, `scripts/telemetry_emit.py`, and `scripts/telemetry_session.py`). Keep `internal/view/testdata/` intact. Commit `internal/view/scripts_test.go` in a dedicated `internal/view/`-only commit so the `C4`/`C1` commit-history guard stays green, and mark any whole-second deadline constant with `// clock-bound`. Because `board-views/requirements.md` reserves retired ID `R11.AC5` in prose, the replacement `factory-wait` Go tests in `internal/wait` carry its `covers` links here.
