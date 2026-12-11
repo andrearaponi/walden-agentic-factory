@@ -896,3 +896,237 @@ func TestLock_R7_AC9_SignalDuringFinalSpanEmit(t *testing.T) {
 		})
 	}
 }
+
+type coSignalHelperSpec struct {
+	Factory     string   `json:"factory"`
+	Resource    string   `json:"resource"`
+	RunTimeoutS int      `json:"run_timeout_s"`
+	SendSignal  bool     `json:"send_signal"`
+	Signal      int      `json:"signal"`
+	DelayMS     int      `json:"delay_ms"`
+	Command     []string `json:"command"`
+}
+
+type triggerWriter struct {
+	once sync.Once
+	fn   func()
+}
+
+func (w *triggerWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 && w.fn != nil {
+		w.once.Do(w.fn)
+	}
+	return len(p), nil
+}
+
+// TestLockCoSignalHelperProcess runs Execute with real OS signal handling
+// (Options.Signals == nil) and schedules a delayed OS signal to itself from
+// Options.Stdout so command termination (waitCh / done) wins select before
+// os/signal delivers the co-delivered signal.
+func TestLockCoSignalHelperProcess(t *testing.T) {
+	raw := os.Getenv("GO_LOCK_COSIG_HELPER_SPEC")
+	if raw == "" {
+		return
+	}
+	var spec coSignalHelperSpec
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		os.Exit(2)
+	}
+	var stdout io.Writer = io.Discard
+	if spec.SendSignal {
+		delay := time.Duration(spec.DelayMS) * time.Millisecond
+		sig := syscall.Signal(spec.Signal)
+		stdout = &triggerWriter{
+			fn: func() {
+				time.AfterFunc(delay, func() {
+					_ = syscall.Kill(os.Getpid(), sig)
+				})
+			},
+		}
+	}
+	code := Execute(Options{
+		Factory:    spec.Factory,
+		Resource:   spec.Resource,
+		RunTimeout: time.Duration(spec.RunTimeoutS) * time.Second, // clock-bound
+		After: func(d time.Duration) <-chan time.Time {
+			if d == time.Second { // clock-bound
+				return time.After(10 * time.Millisecond)
+			}
+			return time.After(d)
+		},
+		Stdout:  stdout,
+		Cwd:     spec.Factory,
+		Command: spec.Command,
+	})
+	os.Exit(code)
+}
+
+func TestLock_R7_AC9_CoDeliveredSignalRace(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type testCase struct {
+		name        string
+		hooks       bool
+		runTimeoutS int
+		sendSignal  bool
+		sig         syscall.Signal
+		wantExit    int
+		wantOutcome string
+		spawnChild  bool
+	}
+	cases := []testCase{
+		{
+			name:        "plain-no-rt",
+			sendSignal:  true,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "interrupted",
+		},
+		{
+			name:        "plain-no-rt-SIGHUP",
+			sendSignal:  true,
+			sig:         syscall.SIGHUP,
+			wantExit:    129,
+			wantOutcome: "interrupted",
+		},
+		{
+			name:        "plain-rt",
+			runTimeoutS: 30,
+			sendSignal:  true,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "interrupted",
+			spawnChild:  true,
+		},
+		{
+			name:        "hooks-no-rt",
+			hooks:       true,
+			sendSignal:  true,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "interrupted",
+		},
+		{
+			name:        "hooks-rt",
+			hooks:       true,
+			runTimeoutS: 30,
+			sendSignal:  true,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "interrupted",
+			spawnChild:  true,
+		},
+		{
+			name:        "plain-no-rt-cmd-only",
+			sendSignal:  false,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "failed",
+		},
+		{
+			name:        "hooks-no-rt-cmd-only",
+			hooks:       true,
+			sendSignal:  false,
+			sig:         syscall.SIGTERM,
+			wantExit:    143,
+			wantOutcome: "failed",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lockDir := t.TempDir()
+			fac := setupTelemetryFactory(t, lockDir)
+			res := "cosig-" + tc.name
+			postFile := filepath.Join(t.TempDir(), "post-result")
+			childPIDFile := filepath.Join(t.TempDir(), "child.pid")
+
+			t.Cleanup(func() {
+				if p, err := strconv.Atoi(strings.TrimSpace(readFileString(childPIDFile))); err == nil && p > 0 {
+					_ = syscall.Kill(p, syscall.SIGKILL)
+				}
+			})
+
+			if tc.hooks {
+				if tc.spawnChild {
+					writeHook(t, fac, res, "post", `p=$(cat "`+childPIDFile+`" 2>/dev/null || true); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo ALIVE > "`+postFile+`"; else echo DEAD > "`+postFile+`"; fi`+"\n")
+				} else {
+					writeHook(t, fac, res, "post", `echo ran > "`+postFile+`"`+"\n")
+				}
+			}
+
+			killFlag := "-TERM"
+			if tc.sig == syscall.SIGHUP {
+				killFlag = "-HUP"
+			}
+			var command []string
+			if tc.spawnChild {
+				command = []string{"sh", "-c", `sleep 300 </dev/null >/dev/null 2>&1 & echo $! > "$1"; printf x; kill ` + killFlag + ` $$`, "sh", childPIDFile}
+			} else {
+				command = []string{"sh", "-c", `printf x; kill ` + killFlag + ` $$`}
+			}
+
+			payload, err := json.Marshal(coSignalHelperSpec{
+				Factory:     fac,
+				Resource:    res,
+				RunTimeoutS: tc.runTimeoutS,
+				SendSignal:  tc.sendSignal,
+				Signal:      int(tc.sig),
+				DelayMS:     5,
+				Command:     command,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			cmd := exec.Command(exe, "-test.run=^TestLockCoSignalHelperProcess$")
+			cmd.Env = append(os.Environ(),
+				"GO_LOCK_COSIG_HELPER_SPEC="+string(payload),
+				"OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318",
+				"OTEL_SDK_DISABLED=",
+			)
+			out, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != tc.wantExit {
+				t.Fatalf("%s: exit err=%v (want code %d), output=%q", tc.name, err, tc.wantExit, out)
+			}
+
+			if fileExists(filepath.Join(lockDir, res+".lock")) {
+				t.Fatalf("%s: lock directory left behind", tc.name)
+			}
+			if tc.hooks {
+				gotPost := strings.TrimSpace(readFileString(postFile))
+				wantPost := "ran"
+				if tc.spawnChild {
+					wantPost = "DEAD"
+				}
+				if gotPost != wantPost {
+					t.Fatalf("%s: post hook saw %q, want %q", tc.name, gotPost, wantPost)
+				}
+			}
+			if tc.spawnChild {
+				childPID, err := strconv.Atoi(strings.TrimSpace(readFileString(childPIDFile)))
+				if err != nil || childPID <= 0 {
+					t.Fatalf("%s: child pid not recorded: %q", tc.name, readFileString(childPIDFile))
+				}
+				if round.ProcessAlive(childPID) {
+					t.Fatalf("%s: background child %d still alive after co-delivered signal", tc.name, childPID)
+				}
+			}
+
+			recs := readSpoolRecords(t, fac)
+			if len(recs) != 1 {
+				t.Fatalf("%s: got %d lock.run lines, want 1", tc.name, len(recs))
+			}
+			attrs := recs[0]["attrs"].(map[string]any)
+			gotExit, _ := attrs["exit_code"].(json.Number).Int64()
+			if int(gotExit) != tc.wantExit || attrs["lock.outcome"] != tc.wantOutcome {
+				t.Fatalf("%s: got exit_code=%d lock.outcome=%v, want exit_code=%d lock.outcome=%s",
+					tc.name, gotExit, attrs["lock.outcome"], tc.wantExit, tc.wantOutcome)
+			}
+		})
+	}
+}
