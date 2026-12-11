@@ -3,6 +3,7 @@ package closing
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -82,13 +83,52 @@ func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
 		t.Fatalf("Run 1 counts = (%d,%d,%d), want (1,2,0)", res1.Needed, res1.Unneeded, res1.Removed)
 	}
 	calls1 := readTestFile(t, callsFile)
-	wantEmit1 := "--emit log round.closed body=round closed i:close.worktrees.needed=1 i:close.worktrees.unneeded=2 i:close.worktrees.removed=0"
-	if !strings.Contains(calls1, wantEmit1) {
-		t.Fatalf("Run 1 emit mismatch:\ngot:\n%s\nwant line:\n%s", calls1, wantEmit1)
+	if strings.Contains(calls1, "--emit") || strings.Contains(calls1, "--now") {
+		t.Fatalf("Run 1 unexpectedly called telemetry.py --emit/--now:\n%s", calls1)
 	}
-	if strings.Contains(calls1, "item=") {
-		t.Fatalf("round.closed must have no item attribute:\n%s", calls1)
+	if !strings.Contains(calls1, "--final") {
+		t.Fatalf("Run 1 expected --final call:\n%s", calls1)
 	}
+	spoolPath := filepath.Join(f.dir, "state", "telemetry", "events.jsonl")
+	readSpoolLogs := func() []map[string]any {
+		t.Helper()
+		raw := readTestFile(t, spoolPath)
+		var out []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(line), &obj); err != nil {
+				t.Fatalf("invalid spool JSON %q: %v", line, err)
+			}
+			out = append(out, obj)
+		}
+		return out
+	}
+	checkRoundClosed := func(label string, rec map[string]any, need, unneed, rem int) {
+		t.Helper()
+		if rec["kind"] != "log" || rec["body"] != "round closed" || rec["severity"] != "INFO" {
+			t.Fatalf("%s unexpected record: %#v", label, rec)
+		}
+		if _, hasItem := rec["item"]; hasItem {
+			t.Fatalf("%s round.closed must have no item: %#v", label, rec)
+		}
+		attrs := rec["attrs"].(map[string]any)
+		if attrs["event.name"] != "round.closed" {
+			t.Fatalf("%s event.name = %v, want round.closed", label, attrs["event.name"])
+		}
+		if int(attrs["close.worktrees.needed"].(float64)) != need ||
+			int(attrs["close.worktrees.unneeded"].(float64)) != unneed ||
+			int(attrs["close.worktrees.removed"].(float64)) != rem {
+			t.Fatalf("%s attrs = %#v, want needed=%d unneeded=%d removed=%d", label, attrs, need, unneed, rem)
+		}
+	}
+	logs1 := readSpoolLogs()
+	if len(logs1) != 1 {
+		t.Fatalf("Run 1 spool lines = %d, want 1", len(logs1))
+	}
+	checkRoundClosed("Run 1", logs1[0], 1, 2, 0)
 
 	// Lock wtUn2 so --remove-merged removes only wtUn1: 1 needed, 1 unneeded (2-1), 1 removed!
 	runGit(t, checkout, "worktree", "lock", wtUn2)
@@ -105,10 +145,17 @@ func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
 		t.Fatalf("Run 2 counts = (%d,%d,%d), want (1,1,1)", res2.Needed, res2.Unneeded, res2.Removed)
 	}
 	calls2 := readTestFile(t, callsFile)
-	wantEmit2 := "--emit log round.closed body=round closed i:close.worktrees.needed=1 i:close.worktrees.unneeded=1 i:close.worktrees.removed=1"
-	if !strings.Contains(calls2, wantEmit2) {
-		t.Fatalf("Run 2 emit mismatch (finding 0.3):\ngot:\n%s\nwant line:\n%s", calls2, wantEmit2)
+	if strings.Contains(calls2, "--emit") || strings.Contains(calls2, "--now") {
+		t.Fatalf("Run 2 unexpectedly called telemetry.py --emit/--now:\n%s", calls2)
 	}
+	if !strings.Contains(calls2, "--final") {
+		t.Fatalf("Run 2 expected --final call:\n%s", calls2)
+	}
+	logs2 := readSpoolLogs()
+	if len(logs2) != 2 {
+		t.Fatalf("Run 2 spool lines = %d, want 2", len(logs2))
+	}
+	checkRoundClosed("Run 2", logs2[1], 1, 1, 1)
 }
 
 func TestClose_R6_AC3_DaemonStopEnabledAndDisabled(t *testing.T) {

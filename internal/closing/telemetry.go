@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
 
 var reClaudeEncode = regexp.MustCompile(`[^A-Za-z0-9-]`)
@@ -321,16 +322,21 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 	}
 
 	if enabled {
-		emit := exec.Command(program,
-			"--emit", "log", "round.closed", "body=round closed",
-			fmt.Sprintf("i:close.worktrees.needed=%d", res.Needed),
-			fmt.Sprintf("i:close.worktrees.unneeded=%d", res.Unneeded),
-			fmt.Sprintf("i:close.worktrees.removed=%d", res.Removed),
-		)
-		emit.Stdin = nil
-		emit.Stdout = io.Discard
-		emit.Stderr = opts.Stderr
-		_ = emit.Run() // --final below meets the same cause and reports it
+		nowFn := opts.Now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		spool.EmitLog(f.Dir, spool.Log{
+			EventName: "round.closed",
+			Time:      nowFn(),
+			Body:      "round closed",
+			Severity:  "INFO",
+			Attrs: map[string]any{
+				"close.worktrees.needed":   res.Needed,
+				"close.worktrees.unneeded": res.Unneeded,
+				"close.worktrees.removed":  res.Removed,
+			},
+		}, opts.Stderr)
 	}
 
 	if daemonHoldsLock(f.Dir) {

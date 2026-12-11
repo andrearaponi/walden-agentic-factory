@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -505,10 +506,37 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	}
 
 	tel1Bytes, _ := os.ReadFile(telLog)
-	if !strings.Contains(string(tel1Bytes), "i:close.worktrees.needed=1 i:close.worktrees.unneeded=1 i:close.worktrees.removed=0") ||
+	if strings.Contains(string(tel1Bytes), "--emit") || strings.Contains(string(tel1Bytes), "--now") ||
 		!strings.Contains(string(tel1Bytes), "--final") {
 		t.Fatalf("Run 1 telemetry calls:\n%s", string(tel1Bytes))
 	}
+	checkCloseSpool := func(label string, wantIdx, need, unneed, rem int) {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "state", "telemetry", "events.jsonl"))
+		if err != nil {
+			t.Fatalf("%s read spool: %v", label, err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) != wantIdx+1 {
+			t.Fatalf("%s spool lines = %d, want %d", label, len(lines), wantIdx+1)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(lines[wantIdx]), &rec); err != nil {
+			t.Fatalf("%s invalid spool JSON: %v", label, err)
+		}
+		attrs := rec["attrs"].(map[string]any)
+		if rec["kind"] != "log" || rec["body"] != "round closed" || rec["severity"] != "INFO" ||
+			attrs["event.name"] != "round.closed" ||
+			int(attrs["close.worktrees.needed"].(float64)) != need ||
+			int(attrs["close.worktrees.unneeded"].(float64)) != unneed ||
+			int(attrs["close.worktrees.removed"].(float64)) != rem {
+			t.Fatalf("%s unexpected round.closed record: %#v", label, rec)
+		}
+		if _, hasItem := rec["item"]; hasItem {
+			t.Fatalf("%s round.closed unexpectedly has item: %#v", label, rec)
+		}
+	}
+	checkCloseSpool("Run 1", 0, 1, 1, 0)
 
 	// Run 2: --remove-merged removes feat-done and its branch, keeps feat-open and operator-work.
 	_ = os.WriteFile(telLog, nil, 0o644)
@@ -533,10 +561,11 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("checkout branch = (%q, %v), want operator-work", cur, err)
 	}
 	tel2Bytes, _ := os.ReadFile(telLog)
-	if !strings.Contains(string(tel2Bytes), "i:close.worktrees.needed=1 i:close.worktrees.unneeded=0 i:close.worktrees.removed=1") ||
+	if strings.Contains(string(tel2Bytes), "--emit") || strings.Contains(string(tel2Bytes), "--now") ||
 		!strings.Contains(string(tel2Bytes), "--final") {
 		t.Fatalf("Run 2 telemetry calls:\n%s", string(tel2Bytes))
 	}
+	checkCloseSpool("Run 2", 1, 1, 0, 1)
 
 	// board/ untouched across both runs.
 	if !reflect.DeepEqual(boardBefore, snapshotTree(t, filepath.Join(dir, "board"))) {
