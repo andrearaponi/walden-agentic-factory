@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:17:54Z
-last_modified: 2026-12-10T20:17:54Z
-approved_fingerprint: sha256:1b94705a8073d4c5956193129596594012b817579bc55828c1c1777e63b46c77
+approved_at: 2026-12-11T19:41:52Z
+last_modified: 2026-12-11T19:41:52Z
+approved_fingerprint: sha256:febfd6c549299b09bebd1b4cb296a140cdc84ed0b29d0c9203418a7185dcf035
 ---
 
 # Requirements Document
@@ -12,172 +12,132 @@ approved_fingerprint: sha256:1b94705a8073d4c5956193129596594012b817579bc55828c1c
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-lifecycle-and-daemon -->
 
 ## Introduction
 
-The feature `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of the spool `state/telemetry/events.jsonl` to an OpenTelemetry collector, by hand (`--once`) or from a daemon (`--daemon`). The feature `script-event-hooks` makes hooked scripts and commands of the factory write records there when they run. Neither of them records the state of the round itself: how many items are in each phase, how long an item stayed in a phase, which questions wait on the operator and how long the operator took to answer, what the reviews found, what the retrospective noted, and what `bin/factory status` shows under Attention. That state lives in the boards and in the answer of `bin/factory status --json`, which change as the round progresses.
+The feature `otel-core-and-exporter` provides the Go `internal/telemetry` package and export command in `bin/factory`, and `agent-session-tracing` exports the spans of agent sessions. Neither exports the lifecycle of the round itself: how many items are in each phase, how long an item stayed in a phase, which questions waited on the operator and how long they waited, what reviews found, what retrospective signals were noted, what live machine state (`factory.agents`, held locks, disk space, and Attention lines) shows, or the response metrics (`gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `factory.cost.usd`), nor do they provide the long-running telemetry daemon command of `bin/factory`.
 
-This feature makes `bin/telemetry.py` read that state at intervals, a *sample*, and turn each sample into records of the spool:
+This feature adds those lifecycle signals, response metrics, and the telemetry daemon command to `internal/telemetry` and `bin/factory`:
 
 | Source | Records |
 | --- | --- |
-| `bin/factory status --json` | the gauges of the factory (`factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`), and a log for each new line under Attention |
-| the Items table of `board/STATUS.md` | a line of the transition log for each phase an item enters, and a span `item.phase` for each phase an item leaves |
-| the questions and decisions of `board/STATUS.md` | a log `operator.question` for each question, also one answered before a sample saw it, a log `operator.decision` for each answer, with the time it waited |
-| the Findings table of each item's board | a log `review.finding.opened` when a finding opens, and a log `review.finding.closed`, with the time it stayed open, when it closes |
-| the Signals of `RETRO.md` | a log `retro.signal` for each signal |
-| the `gen_ai.chat` spans that an export cycle sends (revision of item F) | the histograms `gen_ai.client.token.usage` and `gen_ai.client.operation.duration`, and the sum `factory.cost.usd` |
-| the Claude Code session files that have ended (revision of item F) | the sum `factory.cost.usd`, with the total cost that the CLI recorded for the session |
+| `board/events.jsonl` (read with a cursor, at exact event times) | `factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`; `item.phase` spans; `operator.question`, `operator.decision`, `review.finding.opened`, `review.finding.closed`, `retro.signal` logs; and the phase timeline for `factory.item.phase` on session spans and board logs |
+| in-process live status reading (`internal/status`) | `factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`; and `factory.attention` logs for new Attention lines |
+| `gen_ai.chat` spans exported by `agent-session-tracing` | delta histograms `gen_ai.client.token.usage` and `gen_ai.client.operation.duration`, and monotonic delta sum `factory.cost.usd` |
+| ended Claude Code session files (`cost-state` lines) | monotonic delta sum `factory.cost.usd`, with the recorded session total |
 
-The daemon samples by itself. `bin/factory agents up` starts the daemon when telemetry is enabled, so a round that starts its team exports without another command. `bin/factory status` says, in its text, how far the export is behind.
-
-The revision of round `wf-otel-r2` fixes what the data of the round before showed. Every span of an item carried the phase that the board showed when the span was exported, so a replay at the end of the round gave `integrated` to the spans written while the specification was drafted. The logs of the findings had the time of the export, and no way to tell when a finding was closed. A question answered before any sample saw it left a decision and no question. Now each sample appends the phases it finds to an append-only *transition log*; the phase of a span of a session is read from that log at the time of the span, and never from the board; the logs of the board name the item and the `item.phase` span they happened in; and a finding has an opening and a closing event.
-
-A second revision of round `wf-otel-r2` (item F, audit TEL-10) adds what a backend needs to watch the team while the round runs. The gauge `factory.agents` counted agents per status, so a chart could say that two agents were idle but not which ones; it now has one point per agent, with its name, its role and its status, so the state of each agent over time is a series. The disk has its limit beside its free space, as a gauge, so a dashboard can draw the line under which `bin/factory status` warns. And the responses of the models, which `agent-session-tracing` turns into `gen_ai.chat` spans, also become the metrics of the OpenTelemetry semantic conventions for generative AI clients: the tokens and the duration of each response as histograms, and the cost that a CLI estimated as a sum, per agent, model and item: pi records it with each response, Claude Code once for a whole session, which is added when the session has ended. These metrics are made by the export cycle from the spans it sends, as the histograms of the locks are made by `script-event-hooks` from its `lock.run` spans, so the spool keeps its record version 1 with gauges only.
-
-**Revision `item-id-records` (round `wf-r3`, 2026-12-06).** An `item.phase` span is in the trace of its item, but it does not carry the attribute `factory.item.id`, which the board logs of the same item carry (`R14.AC1`): a backend that filters on the attribute finds the findings of an item and not how long it stayed in each phase (round `wf-otel-r2`, manual test). This revision adds `R4.AC9`.
-
-**Revision `close-session-costs` (round `wf-r3`, 2026-12-06).** Claude Code writes the recorded cost of a session only when the session ends, so the cost of a session still running at the final export of `bin/factory close` is not in that export. In round `wf-otel-r2` those sessions held 67% of the output tokens of the round (its question 81). The session files of this machine show when the line is written (round `wf-r3`, read on 2026-12-06): 50 files end with one `cost-state` line written after a `/clear`, and three end with one written in the same second as `agents.py remove` closed the pane of their agent. The sessions still running had none. The close of a round already ends them: step 6 of the skill's guide runs `bin/factory close`, stops the agents with `bin/factory agents remove` after the operator's OK, and runs `bin/factory close --remove-merged`, whose final export adds the costs written in between (`R17.AC5`; checked on a fixture in round 0 of this revision). By the operator's decision (question 6 of round `wf-r3`, option (c)), this revision sends nothing to the agents. Instead, the first run says on standard error which Claude Code agents still have an open session, and that their cost reaches the export after they are stopped and `bin/factory close` runs again; the guide says the same next to the close steps (`R19`).
-
-**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py`, `scripts/metrics.py` and `scripts/close.py` and replaces them with `bin/factory status` (`factory-status`), `bin/factory metrics` (`factory-metrics`) and `bin/factory close` (`factory-close`). `scripts/telemetry_sampler.py` now invokes `bin/factory status --json` (reporting its failure naming `bin/factory status`), `bin/factory status` carries the `telemetry:` lag line (`R1.AC3`, `R11`) while preserving format 1 of `--json`, and `bin/factory close` carries the open Claude Code session warning (`R19`). The Python telemetry sampler continues to read the generated Markdown boards until stage 4.
-
-**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` (alongside the other stage-3 scripts) and replaces it with `bin/factory agents` (`factory-agents`). `R1.AC2` and `R10.AC1`–`R10.AC5` now govern `bin/factory agents` (`factory-agents` `R6.AC1` and `R6.AC7`–`R6.AC9`), and `R19.AC8` checks step 6 of `SKILL.md` for `bin/factory agents remove` in place of `agents.py remove`. `scripts/telemetry.py` (and its modules) stays Python until stage 4.
+**Revision `go-lifecycle-and-daemon` (stage 4, 2026-12-11).** Stage 4 moves the telemetry lifecycle exporter and daemon into `bin/factory` (`internal/telemetry`, Go standard library only), replacing `scripts/telemetry_sampler.py`, `scripts/telemetry_board.py`, `scripts/telemetry_phases.py`, and `scripts/telemetry_daemon.py`. The Markdown-parsing code that rebuilt events from `board/STATUS.md`, item boards, and `RETRO.md` is not ported: `board/events.jsonl` is read directly with a cursor through the state function of `event-log`, so event-derived gauges (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`), `item.phase` spans, and board logs (`operator.question`, `operator.decision`, `review.finding.opened`, `review.finding.closed`, `retro.signal`) carry the exact timestamps of their events in `board/events.jsonl` rather than a once-a-minute sample time, and `board/events.jsonl` itself provides the append-only phase timeline without a separate `phases.jsonl` file. Live machine gauges (`factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`) and `factory.attention` logs come from calling `internal/status` in-process at each live sample. The telemetry daemon becomes a command of `bin/factory` (`R20`) whose export-and-sample loop lives in `internal/telemetry` so `factory serve` can reuse it directly. Everything else a collector receives (all metric names, units, bounds, temporality, attribute names and types, span and log names, redaction, and size limits) stays unchanged from 0.6.0. Cross-command hooks already owned by other specifications (R1 AC2 and R10 in `factory-agents`, R1 AC3 and R11 in `factory-status`, and R19 in `factory-close`), along with the Markdown-only missing-question synthesis (R5 AC13 to R5 AC15), are retired and reserved without renumbering; `bin/factory agents up` and `bin/factory close` keep invoking the Python telemetry script until the telemetry-removal maintenance work switches them.
 
 In this document:
 
-- *telemetry is enabled* and *telemetry is disabled*, *a setting*, *the spool*, *a record*, *the content* of a record, *the daemon*, *the mock collector* and *spool record version 1* have the meanings that the requirements and the design of `otel-core-and-exporter` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; a setting is read from the environment, or else from `factory.env`, and the environment wins; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`; the daemon is the background process that `bin/telemetry.py --daemon` starts;
-- *a sample* is one reading of the factory folder by `bin/telemetry.py`: one run of `bin/factory status --json`, and one reading of `board/STATUS.md`, of the boards of the items and of `RETRO.md`. Its records are appended to the spool; the export sends them as it sends any record;
-- *the time of a sample* is the time at which it began;
-- *an item* is a row of the table under `## Items` of `board/STATUS.md`, named by its Item cell;
-- *the board of an item* is the file `board/<item>-<feature>.md` generated for that item;
-- *the phase of an item* is read from its Phase cell, without the marks of Markdown and ignoring case: the first of `queued`, `preparation`, `reproduction`, `spec`, `round 0`, `implementation`, `review`, `delta`, `ready`, `integrated`, `delivered`, `merged`, `done` and `dropped` that the cell starts with, or `other` when it starts with none of them; it is written with `_` in place of a space, so `round 0` is `round_0`;
-- *a question line* is a line under `### Blocking` or `### Non-blocking` of `## Waiting on the operator` that starts with `- **<n>**`; its *number* is `<n>`, and when it is written as the template of `board/STATUS.md` writes it, `- **<n>** (YYYY-MM-DD HH:MM, <item>) — <text>`, its *asked time* and its *item* are the time and the item in the brackets;
-- *a decision line* is a line under `## Decisions` that starts with `- YYYY-MM-DD HH:MM`; its *decided time* is that time, its *question* is the number after `question`, its *asked time* the time after `asked`, and its *mark* `(as recommended)` or `(changed)` at its end, when it has them;
-- *a finding row* is a row of the table under `### Findings` of the board of an item, with the columns `Finding`, `Severity`, `What`, `Owner` and `State`; a row whose Finding cell holds `<` is the template's and is not a finding. Its *state* is the first word of its State cell, in lowercase;
-- *a signal line* is a line under `## Signals` of `RETRO.md` written as `- YYYY-MM-DD HH:MM · <who> · <fact> · <source>`;
-- *an Attention line* is one text of the list `attention` of `bin/factory status --json`;
-- *the sampler state* is what samples remember between runs, in `state/telemetry/lifecycle.json`;
-- *the transition log* is the file `state/telemetry/phases.jsonl`: one line for each time a sample found an item in a phase other than the last one the log holds for it, with the time of that sample, the item, the phase it left (none for the first line of an item) and the phase it entered;
-- *the phase of an item at a time* `t` is the phase entered by the last line of the transition log for that item whose time is not after `t`; an item has no phase at `t` when no such line exists;
-- *the root span of an item* is the span that `agent-session-tracing` makes the one root of the item's trace;
-- *a span of a session* is a span that `bin/telemetry.py` makes from the session file of an agent, as `agent-session-tracing` defines them; *a board log of an item* is an `operator.question`, `operator.decision`, `review.finding.opened` or `review.finding.closed` log that names an item;
-- *a finding opens* when a sample finds a finding row that no earlier sample recorded for that item, or finds it in the state `open` while the last state recorded for it is another; it *closes* when a sample finds it in a state other than `open` while the last state recorded for it is `open` or none. A finding that the first sample to see it finds closed opens and closes in that sample;
-- *the round* of a finding is the number written before the first `.` of its Finding cell, when it is written in digits: `0.3` is of round 0;
-- *a response* is a `gen_ai.chat` span that `agent-session-tracing` makes from a session file; *the metrics of the responses* are `gen_ai.client.token.usage`, `gen_ai.client.operation.duration` and `factory.cost.usd`;
-- *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file, the total that the CLI writes for the whole session when the session ends, by `/clear` or by the end of its process (revision `close-session-costs`, Introduction); *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
-- *the disk limit* is the number of free gigabytes under which `bin/factory status` lists the disk under Attention: the value of `FACTORY_LOW_DISK_GB` in its environment, or 20 when it is unset or empty;
-- *a Claude Code agent of the factory* is an agent whose row of `team.tsv` has the kind `claude` and that Herdr lists, by its name, in the pane that `state/panes.tsv` records for it, as `bin/factory close` finds the agents that run;
-- *the open session* of a Claude Code agent of the factory is the newest of the Claude Code session files that `agent-session-tracing` reads for the factory and gives to that agent, when that file has no line of type `cost-state`.
+- *the telemetry exporter*, *telemetry is enabled*, *telemetry is disabled*, *a setting*, *an export cycle*, *the final export*, *a record*, *the content* of a record, *the mock collector*, *the trace of an item*, and *the trace of the round* have the meanings that `otel-core-and-exporter` gives them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; a setting is read from the environment, or else from `factory.env`, and the environment wins; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`;
+- *the daemon* is the background export-and-sample process started by the telemetry daemon command of `bin/factory` (`R20`), holding `state/telemetry/daemon.lock`;
+- *a live sample* is one in-process reading of live machine state via `internal/status` (yielding `factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`, and `factory.attention` logs); *the time of a live sample* is the time at which it began;
+- *the event log* is `board/events.jsonl`, folded through the state function of `event-log`; *an event time* is the UTC timestamp `at` of an event in `board/events.jsonl`;
+- *the phase of an item* is its phase from `event-log`, normalized to lowercase with `_` in place of a space (so `round 0` is `round_0`), or `other` if an unrecognized phase string is encountered;
+- *the phase timeline* is the append-only sequence of phase transitions derived by folding `board/events.jsonl` in order: each time an event puts an item into a phase different from its previous phase (starting with `item.added` entering `queued`), recording the event time, the item, the phase left (none for `item.added`), and the phase entered;
+- *the phase of an item at a time* `t` is the phase entered by the last transition of that item in the phase timeline whose event time is not after `t`; an item has no phase at `t` when no such transition exists;
+- *the root span of an item* is the `factory.item` span that `agent-session-tracing` makes the one root of the item's trace;
+- *a span of a session* is a span that `agent-session-tracing` makes from the session file of an agent; *a board log of an item* is an `operator.question`, `operator.decision`, `review.finding.opened`, or `review.finding.closed` log that names an item;
+- *the lifecycle state* is what live sampling and event-log export remember between runs under `state/telemetry/` (the event-log cursor, the previous live gauge series for zero-closing, and the previous Attention lines);
+- *a response* is a `gen_ai.chat` span that `agent-session-tracing` makes from a session file; *the metrics of the responses* are `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, and `factory.cost.usd`;
+- *the recorded cost of a Claude Code session* is the number in the field `totalCostUSD` of the last line of type `cost-state` of its session file; *the item of a session* is the item in whose trace `agent-session-tracing` put the last response of its session file, and a session whose last response is in the trace of the round has none;
+- *the disk limit* is the free gigabytes threshold from `FACTORY_LOW_DISK_GB` in the process environment, or `20` when unset or empty.
 
-<!-- assumed (revision close-session-costs): the operator chose, at question 6 of round `wf-r3`, to keep the team as it is at the first run: no `/clear` and no end of an agent from `bin/factory close`. The line of `R19.AC1` is written whatever the status of the agent, since the operator stops every agent before the second run. -->
-<!-- assumed (revision close-session-costs): the lines are written only while telemetry is enabled, because only the export misses the cost (operator's answer). -->
-
-<!-- assumed: the times of the boards (YYYY-MM-DD HH:MM) are local times of the machine, as `date "+%Y-%m-%d %H:%M"` writes them for every agent of the factory (source: references/running.md and the Rules of a factory's PLAN.md). -->
-<!-- assumed: `delta` is a phase of this feature although the template of STATUS.md does not list it: PLAN.md, Queue row D, names it among the phases of an item, and an orchestrator that writes a delta pass in the Phase cell starts the cell with that word. Any other text is `other`. -->
-<!-- assumed: the texts that agents and the operator write in the boards (a question, a decision, the What of a finding, the fact of a signal) and the texts of Attention, which quote owners, paths and the output of a factory's own checks, are content: exported only in `full` capture, as the command lines and notification bodies of `script-event-hooks` are (source: constitution, hard invariant 5). -->
-<!-- assumed: `incidents.log` is not read by this feature. It is the lock folder's file, shared by every factory of the machine, and its lines do not name the factory that wrote them; each line that this factory's `bin/factory lock` writes is already a log of `script-event-hooks` (R4 there), and a resource that another factory left dirty is a line under Attention, which R8 records. -->
-<!-- assumed: `bin/factory status --json` keeps its keys and its format 1 unchanged, enabled or disabled; the lag of the export is a line of the text only. A new key is allowed by the format's own rule, but the format is a contract that PLAN.md reserves to the operator, and nothing here needs one. -->
-<!-- assumed (revision wf-otel-r2): the samples are the only writer of the transition log. The Phase cell is edited by hand, by the orchestrator, so no script runs when a phase changes; a script that agents would call to change a phase would change the process of the factory and still miss the edits made by hand. The time of a transition is the time of the sample that found it, which is up to one sample interval late (60 seconds with the daemon), and the same time bounds the `item.phase` spans, so the phase of a span always agrees with the `item.phase` span that contains it (source: audit TEL-02, which proposes an append-only log; PLAN.md, "Goal": the daemon runs live through the round). -->
-<!-- assumed (revision wf-otel-r2): the transition log lives in `state/telemetry/`, not in `board/` as the audit proposes: it is written only while telemetry is enabled (NFR2), and `board/` holds what people write. Its lines carry no actor and no commit: a change of a Phase cell does not say who made it, and an item has a commit per repository. -->
-<!-- assumed (revision wf-otel-r2): the phases keep the vocabulary of this document (`spec`, `round_0`, `implementation`, `review`, …), not the names of the audit (`spec_review`, `implement`, `code_review`, `verify`), so that `factory.items`, the `item.phase` spans and every span of an item use one set of values. A span of a session used the first word of the Phase cell as it was written (`round` for `round 0 (design)`); it now uses the phase as defined here. -->
-<!-- assumed (revision wf-otel-r2): `factory.item.phase` on the spans of sessions moves from `agent-session-tracing` (its R4.AC7, "its phase when the span is exported") to this document, which owns the transition log; that clause of `agent-session-tracing` is removed by its own revision (item A of round wf-otel-r2), or else revised after it. See C8. -->
-<!-- assumed (revision wf-otel-r2): a board log carries the span id of the `item.phase` span it happened in, not of the agent turn that wrote the line, as the audit TEL-11 proposes. A sample sees a line of a board, not the edit that made it: an edit can come from a tool call, from a shell command or from the operator's editor, and no part of the factory ties a line to a turn. -->
-<!-- assumed (revision wf-otel-r2): `item.phase` spans are children of the root span of their item, and the spans of sessions are not their children. A conversation can go on across a change of phase, and a child would then end after its parent, which the round asks never to happen (PLAN.md, "Goal"). The phase of each span of a session is its attribute `factory.item.phase` (R13). -->
-<!-- assumed (revision of item F): `factory.agents` keeps its name and becomes one point per agent of `team.tsv`, value 1, with `agent.name`, `agent.role` and `agent.status`, rather than a second gauge per agent beside the counts: a sum by `agent.status` gives the counts of before, and the zero point of `R3.AC11` closes the series of a status that an agent left, so the state of each agent over time is drawn from one metric (source: audit TEL-10, which offers both shapes; PLAN.md, Queue row F, "`factory.agents` per agent name and role"). -->
-<!-- assumed (revision of item F): the statuses are those of `bin/factory status --json` (the status of Herdr, `not running`, or `?`). A status `waiting_lock`, which the audit names, is not one: no part of the factory tells the sampler that an agent waits for a lock. The waits for locks are the `lock.run` spans and the histogram `factory.lock.wait.duration` of `script-event-hooks` (item E). -->
-<!-- assumed (revision of item F): the sample interval stays 60 seconds, the default that `bin/factory agents up` gives the daemon, so a series gets about 60 points an hour rather than the 120 that the audit counts with 30 seconds; `--sample-interval 30` gives those. The daemon of `R10` already samples through the round: the single final point that the audit saw came from a round whose factory was made before this feature was merged. -->
-<!-- assumed (revision of item F): the metrics of the responses are made by the export cycle from the `gen_ai.chat` spans it sends, with delta temporality, as `script-event-hooks` (item E, its R10 and R12) makes its histograms and sums from the `lock.run` spans; a sample does not read the sessions. The names, units, attributes and bucket bounds of the two histograms are those of the OpenTelemetry semantic conventions for generative AI client metrics; `factory.cost.usd` is a name of the factory, since the conventions define no cost. -->
-<!-- assumed (revision of item F): `gen_ai.client.token.usage` has an observation for each of the four token counts of a response, with `gen_ai.token.type` = `input`, `output`, `cache_read` and `cache_creation`. The conventions name `input` and `output`; the two cache types are added because the audit asks for them. `input` counts every input token, the cache read and written included, as `gen_ai.usage.input_tokens` does (`agent-session-tracing` R2.AC4), so the two cache types are parts of `input` and are never added to it. -->
-<!-- assumed (revision of item F): `factory.cost.usd` adds the `factory.cost.estimated_usd` of the responses that carry it. pi records a cost with each response; Claude Code records one for a whole session when it ends, which no response carries (`agent-session-tracing` R2.AC6), so the cost of a Claude Code session is added once, from its recorded cost, when its session file has ended as `agent-session-tracing` defines it (another session file of the same agent starts after its last line, or the final export runs). Its unit is `{USD}`, an annotation in the form of the conventions' units. -->
-<!-- assumed (revision of item F, round 0 of the contract fix of question 101): a negative `factory.cost.estimated_usd` is added as 0, so `R17.AC3` (a monotonic sum) wins over `R17.AC1` on that input; no check provokes a negative cost, so this case is not proven. -->
-<!-- assumed (revision of item F, operator's decision 70): the cost of a Claude Code session is one point for the whole session, with `agent.name`, `gen_ai.provider.name` and the item of the session, and no `gen_ai.request.model`: the CLI records one total for every model of the session, and splitting it by model, by turn or by item would be a cost computed from a table of prices or from tokens. A session that worked on two items gives its whole cost to the item of its last response. The last `cost-state` line counts, so a session whose file grows after its cost was counted, and ends again with a higher total, adds the difference (`R17.AC7`); a lower total adds nothing, so a resumed session whose total restarts lower is under-counted. The point is in the export cycle that finds the session ended. The CLI writes the `cost-state` line only when the session ends: a session still running when the final export runs has none, and adds no cost (`R17.AC8`) (round 0 of the design, finding 0.1; operator's question 81, option A). Revision `close-session-costs` (round `wf-r3`): the end of the process writes the line too, so the second run of `bin/factory close`, after the agents are stopped, exports those costs, and the first run names the sessions still open (`R19`). -->
-<!-- assumed (revision of item F): the disk limit is read from the environment, as `bin/factory status` reads it, and not from `factory.env`: the sample runs `bin/factory status` with its own environment, so both read the same value. A value that `bin/factory status` cannot read as an integer makes it fail, and the sample then writes no gauge (`R2.AC6`). -->
+<!-- assumed: the texts written by agents and the operator (question text, decision text, finding title, signal fact) and Attention lines are content, exported only in `full` capture (source: constitution, hard invariant 5). -->
+<!-- assumed: `incidents.log` is not read by this feature; `bin/factory lock` writes its own incident records (`script-event-hooks` R4), and a dirty resource appears under Attention (`R8`). -->
+<!-- assumed: `bin/factory status --json` keeps format 1 and its 13 keys unchanged. -->
+<!-- assumed (revision go-lifecycle-and-daemon): `board/events.jsonl` replaces `state/telemetry/phases.jsonl` as the append-only phase timeline. Because `item.added` and every subsequent phase transition carry exact event timestamps in `board/events.jsonl`, every `item.phase` span emitted from `board/events.jsonl` has `factory.item.phase.entry_seen` = `true`, preserving the attribute name and boolean type while eliminating Markdown sampling blind spots. -->
+<!-- assumed (revision go-lifecycle-and-daemon): bare `decision` events (with no `question.asked`) carry no item on `operator.decision` (round trace), preserving `R5.AC11` parity with 0.6.0; `question.answered` events inherit the item of their `question.asked` event. -->
+<!-- assumed (revision go-lifecycle-and-daemon): R1 AC2 and R10 (`bin/factory agents up` starting the daemon), R1 AC3 and R11 (`bin/factory status` telemetry lag line), and R19 (`bin/factory close` open-session warnings) are already governed by `factory-agents`, `factory-status`, and `factory-close` respectively; they are retired here and reserved without renumbering. R5 AC13 to R5 AC15 (synthesizing a missed question from a Markdown decision line) are retired and reserved because `event-log` enforces that every `question.answered` has a prior `question.asked` event in `board/events.jsonl`. -->
+<!-- assumed (revision go-lifecycle-and-daemon): whether event-log and live-sample records pass through a spool file or are exported directly in memory is left open for `otel-core-and-exporter` and `script-event-hooks` to decide in design; every criterion here states what the collector receives and what state files persist. -->
+<!-- assumed (revision of item F): `factory.agents` emits one point per agent of `team.tsv` with value 1, `agent.name`, `agent.role`, and `agent.status`, plus a zero-closing point when a series disappears (`R3.AC11`). -->
+<!-- assumed (revision of item F): `gen_ai.client.token.usage` observes all four token counts (`input`, `output`, `cache_read`, `cache_creation`), where `input` already includes cached tokens. `factory.cost.usd` is a monotonic delta sum (negative costs clamped to 0) adding pi per-response costs and ended Claude Code `cost-state` deltas (attributed to the session's last response item, with no `gen_ai.request.model`). -->
 
 ## Requirements
 
 ### R1 Nothing changes while telemetry is disabled
 
-**User Story:** As an operator who does not use telemetry, I want the scripts of the factory to behave as they do today, so that this feature costs me nothing.
+**User Story:** As an operator who does not use telemetry, I want the telemetry lifecycle and daemon commands to be a no-op when telemetry is disabled, so that this feature costs me nothing.
 
 #### Acceptance Criteria
 
-1. `R1.AC1` WHILE telemetry is disabled, WHEN `bin/telemetry.py --sample` runs, the system SHALL leave `state/telemetry/` as it was, creating, changing and removing no file there.
-   - Acceptance check: with the endpoint unset, a board with items, questions, decisions, findings and signals, and the mock collector listening, a listing of `state/telemetry/` with sizes is the same before and after the run (a missing folder stays missing), and the mock collector has received no request.
-2. `R1.AC2` WHILE telemetry is disabled, WHEN `bin/factory agents up` runs, the system SHALL run no `bin/telemetry.py`.
-   - Acceptance check: with `bin/telemetry.py` of the scratch factory replaced by a stand-in that records each call, `bin/factory agents up` with a stand-in Herdr leaves the stand-in's record empty, with the endpoint unset and with `OTEL_SDK_DISABLED=true`.
-3. `R1.AC3` WHILE telemetry is disabled, WHEN `bin/factory status` runs, the system SHALL print the text that it prints without telemetry.
-   - Acceptance check: the output of `bin/factory status` has no line that starts with `telemetry:`, with the endpoint unset and with `OTEL_SDK_DISABLED=true`; the Go tests of `factory-status` pass.
-4. `R1.AC4` WHILE telemetry is disabled, WHEN `bin/telemetry.py --sample` runs, the system SHALL exit with status 0.
+1. `R1.AC1` WHILE telemetry is disabled, WHEN a live sample or the telemetry daemon start command runs, the system SHALL leave `state/telemetry/` as it was, creating, changing and removing no file there.
+   - Acceptance check: with the endpoint unset (or `OTEL_SDK_DISABLED=true`), an event log with items, questions, decisions, findings and signals, and the mock collector listening, a listing of `state/telemetry/` with sizes is the same before and after the run (a missing folder stays missing), and the mock collector has received no request.
+<!-- reserved: R1.AC2 (bin/factory agents up disabled) is governed by factory-agents R6.AC1. -->
+<!-- reserved: R1.AC3 (bin/factory status disabled) is governed by factory-status R4.AC5. -->
+2. `R1.AC4` WHILE telemetry is disabled, WHEN a live sample or the telemetry daemon start command runs, the system SHALL exit with status 0.
    - Acceptance check: the runs of `R1.AC1` exit 0, with the endpoint unset and with `OTEL_SDK_DISABLED=true`.
 
-### R2 Taking samples
+### R2 Live status sampling and event-log reading
 
-**User Story:** As an operator, I want the state of the round read at regular intervals while the round runs, and on demand, so that the backend follows the round without anyone running a command for it.
+**User Story:** As an operator, I want live machine metrics sampled at regular intervals while event-log records export with exact event times, so that the backend follows both the log and live machine state reliably.
 
 #### Acceptance Criteria
 
-1. `R2.AC1` WHILE telemetry is enabled, WHEN `bin/telemetry.py --sample` runs, the system SHALL take one sample and append its records to the spool.
-   - Acceptance check: in a scratch factory with two items, one question and one Attention line, after `--sample` the spool holds the metric records of R3 with the time of that sample, and `bin/telemetry.py --once` exports them to the mock collector.
-2. `R2.AC2` WHEN `bin/telemetry.py --sample` runs, the system SHALL send no request to the endpoint.
-   - Acceptance check: with the endpoint at a listening mock collector, `--sample` appends records and the mock collector has received no request.
-3. `R2.AC3` WHEN `bin/telemetry.py --once` runs, the system SHALL take no sample.
-   - Acceptance check: in a scratch factory with items and questions and no spool, `--once` exits 0, sends no request, and leaves no `events.jsonl`, no `lifecycle.json` and no `phases.jsonl`.
-4. `R2.AC4` WHILE the daemon runs, the system SHALL take a sample when the daemon starts, and another each time the sample interval has passed since the last one began: 60 seconds, or the seconds that the option `--sample-interval` of `--daemon` gives.
-   - Acceptance check: with `--daemon --interval 0.2 --sample-interval 1`, after 3.5 seconds the mock collector has received `factory.items` points with 3 or 4 distinct times, each at least 0.9 seconds after the one before; with `--daemon --interval 0.2` alone, after 3 seconds it has received them with one time.
-5. `R2.AC5` IF `--sample-interval` is given without `--daemon`, or with a value that is not a finite number greater than 0, THEN the system SHALL exit with status 2 and print its usage on standard error.
-   - Acceptance check: `--once --sample-interval 1`, `--daemon --sample-interval 0` and `--daemon --sample-interval nan` each exit 2, with the usage on standard error and no daemon running after them.
-6. `R2.AC6` IF `bin/factory status --json` exits with a status other than 0, prints no JSON object, or has not ended after 60 seconds, THEN the system SHALL write no record of R3 and R8 for that sample.
-   - Acceptance check: with `bin/factory` replaced by a stand-in that exits 1, then by one that prints `not json`, then by one that sleeps past the limit, each `--sample` appends no metric record and no `factory.attention` log, and the stand-in that sleeps is no longer running when `--sample` returns.
-7. `R2.AC7` IF `bin/factory status --json` fails as in `R2.AC6`, THEN the system SHALL still write the records of R4 to R7 for that sample.
-   - Acceptance check: with the stand-in that exits 1 and a board with a new question, a new decision, a new finding and a new signal, `--sample` appends one `operator.question`, one `operator.decision`, one `review.finding.opened` and one `retro.signal` record.
-8. `R2.AC8` IF `bin/factory status --json` fails as in `R2.AC6`, THEN `bin/telemetry.py --sample` SHALL exit with status 1 and print on standard error one line that names `bin/factory status`, with no Python traceback.
-   - Acceptance check: the three runs of `R2.AC6` each exit 1 with one error line naming `bin/factory status` and no line `Traceback`.
-9. `R2.AC9` WHILE the daemon runs, IF a sample fails, THEN the daemon SHALL keep running and take the next sample at its interval.
-   - Acceptance check: with the stand-in that exits 1, `--daemon --interval 0.2 --sample-interval 1` is still running after 2.5 seconds; once the stand-in is replaced by the real `bin/factory`, `factory.items` points reach the mock collector with no other command.
+1. `R2.AC1` WHILE telemetry is enabled, WHEN a live sample runs, the system SHALL read live machine state in-process through `internal/status` and produce the live-state gauges (`factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`) and any new `factory.attention` logs.
+   - Acceptance check: in a scratch factory with agents, a held lock, and an Attention line, a live sample produces those live-state gauges and `factory.attention` log and delivers them to the mock collector.
+2. `R2.AC2` WHEN a live sample runs standalone (outside an export cycle), the system SHALL send no request to the endpoint.
+   - Acceptance check: running a standalone live sample against a listening mock collector produces the live-state records while the mock collector receives no request until an export cycle runs.
+3. `R2.AC3` WHEN a single export cycle runs (outside the daemon), the system SHALL run no live status reading (`internal/status`) and make no Herdr call.
+   - Acceptance check: running an export cycle on a scratch factory with a fake Herdr exports event-log records and session spans while invoking zero Herdr calls and producing no live-state gauges (`factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.attention.count`).
+4. `R2.AC4` WHILE the daemon runs, the system SHALL take a live sample when the daemon starts, and another each time the sample interval has passed since the last one began: 60 seconds, or the seconds that `--sample-interval` gives.
+   - Acceptance check: with an injected clock and `--sample-interval 1`, advancing the clock across 3.5 seconds yields live-state gauge points at 3 or 4 distinct times spaced by at least 1 second; with the default sample interval over 3 seconds, only the initial live sample runs.
+5. `R2.AC5` IF `--sample-interval` is given without starting the daemon, or with a value that is not a finite number greater than 0, THEN the system SHALL exit with status 2 and print its usage on standard error.
+   - Acceptance check: passing `--sample-interval 1` to a non-daemon mode, or passing `--sample-interval 0` or `--sample-interval nan` to the daemon command, exits 2 with usage on standard error and starts no daemon.
+6. `R2.AC6` IF the in-process `internal/status` reading fails or has not ended after 60 seconds, THEN the system SHALL produce no live-state gauges (`factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`) and no `factory.attention` log for that sample.
+   - Acceptance check: with an injected failing status reader (error, invalid `FACTORY_LOW_DISK_GB`, or hanging past 60 seconds on the injected clock), the live sample produces no live-state gauges and no `factory.attention` log and cancels the hanging call cleanly.
+7. `R2.AC7` IF the live status reading fails as in `R2.AC6`, THEN the system SHALL still export the event-log records of `R3` (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`) and `R4` to `R7`.
+   - Acceptance check: with the failing status reader and a `board/events.jsonl` holding phase transitions, a question, a decision, a finding, and a signal, the system still exports those `item.phase`, `operator.question`, `operator.decision`, `review.finding.opened`, `retro.signal`, and event-log gauge records.
+8. `R2.AC8` IF the live status reading fails as in `R2.AC6` during a standalone sample command, THEN the command SHALL exit with status 1 and print on standard error one line that names `factory status`, with no stack trace.
+   - Acceptance check: each failure case of `R2.AC6` exits 1 with one stderr line naming `factory status` and no `goroutine` stack trace.
+9. `R2.AC9` WHILE the daemon runs, IF a live sample fails, THEN the daemon SHALL keep running and take the next live sample at its next sample interval.
+   - Acceptance check: with a status reader that fails on the first tick and succeeds on the second tick on the injected clock, the daemon stays running and exports `factory.agents` and `factory.disk.free_gb` on the second tick.
 
 ### R3 Gauges of the factory
 
 **User Story:** As an operator, I want the numbers of the round as time series in my backend, so that I can see at a glance where items wait, how busy the team is, and what holds the round.
 
-Each metric is a gauge of spool record version 1, named and measured as this table says. Its values come from the answer of `bin/factory status --json` of that sample, and `factory.disk.min_free_gb` from the disk limit.
+Each metric is a gauge named and measured as this table says. `factory.items`, `factory.questions.blocking`, and `factory.questions.non_blocking` come from `board/events.jsonl` at exact event times; `factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, and `factory.attention.count` come from each live sample (`internal/status`).
 
-| Metric | Unit | One point for each | Attributes of a point | Value |
-| --- | --- | --- | --- | --- |
-| `factory.items` | `{item}` | phase that has at least one item | `factory.item.phase` | the number of items in that phase |
-| `factory.agents` | `{agent}` | agent of `team.tsv` | `agent.name`, `agent.role` (when its row has a role), `agent.status` | 1 |
-| `factory.questions.blocking` | `{question}` | sample | none | the number of blocking questions |
-| `factory.questions.non_blocking` | `{question}` | sample | none | the number of non-blocking questions |
-| `factory.lock.held_seconds` | `s` | resource held | `lock.resource`, `lock.held_by` | the seconds since the holder took the resource |
-| `factory.disk.free_gb` | `GBy` | sample | none | the free space of the disk of the factory folder, in gigabytes |
-| `factory.disk.min_free_gb` | `GBy` | sample | none | the disk limit |
-| `factory.attention.count` | `{line}` | sample | none | the number of Attention lines |
+| Metric | Unit | Source | One point for each | Attributes of a point | Value |
+| --- | --- | --- | --- | --- | --- |
+| `factory.items` | `{item}` | `board/events.jsonl` | phase that has at least one item | `factory.item.phase` | the number of items in that phase |
+| `factory.agents` | `{agent}` | live sample | agent of `team.tsv` | `agent.name`, `agent.role` (when its row has a role), `agent.status` | 1 |
+| `factory.questions.blocking` | `{question}` | `board/events.jsonl` | question count change (and log start) | none | the number of open blocking questions |
+| `factory.questions.non_blocking` | `{question}` | `board/events.jsonl` | question count change (and log start) | none | the number of open non-blocking questions |
+| `factory.lock.held_seconds` | `s` | live sample | resource held | `lock.resource`, `lock.held_by` | the seconds since the holder took the resource |
+| `factory.disk.free_gb` | `GBy` | live sample | live sample | none | the free space of the disk of the factory folder, in gigabytes |
+| `factory.disk.min_free_gb` | `GBy` | live sample | live sample | none | the disk limit |
+| `factory.attention.count` | `{line}` | live sample | live sample | none | the number of Attention lines |
 
 #### Acceptance Criteria
 
-1. `R3.AC1` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.items` point for each phase that at least one item is in, with that phase as `factory.item.phase` and the number of items in it as value.
-   - Acceptance check: with items whose phases in `bin/factory status --json` are `spec` (two items), `round 0` (one item) and an unrecognized phase (one item), the exported points are `spec` 2, `round_0` 1 and `other` 1, and no other.
-2. `R3.AC2` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.agents` point for each agent of that answer, with its name as `agent.name`, its role as `agent.role` when it has one, its status as `agent.status`, and the value 1.
-   - Acceptance check: with a team `t-spec` (role `spec`), `t-impl` (role `implementer`) and `t-rev` (role `reviewer`), and a stand-in Herdr that reports `t-spec` `working` and `t-impl` `idle`, the points are (`t-spec`, `spec`, `working`, 1), (`t-impl`, `implementer`, `idle`, 1) and (`t-rev`, `reviewer`, `not running`, 1), and no other; after `t-spec` turns `idle`, the next sample writes (`t-spec`, `spec`, `working`, 0) once, by `R3.AC11`, and (`t-spec`, `spec`, `idle`, 1).
-3. `R3.AC3` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.questions.blocking` point whose value is the number of blocking questions in that answer.
-   - Acceptance check: with two open blocking questions and one open non-blocking question, the point is 2; with none, it is 0.
-4. `R3.AC4` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.questions.non_blocking` point whose value is the number of non-blocking questions in that answer.
-   - Acceptance check: with the questions of `R3.AC3`, the point is 1; with none, it is 0.
-5. `R3.AC5` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.lock.held_seconds` point for each resource held in the lock folder of the factory, with `lock.resource`, `lock.held_by` (`this factory` or `another factory`, as `bin/factory status` says it), and the seconds since the time of its holder's owner line as value.
-   - Acceptance check: with a lock folder of the scratch factory where the test wrote a held lock whose owner line says it was taken 120 seconds before the sample, the point has its resource name, `this factory`, and a value of at least 120 and at most 120 plus the seconds the test measured around the sample.
-6. `R3.AC6` IF the owner line of a held resource has no time that can be read, THEN the system SHALL write no `factory.lock.held_seconds` point for that resource.
-   - Acceptance check: a held lock whose owner file holds `unsigned` gives no point, and the points of the other metrics are written.
-7. `R3.AC7` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.disk.free_gb` point whose value is the free space that the answer gives.
-   - Acceptance check: the value is within 1 of the free gigabytes that the test reads for the scratch factory's disk just before and after the sample.
-8. `R3.AC8` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.attention.count` point whose value is the number of Attention lines of the answer.
+1. `R3.AC1` WHEN an export cycle reads an event of `board/events.jsonl` that adds an item or changes an item's phase, the system SHALL export one `factory.items` point for each phase that at least one item is in, with that phase as `factory.item.phase` and the number of items in it as value, timestamped at that event's time.
+   - Acceptance check: after `board/events.jsonl` puts two items in `spec` and one in `round 0`, the exported `factory.items` points at the last transition time are `spec` = 2 and `round_0` = 1, with `timeUnixNano` equal to that event's `at`.
+2. `R3.AC2` WHEN a live sample has the `internal/status` reading, the system SHALL export one `factory.agents` point for each agent of that reading, with its name as `agent.name`, its role as `agent.role` when it has one, its status as `agent.status`, and the value 1.
+   - Acceptance check: with a team `t-spec` (role `spec`), `t-impl` (role `implementer`), and `t-rev` (role `reviewer`), and a fake Herdr reporting `t-spec` `working` and `t-impl` `idle`, the points are (`t-spec`, `spec`, `working`, 1), (`t-impl`, `implementer`, `idle`, 1), and (`t-rev`, `reviewer`, `not running`, 1); after `t-spec` turns `idle`, the next sample writes (`t-spec`, `spec`, `working`, 0) once, by `R3.AC11`, and (`t-spec`, `spec`, `idle`, 1).
+3. `R3.AC3` WHEN an export cycle reads `board/events.jsonl` (at log start or on a `question.asked` or `question.answered` event), the system SHALL export one `factory.questions.blocking` point whose value is the number of open blocking questions after that event, timestamped at that event's time.
+   - Acceptance check: after `log.opened` and two blocking `question.asked` events and one non-blocking `question.asked` event, the points for `factory.questions.blocking` are 0, 1, and 2 at those exact event times; after answering both blocking questions, the count returns to 0 at the answer event times.
+4. `R3.AC4` WHEN an export cycle reads `board/events.jsonl` (at log start or on a `question.asked` or `question.answered` event), the system SHALL export one `factory.questions.non_blocking` point whose value is the number of open non-blocking questions after that event, timestamped at that event's time.
+   - Acceptance check: with the events of `R3.AC3`, the points for `factory.questions.non_blocking` are 0 at `log.opened` and 1 at the non-blocking `question.asked` event time.
+5. `R3.AC5` WHEN a live sample has the `internal/status` reading, the system SHALL export one `factory.lock.held_seconds` point for each resource held in the lock folder of the factory, with `lock.resource`, `lock.held_by` (`this factory` or `another factory`, as `internal/status` reports it), and the seconds since the time of its holder's owner line as value.
+   - Acceptance check: with a lock folder where a held lock's owner line is 120 seconds before the injected clock, the point carries the resource name, `this factory`, and value 120.
+6. `R3.AC6` IF the owner line of a held resource has no time that can be read, THEN the system SHALL export no `factory.lock.held_seconds` point for that resource.
+   - Acceptance check: a held lock whose owner file holds `unsigned` gives no `factory.lock.held_seconds` point, while the other live gauges are exported.
+7. `R3.AC7` WHEN a live sample has the `internal/status` reading, the system SHALL export one `factory.disk.free_gb` point whose value is the free space that the reading gives.
+   - Acceptance check: with an injected disk probe returning `42.5`, the exported `factory.disk.free_gb` point equals `42.5`.
+8. `R3.AC8` WHEN a live sample has the `internal/status` reading, the system SHALL export one `factory.attention.count` point whose value is the number of Attention lines of the reading.
    - Acceptance check: with a dirty resource and a disk below its limit (`FACTORY_LOW_DISK_GB` above the free space), the value is 2; without them, 0.
-9. `R3.AC9` The system SHALL give each metric of R3 the unit that the table of R3 gives it.
-   - Acceptance check: each exported metric of a sample has the `unit` of the table.
-10. `R3.AC10` The system SHALL give every metric point of a sample the time of that sample.
-    - Acceptance check: all points of one `--sample` have one `timeUnixNano`, not before the test's clock reading just before the run and not after the one just after it.
-11. `R3.AC11` WHEN a point that the previous sample wrote for a metric and its attributes has no counterpart in the sample that follows, the system SHALL write that point once with the value 0.
-    - Acceptance check: after a sample with one item in `spec` and a lock held, the item moved to `review` and the lock removed, the next sample writes `factory.items` `spec` 0 and `factory.lock.held_seconds` 0 for that resource; the sample after it writes neither.
-12. `R3.AC12` WHEN a sample has the answer of `bin/factory status --json`, the system SHALL write one `factory.disk.min_free_gb` point whose value is the disk limit.
-    - Acceptance check: with `FACTORY_LOW_DISK_GB=35` in the environment of `--sample`, the point is 35; with it unset, 20; with it empty, 20.
+9. `R3.AC9` The system SHALL give each metric of `R3` the unit that the table of `R3` gives it.
+   - Acceptance check: each exported metric of `R3` carries the `unit` listed in the table.
+10. `R3.AC10` The system SHALL give each event-derived gauge point (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`) the timestamp of its `board/events.jsonl` event, and each live-sample gauge point (`factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count`) the time of its live sample.
+    - Acceptance check: event-derived gauge points arrive with the exact `timeUnixNano` of their `board/events.jsonl` events, and all live-sample gauge points of one live sample arrive with one `timeUnixNano` equal to the injected clock time when that live sample began.
+11. `R3.AC11` WHEN a gauge series that previously had a non-zero point has no counterpart at the next transition (for `factory.items`) or the next live sample (for `factory.agents` and `factory.lock.held_seconds`), the system SHALL emit that point once with the value 0.
+    - Acceptance check: when the only item in `spec` moves to `review` at `t1`, `factory.items` emits `spec` = 0 at `t1` and not again at `t2`; when a held lock is released before the next live sample, `factory.lock.held_seconds` emits 0 once for that resource and not on the sample after it.
+12. `R3.AC12` WHEN a live sample has the `internal/status` reading, the system SHALL export one `factory.disk.min_free_gb` point whose value is the disk limit.
+    - Acceptance check: with `FACTORY_LOW_DISK_GB=35`, the point is 35; with it unset or empty, 20.
 
 ### R4 How long each item stayed in each phase
 
@@ -185,23 +145,22 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R4.AC1` WHEN a sample finds an item in a phase other than the last one the transition log holds for it, the system SHALL write one span named `item.phase` for the phase the item left.
-   - Acceptance check: after a sample with item `A` in `spec`, a second sample with the Phase cell of `A` changed to `round 0 (design)` appends exactly one `item.phase` record; a third sample with nothing changed appends none.
+1. `R4.AC1` WHEN an export cycle reads an event in `board/events.jsonl` that moves an item to a phase different from its previous phase in the phase timeline, the system SHALL export one span named `item.phase` for the phase the item left.
+   - Acceptance check: after `board/events.jsonl` adds item `A` (`queued`), assigns `requirements` (`spec`), assigns `design` (still `spec`), and assigns `round0` (`round_0`), the export cycle emits one `item.phase` span for `queued` and one for `spec`, and none for the intra-phase `design` assignment; a second export cycle with nothing appended emits none.
 2. `R4.AC2` The system SHALL give each `item.phase` span the attribute `factory.item.phase`, the phase that the item left.
-   - Acceptance check: the span of `R4.AC1` has `factory.item.phase` = `spec`; after the cell becomes `implementation`, the next span has `round_0`.
+   - Acceptance check: the spans of `R4.AC1` carry `factory.item.phase` = `queued` and `spec`; after `A` enters `implementation`, the next span carries `round_0`.
 3. `R4.AC3` The system SHALL give each `item.phase` span the attribute `factory.item.next_phase`, the phase that the item entered.
-   - Acceptance check: the span of `R4.AC1` has `factory.item.next_phase` = `round_0`.
-4. `R4.AC4` The system SHALL give each `item.phase` span as start the time of the line of the transition log by which the item entered that phase, and as end the time of the line by which it left it.
-   - Acceptance check: the test reads the clock just before and after each `--sample`, each a separate run; the exported start lies between the readings around the first sample, the end between those around the sample that found the change, and both are the times of the two lines that the transition log holds for `A`.
+   - Acceptance check: the `spec` span of `R4.AC1` carries `factory.item.next_phase` = `round_0`.
+4. `R4.AC4` The system SHALL give each `item.phase` span as start the timestamp of the `board/events.jsonl` event by which the item entered that phase, and as end the timestamp of the event by which it left it.
+   - Acceptance check: with `A` entering `spec` at `t1` and entering `round_0` at `t2` in `board/events.jsonl`, the exported `item.phase` span for `spec` has `startTimeUnixNano` equal to `t1` and `endTimeUnixNano` equal to `t2`.
 5. `R4.AC5` The system SHALL name in each `item.phase` record the item it is about.
    - Acceptance check: the span of `R4.AC1` is exported with the `traceId` of item `A` that `otel-core-and-exporter` defines.
-6. `R4.AC6` The system SHALL give each `item.phase` span the boolean attribute `factory.item.phase.entry_seen`: true for a phase whose entry a sample saw, false for the phase in which the first sample that found the item found it.
-   - Acceptance check: in `R4.AC2`, the `spec` span has `false` and the `round_0` span has `true`.
+6. `R4.AC6` The system SHALL give each `item.phase` span the boolean attribute `factory.item.phase.entry_seen`, set to `true` for every phase whose entry event is recorded in `board/events.jsonl`.
+   - Acceptance check: every `item.phase` span exported from `board/events.jsonl` carries `factory.item.phase.entry_seen` = `true`.
 7. `R4.AC7` The system SHALL make each `item.phase` span a child of the root span of its item.
-   - Acceptance check: after the export of the spans of `R4.AC2` and of the root span of item `A`, the `parentSpanId` of each `item.phase` span is the `spanId` of that root span.
-8. `R4.AC8` IF the sampler state is reset as `R9.AC3` says, THEN the system SHALL write no `item.phase` span and no line of the transition log for an item whose phase is the last one the transition log holds for it.
-   - Acceptance check: after a sample with `A` in `spec`, `lifecycle.json` replaced by `not json` and a second sample with nothing changed, the second sample appends no `item.phase` record and the transition log still has one line for `A`; a third sample with `A` in `implementation` gives an `item.phase` span for `spec` with `factory.item.phase.entry_seen` = `false` and the start of the first sample.
-
+   - Acceptance check: after the export of the spans of `R4.AC1` and of the root span of item `A`, the `parentSpanId` of each `item.phase` span equals the `spanId` of that root span.
+8. `R4.AC8` IF the lifecycle state is reset (as `R9.AC3` says) and `board/events.jsonl` is re-read, THEN the system SHALL derive the same deterministic `spanId` for each `item.phase` span from the round identifier, item, entry timestamp, and phase.
+   - Acceptance check: exporting `board/events.jsonl`, corrupting the lifecycle state file so it is renamed to `.bad`, and exporting again produces the exact same `spanId`, `startTimeUnixNano`, and `endTimeUnixNano` for each `item.phase` span.
 9. `R4.AC9` The system SHALL give each `item.phase` span the attribute `factory.item.id`, the item it is about.
    - Acceptance check: the `item.phase` span of `R4.AC1` carries `factory.item.id` = `A`, the item whose `traceId` it has.
 
@@ -211,36 +170,31 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R5.AC1` WHEN a sample finds a question line whose number no earlier sample recorded, from a question line or from a decision line, the system SHALL write one log with the attribute `event.name` = `operator.question`.
-   - Acceptance check: a board with one question under Blocking and one under Non-blocking gives two `operator.question` logs after one sample, and none after a second sample.
-2. `R5.AC2` The system SHALL give each `operator.question` log of a question line the attributes `operator.question.number`, the number of its line, and the boolean `operator.question.blocking`, true for a line under `### Blocking`.
-   - Acceptance check: the logs of `R5.AC1` carry their numbers, and `true` and `false`.
-3. `R5.AC3` The system SHALL give each `operator.question` log of a question line the boolean attribute `operator.question.by_default`, true for a line that says `Decided by default:` and false for any other.
-   - Acceptance check: a non-blocking line with `Decided by default: A` has `true`; the blocking line of `R5.AC1` has `false`.
-4. `R5.AC4` The system SHALL give each `operator.question` log of a question line the asked time of its line as its time, or the time of the sample for a line that has no asked time.
-   - Acceptance check: a question asked `2026-12-04 09:30` is exported with the `timeUnixNano` of that local time; a line `- **7** — text` is exported with the time of its sample.
-5. `R5.AC5` The system SHALL name in each `operator.question` log of a question line the item of its line that is an item of `## Items`, and no item for any other line.
-   - Acceptance check: a question of item `A` is exported with the `traceId` of item `A`; one of `all` with the `traceId` of the round.
-6. `R5.AC6` The system SHALL put the text of a question line in the content of its log, under the name `operator.question.text`.
-   - Acceptance check: a question whose text holds a marker is exported in `full` capture with `operator.question.text` holding the marker; in `metadata` capture no received body holds the marker.
-7. `R5.AC7` WHEN a sample finds a decision line that no earlier sample recorded, the system SHALL write one log with `event.name` = `operator.decision` and, when the line names its question, `operator.question.number`.
-   - Acceptance check: a decision line `- 2026-12-04 10:15 — question 3 (asked 2026-12-04 09:30): A (as recommended)` gives one `operator.decision` log with `operator.question.number` = `3` after one sample, and none after a second sample.
-8. `R5.AC8` WHEN the asked time of a decision is known, from its decision line or else from the question line with its number that an earlier sample recorded, the system SHALL give its log the integer attribute `wait_seconds`, the seconds from the asked time to the decided time.
-   - Acceptance check: the log of `R5.AC7` has `wait_seconds` = 2700; a decision line of question 5 without `(asked …)`, after a sample that recorded question 5 asked `2026-12-04 09:00` and decided `2026-12-04 09:20`, has `wait_seconds` = 1200; a decision line without `(asked …)` of a question that no sample recorded has no `wait_seconds`.
-9. `R5.AC9` WHEN a decision line has a mark, the system SHALL give its log the attribute `operator.decision.outcome`: `as recommended` or `changed`.
-   - Acceptance check: the log of `R5.AC7` has `as recommended`; a line ending `(changed)` has `changed`; a line without a mark has no such attribute.
-10. `R5.AC10` The system SHALL give each `operator.decision` log the decided time of its line as its time.
-    - Acceptance check: the log of `R5.AC7` is exported with the `timeUnixNano` of `2026-12-04 10:15`, local time.
-11. `R5.AC11` The system SHALL name in each `operator.decision` log the item with which an earlier sample recorded the question it names, and no item for a decision whose question no sample recorded with an item of `## Items`.
-    - Acceptance check: after a sample that recorded question 3 of item `A`, a decision of question 3 is exported with the `traceId` of item `A`; a decision of a question that no sample recorded has the `traceId` of the round.
-12. `R5.AC12` The system SHALL put the text of a decision line in the content of its log, under the name `operator.decision.text`.
-    - Acceptance check: a decision whose text holds a marker is exported in `full` capture with `operator.decision.text` holding the marker; in `metadata` capture no received body holds the marker.
-13. `R5.AC13` WHEN a sample finds a decision line that names a question whose number no sample recorded, from a question line or from a decision line, the system SHALL write one `operator.question` log with that number.
-    - Acceptance check: a first sample of a board with the decision line of `R5.AC7` and no question line gives one `operator.question` log with `operator.question.number` = `3` and one `operator.decision` log; a question line `- **3** …` that appears afterwards gives no other `operator.question` log.
-14. `R5.AC14` The system SHALL give the `operator.question` log of `R5.AC13` the asked time of the decision line as its time, or its decided time when the line has no asked time.
-    - Acceptance check: the question log of `R5.AC13` has the `timeUnixNano` of `2026-12-04 09:30`, local time; with a decision line without `(asked …)`, it has the time of the decision.
-15. `R5.AC15` The system SHALL give the `operator.question` log of `R5.AC13` neither `operator.question.blocking` nor `operator.question.by_default`.
-    - Acceptance check: the question log of `R5.AC13` has neither attribute; the logs of `R5.AC2` and `R5.AC3` still have both.
+1. `R5.AC1` WHEN an export cycle reads a `question.asked` event from `board/events.jsonl` that no earlier cycle exported, the system SHALL export one log with the attribute `event.name` = `operator.question`.
+   - Acceptance check: a `board/events.jsonl` with one blocking `question.asked` and one non-blocking `question.asked` exports two `operator.question` logs in the first cycle and none in a second cycle.
+2. `R5.AC2` The system SHALL give each `operator.question` log the attributes `operator.question.number` (the question number as a string) and the boolean `operator.question.blocking`.
+   - Acceptance check: the logs of `R5.AC1` carry their string numbers (`"1"`, `"2"`), and `true` and `false`.
+3. `R5.AC3` The system SHALL give each `operator.question` log the boolean attribute `operator.question.by_default`, `true` when `question.asked` has a non-empty `default` field and `false` otherwise.
+   - Acceptance check: a non-blocking `question.asked` with `"default": "A"` has `true`; the blocking `question.asked` without `default` has `false`.
+4. `R5.AC4` The system SHALL give each `operator.question` log the timestamp `at` of its `question.asked` event as its time.
+   - Acceptance check: a `question.asked` event at `2026-12-04T09:30:12.345Z` is exported with `timeUnixNano` equal to that exact UTC timestamp.
+5. `R5.AC5` The system SHALL name in each `operator.question` log the `item` of its `question.asked` event when present, and no item when absent.
+   - Acceptance check: a `question.asked` event for item `A` arrives with the `traceId` of item `A`; one with no item arrives with the `traceId` of the round.
+6. `R5.AC6` The system SHALL put the question text of `question.asked` in the content of its log, under the name `operator.question.text`.
+   - Acceptance check: a `question.asked` event whose question holds a marker arrives in `full` capture with `operator.question.text` holding the marker; in `metadata` capture no received body holds the marker.
+7. `R5.AC7` WHEN an export cycle reads a `question.answered` or `decision` event from `board/events.jsonl` that no earlier cycle exported, the system SHALL export one log with `event.name` = `operator.decision` and, for `question.answered`, `operator.question.number`.
+   - Acceptance check: a `question.answered` event for question 3 and a bare `decision` event export two `operator.decision` logs in the first cycle (the first with `operator.question.number` = `"3"`, the second without it) and none in a second cycle.
+8. `R5.AC8` WHEN exporting a `question.answered` event, the system SHALL give its `operator.decision` log the integer attribute `wait_seconds`, the whole seconds from the timestamp of its `question.asked` event to the timestamp of the `question.answered` event.
+   - Acceptance check: question 3 asked at `09:30:00Z` and answered at `10:15:00Z` yields `wait_seconds` = `2700`; a bare `decision` event carries no `wait_seconds`.
+9. `R5.AC9` WHEN exporting a `question.answered` event, the system SHALL give its `operator.decision` log the attribute `operator.decision.outcome`: `changed` when `changed` is `true`, and `as recommended` otherwise.
+   - Acceptance check: an answer with `changed` false or absent carries `as recommended`; an answer with `changed` true carries `changed`; a bare `decision` carries no `operator.decision.outcome`.
+10. `R5.AC10` The system SHALL give each `operator.decision` log the timestamp `at` of its `question.answered` or `decision` event as its time.
+    - Acceptance check: the answer at `2026-12-04T10:15:05.500Z` arrives with `timeUnixNano` equal to that exact UTC timestamp.
+11. `R5.AC11` The system SHALL name in each `operator.decision` log of a `question.answered` event the `item` of its `question.asked` event when present, and no item for a `question.answered` event whose question had no item or for a bare `decision` event.
+    - Acceptance check: answering question 3 of item `A` arrives with the `traceId` of item `A`; answering a round-level question or recording a bare `decision` arrives with the `traceId` of the round.
+12. `R5.AC12` The system SHALL put the answer text (for `question.answered`) or decision text (for `decision`) in the content of its log, under the name `operator.decision.text`.
+    - Acceptance check: an answer or decision holding a marker arrives in `full` capture with `operator.decision.text` holding the marker; in `metadata` capture no received body holds the marker.
+<!-- reserved: R5.AC13, R5.AC14, and R5.AC15 (synthesizing a missed operator.question from a Markdown decision line) are retired because event-log enforces that every question.answered in board/events.jsonl has a prior question.asked event. -->
 
 ### R6 Findings of the reviews
 
@@ -248,24 +202,24 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHEN a finding opens, the system SHALL write one log with `event.name` = `review.finding.opened`, naming the item of the board.
-   - Acceptance check: the board of item `A` with the template's row and two open findings, `0.1` and `0.2`, gives two `review.finding.opened` logs with the `traceId` of item `A` after one sample, and none after a second sample.
-2. `R6.AC2` The system SHALL give each `review.finding.opened` and `review.finding.closed` log the attributes `review.finding.id`, `review.finding.severity`, `review.finding.owner` and `review.finding.state`, from the cells Finding, Severity and Owner and the state of its row.
-   - Acceptance check: a row `| 1.2 | major | … | wf-impl | open |` is exported with `1.2`, `major`, `wf-impl` and `open`; once its State cell reads `closed @ abc1234`, its closing log has `closed`.
-3. `R6.AC3` WHEN a finding closes, the system SHALL write one log with `event.name` = `review.finding.closed`, naming the item of the board.
-   - Acceptance check: after the State cell of `0.1` changes from `open` to `closed @ abc1234`, the next sample writes one `review.finding.closed` log for `0.1` and none for `0.2`; a row first seen as `left: out of scope` gives one `review.finding.opened` and one `review.finding.closed` log in that sample.
-4. `R6.AC4` The system SHALL give the severity `WARN` to a `review.finding.opened` log of a `blocker` or a `major` whose state is `open`, and `INFO` to any other log of a finding.
-   - Acceptance check: the opening log of an open major, the closing log of the same major, and the opening log of an open minor arrive with `severityText` `WARN`, `INFO` and `INFO`.
-5. `R6.AC5` The system SHALL put the What cell of a finding row in the content of its logs, under the name `review.finding.text`.
-   - Acceptance check: a finding whose What holds a marker is exported in `full` capture with `review.finding.text` holding the marker; in `metadata` capture no received body holds the marker.
-6. `R6.AC6` The system SHALL give each log of a finding the time of the sample that wrote it.
-   - Acceptance check: the test reads the clock just before and after each `--sample`; the `timeUnixNano` of the opening log of `0.1` lies between the readings around the first sample, and that of its closing log between those around the sample that found it closed.
-7. `R6.AC7` WHEN a finding closes and an earlier sample wrote its last `review.finding.opened` log, the system SHALL give its `review.finding.closed` log the integer attribute `review.finding.resolution_seconds`, the seconds from the time of that opening log to the time of the closing log.
-   - Acceptance check: the closing log of `0.1` has `review.finding.resolution_seconds` equal to its time minus the time of its opening log, in whole seconds; the closing log of the row first seen as `left: out of scope` has no such attribute.
-8. `R6.AC8` WHEN the Finding cell of a finding row has a round, the system SHALL give each log of that finding the integer attribute `review.round`, its round.
-   - Acceptance check: the logs of `0.1` have `review.round` = 0 and those of `1.2` have 1; a finding `x1` has no `review.round`.
-9. `R6.AC9` WHEN a sample finds a finding row in a state other than `open` while the last state recorded for it is another state other than `open`, the system SHALL write no log for it.
-   - Acceptance check: after `0.1` was closed, a State cell changed from `closed @ abc1234` to `left: duplicate` gives no log in the next sample; a change back to `open` gives one `review.finding.opened` log.
+1. `R6.AC1` WHEN an export cycle reads a `review.round` event in `board/events.jsonl` with one or more entries in `findings`, the system SHALL export one log with `event.name` = `review.finding.opened` per finding, naming the event's item when present.
+   - Acceptance check: a `review.round` on item `A` with two findings `0.1` and `0.2` exports two `review.finding.opened` logs with the `traceId` of item `A` in the first cycle, and none in a second cycle.
+2. `R6.AC2` The system SHALL give each `review.finding.opened` and `review.finding.closed` log the attributes `review.finding.id`, `review.finding.severity`, `review.finding.owner`, and `review.finding.state` (`open` when opened, `closed` when closed by `review.round` `closes` or `finding.closed`, and `left` when left by `finding.left`).
+   - Acceptance check: finding `1.2` (`major`, owner `wf-impl`) exports with `1.2`, `major`, `wf-impl`, and `open`; when closed by `finding.closed`, its closing log carries `closed`; when left by `finding.left`, its closing log carries `left`.
+3. `R6.AC3` WHEN an export cycle reads a finding closure (`review.round` `closes`, `finding.closed`, or `finding.left`) in `board/events.jsonl`, the system SHALL export one log with `event.name` = `review.finding.closed`, naming the event's item when present.
+   - Acceptance check: closing `0.1` in a subsequent `review.round` (leaving `0.2` open) exports one `review.finding.closed` log for `0.1` and none for `0.2`; leaving `0.2` with `finding.left` exports one `review.finding.closed` log with state `left`.
+4. `R6.AC4` The system SHALL give the severity `WARN` to a `review.finding.opened` log of a `blocker` or a `major`, and `INFO` to any other log of a finding.
+   - Acceptance check: the opening log of a `major`, the closing log of that `major`, and the opening log of a `minor` arrive with `severityText` `WARN`, `INFO`, and `INFO`.
+5. `R6.AC5` The system SHALL put the finding's `title` in the content of its logs, under the name `review.finding.text`.
+   - Acceptance check: a finding whose `title` holds a marker arrives in `full` capture with `review.finding.text` holding the marker; in `metadata` capture no received body holds the marker.
+6. `R6.AC6` The system SHALL give each log of a finding the timestamp `at` of the `board/events.jsonl` event that opened or closed it.
+   - Acceptance check: the opening log of `0.1` carries the exact `timeUnixNano` of its `review.round` event, and its closing log carries the exact `timeUnixNano` of the event that closed or left it.
+7. `R6.AC7` WHEN exporting a `review.finding.closed` log, the system SHALL give it the integer attribute `review.finding.resolution_seconds`, the whole seconds from the timestamp of the `review.round` event that opened that finding to the timestamp of the event that closed or left it.
+   - Acceptance check: finding `0.1` opened at `10:00:00Z` and closed at `10:05:30Z` arrives with `review.finding.resolution_seconds` = `330`.
+8. `R6.AC8` The system SHALL give each log of a finding the integer attribute `review.round`, the round number of the `review.round` event that opened it.
+   - Acceptance check: the logs of `0.1` carry `review.round` = `0` and those of `1.2` carry `review.round` = `1`.
+9. `R6.AC9` IF `board/events.jsonl` contains an invalid finding event (such as a `finding.closed` or `finding.left` naming a finding that is not open), THEN the system SHALL skip it and emit no log for it.
+   - Acceptance check: an invalid `finding.left` after `0.1` was already closed produces zero `review.finding.closed` logs while valid events around it still export.
 
 ### R7 Signals of the retrospective
 
@@ -273,93 +227,64 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R7.AC1` WHEN a sample finds a signal line that no earlier sample recorded, the system SHALL write one log with `event.name` = `retro.signal`, naming no item.
-   - Acceptance check: `RETRO.md` with two signal lines and, under Signals, the template's explanation line, gives two `retro.signal` logs with the `traceId` of the round after one sample, and none after a second sample.
-2. `R7.AC2` The system SHALL give each `retro.signal` log the attributes `retro.who` and `retro.source`, the second and the last field of its line.
-   - Acceptance check: `- 2026-12-04 11:00 · wf-spec · proof ran twice · board/D` is exported with `retro.who` = `wf-spec` and `retro.source` = `board/D`.
-3. `R7.AC3` The system SHALL give each `retro.signal` log the time of its line as its time.
-   - Acceptance check: the log of `R7.AC2` has the `timeUnixNano` of `2026-12-04 11:00`, local time.
-4. `R7.AC4` The system SHALL put the fact of a signal line, its third field, in the content of its log, under the name `retro.fact`.
-   - Acceptance check: a fact that holds a marker is exported in `full` capture with `retro.fact` holding the marker; in `metadata` capture no received body holds the marker.
+1. `R7.AC1` WHEN an export cycle reads a `signal` event from `board/events.jsonl` that no earlier cycle exported, the system SHALL export one log with `event.name` = `retro.signal`, naming no item.
+   - Acceptance check: `board/events.jsonl` with two `signal` events exports two `retro.signal` logs with the `traceId` of the round in the first cycle, and none in a second cycle.
+2. `R7.AC2` The system SHALL give each `retro.signal` log the attributes `retro.who` (`actor` of the event) and `retro.source` (`source` of the event).
+   - Acceptance check: a `signal` by `wf-spec` with source `board/D` arrives with `retro.who` = `wf-spec` and `retro.source` = `board/D`.
+3. `R7.AC3` The system SHALL give each `retro.signal` log the timestamp `at` of its `signal` event as its time.
+   - Acceptance check: the `signal` event at `2026-12-04T11:00:00.500Z` arrives with `timeUnixNano` equal to that exact UTC timestamp.
+4. `R7.AC4` The system SHALL put the `fact` of a `signal` event in the content of its log, under the name `retro.fact`.
+   - Acceptance check: a `signal` whose `fact` holds a marker arrives in `full` capture with `retro.fact` holding the marker; in `metadata` capture no received body holds the marker.
 
 ### R8 What needs attention
 
-**User Story:** As an operator, I want each new line that `bin/factory status` shows under Attention as an event of the round, so that I can see when something started to need me and what the factory was doing then.
+**User Story:** As an operator, I want each new line that `internal/status` shows under Attention as an event of the round, so that I can see when something started to need me and what the factory was doing then.
 
 #### Acceptance Criteria
 
-1. `R8.AC1` WHEN a sample finds an Attention line that the sample before it did not have, the system SHALL write one log with `event.name` = `factory.attention` and the severity `WARN`, naming no item.
-   - Acceptance check: a sample with a dirty resource gives one `factory.attention` log with `severityText` `WARN` and the `traceId` of the round.
-2. `R8.AC2` WHEN an Attention line that the sample before had is still there, the system SHALL write no log for it.
-   - Acceptance check: a second sample with the resource still dirty appends no `factory.attention` log; a third sample after the resource was cleared and a fourth after it was made dirty again append none and one.
+1. `R8.AC1` WHEN a live sample finds an Attention line that the live sample before it did not have, the system SHALL export one log with `event.name` = `factory.attention` and the severity `WARN`, naming no item.
+   - Acceptance check: a live sample with a dirty resource exports one `factory.attention` log with `severityText` `WARN` and the `traceId` of the round.
+2. `R8.AC2` WHEN an Attention line that the live sample before had is still there, the system SHALL emit no log for it.
+   - Acceptance check: a second live sample with the resource still dirty emits no `factory.attention` log; a third after the resource is cleared and a fourth after it becomes dirty again emit none and one.
 3. `R8.AC3` The system SHALL put the text of an Attention line in the content of its log, under the name `factory.attention.text`.
-   - Acceptance check: the log of `R8.AC1` is exported in `full` capture with `factory.attention.text` naming the resource; in `metadata` capture no received body holds the resource's name.
+   - Acceptance check: the log of `R8.AC1` arrives in `full` capture with `factory.attention.text` naming the resource; in `metadata` capture no received body holds the resource's name.
 
-### R9 Each line once, across runs
+### R9 Each event once, across runs
 
-**User Story:** As an operator, I want each event of the board exported once, also when the daemon restarts or a sample runs by hand, so that the backend counts what happened and not how often it was read.
-
-#### Acceptance Criteria
-
-1. `R9.AC1` WHEN a sample runs after an earlier sample of the same factory ended, the system SHALL write no record of R4 to R7 for a line or a state that an earlier sample recorded.
-   - Acceptance check: two `--sample` runs, each a separate process, on a board with questions, decisions, findings and signals that does not change between them: the second appends metric records only.
-2. `R9.AC2` WHEN a sample runs in a factory whose sampler state has recorded nothing, the system SHALL write a record for every question line, decision line, finding row and signal line present.
-   - Acceptance check: a board made before the first sample, with two questions, two decisions, three findings and two signals, gives two, two, three and two records of the four kinds after it.
-3. `R9.AC3` IF `state/telemetry/lifecycle.json` cannot be parsed, THEN the system SHALL rename it to `lifecycle.json.bad` and take the sample as one whose sampler state has recorded nothing.
-   - Acceptance check: with `lifecycle.json` holding `not json`, `--sample` exits 0, `lifecycle.json.bad` holds `not json`, the records of `R9.AC2` are written, and a valid `lifecycle.json` is left.
-4. `R9.AC4` WHEN a sample starts while another sample of the same factory runs, the system SHALL wait until that sample ends before it reads the sampler state.
-   - Acceptance check: with a stand-in `bin/factory` that takes 1 second, two `--sample` runs started together leave each question, decision, finding and signal of the board recorded exactly once in the spool.
-5. `R9.AC5` IF `board/STATUS.md`, the board of an item or `RETRO.md` is missing or cannot be read, THEN the system SHALL write no record from that file and the records of the others.
-   - Acceptance check: a factory with no `RETRO.md` and one with an unreadable board of item `A` each exit 0 from `--sample`, and write the records of the other files.
-
-### R10 The daemon starts with the team
-
-**User Story:** As an operator who turned telemetry on, I want the exporter running as soon as the team is started, so that I do not have to remember a command at the start of every round.
+**User Story:** As an operator, I want each event of `board/events.jsonl` exported once, also when the daemon restarts or an export runs by hand, so that the backend counts what happened and not how often it was read.
 
 #### Acceptance Criteria
 
-1. `R10.AC1` WHILE telemetry is enabled, WHEN `bin/factory agents up` has started the agents of the team, the system SHALL run `bin/telemetry.py --daemon`.
-   - Acceptance check: with a stand-in Herdr and the endpoint at a mock collector, after `up` returns `bin/telemetry.py --status` says that a daemon runs, and records appended later reach the mock collector with no other command.
-2. `R10.AC2` WHEN `bin/factory agents up` runs `bin/telemetry.py --daemon`, the system SHALL print on standard output the line that it printed.
-   - Acceptance check: the output of `up` has a line `telemetry: daemon started (pid N)`, or `telemetry: a daemon runs (pid N)` when a daemon already ran, with the pid that `--status` shows.
-3. `R10.AC3` IF `bin/telemetry.py --daemon` exits with a status other than 0 or cannot be run, THEN `bin/factory agents up` SHALL exit with the status it gives with telemetry disabled.
-   - Acceptance check: with `bin/telemetry.py` replaced by a stand-in that exits 1, and with it removed, `up` exits 0 and the agents are started.
-4. `R10.AC4` IF `bin/telemetry.py --daemon` exits with a status other than 0 or cannot be run, THEN `bin/factory agents up` SHALL print on standard error one line that says the telemetry daemon did not start, with no stack trace.
-   - Acceptance check: in the two runs of `R10.AC3`, the error output has one such line and no stack trace (no `Traceback` or `goroutine`).
-5. `R10.AC5` WHEN `bin/factory agents` runs `up --dry-run`, `add`, `remove`, `list` or `kinds`, or `up` stops before it starts an agent, the system SHALL run no `bin/telemetry.py --daemon`.
-   - Acceptance check: with telemetry enabled and a stand-in `bin/telemetry.py` that records each call, those runs, and an `up` refused because an agent already runs, leave no call with `--daemon`.
+1. `R9.AC1` WHEN an export cycle runs after an earlier cycle exported events of `board/events.jsonl`, the system SHALL export no `item.phase` span, board log (`R5` to `R7`), or event-derived gauge point (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`) for any event at or before the saved event-log cursor.
+   - Acceptance check: two export cycles on an unchanged `board/events.jsonl` containing phase transitions, questions, decisions, findings, and signals send those records in the first cycle and send zero of them in the second cycle; appending one new event exports only that event's records.
+2. `R9.AC2` WHEN an export cycle runs in a factory whose event-log cursor has recorded nothing, the system SHALL export the qualifying records for every valid event present in `board/events.jsonl` in log order.
+   - Acceptance check: a `board/events.jsonl` written before the first export cycle, holding two questions, two decisions, three findings, and two signals, yields two, two, three, and two logs of those kinds after one cycle.
+3. `R9.AC3` IF the persisted lifecycle state file under `state/telemetry/` cannot be parsed or fails validation, THEN the system SHALL rename it to `<file>.bad` and proceed as from an empty lifecycle state without failing the run.
+   - Acceptance check: with the lifecycle state file holding `not json`, the run exits 0, leaves `<file>.bad` holding `not json`, exports the events of `board/events.jsonl`, and writes a valid state file.
+4. `R9.AC4` WHEN two live samples or export cycles of the same factory start concurrently, the system SHALL serialize them via a lock under `state/telemetry/` so no event or Attention line is exported twice.
+   - Acceptance check: two concurrent runs against a slow collector or status reader leave each question, decision, finding, signal, and Attention line exported once.
+5. `R9.AC5` IF `board/events.jsonl` is missing, empty, cannot be read, or contains corrupt lines or a trailing cut line, THEN the system SHALL skip unreadable or invalid lines, still export all valid events and any live-sample or session records, and count the cycle as successful.
+   - Acceptance check: a factory with no `board/events.jsonl`, one with an empty file, and one with a corrupt line and trailing cut line beside valid events each exit 0 and export the valid events and live-sample gauges without modifying `board/events.jsonl`.
 
-### R11 The lag of the export in `bin/factory status`
+<!-- reserved: R10 (R10.AC1–R10.AC5, bin/factory agents up starting the telemetry daemon) is governed by factory-agents R6.AC7–R6.AC9; telemetry removal switches internal/agents/telemetry.go from Python to bin/factory. -->
+<!-- reserved: R11 (R11.AC1–R11.AC4, bin/factory status telemetry lag line) is governed by factory-status R4.AC4–R4.AC7. -->
 
-**User Story:** As an operator, I want `bin/factory status` to tell me whether the telemetry is behind, so that I can trust what the backend shows or know that it is late.
+### R12 The phase timeline from `board/events.jsonl`
 
-#### Acceptance Criteria
-
-1. `R11.AC1` WHILE telemetry is enabled, WHEN `bin/factory status` runs without `--json`, the system SHALL print one line that starts with `telemetry:` and gives the bytes of the spool not yet exported, whether the daemon runs, and the time and result of the last export cycle, or that none ran.
-   - Acceptance check: with a spool of 300 bytes that a failed `--once` left unexported, the line names 300 bytes, no daemon, and a failure with its time; after a successful `--once` and `--daemon`, it names 0 bytes, a running daemon, and a success; before any export cycle, it says that none ran.
-2. `R11.AC2` The system SHALL keep the keys and the `format` of the output of `bin/factory status --json` as they are without telemetry, with telemetry enabled or disabled.
-   - Acceptance check: the set of keys of the JSON object, and of each of its entries, is the same with the endpoint set as with it unset, and `format` is 1.
-3. `R11.AC3` WHEN `bin/factory status` runs, the system SHALL create, change and remove no file under `state/telemetry/`.
-   - Acceptance check: a listing of `state/telemetry/` with sizes is the same before and after `bin/factory status` and `bin/factory status --json`, with a daemon running and without, and a missing folder stays missing.
-4. `R11.AC4` IF the files of `state/telemetry/` that the line of `R11.AC1` reads are missing or cannot be parsed, THEN `bin/factory status` SHALL print that line with what it could read, and exit with status 0, with no stack trace.
-   - Acceptance check: with no `state/telemetry/`, and with its cursor and result files holding `not json`, `bin/factory status` exits 0, prints a `telemetry:` line, and prints no stack trace.
-
-### R12 The transition log
-
-**User Story:** As an operator, I want each change of phase of each item kept as it was found, in a file that only grows, so that the phase of anything that happened in the round can be read later, whatever the board says by then.
+**User Story:** As an operator, I want every phase change of every item derived directly from the append-only event log, so that the phase of anything that happened in the round can be read accurately at any later time without a separate sampler file.
 
 #### Acceptance Criteria
 
-1. `R12.AC1` WHEN a sample finds an item in a phase other than the last one the transition log holds for it, or an item that the transition log does not hold, the system SHALL append one line to the transition log with the time of the sample, the item, the phase it left (none for an item that the log does not hold) and the phase it entered.
-   - Acceptance check: three samples with the Phase cell of `A` at `spec (requirements)`, `spec (design)` and `round 0 (design)` leave two lines for `A`: none to `spec` with the time of the first sample, and `spec` to `round_0` with the time of the third.
-2. `R12.AC2` WHEN a sample finds every item in the last phase the transition log holds for it, the system SHALL leave the transition log as it was.
-   - Acceptance check: a second sample of an unchanged board leaves the bytes and the modification time of `phases.jsonl` as they were.
-3. `R12.AC3` The system SHALL change and remove no line of the transition log once written.
-   - Acceptance check: across the samples of `R12.AC1`, `R4.AC8` and `R9.AC3`, the content of `phases.jsonl` after each sample starts with its whole content before it.
-4. `R12.AC4` IF a line of the transition log cannot be parsed, THEN the system SHALL read the other lines as if that line were not there, and leave it in place.
-   - Acceptance check: with a line `not json` between the two lines of `A`, a sample of an unchanged board exits 0 and appends no line, an export resolves the phases of `R13.AC1` from the two valid lines, and the line `not json` is still in the file.
-5. `R12.AC5` WHEN an export cycle runs, the system SHALL create, change and remove no transition log.
-   - Acceptance check: `--once` with a board whose phases differ from the last lines of `phases.jsonl` leaves its bytes as they were; without `phases.jsonl`, it creates none.
+1. `R12.AC1` WHEN folding `board/events.jsonl` into the phase timeline, the system SHALL record one transition for each event that enters an item into a phase different from its previous phase (`item.added` entering `queued`, and each subsequent phase-changing event), carrying that event's exact UTC timestamp, the item, the phase left (none for `item.added`), and the phase entered.
+   - Acceptance check: folding `board/events.jsonl` with `item.added` (`queued` at `t0`), `item.assigned` (`requirements` -> `spec` at `t1`), `item.assigned` (`design` -> still `spec` at `t2`), and `item.assigned` (`round0` -> `round_0` at `t3`) yields three transitions: none to `queued` at `t0`, `queued` to `spec` at `t1`, and `spec` to `round_0` at `t3`.
+2. `R12.AC2` WHEN consecutive events in `board/events.jsonl` leave an item in the same normalized phase, the system SHALL record no transition and emit no `item.phase` span for those events.
+   - Acceptance check: assigning `design` and `tasks` while `A` is already in `spec` yields zero transitions and zero `item.phase` spans between `t1` and `t3`.
+3. `R12.AC3` The system SHALL never create, modify, or delete `board/events.jsonl` or `state/telemetry/phases.jsonl` in any export cycle or live sample.
+   - Acceptance check: `board/events.jsonl` has identical bytes and modification time before and after export cycles and live samples, and no `state/telemetry/phases.jsonl` file is created.
+4. `R12.AC4` IF `board/events.jsonl` contains a corrupt line or a trailing cut line, THEN the system SHALL skip that line, derive the phase timeline from the valid lines, and leave `board/events.jsonl` unchanged.
+   - Acceptance check: with a `not json` line between two valid phase transitions of `A` and a trailing cut line, the export succeeds, resolves `R13.AC1` from the valid transitions, and leaves `board/events.jsonl` untouched.
+5. `R12.AC5` WHEN an export cycle runs, the system SHALL derive phase lookups purely from `board/events.jsonl` (ignoring `board/STATUS.md`).
+   - Acceptance check: editing `board/STATUS.md` to show a different phase while `board/events.jsonl` is unchanged has no effect on exported `item.phase` spans or `factory.item.phase` attributes.
 
 ### R13 The phase of a span of a session, at the time of the span
 
@@ -367,12 +292,12 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 
 #### Acceptance Criteria
 
-1. `R13.AC1` WHEN the system exports a span of a session in the trace of an item, it SHALL give it the attribute `factory.item.phase`, the phase of that item at the start of the span.
-   - Acceptance check: with a transition log that takes `A` to `spec` at `t0` and to `implementation` at `t1`, a Phase cell of `A` that reads `integrated`, and a session of item `A` with one turn that starts at `t0` plus 10 seconds and one at `t1` plus 10 seconds, `--once` exports the spans of the first turn with `spec` and those of the second with `implementation`, and no span with `integrated`.
+1. `R13.AC1` WHEN the system exports a span of a session in the trace of an item, it SHALL give it the attribute `factory.item.phase`, the phase of that item at the start of the span from the phase timeline of `board/events.jsonl`.
+   - Acceptance check: with `board/events.jsonl` moving `A` to `spec` at `t0`, to `implementation` at `t1`, and to `integrated` at `t2`, and a session of item `A` with one turn starting at `t0` + 10 seconds and one at `t1` + 10 seconds, an export cycle exports the first turn's spans with `spec`, the second turn's spans with `implementation`, and none with `integrated`.
 2. `R13.AC2` IF the item of a span of a session has no phase at the start of the span, THEN the system SHALL export the span without `factory.item.phase`.
-   - Acceptance check: with no `phases.jsonl` and the Phase cell of `A` at `integrated`, the spans of the session of `R13.AC1` have no `factory.item.phase`; with the log of `R13.AC1`, a turn that starts before `t0` has none either.
-3. `R13.AC3` The system SHALL give a span of a session the same `factory.item.phase` in an export cycle after the round as in the first export cycle that sent it.
-   - Acceptance check: the spans of `R13.AC1` exported by a first `--once` while the Phase cell reads `implementation`, then again by a `--once` with the cursors of `state/telemetry/` removed after the cell reads `integrated`, carry the same `factory.item.phase` in both exports.
+   - Acceptance check: with no `board/events.jsonl`, and in a second run with a turn starting before `t0` (when `A` was added), the spans arrive without `factory.item.phase`.
+3. `R13.AC3` The system SHALL give a span of a session the same `factory.item.phase` in a replay export after the round as in the first export cycle that sent it.
+   - Acceptance check: exporting the spans of `R13.AC1` while `A` is in `implementation`, advancing `board/events.jsonl` to `integrated`, deleting `state/telemetry/cursors.json`, and exporting again yields the exact same `factory.item.phase` values both times.
 
 ### R14 The board logs in the trace of their item
 
@@ -381,13 +306,13 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 #### Acceptance Criteria
 
 1. `R14.AC1` The system SHALL give each board log of an item the attribute `factory.item.id`, its item.
-   - Acceptance check: the `review.finding.opened` log of `0.1` on the board of `A`, an `operator.question` of item `A` and the `operator.decision` of that question each carry `factory.item.id` = `A`; a question of `all` has no `factory.item.id`.
+   - Acceptance check: the `review.finding.opened` log of `0.1` on item `A`, an `operator.question` of item `A`, and the `operator.decision` answering it each carry `factory.item.id` = `A`; a round-level question carries no `factory.item.id`.
 2. `R14.AC2` WHEN the item of a board log has a phase at the time of the log, the system SHALL give the log the attribute `factory.item.phase`, that phase.
-   - Acceptance check: a finding opened while the transition log holds `A` in `round_0` has `factory.item.phase` = `round_0`, and its closing log, written after `A` moved to `implementation`, has `implementation`.
+   - Acceptance check: a finding opened while `board/events.jsonl` has `A` in `round_0` carries `factory.item.phase` = `round_0`, and its closing log after `A` moved to `implementation` carries `implementation`.
 3. `R14.AC3` WHEN the item of a board log has a phase at the time of the log, the system SHALL give the log the `spanId` of the `item.phase` span of that phase of that item.
-   - Acceptance check: after `A` moves from `round_0` to `implementation`, the `spanId` of the opening log of the finding of `R14.AC2` is the `spanId` of the exported `round_0` `item.phase` span of `A`, and differs from that of the `spec` span.
+   - Acceptance check: after `A` moves from `round_0` to `implementation`, the `spanId` of the opening log of `R14.AC2` equals the `spanId` of the exported `round_0` `item.phase` span of `A`, and differs from that of `A`'s `spec` span.
 4. `R14.AC4` IF the item of a board log has no phase at the time of the log, THEN the system SHALL export the log without `factory.item.phase` and without a `spanId`.
-   - Acceptance check: a question of item `A` asked `2026-12-04 09:30`, before the first line of `A` in the transition log, has neither.
+   - Acceptance check: a board log of item `A` whose timestamp precedes `A`'s first transition in the phase timeline arrives without `factory.item.phase` and without `spanId`.
 
 ### R15 The tokens of the responses
 
@@ -430,15 +355,15 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 3. `R17.AC3` The system SHALL export `factory.cost.usd` as a monotonic sum with delta temporality and the unit `{USD}`.
    - Acceptance check: each received point is in a `sum` with `isMonotonic` true and `aggregationTemporality` 1, and the metric has the `unit` `{USD}`.
 4. `R17.AC4` IF the responses that an export cycle exports carry no `factory.cost.estimated_usd`, THEN the system SHALL export no point of `factory.cost.usd` for them.
-   - Acceptance check: a Claude Code session file with two responses and no `cost-state` line, which has not ended, gives with `--once` points of `gen_ai.client.token.usage` and none of `factory.cost.usd`.
+   - Acceptance check: a Claude Code session file with two responses and no `cost-state` line, which has not ended, gives in an export cycle points of `gen_ai.client.token.usage` and none of `factory.cost.usd`.
 5. `R17.AC5` WHEN an export cycle finds that a Claude Code session file whose recorded cost is a number has ended, the system SHALL add that recorded cost to `factory.cost.usd` in that cycle.
-   - Acceptance check: a Claude Code session file of `t-impl` with two responses and two `cost-state` lines, `totalCostUSD` 0.5 then 1.25: `--once` while it has not ended gives no point of `factory.cost.usd`; after a second session file of `t-impl` starts later than its last line, the next `--once` gives one point of value 1.25 (to 6 decimal places), and a pi session file that has ended adds no point beyond those of its responses.
+   - Acceptance check: a Claude Code session file of `t-impl` with two responses and two `cost-state` lines, `totalCostUSD` 0.5 then 1.25: an export cycle while it has not ended gives no point of `factory.cost.usd`; after a second session file of `t-impl` starts later than its last line, the next export cycle gives one point of value 1.25 (to 6 decimal places), and a pi session file that has ended adds no point beyond those of its responses.
 6. `R17.AC6` The system SHALL give the point of the recorded cost of a Claude Code session the attributes `gen_ai.provider.name` = `anthropic` and `agent.name`, and `factory.item.id` with the item of the session when it has one.
    - Acceptance check: the session of `R17.AC5`, whose responses follow `Item C: start`, gives a point with `anthropic`, `t-impl` and `C` and no `gen_ai.request.model`; an ended session whose responses are in the trace of the round gives a point with no `factory.item.id`.
 7. `R17.AC7` IF a Claude Code session file whose recorded cost was added grows and ends again, THEN the system SHALL add only the amount by which its new recorded cost exceeds the cost added before, and nothing when it does not.
-   - Acceptance check: after the point of 1.25 of `R17.AC5`, a prompt, a response and a `cost-state` line with 2.0 are appended and a third session file of `t-impl` starts later: the next `--once` gives one point of 0.75; a further `--once`, and a `--final`, give no point for that session; over a daemon stopped and started between the two exports the result is the same.
+   - Acceptance check: after the point of 1.25 of `R17.AC5`, a prompt, a response and a `cost-state` line with 2.0 are appended and a third session file of `t-impl` starts later: the next export cycle gives one point of 0.75; a further export cycle, and a final export, give no point for that session; across a daemon stop and restart between the two exports the result is the same.
 8. `R17.AC8` IF a Claude Code session file that has ended has no `cost-state` line, or its last one has no number in `totalCostUSD`, THEN the system SHALL add nothing to `factory.cost.usd` for that session, whose other records are exported as without it.
-   - Acceptance check: two ended session files, one with no `cost-state` line and one whose last `cost-state` line has `"totalCostUSD": "n/a"`: `--once` exits 0, sends their spans and points of `gen_ai.client.token.usage`, and no point of `factory.cost.usd`.
+   - Acceptance check: two ended session files, one with no `cost-state` line and one whose last `cost-state` line has `"totalCostUSD": "n/a"`: an export cycle exits 0, sends their spans and points of `gen_ai.client.token.usage`, and sends no point of `factory.cost.usd`.
 
 ### R18 Each response counted once
 
@@ -447,81 +372,80 @@ Each metric is a gauge of spool record version 1, named and measured as this tab
 #### Acceptance Criteria
 
 1. `R18.AC1` The system SHALL count each response in the metrics of the responses in one export cycle only, except when that cycle failed and its spans are sent again.
-   - Acceptance check: a session with two responses and two `--once` runs give `count` 2 for type `output` in the first export and no point in the second; with the collector answering 503 to the first run and 200 to the second, the second run's point of type `output` has `count` 2 and the `sum` of the two responses.
+   - Acceptance check: a session with two responses and two export cycles give `count` 2 for type `output` in the first export and no point in the second; with the collector answering 503 to the first cycle and 200 to the second, the second cycle's point of type `output` has `count` 2 and the `sum` of the two responses.
 2. `R18.AC2` WHEN an export cycle exports no response and finds no Claude Code session file ended, the system SHALL export no point of the metrics of the responses.
-   - Acceptance check: an export cycle that sends only spool records, with no session file, sends no point of the three metrics.
+   - Acceptance check: an export cycle that sends only non-session records, with no session file, sends no point of the three metrics.
 
-### R19 The close names the sessions whose cost is not in its export
+<!-- reserved: R19 (R19.AC1–R19.AC8, bin/factory close open Claude Code session warnings and SKILL.md step 6) is governed by factory-close R6.AC6–R6.AC7, R17 here, and otel-docs-and-integration-tests. -->
 
-**User Story:** As an operator, I want the first run of `bin/factory close` to name the Claude Code agents whose session is still open, so that I know that their cost reaches the export only after I stop them and run `bin/factory close` again.
+### R20 The telemetry daemon command of `bin/factory`
+
+**User Story:** As an operator running a round, I want a standalone telemetry daemon command in `bin/factory` with single-instance locking, clean stop, status reporting, and a reusable export loop, so that telemetry exports continuously on Go alone and `factory serve` can run the same loop in-process.
 
 #### Acceptance Criteria
 
-1. `R19.AC1` WHILE telemetry is enabled, WHEN `bin/factory close` runs its final export while a Claude Code agent of the factory has an open session, the system SHALL print on standard error one line that names the agent and says that the cost of its session reaches the export after the agent is stopped and `factory close` runs again with `--remove-merged`.
-   - Acceptance check: with a stand-in Herdr that lists `t-impl` (kind `claude`, `idle`) and `t-spec` (kind `claude`, `working`) with open sessions, `t-rev` (kind `claude`) whose newest session file ends with a `cost-state` line, and `t-pi` (kind `pi`), the error output of `bin/factory close` has exactly one such line naming `t-impl`, one naming `t-spec`, and none naming `t-rev` or `t-pi`.
-2. `R19.AC2` IF a Claude Code agent that `state/panes.tsv` records is not listed by Herdr in its pane, THEN `bin/factory close` SHALL print no line of `R19.AC1` for it.
-   - Acceptance check: after the run of `R19.AC1`, the stand-in Herdr no longer lists `t-impl`, whose session file now ends with a `cost-state` line, and still lists `t-spec`: the error output of a second run with `--remove-merged` has the line of `t-spec` and none naming `t-impl`.
-3. `R19.AC3` WHEN `bin/factory close` runs after a Claude Code agent whose session was open at an earlier run has been stopped, the system SHALL include the recorded cost of that session in its final export.
-   - Acceptance check: in the runs of `R19.AC2`, the `cost-state` line of `t-impl` holds `totalCostUSD` 0.75, written by the test between the two runs: after the second run, the mock collector has received one point of `factory.cost.usd` of value 0.75 with `agent.name` = `t-impl`, and after the first run it had received none.
-4. `R19.AC4` WHILE telemetry is disabled, WHEN `bin/factory close` closes the round, the system SHALL print no line of `R19.AC1`.
-   - Acceptance check: the setting of `R19.AC1` with the endpoint unset: no line names `t-impl` or `t-spec`.
-5. `R19.AC5` IF telemetry is enabled, `state/panes.tsv` records a Claude Code agent and `bin/factory close` cannot learn from Herdr which agents of the factory run, THEN the system SHALL print on standard error one line that says the cost of sessions still running may be missing from the export.
-   - Acceptance check: a run outside Herdr (`HERDR_ENV` unset) and a run with a stand-in Herdr whose `agent list` exits 1 each print that line once.
-6. `R19.AC6` The system SHALL send no prompt to an agent from `bin/factory close`.
-   - Acceptance check: the stand-in Herdr of the runs of `R19.AC1` and `R19.AC2` records every call, and none is `agent prompt`.
-7. `R19.AC7` The system SHALL give `bin/factory close` the exit status that it gives without telemetry, whatever `R19` printed.
-   - Acceptance check: the runs of `R19.AC1`, `R19.AC2` and `R19.AC5`, which close the round, each exit 0.
-8. `R19.AC8` The close steps of the skill's guide (`SKILL.md`, step 6 of "When the round is over") SHALL say that the cost of a Claude Code session still open at the first run of `bin/factory close` reaches the export of the run after the agents are stopped, and that the first run names those agents.
-   - Acceptance check: step 6 of `SKILL.md` holds a sentence that names `bin/factory close`, the cost of the sessions still open, and the second run after `bin/factory agents remove`.
+1. `R20.AC1` WHILE telemetry is disabled, WHEN the daemon start command runs, the system SHALL exit with status 0 without starting a background process and without creating, changing, or removing any file under `state/telemetry/`.
+   - Acceptance check: with the endpoint unset (and in a second run with `OTEL_SDK_DISABLED=true`), starting the daemon exits 0, leaves `state/telemetry/` untouched (missing stays missing), and leaves no daemon process running.
+2. `R20.AC2` WHILE telemetry is enabled, WHEN the daemon start command runs while no daemon holds `state/telemetry/daemon.lock`, the system SHALL start a detached background process that holds an exclusive lock on `state/telemetry/daemon.lock`, writes its PID to `state/telemetry/daemon.pid`, runs an export cycle every export interval (default 5 seconds, or `--interval`), runs a live sample at start and every sample interval (default 60 seconds, or `--sample-interval`), prints `telemetry: daemon started (pid <N>)` on standard output, and exits 0 while the daemon keeps running.
+   - Acceptance check: starting the daemon exits 0 with `telemetry: daemon started (pid <N>)`, `state/telemetry/daemon.lock` is held, `state/telemetry/daemon.pid` holds `<N>`, and new events appended after the command returns reach the mock collector without running another command.
+3. `R20.AC3` WHILE a daemon already holds `state/telemetry/daemon.lock`, WHEN the daemon start command runs, the system SHALL start no second daemon, print `telemetry: a daemon runs (pid <N>)` (or `unknown` if `daemon.pid` cannot be read), and exit 0.
+   - Acceptance check: running the daemon start command twice leaves one daemon process running, and the second call prints the PID of the first and exits 0.
+4. `R20.AC4` IF `state/telemetry/daemon.pid` exists but no process holds `state/telemetry/daemon.lock`, THEN starting the daemon SHALL start a new daemon and overwrite `state/telemetry/daemon.pid` with the new PID.
+   - Acceptance check: with a stale PID in `state/telemetry/daemon.pid` and no lock holder, starting the daemon starts a new daemon and updates `daemon.pid` to its PID.
+5. `R20.AC5` WHILE the daemon runs, IF an export cycle or a live sample fails, THEN the daemon SHALL log the state transition in `state/telemetry/daemon.log`, keep running, and retry at the next interval.
+   - Acceptance check: a daemon started while the collector answers 503 stays running, logs the failure transition, and delivers the pending records once the collector switches to 200.
+6. `R20.AC6` WHEN the daemon stop command runs while a daemon holds `state/telemetry/daemon.lock`, the system SHALL send `SIGTERM` to the daemon, allow it to finish any in-flight export pass cleanly and release `daemon.lock` within `OTEL_EXPORTER_OTLP_TIMEOUT` plus 5 seconds (escalating to `SIGKILL` if still held after that limit), remove `state/telemetry/daemon.pid`, print `telemetry: daemon stopped (pid <N>)`, and exit 0.
+   - Acceptance check: stopping a running daemon returns only after the daemon process has exited and released `daemon.lock`, removes `daemon.pid`, prints `telemetry: daemon stopped (pid <N>)`, and does not emit premature final roots (`factory.round`, `factory.item`).
+7. `R20.AC7` WHEN the daemon stop command runs while no process holds `state/telemetry/daemon.lock` (whether telemetry is enabled or disabled), the system SHALL remove any stale `daemon.pid` without creating `state/telemetry/`, print `telemetry: no daemon runs`, and exit 0.
+   - Acceptance check: stopping in a factory with no `state/telemetry/` leaves `state/telemetry/` absent and exits 0 printing `telemetry: no daemon runs`; stopping with a stale `daemon.pid` removes it and exits 0.
+8. `R20.AC8` WHILE telemetry is enabled, WHEN the telemetry status command runs, the system SHALL report `daemon: running (pid <N>)` when a process holds `state/telemetry/daemon.lock` and `daemon: not running` otherwise, without creating, changing, or removing any file under `state/telemetry/`.
+   - Acceptance check: telemetry status reports `daemon: running (pid <N>)` while the daemon runs and `daemon: not running` after stop, leaving `state/telemetry/` unmodified in both cases.
+9. `R20.AC9` IF `--interval` or `--sample-interval` is given without starting the daemon, or is given a value that is not a finite number greater than 0, or daemon modes are combined incompatibly, THEN the system SHALL exit with status 2 and print its usage on standard error without starting or stopping a daemon.
+   - Acceptance check: passing `--interval 0`, `--interval -1`, `--interval nan`, `--sample-interval 0`, or combining start and stop modes exits 2 with usage on standard error and leaves any running daemon state unchanged.
 
 ## Non-Functional Requirements
 
-- `NFR1` Zero dependencies and portability: Bash 3.2 and the standard library of Python 3.9 or later, no GNU-only option, and no `__pycache__` or `.pyc` left in `scripts/` or `bin/`. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
-- `NFR2` No cost when off: while telemetry is disabled no sample is taken, no daemon is started and no file of `state/telemetry/` is written. Bridged by `R1.AC1`, `R1.AC2`, `R1.AC3` and `R1.AC4`.
-- `NFR3` Never break a factory command: `bin/factory agents up` and `bin/factory status` keep their exit status, and `bin/factory status --json` its output format, whatever the state of the telemetry. Bridged by `R10.AC3`, `R10.AC4`, `R11.AC2` and `R11.AC4`.
-- `NFR4` Privacy: every text written by an agent or the operator in a board, and every Attention line, is content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. The transition log holds item names, phases and times only. Bridged by `R5.AC6`, `R5.AC12`, `R6.AC5`, `R7.AC4`, `R8.AC3` and `R12.AC1`.
-- `NFR5` Bounded growth of the spool: a sample writes at most one point per metric and attribute set, plus a record per line or state that changed since the last sample, and the daemon samples once per sample interval. The transition log grows by one line per change of phase. Bridged by `R2.AC4`, `R3.AC11`, `R9.AC1`, `R12.AC1` and `R12.AC2`.
-- `NFR6` One format: every record that a sample writes is a valid record of spool record version 1, exported by `bin/telemetry.py` with no change to its reading of the spool. Bridged by `R2.AC1`.
-- `NFR7` Bounded waiting: a sample waits at most 60 seconds for `bin/factory status --json`. Bridged by `R2.AC6`.
-- `NFR9` Low cardinality: the attributes of the points of the metrics of the responses and of `factory.agents` are names of agents, roles, statuses, models, providers, token types and items, never a path, a conversation, a response identifier or a text. Bridged by `R3.AC2`, `R15.AC3`, `R16.AC2`, `R17.AC2` and `R17.AC6`.
-- `NFR10` A close that leaves the team as it is: `R19` sends nothing to an agent and adds no wait to a run of `bin/factory close`; it reads the session files once and prints. Bridged by `R19.AC6` and `R19.AC7`.
-- `NFR8` History over current state: what a record says about the past of an item (its phase, the times of its findings and questions) does not depend on when the record is exported, nor on what the board shows at that moment. Bridged by `R4.AC4`, `R6.AC6`, `R12.AC3`, `R13.AC1`, `R13.AC3` and `R14.AC2`.
+- `NFR1` Standard library only and portability: the Go implementation uses only the Go standard library (`go.mod` stays without `require` directives), uses no GNU-only CLI flags, and passes `gofmt -l .`, `go vet ./...`, and `go test ./...` on Linux and macOS. Tests inject the clock and Herdr fakes and never sleep for whole seconds; any deadline constant in `*_test.go` carries the `// clock-bound` marker. Bridged by every criterion (including `R2.AC4`, `R2.AC6`, `R20.AC2`, `R20.AC6`).
+- `NFR2` No cost when off: while telemetry is disabled no live sample is taken, no daemon is started, and no file of `state/telemetry/` is written. Bridged by `R1.AC1`, `R1.AC4`, and `R20.AC1`.
+- `NFR3` Never break a factory command: live status sampling and daemon errors never alter the exit status of `bin/factory agents`, `bin/factory status`, or `bin/factory close`, and `bin/factory status --json` keeps format 1 unchanged. Bridged by `R2.AC6`, `R2.AC7`, `R2.AC9`, and `R20.AC5`.
+- `NFR4` Privacy: every text written by an agent or the operator (question text, decision text, finding title, signal fact) and every Attention line is content, exported only in `full` capture; everything else is cleaned by the exporter of `otel-core-and-exporter`. Bridged by `R5.AC6`, `R5.AC12`, `R6.AC5`, `R7.AC4`, and `R8.AC3`.
+- `NFR5` Bounded growth and exact deduplication: each event in `board/events.jsonl` is exported once; live samples run once per sample interval and write at most one point per metric and attribute set (plus one zero-closing point when a series disappears); no redundant `phases.jsonl` file is created because `board/events.jsonl` provides the phase timeline directly. Bridged by `R2.AC4`, `R3.AC11`, `R9.AC1`, `R12.AC2`, and `R12.AC3`.
+- `NFR6` One OTLP pipeline: every span, log, and metric produced by this feature uses the OTLP mapping, redaction, and transport of `internal/telemetry` (`otel-core-and-exporter`). Bridged by `R2.AC1`, `R3.AC9`, `R15.AC4`, `R16.AC3`, and `R17.AC3`.
+- `NFR7` Bounded waiting: a live sample waits at most 60 seconds for `internal/status` (on the injected clock), and stopping the daemon waits at most `OTEL_EXPORTER_OTLP_TIMEOUT` plus 5 seconds before escalating to `SIGKILL`. Bridged by `R2.AC6` and `R20.AC6`.
+- `NFR8` History over current state: what a record says about the past of an item (`item.phase` spans, `factory.item.phase` on session spans and board logs, event-derived gauge points, and the times of findings, questions, decisions, and signals) comes from the exact timestamps in `board/events.jsonl` and never depends on when the record is exported or what the item's current phase is. Bridged by `R3.AC10`, `R4.AC4`, `R5.AC4`, `R5.AC10`, `R6.AC6`, `R7.AC3`, `R12.AC1`, `R13.AC1`, `R13.AC3`, and `R14.AC2`.
+- `NFR9` Low cardinality: the attributes of the metrics of the responses and of `factory.agents` are names of agents, roles, statuses, models, providers, token types, and items, never a path, a conversation, a response identifier, or free text. Bridged by `R3.AC2`, `R15.AC3`, `R16.AC2`, `R17.AC2`, and `R17.AC6`.
+- `NFR10` Clean daemon lifecycle and reuse: daemon start, stop, and status serialize cleanly on `state/telemetry/daemon.lock`, stopping allows an in-flight export cycle to finish cleanly without emitting final roots, and the export-and-sample loop is reusable in-process by `factory serve`. Bridged by `R20.AC2`, `R20.AC3`, `R20.AC6`, and `R20.AC8`.
 
 ## Constraints And Dependencies
 
-- `C1` This feature depends on `otel-core-and-exporter`: its spool record version 1, its settings rule, its identifiers of items and of the round, `bin/telemetry.py --once`, `--daemon` and `--status`, its files of `state/telemetry/`, and its mock collector `tests/mock-collector.py`. It depends on `script-event-hooks` and `factory-agents` for the changes they make to `bin/factory agents` and `scripts/telemetry.py`.
-- `C2` No environment variable is added. The sample interval is an option of `--daemon`, as its export interval is.
-- `C3` In stage 3, the Python script of this feature is `scripts/telemetry.py` (with its `scripts/telemetry_*.py` modules), while `bin/factory agents` (`factory-agents`) provides `R1.AC2` and `R10`, `bin/factory status` (`factory-status`) provides `R1.AC3` and `R11`, and `bin/factory close` (`factory-close`) provides `R19`. The sampler reads `bin/factory status --json` and the generated Markdown boards (`board/STATUS.md`, item boards and `RETRO.md`) until stage 4.
-- `C4` The checks run against scratch factories made by `tests/lib.sh#new_factory`, with stand-ins for Herdr and for `bin/factory` (for `factory status`) where a criterion needs them, a lock folder of the scratch factory (`LOCK_DIR` in its `factory.env`), and a mock collector on `127.0.0.1`. No check touches the lock folder of the machine, a real Herdr, or any address but `127.0.0.1`.
-- `C5` `bin/factory status --json` keeps format 1 and its keys: changing it is a decision of the operator.
-- `C6` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
-- `C7` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
-- `C8` Revision of round `wf-otel-r2`: this document depends on the revision of `agent-session-tracing` made by item A of that round, for the root span of an item (`R4.AC7`) and for the spans of sessions it defines (`R13`). That revision is merged into this worktree before the design of this revision is written. `factory.item.phase` on a span of a session is defined here (`R13`), and no longer by `agent-session-tracing` `R4.AC7`, whose words "its phase when the span is exported" contradict `R13.AC1`: they are removed by item A's revision, or by a revision of `agent-session-tracing` made with this one.
-- `C9` The scripts changed by the revision are `scripts/telemetry.py` (and its modules) and the test files that check it; `factory agents` is not changed by it.
-- `C10` Revision of item F of round `wf-otel-r2`: the metrics of the responses depend on the revision of `agent-session-tracing` made by item A of that round, for the `gen_ai.chat` spans and their attributes (its R2.AC2, R2.AC4, R2.AC6, R2.AC8, R2.AC11, R2.AC12 and the trace of an item) and for the session files it reads, their agent, and its definition of a session file that has ended, and on the revision of `script-event-hooks` made by item E, for the export of histograms and monotonic sums with delta temporality. The branches of A and E are merged into this worktree before its design.
-- `C11` The revision of item F changes `scripts/telemetry.py` (and its modules), the test files that check it, and, in the catalog table of the telemetry section of `references/running.md`, one row for each metric name it adds (`otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against that table). `factory agents` is not changed by it, and the output of `bin/factory status --json` keeps format 1 and its keys (`C5`).
-
-- `C12` The revision `close-session-costs` is carried in stage 2 by `bin/factory close` (`factory-close`), the test files that check it, and step 6 of `SKILL.md`. `scripts/telemetry.py` is not changed by it: the final export already adds the recorded cost of a session that has ended (`R17.AC5`). The exit status and the standard output of `bin/factory close` do not change (`script-event-hooks#R9.AC6`, `script-event-hooks#R9.AC7`).
+- `C1` This feature depends on `otel-core-and-exporter`: its `internal/telemetry` package, settings rule, identifiers of items and of the round, export cycle and CLI command, cursor persistence, text cleaning, and OTLP transport. Its design waits until `otel-core-and-exporter`'s design is approved and its branch is merged into this worktree.
+- `C2` No environment variable is added. `--interval` and `--sample-interval` are options of the daemon command. The daemon's export-and-sample loop lives in `internal/telemetry` as an exported reusable loop so `factory serve` can run it in-process while the daemon remains a standalone command of `bin/factory`.
+- `C3` The code lives in `internal/telemetry` (with CLI command registration in `internal/cli`), reading `board/events.jsonl` via `internal/round` and `internal/board` and live machine state via `internal/status` in-process (never reading Markdown boards `board/STATUS.md`, item boards, or `RETRO.md`, and never spawning `bin/factory status --json`). Tests live in Go (`internal/telemetry` and `internal/cli`) against an in-process `httptest` OTLP collector on `127.0.0.1` with injected clock and Herdr fakes.
+- `C4` No test touches the machine's shared lock directory, a real Herdr, or any address other than `127.0.0.1`.
+- `C5` `bin/factory status --json` keeps format 1 and its 13 keys unchanged.
+- `C6` `gofmt -l .` prints nothing, `go vet ./...` and the Go tests of this feature pass, and `tests/lint.sh` passes; the full `tests/run.sh` suite runs at integration on the merged tree, not by a task of this revision. Legacy Python scripts (`scripts/telemetry*.py`, `scripts/session-costs.py`) and `tests/lifecycle.test.sh` stay untouched in this revision so `otel-docs-and-integration-tests` can compare Python 0.6.0 and Go before the Python files leave the repository.
+- `C7` No observability vendor, host name, LAN address, user path, or private name appears in any tracked file, and no compiled binary is committed.
+- `C8` `factory.item.phase` on spans of sessions (`R13`) and `item.phase` spans as children of `factory.item` (`R4.AC7`) coordinate with `agent-session-tracing`.
+- `C9` `bin/factory agents up` (`factory-agents`) and `bin/factory close` (`factory-close`) keep starting and stopping the Python telemetry script until the telemetry-removal maintenance work switches `internal/agents/telemetry.go` and `internal/closing/telemetry.go` to `bin/factory`.
+- `C10` The metrics of the responses (`R15` to `R18`) coordinate with `agent-session-tracing` (for `gen_ai.chat` spans and ended Claude Code sessions) and `otel-core-and-exporter` (for delta histograms and monotonic sums).
+- `C11` Documentation updates (`references/running.md` section 11, `SKILL.md`, `README.md`) and the Python-vs-Go parity proof belong to `otel-docs-and-integration-tests`; this revision does not edit `CHANGELOG.md`.
+- `C12` `bin/factory status` telemetry lag display (`factory-status` R4 AC4 to R4 AC7) and `bin/factory close` open-session warnings (`factory-close` R6 AC6 to R6 AC7) remain governed by those specifications; this feature preserves the `state/telemetry/daemon.lock`, `daemon.pid`, `cursors.json`, and `last.json` contracts that `internal/status/telemetry.go` reads.
 
 ## Out Of Scope
 
-- Reading `incidents.log`: see the note in the Introduction.
+- Reading Markdown boards (`board/STATUS.md`, `board/<item>-*.md`, `RETRO.md`) or maintaining a separate `state/telemetry/phases.jsonl` file.
+- Reading `incidents.log`: `bin/factory lock` writes its own incident records (`script-event-hooks` R4), and a dirty resource appears under Attention (`R8`).
 - A key for the telemetry in `bin/factory status --json`, and a line under Attention when the export is behind.
-- A span for the phase an item is still in, or for an item removed from `## Items`; the span of the item as a whole is the root span of `agent-session-tracing`. A board log written in the phase an item is still in at the end of the round names the `spanId` of an `item.phase` span that is never exported.
-- Spans of sessions as children of `item.phase` spans, and links between them: see the note in the Introduction.
-- `factory.item.phase` on the spans and logs that scripts write to the spool (`script-event-hooks`): they are exported with the attributes of their record (`otel-core-and-exporter` `R5.AC2`); a phase there is a follow-up for the scripts that write them.
-- A time of a change of phase closer than the sample interval, and who made the change or at which commit: see the notes in the Introduction.
-- The span id of the agent turn that wrote a line of a board: see the note in the Introduction.
-- Rewriting or compacting the transition log, and rebuilding it from the boards or from the history of a repository.
-- A record for a change of the Owner or the What of a finding, for a change between two states of a finding that are not `open` (`R6.AC9`), for an edit of a question, decision or signal line already recorded (an edited line is a new line), for a question removed from the board without a decision, or for an Attention line that went away.
-- Starting the daemon from `bin/factory agents add`, and stopping it from `remove`; `bin/factory close` stops it, in `script-event-hooks`.
-- Metric kinds other than a gauge, a histogram and a monotonic sum; metrics of tool calls, of compactions and of the tokens before and after a compaction.
-- The gauge `factory.ai.credits_remaining_pct`: the CLIs give no machine-readable usage (PLAN.md, Out of scope).
-- Ending the sessions from `bin/factory close`, by `/clear` or by `bin/factory agents remove` (operator's question 6 of round `wf-r3`): the operator stops the agents, as step 6 of the guide says, and the second run exports their cost.
-- The cost of a Claude Code session whose agent is not stopped before the last run of `bin/factory close`: that run names it (`R19.AC1`).
-- A cost computed from a table of prices or from tokens; a cost of a Claude Code session per model, per turn or split between items; a cost from the subagent files of a Claude Code session: only the `cost-state` lines of the session's own file are read.
-- An agent status `waiting_lock`, and a status other than those of `bin/factory status --json`; a sample interval other than 60 seconds by default.
+- A span for the phase an item is still in; the span of the item as a whole is the `factory.item` root span of `agent-session-tracing`. A board log written in the phase an item is still in at the end of the round carries the `spanId` of an `item.phase` span that is never exported.
+- Spans of sessions as children of `item.phase` spans, and links between them.
+- `factory.item.phase` on non-session spans and logs written by `script-event-hooks`.
+- The span id of the agent turn that wrote an event of the board.
+- Switching `internal/agents/telemetry.go` (`bin/factory agents up`, governed by `factory-agents` R6 AC7 to R6 AC9) or `internal/closing/telemetry.go` (`bin/factory close`, governed by `factory-close` R6 AC6 to R6 AC8) from the Python telemetry script to `bin/factory`, and removing `scripts/telemetry*.py`, `scripts/session-costs.py`, and `tests/lifecycle.test.sh`: the telemetry-removal maintenance work.
+- `factory serve` and its stalled-agent and waiting-question/merge-request watches: `factory-serve`, which reuses the export loop of this feature.
+- Metric kinds other than a gauge, a histogram, and a monotonic sum; metrics of tool calls, of compactions, and of the tokens before and after a compaction.
+- The gauge `factory.ai.credits_remaining_pct`: the CLIs give no machine-readable usage.
+- A cost computed from a table of prices or from tokens; a cost of a Claude Code session per model, per turn, or split between items; a cost from the subagent files of a Claude Code session: only the `cost-state` lines of the session's own file are read.
+- An agent status `waiting_lock`, and a status other than those of `internal/status`; a sample interval other than 60 seconds by default.
 - Dashboards and alerts in a backend.
-- Rotating or compacting the spool and the sampler state.
-- Documentation in `SKILL.md`, `README.md`, `references/`, the templates of a factory and `CHANGELOG.md`: the feature `otel-docs-and-integration-tests`. Two exceptions: the row of `review.finding` in the catalog table of the telemetry section of `references/running.md` becomes the rows of `review.finding.opened` and `review.finding.closed`, and the revision of item F adds a row for each metric name it adds (`C11`), because `otel-docs-and-integration-tests` `R6.AC9` checks the names a round receives against the first cells of that table.
-  <!-- assumed: the catalog row follows the rename in this revision rather than at integration, so that tests/run.sh stays green on this branch and on the items merged after it (round 0 of the design, finding 0.9) -->
+- Rotating or compacting `board/events.jsonl` or `state/telemetry/` files.
+- Documentation updates (`references/running.md`, `SKILL.md`, `README.md`) and the 0.6.0-Python-vs-Go parity proof (`otel-docs-and-integration-tests`), and `CHANGELOG.md` (the release step).

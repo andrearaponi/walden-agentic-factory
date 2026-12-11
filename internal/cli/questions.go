@@ -29,11 +29,18 @@ func phaseArgument(phase string) error {
 	return nil
 }
 
+func init() {
+	register(askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand)
+}
+
 var askCommand = Command{
-	Path:  []string{"ask"},
-	Usage: "ask (--file <question.json> [--item <item>] | --approval <item> <phase>) [--factory <folder>]",
-	Help:  "Ask the assistant or the operator a question, or ask for an approval.",
-	Args:  [2]int{0, 1},
+	Path:    []string{"ask"},
+	Usage:   "ask (--file <question.json> [--item <item>] | --approval <item> <phase>) [--factory <folder>]",
+	Help:    "Ask the assistant or the operator a question, or ask for an approval.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{orchestrator},
+	Example: `factory ask --approval A design`,
+	Order:   140,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "file", "a JSON file with audience, blocking, question and the other fields of a question; or -",
 			"item", "the item of the question", "approval", "the item whose phase needs an approval")
@@ -179,10 +186,13 @@ func (c *Context) promptAnswer(events []board.Event, number int64, by, answer st
 }
 
 var answerCommand = Command{
-	Path:  []string{"answer"},
-	Usage: "answer <n> (--text <answer> | --file <path>) [--by operator] [--changed] [--factory <folder>]",
-	Help:  "Answer a question.",
-	Args:  [2]int{1, 1},
+	Path:    []string{"answer"},
+	Usage:   "answer <n> (--text <answer> | --file <path>) [--by operator] [--changed] [--factory <folder>]",
+	Help:    "Answer a question.",
+	Args:    [2]int{1, 1},
+	Roles:   []string{assistant},
+	Example: `factory answer 3 --text "Yes." --by operator`,
+	Order:   150,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "by", "operator, when you carry the operator's word")
 		fs.Bool("changed", false, "the answer is not the recommended one")
@@ -221,9 +231,12 @@ var answerCommand = Command{
 }
 
 var decideCommand = Command{
-	Path:  []string{"decide"},
-	Usage: "decide (--text <decision> | --file <path>) [--item <item>] [--by operator] [--factory <folder>]",
-	Help:  "Record a decision that no question asked for.",
+	Path:    []string{"decide"},
+	Usage:   "decide (--text <decision> | --file <path>) [--item <item>] [--by operator] [--factory <folder>]",
+	Help:    "Record a decision that no question asked for.",
+	Roles:   []string{assistant},
+	Example: `factory decide --item C --text "C waits for the next release"`,
+	Order:   160,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "item", "the item of the decision", "by", "operator, when you carry the operator's word")
 		textOptions(fs)
@@ -251,10 +264,13 @@ var decideCommand = Command{
 }
 
 var dropCommand = Command{
-	Path:  []string{"drop"},
-	Usage: "drop <item> (--decision <seq> | --question <n>) [--factory <folder>]",
-	Help:  "Drop an item, on a decision or an answer.",
-	Args:  [2]int{1, 1},
+	Path:    []string{"drop"},
+	Usage:   "drop <item> (--decision <seq> | --question <n>) [--factory <folder>]",
+	Help:    "Drop an item, on a decision or an answer.",
+	Args:    [2]int{1, 1},
+	Roles:   []string{orchestrator},
+	Example: `factory drop C --question 7`,
+	Order:   170,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "decision", "the seq of the decision", "question", "the number of the answered question")
 	},
@@ -318,17 +334,23 @@ func roundEvent(command, typ string, needsText bool) func(*Context) error {
 }
 
 var holdCommand = Command{
-	Path:  []string{"hold"},
-	Usage: "hold (--text <reason> | --file <path>) [--factory <folder>]",
-	Help:  "Hold the round, with the reason.",
-	Flags: textOptions,
-	Run:   command(roundEvent("hold", "round.hold", true)),
+	Path:    []string{"hold"},
+	Usage:   "hold (--text <reason> | --file <path>) [--factory <folder>]",
+	Help:    "Hold the round, with the reason.",
+	Roles:   []string{assistant, orchestrator},
+	Example: `factory hold --text "weekly usage limit"`,
+	Order:   180,
+	Flags:   textOptions,
+	Run:     command(roundEvent("hold", "round.hold", true)),
 }
 
 var resumeCommand = Command{
-	Path:  []string{"resume"},
-	Usage: "resume [--text <text> | --file <path>] [--factory <folder>]",
-	Help:  "Resume a round that is held.",
-	Flags: textOptions,
-	Run:   command(roundEvent("resume", "round.resume", false)),
+	Path:    []string{"resume"},
+	Usage:   "resume [--text <text> | --file <path>] [--factory <folder>]",
+	Help:    "Resume a round that is held.",
+	Roles:   []string{assistant, orchestrator},
+	Example: `factory resume`,
+	Order:   190,
+	Flags:   textOptions,
+	Run:     command(roundEvent("resume", "round.resume", false)),
 }
