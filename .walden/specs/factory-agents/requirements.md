@@ -1,26 +1,29 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T19:58:46Z
-last_modified: 2026-12-10T19:58:46Z
-approved_fingerprint: sha256:6c26b35cac79ad693446dfc4427bf2842653cdb5a8ba2995b0890ca65afe769e
+approved_at: 2026-12-11T21:29:11Z
+last_modified: 2026-12-11T21:29:11Z
+approved_fingerprint: sha256:263b6a2c690cae0fee2861b111a670c27a9e5b86d6839752120b3520afcdcf45
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
 Stage 3 of the Go runtime replaces `scripts/agents.py` with the `factory agents` command group in `bin/factory`. This feature adds five subcommands under `factory agents`:
 
-1. `factory agents up [--dry-run]`, starting every enabled agent of `team.tsv` in Herdr panes, writing `state/panes.tsv`, printing the team status table, and starting `bin/telemetry.py --daemon` when telemetry is enabled.
+1. `factory agents up [--dry-run]`, starting every enabled agent of `team.tsv` in Herdr panes, writing `state/panes.tsv`, printing the team status table, and starting the telemetry daemon via `bin/factory telemetry daemon` when telemetry is enabled.
 2. `factory agents add <name> [--like <other>] [--dry-run]`, starting an existing row of `team.tsv` (enabled or `#off `) or cloning an existing row under a new name.
 3. `factory agents remove <name> [--force]`, closing an idle agent's recorded pane (or a working agent's pane with `--force`), removing it from `state/panes.tsv`, and switching its row in `team.tsv` to `#off `.
 4. `factory agents list`, showing every row of `team.tsv` with its recorded pane and live Herdr state.
 5. `factory agents kinds [--json]`, reporting the agent CLIs known to `factory agents` with each CLI's role-file option and required-file options.
 
-All Herdr operations pass through `internal/herdr`, with fakes in tests. Removing `scripts/agents.py` and `tests/agents.test.sh`, repointing roles, templates, `tests/lint.sh`, and documentation to `bin/factory agents`, and revising existing specifications (`script-event-hooks`, `factory-metrics-and-lifecycle`, `otel-docs-and-integration-tests`, `factory-close`) belong to a later maintenance item (item E). The design of this feature waits for the design of `factory-lock` (item F) so both features share one in-process OpenTelemetry spool writer.
+All Herdr operations pass through `internal/herdr`, with fakes in tests.
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the telemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`). Live `factory agents up` now starts the telemetry daemon via `<factory>/bin/factory telemetry daemon` instead of the removed Python daemon script (`R6.AC1`, `R6.AC7` to `R6.AC9`), spool contract checks use `internal/telemetry` (`R6.AC2`), and `C3` cites `internal/telemetry/sessions`. All other requirements of `factory-agents` stay unchanged.
 
 In this document:
 
@@ -38,7 +41,7 @@ In this document:
 - *a wrong call* is an exit with status `2`, an error and usage on standard error, and empty standard output, matching `event-log` R10.
 
 <!-- assumed: factory agents follows the binary-wide internal/cli convention of design-go-runtime.md section 6: --help and -h exit 0 on standard output with zero side effects, unknown flags (such as `up --dryrun`) and missing flag values (such as `--like` with no argument) or unexpected positional arguments exit 2 on standard error with usage (fixing scripts/agents.py, which ignored unknown flags and extra positional arguments on up and list). -->
-<!-- assumed: factory agents appends agent.lifecycle spool record version 1 lines directly in-process to state/telemetry/events.jsonl (reusing the shared spool writer designed in factory-lock, item F) without spawning bin/telemetry.py --emit, matching internal/checks/telemetry.go, factory-lock, and factory-worktree. Only live `factory agents up` invokes bin/telemetry.py --daemon. -->
+<!-- assumed: factory agents appends agent.lifecycle spool record version 1 lines directly in-process to state/telemetry/events.jsonl (reusing the shared spool writer designed in factory-lock, item F) without spawning any telemetry emission subprocess, matching internal/checks/telemetry.go, factory-lock, and factory-worktree. Only live `factory agents up` invokes `<factory>/bin/factory telemetry daemon`. -->
 <!-- assumed: factory agents kinds [--json] is added as a read-only subcommand needing no factory folder or team.tsv so tests/lint.sh can check assets/factory/team.tsv and references/agent-clis.md against the binary's known CLIs in both a repository checkout and an installed copy (which has scripts/factory and no internal/ directory) once item E removes scripts/agents.py. -->
 <!-- assumed: factory agents requires no board/events.jsonl, acquires no state/events.lock, leaves board/ unchanged, and does not append agent.started or agent.stopped events to board/events.jsonl (matching stage-2 commands, factory-lock, factory-worktree, and PLAN.md scope). -->
 <!-- assumed: factory agents up, add, remove, and kinds are listed in factory help assistant, and factory agents list is listed in factory help for all six roles; all five subcommands execute for any caller without rejecting by HERDR_PANE_ID (matching scripts/agents.py, which gates live Herdr operations only on HERDR_ENV=1). -->
@@ -158,10 +161,10 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHILE telemetry is disabled, WHEN any `factory agents` subcommand runs, the system SHALL neither create nor modify anything under `<factory>/state/telemetry` nor start any `bin/telemetry.py` process.
-   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset, overridden to empty in the environment over a non-empty `factory.env`, or with `OTEL_SDK_DISABLED=TRUE` (case-insensitive), running `up`, `add`, `remove`, `list`, and `kinds` leaves `state/telemetry/` untouched and invokes zero `bin/telemetry.py` subprocesses.
-2. `R6.AC2` WHILE telemetry is enabled, WHEN an agent starts successfully during `up` or `add`, the system SHALL append in-process (starting zero `bin/telemetry.py` subprocesses and making zero network requests) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to `""`, `severity` equal to `"INFO"`, `attrs` containing `event.name: "agent.lifecycle"`, `agent.action: "start"`, `agent.name`, `agent.role`, `agent.kind`, and `agent.pane`, and neither `item` nor `factory.item.id`.
-   - Acceptance check: running `up` (2 agents) and `add` (1 agent) with telemetry enabled writes 3 `start` (`INFO`) records in `state/telemetry/events.jsonl` carrying exact `agent.name`, `agent.role`, `agent.kind`, and `agent.pane` matching `team.tsv` and `state/panes.tsv`, no `item` or `factory.item.id`, zero HTTP calls, zero `bin/telemetry.py --emit` calls, and clean parsing by `scripts/telemetry_record.py` (`parse_line`).
+1. `R6.AC1` WHILE telemetry is disabled, WHEN any `factory agents` subcommand runs, the system SHALL neither create nor modify anything under `<factory>/state/telemetry` nor start any telemetry daemon process.
+   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset, overridden to empty in the environment over a non-empty `factory.env`, or with `OTEL_SDK_DISABLED=TRUE` (case-insensitive), running `up`, `add`, `remove`, `list`, and `kinds` leaves `state/telemetry/` untouched and invokes zero telemetry daemon subprocesses.
+2. `R6.AC2` WHILE telemetry is enabled, WHEN an agent starts successfully during `up` or `add`, the system SHALL append in-process (starting zero telemetry subprocesses and making zero network requests) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to `""`, `severity` equal to `"INFO"`, `attrs` containing `event.name: "agent.lifecycle"`, `agent.action: "start"`, `agent.name`, `agent.role`, `agent.kind`, and `agent.pane`, and neither `item` nor `factory.item.id`.
+   - Acceptance check: running `up` (2 agents) and `add` (1 agent) with telemetry enabled writes 3 `start` (`INFO`) records in `state/telemetry/events.jsonl` carrying exact `agent.name`, `agent.role`, `agent.kind`, and `agent.pane` matching `team.tsv` and `state/panes.tsv`, no `item` or `factory.item.id`, zero HTTP calls, zero telemetry emission subprocesses, and clean parsing by `internal/telemetry` (`ParseLine` and `ExportPass`).
 3. `R6.AC3` WHILE telemetry is enabled, IF an agent fails all 4 start attempts during `up` or `add`, THEN the system SHALL append in-process one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `severity` equal to `"ERROR"`, `attrs` containing `event.name: "agent.lifecycle"`, `agent.action: "start-failed"`, `agent.name`, `agent.role`, `agent.kind`, and `agent.pane`, and neither `item` nor `factory.item.id`.
    - Acceptance check: a failing `add` or `up` start appends 1 `start-failed` (`ERROR`) record matching the row and pane, with no `item` or `factory.item.id`, before exiting 1.
 4. `R6.AC4` WHILE telemetry is enabled, WHEN `factory agents remove` succeeds, the system SHALL append in-process one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `severity` equal to `"INFO"`, `attrs` containing `event.name: "agent.lifecycle"`, `agent.action: "remove"`, `agent.name`, and `agent.pane` (captured before deleting from `state/panes.tsv`), omitting `agent.role`, `agent.kind`, `item`, and `factory.item.id`.
@@ -170,12 +173,12 @@ In this document:
    - Acceptance check: running `list`, `kinds`, `up --dry-run`, `add --dry-run`, and refused `up`, `add`, and `remove` creates no `state/telemetry/` directory and appends zero lines to an existing spool file.
 6. `R6.AC6` WHILE telemetry is enabled, IF appending to `<factory>/state/telemetry/events.jsonl` fails, THEN `factory agents` SHALL print one single-line warning naming `state/telemetry` on standard error (with no stack trace) and preserve the command's exit status and standard output byte-for-byte.
    - Acceptance check: replacing `state/telemetry` with a regular file causes `add` and `remove` to exit 0 with stdout identical to a disabled run and one stderr line naming `state/telemetry` with no `Traceback` or `goroutine`.
-7. `R6.AC7` WHILE telemetry is enabled, WHEN live `factory agents up` has started every enabled agent and printed the `list` table, the system SHALL run `<factory>/bin/telemetry.py --daemon` with `/dev/null` standard input and the inherited process environment (preserving `HERDR_ENV=1`), bounded by 30 seconds on the injected clock (`Env.After`) with process-group termination on timeout, and print every line of the daemon's standard output verbatim on standard output.
-   - Acceptance check: enabled live `up` invokes `bin/telemetry.py --daemon` with `HERDR_ENV=1` preserved and prints its stdout (such as `telemetry: daemon started (pid N)`) verbatim.
-8. `R6.AC8` WHILE telemetry is enabled, WHEN `up --dry-run`, a refused `up`, a failed agent start during `up`, `add`, `remove`, `list`, or `kinds` runs, the system SHALL start zero `bin/telemetry.py --daemon` processes.
-   - Acceptance check: none of `up --dry-run`, refused `up`, failed `up`, `add`, `remove`, `list`, or `kinds` invokes `bin/telemetry.py --daemon`.
-9. `R6.AC9` WHILE telemetry is enabled, IF `<factory>/bin/telemetry.py` is missing, fails to launch, exits non-zero, or exceeds the 30-second timeout during live `factory agents up`, THEN `up` SHALL print one single-line warning on standard error formatted as `agents: the telemetry daemon did not start (<why>): bin/telemetry.py --daemon starts it` (where `<why>` is `no bin/telemetry.py` when absent, `no answer in 30 s` on timeout, the last non-empty stderr line or `exit <code>` on non-zero exit, or the OS error reason, with whitespace collapsed and no stack trace or raw `Errno`) and still exit 0 with the team started.
-   - Acceptance check: missing `bin/telemetry.py`, failing `bin/telemetry.py` (with stderr message and with empty stderr), and a hanging `bin/telemetry.py` terminated on the injected 30-second clock each exit 0, keep all agents started, and print exactly one single-line warning matching `agents: the telemetry daemon did not start (...): bin/telemetry.py --daemon starts it` on stderr.
+7. `R6.AC7` WHILE telemetry is enabled, WHEN live `factory agents up` has started every enabled agent and printed the `list` table, the system SHALL run `<factory>/bin/factory telemetry daemon` with `/dev/null` standard input and the inherited process environment (preserving `HERDR_ENV=1`), bounded by 30 seconds on the injected clock (`Env.After`) with process-group termination on timeout, and print every line of the daemon's standard output verbatim on standard output.
+   - Acceptance check: enabled live `up` invokes `<factory>/bin/factory telemetry daemon` with `HERDR_ENV=1` preserved and prints its stdout (such as `telemetry: daemon started (pid N)`) verbatim.
+8. `R6.AC8` WHILE telemetry is enabled, WHEN `up --dry-run`, a refused `up`, a failed agent start during `up`, `add`, `remove`, `list`, or `kinds` runs, the system SHALL start zero telemetry daemon processes.
+   - Acceptance check: none of `up --dry-run`, refused `up`, failed `up`, `add`, `remove`, `list`, or `kinds` invokes `bin/factory telemetry daemon`.
+9. `R6.AC9` WHILE telemetry is enabled, IF `<factory>/bin/factory` is missing, fails to launch, exits non-zero, or exceeds the 30-second timeout when starting the telemetry daemon during live `factory agents up`, THEN `up` SHALL print one single-line warning on standard error formatted as `agents: the telemetry daemon did not start (<why>): bin/factory telemetry daemon starts it` (where `<why>` is `no bin/factory` when absent, `no answer in 30 s` on timeout, the last non-empty stderr line or `exit <code>` on non-zero exit, or the OS error reason, with whitespace collapsed and no stack trace or raw `Errno`) and still exit 0 with the team started.
+   - Acceptance check: missing `<factory>/bin/factory`, failing `telemetry daemon` (with stderr message and with empty stderr), and a hanging `telemetry daemon` terminated on the injected 30-second clock each exit 0, keep all agents started, and print exactly one single-line warning matching `agents: the telemetry daemon did not start (...): bin/factory telemetry daemon starts it` on stderr.
 
 ### R7 Command-line interface, help, and caller access
 
@@ -204,15 +207,13 @@ In this document:
 
 - `C1` **Design dependency on `factory-lock` (item F).** The design of `factory-agents` waits for the approved design of `factory-lock` (item F) so both features reuse the same in-process OpenTelemetry spool version 1 writer.
 - `C2` **Shared `internal/herdr` and `internal/cli` files.** Extending `internal/herdr` and `internal/herdr/herdrtest` with the five additional Herdr operations (`tab create`, `pane layout`, `pane split`, `agent start`, `pane close`) and falling back to stdout when stderr is empty on Herdr failure must preserve all existing `herdr.Client` methods and tests. Registering `factory agents` in `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, and `internal/cli/help_test.go` (`TestCommands_R11_AC5_OnlyWhatTheRoleMayRun`) touches shared files also updated by items F, G, and I.
-- `C3` **Three-column `state/panes.tsv` compatibility.** Every entry written to `<factory>/state/panes.tsv` carries all three TAB-separated columns (`<name>\t<pane_id>\t<tab_id>\n`) required by `scripts/telemetry_session.py`, `internal/round`, `internal/status`, `internal/closing`, `internal/cli`, and `internal/wait`.
-- `C4` **Legacy scripts, lint, and earlier specifications stay intact until item E.** `scripts/agents.py`, `tests/agents.test.sh`, `tests/lint.sh`, templates, roles, documentation, and existing specifications (`script-event-hooks`, `factory-metrics-and-lifecycle`, `otel-docs-and-integration-tests`, `factory-close`) are not removed or modified in this feature; `tests/lint.sh` and existing tests keep passing. Item E will remove `scripts/agents.py` and repoint `tests/lint.sh` to `factory agents kinds --json`.
+- `C3` **Three-column `state/panes.tsv` compatibility.** Every entry written to `<factory>/state/panes.tsv` carries all three TAB-separated columns (`<name>\t<pane_id>\t<tab_id>\n`) required by `internal/telemetry/sessions`, `internal/round`, `internal/status`, `internal/closing`, `internal/cli`, and `internal/wait`.
+- `C4` **Legacy scripts, lint, and earlier specifications stay intact until removal.** `tests/lint.sh` and existing tests keep passing; stage-3 script removal and `tests/lint.sh` updates to `factory agents kinds --json` are handled in dedicated maintenance work.
 - `C5` **Go standard library, no committed binary, and public repository hygiene.** `go.mod` remains dependency-free, no compiled binary is committed, and no private product name, user home path, host name, LAN address, observability vendor name, or local factory script path appears in any tracked file.
 
 ## Out Of Scope
 
-- Removing `scripts/agents.py` and `tests/agents.test.sh`, repointing `tests/lint.sh`, `tests/hooks.test.sh`, `tests/lifecycle.test.sh`, `tests/telemetry-round.test.sh`, `tests/formats.test.sh`, roles, `assets/factory/`, `SKILL.md`, `README.md`, and `references/` to `bin/factory agents` (item E).
-- Revising existing specifications (`script-event-hooks`, `factory-metrics-and-lifecycle`, `otel-docs-and-integration-tests`, `factory-close`) to reference `bin/factory agents` (item E).
-- Rewriting `bin/telemetry.py --daemon` or the telemetry exporter in Go (stage 4).
+- Implementing the telemetry exporter or daemon commands themselves (governed by `otel-core-and-exporter` and `factory-metrics-and-lifecycle`).
 - Appending `agent.started` or `agent.stopped` events to `board/events.jsonl`.
 - Adding support for agent CLIs beyond `pi` and `claude` in the known-CLI table.
 - Hiding plugin skills or files read directly by path from agent roles.

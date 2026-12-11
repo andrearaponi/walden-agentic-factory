@@ -1,20 +1,23 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T20:24:36Z
-last_modified: 2026-12-09T20:24:36Z
-approved_fingerprint: sha256:b735d914fa587abb1790d6d00902e1079b83214a232a7b48fccbd396c44f1c88
+approved_at: 2026-12-11T21:29:14Z
+last_modified: 2026-12-11T21:29:14Z
+approved_fingerprint: sha256:fe8e11aff36b576422c53406b1e3c4690c91802f0ba93ee12102210677131523
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
 Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) moved the state of a factory round into `board/events.jsonl` and generated Markdown views so the 0.3.1 Python and Bash readers could keep running. Stage 2 replaces those Markdown readers with Go commands of `bin/factory` that read `board/events.jsonl` directly through the state function of `event-log`.
 
 This feature implements `factory status` (plain text and `--json`) and `factory view` (the local read-only browser page and `/status.json`), replacing the behavior of `scripts/status.py` and `scripts/view.py` while keeping `status --json` format 1 as a public contract. It also establishes the shared read-only factory reader that later stage 2 features (`factory-metrics`, `factory-checks`, and `factory-close`) use to read the folded log and factory folder.
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the OpenTelemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/` file formats read by `R4.AC4` to `R4.AC6` unchanged. The out-of-scope note drops the removed Python telemetry script filename. All requirements of `factory-status` stay unchanged.
 
 In this document:
 
@@ -286,7 +289,7 @@ In this document:
 
 - Removing `scripts/status.py`, `scripts/view.py`, `tests/status.test.sh`, and `tests/view.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `SKILL.md`, `README.md`, and `references/` to point at `bin/factory` (item E).
 - `factory metrics` (item B), `factory approve`/`preflight`/`validate-ci` (item C), and `factory close` (item D).
-- Replacing `scripts/with-lock.sh`, `scripts/agents.py`, `scripts/worktree.sh`, `scripts/factory-init.sh`, `scripts/notify.sh`, or `scripts/telemetry.py` (stages 3 and 4).
+- Implementing stage-3 and stage-4 runtime commands (`factory-lock`, `factory-worktree`, `factory-agents`, `factory-setup`, `otel-core-and-exporter`, `factory-metrics-and-lifecycle`, `factory-costs`).
 - Parsing `board/STATUS.md` or item Markdown boards as a fallback for 0.3.1 factory folders that have no `board/events.jsonl`.
 - Changing the 13 keys, names, or types of `status --json` format 1, or adding telemetry fields to `--json`.
 - Listening on any address other than `127.0.0.1` in `factory view`, or adding interactive controls/mutations to the browser page.
