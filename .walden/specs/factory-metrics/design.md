@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-11T21:28:16Z
+last_modified: 2026-12-11T22:28:19Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,10 +11,13 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Architecture
 
 This feature adds one internal Go package (`internal/metrics`) and registers `factory metrics` in `internal/cli`. It reads `board/events.jsonl` exclusively through the `internal/round` package introduced by `factory-status` (A), and uses only the Go 1.22 standard library (`go.mod` stays without `require` directives).
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts (requirements text updated to cite `bin/factory` and `bin/factory costs`). No code or test files of `internal/metrics` or `internal/cli/metrics*` change; the existing architecture, testability matrix, and proofs stand unchanged.
 
 ### Package layout and boundaries
 

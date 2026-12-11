@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-11T21:28:16Z
+last_modified: 2026-12-11T22:28:19Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,10 +11,13 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Architecture
 
 This feature adds three internal Go packages (`internal/round`, `internal/status`, and `internal/web`), wires `factory status` and `factory view` into `internal/cli`, fixes `internal/herdr.CLI.Agents` to preserve `Agent.Status`, and adds `git.HeadCommit` in `internal/git`. It uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts and moves the exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/{events.jsonl,cursors.json,daemon.lock,daemon.pid,last.json}` file formats read by `internal/status/telemetry.go` (`R4.AC4`–`R4.AC6`) unchanged. No code or test files of `internal/round`, `internal/status`, `internal/web`, or `internal/cli/status*`/`view*` change; the existing architecture, testability matrix, and proofs stand unchanged.
 
 ### Package layout and boundaries
 
