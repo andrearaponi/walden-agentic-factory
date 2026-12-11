@@ -40,9 +40,9 @@ spool writers / registered Sources       bin/factory telemetry export [--final] 
 | `internal/telemetry/id.go` | Deterministic hex identifiers (`SHA`, `RoundID`, `TraceID`, `RoundSpanID`, `ItemSpanID`, `DerivedSpanID`, `ValidHex16`, `ValidHex32`) |
 | `internal/telemetry/clean.go` | `Cleaner` (`NewCleaner`, `Basic`, `Clean`, `IsSecretName`, `TruncateUTF8`), path/dash-path redaction, secret redaction, user-name redaction, attribute caps (`Caps`, `MaxText`) |
 | `internal/telemetry/record.go` | Spool record version 1 (`Record`, `Link`, `ParseLine`, exact decimal `ParseTimeNano` via `math/big.Rat`, `SeverityNumber`) |
-| `internal/telemetry/otlp.go` | OTLP JSON wire structs and encoders (`MarshalJSONNoEscape`), `ToSpan`, `ToLog`, `ToMetric`, `PlaceSpoolSpan`, `AttributeList`, `TruncatedAttributes`, `HistogramMetric`, `SumMetric`, `DerivedMetrics`, `ResponseMetrics`, `CostRecord` |
+| `internal/telemetry/otlp.go` | OTLP JSON wire structs and encoders (`MarshalJSONNoEscape`, `Payload`), `ToSpan`, `ToLog`, `ToMetric`, `PlaceSpoolSpan`, `AttributeList` (sorted keys), `TruncatedAttributes`, `HistogramMetric`, `SumMetric`, `DerivedMetrics`, `ResponseMetrics`, `CostRecord`, `PostRecords` |
 | `internal/telemetry/transport.go` | `Post` (`http.Client` with timeout and no redirects, gzip with `mtime=0`, headers, Basic auth, 64 KiB response drain, sanitized single-line errors) |
-| `internal/telemetry/state.go` | `Cursors`, `SourceCursor`, `TreeState`, `LastExport`, `EnsureState`, `WriteWhole` (temp + `Sync` + `Rename`), `LoadCursors`, `SaveCursors`, `ReadBatch`, `WriteLast`, `ReadLast`, `LockExport`, `ProbeDaemon`, `ReadPID` |
+| `internal/telemetry/state.go` | `Cursors`, `SourceCursor`, `TreeState`, `Dispatch` (6-element JSON array), `LastExport`, `EnsureState`, `WriteWhole` (temp + `Sync` + `Rename`), `LoadCursors` (partial recovery of `series`/`tree`, `.bad` rename only on invalid top-level/`sources`), `SaveCursors`, `ReadBatch` (`bufio.Reader.ReadBytes('\n')`), `WriteLast`, `ReadLast`, `LockExport`, `ProbeDaemon`, `ReadPID` |
 | `internal/telemetry/export.go` | `Source` interface, `RegisterSource`, `ExportContext`, `ExportPass`, `exportSpool`, `ExportRoots`, `WidenTree`, `KeepDispatches`, `Status` / `FormatStatus` |
 | `internal/telemetry/telemetrytest/collector.go` | Loopback `httptest.NewServer` OTLP collector recording decoded requests, supporting status queues and synchronization channels (`Started`, `Release`) |
 | `internal/cli/telemetry.go` | Self-registered `factory telemetry export [--final]` and `factory telemetry status` |
@@ -62,7 +62,51 @@ spool writers / registered Sources       bin/factory telemetry export [--final] 
 | `last.json` | `WriteLast` | `{"time":<unix-seconds-float>,"ok":<bool>,"detail":"<cleaned-detail>"}` (read by `factory telemetry status` and `internal/status/telemetry.go`) |
 | `daemon.lock`, `daemon.pid` | daemon (item L / legacy Python) | probed strictly read-only (`O_RDONLY` + `LOCK_EX\|LOCK_NB`) by `ProbeDaemon` for `Status` (`R7.AC10`) |
 
-A `SourceCursor` keeps `Offset int64`, `Generation int`, and `Session json.RawMessage` (`json:"session,omitempty"`), matching the 0.6.0 `cursors.json` schema byte-for-byte so `internal/status/telemetry.go`, `agent-session-tracing` (S), and 0.6.0 fixtures share one cursor file format.
+Shared cursor and tree types (`internal/telemetry/state.go`, `C4`):
+
+```go
+const MaxDispatches = 1024
+
+type Cursors struct {
+	Version int                     `json:"version"`
+	Sources map[string]SourceCursor `json:"sources"` // never nil
+	Series  map[string]uint64       `json:"series"`  // never nil
+	Tree    TreeState               `json:"tree"`
+}
+
+type SourceCursor struct {
+	Offset     int64           `json:"offset"`
+	Generation int             `json:"generation"`
+	Session    json.RawMessage `json:"session,omitempty"`
+}
+
+type TreeState struct {
+	Final      bool                 `json:"final"`
+	RootsSent  bool                 `json:"roots_sent"`
+	Extents    map[string][2]uint64 `json:"extents"`    // never nil; marshals {}
+	Round      *[2]uint64           `json:"round"`      // nil marshals null
+	Dispatches []Dispatch           `json:"dispatches"` // never nil; marshals []
+}
+
+// Dispatch marshals and unmarshals as the 6-element heterogeneous JSON array
+// [agent, digest, startNano, endNano, traceID, spanID] matching 0.6.0.
+type Dispatch struct {
+	Agent     string
+	Digest    string
+	StartNano uint64
+	EndNano   uint64
+	TraceID   string
+	SpanID    string
+}
+```
+
+`LoadCursors(stateDir string, setAside bool)` preserves 0.6.0 partial-recovery semantics (`scripts/telemetry_state.py:69-72`, `scripts/telemetry_export.py:277-278`):
+- Missing `cursors.json` returns fresh empty `Cursors` (`Version: 1`, non-nil empty maps/slices).
+- Invalid top-level JSON, missing/non-object `sources`, or any source entry lacking non-negative integer `offset` or `generation` renames `cursors.json` to `cursors.json.bad` (when `setAside` is true) and returns fresh `Cursors` (`R6.AC4`).
+- Invalid `series` resets `Series = map[string]uint64{}` without renaming `cursors.json` and without losing `Sources`.
+- Invalid `tree` (missing/extra keys, wrong types, `len(dispatches) > MaxDispatches`, or invalid `Dispatch` entry) resets `Tree = NewTree()` without renaming `cursors.json` and without losing `Sources`.
+
+This preserves the 0.6.0 `cursors.json` structure (`version`, `sources`, `series`, `tree`, and `SourceCursor.Session`) so `internal/status/telemetry.go`, `agent-session-tracing` (S), and 0.6.0 fixtures interoperate on one cursor file format.
 
 ### Settings and `Config` (`R1`, `R2`)
 
@@ -123,7 +167,38 @@ type Options struct {
 
 ### The spool record, version 1 (`R5`)
 
-One UTF-8 JSON object per line ended by `\n`. `ParseLine(raw []byte) (*Record, bool)` decodes with `json.NewDecoder` + `UseNumber()` (rejecting trailing non-whitespace tokens, `NaN`, and `Infinity`).
+One UTF-8 JSON object per line ended by `\n`. `ParseLine(raw []byte) (*Record, bool)` first rejects raw invalid UTF-8 (`!utf8.Valid(raw)`, matching `scripts/telemetry_record.py:18`) and then decodes with `json.NewDecoder` + `UseNumber()` (rejecting trailing non-whitespace tokens, `NaN`, and `Infinity`).
+
+Exported record types (`internal/telemetry/record.go`, `C4`):
+
+```go
+type Link struct {
+	TraceID string
+	SpanID  string
+}
+
+type Record struct {
+	Kind          string         // "span", "log", or "metric"
+	Name          string         // span, metric
+	Item          string         // span, log ("" means round)
+	StartNano     uint64         // span
+	EndNano       uint64         // span
+	TimeNano      uint64         // log, metric
+	SpanID        string         // span, log (16 lowercase hex, non-zero, or "")
+	ParentSpanID  string         // span (16 lowercase hex, non-zero, or "")
+	NamesParent   bool           // true when spool line had non-null parent_span_id
+	Status        string         // span: "ok", "error", or ""
+	StatusMessage string         // span
+	Severity      string         // log: TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL
+	Body          string         // log
+	Value         json.Number    // metric: raw validated number (int vs decimal)
+	Unit          string         // metric
+	Attrs         map[string]any // all
+	Content       map[string]any // span, log (full capture only)
+	Links         []Link         // span
+	Dispatches    []Dispatch     // session records (in-memory only, used by item S)
+}
+```
 
 `ParseTimeNano(v any) (uint64, bool)` accepts only `json.Number` (rejecting booleans and strings), confirms finite `float64`, parses the exact decimal string with `math/big.Rat`, rejects negative values, multiplies by `1_000_000_000`, truncates toward zero via `big.Int.Quo`, and requires `q.IsUint64()` (`< 2^64`). Nine-decimal nanosecond timestamps (`1764843000.123456789`) convert with zero floating-point rounding error (`R5.AC2`).
 
@@ -167,14 +242,14 @@ All formulas match 0.6.0 `scripts/telemetry_core.py` byte-for-byte:
 1. **Paths** (`R4.AC8`, `R4.AC11` to `R4.AC13`), in exact order:
    1. Factory paths (`Factory`, `RealFactory`, trailing `/` stripped, excluding `""` and `"/"`, deduplicated, longest-first): exact match where `atPathStart(s, start)` holds and `end == len(s) || !isPathChar(s[end])` -> `"<factory>"`.
    2. Pi dash-encoded factory paths (same list, paths starting with `/`, `strings.ReplaceAll(p[1:], "/", "-")`): exact match where `start >= 2 && s[start-2:start] == "--"` and `end == len(s) || !isASCIIAlnum(s[end])` -> `"<factory>"` (`R4.AC12`).
-   3. Claude Code dash-encoded factory paths (same list, every byte not in `[A-Za-z0-9-]` replaced by `'-'`): exact match where `start == 0 || !isASCIIAlnumOrHyphen(s[start-1])` and `end == len(s) || !isASCIIAlnum(s[end])` -> `"<factory>"` (`R4.AC12`).
+   3. Claude Code dash-encoded factory paths (same list, every Unicode rune not in ASCII `[A-Za-z0-9-]` replaced by `'-'`, matching `scripts/telemetry_clean.py:111` and `internal/closing/telemetry.go:25`): exact match where `start == 0 || !isASCIIAlnumOrHyphen(s[start-1])` and `end == len(s) || !isASCIIAlnum(s[end])` -> `"<factory>"` (`R4.AC12`).
    4. Home paths (`HOME`, `EvalSymlinks(HOME)`, trailing `/` stripped, non-empty, deduplicated, longest-first): exact match where `atPathStart(s, start)` holds and `end == len(s) || !isPathChar(s[end])` -> `"~"` (`R4.AC8`).
    5. User folders: regex `/(home|Users)/([^/\s"'` + "`" + `<>:;,|()\[\]{}]+)`, replacing only matches where `atPathStart(s, start)` holds -> `"/\1/<user>"` (`R4.AC11`).
-   6. Dash-encoded user folders: regex `(--?)(home|Users)-([A-Za-z0-9._]+)`, replacing only matches where `start == 0 || !isDashLeftChar(s[start-1])` (`[A-Za-z0-9._]`) -> `"\1\2-<user>"` (`R4.AC13`).
+   6. Dash-encoded user folders: single-dash regex `-(home|Users)-([A-Za-z0-9._]+)`, replacing matches where `start == 0 || !isDashLeftChar(s[start-1])` (`[A-Za-z0-9._]`) -> `"-\1-<user>"` (`R4.AC13`). Because `'-'` is not in `[A-Za-z0-9._]`, both `--home-bob` and `a--home-bob-dev` leave the first `'-'` intact and match `-home-bob` at the second `'-'` (identical to Python `(?<![A-Za-z0-9._])(--?)(home|Users)-([A-Za-z0-9._]+)`), while `make-home-page` is skipped.
    - `atPathStart(s, start)` walks `i` back while `i > 0 && isPathChar(s[i-1])` (`[A-Za-z0-9._-]`) and returns `false` iff `0 < i && i < start && s[i-1] == '/'` (refusing `/srv/home/x` while accepting `-I/home/bob/include`, `"/Users/bob"`, `file:///home/u/x`).
 2. **Secrets** (`R4.AC3`, `R4.AC7`), each match replaced by `"[REDACTED]"`:
    1. PEM private key blocks: `(?s)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\z)`.
-   2. Key-value secrets (`redactKeyValues`): scan candidate keys (`[A-Za-z0-9_.-]+` not preceded by `[A-Za-z0-9]`). `IsSecretName(key)` returns `true` iff lowercased `key` contains `password`, `passwd`, `secret`, `authorization`, `api_key`, `apikey`, `api-key`, or `token` at an index not immediately followed by an ASCII letter `[a-z]` (so `access_token` and `GITHUB_TOKEN` match while `gen_ai.usage.input_tokens`, `max_tokens`, and `tokenizer` do not). When followed by optional `"`/`'`, `[ \t]*`, `=` or `:`, `[ \t]*`, replace a quoted value's interior (preserving quotes) or an unquoted value `(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?(?:\[REDACTED\]|[^\s,;&"'})\]])+` (unless already `[REDACTED]`) with `[REDACTED]`.
+   2. Key-value secrets (`redactKeyValues`): scan candidate keys (`[A-Za-z0-9_.-]+` not preceded by `[A-Za-z0-9]`). `IsSecretName(key)` returns `true` iff `key` is non-empty, every byte of `key` is in `[A-Za-z0-9_.-]` (so `secret/foo` returns `false`), and lowercased `key` contains either: (a) any of `password`, `passwd`, `secret`, `authorization`, `api_key`, `apikey`, `api-key` anywhere (even when followed by a letter, so `passwords`, `secrets`, `secretKey`, `api_keys`, and `authorizationHeader` all match), OR (b) `token` at an index not immediately followed by an ASCII letter `[a-z]` (so `access_token`, `GITHUB_TOKEN`, and `token_type` match while `gen_ai.usage.input_tokens`, `max_tokens`, and `tokenizer` do not). When followed by optional `"`/`'`, `[ \t]*`, `=` or `:`, `[ \t]*`, replace a non-empty quoted value's interior (preserving quotes; an empty quoted value `password=""` or `password=''` stays unchanged, matching `scripts/telemetry_clean.py:42-47`) or an unquoted value `(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?(?:\[REDACTED\]|[^\s,;&"'})\]])+` (unless already `[REDACTED]`) with `[REDACTED]`.
    3. `Bearer` tokens: `(?i)\b(Bearer[ \t]+)[A-Za-z0-9._~+/=-]+` -> `${1}[REDACTED]`.
    4. Known token patterns: `gh[pousr]_[A-Za-z0-9]{20,}`, `github_pat_[A-Za-z0-9_]{20,}`, `sk-[A-Za-z0-9_-]{16,}` -> `"[REDACTED]"`.
    5. Configured `SecretValues` (header values and endpoint password of length `>= 8` runes, longest-first): `strings.ReplaceAll(s, v, "[REDACTED]")`.
@@ -189,8 +264,10 @@ All formulas match 0.6.0 `scripts/telemetry_core.py` byte-for-byte:
 
 ### OTLP JSON mapping and derived metrics (`R2`, `R5`)
 
-All JSON serialization uses `MarshalJSONNoEscape` (`json.NewEncoder` with `SetEscapeHTML(false)`), so `<factory>` and `<user>` are never escaped to `\u003c`/`\u003e` on the wire.
+All JSON serialization uses `MarshalJSONNoEscape` (`json.NewEncoder` with `SetEscapeHTML(false)`), so `<factory>` and `<user>` are never escaped to `\u003c`/`\u003e` on the wire. OTLP wire structs use pointer fields (`*string`, `*bool`, `*float64`, `*OTLPArrayValue`) on `OTLPValue` and metric data point values (`AsInt *string`, `AsDouble *float64`), non-`omitempty` `float64` fields on histogram `Sum`, `Min`, `Max`, a non-omitted `Status OTLPStatus` (marshaling `{}` when unset), and non-nil empty slices (`[]OTLPAttr{}` instead of `nil`) so JSON never drops `false`, `""`, or `0` and never emits `null` where OTLP expects `[]` (`scripts/telemetry_otlp.py:86-173`). `AttributeList(attrs map[string]any, cleaner *Cleaner)` sorts map keys lexicographically before building `[]OTLPAttr` so identical attribute sets always produce identical attribute slices.
 
+- **Payload (`Payload(signal string, items any, cfg *Config)`)**: wraps `items` with `Resource` (`cfg.Resource`) and `Scope` (`{"name": "walden-agentic-factory"}`) into `resourceSpans` (`traces`), `resourceLogs` (`logs`), or `resourceMetrics` (`metrics`).
+- **Batch trace posting (`PostRecords(ctx context.Context, cfg *Config, records []Record, generation int) string`)**: splits span records into chunks of at most `BatchRecords` (500) spans and at most `BatchBytes` (4 MiB) of UTF-8 content weight (`sum(min(len(text), MaxText))`), converts each via `ToSpan`, and posts each chunk to `"traces"`, returning `""` on all 2xx or the first error detail (matching `scripts/telemetry_export.py#post_records`).
 - **Resource** (`buildResource`), one map where later steps replace earlier keys:
   1. `service.name` = `"walden-agentic-factory"` (computed, not cleaned);
   2. Detected attributes (computed, not cleaned): `service.version` = `cfg.Version`, `telemetry.sdk.name` = `"walden-agentic-factory"`, `telemetry.sdk.language` = `"go"` (`R2.AC13`), `telemetry.sdk.version` = `cfg.Version`, `deployment.environment.name` = `"local"` (only when `OTEL_RESOURCE_ATTRIBUTES` sets neither `deployment.environment.name` nor `deployment.environment`, `R2.AC14`), `os.type` = lowercased `cfg.OS` (`R2.AC15`), `host.arch` = mapped `cfg.Arch` (`amd64` -> `amd64`, `x86_64` -> `amd64`, `arm64` -> `arm64`, `aarch64` -> `arm64`, `386`/`i386`/`i686`/`x86` -> `x86`, `arm`/`armv7l` -> `arm32`, `ppc64`/`ppc64le` -> `ppc64`, `s390x` -> `s390x`, `R2.AC15`), `factory.base_commit` from `state/origin`'s `product-commit:` line matching `^[0-9a-fA-F]{7,40}$` (`R2.AC16`);
@@ -206,38 +283,58 @@ All JSON serialization uses `MarshalJSONNoEscape` (`json.NewEncoder` with `SetEs
   - `LockBounds = []float64{0.1, 1, 5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600}`.
   - From `lock.run` spans: `factory.lock.wait.duration` (unit `"s"`, `wait_ms / 1000.0`) and `factory.lock.held.duration` (unit `"s"`, `hold_ms / 1000.0` when present), delta histograms (`aggregationTemporality: 1`) grouped by `lock.resource`, `lock.outcome`, `factory.item.id` (when set), `agent.name` (when set).
   - From `factory.git.commit` logs: `factory.code.lines_added` (`"{line}"`), `factory.code.lines_deleted` (`"{line}"`), `factory.code.files_changed` (`"{file}"`), monotonic delta sums (`aggregationTemporality: 1`, `isMonotonic: true`, `asInt`) grouped by `factory.item.id` (when set), `agent.name` (when set).
-  - `pointTimes(series, name, attrs, group)`: series key matches Python (`name + " " + canonicalJSON(attrMap)`). `start` = `series[key]` if present else earliest observation start; `end` = `max(latest observation end, start + 1_000_000)` (1 ms minimum interval). A copy of `cursors.Series` is passed into `DerivedMetrics` and committed to `cursors.Series` ONLY after every HTTP request of the batch returns 2xx (`R5.AC13`).
-- **Reusable response metric helpers for item S**: `internal/telemetry` also exports `HistogramMetric`, `SumMetric`, `ResponseMetrics` (`gen_ai.client.token.usage` with `TokenBounds`, `gen_ai.client.operation.duration` with `DurationBounds`, and `factory.cost.usd` with `asDouble`), and `TokenBounds`/`DurationBounds` so S does not duplicate metric aggregation or OTLP schemas.
+  - `pointTimes(series, name, attrs, group)`: series key is `name + " " + canonicalJSON(attrMap)` using compact sorted-key JSON via `MarshalJSONNoEscape` (consistent across Go runs; compact separators have zero collector-visible difference from Python's spaced `json.dumps` keys in `cursors.json`). `start` = `series[key]` if present else earliest observation start; `end` = `max(latest observation end, start + 1_000_000)` (1 ms minimum interval). A copy of `cursors.Series` is passed into `DerivedMetrics` and committed to `cursors.Series` ONLY after every HTTP request of the batch returns 2xx (`R5.AC13`).
+- **Reusable response metric helpers for item S**: `internal/telemetry` exports `HistogramMetric`, `SumMetric`, `TokenBounds`, `DurationBounds`, `CostRecord(agent, item string, whenNano uint64, amount float64) Record` (setting `Name: "cost-state"`, `Item: item`, `StartNano: whenNano`, `EndNano: whenNano`, `Attrs: {"gen_ai.provider.name": "anthropic", "agent.name": agent, "factory.cost.estimated_usd": amount}`), and `ResponseMetrics(records []Record, cost *Record, cfg *Config, series map[string]uint64) []OTLPMetric` (`gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, and `factory.cost.usd` with `asDouble`). Because `IsSecretName("gen_ai.token.type")` is `true`, `ResponseMetrics` MUST append `OTLPAttr{Key: "gen_ai.token.type", Value: OTLPValue{StringValue: ptr(kind)}}` as an uncleaned literal AFTER `AttributeList` (`scripts/telemetry_otlp.py:282-284`) so `input`, `output`, `cache_read`, and `cache_creation` never redact or merge into one series. A dedicated unit test asserts all four `gen_ai.token.type` values arrive unredacted.
 
 ### An export cycle and pluggable `Source` registry (`R5`, `R6`, `R7`, `C4`, `C5`)
 
 ```go
+type ExportContext struct {
+	Config   *Config
+	Cursors  *Cursors
+	Options  Options
+	StateDir string
+}
+
+// ExportContext methods available to Sources:
+//   SaveCursors() error
+//   PostRecords(ctx context.Context, records []Record, generation int) error
+//   PostResponseMetrics(ctx context.Context, records []Record, cost *Record) error
+//   PostDerivedMetrics(ctx context.Context, records []Record) error
+//   WidenTree(records []Record)
+//   KeepDispatches(dispatches []Dispatch)
+
 type Source interface {
 	Name() string
-	Order() int // deterministic order: L=10 (phase history/metrics), H=15 (if event-log hooks), S=20 (sessions)
+	Order() int // deterministic order: L=10 (event-log cursor: phases/board logs), H=15 (git commits / optional event-log hooks), S=20 (sessions)
 	Export(ctx context.Context, pass *ExportContext, final bool) error
 }
 
 func RegisterSource(s Source)
 ```
 
+Registration and linking rules:
+- `RegisterSource(s Source)` panics on empty `s.Name()` or duplicate `s.Name()` (matching M's `register` contract). Registered sources execute in ascending `(s.Order(), s.Name())` order.
+- **Subpackage linking into `bin/factory`**: because `cmd/factory/main.go` imports only `internal/cli`, a subpackage such as `internal/telemetry/sessions` (S), `internal/telemetry/lifecycle` (L), or `internal/telemetry/hooks` (H) cannot be imported by `internal/telemetry` (import cycle). Instead, each downstream item links its subpackage into `bin/factory` by adding its own wiring file in `internal/cli/` (e.g., `internal/cli/telemetry_sessions.go` with `package cli; import _ ".../internal/telemetry/sessions"` for S, `internal/cli/telemetry_daemon.go` for L, `internal/cli/telemetry_hooks.go` for H), editing ZERO existing files.
+- **`Source` no-op invariant**: a registered `Source` invoked by `ExportPass` MUST emit zero HTTP requests when its cursor-tracked inputs are absent or unchanged since its cursor. Periodic snapshot gauges (such as `factory.disk.free_gb` and `factory.attention.count`) belong to L's sample/daemon loop and NOT to `ExportPass`, so `factory telemetry export` on an idle or empty factory stays a no-op (`R5.AC8`, `R6.AC3`, `R7.AC1`, `factory-metrics-and-lifecycle` `R2.AC3`).
+
 `ExportPass(ctx context.Context, factoryDir string, final bool, opts Options) error`:
 1. `ReadSettings` + `DisabledReason`: if disabled, return `nil` immediately without touching `state/telemetry/` (`R1.AC1`, `R1.AC2`).
-2. `NewConfig`; `EnsureState` (failure returns a `StateError` formatted as `cannot write state/telemetry: <reason>`, `R7.AC11`).
+2. `NewConfig`; `EnsureState` (failure wraps any `state/telemetry` `*os.PathError` using only its underlying `syscall.Errno` string as `cannot write state/telemetry: <errno>`, never exposing scratch or home paths, `R7.AC11`).
 3. Call `opts.BeforeLock` if non-nil, acquire exclusive `flock` on `state/telemetry/export.lock` (`R6.AC5`), call `opts.AfterLock` if non-nil; defer unlock/close.
-4. Run `exportLocked(ctx, cfg, final, opts)`, write `last.json` via `WriteLast` (with cleaned detail `"ok"` or the failure detail), and return the error (or `nil`).
+4. Run `exportLocked(ctx, cfg, final, opts)`. Clean every failure detail through `cfg.Cleaner.Basic(...)` (holding `SecretValues` for `R4.AC7`) before writing `last.json` via `WriteLast` and returning the cleaned error to the caller, and wrap any `state/telemetry` `*os.PathError` from `EnsureState`, `LockExport`, `SaveCursors`, or `WriteLast` as `cannot write state/telemetry: <errno>` (`R7.AC11`).
 5. Inside `exportLocked`:
    - If `cfg.EndpointError != ""`, fail immediately with `cfg.EndpointError` (`R7.AC2`, `R7.AC3`).
-   - `cursors := LoadCursors(stateDir, true)` (unparsable file renamed to `cursors.json.bad`, `R6.AC4`). Ensure valid `Tree` and `Series`.
+   - `cursors := LoadCursors(stateDir, true)` (invalid top-level/`sources` renamed to `cursors.json.bad`, `R6.AC4`; corrupt `series`/`tree` reset in place keeping `Sources`).
    - If `final && !cursors.Tree.Final`: set `cursors.Tree.Final = true` and `SaveCursors` (`R7.AC14`). Set `final = cursors.Tree.Final`.
    - Run `exportSpool` on `state/telemetry/events.jsonl`:
      - Missing spool -> succeed with nothing sent (`R5.AC8`).
      - `size < entry.Offset` -> reset `entry.Offset = 0`, `entry.Generation++` (`R5.AC9`; persisted only after first 2xx batch, or immediately if the new file has no complete lines).
-     - Loop `ReadBatch(spoolPath, entry.Offset)`: complete `\n`-terminated lines only (`R5.AC6`), up to `BatchRecords = 500` lines or `BatchBytes = 4 MiB`, always taking at least the first complete line (`R5.AC10`).
+     - Loop `ReadBatch(spoolPath, entry.Offset)` implemented with `bufio.Reader.ReadBytes('\n')` (never `bufio.Scanner`, avoiding its 64 KiB token cap): complete `\n`-terminated lines only (`R5.AC6`), up to `BatchRecords = 500` lines or `BatchBytes = 4 MiB`, always taking at least the first complete line (`R5.AC10`).
      - Parse lines (`ParseLine`), skip invalid lines (`R5.AC7`), build `traces`/`logs`/`metrics` + `DerivedMetrics` on a working copy of `cursors.Series`.
      - `Post` each non-empty signal in order `traces`, `logs`, `metrics`. On any failure, return immediately leaving `cursors.json` untouched (`R6.AC2`).
      - On all 2xx: `WidenTree` with span extents, adopt updated `Series`, set `entry.Offset = batchEnd`, and `SaveCursors` (`R6.AC1`).
-   - Run each `Source` in `Order()` ascending (`opts.Sources` if non-nil, else globally registered sources). On any error, return immediately.
+   - Run each `Source` in `(Order(), Name())` ascending order (`opts.Sources` if non-nil, else globally registered sources). On any error, return immediately.
    - If `final`: call `ExportRoots` (`R7.AC13`):
      - If `!cursors.Tree.RootsSent`: build one `factory.item` span per sorted non-empty item key in `Tree.Extents` (`span_id = ItemSpanID`, `attrs = {"factory.item.id": item, "factory.scope": "item"}`, `links = [{"trace_id": TraceID(rid, ""), "span_id": RoundSpanID(rid)}]`) and one `factory.round` span (`span_id = RoundSpanID`, `attrs = {"factory.scope": "round"}`, extent = `Tree.Round` or `[now, now]`). Post traces; on 2xx set `RootsSent = true` and `SaveCursors`.
      - Clear `cursors.Tree.Final = false` and `SaveCursors` (`R7.AC14`).
@@ -264,7 +361,7 @@ Registered in `internal/cli/telemetry.go#init()` via item M's `register(...)` wi
 - **`factory telemetry export [--final] [--factory <folder>]`** (`Roles: []string{assistant}`, `Example: "factory telemetry export"`, `Args: [2]int{0, 0}`):
   - Does not call `c.caller` or Herdr and does not require `team.tsv` (`R7.AC16`).
   - Calls `telemetry.ExportPass(context.Background(), c.Factory, final, opts)` wiring `Now: c.Env.Now`, `Zone: c.Env.Zone`.
-  - On `nil`: exit 0 (`R7.AC1`). On error: return `Refuse("telemetry: %s", cleanedDetail)` so `cli.Main` prints that single cleaned line to `c.Env.Stderr` and exits 1 with no stack trace (`R7.AC2`, `R7.AC3`, `R7.AC11`).
+  - On `nil`: exit 0 (`R7.AC1`). On error: return `Refuse("telemetry: %s", err.Error())` (already cleaned by `ExportPass` with `cfg.Cleaner.Basic`) so `cli.Main` prints that single cleaned line to `c.Env.Stderr` and exits 1 with no stack trace (`R7.AC2`, `R7.AC3`, `R7.AC11`).
 - **`factory telemetry status [--factory <folder>]`** (`Roles: []string{assistant}`, `Example: "factory telemetry status"`, `Args: [2]int{0, 0}`):
   - Does not call `c.caller` or Herdr and does not require `team.tsv` (`R7.AC16`).
   - Calls `telemetry.FormatStatus(c.Env.Stdout, c.Factory, opts)` strictly read-only (`R1.AC2`, `R1.AC4`, `R7.AC10`).
@@ -331,7 +428,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| `R1.AC1` | unset endpoint; spool records; collector listening; `export` and `export --final` | exit status; `collector.Requests()` | `0`; `0` requests | example | inner loop | none |
+| `R1.AC1` | unset endpoint; spool records; collector listening; `export` and `export --final`; contrast: same spool with endpoint set | exit status; `collector.Requests()` | `0` and `0` requests when disabled; records delivered when enabled | example | inner loop | none |
 | `R1.AC2` | unset endpoint; `export`, `export --final`, `status` (with existing and absent `state/telemetry/`) | recursive directory snapshot before/after | byte-identical; absent stays absent | example | inner loop | none |
 | `R1.AC4` | unset endpoint; `telemetry status` | exit status; stdout; stderr | `0`; line containing `disabled`; empty stderr | example | inner loop | none |
 | `R1.AC5` | collector endpoint + `OTEL_SDK_DISABLED=TRUE`; spool records; `export` | exit status; `collector.Requests()` | `0`; `0` requests | example | inner loop | none |
@@ -341,13 +438,13 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R2.AC2` | log records in spool; `export` | request path, JSON body | `POST /v1/logs`, `resourceLogs` | example | inner loop | none |
 | `R2.AC3` | metric records in spool; `export` | request path, JSON body | `POST /v1/metrics`, `resourceMetrics` | example | inner loop | none |
 | `R2.AC4` | endpoints `http://127.0.0.1:<p>/` and `…/otlp` | request path | `/v1/traces` and `/otlp/v1/traces` | example | inner loop | none |
-| `R2.AC5` | compression unset, then `gzip` | `Content-Encoding` header; gunzipped body | `gzip`; valid OTLP JSON | example | inner loop | none |
+| `R2.AC5` | compression unset, then `gzip` | `Content-Encoding` header; raw bytes; gunzipped body | `gzip`; raw bytes do not parse as JSON; gunzipped body is valid OTLP JSON | example | inner loop | none |
 | `R2.AC6` | `OTEL_EXPORTER_OTLP_COMPRESSION=none` | `Content-Encoding` header; raw body | header absent; raw JSON parses | example | inner loop | none |
 | `R2.AC7` | `OTEL_EXPORTER_OTLP_HEADERS=x-one=a%20b,x-two=c` + Basic auth URL | request headers; resource `service.name` | `x-one: a b`, `x-two: c`, Basic auth; `service.name` intact | example | inner loop | none |
 | `R2.AC8` | collector blocks on `Release` channel; timeout `50` ms; also unset/`0`/`abc` config check | exit status; stderr; `collector.Requests()`; `Config.TimeoutMS` | `1`; `traces` + `timed out`; 1 request logged; default `10000` | example | inner loop | controllability (network delay): closed by `telemetrytest.Collector` `Release` channel + `Config.TimeoutMS` |
 | `R2.AC9` | with `OTEL_SERVICE_NAME=custom` and without | resource `service.name` | `custom`; `walden-agentic-factory` | example | inner loop | none |
 | `R2.AC10` | `OTEL_RESOURCE_ATTRIBUTES=deployment.environment=test,team=a%2Cb,service.name=ignored` + `OTEL_SERVICE_NAME=chosen` | resource attributes | `test`, `a,b`, single `service.name=chosen` | example | inner loop | none |
-| `R2.AC11` | export with and without `ROUND` in `factory.env` | resource `factory.round.id` and `factory.round.name` | independent SHA-256 of real path + `ROUND`; name present/absent | example | inner loop | none |
+| `R2.AC11` | export with and without `ROUND` in `factory.env`, plus `OTEL_RESOURCE_ATTRIBUTES=factory.round.id=forged` | resource `factory.round.id` and `factory.round.name` | independent SHA-256 of real path + `ROUND` (never `forged`); name present/absent | example | inner loop | none |
 | `R2.AC12` | compiled `bin/factory` run in isolated `t.TempDir()` factory without `SKILL.md` | resource `service.version` | `metadata.version` parsed independently from repo `SKILL.md` | end-to-end | inner loop | observability (no `SKILL.md` in factory): closed by compiled-binary test in `t.TempDir()` |
 | `R2.AC13` | export | resource `telemetry.sdk.*` | `walden-agentic-factory`, `go`, version from `SKILL.md` | example | inner loop | none |
 | `R2.AC14` | no attrs; `deployment.environment.name=staging`; `deployment.environment=test` | resource attributes | `local`; `staging`; `test` with no `.name` | example | inner loop | none |
@@ -366,7 +463,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R3.AC10` | spool span with one valid link and invalid links (short hex, all-zero, wrong type) | span `links` | single valid `{"traceId","spanId"}` | example | inner loop | none |
 | `R4.AC1` | marked content with `metadata`, unset, `verbose` | all raw bodies | marker absent | example | inner loop | none |
 | `R4.AC2` | marked content with `FACTORY_OTEL_CAPTURE=full` | span/log attributes | marker present | example | inner loop | none |
-| `R4.AC3` | all secret kinds (Bearer, `ghp_`, `github_pat_`, `sk-`, PKCS#8 + RSA PEM, quoted/JSON/env key-values, secret-named attr, user-in-token, `redacted` user) + `input_tokens=1500` | raw bodies and attributes | secrets replaced with `[REDACTED]`; `input_tokens` intact; `[REDACTED]` preserved when user=`redacted` | example | inner loop | none |
+| `R4.AC3` | all secret kinds (Bearer, `ghp_`, `github_pat_`, `sk-`, PKCS#8 + RSA PEM, quoted/JSON/env key-values including `passwords="abc"`, `secretKey=myval`, `api_keys=myval`, empty `password=""`, non-key-charset `secret/foo`, secret-named attr, user-in-token, `redacted` user) + `input_tokens=1500` | raw bodies and attributes | secrets replaced with `[REDACTED]`; `password=""` and `input_tokens` and `secret/foo` intact; `[REDACTED]` preserved when user=`redacted` | example | inner loop | none |
 | `R4.AC4` | 70000-byte ASCII attr; multi-byte `€` attr crossing 65536 | attribute UTF-8 bytes | `<= 65536`; `utf8.ValidString` true | example | inner loop | none |
 | `R4.AC5` | cut span and uncut span | `truncated` attribute | `boolValue: true`; absent on uncut | example | inner loop | none |
 | `R4.AC6` | 65519 `a` + space + 40-char `ghp_` token crossing 65536 + tail | raw body and attributes | token absent; `[REDACTED]` present; `truncated=true` | example | inner loop | none |
@@ -376,7 +473,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R4.AC10` | `USER=qz`, `LOGNAME=qz`, `OSUser=qz`; attrs `qz said`, `/home/qz/x` | attribute values | `qz said`; `/home/<user>/x` | example | inner loop | controllability (OS user): closed by `Options.OSUser` seam |
 | `R4.AC11` | `/home/someone/x`, `/Users/Some.One/y`, `"/Users/bob"`, `/srv/home/x`, `/home/`, `$HOME/z`, `-I/home/someone/include` | attribute values | expected replacements; `/srv/home/x` and `/home/` unchanged | example | inner loop | none |
 | `R4.AC12` | pi (`--...--`) and Claude Code (`-...-wt-repo-x`) dash-encoded real factory path | attribute values; raw bodies | `--<factory>--`, `<factory>-wt-repo-x`; raw encoded forms absent | example | inner loop | none |
-| `R4.AC13` | `/s/--Users-alice-dev-x--/f.jsonl`, `projects/-home-bob-dev-x`, `make-home-page` | attribute values | `<user>` in both dash paths; `make-home-page` unchanged | example | inner loop | none |
+| `R4.AC13` | `/s/--Users-alice-dev-x--/f.jsonl`, `projects/-home-bob-dev-x`, `a--home-bob-dev`, `cmd--Users-alice-proj`, `make-home-page` | attribute values | `<user>` in all four dash paths; `make-home-page` unchanged | example | inner loop | none |
 | `R4.AC14` | `HOME=<tmp>/zqhome`, `USER=zqhome`, `LOGNAME=factory` with `$HOME/x` and `<factory>` | attribute values | `~/x` and `<factory>`, no `<user>` | example | inner loop | controllability (env/OS user): closed by `Options.LookupEnv` + `Options.OSUser` seam |
 | `R4.AC15` | `full`; 5000-byte `gen_ai.tool.call.result`, multi-byte `gen_ai.tool.call.arguments` crossing 4096, 4000-byte result | attribute bytes | `<= 4096`, valid UTF-8, exact prefix; 4000 whole | example | inner loop | none |
 | `R4.AC16` | `full`; 3000-byte and 2000-byte `factory.thinking`; 5000-byte `factory.prompt` | attribute bytes | `<= 2048`; 2000 whole; 5000 whole | example | inner loop | none |
@@ -401,7 +498,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R6.AC4` | `cursors.json` = `not json`; `export` | exit; requests; `cursors.json.bad`; new `cursors.json` | `0`; all records sent; `.bad` holds `not json`; new file valid | example | inner loop | none |
 | `R6.AC5` | 2 concurrent `ExportPass` goroutines; collector blocks pass 1 via `Started`/`Release`; `BeforeLock`/`AfterLock` hooks confirm pass 2 waits | pass 2 lock wait; total received `spanId`s | pass 2 blocked until pass 1 finishes; every record sent exactly once (with `-race`) | example | inner loop | controllability (concurrency): closed by `Collector` `Started`/`Release` + `Options.BeforeLock`/`AfterLock` |
 | `R7.AC1` | `export` against 200 collector and with empty spool | exit status | `0` | example | inner loop | none |
-| `R7.AC2` | `export` against 503, closed port, and `file:///etc/passwd` | exit status | `1` for all three | example | inner loop | none |
+| `R7.AC2` | `export` against 503, 302 redirect, closed port, and `file:///etc/passwd` | exit status; stderr; collector requests | `1` for all four; 302 prints `302` on stderr with zero `GET` requests | example | inner loop | none |
 | `R7.AC3` | `export` against 503 and `file:///etc/passwd` | stderr | 1 line naming `traces` + `503` (or `endpoint`), no `goroutine`/stack trace | example | inner loop | none |
 | `R7.AC10` | failed + ok `export` with fixed `Now`/`Zone`; held vs free `daemon.lock` + `daemon.pid`; `http://user:pw@127.0.0.1:<p>/?k=v`; corrupt `cursors.json`/`last.json` | stdout; directory listing of `state/telemetry/` | 6 lines with sanitized endpoint, mode, daemon pid/not running, pending bytes, formatted last export; no `pw`/`k=v`; zero filesystem changes | example | inner loop | controllability (clock/tz): closed by `Options.Now` + `Options.Zone` seam |
 | `R7.AC11` | `state/telemetry` created as regular file; `export` | exit status; stderr | `1`; 1 line naming `state/telemetry`, no stack trace, no scratch abs path | example | inner loop | none: platform control (regular file fails `MkdirAll` even as root) |
@@ -452,8 +549,8 @@ No proposed change was rejected. No criterion is unverifiable.
 | `NFR9` | Offline loopback `telemetrytest.Collector`, injected `Options` seams, zero whole-second sleeps, `-race`-clean; all `internal/telemetry` and `internal/cli/telemetry_test.go` tests |
 | `C1` | `internal/telemetry` + `internal/cli/telemetry.go`, stdlib only, state in `<factory>/state/telemetry/` |
 | `C2` | Only the 8 OTel settings; `telemetry.sdk.language="go"` is the sole collector-visible change |
-| `C3` | Built on merged `command-registration` (item M @ `7963698`); zero edits to shared `internal/cli/` files |
-| `C4` | Exported `Config`, `Cleaner`, `Record`, `OTLP*`, `DerivedMetrics`, `ResponseMetrics`, `Source`/`RegisterSource`, `ExportContext`, `telemetrytest.Collector` |
+| `C3` | Built on merged `command-registration` (item M @ `6b97617`); zero edits to shared `internal/cli/` files |
+| `C4` | Exported `Config`, `Cleaner`, `Record`, `Link`, `Cursors`, `SourceCursor`, `TreeState`, `Dispatch`, `OTLP*`, `Payload`, `PostRecords`, `DerivedMetrics`, `ResponseMetrics`, `CostRecord`, `Source`/`RegisterSource`, `ExportContext`, `telemetrytest.Collector` |
 | `C5` | Spool source active + `Source` registry ready; H decides spool vs `board/events.jsonl` for command hooks |
 | `C6` | Legacy Python scripts, Bash tests, docs, and `tests/lint.sh` untouched until items D and E |
 | `C7` | `skill.Version()` embeds `SKILL.md`; E updates `CONTRIBUTING.md`, R bumps `SKILL.md` and `CHANGELOG.md` |
@@ -463,7 +560,7 @@ No proposed change was rejected. No criterion is unverifiable.
 
 Queue integration order: `M -> X -> S, L, H, C, V -> D -> E -> R` (`A` already merged).
 
-- **`internal/cli/`**: M (`command-registration`, merged first, already merged into X at `7963698`) refactored command registration so X (`internal/cli/telemetry.go`), L (`internal/cli/telemetry_daemon.go`), C (`internal/cli/costs.go`), and V (`internal/cli/serve.go`) each register their own commands in separate files with zero shared-line edits.
-- **`internal/telemetry/` and `internal/telemetry/telemetrytest/`**: created by X (merged before S, L, H, C, V, D). S, L, and H either add subpackages (`internal/telemetry/sessions`, `internal/telemetry/lifecycle`) or distinct files registering a `Source` via `telemetry.RegisterSource`, avoiding edits to X's files.
+- **`internal/cli/`**: M (`command-registration`, merged first, already merged into X at `6b97617`) refactored command registration so X (`internal/cli/telemetry.go`), L (`internal/cli/telemetry_daemon.go`), C (`internal/cli/costs.go`), and V (`internal/cli/serve.go`) each register their own commands in separate files with zero shared-line edits. Subpackage telemetry sources (S, L, H) link into `bin/factory` via their own blank-import or command file in `internal/cli/` (e.g. `internal/cli/telemetry_sessions.go` for S, `internal/cli/telemetry_daemon.go` for L, `internal/cli/telemetry_hooks.go` for H).
+- **`internal/telemetry/` and `internal/telemetry/telemetrytest/`**: created by X (merged before S, L, H, C, V, D). S, L, and H add subpackages (`internal/telemetry/sessions`, `internal/telemetry/lifecycle`, `internal/telemetry/hooks`) registering a `Source` via `telemetry.RegisterSource` and linked via their own file in `internal/cli/`, avoiding edits to X's files.
 - **`skill.go` and `SKILL.md` (version)**: X reads `skill.Version()` (unchanged file). E (`telemetry-out`) removes `scripts/telemetry_core.py` and updates `CONTRIBUTING.md` and `tests/lint.sh` to reflect `skill.Version()`. R (`release-0-7-0`, merged last) sets `0.7.0` in `SKILL.md` and `CHANGELOG.md`.
 - **`references/running.md` (section 11), `README.md`, `CONTRIBUTING.md`, `tests/lint.sh`, `scripts/telemetry*.py`, `tests/telemetry.test.sh`, `tests/mock-collector.py`**: read-only / untouched by X. D (`otel-docs-and-integration-tests`, after X, S, L, H) updates docs and adds the parity proof; E (`telemetry-out`, after D) removes the 17 Python files and their Bash tests and updates callers (`internal/agents/telemetry.go`, `internal/closing/telemetry.go`, `CONTRIBUTING.md`, `tests/lint.sh`).
