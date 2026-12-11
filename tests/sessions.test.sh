@@ -277,6 +277,7 @@ wait_spans() {
 write_status() {
   local file="${TF:-$F}/board/STATUS.md" row
   mkdir -p "$(dirname "$file")"
+  rm -f "$file"
   {
     printf '# Status\n\n## Items\n\n| # | Item | Feature | Phase | Holder | Waiting for |\n| --- | --- | --- | --- | --- | --- |\n'
     if [ $# -eq 0 ]; then
@@ -289,9 +290,10 @@ write_status() {
 }
 # second_factory <folder> <round name>: another factory in \$SCRATCH/<folder>/factory, in \$F2 and \$TF.
 second_factory() {
+  ensure_factory_bin
   F2="$SCRATCH/$1/factory"
-  if ! "$SKILL/scripts/factory-init.sh" "$F2" --name "$2" --prefix t > "$SCRATCH/init2.out" 2>&1; then
-    fail "$(nm "factory-init.sh makes a second factory")" "$(cat "$SCRATCH/init2.out")"
+  if ! "$FACTORY_BIN" init "$F2" --name "$2" --prefix t --skill "$SKILL" > "$SCRATCH/init2.out" 2>&1; then
+    fail "$(nm "factory init makes a second factory")" "$(cat "$SCRATCH/init2.out")"
   fi
   TF=$F2; QF=$F2; RNAME=$(sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F2/factory.env")
   PI_DIR=$(pidir "$F2"); CC_DIR=$(ccdir "$F2")
@@ -1489,7 +1491,7 @@ c_R10_AC11() {
 c_R11_AC5() {
   begin R11.AC5; start_mock
   P="$SCRATCH/product"
-  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+  "$F/bin/factory" init --new-product "$P" --skill "$SKILL" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
   sess 'put(pip("s-one"), *pi_head("s-one"), pi_asst("p-1"))'
   RC=0
   env -u HERDR_ENV HOME="$SCRATCH/home" "$(ep "$M_PORT")" "$F/bin/factory" close --product "$P" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
@@ -1513,14 +1515,21 @@ c_R10_AC4() {
 }
 
 # tree_round: a pi and a Claude Code session with prompts for items A and C, tool calls and a
-# compaction, and spool spans of A and of the round written by bin/with-lock.sh, then --final.
+# compaction, and spool spans of A and of the round written by bin/factory lock, then --final.
 tree_round() {
-  start_mock; write_status
+  start_mock
   mkdir -p "$F/wt/repo/core"
-  # the lock takes its item from the git worktree it runs in
+  # the lock takes its item from board/events.jsonl and the git worktree it runs in
   { git init -q -b main "$F/wt/repo/core" && tgit -C "$F/wt/repo/core" commit -q --allow-empty -m first; } || fail "$(nm "the worktree of item A")"
-  ( cd "$F/wt/repo/core" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of item A")" "$(cat "$SCRATCH/lock.out")"
-  ( cd "$F" && env "$(ep "$M_PORT")" "$F/bin/with-lock.sh" plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of the round")" "$(cat "$SCRATCH/lock.out")"
+  local had_panes=0
+  if [ -f "$F/state/panes.tsv" ]; then had_panes=1; cp "$F/state/panes.tsv" "$SCRATCH/panes.saved"; fi
+  mkdir -p "$F/state"
+  printf 't-orchestrator\tw0:orch\n' > "$F/state/panes.tsv"
+  HERDR_PANE_ID=w0:orch "$F/bin/factory" item add A --title "Item A" --kind feature --source "test" --worktree "repo=wt/repo/core" --feature core > "$SCRATCH/item-add.out" 2>&1 || fail "$(nm "item add A")" "$(cat "$SCRATCH/item-add.out")"
+  if [ "$had_panes" -eq 1 ]; then mv "$SCRATCH/panes.saved" "$F/state/panes.tsv"; else rm -f "$F/state/panes.tsv"; fi
+  write_status
+  ( cd "$F/wt/repo/core" && env "$(ep "$M_PORT")" "$F/bin/factory" lock plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of item A")" "$(cat "$SCRATCH/lock.out")"
+  ( cd "$F" && env "$(ep "$M_PORT")" "$F/bin/factory" lock plain -- true ) > "$SCRATCH/lock.out" 2>&1 || fail "$(nm "the lock of the round")" "$(cat "$SCRATCH/lock.out")"
   sess 'put(pip("s-t"), *pi_head("s-t"), pi_user("Item A: go", ms=MS(1)),
     pi_asst("p-1", ms=MS(2), dur=1000, parts=[pi_call("tc-1")]), pi_res("tc-1", ms=MS(5), dur=2000),
     pi_compaction("cp-1", ts=T(6)), pi_user("Item C: now", ms=MS(7)), pi_asst("p-2", ms=MS(8), dur=3000))
@@ -2091,12 +2100,20 @@ c_R17_AC1() {
   begin R17.AC1; start_mock
   # shellcheck disable=SC2016  # the $ are those of the commands the session ran
   sess "$KPRE"'
-run("k", "bin/wait.py --timeout 300", "cd wt/r/x && ../../../bin/with-lock.sh suite -- tests/run.sh",
+run("k", "bin/factory wait --limit 300", "cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh",
     "for i in $(seq 1 5); do test -e f && break; sleep 10; done", "python3 run-proofs.py feat",
     "bash tests/sessions.test.sh R1.AC1", "walden status feat", "herdr agent prompt wf-spec \"go\"",
     "git -C wt/r/x log -1", "ls -la")'
   once
   ok "the nine commands give the nine kinds" "$KQ"'chk(kinds("k", 9), ["wait", "lock", "poll", "proofs", "test", "walden", "herdr", "git", "other"])'
+  second_factory factory_kinds "factory kinds round"; start_mock
+  # shellcheck disable=SC2016
+  sess "$KPRE"'
+run("fk", "bin/factory wait --limit 300", "wait.py --timeout 300",
+    "cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh", "with-lock.sh suite -- tests/run.sh",
+    "bin/factory status")'
+  once
+  ok "bin/factory wait and bin/factory lock give wait and lock while bin/factory status gives other" "$KQ"'chk(kinds("fk", 5), ["wait", "wait", "lock", "lock", "other"])'
   second_factory two "second round"; start_mock
   # shellcheck disable=SC2016
   sess "$KPRE"'
@@ -2127,9 +2144,14 @@ run("h", "f=${w##*:}; git log", "ls # x\nsleep 1", "git log --format=%h#x; sleep
 c_R17_AC2() {
   begin R17.AC2; start_mock
   sess "$KPRE"'
-run("k", "git status; sleep 5; bin/wait.py", "while ! git fetch; do sleep 30; done")'
+run("k", "git status; sleep 5; bin/factory wait", "while ! git fetch; do sleep 30; done")'
   once
   ok "the first kind in the order of the kinds" "$KQ"'chk(kinds("k", 2), ["wait", "poll"])'
+  second_factory prec "precedence round"; start_mock
+  sess "$KPRE"'
+run("p", "git status; sleep 5; bin/factory wait", "git status; sleep 5; wait.py", "while ! git fetch; do sleep 30; done")'
+  once
+  ok "bin/factory wait wins over git and sleep in a compound command" "$KQ"'chk(kinds("p", 3), ["wait", "wait", "poll"])'
   end_crit
 }
 

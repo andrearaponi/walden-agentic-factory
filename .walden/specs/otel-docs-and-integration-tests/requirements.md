@@ -1,24 +1,25 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T01:18:03Z
-last_modified: 2026-12-10T01:18:03Z
-approved_fingerprint: sha256:f52f49494abfef5c64685070d209b6194857b1499f20f3bf332e79b6c049fd31
+approved_at: 2026-12-11T01:24:16Z
+last_modified: 2026-12-11T01:24:16Z
+approved_fingerprint: sha256:e400929c0fbd5e67527e9dc0e4cee72c39de3939f967d03835b92ba10cbcb9e1
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Introduction
 
-Four features add OpenTelemetry to a factory. `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of the spool `state/telemetry/events.jsonl` over OTLP/HTTP JSON. `script-event-hooks` makes hooked scripts and commands write records to that spool, and adds `bin/telemetry-hook.sh`, which the bash scripts source. `agent-session-tracing` makes `bin/telemetry.py` read the session files of pi and Claude Code. `factory-metrics-and-lifecycle` makes it sample the boards and `bin/factory status --json`, start its daemon from `bin/agents.py up`, and show its lag in `bin/factory status`.
+Four features add OpenTelemetry to a factory. `otel-core-and-exporter` adds `bin/telemetry.py`, which exports the records of the spool `state/telemetry/events.jsonl` over OTLP/HTTP JSON. `script-event-hooks` makes hooked commands write records to that spool. `agent-session-tracing` makes `bin/telemetry.py` read the session files of pi and Claude Code. `factory-metrics-and-lifecycle` makes it sample the boards and `bin/factory status --json`, start its daemon from `bin/factory agents up`, and show its lag in `bin/factory status`.
 
 None of them documents what it added, and each one checks its own source alone. This feature does three things:
 
 - it documents the telemetry where the operator and the assistant read about a factory: `SKILL.md`, `README.md`, `references/running.md`, `references/agent-clis.md`, `references/interview.md`, the templates `assets/factory/PLAN.md` and `assets/factory/factory.env`, and `CHANGELOG.md`;
-- it makes the checks of the repository hold the documents and the templates to the code: `tests/lint.sh`, `tests/init.test.sh` and `tests/formats.test.sh`;
+- it makes the checks of the repository hold the documents and the templates to the code: `tests/lint.sh`, the `factory-setup` Go tests (replacing `tests/init.test.sh`) and `tests/formats.test.sh`;
 - it adds one end-to-end check of a whole round, in which every source writes at once and one mock collector receives everything, so that the correlation across sources is proven where a backend sees it.
 
 **Revision `telemetry-modules` (round `wf-r3`, 2026-12-06).** The code of `bin/telemetry.py` moved into modules next to it, `scripts/telemetry_*.py`, which `scripts/telemetry.py` imports and nobody runs. `SKILL.md` names them in the row of `bin/telemetry.py` of its Scripts table, not one row each. `tests/lint.sh` exempts them from `R4.AC5`, but it exempts every name of `scripts/` that starts with `telemetry_`, whatever its extension, so a script such as `scripts/telemetry_extra.sh`, which a user could run, passes unlisted. The revision states which files are exempt (`R4.AC5`) and adds that case to `tests/lint.test.sh`.
@@ -26,6 +27,8 @@ None of them documents what it added, and each one checks its own source alone. 
 **Revision `changelog-release` (round `wf-r3`, 2026-12-06).** The round releases the skill as `0.3.0` (decision 44 of round `wf-r3`): `SKILL.md` gets that version, and the entries under `## [Unreleased]` of `CHANGELOG.md` move under `## [0.3.0] - 2026-12-06`. Two criteria of this feature did not allow it. `R3.AC13` wanted the telemetry under `## [Unreleased]`, which a release leaves empty, so `tests/lint.sh` fails after it. The acceptance check of `R3.AC14` wanted the version to stay `0.2.1`, and so did the step of its proof. This revision lets the telemetry be described under `## [Unreleased]` or under a numbered entry, and checks that the two versions are equal without naming one (decision 45 of round `wf-r3`).
 
 **Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py`, `scripts/view.py`, `scripts/metrics.py`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh` and `scripts/close.py`, replacing them with commands of `bin/factory`. The telemetry section (`R3.AC6`), the end-to-end round (`R6.AC8`, `R6.AC10`) and `C4` now name `bin/factory status`, `bin/factory approve`, `bin/factory preflight` and `bin/factory close` in place of those removed scripts.
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/with-lock.sh`, `scripts/worktree.sh`, `scripts/agents.py`, `scripts/factory-init.sh`, `scripts/factory-adopt.py`, `scripts/notify.sh`, `scripts/wait.py` and `scripts/telemetry-hook.sh`, along with `tests/init.test.sh` and their other Bash tests, replacing them with commands of `bin/factory` (`factory-lock`, `factory-worktree`, `factory-agents`, `factory-setup`). `R1.AC1`, `R2.AC1` and `R2.AC2` now govern `scripts/factory init` and require `bin/telemetry.py` and its `bin/telemetry_*.py` modules without `telemetry-hook.sh`; `R3.AC6`, `R4.AC5`, `R5.AC8`, `R6.AC8`, `R7.AC1`, `R7.AC3`, the end-to-end round definition and `C2` now name `bin/factory agents`, `bin/factory lock`, `bin/factory notify` and `factory-setup`.
 
 In this document:
 
@@ -36,22 +39,22 @@ In this document:
 - *a module of `bin/telemetry.py`* is a file of `scripts/` whose name is `telemetry_`, then one or more lowercase letters, digits or `_`, then `.py`, such as `scripts/telemetry_core.py`;
 - *a loopback address* is `127.0.0.1`, `localhost` or `[::1]`;
 - *the round of the end-to-end check* is one scratch factory, made by `tests/lib.sh#new_factory`, with item `A` whose worktree is `wt/app/feat`, item `B`, a stand-in Herdr, a scratch `HOME` and `CLAUDE_CONFIG_DIR`, and the mock collector, in which these happen in order:
-  1. `bin/agents.py up` starts a team of agents;
-  2. `bin/with-lock.sh` runs a command in `wt/app/feat` that exits 0, then one that `--run-timeout` stops, then one whose post hook fails, so the resource is dirty;
+  1. `bin/factory agents up` starts a team of agents;
+  2. `bin/factory lock` runs a command in `wt/app/feat` that exits 0, then one that `--run-timeout` stops, then one whose post hook fails, so the resource is dirty;
   3. `bin/factory approve` is run for item `A` (whose worktree is `wt/app/feat`), and `bin/factory preflight` on that worktree;
-  4. `bin/notify.sh` notifies the operator;
+  4. `bin/factory notify` notifies the operator;
   5. with item `A` in `spec` and a question of item `A` and one of item `B` in the round (`board/events.jsonl` and its generated `board/STATUS.md`), `bin/telemetry.py --sample` runs;
   6. the round moves on: item `A` moves to `round 0`; the question of item `A` is answered in `board/STATUS.md`; item `A` gets a finding; `RETRO.md` gets a signal;
   7. a pi session of the factory holds a prompt `Item A: …`, a response with a tool call and its result, and a compaction; a Claude Code session of the factory holds a prompt that names no item, a response whose tool call reads a file under `wt/app/feat`, its result, and a prompt after it;
-  8. `bin/telemetry.py --sample` runs again, while `bin/with-lock.sh` holds another resource of the factory;
-  9. `bin/agents.py remove` removes one agent;
+  8. `bin/telemetry.py --sample` runs again, while `bin/factory lock` holds another resource of the factory;
+  9. `bin/factory agents remove` removes one agent;
   10. `bin/factory close` closes the round;
 - *the received records* are the spans, logs and metric points that the mock collector received in that round.
 
 <!-- assumed: the catalog of what the factory exports (span names, log events, metrics) goes in a section of references/running.md, not in a new reference file: PLAN.md, Queue row E, lists the files to change, and running.md is where the assistant reads how to run a round (source: PLAN.md, Queue row E). -->
 <!-- assumed: references/interview.md is changed too, although Queue row E does not name it: the assistant writes PLAN.md from the interview, so a line of the template that the interview never asks about stays a placeholder. -->
 <!-- assumed: sending telemetry to a collector that is not on the machine, and choosing `full` capture, are decisions of the operator: rule 8 of SKILL.md ("Nothing leaves the machine without the operator's OK") and hard invariant 5 of the constitution. The documents say so; no script enforces it. -->
-<!-- assumed: tests/init.test.sh already compares bin/ with every file of scripts/ but factory-*, so it passes with the two new scripts unchanged (source: tests/init.test.sh, first check; otel-core-and-exporter design, "Simplicity And Elegance Review"). The "updated script count/list" of Queue row E becomes a check that names the two telemetry scripts, so that a change of the copy rule cannot drop them unseen. -->
+<!-- assumed: in stage 3, `factory-setup` (`factory-setup#R2.AC5`, `factory-setup#R2.AC6`, `factory-setup#R2.AC7`) replaces `tests/init.test.sh` and proves that `factory init` and `--update-scripts` copy and restore `bin/telemetry.py` and its `bin/telemetry_*.py` modules while `telemetry-hook.sh` is removed. -->
 <!-- assumed (revision telemetry-modules): the modules are exempt from the Scripts table by their name, and are named together in the row of `bin/telemetry.py`, rather than one row each, so that the table lists what a user runs (decision 15 of round `wf-r3`, option (b), taken by default on the reviewer's recommendation). A file named like a module that is in fact run by hand is not caught by this check; the review of a change that adds a file to `scripts/` sees it. -->
 <!-- assumed (revision changelog-release): the version number is the operator's choice, made when the skill is released (round wf-r3: 0.3.0, decision 44); this feature does not choose it, and its checks hold before and after a release (source: PLAN.md, Goal; decision 45 of round wf-r3). -->
 <!-- assumed (revision changelog-release): the telemetry may be described under any numbered entry, not only the newest. Decision 45 named the newest one, but the entry of 0.3.0 stops being the newest at the next release, and the lint would fail again there for the same reason. The criterion still fails when no entry describes the telemetry. -->
@@ -64,7 +67,7 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R1.AC1` WHILE no setting of telemetry is in the environment, WHEN `scripts/factory-init.sh` makes a factory, the system SHALL give that factory a `factory.env` with which telemetry is disabled.
+1. `R1.AC1` WHILE no setting of telemetry is in the environment, WHEN `scripts/factory init` makes a factory, the system SHALL give that factory a `factory.env` with which telemetry is disabled.
    - Acceptance check: in a factory just made, with every setting of telemetry unset, `bin/telemetry.py --status` prints a line that says disabled and names `OTEL_EXPORTER_OTLP_ENDPOINT`, and `state/telemetry/` does not exist after it.
 2. `R1.AC2` The template `assets/factory/factory.env` SHALL hold, for each setting of telemetry, a line that names it and that the shell reads as a comment.
    - Acceptance check: each of the eight names appears in `assets/factory/factory.env` on a line that starts with `#`, and on no other line.
@@ -83,10 +86,10 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R2.AC1` WHEN `scripts/factory-init.sh` makes a factory, the system SHALL put `bin/telemetry.py` and `bin/telemetry-hook.sh` in it, both executable.
-   - Acceptance check: in a factory just made, both files exist by those names, have the execute bit, and are equal to their files in `scripts/`.
-2. `R2.AC2` WHEN `scripts/factory-init.sh --update-scripts` runs on a factory whose `bin/` has neither file, the system SHALL add both.
-   - Acceptance check: after both files are removed from a factory's `bin/`, `--update-scripts` puts them back, executable and equal to their files in `scripts/`.
+1. `R2.AC1` WHEN `scripts/factory init` makes a factory, the system SHALL put `bin/telemetry.py` and every module of `bin/telemetry.py` in it, executable.
+   - Acceptance check: in a factory just made, `bin/telemetry.py` and every `scripts/telemetry_*.py` module exist under `bin/`, have the execute bit, and are equal to their files in `scripts/`.
+2. `R2.AC2` WHEN `scripts/factory init --update-scripts` runs on a factory whose `bin/` is missing `bin/telemetry.py` or any module of `bin/telemetry.py`, the system SHALL restore them.
+   - Acceptance check: after `bin/telemetry.py` and a module of `bin/telemetry.py` are removed from a factory's `bin/`, `--update-scripts` puts them back, executable and equal to their files in `scripts/`.
 
 ### R3 What the documents say
 
@@ -104,8 +107,8 @@ In this document:
    - Acceptance check: the section names the eight settings; a reader finds for each one what it changes.
 5. `R3.AC5` The telemetry section SHALL say that a setting in the environment wins over `factory.env`, so that an endpoint exported in the operator's shell turns telemetry on.
    - Acceptance check: the section has a sentence that says so, naming `factory.env` and the environment.
-6. `R3.AC6` The telemetry section SHALL say how the daemon is run: started by `bin/agents.py up`, shown by `bin/telemetry.py --status` and the `telemetry:` line of `bin/factory status`, stopped by `bin/telemetry.py --stop`, and flushed and stopped by `bin/factory close`.
-   - Acceptance check: the section names `bin/agents.py up`, `--status`, `bin/factory status`, `--stop` and `bin/factory close`, each with what it does to the daemon.
+6. `R3.AC6` The telemetry section SHALL say how the daemon is run: started by `bin/factory agents up`, shown by `bin/telemetry.py --status` and the `telemetry:` line of `bin/factory status`, stopped by `bin/telemetry.py --stop`, and flushed and stopped by `bin/factory close`.
+   - Acceptance check: the section names `bin/factory agents up`, `--status`, `bin/factory status`, `--stop` and `bin/factory close`, each with what it does to the daemon.
 7. `R3.AC7` The telemetry section SHALL say what `full` capture adds, that secrets are replaced by `[REDACTED]`, and that each text is cut at 64 KB with `truncated` set.
    - Acceptance check: the section names `full`, `[REDACTED]`, 64 KB and `truncated`.
 8. `R3.AC8` The telemetry section SHALL say that each item has a trace of its own, that the records of no item are in the trace of the round, and that the response spans of an item link to the trace of the round.
@@ -138,7 +141,7 @@ In this document:
 4. `R4.AC4` IF a document or a template gives `OTEL_EXPORTER_OTLP_ENDPOINT` a value that is not empty, not a placeholder between `<` and `>`, and not a URL whose host is a loopback address, THEN `tests/lint.sh` SHALL fail with a line that names the file.
    - Acceptance check: a copy of the tree in which `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range, makes the lint fail with a line naming `README.md`; values `http://127.0.0.1:4318`, `http://localhost:4318` and `<collector>` pass.
 5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` and that is not a module of `bin/telemetry.py` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
-   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes the lint fail with a line naming `extra.sh`, and a copy with an extra executable `scripts/telemetry_extra.sh` makes it fail with a line naming `telemetry_extra.sh`; a copy with an extra `scripts/telemetry_extra.py` that no row names passes that check; the tree as it is passes, `bin/telemetry-hook.sh` and the modules included.
+   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes the lint fail with a line naming `extra.sh`, and a copy with an extra executable `scripts/telemetry_extra.sh` makes it fail with a line naming `telemetry_extra.sh`; a copy with an extra `scripts/telemetry_extra.py` that no row names passes that check; the tree as it is passes, `bin/factory`, `bin/telemetry.py`, `bin/session-costs.py` and the modules included.
 6. `R4.AC6` The system SHALL show each failure of `R4.AC1` to `R4.AC5` in `tests/lint.test.sh`, on a copy of the tree broken in that one way.
    - Acceptance check: `tests/lint.test.sh` has one case per criterion, and each passes only when the lint fails on the check that the criterion names.
 
@@ -163,8 +166,8 @@ In this document:
    - Acceptance check: the line filled in with `t-spec` and `board/A1` gives a log with `retro.who` = `t-spec` and `retro.source` = `board/A1`.
 7. `R5.AC7` WHEN an item is in one of the phases that the template of `board/STATUS.md` lists, a sample SHALL export its `factory.items` point with a phase other than `other`.
    - Acceptance check: for each phase of the template's list, an item in that phase in `board/events.jsonl` gives a `factory.items` point whose `factory.item.phase` is that phase, written with `_` for a space.
-8. `R5.AC8` WHEN `bin/with-lock.sh` runs in the worktree of an item whose Feature cell is written as the template of `board/STATUS.md` says, the system SHALL export its `lock.run` span in the trace of that item.
-   - Acceptance check: with the Feature cell written as the template says for the worktree `wt/app/feat-a`, the `lock.run` span of a call in that worktree has the `traceId` of item `A1`.
+8. `R5.AC8` WHEN `bin/factory lock` runs in the worktree of an item whose `board/events.jsonl` and generated `board/STATUS.md` Feature cell give that worktree to the item, the system SHALL export its `lock.run` span in the trace of that item.
+   - Acceptance check: with item `A1` owning `wt/app/feat-a` in `board/events.jsonl` and its generated `board/STATUS.md` Feature cell, the `lock.run` span of a `bin/factory lock` call in that worktree has the `traceId` of item `A1`.
 
 ### R6 One round, every source, one backend
 
@@ -187,7 +190,7 @@ In this document:
 7. `R6.AC7` WHILE that round runs, the system SHALL export a point of each of the metrics `factory.items`, `factory.agents`, `factory.questions.blocking`, `factory.questions.non_blocking`, `factory.lock.held_seconds`, `factory.disk.free_gb` and `factory.attention.count`.
    - Acceptance check: the received metrics hold at least one point of each name.
 8. `R6.AC8` WHEN `bin/factory close` returns at the end of that round, the system SHALL leave no daemon of the factory running and no byte of the spool unexported.
-   - Acceptance check: after `bin/factory close` returns, the pid that `bin/agents.py up` printed for the daemon is no longer a running process, and `bin/telemetry.py --status` shows 0 bytes pending.
+   - Acceptance check: after `bin/factory close` returns, the pid that `bin/factory agents up` printed for the daemon is no longer a running process, and `bin/telemetry.py --status` shows 0 bytes pending.
 9. `R6.AC9` The telemetry section SHALL name every span name, every value of `event.name` and every metric name received in that round.
    - Acceptance check: the set of names received in the round run with `full` capture is a subset of the names that the table of the telemetry section holds; a name removed from that table makes the check fail and name it.
 10. `R6.AC10` IF the collector answers every request with HTTP 503 during that round and with 200 after it, THEN the system SHALL deliver every span of the round in a request answered 200, once.
@@ -200,11 +203,11 @@ In this document:
 #### Acceptance Criteria
 
 1. `R7.AC1` WHILE `FACTORY_OTEL_CAPTURE` is not `full`, WHEN the round of the end-to-end check runs with a marker text in each content it has, the system SHALL export none of those markers.
-   - Acceptance check: the round holds a distinct marker in a command line of `bin/with-lock.sh`, the body of the notification, the text of a question, of a decision, of the finding and of the signal, the pi prompt, the Claude Code tool arguments and a tool result; with capture unset, no received body holds any marker.
+   - Acceptance check: the round holds a distinct marker in a command line of `bin/factory lock`, the body of the notification, the text of a question, of a decision, of the finding and of the signal, the pi prompt, the Claude Code tool arguments and a tool result; with capture unset, no received body holds any marker.
 2. `R7.AC2` WHILE `FACTORY_OTEL_CAPTURE` is `full`, WHEN that round runs, the system SHALL export each of those markers.
    - Acceptance check: with `full`, each marker of `R7.AC1` is in a received body.
 3. `R7.AC3` WHILE `FACTORY_OTEL_CAPTURE` is `full`, WHEN the contents of that round hold secrets, the system SHALL export each of them as `[REDACTED]`.
-   - Acceptance check: a `Bearer` token in the command line of `bin/with-lock.sh`, a `ghp_` token in the text of a question, and an `sk-` key in a Claude Code tool result are in no received body, and `[REDACTED]` is.
+   - Acceptance check: a `Bearer` token in the command line of `bin/factory lock`, a `ghp_` token in the text of a question, and an `sk-` key in a Claude Code tool result are in no received body, and `[REDACTED]` is.
 4. `R7.AC4` The system SHALL export no path of the scratch factory and no path of the scratch `HOME` in that round.
    - Acceptance check: in the round with `full` capture, no received body holds the real path of the scratch factory or the value of `HOME`.
 5. `R7.AC5` WHILE telemetry is disabled, WHEN that round runs, the system SHALL send no request.
@@ -223,7 +226,7 @@ In this document:
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing` and `factory-metrics-and-lifecycle`: their scripts, their record names, their usage of `bin/telemetry.py`, and their test helpers (`tests/mock-collector.py`, the stand-ins of `tests/lib.sh`). All four are merged into this worktree, in that order, before the design of this feature is written.
-- `C2` The files changed are the documents and templates named in the Introduction, `tests/lint.sh`, `tests/lint.test.sh`, `tests/init.test.sh`, `tests/formats.test.sh`, and one new test file for the end-to-end check. No file of `scripts/` changes: a defect that the checks find in a script goes back to the item that owns it. The one exception is the constant `VERSION` of `scripts/telemetry_core.py`, which the release of revision `changelog-release` sets to the new version (`C8`).
+- `C2` The files changed are the documents and templates named in the Introduction, `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`, and one test file for the end-to-end check (`tests/telemetry-round.test.sh`), while `factory-setup` Go tests cover `R1.AC1`, `R2.AC1` and `R2.AC2` after stage 3 removes `tests/init.test.sh`. No file of `scripts/` changes: a defect that the checks find in a script goes back to the item that owns it. The one exception is the constant `VERSION` of `scripts/telemetry_core.py`, which the release of revision `changelog-release` sets to the new version (`C8`).
 - `C3` The roles of `assets/factory/roles/` do not change, so their limits of lines in `tests/lint.sh` hold as they are. The rules under "What holds a factory together" of `SKILL.md` do not change, so `references/lessons.md` needs no new row.
 - `C4` No environment variable is added, and the meaning of none changes. The public contract (`OTEL_EXPORTER_OTLP_*`, `FACTORY_OTEL_CAPTURE`, format 1 of `bin/factory status --json`) is the operator's.
 - `C5` `tests/lint.sh`, `tests/run.sh`, and `PATH=/usr/bin:/bin:/usr/sbin:/sbin tests/run.sh` pass.
@@ -233,7 +236,7 @@ In this document:
 
 ## Out Of Scope
 
-- Any change to the behaviour of `bin/telemetry.py`, the hooked scripts, `bin/agents.py` or `bin/factory status`.
+- Any change to the behaviour of `bin/telemetry.py`, the hooked commands, `bin/factory agents` or `bin/factory status`.
 - A check against a real collector or backend, dashboards, queries or alerts of any backend, and the manual test of the round (`board/checklist.md` of the factory).
 - Changes to the roles, to the rules of `SKILL.md`, and to `references/lessons.md`.
 - Choosing a version number, a tag, or a GitHub release: they are the operator's. The checks of this feature hold with the telemetry under `## [Unreleased]` and after it moves under a numbered entry.

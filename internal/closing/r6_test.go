@@ -319,7 +319,7 @@ func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
 
 	errText := stderr.String()
 	if !strings.Contains(errText, "close: t-impl has a Claude Code session still open") ||
-		!strings.Contains(errText, "bin/agents.py remove t-impl") ||
+		!strings.Contains(errText, "bin/factory agents remove t-impl") ||
 		!strings.Contains(errText, "factory close runs again with --remove-merged") {
 		t.Fatalf("missing t-impl open-session line:\n%s", errText)
 	}

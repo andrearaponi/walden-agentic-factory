@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # lib.sh — what the tests share. A test starts with: . "$(dirname "$0")/lib.sh"
 #
-# The tests work on a scratch factory, made with scripts/factory-init.sh in a temporary
-# folder. Its locks live inside that folder, never in the lock folder of the machine, and
-# its bin/notify.sh is replaced by one that only writes state/notifications.log: a test
-# must not notify the person who runs it.
+# The tests work on a scratch factory, made with `factory init` in a temporary folder. Its
+# locks live inside that folder, never in the lock folder of the machine, and
+# FACTORY_NOTIFY_SILENT=1 keeps notifications silent so a test never notifies the operator.
 # A test waits for a file to appear, never for a fixed time: tests that depend on timing
 # fail when the machine is busy.
 #
@@ -22,8 +21,9 @@ unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_
 # fixture locks: bin/factory status says nothing of either unless a test sets another limit.
 export FACTORY_LOW_DISK_GB=0
 export FACTORY_LOCK_STALE_MIN=0
+export FACTORY_NOTIFY_SILENT=1
 
-# factory-init.sh and install.sh build the factory command with go. A test that gives them
+# ensure_factory_bin and install.sh build the factory command with go. A test that gives them
 # another HOME must not make go compile the standard library again.
 if command -v go > /dev/null 2>&1; then GOCACHE=$(go env GOCACHE); export GOCACHE; fi
 
@@ -31,7 +31,7 @@ TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
 PASSED=0; FAILED=0
-SCRATCH=""; F=""; LOCKS=""; WT=""; FAKE=""; BG_PIDS=""
+SCRATCH=""; F=""; LOCKS=""; WT=""; FAKE=""; BG_PIDS=""; FACTORY_BIN_DIR=""; FACTORY_BIN=""
 
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s\n' "$1"; }
 
@@ -83,8 +83,35 @@ cleanup() {
   local pid
   for pid in $BG_PIDS; do kill -KILL "$pid" 2>/dev/null; done
   if [ -n "$SCRATCH" ]; then rm -rf "$SCRATCH"; fi
+  if [ -n "$FACTORY_BIN_DIR" ]; then rm -rf "$FACTORY_BIN_DIR"; fi
 }
 trap cleanup EXIT
+
+# ensure_factory_bin: builds or locates the factory binary once in $FACTORY_BIN, cached in
+# $FACTORY_BIN_DIR outside $SCRATCH so per-criterion scratch resets keep the binary.
+ensure_factory_bin() {
+  if [ -n "$FACTORY_BIN" ] && [ -x "$FACTORY_BIN" ]; then return 0; fi
+  if [ -d "$SKILL/cmd/factory" ]; then
+    if [ -z "$FACTORY_BIN_DIR" ]; then
+      FACTORY_BIN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/factory-bin.XXXXXX") || exit 1
+      FACTORY_BIN_DIR=$(cd "$FACTORY_BIN_DIR" && pwd -P)
+    fi
+    local host_os host_arch
+    host_os=$(go env GOHOSTOS) || { fail "go env GOHOSTOS"; finish; }
+    host_arch=$(go env GOHOSTARCH) || { fail "go env GOHOSTARCH"; finish; }
+    if ! (cd "$SKILL" && GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$host_os" GOARCH="$host_arch" \
+      go build -trimpath -buildvcs=false -o "$FACTORY_BIN_DIR/factory" ./cmd/factory) > "$FACTORY_BIN_DIR/build.out" 2>&1; then
+      fail "go build ./cmd/factory" "$(cat "$FACTORY_BIN_DIR/build.out")"
+      finish
+    fi
+    FACTORY_BIN="$FACTORY_BIN_DIR/factory"
+  elif [ -x "$SKILL/scripts/factory" ]; then
+    FACTORY_BIN="$SKILL/scripts/factory"
+  else
+    fail "no factory binary or cmd/factory in $SKILL"
+    finish
+  fi
+}
 
 # scratch: a temporary folder, removed when the test ends. Its real path: on macOS /tmp
 # and $TMPDIR are links, and the scripts compare paths as text.
@@ -96,21 +123,15 @@ scratch() {
 # new_factory: a factory in $F, made by the tree under test. Its locks are in $LOCKS.
 new_factory() {
   if [ -z "$SCRATCH" ]; then scratch; fi
+  ensure_factory_bin
   F="$SCRATCH/factory"; LOCKS="$SCRATCH/locks"
-  if ! "$SKILL/scripts/factory-init.sh" "$F" --name "test round" --prefix t > "$SCRATCH/init.out" 2>&1; then
-    fail "factory-init.sh makes a factory" "$(cat "$SCRATCH/init.out")"
+  if ! "$FACTORY_BIN" init "$F" --skill "$SKILL" --name "test round" --prefix t > "$SCRATCH/init.out" 2>&1; then
+    fail "factory init makes a factory" "$(cat "$SCRATCH/init.out")"
     finish
   fi
   grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"
   printf 'LOCK_DIR="%s"\n' "$LOCKS" >> "$F/factory.env.new"
   mv "$F/factory.env.new" "$F/factory.env"
-  cat > "$F/bin/notify.sh" <<'EOF'
-#!/usr/bin/env bash
-# The tests' notify.sh: it writes the log, and tells nobody.
-mkdir -p "$(dirname "$0")/../state"
-printf '%s\t%s\n' "${1:-}" "${2:-}" >> "$(dirname "$0")/../state/notifications.log"
-EOF
-  chmod +x "$F/bin/notify.sh"
 }
 
 # tgit: git for the scratch repositories, whatever the settings of the person who runs the tests.
@@ -119,7 +140,7 @@ tgit() {
 }
 
 # new_repo <repo> <feature>: a repository with a remote, and the worktree of the factory
-# for it, made by bin/worktree.sh. The worktree is $WT, the operator's checkout
+# for it, made by bin/factory worktree. The worktree is $WT, the operator's checkout
 # $SCRATCH/checkout-<repo>.
 new_repo() {
   local repo=$1 feature=$2
@@ -130,7 +151,7 @@ new_repo() {
   tgit -C "$seed" commit -q -m "first commit" || return 1
   git clone -q --bare "$seed" "$origin" || return 1
   git clone -q "$origin" "$checkout" || return 1
-  "$F/bin/worktree.sh" add "$repo" "$checkout" "$feature" > /dev/null || return 1
+  "$F/bin/factory" worktree add "$repo" "$checkout" "$feature" > /dev/null || return 1
   # shellcheck disable=SC2034  # for the test that called new_repo
   WT="$F/wt/$repo/$feature"
 }

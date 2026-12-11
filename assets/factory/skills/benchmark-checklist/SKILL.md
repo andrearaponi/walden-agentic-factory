@@ -13,7 +13,7 @@ For a quick ballpark the user asked for, one run is enough. Still check question
 
 Use it for a criterion that states a measured number: a time, a size, a rate. The spec agent uses it before it writes the proof of such a criterion, and the reviewer at round 0.
 
-- **The measurement runs through a lock:** `{{FACTORY}}/bin/with-lock.sh <resource> -- <command>`, with the resource that PLAN.md, "Exclusive resources", names for heavy runs. Timing-sensitive tests failed in the first rounds when several suites ran together.
+- **The measurement runs through a lock:** `{{FACTORY}}/bin/factory lock <resource> -- <command>`, with the resource that PLAN.md, "Exclusive resources", names for heavy runs. Timing-sensitive tests failed in the first rounds when several suites ran together.
 - **The numbers go on the item's board:** the runs, the range and the limiter, in the text with which you close your step, or in the `text` of your review round. A pull request and its description are the assistant's.
 - **A proof is not a benchmark.** The proof of the criterion states its threshold and how many runs decide it. This checklist is how that threshold is chosen, and how a failure is read.
 

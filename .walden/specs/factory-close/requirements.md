@@ -1,14 +1,15 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T21:12:10Z
-last_modified: 2026-12-09T21:12:10Z
-approved_fingerprint: sha256:d31db6ef792121e45287287fed46911d418c014c622267ee98f621e6272eadf4
+approved_at: 2026-12-10T20:17:54Z
+last_modified: 2026-12-10T20:17:54Z
+approved_fingerprint: sha256:5a9ddcd80c71ebd5837cf9e2a47b7094f8c790dc3691f9ce9c3b078c0de4d11a
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Introduction
 
@@ -17,6 +18,8 @@ Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) mov
 This feature adds `factory close [--product <product-dir>] [--remove-merged]`, replacing the behavior of `scripts/close.py`. It keeps the round's retrospective, plan, and metrics report in the product's factory folder with local machine paths removed, lists every worktree under `wt/` as either still needed or no longer needed by reading item status from `board/events.jsonl` rather than `board/STATUS.md`, removes unneeded worktrees only across a two-run operator confirmation when no factory agent is running and the log is readable, records close state and clears the round from the product's `.open-rounds`, and preserves the OpenTelemetry close hooks while `scripts/telemetry.py` remains in the repository until stage 4.
 
 The existing specifications `script-event-hooks` (R9), `agent-session-tracing` (R11.AC5), and `factory-metrics-and-lifecycle` (R19) govern how closing a round interacts with `bin/telemetry.py` and open Claude Code sessions. Those behaviors stay active in `factory close` (`R6`) while those specifications stay unchanged here. Removing `scripts/close.py`, its Bash tests, and its callers belongs to a later maintenance item.
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` and `scripts/worktree.sh`, replacing them with `bin/factory agents` (`factory-agents`) and `bin/factory worktree` (`factory-worktree`). `R4.AC5` and `R6.AC6` now print `bin/factory agents remove <name>` in place of `agents.py remove <name>`, and the user-facing branch-retention notice under `R4.AC10` names `bin/factory worktree` in place of `worktree.sh`. All other requirements of `factory-close` stay unchanged.
 
 In this document:
 
@@ -36,7 +39,7 @@ In this document:
 
 <!-- assumed: factory close is a reader of board/events.jsonl and does not append a round.closed event to board/events.jsonl. That preserves re-closing a round multiple times (first list, second --remove-merged, later after retrospective), closing when board/events.jsonl is absent or damaged, and resuming a round after deleting state/closed. The round.closed log is still emitted to the OpenTelemetry spool when telemetry is enabled (R6.AC1). -->
 <!-- assumed: factory close generates numbers.txt through factory metrics rather than scripts/metrics.py so that numbers.txt reads board/events.jsonl and keeps working and passing delivery preflight after item E removes scripts/metrics.py. -->
-<!-- assumed: user-facing messages and help text of factory close name factory close and factory metrics instead of legacy scripts removed in item E, while keeping bin/telemetry.py, bin/agents.py, and bin/worktree.sh (which remain in scripts/ until stages 3 and 4). -->
+<!-- assumed: user-facing messages and help text of factory close name factory close, factory metrics, bin/factory agents, and bin/factory worktree instead of legacy scripts removed in stages 2 and 3, while keeping bin/telemetry.py (which remains in scripts/ until stage 4). -->
 <!-- assumed: factory close is listed under factory help assistant and runs for any caller without rejecting foreign panes, because the operator or assistant runs it from a shell inside or outside Herdr. -->
 <!-- assumed: when a not-over item declares a worktree in board/events.jsonl, matching compares the cleaned relative path wt/<repo>/<name> (and repo plus base name). A worktree declared by an over item is owned by that item and is not treated as an unowned worktree even if another not-over item has a missing worktree. -->
 
@@ -129,8 +132,8 @@ In this document:
    - Acceptance check: with a previously listed unneeded worktree, missing `board/events.jsonl`, empty `board/events.jsonl`, and `board/events.jsonl` with a corrupt line each leave the worktree on disk under `--remove-merged` and print why nothing was removed; a valid log with a trailing cut line still allows removal.
 4. `R4.AC4` IF `--remove-merged` is passed while `state/panes.tsv` records at least one agent and either `HERDR_ENV` is not `1` or `herdr agent list` fails or exceeds 20 seconds, THEN `factory close` SHALL remove zero worktrees and print the recorded agent names and that Herdr could not be asked.
    - Acceptance check: with `t-impl` and `t-rev` in `state/panes.tsv`, running `factory close --remove-merged` outside Herdr, with a failing fake Herdr, and with a hanging fake Herdr (past 20 seconds on the injected clock) each leave listed worktrees intact and name `t-impl` and `t-rev`.
-5. `R4.AC5` IF `--remove-merged` is passed while any agent recorded in `state/panes.tsv` is listed by Herdr in its recorded pane, THEN `factory close` SHALL remove zero worktrees and print those running agent names and how to stop them (`bin/agents.py remove <name>`).
-   - Acceptance check: when fake Herdr lists `t-impl` in its recorded pane alongside `t-rev` in a foreign pane and an unrecorded agent, removal is blocked naming only `t-impl` and `bin/agents.py remove`.
+5. `R4.AC5` IF `--remove-merged` is passed while any agent recorded in `state/panes.tsv` is listed by Herdr in its recorded pane, THEN `factory close` SHALL remove zero worktrees and print those running agent names and how to stop them (`bin/factory agents remove <name>`).
+   - Acceptance check: when fake Herdr lists `t-impl` in its recorded pane alongside `t-rev` in a foreign pane and an unrecorded agent, removal is blocked naming only `t-impl` and `bin/factory agents remove`.
 6. `R4.AC6` WHEN `--remove-merged` is passed and the log is readable with either no agents recorded in `state/panes.tsv` (making zero Herdr calls) or none of the recorded agents listed by Herdr in their recorded panes (ignoring agents in other panes or unrecorded names), `factory close` SHALL permit removal of confirmed unneeded worktrees.
    - Acceptance check: when fake Herdr lists no matching agent in its recorded pane, or when `state/panes.tsv` is empty outside Herdr (zero fake Herdr calls), listed worktrees are removed.
 7. `R4.AC7` IF the worktree root or any non-symlink subdirectory of an eligible worktree cannot be read or searched or is non-empty and cannot be written by the current user (walking without following symlinks and allowing empty read-only subdirectories and symlinks), THEN `factory close` SHALL leave the worktree registered in git and untouched on disk without invoking `git worktree remove` and report the blocking folder relative to `wt/<repo>/`.
@@ -175,7 +178,7 @@ In this document:
    - Acceptance check: a failing, hanging, or missing `bin/telemetry.py --stop` while `daemon.lock` is held prints one warning on stderr and exits 0.
 5. `R6.AC5` WHILE telemetry is disabled and no process holds `state/telemetry/daemon.lock`, WHEN `factory close` closes the round, the system SHALL invoke no `bin/telemetry.py` command and leave `state/telemetry/` untouched.
    - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset (or `OTEL_SDK_DISABLED=true`) and no daemon lock held, a stand-in `bin/telemetry.py` records zero calls and a missing `state/telemetry/` stays missing.
-6. `R6.AC6` WHILE telemetry is enabled, after stopping any daemon and before the final export, `factory close` SHALL reuse its single Herdr check (making no second Herdr call and sending zero `herdr agent prompt` calls) and print on standard error one line for each running Claude Code agent of this factory whose open Claude Code session has no `"type": "cost-state"` line, naming the agent and stating that its cost reaches the export after stopping it (`bin/agents.py remove <name>`) and running `factory close --remove-merged` again, printing no line for stopped agents, non-`claude` agents, agents whose newest session file has a `cost-state` line, or while telemetry is disabled.
+6. `R6.AC6` WHILE telemetry is enabled, after stopping any daemon and before the final export, `factory close` SHALL reuse its single Herdr check (making no second Herdr call and sending zero `herdr agent prompt` calls) and print on standard error one line for each running Claude Code agent of this factory whose open Claude Code session has no `"type": "cost-state"` line, naming the agent and stating that its cost reaches the export after stopping it (`bin/factory agents remove <name>`) and running `factory close --remove-merged` again, printing no line for stopped agents, non-`claude` agents, agents whose newest session file has a `cost-state` line, or while telemetry is disabled.
    - Acceptance check: with `t-impl` (`claude`, running, newest file open), `t-spec` (`claude`, running, newest file open), `t-rev` (`claude`, running, newest file ends with `cost-state` even though an older file is open), and `t-pi` (`pi`, running), stderr has one line each for `t-impl` and `t-spec`, none for `t-rev` or `t-pi`, fake Herdr receives at most one `agent list` call and zero `agent prompt` calls, and disabling telemetry suppresses all such lines.
 7. `R6.AC7` WHILE telemetry is enabled, IF `state/panes.tsv` records at least one Claude Code agent of this factory and Herdr could not be queried (`HERDR_ENV` not `1` or Herdr failed), THEN `factory close` SHALL print on standard error one line stating that Herdr could not be asked which agents run and the cost of sessions still running may be missing from the export, printing no such line when no recorded agent is a Claude Code agent.
    - Acceptance check: outside Herdr and with a failing fake Herdr, a factory with a recorded `claude` agent prints that line once and no per-agent session line; a factory with only a recorded `pi` agent prints neither.
@@ -218,7 +221,7 @@ In this document:
 ## Out Of Scope
 
 - Removing `scripts/close.py` and `tests/close.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, and `references/` to call `bin/factory close` (item E).
-- Rewriting `scripts/telemetry.py`, `scripts/agents.py`, `scripts/worktree.sh`, or `scripts/factory-init.sh` in Go (stages 3 and 4).
+- Rewriting `scripts/telemetry.py` in Go (stage 4); `agents.py`, `worktree.sh`, and `factory-init.sh` moved to `bin/factory` in stage 3.
 - Appending a `round.closed` event to `board/events.jsonl` during `factory close`.
 - Stopping running agents or sending `/clear` or prompts to agents from `factory close`.
 - Committing changes inside `<product>` automatically.

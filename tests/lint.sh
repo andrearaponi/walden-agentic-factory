@@ -27,7 +27,7 @@ else
 fi
 
 # Python syntax, without writing bytecode: a __pycache__ in scripts/ would be copied by
-# nobody and would stop factory-init.sh, which copies every entry of scripts/ with cp.
+# nobody and would clutter the skill's scripts/ folder.
 if python3 - scripts/*.py > "$SCRATCH/python.out" 2>&1 <<'PY'
 import sys
 bad = 0
@@ -335,7 +335,7 @@ else:
     check("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env", bad)
 
     bad = []
-    missing_text(bad, ["bin/agents.py up", "--status", "bin/factory status", "--stop", "bin/factory close"], RUNNING)
+    missing_text(bad, ["bin/factory agents up", "--status", "bin/factory status", "--stop", "bin/factory close"], RUNNING)
     check("R3.AC6", "the telemetry section says how the daemon is run", bad)
 
     bad = []
@@ -457,24 +457,33 @@ then pass "the $(tail -n 1 "$SCRATCH/paths.out") in the documents exist in asset
 else fail "the borrowed skills named by path in the documents" "$(cat "$SCRATCH/paths.out")"; fi
 
 # The row of each agent CLI is written in three places: the template of team.tsv shows
-# it, references/agent-clis.md explains it, and scripts/agents.py knows which option takes
+# it, references/agent-clis.md explains it, and bin/factory agents knows which option takes
 # the role file. An agent started with the wrong one has no role, and nothing says so.
-# -B: importing agents.py must not leave a __pycache__ in scripts/.
-if python3 -B - > "$SCRATCH/kinds.out" 2>&1 <<'PY'
-import importlib.util, re, sys
-spec = importlib.util.spec_from_file_location("agents", "scripts/agents.py")
-agents = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(agents)
+LINT_FACTORY=""
+if [ -d cmd/factory ]; then
+  if (GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
+    go build -trimpath -buildvcs=false -o "$SCRATCH/factory" ./cmd/factory) > "$SCRATCH/kinds.out" 2>&1; then
+    LINT_FACTORY="$SCRATCH/factory"
+  fi
+elif [ -x scripts/factory ]; then
+  LINT_FACTORY=./scripts/factory
+else
+  echo "no cmd/factory or scripts/factory to query agent CLI kinds" > "$SCRATCH/kinds.out"
+fi
+if [ -n "$LINT_FACTORY" ] && "$LINT_FACTORY" agents kinds --json > "$SCRATCH/kinds.json" 2> "$SCRATCH/kinds.out" &&
+  python3 -B - "$SCRATCH/kinds.json" > "$SCRATCH/kinds.out" 2>&1 <<'PY'
+import json, re, sys
+kinds = json.load(open(sys.argv[1], encoding="utf-8"))
 shown = dict(re.findall(r"^#   ([a-z]+) +(--.+)$", open("assets/factory/team.tsv", encoding="utf-8").read(), re.M))
 blocks = set(re.findall(r"^```\n(--.+)\n```$", open("references/agent-clis.md", encoding="utf-8").read(), re.M))
 bad = []
-for kind in sorted(set(shown) | set(agents.KINDS)):
+for kind in sorted(set(shown) | set(kinds)):
     if kind not in shown:
-        bad.append("scripts/agents.py knows %s, and assets/factory/team.tsv shows no row for it" % kind)
-    elif kind not in agents.KINDS:
-        bad.append("assets/factory/team.tsv shows a row for %s, and scripts/agents.py does not know it" % kind)
+        bad.append("bin/factory agents knows %s, and assets/factory/team.tsv shows no row for it" % kind)
+    elif kind not in kinds:
+        bad.append("assets/factory/team.tsv shows a row for %s, and bin/factory agents does not know it" % kind)
     else:
-        option = agents.KINDS[kind]["role"]
+        option = kinds[kind]["role_option"]
         if not shown[kind].endswith(" %s {role_file}" % option):
             bad.append("the row of %s in assets/factory/team.tsv does not give {role_file} to %s" % (kind, option))
         if shown[kind] not in blocks:
@@ -484,7 +493,7 @@ for line in bad:
 print("%d agent CLIs" % len(shown))
 sys.exit(1 if bad else 0)
 PY
-then pass "the rows of the $(tail -n 1 "$SCRATCH/kinds.out") are the same in team.tsv, agent-clis.md and agents.py"
+then pass "the rows of the $(tail -n 1 "$SCRATCH/kinds.out") are the same in team.tsv, agent-clis.md and bin/factory agents"
 else fail "the rows of the agent CLIs" "$(cat "$SCRATCH/kinds.out")"; fi
 
 # The frontmatter of SKILL.md and of the borrowed skills. pi and the Agent Skills

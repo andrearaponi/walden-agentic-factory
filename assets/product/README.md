@@ -22,7 +22,7 @@ In the files of `factory/` the folder of a round is written `{{FACTORY}}`, its n
 A round works in a folder of its own, outside every repository, made from the skill and from this folder:
 
 ```bash
-<the skill>/scripts/factory-init.sh <work-folder> --product <this folder> --name "<round>" --prefix <prefix>
+<the skill>/scripts/factory init <work-folder> --product <this folder> --name "<round>" --prefix <prefix>
 ```
 
 That work folder is what the skill calls a factory folder: the plan, the roles, the board, the worktrees. The goal and the queue of the round are written there, in its `PLAN.md`. Nothing of the round is committed here until it closes.
@@ -32,8 +32,8 @@ When the round is over, `bin/factory close` in its work folder keeps what stays 
 ## What changes this folder
 
 - **The retrospective of a round,** with the operator's OK. An action is a change to `factory/`: a line of the plan, a hook, a check. A lesson is a row of `LESSONS.md`. A retrospective never edits the skill.
-- **A file of a round.** `factory-init.sh --take <path> --from <the folder of the round> --product <this folder>` brings in a file that a round changed or wrote: a role, a hook, a document. Pass `--update` when `factory/` already has that file. It puts back the placeholders that the round had filled, so that the next round fills its own. Do not copy the file by hand: the copy would carry the path and the agents of that round.
-- **A new version of the skill.** `factory-init.sh --update-product <this folder>` brings into the files of `factory/` what the skill changed in their templates since they were taken. It changes them in place, so it wants this folder in a git repository, with nothing uncommitted in `factory/` and `.skeleton/`. Read what it brought, and commit. Where the skill and this product changed the same lines, the file gets the markers of a conflict: decide between them, remove the markers, and commit. A skill that is older than the one this folder was last updated with merges nothing: install the newer one.
+- **A file of a round.** `<the skill>/scripts/factory init --take <path> --from <the folder of the round> --product <this folder>` brings in a file that a round changed or wrote: a role, a hook, a document. Pass `--update` when `factory/` already has that file. It puts back the placeholders that the round had filled, so that the next round fills its own. Do not copy the file by hand: the copy would carry the path and the agents of that round.
+- **A new version of the skill.** `<the skill>/scripts/factory init --update-product <this folder>` brings into the files of `factory/` what the skill changed in their templates since they were taken. It changes them in place, so it wants this folder in a git repository, with nothing uncommitted in `factory/` and `.skeleton/`. Read what it brought, and commit. Where the skill and this product changed the same lines, the file gets the markers of a conflict: decide between them, remove the markers, and commit. A skill that is older than the one this folder was last updated with merges nothing: install the newer one.
 
 A round does not start on a file that has those markers. It does not start on a file that is behind the skill either, unless it is told `--as-it-is`. The files of `factory/` are files: a round is refused when one of them is a link.
 
