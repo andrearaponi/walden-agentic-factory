@@ -369,7 +369,11 @@ Conventions of every task below:
       expect_output: "--- PASS: TestLifecycle_R12_AC5_IgnoresStatusMarkdown"
       covers: ["R11.AC6"]
       timeout: 5m
-    - command: ["sh", "-c", "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestSessions_R5_AC1_ItemTurnLinksToRound$' ./internal/telemetry/sessions && go test -count=1 -v -run '^TestSpool_TelemetryEnabledAndGuards$' ./internal/spool"]
+    - command: ["sh", "-c", "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestSessions_R5_AC1_ItemTurnLinksToRound$' ./internal/telemetry/sessions"]
+      expect_output: "--- PASS: TestSessions_R5_AC1_ItemTurnLinksToRound"
+      covers: ["R11.AC7"]
+      timeout: 5m
+    - command: ["sh", "-c", "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestSpool_TelemetryEnabledAndGuards$' ./internal/spool"]
       expect_output: "--- PASS: TestSpool_TelemetryEnabledAndGuards"
       covers: ["R11.AC7"]
       timeout: 5m
