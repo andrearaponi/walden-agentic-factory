@@ -31,12 +31,12 @@ One new package, `internal/view`, in the module of `event-log` (`C3`). It import
 - No production code in `internal/view` changes; all rendered views and carried-text marks keep their exact stage-1 bytes (`R11.AC1`).
 - `R11.AC6` and `R11.AC7` (the last 0.3.1 Python telemetry Markdown readers) are retired; their IDs remain reserved alongside `R11.AC2`–`R11.AC5`.
 - Files changed in `internal/view/` by item E:
-  - Delete `internal/view/testdata/probe.py` and `internal/view/readers_test.go` (moving `writeViews` into `internal/view/scripts_test.go` so no test invokes `python3`).
+  - Delete `internal/view/testdata/probe.py`, `internal/view/testdata/round/hand/` (unreferenced after `R11.AC6`/`R11.AC7` are retired), and `internal/view/readers_test.go` (moving `writeViews` into `internal/view/scripts_test.go` so no test invokes `python3`).
   - `internal/view/boards_test.go` (`TestBoardViews_R4_AC3_`): drop `installReaders`/`probe` and assert directly on `os.ReadDir(filepath.Join(f.dir, "board"))` that files starting with `step-` or `step.` return `step-integration.md` only while `step@integration.md` exists separately.
   - `internal/view/signals_test.go` (`TestBoardViews_R7_AC1_`, `TestBoardViews_R7_AC4_`): drop `installReaders`/`probe` and assert directly on the Signals block lines between the two markers (`- <time> · <actor> · <fact> · <source>` with ` · ` inside carried text marked `&#183;`).
   - `internal/view/text_test.go` (`TestBoardViews_R10_AC4_`): drop `installReaders`/`probe` and verify the five-cell Markdown table row (`a &#124; b c`) directly on the generated board file.
   - `internal/view/scripts_test.go`: remove `TestBoardViews_R11_AC6_Telemetry`, `TestBoardViews_R11_AC7_Session`, `telemetryValues`, `sessionValues`, `viewsFolder`, and `handFolder`; keep `TestBoardViews_R3_AC4_Review` and `TestBoardViews_R11_AC1_KeptViews`; rewrite `TestBoardViews_R10_AC3_NothingChanges` in pure Go to extract structural board elements (item rows, questions, decisions, findings, closing lines, headings, and signal times/actors) from both the fixture round and the plain fixture round and assert they are identical while zero carried text matches an unquoted board structure or unmarked reader phrase.
-- **Commit-history guard (`board-views` C4/C1):** all edits and deletions under `internal/view/` are committed in a dedicated commit touching only `internal/view/` (and `.walden/`), keeping `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` intact.
+- **Commit-history guard (`board-views` C4/C1):** all edits and deletions under `internal/view/` (including removing `testdata/probe.py` and `testdata/round/hand/`) are committed in a dedicated commit touching only `internal/view/` (and `.walden/`), keeping `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` intact.
 
 | File | What it holds |
 | --- | --- |
@@ -282,7 +282,7 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `C1` | `internal/view` imports `board` and `eventlog` and defines no event, step or state |
 | `C2` | `New(...).FollowUp`, `Views.Text` and `ClosingLine`, called by `factory-commands`' `append.go`, `show.go` and `review submit` |
 | `C3` | `internal/view`, standard library only; `gofmt -l .`, `go vet ./...`, `go test ./...` before each commit |
-| `C4` | views stay self-contained in `internal/view`; all stage-4 test edits (`testdata/probe.py`, `readers_test.go`, `boards_test.go`, `signals_test.go`, `text_test.go`, `scripts_test.go`) are committed in an `internal/view/`-only commit |
+| `C4` | views stay self-contained in `internal/view`; all stage-4 test edits (`testdata/probe.py`, `testdata/round/hand/`, `readers_test.go`, `boards_test.go`, `signals_test.go`, `text_test.go`, `scripts_test.go`) are committed in an `internal/view/`-only commit |
 | `C5` | the texts follow the two writing skills; the fixture names no real agent, path or product |
 
 ### Shared files
