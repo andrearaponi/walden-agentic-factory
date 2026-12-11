@@ -53,6 +53,11 @@ func TestSessions_R4_AC2_PromptBoardPathSingleMatch(t *testing.T) {
 		`{"type":"message","id":"u1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"compare board/A-x.md and board/C-y.md"}}`,
 		`{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","responseId":"s3","timestamp":1767225601000,"durationMs":100,"usage":{"output":5}}}`,
 	}, "\n")+"\n")
+	// Finding 1.1: false-prefix xboard/A-core.md must stay in round trace (left boundary check).
+	e.writePi("p4.jsonl", strings.Join([]string{
+		`{"type":"message","id":"u1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"see xboard/A-core.md"}}`,
+		`{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","responseId":"s4","timestamp":1767225601000,"durationMs":100,"usage":{"output":5}}}`,
+	}, "\n")+"\n")
 	if err := e.export(false); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +71,9 @@ func TestSessions_R4_AC2_PromptBoardPathSingleMatch(t *testing.T) {
 	}
 	if byID["s3"]["traceId"] != e.traceID("") {
 		t.Fatalf("ambiguous board/A- and board/C- should get round trace, got %v", byID["s3"]["traceId"])
+	}
+	if byID["s4"]["traceId"] != e.traceID("") {
+		t.Fatalf("false-prefix xboard/A-core.md must stay in round trace, got %v", byID["s4"]["traceId"])
 	}
 }
 
@@ -271,12 +279,17 @@ func TestSessions_R4_AC8_EventsMissingEmptyOrUnreadable(t *testing.T) {
 
 func TestSessions_R4_AC9_CompactionTraceAttribution(t *testing.T) {
 	e := newTestEnv(t)
-	e.writeItems(testItemSpec{ID: "C"})
+	e.writeItems(testItemSpec{ID: "C"}, testItemSpec{ID: "B", Holder: "wf-impl"})
 	e.writePi("p1.jsonl", strings.Join([]string{
 		`{"type":"message","id":"u1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"Item C: start"}}`,
 		`{"type":"compaction","id":"cmp1","timestamp":"2026-01-01T00:00:05Z"}`,
 	}, "\n")+"\n")
 	e.writePi("p2.jsonl", `{"type":"compaction","id":"cmp2","timestamp":"2026-01-01T00:00:05Z"}`+"\n")
+	// Finding 1.1: compaction attributed via R4.AC5 holder rule (no naming prompt).
+	e.writePi("p3.jsonl", strings.Join([]string{
+		`{"type":"session_info","name":"wf-impl","timestamp":"2026-01-01T00:00:00Z"}`,
+		`{"type":"compaction","id":"cmp3","timestamp":"2026-01-01T00:00:05Z"}`,
+	}, "\n")+"\n")
 	if err := e.export(false); err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +302,13 @@ func TestSessions_R4_AC9_CompactionTraceAttribution(t *testing.T) {
 	}
 	if bySpan[indepSpanID("agent.compaction", "pi", "p2", "cmp2")]["traceId"] != e.traceID("") {
 		t.Fatalf("unattributed compaction should be in round trace")
+	}
+	cmp3 := bySpan[indepSpanID("agent.compaction", "pi", "p3", "cmp3")]
+	if cmp3["traceId"] != e.traceID("B") {
+		t.Fatalf("holder compaction should be in trace B, got %v", cmp3["traceId"])
+	}
+	if src, _ := attrStr(cmp3, "factory.item.source"); src != "holder" {
+		t.Fatalf("holder compaction factory.item.source = %q, want holder", src)
 	}
 }
 
@@ -496,26 +516,69 @@ func TestSessions_R6_AC2_FullCaptureChatContentOnly(t *testing.T) {
 			}
 		}
 	}
+
+	// Finding 1.1: cross-cycle Seek reread of regular (non-queued) pi and Claude user prompts in full capture.
+	eCross := newTestEnv(t)
+	eCross.env["FACTORY_OTEL_CAPTURE"] = "full"
+	piCross := eCross.writePi("pi-cross.jsonl", `{"type":"message","id":"u1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"PI_CROSS_PROMPT"}}`+"\n")
+	clCross := eCross.writeClaude("cl-cross.jsonl", `{"type":"user","sessionId":"sc2","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"CL_CROSS_PROMPT"}}`+"\n")
+	if err := eCross.export(false); err != nil {
+		t.Fatal(err)
+	}
+	eCross.appendFile(piCross, `{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","responseId":"pi-cross-r","timestamp":1767225601000,"durationMs":100,"usage":{"output":5},"content":[{"type":"text","text":"ok"}]}}`+"\n")
+	eCross.appendFile(clCross, `{"type":"assistant","sessionId":"sc2","timestamp":"2026-01-01T00:00:01Z","message":{"id":"cl-cross-r","model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"ok"}]}}`+"\n")
+	if err := eCross.export(true); err != nil {
+		t.Fatal(err)
+	}
+	crossByID := map[string]map[string]any{}
+	for _, sp := range spansByName(eCross.collector.Spans(), "gen_ai.chat") {
+		id, _ := attrStr(sp, "gen_ai.response.id")
+		crossByID[id] = sp
+	}
+	if p, _ := attrStr(crossByID["pi-cross-r"], "factory.prompt"); p != "PI_CROSS_PROMPT" {
+		t.Fatalf("cross-cycle pi factory.prompt = %q, want PI_CROSS_PROMPT", p)
+	}
+	if p, _ := attrStr(crossByID["cl-cross-r"], "factory.prompt"); p != "CL_CROSS_PROMPT" {
+		t.Fatalf("cross-cycle claude factory.prompt = %q, want CL_CROSS_PROMPT", p)
+	}
 }
 
 func TestSessions_R6_AC3_FullCaptureToolCallContent(t *testing.T) {
 	e := newTestEnv(t)
 	e.env["FACTORY_OTEL_CAPTURE"] = "full"
-	e.writePi("p.jsonl", strings.Join([]string{
-		`{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","timestamp":1767225601000,"durationMs":100,"usage":{"output":5},"content":[{"type":"toolCall","id":"c1","name":"read","arguments":{"file":"ARG_M4"}}]}}`,
+	// Same-cycle pi tool call + cross-cycle pi & Claude delayed tool results (Finding 1.1: exercises Seek reread in callArguments).
+	pSame := e.writePi("p.jsonl", strings.Join([]string{
+		`{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","timestamp":1767225601000,"durationMs":100,"usage":{"output":5},"content":[{"type":"toolCall","id":"c1","name":"read","arguments":{"file":"ARG_M4"}},{"type":"toolCall","id":"c-pi-cross","name":"read","arguments":{"file":"ARG_PI_CROSS"}}]}}`,
 		`{"type":"message","id":"tr1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"c1","timestamp":1767225602000,"durationMs":10,"content":"RES_M5"}}`,
 	}, "\n")+"\n")
+	clCross := e.writeClaude("c.jsonl", `{"type":"assistant","sessionId":"sc","timestamp":"2026-01-01T00:00:01Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":5},"content":[{"type":"tool_use","id":"c-cl-cross","name":"Read","input":{"file_path":"ARG_CL_CROSS"}}]}}`+"\n")
+	old := e.now.Add(-65 * time.Second)
+	if err := os.Chtimes(clCross, old, old); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.export(false); err != nil {
 		t.Fatal(err)
 	}
-	calls := spansByName(e.collector.Spans(), "agent.tool_call")
-	if len(calls) != 1 {
-		t.Fatalf("got %d calls, want 1", len(calls))
+	e.appendFile(pSame, `{"type":"message","id":"tr2","timestamp":"2026-01-01T00:00:03Z","message":{"role":"toolResult","toolCallId":"c-pi-cross","timestamp":1767225603000,"durationMs":10,"content":"RES_PI_CROSS"}}`+"\n")
+	e.appendFile(clCross, `{"type":"user","sessionId":"sc","timestamp":"2026-01-01T00:00:03Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c-cl-cross","content":"RES_CL_CROSS"}]}}`+"\n")
+	if err := e.export(true); err != nil {
+		t.Fatal(err)
 	}
-	args, _ := attrStr(calls[0], "gen_ai.tool.call.arguments")
-	res, _ := attrStr(calls[0], "gen_ai.tool.call.result")
-	if !strings.Contains(args, "ARG_M4") || res != "RES_M5" {
-		t.Fatalf("args=%q res=%q", args, res)
+	byID := map[string]map[string]any{}
+	for _, sp := range spansByName(e.collector.Spans(), "agent.tool_call") {
+		id, _ := attrStr(sp, "gen_ai.tool.call.id")
+		byID[id] = sp
+	}
+	for id, want := range map[string][2]string{
+		"c1":         {"ARG_M4", "RES_M5"},
+		"c-pi-cross": {"ARG_PI_CROSS", "RES_PI_CROSS"},
+		"c-cl-cross": {"ARG_CL_CROSS", "RES_CL_CROSS"},
+	} {
+		args, _ := attrStr(byID[id], "gen_ai.tool.call.arguments")
+		res, _ := attrStr(byID[id], "gen_ai.tool.call.result")
+		if !strings.Contains(args, want[0]) || res != want[1] {
+			t.Fatalf("%s args=%q res=%q, want (%q, %q)", id, args, res, want[0], want[1])
+		}
 	}
 }
 

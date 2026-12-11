@@ -21,6 +21,7 @@ func TestSessions_R14_AC1_ToolFailureErrorTypes(t *testing.T) {
 		{"p-to", "bash", "Command timed out after 30 seconds", "command_timeout"},
 		{"p-lock", "bash", "with-lock: res is still held after 60s\nCommand exited with code 75", "lock_busy"},
 		{"p-abort", "bash", "Command aborted", "aborted"},
+		{"p-op-abort", "read", "Operation aborted", "aborted"},
 		{"p-edit1", "edit", "Could not find the exact text in f.txt. Make sure...", "edit_mismatch"},
 		{"p-edit2", "edit", "Could not find edits[1] in f.txt", "edit_mismatch"},
 		{"p-inv", "read", "Tool nope not found", "invalid_input"},
@@ -46,6 +47,9 @@ func TestSessions_R14_AC1_ToolFailureErrorTypes(t *testing.T) {
 		{"c-perm1", "Bash", "<tool_use_error>Permission for this action was denied by user</tool_use_error>", "permission_denied"},
 		{"c-perm2", "Bash", "Permission for this command was denied by a built-in Claude Code safety check", "permission_denied"},
 		{"c-perm3", "Bash", "Blocked: sleep 30 followed by: echo hi", "permission_denied"},
+		{"c-edit", "Edit", "String to replace not found in file", "edit_mismatch"},
+		{"c-medit", "MultiEdit", "Found 2 matches of the string to replace in file", "edit_mismatch"},
+		{"c-abort", "Bash", "[Request interrupted by user for tool use]", "aborted"},
 		{"c-tok", "Read", "File content (31550 tokens) exceeds maximum allowed tokens (25000)", "invalid_input"},
 	}
 	var clCalls, clResults []string
@@ -580,9 +584,15 @@ func TestSessions_R17_AC1_CommandKindAllAndCrossCycle(t *testing.T) {
 		{"k15", `f=${w##*:}; git log`, "git"},
 		{"k16", `env -i A=1 timeout --kill-after=5 30 git log`, "git"},
 		{"k17", `python3 -B -m pytest -q`, "test"},
-		{"k18", `bash -lc "git status"`, "other"},
+		{"k18", `bash -lc git`, "other"},
+		{"k18b", `bash -lc "git status"`, "other"},
 		{"k19", "cat <<EOF\ngit status\nEOF", "other"},
 		{"k20", `for git in a b; do echo; done`, "other"},
+		{"k21", "cat <<< \"hello\"\ngit status", "git"},
+		{"k22", "echo a > git", "other"},
+		{"k23", "X=1 command exec nohup time -p walden status", "walden"},
+		{"k24", "other/run.sh", "other"},
+		{"k25", "{ lint.sh; }", "other"},
 	}
 	var calls, lines []string
 	for _, tc := range cases {
@@ -710,13 +720,23 @@ func TestSessions_R18_AC1_ToolCallSkillNameAndExclusions(t *testing.T) {
 		`{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","timestamp":1767225601000,"durationMs":100,"usage":{"output":5},"content":[` +
 			`{"type":"toolCall","id":"p-read-sk","name":"read","arguments":{"path":"/x/skills/walden-testability/SKILL.md"}},` +
 			`{"type":"toolCall","id":"p-cat-sk","name":"bash","arguments":{"command":"cat /x/skills/walden/SKILL.md"}},` +
+			`{"type":"toolCall","id":"p-head-sk","name":"bash","arguments":{"command":"head -n 5 /x/skills/s-head/SKILL.md"}},` +
+			`{"type":"toolCall","id":"p-sed-sk","name":"bash","arguments":{"command":"sed -n 1,40p /x/skills/s-sed/SKILL.md"}},` +
+			`{"type":"toolCall","id":"p-less-sk","name":"bash","arguments":{"command":"less /x/skills/s-less/SKILL.md"}},` +
+			`{"type":"toolCall","id":"p-more-sk","name":"bash","arguments":{"command":"more /x/skills/s-more/SKILL.md"}},` +
+			`{"type":"toolCall","id":"p-nl-sk","name":"bash","arguments":{"command":"nl /x/skills/s-nl/SKILL.md"}},` +
 			`{"type":"toolCall","id":"p-readme","name":"read","arguments":{"path":"/x/README.md"}},` +
 			`{"type":"toolCall","id":"p-cat-root","name":"bash","arguments":{"command":"cat /x/wt/repo/feat/SKILL.md"}}` +
 			`]}}`,
 		`{"type":"message","id":"t1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"p-read-sk","timestamp":1767225602000,"durationMs":10,"content":"ok"}}`,
 		`{"type":"message","id":"t2","timestamp":"2026-01-01T00:00:03Z","message":{"role":"toolResult","toolCallId":"p-cat-sk","timestamp":1767225603000,"durationMs":10,"content":"ok"}}`,
-		`{"type":"message","id":"t3","timestamp":"2026-01-01T00:00:04Z","message":{"role":"toolResult","toolCallId":"p-readme","timestamp":1767225604000,"durationMs":10,"content":"ok"}}`,
-		`{"type":"message","id":"t4","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolCallId":"p-cat-root","timestamp":1767225605000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t2a","timestamp":"2026-01-01T00:00:04Z","message":{"role":"toolResult","toolCallId":"p-head-sk","timestamp":1767225604000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t2b","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolCallId":"p-sed-sk","timestamp":1767225605000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t2c","timestamp":"2026-01-01T00:00:06Z","message":{"role":"toolResult","toolCallId":"p-less-sk","timestamp":1767225606000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t2d","timestamp":"2026-01-01T00:00:07Z","message":{"role":"toolResult","toolCallId":"p-more-sk","timestamp":1767225607000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t2e","timestamp":"2026-01-01T00:00:08Z","message":{"role":"toolResult","toolCallId":"p-nl-sk","timestamp":1767225608000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t3","timestamp":"2026-01-01T00:00:09Z","message":{"role":"toolResult","toolCallId":"p-readme","timestamp":1767225609000,"durationMs":10,"content":"ok"}}`,
+		`{"type":"message","id":"t4","timestamp":"2026-01-01T00:00:10Z","message":{"role":"toolResult","toolCallId":"p-cat-root","timestamp":1767225610000,"durationMs":10,"content":"ok"}}`,
 	}, "\n")+"\n")
 	e.writeClaude("c.jsonl", strings.Join([]string{
 		`{"type":"assistant","sessionId":"sc","timestamp":"2026-01-01T00:00:01Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":5},"content":[` +
@@ -745,6 +765,11 @@ func TestSessions_R18_AC1_ToolCallSkillNameAndExclusions(t *testing.T) {
 		"p-read-sk": "walden-testability",
 		"c-read-sk": "other",
 		"p-cat-sk":  "walden",
+		"p-head-sk": "s-head",
+		"p-sed-sk":  "s-sed",
+		"p-less-sk": "s-less",
+		"p-more-sk": "s-more",
+		"p-nl-sk":   "s-nl",
 	}
 	for id, want := range wantPresent {
 		if got, _ := attrStr(byID[id], "factory.skill.name"); got != want {
@@ -767,6 +792,9 @@ func TestSessions_R18_AC2_TurnSkillsLoadedDeduplicated(t *testing.T) {
 		`{"type":"message","id":"t2","timestamp":"2026-01-01T00:00:03Z","message":{"role":"toolResult","toolCallId":"c2","timestamp":1767225603000,"durationMs":10,"content":"ok"}}`,
 		`{"type":"message","id":"u2","timestamp":"2026-01-01T00:00:04Z","message":{"role":"user","content":"plain prompt"}}`,
 		`{"type":"message","id":"r2","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m1","timestamp":1767225605000,"durationMs":100,"usage":{"output":5}}}`,
+		// Finding 1.3: <skill name="..."> NOT at index 0 must NOT load a skill (kills removing ^ anchor).
+		`{"type":"message","id":"u3","timestamp":"2026-01-01T00:00:06Z","message":{"role":"user","content":"prefix <skill name=\"walden\">body</skill>"}}`,
+		`{"type":"message","id":"r3","timestamp":"2026-01-01T00:00:07Z","message":{"role":"assistant","model":"m1","timestamp":1767225607000,"durationMs":100,"usage":{"output":5}}}`,
 	}, "\n")+"\n")
 	if err := e.export(true); err != nil {
 		t.Fatal(err)
@@ -777,11 +805,15 @@ func TestSessions_R18_AC2_TurnSkillsLoadedDeduplicated(t *testing.T) {
 	}
 	t1 := bySpan[indepSpanID("agent.turn", "pi", "p", "r1")]
 	t2 := bySpan[indepSpanID("agent.turn", "pi", "p", "r2")]
+	t3 := bySpan[indepSpanID("agent.turn", "pi", "p", "r3")]
 	if got, _ := attrStr(t1, "factory.skills.loaded"); got != "walden,walden-testability" {
 		t.Fatalf("t1 factory.skills.loaded = %q, want walden,walden-testability", got)
 	}
 	if hasAttr(t2, "factory.skills.loaded") {
 		t.Fatalf("t2 without skills must not carry factory.skills.loaded")
+	}
+	if hasAttr(t3, "factory.skills.loaded") {
+		t.Fatalf("t3 with non-leading <skill> tag must not carry factory.skills.loaded")
 	}
 }
 
