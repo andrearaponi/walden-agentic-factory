@@ -47,14 +47,26 @@ type Env struct {
 // LockHooks let a test see a command wait for the lock of a cursor.
 type LockHooks struct{ BeforeLock, AfterLock func(actor string) }
 
+// RoleExample overrides the usage and example shown by `factory help <role>`
+// for a role that uses a command in a narrower form.
+type RoleExample struct {
+	Usage string
+	Call  string
+}
+
 // Command is one command of the binary.
 type Command struct {
-	Path      []string            // the words that call it, such as {"log", "verify"}
-	Usage     string              // the line after "usage: factory "
-	Help      string              // one sentence
-	Flags     func(*flag.FlagSet) // its options, besides --factory; may be nil
-	Args      [2]int              // the least and the most arguments that are not options
-	SplitDash bool                // split tokens before/after bare "--" into Context.HasDash and Context.DashArgs
+	Path      []string               // the words that call it, such as {"log", "verify"}
+	Usage     string                 // the line after "usage: factory "
+	Help      string                 // one sentence
+	Flags     func(*flag.FlagSet)    // its options, besides --factory; may be nil
+	Args      [2]int                 // the least and the most arguments that are not options
+	SplitDash bool                   // split tokens before/after bare "--" into Context.HasDash and Context.DashArgs
+	Roles     []string               // who may run it (orchestrator, specRole, implementer, reviewer, tester, assistant, holder, anyone); empty omits it from factory help <role>
+	Example   string                 // one example call shown by `factory help <role>`
+	ByRole    map[string]RoleExample // optional per-role usage/example overrides for `factory help <role>`
+	Order     int                    // display position in `factory --help`; 0 places commands after ordered ones, sorted by path
+	HelpOrder int                    // display position in `factory help <role>` when it differs from Order; 0 falls back to Order
 	Run       func(c *Context) error
 }
 
