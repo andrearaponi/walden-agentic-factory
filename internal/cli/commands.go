@@ -33,6 +33,7 @@ func init() {
 		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand,
 		approveCommand, mergeRequestCommand, mergeDoneCommand, deliveryMergedCommand,
 		showCommand, statusCommand, viewCommand, metricsCommand, preflightCommand, validateCICommand, lockCommand, closeCommand,
+		worktreeMainCommand, worktreeAddCommand, worktreeIntegrationCommand, worktreeListCommand, notifyCommand,
 		helpCommand, inboxCommand, waitCommand)
 }
 

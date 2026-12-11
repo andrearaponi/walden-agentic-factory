@@ -101,6 +101,18 @@ func (f *Fake) Notify(ctx context.Context, title, body string) error {
 	return f.receive(ctx, Call{Method: "notification show", Args: []string{title, body}})
 }
 
+// NotifySound records a notification with optional body and sound flags.
+func (f *Fake) NotifySound(ctx context.Context, title, body, sound string) error {
+	args := []string{title}
+	if body != "" {
+		args = append(args, "--body", body)
+	}
+	if sound != "" {
+		args = append(args, "--sound", sound)
+	}
+	return f.receive(ctx, Call{Method: "notification show", Args: args})
+}
+
 // locked returns the agent of a name. The caller holds the mutex.
 func (f *Fake) locked(name string) *agent {
 	if f.agents == nil {

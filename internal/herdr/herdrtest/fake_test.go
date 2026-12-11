@@ -51,3 +51,37 @@ func TestCommands_NFR2_HerdrFake(t *testing.T) {
 		t.Fatalf("a silent fake: %v", err)
 	}
 }
+
+func TestWorktree_HerdrFake_NotifySound(t *testing.T) {
+	ctx := context.Background()
+	var seen []Call
+	f := &Fake{OnCall: func(c Call) { seen = append(seen, c) }}
+
+	if err := f.NotifySound(ctx, "[r1] Alert", "Need OK", "request"); err != nil {
+		t.Fatalf("NotifySound with body: %v", err)
+	}
+	if err := f.NotifySound(ctx, "[r1] Ping", "", "request"); err != nil {
+		t.Fatalf("NotifySound empty body: %v", err)
+	}
+	want := []Call{
+		{Method: "notification show", Args: []string{"[r1] Alert", "--body", "Need OK", "--sound", "request"}},
+		{Method: "notification show", Args: []string{"[r1] Ping", "--sound", "request"}},
+	}
+	if !reflect.DeepEqual(f.Calls(), want) || !reflect.DeepEqual(seen, want) || !reflect.DeepEqual(f.Sent(), want) {
+		t.Fatalf("calls=%v seen=%v sent=%v want=%v", f.Calls(), seen, f.Sent(), want)
+	}
+
+	failing := &Fake{Err: errors.New("boom")}
+	if err := failing.NotifySound(ctx, "t", "b", "request"); err == nil || len(failing.Calls()) != 1 {
+		t.Fatalf("failing fake: err=%v calls=%v", err, failing.Calls())
+	}
+
+	silent := &Fake{Silent: true}
+	cancelled, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- silent.NotifySound(cancelled, "t", "b", "request") }()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("silent fake: %v", err)
+	}
+}

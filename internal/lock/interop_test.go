@@ -40,14 +40,14 @@ func TestLock_R4_AC10_Interop050(t *testing.T) {
 
 	cleanEnv := func() []string {
 		base := os.Environ()
-		out := make([]string, 0, len(base)+2)
+		out := make([]string, 0, len(base)+3)
 		for _, kv := range base {
-			if strings.HasPrefix(kv, "OTEL_") || strings.HasPrefix(kv, "FACTORY_OTEL_") {
+			if strings.HasPrefix(kv, "OTEL_") || strings.HasPrefix(kv, "FACTORY_OTEL_") || strings.HasPrefix(kv, "FACTORY_NOTIFY_SILENT=") {
 				continue
 			}
 			out = append(out, kv)
 		}
-		return append(out, "OTEL_EXPORTER_OTLP_ENDPOINT=", "OTEL_SDK_DISABLED=true")
+		return append(out, "OTEL_EXPORTER_OTLP_ENDPOINT=", "OTEL_SDK_DISABLED=true", "FACTORY_NOTIFY_SILENT=1")
 	}
 
 	start050 := func(args ...string) (*exec.Cmd, *bytes.Buffer) {

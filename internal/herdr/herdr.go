@@ -33,6 +33,7 @@ type Client interface {
 	Agents(ctx context.Context) ([]Agent, error)
 	Prompt(ctx context.Context, target, text string) error
 	Notify(ctx context.Context, title, body string) error
+	NotifySound(ctx context.Context, title, body, sound string) error
 	AgentGet(ctx context.Context, name string) (Agent, error)
 	// AgentWait answers once the agent has one of the statuses until.
 	AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (Agent, error)
@@ -142,5 +143,18 @@ func (c CLI) Prompt(ctx context.Context, target, text string) error {
 // Notify is `herdr notification show <title> --body <text>`.
 func (c CLI) Notify(ctx context.Context, title, body string) error {
 	_, err := c.run(ctx, "notification", "show", title, "--body", body)
+	return err
+}
+
+// NotifySound is `herdr notification show <title> [--body <text>] [--sound <sound>]`.
+func (c CLI) NotifySound(ctx context.Context, title, body, sound string) error {
+	args := []string{"notification", "show", title}
+	if body != "" {
+		args = append(args, "--body", body)
+	}
+	if sound != "" {
+		args = append(args, "--sound", sound)
+	}
+	_, err := c.run(ctx, args...)
 	return err
 }
