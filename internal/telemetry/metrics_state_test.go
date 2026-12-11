@@ -202,6 +202,32 @@ func TestTelemetry_ReadBatch_Over64KiB(t *testing.T) {
 	if !ok || len(rec.Body) != 100*1024 {
 		t.Fatalf("ParseLine on 100 KiB line failed: ok=%v", ok)
 	}
+
+	// Verify BatchBytes (4 MiB) splits batches when lines total > 4 MiB (< BatchRecords).
+	bigSpool := filepath.Join(dir, "big_batch.jsonl")
+	chunkLine := `{"kind":"log","time":100,"body":"` + strings.Repeat("y", 70*1024) + `"}` + "\n"
+	const numLines = 65 // ~4.55 MiB > 4 MiB, < 500 records
+	var sb strings.Builder
+	for i := 0; i < numLines; i++ {
+		sb.WriteString(chunkLine)
+	}
+	if err := os.WriteFile(bigSpool, []byte(sb.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b1, off1, err := telemetry.ReadBatch(bigSpool, 0)
+	if err != nil {
+		t.Fatalf("ReadBatch 1 error: %v", err)
+	}
+	if len(b1) == 0 || len(b1) >= numLines {
+		t.Fatalf("batch 1 got %d lines, want partial batch < %d due to BatchBytes", len(b1), numLines)
+	}
+	b2, off2, err := telemetry.ReadBatch(bigSpool, off1)
+	if err != nil {
+		t.Fatalf("ReadBatch 2 error: %v", err)
+	}
+	if len(b1)+len(b2) != numLines || off2 != int64(sb.Len()) {
+		t.Fatalf("batch1=%d + batch2=%d != %d (off2=%d want %d)", len(b1), len(b2), numLines, off2, sb.Len())
+	}
 }
 
 func TestTelemetry_LoadCursors_PartialRecovery(t *testing.T) {

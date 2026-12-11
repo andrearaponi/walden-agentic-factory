@@ -37,6 +37,7 @@ type Cleaner struct {
 	homePaths      []string
 	secretValues   []string
 	userRe         *regexp.Regexp
+	userPrefixRes  []*regexp.Regexp
 }
 
 // NewCleaner constructs a Cleaner for the given factory paths, home folder,
@@ -103,10 +104,14 @@ func NewCleaner(absFactory, realFactory, homeDir string, userNames, secretValues
 	})
 
 	var userRe *regexp.Regexp
+	var userPrefixRes []*regexp.Regexp
 	if len(names) > 0 {
 		quoted := make([]string, len(names))
+		userPrefixRes = make([]*regexp.Regexp, len(names))
 		for i, n := range names {
-			quoted[i] = regexp.QuoteMeta(n)
+			q := regexp.QuoteMeta(n)
+			quoted[i] = q
+			userPrefixRes[i] = regexp.MustCompile(`(?i)^` + q)
 		}
 		userRe = regexp.MustCompile(`(?i)(?:` + strings.Join(quoted, "|") + `)`)
 	}
@@ -127,6 +132,7 @@ func NewCleaner(absFactory, realFactory, homeDir string, userNames, secretValues
 		homePaths:      homePaths,
 		secretValues:   secrets,
 		userRe:         userRe,
+		userPrefixRes:  userPrefixRes,
 	}
 }
 
@@ -489,6 +495,30 @@ func (c *Cleaner) replaceUserNames(s string) string {
 		if end < len(s) {
 			r, _ := utf8.DecodeRuneInString(s[end:])
 			nextWord = isWordRune(r)
+		}
+		if !prevWord && nextWord {
+			// Match Python alternation backtracking: if a longer name (e.g. "foo-bar")
+			// fails the trailing word boundary, try shorter names matching at start.
+			for _, pRe := range c.userPrefixRes {
+				m := pRe.FindStringIndex(s[start:])
+				if m == nil {
+					continue
+				}
+				candEnd := start + m[1]
+				if candEnd >= end {
+					continue
+				}
+				candNextWord := false
+				if candEnd < len(s) {
+					r, _ := utf8.DecodeRuneInString(s[candEnd:])
+					candNextWord = isWordRune(r)
+				}
+				if !candNextWord {
+					end = candEnd
+					nextWord = false
+					break
+				}
+			}
 		}
 		if prevWord || nextWord {
 			_, w := utf8.DecodeRuneInString(s[start:])
