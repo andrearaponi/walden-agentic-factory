@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T18:16:59Z
-last_modified: 2026-12-11T18:16:59Z
-approved_fingerprint: sha256:1b660def3e8c842873f26153cdcd6b0ea99d4e29e0704a2ec6d1d6e1aa63115f
+approved_at: 2026-12-11T18:58:30Z
+last_modified: 2026-12-11T18:58:30Z
+approved_fingerprint: sha256:fc7544621abf65f177c2826472df40441394a7e144e5668e3606a2d8f14d0c8e
 ---
 
 # Requirements Document
@@ -20,7 +20,7 @@ The exporter is configured only by the standard OpenTelemetry variables (`OTEL_E
 
 The revision of round `wf-otel-r2` fixed privacy, attribute caps, resource metadata and documentation: the user name and every user home folder under `/home/` or `/Users/` (including dash-encoded session folders) are replaced with `<user>`, tool call arguments and results are capped at 4096 bytes and thinking at 2048 bytes (with `factory.attr.truncated_fields` and `factory.attr.<name>.original_bytes`), the resource reports `service.version`, `telemetry.sdk.*`, `deployment.environment.name`, `os.type`, `host.arch` and `factory.base_commit`, and `references/running.md` documents those rules alongside token counting and the `gen_ai.agent.name` alias.
 
-**Revision `go-telemetry-core` (stage 4, 2026-12-11).** Stage 4 replaces the Python telemetry modules (`scripts/telemetry.py` and `scripts/telemetry_*.py`) with Go inside `bin/factory`. This revision moves the telemetry core and exporter (`telemetry_core`, `_config`, `_record`, `_clean`, `_otlp`, `_state`, `_export` and the `--once`, `--final`, `--status` modes of `telemetry.py`) into the Go standard-library package `internal/telemetry` and the `bin/factory telemetry export [--final]` and `bin/factory telemetry status` commands. What a collector receives stays identical to 0.6.0 except `telemetry.sdk.language`, which becomes `go` (`R2.AC13`, operator decision 2026-12-11). The version carried by `service.version` and `telemetry.sdk.version` is compiled into the `bin/factory` binary (equal to `metadata.version` of `SKILL.md`). Daemon lifecycle (`daemon` and `stop`, formerly `R1.AC3` and `R7.AC4` to `R7.AC9`) moves to `factory-metrics-and-lifecycle`, and those criterion IDs stay reserved here without renumbering. Existing Python files, Bash tests and docs remain untouched until later items of the round (`otel-docs-and-integration-tests` and `telemetry-out`). Whether command event records stay in `state/telemetry/events.jsonl` or move to `board/events.jsonl` is left open here and decided jointly with the design of `script-event-hooks`.
+**Revision `go-telemetry-core` (stage 4, 2026-12-11).** Stage 4 replaces the Python telemetry modules (`scripts/telemetry.py` and `scripts/telemetry_*.py`) with Go inside `bin/factory`. This revision moves the telemetry core and exporter (`telemetry_core`, `_config`, `_record`, `_clean`, `_otlp`, `_state`, `_export` and the `--once`, `--final`, `--status` modes of `telemetry.py`) into the Go standard-library package `internal/telemetry` and the `bin/factory telemetry export [--final]` and `bin/factory telemetry status` commands. What a collector receives stays identical to 0.6.0 except `telemetry.sdk.language`, which becomes `go` (`R2.AC13`, operator decision 2026-12-11). The version carried by `service.version` and `telemetry.sdk.version` is compiled into the `bin/factory` binary (equal to `metadata.version` of `SKILL.md`). Daemon lifecycle (`daemon` and `stop`, formerly R1 AC3 and R7 AC4 to AC9) moves to `factory-metrics-and-lifecycle`, and those criterion IDs stay reserved here without renumbering. Existing Python files, Bash tests and docs remain untouched until later items of the round (`otel-docs-and-integration-tests` and `telemetry-out`). Whether command event records stay in `state/telemetry/events.jsonl` or move to `board/events.jsonl` is left open here and decided jointly with the design of `script-event-hooks`.
 
 In this document:
 
@@ -45,7 +45,7 @@ In this document:
 <!-- assumed (revision wf-otel-r2): the base commit is the first hexadecimal token (7 to 40 hex chars) after `product-commit:` in `state/origin`, omitting the rest of the line so no local path leaks. -->
 <!-- assumed (revision wf-otel-r2): `agent.name` and `gen_ai.agent.name` are both kept and documented as aliases. -->
 <!-- assumed (revision go-telemetry-core): the CLI uses subcommands `bin/factory telemetry export [--final]` and `bin/factory telemetry status` (matching `factory agents`, `factory worktree`, and `factory log verify`) so that `factory-metrics-and-lifecycle` can register `daemon` and `stop` subcommands under `factory telemetry` in a separate file without editing X's CLI file; both commands appear under `factory help assistant` and run for any caller without calling Herdr or requiring `team.tsv`. -->
-<!-- assumed (revision go-telemetry-core): daemon lifecycle (`R1.AC3` and `R7.AC4` to `R7.AC9`) moves to `factory-metrics-and-lifecycle` per PLAN.md Queue rows 2 and 4; those IDs remain reserved in this specification and are not reused. `factory telemetry status` still reports daemon state read-only by probing `state/telemetry/daemon.lock` and `state/telemetry/daemon.pid`. -->
+<!-- assumed (revision go-telemetry-core): daemon lifecycle (former R1 AC3 and R7 AC4 to AC9) moves to `factory-metrics-and-lifecycle` per PLAN.md Queue rows 2 and 4; those IDs remain reserved in this specification and are not reused. `factory telemetry status` still reports daemon state read-only by probing `state/telemetry/daemon.lock` and `state/telemetry/daemon.pid`. -->
 
 ## Requirements
 
@@ -300,7 +300,7 @@ In this document:
 
 ## Out Of Scope
 
-- Daemon lifecycle (`daemon`, `stop`, background export loop, `daemon.lock` ownership, `daemon.pid` writing, `daemon.log`, `--interval`, formerly `R1.AC3` and `R7.AC4` to `R7.AC9`), event-log-driven gauges, `item.phase` spans, and board logs: `factory-metrics-and-lifecycle` (item L).
+- Daemon lifecycle (`daemon`, `stop`, background export loop, `daemon.lock` ownership, `daemon.pid` writing, `daemon.log`, `--interval`, formerly R1 AC3 and R7 AC4 to AC9), event-log-driven gauges, `item.phase` spans, and board logs: `factory-metrics-and-lifecycle` (item L).
 - Tailing pi and Claude Code agent session files and classifying tool-call commands: `agent-session-tracing` (item S).
 - Command event hooks, deciding whether command records leave `state/telemetry/events.jsonl` for `board/events.jsonl`, and replacing `telemetry.py --emit` and `--now`: `script-event-hooks` (item H).
 - Cost reporting (`factory costs`): `factory-costs` (item C).

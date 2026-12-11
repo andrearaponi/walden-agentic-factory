@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-11T18:51:33Z
-last_modified: 2026-12-11T18:51:33Z
-approved_fingerprint: sha256:9edb3c16c5fc1ef186eb18f289cdc89b0358f8822f00e6ccc04e4355b4d8b886
-source_requirements_approved_at: 2026-12-11T18:16:59Z
-source_requirements_fingerprint: sha256:1b660def3e8c842873f26153cdcd6b0ea99d4e29e0704a2ec6d1d6e1aa63115f
+status: in-review
+approved_at: 
+last_modified: 2026-12-11T18:58:30Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
@@ -530,13 +530,13 @@ No proposed change was rejected. No criterion is unverifiable.
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | `ReadSettings`, `DisabledReason`, early no-op return in `ExportPass` and `FormatStatus`; `TestTelemetry_R1_AC*` (`R1.AC3` reserved, moved to item L) |
+| `R1` | `ReadSettings`, `DisabledReason`, early no-op return in `ExportPass` and `FormatStatus`; `TestTelemetry_R1_AC*` (former R1 AC3 reserved, moved to item L) |
 | `R2` | `NewConfig`, `ParsePairs`, `buildResource` (`telemetry.sdk.language="go"`, `skill.Version()`, `BaseCommit`, `HostArch`), `Post` (`gzip`/`none`, headers, Basic auth, timeout, no redirects); `TestTelemetry_R2_AC*` |
 | `R3` | `id.go` (`SHA`, `RoundID`, `TraceID`, `RoundSpanID`, `ItemSpanID`, `DerivedSpanID`), `PlaceSpoolSpan`, span `Links`; `TestTelemetry_R3_AC*` |
 | `R4` | `Cleaner` (`Basic`, `Clean`, `IsSecretName`, `Caps`, `MaxText`, `TruncateUTF8`), `TruncatedAttributes`, `CaptureFull` gating; `TestTelemetry_R4_AC*` |
 | `R5` | `ParseLine`, `ParseTimeNano` (`math/big.Rat`), `ToSpan`, `ToLog`, `ToMetric`, `ReadBatch`, `DerivedMetrics` (`HistogramMetric`, `SumMetric`), `cursors.Series`; `TestTelemetry_R5_AC*` |
 | `R6` | `LoadCursors` (`.bad` rename), `SaveCursors` (`WriteWhole`), `LockExport` (`flock`), advance only after all 2xx; `TestTelemetry_R6_AC*` |
-| `R7` | `internal/cli/telemetry.go` (`telemetry export [--final]`, `telemetry status`), `ExportRoots`, persisted `Tree.Final`, read-only `FormatStatus`, M's `register(...)` (`R7.AC4` to `R7.AC9` reserved, moved to item L); `TestTelemetry_R7_AC*` |
+| `R7` | `internal/cli/telemetry.go` (`telemetry export [--final]`, `telemetry status`), `ExportRoots`, persisted `Tree.Final`, read-only `FormatStatus`, M's `register(...)` (former R7 AC4 to AC9 reserved, moved to item L); `TestTelemetry_R7_AC*` |
 | `R8` | `references/running.md` section 11 verified unchanged here (updated to Go commands in items D and E); `TestTelemetry_R8_AC*` |
 | `NFR1` | Go standard library only (`go.mod` zero `require`), `gofmt`, `go vet`, `GOOS=darwin go build`, `tests/lint.sh`, legacy `tests/telemetry.test.sh` passing |
 | `NFR2` | `DisabledReason` checked before `EnsureState` or network calls; `TestTelemetry_R1_AC*` |
