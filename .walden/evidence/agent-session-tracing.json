@@ -2184,6 +2184,97 @@
       "result": "passed",
       "verified_at": "2026-12-10T13:30:27Z"
     },
+    "24": {
+      "task_fingerprint": "sha256:653a3adf7c465855f223f641cba4d47496686d4de2caf4afd4f5e1e66b5ca03e",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:4f0b9cede3f11c6c3bac5c84e4fbcac85fdaed58831ba743bf5f3f725e7f2ad4"
+      },
+      "requirements_fingerprint": "sha256:e4918524a4b93a9f53f33904fb736d596035268e20b549a2a9683c6637a75581",
+      "design_fingerprint": "sha256:3adb55c42c7eb8e3221f6b5a90d809c5590fa9a24a393f3ee35274db9bfc10fe",
+      "tasks_fingerprint": "sha256:60088d61aee644a60492626c009037d968f6448ea30b8bdb85fbc48853afb5b8",
+      "code_identity": "sha256:4f0b9cede3f11c6c3bac5c84e4fbcac85fdaed58831ba743bf5f3f725e7f2ad4",
+      "tree": {
+        "commit": "b1d4037c2f3909d440960c6b330db3486c6ffb82",
+        "paths": {
+          "scripts/telemetry_commands.py": "100755:c30ab5e312e99d83c436f996c43f3fd3b3daa788",
+          "tests/sessions.test.sh": "100755:0be40aacc86755fbf788d30892b8480484516409"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:831c4fb617b0f30221231b6d7a9dd77a5f1c0eb1721940aedd5e64185f91ed53",
+          "C6": "sha256:2f4a35a49e0f8443a9e8173672e3d9f52abf5497d916f0281e843a29cb415759",
+          "C7": "sha256:a2a1abe761a5d778183f8d04e9005ada424fb5b8f54f14a13893330acf286839",
+          "R10.AC10": "sha256:02006a793bc5431c2db7dc802587729a2bd86ef687dce60027426609008424b3",
+          "R10.AC9": "sha256:b14f038d5c82a46623dbf6ff4ea7b2b83967b4290f491cd75b1e07c98402349c",
+          "R11.AC5": "sha256:a2f817b806709866fd8833e445d56f1e6a58102cdeedb1113bb331e9c07cc97a",
+          "R14.AC1": "sha256:59b44c8d6a53b23c6c4ccdc29bca4d985e2745360e8490172d00fad673fc42bc",
+          "R17.AC1": "sha256:f71223cbda671db65f8747ec19ef89ebc4b79e1456a0ebc4639c4331ee7121a0",
+          "R17.AC2": "sha256:cb33669cdfdf11465eb58eb5e0ec1f13510b8a2b8a45eac1df969ec706b17c20"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'factory-init\\.sh|bin/with-lock\\.sh|bin/wait\\.py' tests/sessions.test.sh; then exit 1; fi; echo 'sessions.test.sh invokes bin/factory and has no bin/\u003cremoved\u003e'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:92ae72f982b72d14b762a7f7adf72f4cdae9e495fa737daf65ee3602c19ed064",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "bash",
+            "tests/sessions.test.sh",
+            "R17.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0fa40be8d3674c355cba265c59016efcfa3ad774b626a9485f7b4e962c9c864c",
+          "duration_ms": 1546
+        },
+        {
+          "command": [
+            "bash",
+            "tests/sessions.test.sh",
+            "R17.AC2"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:95938e9d8093fee1aefbc2e11768c9259c578212faa67b69389ba2c6048fff9d",
+          "duration_ms": 749
+        },
+        {
+          "command": [
+            "bash",
+            "tests/sessions.test.sh",
+            "R10.AC9",
+            "R10.AC10",
+            "R11.AC5",
+            "R14.AC1"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:825040328ffe44c823331e74cb2f56995f93198e437759ef78f6b99673bc5314",
+          "duration_ms": 1577
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-11T02:02:13Z"
+    },
     "3": {
       "task_fingerprint": "sha256:ee3e67b548a66b7d69d7f81e938d951082662692229a5220aa6fd5f2a234d5ec",
       "task_fingerprint_scheme": "walden/task-definition/v2",

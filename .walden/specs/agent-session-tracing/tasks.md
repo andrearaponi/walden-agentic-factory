@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:04Z
-last_modified: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T02:02:13Z
 approved_fingerprint: sha256:60088d61aee644a60492626c009037d968f6448ea30b8bdb85fbc48853afb5b8
 source_design_approved_at: 2026-12-11T01:00:12Z
 source_design_fingerprint: sha256:3adb55c42c7eb8e3221f6b5a90d809c5590fa9a24a393f3ee35274db9bfc10fe
@@ -898,7 +898,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_EndToEnd_Binary"
       covers: ["C5"]
 
-- [ ] 24. Classify `bin/factory wait` and `bin/factory lock` in `R17` and switch `tests/sessions.test.sh` live calls to `bin/factory` (revision `setup-out`)
+- [x] 24. Classify `bin/factory wait` and `bin/factory lock` in `R17` and switch `tests/sessions.test.sh` live calls to `bin/factory` (revision `setup-out`)
   - Requirements: `R10.AC9`, `R10.AC10`, `R11.AC5`, `R14.AC1`, `R17.AC1`, `R17.AC2`, `C5`, `C6`, `C7`
   - Design: Architecture (revision `setup-out`, "Reading a shell command", "Why a tool call failed"), Verification Plan, Testability Matrix (`R11.AC5`, `R14.AC1`, `R17.AC1`, `R17.AC2`), Shared files
   - Notes: Complete after `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh` `ensure_factory_bin`/`FACTORY_BIN` and `FACTORY_NOTIFY_SILENT=1`).

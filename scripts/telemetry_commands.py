@@ -324,9 +324,9 @@ def _simple_kind(words):
     follows = next((w for w in words[at + 1:] if not w.startswith("-")), None)
     if name in ("walden", "herdr", "git"):
         return name
-    if name == "wait.py":
+    if name == "wait.py" or (name == "factory" and follows == "wait"):
         return "wait"
-    if name == "with-lock.sh":
+    if name == "with-lock.sh" or (name == "factory" and follows == "lock"):
         return "lock"
     if name == "sleep":
         return "poll"
