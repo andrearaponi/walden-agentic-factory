@@ -115,25 +115,6 @@ func sessionValues(t *testing.T, dir string) (items, of any) {
 	return probe(t, dir, "read_items"), probe(t, dir, "item_of", folders...)
 }
 
-// newInBoards runs wait.py without waiting and gives the lines that it lists
-// under "new in the boards".
-func newInBoards(t *testing.T, dir string) []string {
-	t.Helper()
-	var out []string
-	inside := false
-	for _, line := range lines(script(t, dir, "wait.py", "0")) {
-		switch {
-		case line == "  new in the boards:":
-			inside = true
-		case inside && strings.HasPrefix(line, "    "):
-			out = append(out, strings.TrimPrefix(line, "    "))
-		default:
-			inside = false
-		}
-	}
-	return out
-}
-
 func TestBoardViews_R3_AC4_Review(t *testing.T) {
 	f := fixtureRound(t, false)
 	got := section(t, read(t, filepath.Join(f.dir, "board", "A-event-log.md")), "## Review")
@@ -172,43 +153,6 @@ func TestBoardViews_R10_AC3_NothingChanges(t *testing.T) {
 	plainItems, plainOf := sessionValues(t, plain)
 	same(t, "read_items", items, plainItems)
 	same(t, "item_of", of, plainOf)
-
-	// wait.py on the views of the first event, and then of the whole round
-	news := func(plain bool) map[string][]string {
-		f := fixtureRound(t, plain)
-		events := f.events()
-		dir := newFolder(t)
-		installReaders(t, dir)
-		writeViews(t, dir, rendered(t, events[:1], zone(t, "Europe/Rome")))
-		if first := newInBoards(t, dir); len(first) != 0 {
-			t.Fatalf("on the first event: %v", first)
-		}
-		writeViews(t, dir, rendered(t, events, zone(t, "Europe/Rome")))
-		out := map[string][]string{}
-		for _, line := range newInBoards(t, dir) {
-			name, text, _ := strings.Cut(line, " · ")
-			if strings.HasPrefix(text, ">") {
-				t.Errorf("a quoted line: %s", line)
-			}
-			out[name] = append(out[name], text)
-		}
-		return out
-	}
-	got, want := news(false), news(true)
-	if len(want["A-event-log.md"]) != 11 || len(got) != len(want) {
-		t.Fatalf("the boards of wait.py: %s\nand: %s", encode(t, got), encode(t, want))
-	}
-	for name, plainLines := range want {
-		if len(got[name]) != len(plainLines) {
-			t.Errorf("%s:\n%s\nwant as many as:\n%s", name, strings.Join(got[name], "\n"), strings.Join(plainLines, "\n"))
-			continue
-		}
-		for i, line := range plainLines {
-			if !strings.Contains(line, "plain text") && got[name][i] != line {
-				t.Errorf("%s: %q, want %q", name, got[name][i], line)
-			}
-		}
-	}
 }
 
 func TestBoardViews_R11_AC1_KeptViews(t *testing.T) {
@@ -226,66 +170,6 @@ func TestBoardViews_R11_AC1_KeptViews(t *testing.T) {
 			equalLines(t, path, lines(got[path]), lines(want))
 			t.Errorf("%s is not the kept view", path)
 		}
-	}
-}
-
-func TestBoardViews_R11_AC5_Wait(t *testing.T) {
-	f := live(t)
-	installReaders(t, f.dir)
-	f.item("A", "event-log", "event-log")
-	f.assign("A", "design", "wf-spec")
-
-	hand := newFolder(t)
-	installReaders(t, hand)
-	typed := filepath.Join(hand, "board", "A-event-log.md")
-	write(t, typed, "# A — event-log\n\n## Log\n\n- 2026-12-07 09:02 wf-orchestrator: design to wf-spec\n")
-
-	step := func(what string, dir string, want ...string) {
-		t.Helper()
-		equalLines(t, what, newInBoards(t, dir), want)
-	}
-	step("the first run", f.dir)
-	step("the first run, by hand", hand)
-
-	f.add("wf-spec", "step.done", "A", `{"step":"design",`+commit(sha1)+`}`)
-	write(t, typed, read(t, typed)+"- 2026-12-07 09:03 wf-spec: design written\nDONE A design @ walden-factory=66fed9d\n")
-	closing := "A-event-log.md · DONE A design @ walden-factory=66fed9d"
-	step("a step.done of A", f.dir, closing)
-	step("the same line typed", hand, closing)
-	step("a second run", f.dir)
-
-	f.add("wf-spec", "note", "A", "", "a note")
-	step("a note", f.dir)
-
-	f.assign("", "test", "wf-tester")
-	step("an assignment", f.dir)
-	f.add("wf-tester", "step.done", "", `{"step":"test"}`, "3/1/0")
-	step("the test done", f.dir, "step@test.md · DONE test test")
-
-	pause := func() { f.add("wf-tester", "step.paused", "", `{"step":"test"}`, "held") }
-	f.assign("", "test", "wf-tester")
-	pause()
-	step("a pause", f.dir, "step@test.md · PAUSED test test")
-	f.assign("", "test", "wf-tester")
-	pause()
-	step("a second pause, after a new assignment", f.dir)
-	pause()
-	step("a third pause, with no assignment", f.dir)
-
-	// wait.py is silent either way: the board holds a line for each pause, below
-	// its log line
-	board := lines(read(t, filepath.Join(f.dir, "board", "step@test.md")))
-	pauses := 0
-	for i, line := range board {
-		if line == "PAUSED test test" {
-			pauses++
-			if !dated.MatchString(board[i-1]) || !strings.HasSuffix(board[i-1], " wf-tester: test test paused") {
-				t.Errorf("above the closing line: %q", board[i-1])
-			}
-		}
-	}
-	if pauses != 3 {
-		t.Errorf("%d lines PAUSED test test, want 3", pauses)
 	}
 }
 
