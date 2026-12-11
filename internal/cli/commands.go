@@ -35,6 +35,7 @@ func init() {
 		showCommand, statusCommand, viewCommand, metricsCommand, preflightCommand, validateCICommand, lockCommand, closeCommand,
 		worktreeMainCommand, worktreeAddCommand, worktreeIntegrationCommand, worktreeListCommand, notifyCommand,
 		agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
+		initCommand,
 		helpCommand, inboxCommand, waitCommand)
 }
 

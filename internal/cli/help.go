@@ -51,6 +51,7 @@ var examples = []struct{ name, call string }{
 	{"agents remove", `factory agents remove implementer3`},
 	{"agents list", `factory agents list`},
 	{"agents kinds", `factory agents kinds --json`},
+	{"init", `factory init ./my-round --name my-round --prefix r1`},
 	{"help", `factory help reviewer`},
 }
 

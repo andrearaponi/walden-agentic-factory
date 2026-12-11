@@ -61,6 +61,7 @@ var permissions = map[string][]string{
 	"agents remove":        {assistant},
 	"agents list":          {anyone},
 	"agents kinds":         {assistant},
+	"init":                 {assistant},
 	"help":                 {anyone},
 }
 
