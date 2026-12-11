@@ -707,6 +707,124 @@ if [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null; then echo ALIVE > "`+postSaw+`
 	})
 }
 
+func TestLock_R5_AC4_HookShellWaitLoopPreservesStatus(t *testing.T) {
+	t.Run("reap-with-signal-not-127", func(t *testing.T) {
+		lockDir := t.TempDir()
+		fac := makeTestFactory(t, lockDir)
+		postMarker := filepath.Join(t.TempDir(), "post-ran")
+		// Simulate bash receiving SIGTERM at the exact instant wait reaps the
+		// child with status 143: the first wait call reaps the child and sets
+		// _wl_sig=143, causing the loop to call wait again on the already-reaped
+		// PID (which returns 127). The hook shell must preserve 143, not 127.
+		writeHook(t, fac, "wloop1", "pre", `
+_test_wait_calls=0
+wait() {
+  _test_wait_calls=$((_test_wait_calls + 1))
+  if [ "$_test_wait_calls" -eq 1 ]; then
+    _test_rc=0
+    builtin wait "$@" || _test_rc=$?
+    builtin wait
+    _wl_sig=143
+    return "$_test_rc"
+  fi
+  builtin wait "$@"
+}
+`)
+		writeHook(t, fac, "wloop1", "post", `echo ran > "`+postMarker+`"`+"\n")
+		code := Execute(Options{
+			Factory:  fac,
+			Resource: "wloop1",
+			Cwd:      fac,
+			Command:  []string{"sh", "-c", "kill -TERM $$"},
+		})
+		if code != 143 {
+			t.Fatalf("reap-with-signal-not-127: code=%d, want 143", code)
+		}
+		if !fileExists(postMarker) {
+			t.Fatal("post hook did not run")
+		}
+		if fileExists(filepath.Join(lockDir, "wloop1.lock")) {
+			t.Fatal("lock left behind")
+		}
+	})
+
+	t.Run("double-signal-after-reap", func(t *testing.T) {
+		lockDir := t.TempDir()
+		fac := makeTestFactory(t, lockDir)
+		writeHook(t, fac, "wloop2", "pre", `
+_test_wait_calls=0
+wait() {
+  _test_wait_calls=$((_test_wait_calls + 1))
+  if [ "$_test_wait_calls" -eq 1 ]; then
+    _test_rc=0
+    builtin wait "$@" || _test_rc=$?
+    builtin wait
+    _wl_sig=143
+    return "$_test_rc"
+  fi
+  if [ "$_test_wait_calls" -eq 2 ]; then
+    _test_rc=0
+    builtin wait "$@" || _test_rc=$?
+    _wl_sig=129
+    return "$_test_rc"
+  fi
+  builtin wait "$@"
+}
+`)
+		writeHook(t, fac, "wloop2", "post", ":\n")
+		code := Execute(Options{
+			Factory:  fac,
+			Resource: "wloop2",
+			Cwd:      fac,
+			Command:  []string{"sh", "-c", "kill -TERM $$"},
+		})
+		if code != 143 {
+			t.Fatalf("double-signal-after-reap: code=%d, want 143", code)
+		}
+	})
+
+	t.Run("real-127-without-signal", func(t *testing.T) {
+		lockDir := t.TempDir()
+		fac := makeTestFactory(t, lockDir)
+		writeHook(t, fac, "wloop3", "post", ":\n")
+		code := Execute(Options{
+			Factory:  fac,
+			Resource: "wloop3",
+			Cwd:      fac,
+			Command:  []string{"sh", "-c", "exit 127"},
+		})
+		if code != 127 {
+			t.Fatalf("real-127-without-signal: code=%d, want 127", code)
+		}
+	})
+
+	t.Run("interrupted-wait-then-real-exit", func(t *testing.T) {
+		lockDir := t.TempDir()
+		fac := makeTestFactory(t, lockDir)
+		writeHook(t, fac, "wloop4", "pre", `
+_test_wait_calls=0
+wait() {
+  _test_wait_calls=$((_test_wait_calls + 1))
+  if [ "$_test_wait_calls" -eq 1 ]; then
+    _wl_sig=143
+    return 143
+  fi
+  builtin wait "$@"
+}
+`)
+		writeHook(t, fac, "wloop4", "post", ":\n")
+		code := Execute(Options{
+			Factory:  fac,
+			Resource: "wloop4",
+			Cwd:      fac,
+			Command:  []string{"sh", "-c", "exit 7"},
+		})
+		if code != 7 {
+			t.Fatalf("interrupted-wait-then-real-exit: code=%d, want 7", code)
+		}
+	})
+}
+
 func TestLock_R5_AC5_SignalMaskingDuringPostHook(t *testing.T) {
 	lockDir := t.TempDir()
 	fac := makeTestFactory(t, lockDir)
