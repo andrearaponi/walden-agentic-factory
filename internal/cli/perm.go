@@ -1,7 +1,7 @@
 package cli
 
-// Who may run what. This one table gives both the refusals of the commands and
-// the lists of `factory help`.
+// Who may run what. Each command declares its own Roles when it registers;
+// those Roles drive both the refusals of the commands and `factory help`.
 
 import (
 	"os"
@@ -40,11 +40,6 @@ func admitsRoles(admitted []string, role string) bool {
 		}
 	}
 	return false
-}
-
-// admits says whether some actor of a role may run a command.
-func admits(command, role string) bool {
-	return admitsRoles(rolesOf(command), role)
 }
 
 // caller resolves who runs a command and refuses an actor whose role may not
