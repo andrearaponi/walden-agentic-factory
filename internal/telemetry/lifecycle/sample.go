@@ -334,11 +334,15 @@ func RunSample(ctx context.Context, factoryDir string, opts LiveSampleOptions) (
 		if curSeen[old.CanonicalString()] {
 			continue
 		}
+		unit, ok := MetricUnits[old.Metric]
+		if !ok {
+			continue
+		}
 		zeroVal := json.Number("0")
 		if old.Metric == "factory.lock.held_seconds" || old.Metric == "factory.disk.free_gb" {
 			zeroVal = json.Number("0.0")
 		}
-		line, err := marshalSpoolMetric(timeNum, old.Metric, MetricUnits[old.Metric], zeroVal, old.Attrs)
+		line, err := marshalSpoolMetric(timeNum, old.Metric, unit, zeroVal, old.Attrs)
 		if err != nil {
 			return 0, false, err
 		}

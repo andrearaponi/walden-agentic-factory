@@ -240,6 +240,12 @@ func TestLifecycle_R4_AC7_ParentIsItemRoot(t *testing.T) {
 }
 
 func TestLifecycle_R4_AC8_DeterministicSpanIDAcrossLifecycleReset(t *testing.T) {
+	// Finding 1.6: verify exact integer formatSec6 truncation on sub-microsecond timestamp
+	// 1764840000_000_000_999 (float64 %.6f would round up to .000001 instead of .000000).
+	if got := formatSec6(1764840000_000_000_999); got != "1764840000.000000" {
+		t.Fatalf("formatSec6(1764840000_000_000_999) = %q, want 1764840000.000000", got)
+	}
+
 	e := newLCTestEnv(t)
 	t0, t1, _, _ := setupPhaseSequence(e)
 	if err := e.export(false); err != nil {
@@ -283,6 +289,10 @@ func TestLifecycle_R4_AC9_ItemPhaseCarriesItemID(t *testing.T) {
 	for _, sp := range spansByName(e.collector.Spans(), "item.phase") {
 		if id, _ := attrStr(sp, "factory.item.id"); id != "A" {
 			t.Fatalf("factory.item.id = %q, want A", id)
+		}
+		// Finding 1.6: item.phase spans carry factory.scope = "item".
+		if sc, _ := attrStr(sp, "factory.scope"); sc != "item" {
+			t.Fatalf("item.phase factory.scope = %q, want item", sc)
 		}
 	}
 }

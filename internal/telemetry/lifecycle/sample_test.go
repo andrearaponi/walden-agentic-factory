@@ -234,6 +234,10 @@ func TestLifecycle_R2_AC7_StatusFailureDoesNotBlockEventLogExport(t *testing.T) 
 func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 	e := newLCTestEnv(t)
 	e.setLockDir(filepath.Join(e.root, "locks"))
+	// Finding 1.5: include a roleless agent in team.tsv verifying agent.role is omitted when empty.
+	if err := os.WriteFile(filepath.Join(e.factory, "team.tsv"), []byte("t-spec\tspec\tpi\nt-impl\timplementer\tpi\nt-rev\treviewer\tpi\nt-norole\t\tpi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(e.factory, "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +250,7 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 			{Name: "t-impl", PaneID: "p-2", Status: "idle"},
 		},
 	}
-	// t-rev not running -> "not running"
+	// t-rev and t-norole not running -> "not running"
 
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
 		t.Fatal(err)
@@ -259,11 +263,17 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 		"t-spec|spec|working":        1,
 		"t-impl|implementer|idle":    1,
 		"t-rev|reviewer|not running": 1,
+		"t-norole||not running":      1,
 	}
-	if len(pts1) != 3 {
-		t.Fatalf("sample 1 got %d agent points, want 3", len(pts1))
+	if len(pts1) != 4 {
+		t.Fatalf("sample 1 got %d agent points, want 4", len(pts1))
 	}
 	for _, pt := range pts1 {
+		if pt.Attrs["agent.name"] == "t-norole" {
+			if _, hasRole := pt.Attrs["agent.role"]; hasRole {
+				t.Fatalf("roleless agent must omit agent.role, got %+v", pt.Attrs)
+			}
+		}
 		k := pt.Attrs["agent.name"] + "|" + pt.Attrs["agent.role"] + "|" + pt.Attrs["agent.status"]
 		if w, ok := want1[k]; !ok || pt.AsInt == nil || *pt.AsInt != w {
 			t.Fatalf("unexpected sample 1 agent point %q = %v", k, pt.AsInt)
@@ -292,6 +302,21 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 	if got2["t-spec|spec|working"] != 0 || got2["t-spec|spec|idle"] != 1 {
 		t.Fatalf("sample 2 agent points = %+v, want working=0 and idle=1", got2)
 	}
+
+	// Finding 1.5: Sample 3 MUST NOT repeat the disappeared t-spec|working 0 point!
+	e.collector.Reset()
+	e.now = e.now.Add(time.Minute)
+	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.export(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, pt := range gaugePoints(t, e.collector.Metrics(), "factory.agents") {
+		if pt.Attrs["agent.name"] == "t-spec" && pt.Attrs["agent.status"] == "working" {
+			t.Fatalf("disappeared agent status working must not repeat on sample 3: %+v", pt)
+		}
+	}
 }
 
 func TestLifecycle_R3_AC5_LockHeldSecondsAsDouble(t *testing.T) {
@@ -300,6 +325,8 @@ func TestLifecycle_R3_AC5_LockHeldSecondsAsDouble(t *testing.T) {
 	e.setLockDir(lockDir)
 	since := e.now.Add(-120 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
 	createHeldLock(t, lockDir, "x", e.realFactory, "12345 "+since+" "+e.realFactory)
+	// Finding 1.5: second held lock owned by "another factory".
+	createHeldLock(t, lockDir, "y", "", "99999 "+since+" /other/factory")
 
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50)); err != nil {
 		t.Fatal(err)
@@ -308,14 +335,18 @@ func TestLifecycle_R3_AC5_LockHeldSecondsAsDouble(t *testing.T) {
 		t.Fatal(err)
 	}
 	pts := gaugePoints(t, e.collector.Metrics(), "factory.lock.held_seconds")
-	if len(pts) != 1 {
-		t.Fatalf("got %d lock points, want 1", len(pts))
+	if len(pts) != 2 {
+		t.Fatalf("got %d lock points, want 2", len(pts))
 	}
-	if pts[0].Attrs["lock.resource"] != "x" || pts[0].Attrs["lock.held_by"] != "this factory" {
-		t.Fatalf("lock attrs = %+v", pts[0].Attrs)
+	byRes := map[string]gaugePoint{}
+	for _, pt := range pts {
+		byRes[pt.Attrs["lock.resource"]] = pt
 	}
-	if pts[0].AsDouble == nil || *pts[0].AsDouble != 120.0 || pts[0].AsInt != nil {
-		t.Fatalf("lock.held_seconds must be asDouble 120.0, got dbl=%v int=%v", pts[0].AsDouble, pts[0].AsInt)
+	if byRes["x"].Attrs["lock.held_by"] != "this factory" || byRes["x"].AsDouble == nil || *byRes["x"].AsDouble != 120.0 || byRes["x"].AsInt != nil {
+		t.Fatalf("lock x = %+v", byRes["x"])
+	}
+	if byRes["y"].Attrs["lock.held_by"] != "another factory" || byRes["y"].AsDouble == nil || *byRes["y"].AsDouble != 120.0 {
+		t.Fatalf("lock y = %+v, want another factory", byRes["y"])
 	}
 }
 
@@ -351,6 +382,18 @@ func TestLifecycle_R3_AC7_DiskFreeGB(t *testing.T) {
 	pts := gaugePoints(t, e.collector.Metrics(), "factory.disk.free_gb")
 	if len(pts) != 1 || pts[0].AsDouble == nil || *pts[0].AsDouble != 42.5 {
 		t.Fatalf("disk.free_gb = %+v, want 42.5", pts)
+	}
+	// Finding 1.6: whole-number disk.free_gb (50.0) still marshals as asDouble, not asInt.
+	e.collector.Reset()
+	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50.0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.export(false); err != nil {
+		t.Fatal(err)
+	}
+	pts2 := gaugePoints(t, e.collector.Metrics(), "factory.disk.free_gb")
+	if len(pts2) != 1 || pts2[0].AsDouble == nil || *pts2[0].AsDouble != 50.0 || pts2[0].AsInt != nil {
+		t.Fatalf("whole-number disk.free_gb must be asDouble 50.0, got %+v", pts2)
 	}
 }
 
@@ -521,6 +564,24 @@ func TestLifecycle_R3_AC11_ZeroClosingItemsCrossCycleAndLock(t *testing.T) {
 	if len(gaugePoints(t, e.collector.Metrics(), "factory.lock.held_seconds")) != 0 {
 		t.Fatalf("released lock zero-closing must not repeat on subsequent sample")
 	}
+
+	// Finding 1.6: unknown metric name persisted in live_points is ignored (MetricUnits guard).
+	stateDir := filepath.Join(e.factory, "state", "telemetry")
+	if err := UpdateLifecycle(stateDir, func(s *LifecycleState) {
+		s.LivePoints = append(s.LivePoints, GaugeKey{Metric: "factory.unknown.metric", Attrs: map[string]string{}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.collector.Reset()
+	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.export(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(gaugePoints(t, e.collector.Metrics(), "factory.unknown.metric")) != 0 {
+		t.Fatalf("unknown metric in live_points must not emit a unitless zero-close point")
+	}
 }
 
 func TestLifecycle_R3_AC12_DiskMinFreeGBEnvAndDefault(t *testing.T) {
@@ -571,6 +632,9 @@ func TestLifecycle_R8_AC1_NewAttentionLogWarnRoundTrace(t *testing.T) {
 	logs := logsByEvent(e.collector.Logs(), "factory.attention")
 	if len(logs) != 1 || logs[0]["severityText"] != "WARN" || logs[0]["traceId"] != e.traceID("") {
 		t.Fatalf("attention logs = %+v", logs)
+	}
+	if logBodyStr(logs[0]) != "attention" {
+		t.Fatalf("attention body = %q, want attention", logBodyStr(logs[0]))
 	}
 }
 

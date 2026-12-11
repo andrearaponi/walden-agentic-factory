@@ -71,6 +71,17 @@ type StopOptions struct {
 	TelemetryOpts telemetry.Options
 }
 
+func wrapDaemonStateErr(err error) error {
+	if err == nil || errors.Is(err, ErrDaemonAlreadyRunning) || errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return fmt.Errorf("cannot write state/telemetry: %s", errno.Error())
+	}
+	return errors.New("cannot write state/telemetry: error")
+}
+
 // TryLockDaemon attempts a non-blocking exclusive flock on state/telemetry/daemon.lock.
 // When create is false and the file does not exist, it returns fs.ErrNotExist without
 // creating any file or directory. When another holder owns the lock, it returns
@@ -85,7 +96,10 @@ func TryLockDaemon(stateDir string, create bool) (*os.File, error) {
 	}
 	f, err := os.OpenFile(filepath.Join(stateDir, daemonLockFile), flags, 0o644)
 	if err != nil {
-		return nil, err
+		if !create && errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, wrapDaemonStateErr(err)
 	}
 	for {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -97,7 +111,7 @@ func TryLockDaemon(stateDir string, create bool) (*os.File, error) {
 			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 				return nil, ErrDaemonAlreadyRunning
 			}
-			return nil, err
+			return nil, wrapDaemonStateErr(err)
 		}
 		return f, nil
 	}
@@ -181,7 +195,7 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 	if logW == nil {
 		f, err := os.OpenFile(filepath.Join(stateDir, daemonLogFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 		if err != nil {
-			return err
+			return wrapDaemonStateErr(err)
 		}
 		openedLog = f
 		logW = f
@@ -364,7 +378,7 @@ func StartDaemon(ctx context.Context, factoryDir string, opts StartOptions) (str
 
 	logFile, err := os.OpenFile(filepath.Join(stateDir, daemonLogFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 	if err != nil {
-		return "", err
+		return "", wrapDaemonStateErr(err)
 	}
 
 	exe := opts.Executable

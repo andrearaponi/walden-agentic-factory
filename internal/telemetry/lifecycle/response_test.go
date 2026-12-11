@@ -624,8 +624,13 @@ func TestLifecycle_R17_AC7_ClaudeCostDeltaAndSeriesContinuity(t *testing.T) {
 	if len(pts1) != 1 || math.Abs(*pts1[0].AsDouble-1.25) > 1e-6 {
 		t.Fatalf("pass 1 cost = %+v", pts1)
 	}
+	// Finding 1.6: persist cursors.json and reload into a fresh ExportContext (simulating daemon restart).
+	if err := pass.SaveCursors(); err != nil {
+		t.Fatal(err)
+	}
+	pass = makeExportContext(t, e)
 
-	// Pass 2: Cost 2.0, CostAdded 1.25 -> emits delta 0.75 with delta series continuity!
+	// Pass 2: Cost 2.0, CostAdded 1.25 -> emits delta 0.75 with delta series continuity across restart!
 	e.collector.Reset()
 	s2 := ClaudeCostSnapshotFromTotals("t-impl", "C", 1767225620_000_000_000, strPtr("2.0"), strPtr("1.25"))
 	if _, err := EmitResponseMetrics(context.Background(), pass, nil, s2); err != nil {
@@ -656,6 +661,12 @@ func TestLifecycle_R17_AC8_InvalidOrMissingClaudeCostIgnored(t *testing.T) {
 	for _, bad := range []*string{nil, strPtr("n/a"), strPtr("1/2"), strPtr("0x10"), strPtr("NaN"), strPtr("Inf")} {
 		if snap := ClaudeCostSnapshotFromTotals("t-impl", "C", 1767225610_000_000_000, bad, nil); snap != nil {
 			t.Fatalf("bad cost %v should yield nil snapshot, got %+v", bad, snap)
+		}
+	}
+	// Finding 1.6: invalid costAdded string must also yield nil / false.
+	for _, badAdded := range []*string{strPtr("bad"), strPtr("1/2"), strPtr("0x10")} {
+		if _, ok := ClaudeCostDelta(strPtr("2.0"), badAdded); ok {
+			t.Fatalf("ClaudeCostDelta with invalid costAdded %v should return false", *badAdded)
 		}
 	}
 	if snap := ClaudeCostSnapshotFromTotals("t-impl", "C", 0, strPtr("1.5"), nil); snap != nil {

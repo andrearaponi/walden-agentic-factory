@@ -74,6 +74,13 @@ func parsePositiveSeconds(name, raw string) (time.Duration, error) {
 	return d, nil
 }
 
+func cleanTelemetryErr(c *Context, err error) string {
+	telOpts := telemetry.Options{Now: c.Env.Now, Zone: c.Env.Zone}
+	settings := telemetry.ReadSettings(c.Factory, telOpts)
+	cfg := telemetry.NewConfig(c.Factory, settings, telOpts)
+	return cfg.Cleaner.Basic(err.Error())
+}
+
 func runTelemetryDaemon(c *Context) error {
 	interval, err := parsePositiveSeconds("interval", flagStringVal(c.Flags, "interval"))
 	if err != nil {
@@ -114,7 +121,7 @@ func runTelemetryDaemon(c *Context) error {
 			return nil
 		}
 		if loopErr != nil {
-			return Refuse("telemetry: %s", loopErr.Error())
+			return Refuse("telemetry: %s", cleanTelemetryErr(c, loopErr))
 		}
 		return nil
 	}
@@ -134,7 +141,7 @@ func runTelemetryDaemon(c *Context) error {
 		TelemetryOpts:  telOpts,
 	})
 	if startErr != nil {
-		return Refuse("telemetry: %s", startErr.Error())
+		return Refuse("telemetry: %s", cleanTelemetryErr(c, startErr))
 	}
 	if out != "" {
 		_, _ = fmt.Fprint(c.Env.Stdout, out)
@@ -152,7 +159,7 @@ func runTelemetryStop(c *Context) error {
 		},
 	})
 	if err != nil {
-		return Refuse("telemetry: %s", err.Error())
+		return Refuse("telemetry: %s", cleanTelemetryErr(c, err))
 	}
 	if out != "" {
 		_, _ = fmt.Fprint(c.Env.Stdout, out)
@@ -168,9 +175,7 @@ func runTelemetrySample(c *Context) error {
 		StatusOpts: &status.Options{Herdr: c.Env.Herdr},
 	})
 	if err != nil {
-		settings := telemetry.ReadSettings(c.Factory, telemetry.Options{Now: c.Env.Now, Zone: c.Env.Zone})
-		cfg := telemetry.NewConfig(c.Factory, settings, telemetry.Options{Now: c.Env.Now, Zone: c.Env.Zone})
-		return Refuse("telemetry: %s", cfg.Cleaner.Basic(err.Error()))
+		return Refuse("telemetry: %s", cleanTelemetryErr(c, err))
 	}
 	if disabled {
 		return nil

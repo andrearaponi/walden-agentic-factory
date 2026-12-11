@@ -387,60 +387,85 @@ func TestTelemetryDaemon_R20_AC1_DisabledDaemonStartNoOp(t *testing.T) {
 
 func TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents(t *testing.T) {
 	bin := buildDaemonTestBinary(t)
-	factory := makeDaemonFactory(t, "")
-	col := telemetrytest.NewCollector(t)
-	env := []string{
-		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
-		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
-	}
 
-	// Pass fast --interval and --sample-interval (verifying --sample-interval forwarding too).
-	code, stdout, stderr := runBinCmd(t, bin, env, "telemetry", "daemon", "--interval", "0.05", "--sample-interval", "0.2", "--factory", factory)
-	if code != 0 {
-		t.Fatalf("daemon start exit=%d stderr=%q", code, stderr)
-	}
-	t.Cleanup(func() {
-		_, _, _ = runBinCmd(t, bin, env, "telemetry", "stop", "--factory", factory)
+	// Subtest 1 (Finding 1.4): --interval 0.05 with long --sample-interval 60 proves --interval is forwarded
+	// (if --interval were hardcoded to 60, appended event would never arrive within 3s!).
+	t.Run("interval_forwarded", func(t *testing.T) {
+		factory := makeDaemonFactory(t, "")
+		col := telemetrytest.NewCollector(t)
+		env := []string{
+			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
+			"OTEL_EXPORTER_OTLP_COMPRESSION=none",
+		}
+		code, stdout, stderr := runBinCmd(t, bin, env, "telemetry", "daemon", "--interval", "0.05", "--sample-interval", "60", "--factory", factory)
+		if code != 0 {
+			t.Fatalf("daemon start exit=%d stderr=%q", code, stderr)
+		}
+		t.Cleanup(func() {
+			_, _, _ = runBinCmd(t, bin, env, "telemetry", "stop", "--factory", factory)
+		})
+		m := regexp.MustCompile(`^telemetry: daemon started \(pid (\d+)\)\n$`).FindStringSubmatch(stdout)
+		if m == nil {
+			t.Fatalf("unexpected start stdout: %q", stdout)
+		}
+		pid, _ := strconv.Atoi(m[1])
+		stateDir := filepath.Join(factory, "state", "telemetry")
+		if !telemetry.ProbeDaemon(stateDir) || telemetry.ReadPID(stateDir) != pid {
+			t.Fatalf("daemon.lock held=%v pid=%d want %d", telemetry.ProbeDaemon(stateDir), telemetry.ReadPID(stateDir), pid)
+		}
+		// Wait for initial seq 2 export first, then append seq 3 and verify fast delivery via --interval 0.05.
+		if !waitUntil(t, 3*time.Second, func() bool { // clock-bound
+			return len(col.Logs()) >= 1
+		}) {
+			t.Fatal("initial signal never exported")
+		}
+		newLine := `{"seq":3,"at":"2026-12-04T09:02:00.000Z","actor":"t-impl","type":"signal","item":null,"ref":null,"data":{"fact":"from-daemon","source":"s2"},"text":""}` + "\n"
+		f, err := os.OpenFile(filepath.Join(factory, "board", "events.jsonl"), os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString(newLine)
+		_ = f.Close()
+		if !waitUntil(t, 3*time.Second, func() bool { // clock-bound
+			sigs := 0
+			for _, lg := range col.Logs() {
+				if am := telemetrytest.AttrMap(lg["attributes"]); am["event.name"]["stringValue"] == "retro.signal" {
+					sigs++
+				}
+			}
+			return sigs >= 2
+		}) {
+			t.Fatalf("appended signal did not arrive promptly via --interval 0.05 (logs=%d)", len(col.Logs()))
+		}
 	})
 
-	m := regexp.MustCompile(`^telemetry: daemon started \(pid (\d+)\)\n$`).FindStringSubmatch(stdout)
-	if m == nil {
-		t.Fatalf("unexpected start stdout: %q", stdout)
-	}
-	pid, _ := strconv.Atoi(m[1])
-	stateDir := filepath.Join(factory, "state", "telemetry")
-	if !telemetry.ProbeDaemon(stateDir) || telemetry.ReadPID(stateDir) != pid {
-		t.Fatalf("daemon.lock held=%v pid=%d want %d", telemetry.ProbeDaemon(stateDir), telemetry.ReadPID(stateDir), pid)
-	}
-
-	// Append a new signal after daemon start returns -> must reach collector automatically.
-	newLine := `{"seq":3,"at":"2026-12-04T09:02:00.000Z","actor":"t-impl","type":"signal","item":null,"ref":null,"data":{"fact":"from-daemon","source":"s2"},"text":""}` + "\n"
-	f, err := os.OpenFile(filepath.Join(factory, "board", "events.jsonl"), os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.WriteString(newLine)
-	_ = f.Close()
-
-	// Wait for BOTH appended event (seq 3) AND >= 2 live samples (--sample-interval 0.2 forwarding).
-	ok := waitUntil(t, 5*time.Second, func() bool { // clock-bound
-		sigs := 0
-		for _, lg := range col.Logs() {
-			if am := telemetrytest.AttrMap(lg["attributes"]); am["event.name"]["stringValue"] == "retro.signal" {
-				sigs++
-			}
+	// Subtest 2: --sample-interval 0.2 proves --sample-interval forwarding via >= 2 live samples.
+	t.Run("sample_interval_forwarded", func(t *testing.T) {
+		factory := makeDaemonFactory(t, "")
+		col := telemetrytest.NewCollector(t)
+		env := []string{
+			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
+			"OTEL_EXPORTER_OTLP_COMPRESSION=none",
 		}
-		diskPts := 0
-		for _, mm := range col.Metrics() {
-			if mm["name"] == "factory.disk.free_gb" {
-				diskPts++
-			}
+		code, _, stderr := runBinCmd(t, bin, env, "telemetry", "daemon", "--interval", "0.05", "--sample-interval", "0.2", "--factory", factory)
+		if code != 0 {
+			t.Fatalf("daemon start exit=%d stderr=%q", code, stderr)
 		}
-		return sigs >= 2 && diskPts >= 2
+		t.Cleanup(func() {
+			_, _, _ = runBinCmd(t, bin, env, "telemetry", "stop", "--factory", factory)
+		})
+		if !waitUntil(t, 3*time.Second, func() bool { // clock-bound
+			diskPts := 0
+			for _, mm := range col.Metrics() {
+				if mm["name"] == "factory.disk.free_gb" {
+					diskPts++
+				}
+			}
+			return diskPts >= 2
+		}) {
+			t.Fatalf("repeated live samples did not arrive via --sample-interval 0.2")
+		}
 	})
-	if !ok {
-		t.Fatalf("daemon did not deliver appended event and repeated live samples in time (logs=%d metrics=%d)", len(col.Logs()), len(col.Metrics()))
-	}
 }
 
 func TestTelemetryDaemon_R20_AC3_SingleInstanceAndConcurrentStartRace(t *testing.T) {
@@ -485,6 +510,20 @@ func TestTelemetryDaemon_R20_AC3_SingleInstanceAndConcurrentStartRace(t *testing
 	want := fmt.Sprintf("telemetry: a daemon runs (pid %d)\n", pid)
 	if code != 0 || stdout != want {
 		t.Fatalf("second start code=%d stdout=%q stderr=%q, want %q", code, stdout, stderr, want)
+	}
+
+	// Finding 1.4: held daemon.lock with missing/unreadable daemon.pid prints "pid unknown".
+	fUnk := makeDaemonFactory(t, "")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	unkState := filepath.Join(fUnk, "state", "telemetry")
+	lk, err := lifecycle.TryLockDaemon(unkState, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lk.Close() }()
+	codeU, stdoutU, stderrU := runCLI([]string{"telemetry", "daemon", "--factory", fUnk}, "", nil, time.UTC, nil)
+	if codeU != 0 || stdoutU != "telemetry: a daemon runs (pid unknown)\n" {
+		t.Fatalf("unknown pid start -> code=%d stdout=%q stderr=%q", codeU, stdoutU, stderrU)
 	}
 }
 
@@ -734,6 +773,23 @@ func TestTelemetryDaemon_R20_AC7_StopWhenNoDaemonRuns(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(stateDir, "daemon.pid")); !os.IsNotExist(err) {
 		t.Fatalf("stale daemon.pid was not removed")
 	}
+
+	// 3. Finding 1.4: stale daemon.pid with ABSENT daemon.lock -> removes daemon.pid and exits 0.
+	fNoLock := makeDaemonFactory(t, "")
+	noLockState := filepath.Join(fNoLock, "state", "telemetry")
+	if err := os.MkdirAll(noLockState, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(noLockState, "daemon.pid"), []byte("777777\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = runCLI([]string{"telemetry", "stop", "--factory", fNoLock}, "", nil, time.UTC, nil)
+	if code != 0 || stdout != "telemetry: no daemon runs\n" {
+		t.Fatalf("stop stale without lock -> code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(noLockState, "daemon.pid")); !os.IsNotExist(err) {
+		t.Fatalf("stale daemon.pid without daemon.lock was not removed")
+	}
 }
 
 func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testing.T) {
@@ -745,7 +801,7 @@ func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testi
 		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
 	}
 
-	code, _, stderr := runBinCmd(t, bin, env, "telemetry", "daemon", "--interval", "0.2", "--factory", factory)
+	code, _, stderr := runBinCmd(t, bin, env, "telemetry", "daemon", "--interval", "60", "--sample-interval", "60", "--factory", factory)
 	if code != 0 {
 		t.Fatalf("daemon start exit=%d stderr=%q", code, stderr)
 	}
@@ -754,11 +810,23 @@ func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testi
 	})
 	stateDir := filepath.Join(factory, "state", "telemetry")
 	pid := telemetry.ReadPID(stateDir)
+	// Wait for initial tick to finish so stateDir is steady, then snapshot before & after telemetry status (Finding 1.6).
+	if !waitUntil(t, 3*time.Second, func() bool { // clock-bound
+		_, err := os.Stat(filepath.Join(stateDir, "last.json"))
+		return err == nil
+	}) {
+		t.Fatal("initial tick did not write last.json")
+	}
 
+	beforeRunSnap, beforeRunExists := snapshotDir(stateDir)
 	code, statusRunning, stderr := runBinCmd(t, bin, env, "telemetry", "status", "--factory", factory)
 	wantRunning := fmt.Sprintf("daemon: running (pid %d)", pid)
 	if code != 0 || !strings.Contains(statusRunning, wantRunning) {
 		t.Fatalf("status while running = (code=%d out=%q err=%q), want %q", code, statusRunning, stderr, wantRunning)
+	}
+	afterRunSnap, afterRunExists := snapshotDir(stateDir)
+	if beforeRunExists != afterRunExists || beforeRunSnap != afterRunSnap {
+		t.Fatalf("telemetry status while running modified state/telemetry/")
 	}
 
 	code, _, stderr = runBinCmd(t, bin, env, "telemetry", "stop", "--factory", factory)
@@ -803,6 +871,58 @@ func TestTelemetryDaemon_R20_AC9_InvalidDaemonFlagsAndModesExit2(t *testing.T) {
 	code, _, stderr := runCLI([]string{"telemetry", "daemon", "--foreground", "--interval", "1e20", "--sample-interval", "1e20", "--factory", factory}, "", nil, time.UTC, nil)
 	if code != 0 {
 		t.Fatalf("1e20 duration clamp failed: code=%d stderr=%q", code, stderr)
+	}
+	// Finding 1.1: stderr must never leak raw local factory or home paths when state/telemetry lock/log open fails.
+	if os.Geteuid() != 0 {
+		secretRoot := t.TempDir()
+		secretFactory := filepath.Join(secretRoot, "secret-factory-name")
+		if err := os.MkdirAll(filepath.Join(secretFactory, "state", "telemetry"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(secretFactory, "team.tsv"), []byte("t-spec\tspec\tpi\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(secretFactory, "factory.env"), []byte("ROUND=r1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stateDir := filepath.Join(secretFactory, "state", "telemetry")
+		if err := os.Chmod(stateDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(stateDir, 0o755) })
+		t.Setenv("OTEL_SDK_DISABLED", "")
+		_ = os.Unsetenv("OTEL_SDK_DISABLED")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+
+		home := os.Getenv("HOME")
+		for _, args := range [][]string{
+			{"telemetry", "daemon", "--factory", secretFactory},
+			{"telemetry", "daemon", "--foreground", "--factory", secretFactory},
+			{"telemetry", "sample", "--factory", secretFactory},
+		} {
+			c, _, errOut := runCLI(args, "", nil, time.UTC, nil)
+			if c != 1 {
+				t.Fatalf("unwritable state %v -> exit=%d, want 1 (stderr=%q)", args, c, errOut)
+			}
+			if strings.Contains(errOut, "secret-factory-name") || (home != "" && strings.Contains(errOut, home)) {
+				t.Fatalf("stderr leaked local path for %v: %q", args, errOut)
+			}
+		}
+
+		// Also verify telemetry stop with unreadable 0o000 daemon.lock does not leak local path.
+		_ = os.Chmod(stateDir, 0o755)
+		lockPath := filepath.Join(stateDir, "daemon.lock")
+		if err := os.WriteFile(lockPath, nil, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lockPath, 0o644) })
+		c, _, errOut := runCLI([]string{"telemetry", "stop", "--factory", secretFactory}, "", nil, time.UTC, nil)
+		if c != 1 {
+			t.Fatalf("unreadable daemon.lock stop -> exit=%d, want 1 (stderr=%q)", c, errOut)
+		}
+		if strings.Contains(errOut, "secret-factory-name") || (home != "" && strings.Contains(errOut, home)) {
+			t.Fatalf("stderr leaked local path for stop: %q", errOut)
+		}
 	}
 	_ = json.Marshal
 }

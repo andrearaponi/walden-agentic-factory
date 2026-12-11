@@ -308,9 +308,57 @@ func TestLifecycle_RunLoopDisabledAndSigtermDuringSample(t *testing.T) {
 	if strings.Contains(logBuf.String(), "sample failed") {
 		t.Fatalf("ctx cancel during Sample must not log sample failed: %q", logBuf.String())
 	}
+
+	// 4. Finding 1.6: permanently-blocked Export has exportCtx canceled after shutdownGrace on ctx.Done().
+	eGrace := newLCTestEnv(t)
+	eGrace.env["OTEL_EXPORTER_OTLP_TIMEOUT"] = "10"
+	gCtx, gCancel := context.WithCancel(context.Background())
+	inExport := make(chan struct{})
+	exportCanceled := make(chan struct{})
+	graceFired := make(chan time.Time, 1)
+	gDone := make(chan error, 1)
+	go func() {
+		gDone <- RunLoop(gCtx, eGrace.factory, LoopOptions{
+			Log:    &bytes.Buffer{},
+			Sample: func(context.Context) error { return nil },
+			After: func(d time.Duration) <-chan time.Time {
+				graceFired <- time.Now().Add(d)
+				return graceFired
+			},
+			Export: func(ectx context.Context) error {
+				close(inExport)
+				<-ectx.Done()
+				close(exportCanceled)
+				return ectx.Err()
+			},
+			TelemetryOpts: eGrace.opts(),
+		})
+	}()
+	<-inExport
+	gCancel()
+	select {
+	case <-exportCanceled:
+	case <-time.After(2 * time.Second): // clock-bound
+		t.Fatal("exportCtx was not canceled after shutdownGrace")
+	}
+	if err := <-gDone; err != nil {
+		t.Fatalf("RunLoop after grace cancel err: %v", err)
+	}
 }
 
 func TestLifecycle_StopDaemonErrorIfLockStaysHeld(t *testing.T) {
+	// Sub-case A (Finding 1.6): daemon.lock held without a readable daemon.pid returns unknown-pid error.
+	eNoPID := newLCTestEnv(t)
+	noPIDState := filepath.Join(eNoPID.factory, "state", "telemetry")
+	heldNoPID, err := TryLockDaemon(noPIDState, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseFlock(heldNoPID)
+	if _, err := StopDaemon(context.Background(), eNoPID.factory, StopOptions{TelemetryOpts: eNoPID.opts()}); err == nil || !strings.Contains(err.Error(), "pid is unknown") {
+		t.Fatalf("expected unknown pid error, got %v", err)
+	}
+
 	e := newLCTestEnv(t)
 	// Fast timeout (1ms) so StopDaemon never waits default 10s!
 	e.env["OTEL_EXPORTER_OTLP_TIMEOUT"] = "1"
