@@ -520,21 +520,26 @@ func TestSessions_R13_AC1_DispatchLinkExpandedVarAndEndedFiles(t *testing.T) {
 		t.Fatalf("spec1 links = %+v, want (%s, %s)", links, e.traceID(""), wantDispSpan)
 	}
 
-	// Finding 1.2: two-phase ClosingPass read — worker file "a-spec.jsonl" sorts alphabetically BEFORE
-	// held Claude orchestrator file "z-orch.jsonl"; on --final, ClosingPass must read z-orch BEFORE calling
+	// Finding 2.1: two-phase ClosingPass read — both files are Claude files so "a-spec.jsonl" sorts
+	// strictly BEFORE "z-orch.jsonl" by full path; on --final, ClosingPass must read z-orch BEFORE calling
 	// CloseSessions on a-spec so a-spec's agent.session receives the dispatch link!
 	eOrder := newTestEnv(t)
 	eOrder.writeItems(testItemSpec{ID: "C"})
-	eOrder.writePi("a-spec.jsonl", strings.Join([]string{
-		`{"type":"session_info","name":"wf-spec","timestamp":"2026-01-01T00:00:14Z"}`,
-		`{"type":"message","id":"u1","timestamp":"2026-01-01T00:00:15Z","message":{"role":"user","timestamp":1767225615000,"content":"Item C: from z-orch"}}`,
-		`{"type":"message","id":"sr1","timestamp":"2026-01-01T00:00:16Z","message":{"role":"assistant","model":"m1","timestamp":1767225616000,"durationMs":100,"usage":{"output":5}}}`,
+	aSpec := eOrder.writeClaude("a-spec.jsonl", strings.Join([]string{
+		`{"type":"user","sessionId":"as","agentName":"wf-spec","timestamp":"2026-01-01T00:00:15Z","message":{"role":"user","content":"Item C: from z-orch"}}`,
+		`{"type":"assistant","sessionId":"as","agentName":"wf-spec","timestamp":"2026-01-01T00:00:16Z","message":{"id":"sm1","model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"ok"}]}}`,
 	}, "\n")+"\n")
 	zOrch := eOrder.writeClaude("z-orch.jsonl", strings.Join([]string{
 		`{"type":"assistant","sessionId":"zo","agentName":"wf-orch","cwd":"/f","timestamp":"2026-01-01T00:00:10Z","message":{"id":"zm1","model":"cm","usage":{"output_tokens":5},"content":[{"type":"tool_use","id":"z-disp","name":"Bash","input":{"command":"herdr agent prompt wf-spec \"Item C: from z-orch\""}}]}}`,
 		`{"type":"user","sessionId":"zo","agentName":"wf-orch","cwd":"/f","timestamp":"2026-01-01T00:00:20Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"z-disp","content":"ok"}]}}`,
 	}, "\n")+"\n")
-	// Keep z-orch mtime == eOrder.now so phase 1 holds zm1 and only ClosingPass ReadToClose emits z-disp!
+	if aSpec >= zOrch {
+		t.Fatalf("expected a-spec full path %q < z-orch %q", aSpec, zOrch)
+	}
+	// Keep both mtimes == eOrder.now so phase 1 holds both responses and only ClosingPass ReadToClose emits them!
+	if err := os.Chtimes(aSpec, eOrder.now, eOrder.now); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chtimes(zOrch, eOrder.now, eOrder.now); err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +547,7 @@ func TestSessions_R13_AC1_DispatchLinkExpandedVarAndEndedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantZDisp := indepSpanID("agent.tool_call", "claude", "z-orch", "z-disp")
-	wantASpec := indepSessionSpanID("pi", "a-spec", "C", 0)
+	wantASpec := indepSessionSpanID("claude", "a-spec", "C", 0)
 	foundZLink := false
 	for _, sp := range spansByName(eOrder.collector.Spans(), "agent.session") {
 		if sp["spanId"] == wantASpec {

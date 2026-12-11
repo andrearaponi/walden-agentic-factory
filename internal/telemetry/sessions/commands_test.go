@@ -140,7 +140,7 @@ func TestSessions_Commands_KindSkillsFailures(t *testing.T) {
 		{"env -i A=1 timeout --kill-after=5 30 git log", "git"},
 		{`bash -lc git`, "other"},
 		{`bash -lc "git status"`, "other"},
-		{"echo a > git", "other"},
+		{"> git echo a", "other"},
 		{"X=1 command exec nohup time -p walden status", "walden"},
 		{"other/run.sh", "other"},
 		{"{ lint.sh; }", "other"},

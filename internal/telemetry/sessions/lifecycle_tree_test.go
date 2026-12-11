@@ -125,7 +125,8 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 		t.Fatalf("boundary held response m250 missing")
 	}
 
-	// 2c. Finding 1.2: full-capture pi file with <500 records but >4 MiB content splits across >= 2 batches via BatchBytes!
+	// 2c. Finding 2.1: full-capture pi file with <500 records but >4 MiB content splits on BatchBytes
+	//     and checkpoints cursors.json after batch 1 (proven via SetStatuses(200, 503)).
 	eBytes := newTestEnv(t)
 	eBytes.env["FACTORY_OTEL_CAPTURE"] = "full"
 	chunk64K := strings.Repeat("B", 65536)
@@ -136,15 +137,38 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 			i, 1767225601000+i*100, chunk64K,
 		))
 	}
-	eBytes.writePi("bigbytes.jsonl", strings.Join(bLines, "\n")+"\n")
-	if err := eBytes.export(false); err != nil {
+	bigPath := eBytes.writePi("bigbytes.jsonl", strings.Join(bLines, "\n")+"\n")
+	realBig, _ := filepath.EvalSymlinks(bigPath)
+	bigInfo, err := os.Stat(realBig)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(eBytes.collector.Requests()) < 2 {
-		t.Fatalf("BatchBytes split expected >= 2 HTTP requests for 80x64KiB content, got %d", len(eBytes.collector.Requests()))
+	eBytes.collector.SetStatuses(200, 503)
+	if err := eBytes.export(false); err == nil {
+		t.Fatalf("expected error on batch 2 503")
 	}
-	if got := len(spansByName(eBytes.collector.Spans(), "gen_ai.chat")); got != 80 {
-		t.Fatalf("BatchBytes split got %d chats, want 80", got)
+	curMid, err := telemetry.LoadCursors(filepath.Join(eBytes.factory, "state", "telemetry"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	midOff := curMid.Sources[realBig].Offset
+	if midOff <= 0 || midOff >= bigInfo.Size() {
+		t.Fatalf("ReadSessionBatch must checkpoint cursors.json mid-file on BatchBytes: offset=%d, size=%d", midOff, bigInfo.Size())
+	}
+	eBytes.collector.SetStatuses(200)
+	if err := eBytes.export(false); err != nil {
+		t.Fatalf("retry after 503 failed: %v", err)
+	}
+	if len(eBytes.collector.Requests()) < 3 {
+		t.Fatalf("BatchBytes split + retry expected >= 3 HTTP requests, got %d", len(eBytes.collector.Requests()))
+	}
+	// Count unique gen_ai.chat spanIds delivered across batch 1 (200) + retry batch 2 (200) — must be all 80.
+	uniqueChats := map[string]bool{}
+	for _, sp := range spansByName(eBytes.collector.Spans(), "gen_ai.chat") {
+		uniqueChats[sp["spanId"].(string)] = true
+	}
+	if len(uniqueChats) != 80 {
+		t.Fatalf("BatchBytes split + retry delivered %d unique chats, want 80", len(uniqueChats))
 	}
 
 	// 3. Upgrade 10-field "first" cursor + append 1 response -> only appended response exported.

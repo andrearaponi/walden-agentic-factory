@@ -589,7 +589,7 @@ func TestSessions_R17_AC1_CommandKindAllAndCrossCycle(t *testing.T) {
 		{"k19", "cat <<EOF\ngit status\nEOF", "other"},
 		{"k20", `for git in a b; do echo; done`, "other"},
 		{"k21", "cat <<< \"hello\"\ngit status", "git"},
-		{"k22", "echo a > git", "other"},
+		{"k22", "> git echo a", "other"},
 		{"k23", "X=1 command exec nohup time -p walden status", "walden"},
 		{"k24", "other/run.sh", "other"},
 		{"k25", "{ lint.sh; }", "other"},
