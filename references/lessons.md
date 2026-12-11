@@ -185,8 +185,9 @@ The round that released version 0.3.0 of this skill:
 
 So the documentation is read before the final verify, a release is an item of the Queue from the start, and the integration worktree only receives merges.
 
-The round that released version 0.3.1 of this skill (2026-12-07), and issue #5 (lesson 2, from the round of 2026-12-02):
+The round that released version 0.3.1 of this skill (2026-12-07):
 - Two items each added lines under `[Unreleased]` of `CHANGELOG.md`, conflicted at integration, and resolving the conflict cost a new verify of 20 minutes.
+- Issue #5 (lesson 2, from the round of 2026-12-02) proposed the same rule.
 
 So in a round that releases, only the release item writes `CHANGELOG.md`. Every other item writes its changelog line in the Implementation section of its board, and the release item gathers them.
 
