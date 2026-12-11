@@ -150,20 +150,27 @@ func TestTelemetry_R2_AC7_HeadersAndBasicAuth(t *testing.T) {
 	authURL := strings.Replace(col.URL, "http://", "http://alice:s3cr3t%20pw@", 1)
 	if _, detail := postEmptyTraces(t, dir, map[string]string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT": authURL,
-		"OTEL_EXPORTER_OTLP_HEADERS":  "x-one=a%20b,x-two=c+d",
+		"OTEL_EXPORTER_OTLP_HEADERS":  "x-one=a%20b,x-two=a%20b+c",
 	}, telemetry.Options{}); detail != "" {
 		t.Fatalf("headers/basic post failed: %s", detail)
 	}
+	// Explicit Authorization header must win over URL Basic auth userinfo.
+	if _, detail := postEmptyTraces(t, dir, map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT": authURL,
+		"OTEL_EXPORTER_OTLP_HEADERS":  "Authorization=Bearer%20custom-tok,x-one=ok",
+	}, telemetry.Options{}); detail != "" {
+		t.Fatalf("explicit authorization post failed: %s", detail)
+	}
 
 	reqs := col.Requests()
-	if len(reqs) != 1 {
-		t.Fatalf("got %d requests, want 1", len(reqs))
+	if len(reqs) != 2 {
+		t.Fatalf("got %d requests, want 2", len(reqs))
 	}
 	if got := reqs[0].Headers.Get("X-One"); got != "a b" {
 		t.Fatalf("x-one = %q, want \"a b\"", got)
 	}
-	if got := reqs[0].Headers.Get("X-Two"); got != "c+d" {
-		t.Fatalf("x-two = %q, want \"c+d\" (+ kept literal)", got)
+	if got := reqs[0].Headers.Get("X-Two"); got != "a b+c" {
+		t.Fatalf("x-two = %q, want \"a b+c\" (+ kept literal even alongside %%20)", got)
 	}
 	wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:s3cr3t pw"))
 	if got := reqs[0].Headers.Get("Authorization"); got != wantAuth {
@@ -171,6 +178,9 @@ func TestTelemetry_R2_AC7_HeadersAndBasicAuth(t *testing.T) {
 	}
 	if svc := telemetrytest.ResourceAttrs(reqs[0])["service.name"]; svc != "walden-agentic-factory" {
 		t.Fatalf("service.name = %q, want walden-agentic-factory", svc)
+	}
+	if got := reqs[1].Headers.Get("Authorization"); got != "Bearer custom-tok" {
+		t.Fatalf("explicit Authorization = %q, want \"Bearer custom-tok\" (must not be overwritten by URL Basic auth)", got)
 	}
 }
 
