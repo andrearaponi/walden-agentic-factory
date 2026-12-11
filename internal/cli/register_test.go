@@ -223,17 +223,33 @@ func TestCommandRegistration_NewCommandIsolation(t *testing.T) {
 	}
 
 	// 3. factory help <role> places new commands alphabetically before help,
-	//    only for admitted roles.
+	//    only for admitted roles. Use relative positions so adding other
+	//    post-0.6.0 commands does not break this test.
+	indexOf := func(names []string, target string) int {
+		for i, name := range names {
+			if name == target {
+				return i
+			}
+		}
+		return -1
+	}
 	f := newFixture(t)
 	assistNames, _, _ := listed(t, f, assistant)
-	n := len(assistNames)
-	if n < 3 || assistNames[n-3] != "alpha probe" || assistNames[n-2] != "zebra" || assistNames[n-1] != "help" {
-		t.Fatalf("assistant tail = %v, want [..., alpha probe, zebra, help]", assistNames[max(0, n-4):])
+	iInit := indexOf(assistNames, "init")
+	iAlphaA := indexOf(assistNames, "alpha probe")
+	iZebraA := indexOf(assistNames, "zebra")
+	iHelpA := indexOf(assistNames, "help")
+	if !(0 <= iInit && iInit < iAlphaA && iAlphaA < iZebraA && iZebraA < iHelpA && iHelpA == len(assistNames)-1) {
+		t.Fatalf("assistant order (init=%d alpha=%d zebra=%d help=%d len=%d): %v",
+			iInit, iAlphaA, iZebraA, iHelpA, len(assistNames), assistNames)
 	}
 	revNames, _, _ := listed(t, f, reviewer)
-	nr := len(revNames)
-	if nr < 2 || revNames[nr-2] != "alpha probe" || revNames[nr-1] != "help" || contains(revNames, "zebra") {
-		t.Fatalf("reviewer tail = %v (contains zebra=%v)", revNames[max(0, nr-3):], contains(revNames, "zebra"))
+	iAgentsList := indexOf(revNames, "agents list")
+	iAlphaR := indexOf(revNames, "alpha probe")
+	iHelpR := indexOf(revNames, "help")
+	if !(0 <= iAgentsList && iAgentsList < iAlphaR && iAlphaR < iHelpR && iHelpR == len(revNames)-1) || contains(revNames, "zebra") {
+		t.Fatalf("reviewer order (agents list=%d alpha=%d help=%d len=%d contains zebra=%v): %v",
+			iAgentsList, iAlphaR, iHelpR, len(revNames), contains(revNames, "zebra"), revNames)
 	}
 
 	// 4. caller() enforces the command's declared Roles.
