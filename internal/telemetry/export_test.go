@@ -478,9 +478,11 @@ func TestTelemetry_R5_AC11_DerivedLockHistograms(t *testing.T) {
 	t.Setenv("NO_PROXY", "127.0.0.1")
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir()
+	// wait_ms values: 500 (0.5s -> bucket 1), 1000 (1.0s exact boundary -> bucket 1, <=1), 2000 (2.0s -> bucket 2).
+	// hold_ms values: 2000 (2.0s -> bucket 2), 6000 (6.0s -> bucket 3).
 	writeSpool(t, dir,
 		`{"kind":"span","name":"lock.run","item":"A","start":100,"end":105,"attrs":{"lock.resource":"wf-suite","lock.outcome":"ok","agent.name":"impl","wait_ms":500,"hold_ms":2000}}`+"\n"+
-			`{"kind":"span","name":"lock.run","item":"A","start":110,"end":118,"attrs":{"lock.resource":"wf-suite","lock.outcome":"ok","agent.name":"impl","wait_ms":1500,"hold_ms":6000}}`+"\n"+
+			`{"kind":"span","name":"lock.run","item":"A","start":110,"end":118,"attrs":{"lock.resource":"wf-suite","lock.outcome":"ok","agent.name":"impl","wait_ms":1000,"hold_ms":6000}}`+"\n"+
 			`{"kind":"span","name":"lock.run","item":"A","start":120,"end":122,"attrs":{"lock.resource":"wf-suite","lock.outcome":"ok","agent.name":"impl","wait_ms":2000}}`+"\n")
 
 	opts := telemetry.Options{LookupEnv: makeEnvLookup(map[string]string{
@@ -504,13 +506,27 @@ func TestTelemetry_R5_AC11_DerivedLockHistograms(t *testing.T) {
 		t.Fatalf("units = (%v, %v), want (s, s)", waitM["unit"], heldM["unit"])
 	}
 
+	wantBounds := `[0.1,1,5,15,30,60,120,300,600,900,1800,3600]`
+	wantWaitBuckets := `["0","2","1","0","0","0","0","0","0","0","0","0","0"]`
+	wantHeldBuckets := `["0","0","1","1","0","0","0","0","0","0","0","0","0"]`
+
 	waitHist := waitM["histogram"].(map[string]any)
 	if waitHist["aggregationTemporality"].(json.Number).String() != "1" {
 		t.Fatalf("wait temporality = %v, want 1", waitHist["aggregationTemporality"])
 	}
 	waitDP := waitHist["dataPoints"].([]any)[0].(map[string]any)
-	if waitDP["count"] != "3" || waitDP["sum"].(json.Number).String() != "4" {
-		t.Fatalf("wait dp count/sum = (%v, %v), want (3, 4)", waitDP["count"], waitDP["sum"])
+	if waitDP["count"] != "3" || waitDP["sum"].(json.Number).String() != "3.5" ||
+		waitDP["min"].(json.Number).String() != "0.5" || waitDP["max"].(json.Number).String() != "2" {
+		t.Fatalf("wait dp count/sum/min/max = (%v, %v, %v, %v), want (3, 3.5, 0.5, 2)",
+			waitDP["count"], waitDP["sum"], waitDP["min"], waitDP["max"])
+	}
+	gotWaitBounds, _ := json.Marshal(waitDP["explicitBounds"])
+	if string(gotWaitBounds) != wantBounds {
+		t.Fatalf("wait explicitBounds = %s, want %s", gotWaitBounds, wantBounds)
+	}
+	gotWaitBuckets, _ := json.Marshal(waitDP["bucketCounts"])
+	if string(gotWaitBuckets) != wantWaitBuckets {
+		t.Fatalf("wait bucketCounts = %s, want %s", gotWaitBuckets, wantWaitBuckets)
 	}
 	waitAttrs := telemetrytest.AttrMap(waitDP["attributes"])
 	if waitAttrs["lock.resource"]["stringValue"] != "wf-suite" ||
@@ -522,8 +538,18 @@ func TestTelemetry_R5_AC11_DerivedLockHistograms(t *testing.T) {
 
 	heldHist := heldM["histogram"].(map[string]any)
 	heldDP := heldHist["dataPoints"].([]any)[0].(map[string]any)
-	if heldDP["count"] != "2" || heldDP["sum"].(json.Number).String() != "8" {
-		t.Fatalf("held dp count/sum = (%v, %v), want (2, 8)", heldDP["count"], heldDP["sum"])
+	if heldDP["count"] != "2" || heldDP["sum"].(json.Number).String() != "8" ||
+		heldDP["min"].(json.Number).String() != "2" || heldDP["max"].(json.Number).String() != "6" {
+		t.Fatalf("held dp count/sum/min/max = (%v, %v, %v, %v), want (2, 8, 2, 6)",
+			heldDP["count"], heldDP["sum"], heldDP["min"], heldDP["max"])
+	}
+	gotHeldBounds, _ := json.Marshal(heldDP["explicitBounds"])
+	if string(gotHeldBounds) != wantBounds {
+		t.Fatalf("held explicitBounds = %s, want %s", gotHeldBounds, wantBounds)
+	}
+	gotHeldBuckets, _ := json.Marshal(heldDP["bucketCounts"])
+	if string(gotHeldBuckets) != wantHeldBuckets {
+		t.Fatalf("held bucketCounts = %s, want %s", gotHeldBuckets, wantHeldBuckets)
 	}
 }
 
@@ -884,6 +910,236 @@ func TestTelemetry_R7_AC13_FinalExportsRootsOnce(t *testing.T) {
 	}
 	if len(col.Requests()) != 0 {
 		t.Fatalf("second --final sent %d requests, want 0", len(col.Requests()))
+	}
+
+	// Empty-factory --final must emit factory.round using injected Options.Now.
+	col.Reset()
+	emptyDir := t.TempDir()
+	emptyNow := time.Unix(1764843000, 123456789)
+	emptyOpts := telemetry.Options{
+		LookupEnv: makeEnvLookup(map[string]string{
+			"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
+		}),
+		Now: func() time.Time { return emptyNow },
+	}
+	if err := telemetry.ExportPass(context.Background(), emptyDir, true, emptyOpts); err != nil {
+		t.Fatalf("empty --final failed: %v", err)
+	}
+	emptySpans := col.Spans()
+	if len(emptySpans) != 1 || emptySpans[0]["name"] != "factory.round" {
+		t.Fatalf("empty --final spans = %v, want single factory.round", emptySpans)
+	}
+	if emptySpans[0]["startTimeUnixNano"] != "1764843000123456789" ||
+		emptySpans[0]["endTimeUnixNano"] != "1764843000123456789" {
+		t.Fatalf("empty --final factory.round times = (%v, %v), want injected Now 1764843000123456789",
+			emptySpans[0]["startTimeUnixNano"], emptySpans[0]["endTimeUnixNano"])
+	}
+}
+
+type funcSource struct {
+	name  string
+	order int
+	fn    func(ctx context.Context, pass *telemetry.ExportContext, final bool) error
+}
+
+func (f funcSource) Name() string { return f.name }
+func (f funcSource) Order() int   { return f.order }
+func (f funcSource) Export(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+	return f.fn(ctx, pass, final)
+}
+
+func TestTelemetry_ExportContext_Contract(t *testing.T) {
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	col := telemetrytest.NewCollector(t)
+	dir := t.TempDir()
+
+	// 1. PostRecords BatchBytes splitting: 70 spans each carrying a 65536-byte content string
+	//    (~4.58 MiB > BatchBytes 4 MiB, < BatchRecords 500) must split into > 1 /v1/traces request.
+	bigContent := strings.Repeat("c", telemetry.MaxText)
+	batchRecs := make([]telemetry.Record, 70)
+	for i := range batchRecs {
+		batchRecs[i] = telemetry.Record{
+			Kind:      "span",
+			Name:      fmt.Sprintf("chunk-%d", i),
+			Item:      "A",
+			StartNano: uint64(1000 + i),
+			EndNano:   uint64(2000 + i),
+			Content:   map[string]any{"body": bigContent},
+		}
+	}
+
+	chatRec := telemetry.Record{
+		Kind:      "span",
+		Name:      "gen_ai.chat",
+		Item:      "A",
+		StartNano: 1000_000_000,
+		EndNano:   2000_000_000,
+		Attrs: map[string]any{
+			"gen_ai.operation.name":      "chat",
+			"gen_ai.provider.name":       "anthropic",
+			"gen_ai.request.model":       "claude",
+			"agent.name":                 "impl",
+			"gen_ai.usage.input_tokens":  100,
+			"factory.cost.estimated_usd": 0.1,
+		},
+	}
+	costRec := telemetry.CostRecord("impl", "A", 3000_000_000, 0.2)
+
+	lockRec := telemetry.Record{
+		Kind:      "span",
+		Name:      "lock.run",
+		Item:      "A",
+		StartNano: 4000_000_000,
+		EndNano:   5000_000_000,
+		Attrs: map[string]any{
+			"lock.resource": "wf-suite",
+			"lock.outcome":  "ok",
+			"wait_ms":       500,
+		},
+	}
+
+	envOpts := func(src telemetry.Source) telemetry.Options {
+		return telemetry.Options{
+			LookupEnv: makeEnvLookup(map[string]string{
+				"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
+				"FACTORY_OTEL_CAPTURE":        "full",
+			}),
+			Sources: []telemetry.Source{src},
+		}
+	}
+
+	// Pass 1: PostRecords splits > 4 MiB across multiple requests.
+	err := telemetry.ExportPass(context.Background(), dir, false, envOpts(funcSource{
+		name: "post-records", order: 10,
+		fn: func(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+			return pass.PostRecords(ctx, batchRecs, 0)
+		},
+	}))
+	if err != nil {
+		t.Fatalf("PostRecords pass failed: %v", err)
+	}
+	if len(col.Requests()) < 2 {
+		t.Fatalf("PostRecords sent %d requests for >4 MiB content, want >= 2 (BatchBytes split)", len(col.Requests()))
+	}
+	if len(col.Spans()) != len(batchRecs) {
+		t.Fatalf("PostRecords delivered %d spans, want %d", len(col.Spans()), len(batchRecs))
+	}
+
+	// Pass 2: PostResponseMetrics on 503 fails and leaves Cursors.Series empty; on 200 updates Series.
+	col.Reset()
+	col.SetStatuses(503)
+	err = telemetry.ExportPass(context.Background(), dir, false, envOpts(funcSource{
+		name: "resp-metrics-fail", order: 20,
+		fn: func(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+			e := pass.PostResponseMetrics(ctx, []telemetry.Record{chatRec}, &costRec)
+			if len(pass.Cursors.Series) != 0 {
+				t.Errorf("PostResponseMetrics mutated Series on 503: %v", pass.Cursors.Series)
+			}
+			return e
+		},
+	}))
+	if err == nil {
+		t.Fatal("expected PostResponseMetrics error on 503")
+	}
+
+	col.Reset()
+	col.SetStatuses(200)
+	var seriesAfterResp int
+	err = telemetry.ExportPass(context.Background(), dir, false, envOpts(funcSource{
+		name: "resp-metrics-ok", order: 20,
+		fn: func(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+			if err := pass.PostResponseMetrics(ctx, []telemetry.Record{chatRec}, &costRec); err != nil {
+				return err
+			}
+			seriesAfterResp = len(pass.Cursors.Series)
+			return pass.SaveCursors()
+		},
+	}))
+	if err != nil {
+		t.Fatalf("PostResponseMetrics 200 failed: %v", err)
+	}
+	if seriesAfterResp == 0 || len(col.Metrics()) != 3 {
+		t.Fatalf("PostResponseMetrics: series=%d metrics=%d, want >0 and 3", seriesAfterResp, len(col.Metrics()))
+	}
+
+	// Pass 3: PostDerivedMetrics on 503 leaves Cursors.Series unchanged; on 200 updates Series;
+	//         plus WidenTree, KeepDispatches (dedup + MaxDispatches cap), and SaveCursors.
+	col.Reset()
+	col.SetStatuses(503)
+	err = telemetry.ExportPass(context.Background(), dir, false, envOpts(funcSource{
+		name: "derived-fail", order: 15,
+		fn: func(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+			before := len(pass.Cursors.Series)
+			e := pass.PostDerivedMetrics(ctx, []telemetry.Record{lockRec})
+			if len(pass.Cursors.Series) != before {
+				t.Errorf("PostDerivedMetrics mutated Series on 503: before=%d after=%d", before, len(pass.Cursors.Series))
+			}
+			return e
+		},
+	}))
+	if err == nil {
+		t.Fatal("expected PostDerivedMetrics error on 503")
+	}
+
+	col.Reset()
+	col.SetStatuses(200)
+	err = telemetry.ExportPass(context.Background(), dir, false, envOpts(funcSource{
+		name: "derived-tree-dispatches", order: 15,
+		fn: func(ctx context.Context, pass *telemetry.ExportContext, final bool) error {
+			before := len(pass.Cursors.Series)
+			if err := pass.PostDerivedMetrics(ctx, []telemetry.Record{lockRec}); err != nil {
+				return err
+			}
+			if len(pass.Cursors.Series) <= before {
+				t.Errorf("PostDerivedMetrics did not add series entry on 200")
+			}
+			pass.WidenTree([]telemetry.Record{lockRec})
+
+			// Feed duplicate + MaxDispatches+10 unique dispatches to verify dedup & newest-1024 cap.
+			dispatches := make([]telemetry.Dispatch, 0, telemetry.MaxDispatches+11)
+			first := telemetry.Dispatch{
+				Agent:     "agent-0",
+				Digest:    "",
+				StartNano: 100,
+				EndNano:   200,
+				TraceID:   "0123456789abcdef0123456789abcdef",
+				SpanID:    "0123456789abcdef",
+			}
+			dispatches = append(dispatches, first, first) // duplicate
+			for i := 1; i < telemetry.MaxDispatches+10; i++ {
+				dispatches = append(dispatches, telemetry.Dispatch{
+					Agent:     fmt.Sprintf("agent-%d", i),
+					Digest:    "fedcba9876543210",
+					StartNano: uint64(100 + i),
+					EndNano:   uint64(200 + i),
+					TraceID:   "0123456789abcdef0123456789abcdef",
+					SpanID:    "0123456789abcdef",
+				})
+			}
+			pass.KeepDispatches(dispatches)
+			return pass.SaveCursors()
+		},
+	}))
+	if err != nil {
+		t.Fatalf("derived/tree/dispatches pass failed: %v", err)
+	}
+	if len(col.Metrics()) != 1 || col.Metrics()[0]["name"] != "factory.lock.wait.duration" {
+		t.Fatalf("PostDerivedMetrics got %v, want factory.lock.wait.duration", col.Metrics())
+	}
+
+	saved, err := telemetry.LoadCursors(filepath.Join(dir, "state", "telemetry"), false)
+	if err != nil {
+		t.Fatalf("reload cursors: %v", err)
+	}
+	if ext, ok := saved.Tree.Extents["A"]; !ok || ext != [2]uint64{4000_000_000, 5000_000_000} {
+		t.Fatalf("WidenTree extent A = %v (ok=%v), want [4000000000, 5000000000]", ext, ok)
+	}
+	if len(saved.Tree.Dispatches) != telemetry.MaxDispatches {
+		t.Fatalf("dispatches len = %d, want MaxDispatches %d", len(saved.Tree.Dispatches), telemetry.MaxDispatches)
+	}
+	if saved.Tree.Dispatches[0].Agent != "agent-10" || saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent != fmt.Sprintf("agent-%d", telemetry.MaxDispatches+9) {
+		t.Fatalf("dispatches cap did not retain newest 1024: first=%q last=%q",
+			saved.Tree.Dispatches[0].Agent, saved.Tree.Dispatches[telemetry.MaxDispatches-1].Agent)
 	}
 }
 
