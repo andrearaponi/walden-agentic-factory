@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T02:01:15Z
 approved_fingerprint: sha256:aa9dbd9e0beb5a1699d4f3e4000091473c02552062d9c62bc980bbcf401b261d
 source_design_approved_at: 2026-12-11T01:00:12Z
 source_design_fingerprint: sha256:12f3f52249fba1d73bd715be1eb837a4c4c2456bebd3ae54f0bee137fbf22e87
@@ -891,7 +891,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R7_AC1_HelpAndOpenSessionNote"
       covers: ["R19.AC8"]
 
-- [ ] 27. Switch `SKILL.md` step 6 and `tests/lifecycle.test.sh` to `bin/factory agents` and `bin/factory init` (revision `setup-out`)
+- [x] 27. Switch `SKILL.md` step 6 and `tests/lifecycle.test.sh` to `bin/factory agents` and `bin/factory init` (revision `setup-out`)
   - Requirements: `R1.AC2`, `R10.AC1`, `R10.AC2`, `R10.AC3`, `R10.AC4`, `R10.AC5`, `R19.AC1`, `R19.AC2`, `R19.AC3`, `R19.AC4`, `R19.AC5`, `R19.AC6`, `R19.AC7`, `R19.AC8`, `NFR2`, `NFR3`, `C3`, `C4`, `C12`
   - Design: Architecture (revision `setup-out`, "`bin/factory agents up`", "Tests"), Verification Plan, Testability Matrix (`R1.AC2`, `R10.AC1`–`R10.AC5`, `R19.AC8`), Shared files
   - Notes: Complete after `factory-close` task 8 (so `bin/factory close` prints `bin/factory agents remove <name>`) and `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh`). Update `SKILL.md` step 6 ("6. Close the round.", line 148, which contains `bin/agents.py remove` twice — update both occurrences to `bin/factory agents remove`, leaving the Scripts table removal for `otel-docs-and-integration-tests` task 15). Update `tests/lifecycle.test.sh`: repoint the `ag` helper (`:1432,1510`) to `"$F/bin/factory" agents`, add `kinds` to `R10.AC5`, repoint `R19`'s product creation (`:2608`) to `"$F/bin/factory" init --new-product "$P" --skill "$SKILL"`, update `R19.AC1` expected stderr (`:2638`) to `bin/factory agents remove`, and update `R19.AC8` `SKILL.md` check (`:2735,2739`) to `bin/factory agents remove`. Task 26's `SKILL.md` step 6 check is updated in lockstep to `bin/factory agents remove`.

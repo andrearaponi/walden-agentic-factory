@@ -2217,6 +2217,181 @@
       "result": "passed",
       "verified_at": "2026-12-10T13:45:21Z"
     },
+    "27": {
+      "task_fingerprint": "sha256:4c348fa6cf2f079e71d5374e37f3df334f6953b9d3566520ac9b32fa12e5fee9",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:34a578c082f3e117a0e75d7b4938e76b087397e708e4e618642e2269e47d5b00"
+      },
+      "requirements_fingerprint": "sha256:1b94705a8073d4c5956193129596594012b817579bc55828c1c1777e63b46c77",
+      "design_fingerprint": "sha256:12f3f52249fba1d73bd715be1eb837a4c4c2456bebd3ae54f0bee137fbf22e87",
+      "tasks_fingerprint": "sha256:aa9dbd9e0beb5a1699d4f3e4000091473c02552062d9c62bc980bbcf401b261d",
+      "code_identity": "sha256:34a578c082f3e117a0e75d7b4938e76b087397e708e4e618642e2269e47d5b00",
+      "tree": {
+        "commit": "5ae511876bde2bbe714bbb85df9387f69ab2862d",
+        "paths": {
+          "SKILL.md": "100644:d4b7bc6951526322daf06186ef5c257389bea967",
+          "tests/lifecycle.test.sh": "100755:e0e24b26d796af7e9f84cb9be1fa62b085b725b7"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C12": "sha256:1e08a395cfca2498ce77aa12a8793d723816c44958ebf794dc104e08cdfe7be6",
+          "C3": "sha256:0309051caccf0621e839f585f48656e97e980cf895d4450c7103290c3a68a707",
+          "C4": "sha256:796dcfc9e65596be285191c44492d219cd63f083aeb749a36acec72b501b4ef7",
+          "NFR2": "sha256:b63a2b93cc9b888f8730f14ec9470999739120344d410ff69a94d17205f9c763",
+          "NFR3": "sha256:890a2a8e36e9f45f2b9f48c5c280349a9fcba1e5f5417788d5b00657b4837177",
+          "R1.AC2": "sha256:9d41940e543924fdcf1e8bf491274688ad342dc6188869136b4b3c7a1d24cc7d",
+          "R10.AC1": "sha256:f35cdb17b0a929f268e988a53c6c640601ed7e03c385d708bc538442d617306a",
+          "R10.AC2": "sha256:28e50489d3a0025445b158977f1b13f1ab24312bb46d5428de8458d36720ce34",
+          "R10.AC3": "sha256:26540ab048af3241f85b9aaff4685b4548bd3fece276be9bdad93e35630178cb",
+          "R10.AC4": "sha256:ef646c6ca4396638802de685d43bf2395983f6be0229ec48babab175f1a4c35a",
+          "R10.AC5": "sha256:f9428f033c558271b0b97fa8f576b71d89cfa947e5bd416c7f33503dde18ea81",
+          "R19.AC1": "sha256:47508ffc3bf8725097c0f78e9490875994da217571e6dfba7dbed8e298c53567",
+          "R19.AC2": "sha256:84a07104bbc0c7dd13c4ec8ce9c69706f584534f7a60307277b624bceb113daf",
+          "R19.AC3": "sha256:ed432c64e73ae107c6c02cd528dde00cbbe2cd1ec14b4c115458ef6683304a07",
+          "R19.AC4": "sha256:c7dee552ad9c990a6ab2ae8b59ebf4796a94d117f11e3a81d8927ee41e085acf",
+          "R19.AC5": "sha256:6359b96756478903b576aa0ac1397723462a049af60d0b25ecc3c5a1020fe784",
+          "R19.AC6": "sha256:7f6e0970b4dc76f1793cd116b014c41b5057db1f2f0bcf9ab39af86ff9ae5ffd",
+          "R19.AC7": "sha256:598cc60360a8c76a74c0ff35de8c4c03f0df1aff03d767c677003ca33dd396a3",
+          "R19.AC8": "sha256:d7988a255b1b50f375418452d5731a0f1d6fcbc2f7cd85b0b33501cf9fd883ff"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'agents\\.py|factory-init\\.sh' tests/lifecycle.test.sh; then exit 1; fi; echo 'lifecycle.test.sh uses bin/factory agents and bin/factory init'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:31ee66579347e63a6dff527eebd6057e47a2b20fae4727e4566b4c1d68480427",
+          "duration_ms": 2
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "python3 -B -c 'import sys; items=[l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if l.startswith(\"6. Close the round.\")]; needles=(\"bin/factory close\",\"still open\",\"the export of the second run\",\"bin/factory agents remove\"); ok=len(items)==1 and any(all(n in s for n in needles) for i in items for s in i.split(\". \")); print(\"skill-step-6-uses-factory-agents\" if ok else \"missing\")' SKILL.md | grep -qx 'skill-step-6-uses-factory-agents' \u0026\u0026 echo skill-step-6-uses-factory-agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0881df0fe4435db0b9e53bfcdbdc41e67b37358cb3b21467cb8172f5130975c0",
+          "duration_ms": 14
+        },
+        {
+          "command": [
+            "bash",
+            "tests/lifecycle.test.sh",
+            "R1.AC2",
+            "R10.AC1",
+            "R10.AC2",
+            "R10.AC3",
+            "R10.AC4",
+            "R10.AC5",
+            "R19.AC1",
+            "R19.AC2",
+            "R19.AC3",
+            "R19.AC4",
+            "R19.AC5",
+            "R19.AC6",
+            "R19.AC7",
+            "R19.AC8"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3f2461c02755f4145688acf05764306204231f6294a272617e914533f13a77dc",
+          "duration_ms": 12446
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC1_DisabledTelemetryIsNoOp$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:50459adbf1b515c80679fa79847a0d1b0ccbf933d773523ffb6af9be2a08000b",
+          "duration_ms": 252
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC7_UpStartsTelemetryDaemon$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:45526608092ce46fe80c0804835b5350d082589b1420090859136393640ea642",
+          "duration_ms": 527
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC8_OnlyLiveUpStartsDaemon$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cf9e99a1bee889d0ba1041b9d43be50fff0c663ff845066e77f4b313906af121",
+          "duration_ms": 258
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7710a9773090417e86f55c1fb9029a3b8e79b6e34682655f438f5a5ef206956c",
+          "duration_ms": 271
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:06889f58398259e821645303c682c73b298e0271a55cb875df0ea1c374fc5afa",
+          "duration_ms": 156
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-11T02:01:15Z"
+    },
     "3": {
       "task_fingerprint": "sha256:9304eb02eb974a019428a2eaefd4902d2bb431005219c4bb26038c986a0439cc",
       "task_fingerprint_scheme": "walden/task-definition/v2",
