@@ -409,6 +409,89 @@
       "result": "passed",
       "verified_at": "2026-12-10T21:03:39Z"
     },
+    "11": {
+      "task_fingerprint": "sha256:8a5526614c1d87e3957496dfd139e12d1ed08cc7732f27f2d82aa2216601f95e",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:37410dda782defefb645313614d50118e622a670e757165f1e94a792ec2c97de"
+      },
+      "requirements_fingerprint": "sha256:50b2b32e2b8e59286477cb0f6d5a530456869cab158df9303d5b844cb0a20b51",
+      "design_fingerprint": "sha256:08dd36e21e5b8f6bbb6f0fa40e288ec9b6ba2b09cc7be512a592535a75db8d29",
+      "tasks_fingerprint": "sha256:8e41911bd39390fc221fc70de12a4c6292caaecd95d9d09e6999192a3349f432",
+      "code_identity": "sha256:37410dda782defefb645313614d50118e622a670e757165f1e94a792ec2c97de",
+      "tree": {
+        "commit": "2c8c2fddd13721afc1c05a042c660ec5c5a742f5"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:921d1baa1da754bef87f9b3e8166791f7f2ccfd2be50352d241111c7844c1ffa"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if [ -e tests/init.test.sh ] || [ -e scripts/factory-init.sh ]; then echo 'init script or test still present'; exit 1; fi; echo 'init.test.sh and factory-init.sh removed'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:62d280c55c89efc7d63a29c582fcfade7c554e87e3c2d8dff2996e5d37f2d57b",
+          "duration_ms": 1
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash$",
+            "./internal/setup"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c7e3c7a0400426ac231c5cb73c4fd879128c115c45473c3a9f948e6f11d86914",
+          "duration_ms": 153
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSetup_R8_AC2_InstallNoticesDirtySkillGo$",
+            "./internal/setup"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:31bed0684c938cdac99e7e2b195eaf6e0d3f8327b3c0df41ea755085dfa5c1ef",
+          "duration_ms": 664
+        },
+        {
+          "command": [
+            "bash",
+            "tests/install.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d0bbf6600920b01876d856b06a2d11cf36a8d2b2a5a0afc38acca3d4518fcd58",
+          "duration_ms": 2436
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-11T02:14:11Z"
+    },
     "2": {
       "task_fingerprint": "sha256:717c687e03d5cb076ae0a6ac5122facd00bed94205e920eaca79f861a36e632c",
       "task_fingerprint_scheme": "walden/task-definition/v2",

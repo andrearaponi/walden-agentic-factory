@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T01:47:03Z
+last_modified: 2026-12-11T02:14:11Z
 approved_fingerprint: sha256:8e41911bd39390fc221fc70de12a4c6292caaecd95d9d09e6999192a3349f432
 source_design_approved_at: 2026-12-10T20:41:19Z
 source_design_fingerprint: sha256:08dd36e21e5b8f6bbb6f0fa40e288ec9b6ba2b09cc7be512a592535a75db8d29
@@ -367,7 +367,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestEventLog_NFR1_BoardImports"
     - command: ["sh", "-c", "out=$(gofmt -l internal/board) && [ -z \"$out\" ] && go vet ./internal/board && echo 'internal/board: gofmt and go vet clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "internal/board: gofmt and go vet clean"
-- [ ] 11. Replace removed `tests/init.test.sh` `C1` proofs with `factory-setup` Go tests (revision `setup-out`)
+- [x] 11. Replace removed `tests/init.test.sh` `C1` proofs with `factory-setup` Go tests (revision `setup-out`)
   - Requirements: `C1`
   - Design: Architecture (the package `skill`), Requirement Coverage ("Shared files")
   - Notes: Complete after `otel-docs-and-integration-tests` task 15 removes `scripts/factory-init.sh` and `tests/init.test.sh`. Tasks 6 and 8 replace their `tests/init.test.sh` steps with `factory-setup` Go proofs (`TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash` and `TestSetup_R8_AC2_InstallNoticesDirtySkillGo` in `./internal/setup`), while `tests/install.test.sh` stays and continues proving `install.sh` builds `./cmd/factory` with root `skill.go`.
