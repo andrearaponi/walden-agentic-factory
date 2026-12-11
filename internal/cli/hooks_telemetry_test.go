@@ -1547,7 +1547,8 @@ func TestHooks_R3_AC11_LockCommandCaptureGating(t *testing.T) {
 				t.Fatalf("metadata mode unexpectedly exported command attr: %#v", a["command"])
 			}
 			for _, req := range col.Requests() {
-				if strings.Contains(string(req.RawBody), marker) {
+				decoded, _ := json.Marshal(req.Body)
+				if strings.Contains(string(decoded), marker) {
 					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
 				}
 			}
@@ -2086,7 +2087,8 @@ func TestHooks_R4_AC4_IncidentDetailCaptureGating(t *testing.T) {
 				t.Fatalf("metadata mode unexpectedly exported lock.incident.detail: %#v", a["lock.incident.detail"])
 			}
 			for _, req := range col.Requests() {
-				if strings.Contains(string(req.RawBody), marker) {
+				decoded, _ := json.Marshal(req.Body)
+				if strings.Contains(string(decoded), marker) {
 					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
 				}
 			}
@@ -2669,7 +2671,8 @@ func TestHooks_R7_AC3_NotifyBodyCaptureGating(t *testing.T) {
 				t.Fatalf("metadata mode unexpectedly exported notify.body: %#v", a["notify.body"])
 			}
 			for _, req := range col.Requests() {
-				if strings.Contains(string(req.RawBody), marker) {
+				decoded, _ := json.Marshal(req.Body)
+				if strings.Contains(string(decoded), marker) {
 					t.Fatalf("metadata mode leaked marker %q in %s body", marker, req.Path)
 				}
 			}
