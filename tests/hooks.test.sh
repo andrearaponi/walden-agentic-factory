@@ -1651,8 +1651,9 @@ c_R1_AC2() {
   eq "an enabled lock run writes directly in Go without spawning bin/telemetry.py" "$(spool_count lock.run)" 1
   expect_gone "$(nm "bin/factory lock spawns no bin/telemetry.py")" "$SCRATCH/telemetry.calls"
   six close
-  has "contrast: an enabled close starts bin/telemetry.py for the record" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
-  has "and for the final export" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--final"
+  eq "an enabled close writes round.closed directly in Go without spawning bin/telemetry.py --emit" "$(spool_count round.closed)" 1
+  lacks "bin/factory close spawns no bin/telemetry.py --emit" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
+  has "and calls bin/telemetry.py for the final export" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--final"
   end_crit
 }
 

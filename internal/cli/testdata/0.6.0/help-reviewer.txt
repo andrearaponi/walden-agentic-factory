@@ -1,0 +1,36 @@
+factory done [<item>] --step <step> [--commit [<repo>=]<sha>]... [--text <text> | --file <path>]
+  example: factory done A --step design --commit 66fed9d --text "The design, ready for round 0."
+factory blocked [<item>] --reason <reason> [--step <step>] [--text <text> | --file <path>]
+  example: factory blocked A --reason "the proof of a criterion cannot run"
+factory paused <item> (--text <handover> | --file <path>)
+  example: factory paused A --text "Read to the third section; the fourth is next."
+factory note [<item>] [--section <section>] (--text <text> | --file <path>)
+  example: factory note A --section implementation --file note.md
+factory signal <fact> --source <source>
+  example: factory signal "a verify waited 20 minutes for the lock" --source "the log of A"
+factory review submit [<item>] --file <round.json>
+  example: factory review submit A --file round.json
+factory finding leave [<item>] <finding> --reason <reason> [--question <n>]
+  example: factory finding leave A 0.2 --reason "accepted risk" --question 6
+factory inbox [--since <seq>]
+  example: factory inbox
+factory wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>]
+  example: factory wait --limit 3600
+factory show (<item> | --step <integration|test>)
+  example: factory show A
+factory status [--json] [--for operator|assistant]
+  example: factory status
+factory view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]
+  example: factory view
+factory metrics
+  example: factory metrics
+factory preflight <worktree> [<feature> ... | --all]
+  example: factory preflight wt/app/feat-a --all
+factory validate-ci <worktree> [<version>]
+  example: factory validate-ci wt/app/feat-a
+factory lock <resource> [--timeout <sec>] [--run-timeout <sec>] [--poll <sec>] -- <command...> | lock <resource> (--recover | --clear)
+  example: factory lock wf-suite -- tests/run.sh
+factory agents list
+  example: factory agents list
+factory help <orchestrator|spec|implementer|reviewer|tester|assistant>
+  example: factory help reviewer

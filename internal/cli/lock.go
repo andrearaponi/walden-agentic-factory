@@ -8,20 +8,25 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/lock"
 )
 
-var lockCommand = Command{
-	Path:      []string{"lock"},
-	Usage:     "lock <resource> [--timeout <sec>] [--run-timeout <sec>] [--poll <sec>] -- <command...> | lock <resource> (--recover | --clear) [--factory <folder>]",
-	Help:      "Run a command while holding an exclusive resource lock, or recover or clear a dirty lock.",
-	SplitDash: true,
-	Args:      [2]int{1, 1},
-	Flags: func(fs *flag.FlagSet) {
-		fs.String("timeout", "0", "maximum whole seconds to wait for the lock (0 = unlimited)")
-		fs.String("run-timeout", "0", "maximum whole seconds to let the command run (0 = unlimited)")
-		fs.String("poll", "30", "fallback polling and status interval in whole seconds (at least 1)")
-		fs.Bool("recover", false, "run the dead holder's post hook from its factory and free a dirty lock")
-		fs.Bool("clear", false, "free a dirty or stale lock without running any hook")
-	},
-	Run: runLock,
+func init() {
+	register(Command{
+		Path:      []string{"lock"},
+		Usage:     "lock <resource> [--timeout <sec>] [--run-timeout <sec>] [--poll <sec>] -- <command...> | lock <resource> (--recover | --clear) [--factory <folder>]",
+		Help:      "Run a command while holding an exclusive resource lock, or recover or clear a dirty lock.",
+		SplitDash: true,
+		Args:      [2]int{1, 1},
+		Roles:     []string{anyone},
+		Example:   `factory lock wf-suite -- tests/run.sh`,
+		Order:     320,
+		Flags: func(fs *flag.FlagSet) {
+			fs.String("timeout", "0", "maximum whole seconds to wait for the lock (0 = unlimited)")
+			fs.String("run-timeout", "0", "maximum whole seconds to let the command run (0 = unlimited)")
+			fs.String("poll", "30", "fallback polling and status interval in whole seconds (at least 1)")
+			fs.Bool("recover", false, "run the dead holder's post hook from its factory and free a dirty lock")
+			fs.Bool("clear", false, "free a dirty or stale lock without running any hook")
+		},
+		Run: runLock,
+	})
 }
 
 func runLock(c *Context) error {

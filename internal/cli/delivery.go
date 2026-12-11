@@ -14,16 +14,21 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
 )
 
-var deliveryMergedCommand = Command{
-	Path:  []string{"delivery", "merged"},
-	Usage: "delivery merged <head> [--outcome <text>] [--link <url>] [--text <text> | --file <path>] [--factory <folder>]",
-	Help:  "Record that the delivery was merged, moving integrated items to delivered.",
-	Args:  [2]int{1, 1},
-	Flags: func(fs *flag.FlagSet) {
-		options(fs, "outcome", "short outcome of the delivery", "link", "pull request or release URL")
-		textOptions(fs)
-	},
-	Run: command(deliveryMerged),
+func init() {
+	register(Command{
+		Path:    []string{"delivery", "merged"},
+		Usage:   "delivery merged <head> [--outcome <text>] [--link <url>] [--text <text> | --file <path>] [--factory <folder>]",
+		Help:    "Record that the delivery was merged, moving integrated items to delivered.",
+		Args:    [2]int{1, 1},
+		Roles:   []string{assistant},
+		Example: `factory delivery merged 0123abc --link https://example.test/pr/1`,
+		Order:   230,
+		Flags: func(fs *flag.FlagSet) {
+			options(fs, "outcome", "short outcome of the delivery", "link", "pull request or release URL")
+			textOptions(fs)
+		},
+		Run: command(deliveryMerged),
+	})
 }
 
 func deliveryMerged(c *Context) error {
