@@ -20,6 +20,14 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 - `.github/workflows/tests.yml` installs pinned `shellcheck` v0.12.0 from the release archives and verifies its SHA-256 checksum on both Linux and macOS runners. It no longer depends on Homebrew on macOS or the preinstalled Linux package.
 - `install.sh` now includes `skill.go` in its post-install notice of uncommitted changes that were not installed from `HEAD`.
+- The roles, templates, `SKILL.md`, `README.md`, and `references/` now use `bin/factory` and `scripts/factory init` instead of the removed scripts. `tests/lint.sh` and the surviving test suites check and run those commands. `bin/factory status`, `bin/factory close`, and `scripts/telemetry.py` name `bin/factory` and `factory init` in their messages.
+- `bin/factory preflight` recognizes the skill repository when a worktree tracks `SKILL.md` and files under `cmd/factory/`. It keeps recognition of `scripts/factory-init.sh` for older trees.
+- `scripts/telemetry_commands.py` classifies `bin/factory wait` as `wait` and `bin/factory lock` as `lock` under `factory.cmd.kind`. It keeps the same kinds for `wait.py` and `with-lock.sh`.
+
+### Removed
+
+- The eight replaced scripts: `scripts/with-lock.sh`, `scripts/worktree.sh`, `scripts/agents.py`, `scripts/factory-init.sh`, `scripts/factory-adopt.py`, `scripts/notify.sh`, `scripts/wait.py`, and `scripts/telemetry-hook.sh`.
+- Their six Bash test files: `tests/with-lock.test.sh`, `tests/agents.test.sh`, `tests/init.test.sh`, `tests/adopt.test.sh`, `tests/product.test.sh`, and `tests/wait.test.sh`.
 
 ### Fixed
 
