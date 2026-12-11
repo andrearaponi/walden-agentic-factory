@@ -1,18 +1,26 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-08T08:39:03Z
-last_modified: 2026-12-08T08:39:03Z
-approved_fingerprint: sha256:24e63d28bb5b63d45f86749bc7a4af8ba90dd11e5e6fe481254eb145597b91b3
+approved_at: 2026-12-10T20:16:30Z
+last_modified: 2026-12-10T20:16:30Z
+approved_fingerprint: sha256:4a7359cbdb5983c13dc15183b495e7156f0164d3c530acf4b512e2728cd26112
 ---
 
 # Requirements Document
+
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for revision done-integration -->
+<!-- assumed (revision done-integration, 2026-12-10): any holder of the round step `integration` (implementer, spec, tester, orchestrator or reviewer) may close it with `factory done --step integration`, because `integration` carries non-review work (such as final verifies and integration checks) in addition to integration reviews; a reviewer holding `integration` still closes an integration review with `factory review submit --file <round.json>`, which appends `review.round` with no item. -->
 
 ## Introduction
 
 Today an agent of the factory changes the state of a round by typing Markdown: a row of the Items table, a log line with a time it typed, a closing line such as `DONE A round 0 @ walden-factory=66fed9d: 0 blocker, 0 major, 4 minor`, a question with a number it chose. Seven programs read those lines with three different rules, and nothing checks a line when it is written: a time without a date, a reviewer that signs with another's name, counts that disagree with the findings, a commit that does not exist. A handover of one step takes the orchestrator about fourteen edits and prompts.
 
 The feature `event-log` gives the round a log of typed events, `board/events.jsonl`, and one function from the events to the state. This feature gives the agents the commands that write that log. Each command resolves who calls it, checks that the caller may write the event, checks the event against git and the disk, appends it through `event-log`, and prompts through Herdr the agent that the event is addressed to. A refusal appends nothing and names the command to run instead.
+
+**Revision `delivery-merged` (2026-12-10).** Adds `factory delivery merged` (`R2.AC11`, `R14`) so the assistant can record the operator's merge of the delivery as a `delivery.merged` event, moving every item in phase `integrated` to `delivered` (`event-log` R8.AC2) so `factory close` sees delivered worktrees as no longer needed.
+
+**Revision `done-integration` (2026-12-10).** Aligns with `event-log` revision `done-integration`: *a review step* is `round0`, `review` or `delta` (no longer `integration`), so the holder of the round step `integration` can close it with `factory done --step integration` (`R2.AC2`, `R2.AC7`, `R3.AC1`, `R4.AC15`) while a reviewer holding `integration` can still close an integration review with `factory review submit` (no item).
 
 | Command | Who may run it | Event |
 | --- | --- | --- |
@@ -29,12 +37,13 @@ The feature `event-log` gives the round a log of typed events, `board/events.jso
 | `factory hold`, `factory resume` | the assistant or the orchestrator | `round.hold`, `round.resume` |
 | `factory approve` | the assistant | `approval`, and a prompt to the orchestrator |
 | `factory merge request`, `factory merge done` | the orchestrator; the assistant | `merge.requested`, `merge.done` |
+| `factory delivery merged` | the assistant | `delivery.merged` |
 | `factory show`, `factory help` | anyone | none: they read; `show` prints the text of a board that `board-views` gives |
 
 In this document:
 
 - *the factory folder*, *the log*, *an event* and its fields (`seq`, `at`, `actor`, `type`, `item`, `ref`, `data`, `text`), *an append*, *the state*, *an open step*, *a commit map*, the types of event with their fields, the steps and *the checks of an event* have the meanings that the requirements of `event-log` give them. In short: the state is what the one function of `event-log` returns for the events of the log, and the checks of an event are those of its type (`event-log` R4) and those against the state (`event-log` R5), which `event-log` runs at the append;
-- *a round step* is `integration` or `test`, the review of the integration and the manual test of the round, which belong to no item, as `event-log` says;
+- *a round step* is `integration` or `test`, work on the integration (reviews, checks or final verifies) and the manual test of the round, which belong to no item, as `event-log` says;
 - *the scope* of a call is the item it names, or, when it names none, the round step that its `--step` names; for `factory review submit` and `factory finding leave` without an item it is `integration`;
 - *the holder* of a scope and *the step it holds* are the holder and the step of the open step of that scope in the state;
 - *a refusal* is an exit with status 1 that appends nothing to the log; *a wrong call* is an exit with status 2 that appends nothing to the log, as `event-log` R10 says;
@@ -45,7 +54,7 @@ In this document:
 - *the role of the actor* is the role of that agent in `team.tsv`, `assistant` for the actor `assistant`, and none for an agent that has no row in `team.tsv`;
 - *a worktree of the item* is an entry of `worktrees` of the `item.added` event of the item, with its repository, its path in the factory folder, its branch and its base; *the worktrees of a scope* are those of its item, or, for a round step, the folders `wt/<repo>/_integration` of the factory folder;
 - *a commit given* to a command is a value of the option `--commit`, written `<sha>` or `<repo>=<sha>`; the option may be repeated, once per repository; `<sha>` alone names the repository of the scope's only worktree; *a commit of the scope* in a repository is, for an item, a commit that the git repository of the item's worktree in that repository has, and, for a round step, a commit in the history of the integration head of that repository (the head itself or one of its ancestors): an item worktree and `wt/<repo>/_integration` are worktrees of one repository and hold the same objects, so only the history tells an item commit that is not integrated from one that is;
-- *a review step* is one of the steps `round0`, `review`, `delta` and `integration`, as `event-log` names them;
+- *a review step* is one of the steps `round0`, `review` and `delta`, as `event-log` names them;
 - *a prompt to an agent* is a call of `herdr agent prompt <agent> <text>`, made through the one package of the binary that calls Herdr;
 - *the specification documents of a phase* are, under `.walden/specs/<feature>/` of a worktree, `requirements.md` for the requirements, `requirements.md` and `design.md` for a design, and those two with `tasks.md` for a task plan; *the body* of a document is its text below its front matter;
 - *the round 0 of a phase* of an item is the last `review.round` event of that item whose `round` is 0 and whose `on` is that phase;
@@ -87,7 +96,7 @@ In this document:
 1. `R2.AC1` IF the actor of a call of `factory item add`, `factory assign`, `factory ask`, `factory drop` or `factory merge request` is not an agent whose role is `orchestrator`, THEN the system SHALL refuse the call.
    - Acceptance check: each of the five commands, run from the pane of a reviewer and by the assistant, exits 1 and the log does not grow; run from the pane of the orchestrator with the same arguments, it appends its event.
 2. `R2.AC2` IF the actor of a call of `factory done`, `factory blocked` or `factory paused` is not the holder of its scope, THEN the system SHALL refuse the call.
-   - Acceptance check: with item A held by `wf-spec`, `factory done A …` from the pane of `wf-implementer` exits 1 and the log does not grow; from the pane of `wf-spec` it appends `step.done`; with the round step `test` held by `wf-tester`, `factory done --step test` from the pane of `wf-spec` exits 1 and from the pane of `wf-tester` appends `step.done` with no item.
+   - Acceptance check: with item A held by `wf-spec`, `factory done A …` from the pane of `wf-implementer` exits 1 and the log does not grow; from the pane of `wf-spec` it appends `step.done`; with the round step `test` held by `wf-tester`, `factory done --step test` from the pane of `wf-spec` exits 1 and from the pane of `wf-tester` appends `step.done` with no item; with the round step `integration` held by `wf-implementer`, `factory done --step integration` from the pane of `wf-spec` exits 1 with `next: factory show --step integration` and from the pane of `wf-implementer` appends `step.done` with no item.
 3. `R2.AC3` IF the role of the actor of a call of `factory review submit` is not `reviewer`, THEN the system SHALL refuse the call.
    - Acceptance check: a valid round file submitted from the pane of the orchestrator exits 1 and the log does not grow; from the pane of `wf-reviewer`, which holds round 0 of A, it appends `review.round`.
 4. `R2.AC4` IF the actor of a call of `factory answer`, `factory decide`, `factory approve` or `factory merge done` is not `assistant`, THEN the system SHALL refuse the call.
@@ -97,13 +106,15 @@ In this document:
 6. `R2.AC6` The system SHALL accept `factory note`, `factory signal`, `factory show` and `factory help` from any actor, an actor without a role included.
    - Acceptance check: a note and a signal appended from the pane of each role, from a pane whose agent has no row in `team.tsv`, and without a pane, are each in the log with that actor; `factory show` and `factory help` from the same callers exit 0.
 7. `R2.AC7` IF the holder of a scope whose held step is a review step runs `factory done` for that scope, THEN the system SHALL refuse the call with a message that names `factory review submit`.
-   - Acceptance check: a reviewer that holds round 0 of A and runs `factory done A --step round0` exits 1, the log does not grow, and the output contains `factory review submit`.
+   - Acceptance check: a reviewer that holds `round0`, `review` or `delta` of A and runs `factory done A --step <step>` exits 1, the log does not grow, and the output contains `factory review submit`; an agent holding the round step `integration` (implementer or reviewer) is not refused by this check and appends `step.done` with no item.
 8. `R2.AC8` IF the step that a call of `factory done`, `factory blocked` or `factory paused` names is not the step that the caller holds, THEN the system SHALL refuse the call with a message that names the step it holds.
    - Acceptance check: with `wf-spec` holding the step `design` of A, `factory done A --step tasks` exits 1, the log does not grow, and the output names the step `design`.
 9. `R2.AC9` IF the actor of a call of `factory finding leave` is neither an agent whose role is `reviewer` nor one whose role is `orchestrator`, THEN the system SHALL refuse the call.
    - Acceptance check: `factory finding leave A 0.2 --reason "…"` from the pane of a spec agent and by the assistant exits 1 and the log does not grow; from the pane of a reviewer and of the orchestrator it appends `finding.left`.
 10. `R2.AC10` IF the actor of a call of `factory review submit` is an agent whose role is `reviewer` and its scope has an open step whose holder is not the actor, THEN the system SHALL refuse the call with a message that names that holder; a scope without an open step is left to the check of `event-log` (its R5.AC14).
     - Acceptance check: with round 0 of A held by `wf-reviewer`, a valid round file submitted from the pane of a second reviewer, `wf-reviewer2`, exits 1, the log does not grow, and the output names `wf-reviewer`; with nothing assigned on A, a submit from the pane of `wf-reviewer` exits 1 with the refusal of `event-log` that A has no open review step, and the log does not grow. An actor of another role gets the refusal of `R2.AC3`, which names no holder.
+11. `R2.AC11` IF the actor of a call of `factory delivery merged` is not `assistant`, THEN the system SHALL refuse the call.
+    - Acceptance check: `factory delivery merged <head>` run from the pane of the orchestrator, a spec agent, an implementer, a reviewer, or a tester exits 1, the log does not grow, and the output ends with `next: factory help <role>`; run from a foreign pane it gets the refusal of `R1.AC6` with `next: factory --help`; run without a pane, with the other conditions met, it appends `delivery.merged`.
 
 ### R3 Checks against git and the disk
 
@@ -112,7 +123,7 @@ In this document:
 #### Acceptance Criteria
 
 1. `R3.AC1` IF a commit given to `factory assign`, `factory done` or `factory paused` is not a commit of the scope in the repository it names, THEN the system SHALL refuse the call.
-   - Acceptance check: `factory done A --step design --commit 0123abc` with `0123abc` absent from the repository of A's worktree exits 1 and the log does not grow; with the `HEAD` of A's worktree it appends `step.done`; for the round step `integration`, a commit of an item branch that is not merged into `_integration` is refused, although the repository of `_integration` has it as an object, and the `HEAD` of `_integration` and an earlier commit of its history are accepted.
+   - Acceptance check: `factory done A --step design --commit 0123abc` with `0123abc` absent from the repository of A's worktree exits 1 and the log does not grow; with the `HEAD` of A's worktree it appends `step.done`; for the round step `integration` (in `factory assign`, `factory done` and `factory paused`), a commit of an item branch that is not merged into `_integration` is refused, although the repository of `_integration` has it as an object, and the `HEAD` of `_integration` and an earlier commit of its history are accepted.
 2. `R3.AC2` IF a commit that a round file names for a repository is not a commit of the scope in that repository, THEN the system SHALL refuse `factory review submit` with a message that names that commit.
    - Acceptance check: a round file whose `commits` name a sha that the worktree's repository does not have exits 1, the log does not grow, and the output names that sha; a round with no item whose `commits` name a commit of an item branch that is not merged into `_integration` exits 1 the same way, and one that names the `HEAD` of `_integration` is appended.
 3. `R3.AC3` IF the path of a worktree given to `factory item add` exists and is not the top folder of a git worktree, THEN the system SHALL refuse the call.
@@ -167,7 +178,7 @@ In this document:
 14. `R4.AC14` IF the `--question` of `factory drop` names a question that has no answer, THEN the system SHALL refuse the call.
     - Acceptance check: `factory drop C --question 8` with question 8 open exits 1 and the log does not grow.
 15. `R4.AC15` WHEN `factory assign`, `factory done`, `factory blocked` or `factory paused` is called with no item and a `--step` that names a round step, the system SHALL append its event with no item and that step.
-    - Acceptance check: `factory assign --to wf-tester --step test` from the orchestrator appends `item.assigned` with no item and step `test`; then `factory done --step test --text "…"` from `wf-tester` appends `step.done` with no item; `factory assign A --to wf-tester --step test` is refused by the check of `event-log`.
+    - Acceptance check: `factory assign --to wf-tester --step test` from the orchestrator appends `item.assigned` with no item and step `test`; then `factory done --step test --text "…"` from `wf-tester` appends `step.done` with no item; `factory assign --to wf-implementer --step integration` from the orchestrator appends `item.assigned` with no item and step `integration`, and `factory done --step integration --commit <head> --text "…"` from `wf-implementer` appends `step.done` with no item, step `integration` and the 40-digit commit; a subsequent `factory assign --to wf-reviewer --step integration` closed with `factory review submit` still appends `review.round` with no item; `factory assign A --to wf-tester --step test` and `factory assign A --to wf-implementer --step integration` are refused by the check of `event-log`.
 16. `R4.AC16` IF `factory assign`, `factory done`, `factory blocked` or `factory paused` is called with no item and without a `--step` that names a round step, THEN the system SHALL treat the call as a wrong call and name the round steps.
     - Acceptance check: `factory done --step design` and `factory blocked --reason "x"` each exit 2, name `integration` and `test`, and the log does not grow.
 
@@ -345,9 +356,9 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
 1. `R12.AC1` IF an event built by a command fails a check of `event-log`, THEN the system SHALL refuse the call and print the reason that the check gives.
    - Acceptance check: `factory note Z --text "x"` for an item Z that the log does not have exits 1, the log does not grow, and the output names `Z`.
 2. `R12.AC2` WHEN the system refuses a call, the system SHALL print a line that names the `factory` command that the test table gives for that refusal.
-   - Acceptance check: the test table holds, for each refusal case of `R1` to `R13`, the command expected (for example `factory review submit` for `R2.AC7`, `factory show A` for `R2.AC8`, `factory help reviewer` for `R2.AC1` from a reviewer), each one that `R2` admits for the caller's role; the output of each case contains its command.
+   - Acceptance check: the test table holds, for each refusal case of `R1` to `R14`, the command expected (for example `factory review submit` for `R2.AC7`, `factory show A` for `R2.AC8`, `factory help reviewer` for `R2.AC1` from a reviewer), each one that `R2` admits for the caller's role; the output of each case contains its command.
 3. `R12.AC3` WHEN a command of this feature is given `--help`, the system SHALL print its usage and exit 0 without appending.
-   - Acceptance check: each of the twenty commands of the table of the Introduction with `--help` exits 0, prints a line that starts with `usage: factory`, and the log does not grow.
+   - Acceptance check: each of the twenty-one commands of the table of the Introduction with `--help` exits 0, prints a line that starts with `usage: factory`, and the log does not grow.
 4. `R12.AC4` IF a command of this feature is given an option it does not know, lacks a required argument, or gets an extra one, THEN the system SHALL treat the call as a wrong call and print its usage.
    - Acceptance check: `factory done A --stepp design`, `factory done` and `factory signal a b --source c` each exit 2, print the usage, and the log does not grow.
 5. `R12.AC5` IF an append of a call fails after an earlier append of the same call succeeded, THEN the system SHALL exit 1 with a message that names the events already written and says to run the same command again.
@@ -366,11 +377,32 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
 2. `R13.AC2` WHEN the assistant or the orchestrator runs `factory resume`, the system SHALL append one `round.resume` event with the text given, if any.
    - Acceptance check: after a hold, `factory resume` appends `round.resume`, and the state shows the round as open; a second `factory resume` is refused by the check of `event-log` and the log does not grow.
 
+### R14 Recording the delivery
+
+**User Story:** As the assistant, I want a command that records the operator's merge of the delivery in the event log, so that integrated items become delivered and `factory close` can clean up the worktrees of the round.
+
+#### Acceptance Criteria
+
+1. `R14.AC1` WHEN the assistant runs `factory delivery merged <head>` with at least one item in phase `integrated` and a commit that resolves in an existing git worktree of those integrated items' repositories, the system SHALL append one `delivery.merged` event with no item, the full 40-digit lowercase commit hash as `head`, any non-empty `--outcome` as `outcome`, any non-empty `--link` as `link`, and any text from `--text` or `--file` as `text`.
+   - Acceptance check: with item `A` in `integrated` and item `B` in `review`, `factory delivery merged <7-digit sha> --outcome "merged" --link "https://example.test/pr/7" --text "PR #7"` without a pane appends one `delivery.merged` event whose `item` is `null`, `data.head` equals the 40-digit hash from `git rev-parse`, `data.outcome` is `"merged"`, `data.link` is `"https://example.test/pr/7"`, and `text` is `"PR #7"`; without `--outcome`, `--link`, or `--text`/`--file`, `outcome` and `link` are absent from `data` and `text` is `""`; in the folded state `A` has phase `delivered` and `B` keeps phase `review`; `--file <path>` and `--file -` store the file or standard input bytes verbatim (`R5.AC1` to `R5.AC3`).
+2. `R14.AC2` WHEN `factory delivery merged` appends a `delivery.merged` event, the system SHALL print on standard output the ids of the items whose phase moved from `integrated` to `delivered`, in item order.
+   - Acceptance check: with items `A` and `C` in `integrated` and `B` in `review`, `factory delivery merged <head>` prints `delivered: A, C` on standard output and does not name `B`.
+3. `R14.AC3` IF the `<head>` given to `factory delivery merged` is not 7 to 40 hexadecimal digits, THEN the system SHALL treat the call as a wrong call and run no git command with that value.
+   - Acceptance check: `factory delivery merged HEAD`, `factory delivery merged 012345`, `factory delivery merged -- --output=<test folder>/x`, `factory delivery merged` with no argument, and `factory delivery merged <sha> extra` each exit 2 with `usage: factory delivery merged` on standard error, the log does not grow, and no file `<test folder>/x` is created.
+4. `R14.AC4` IF no item in the log has phase `integrated` when `factory delivery merged` is called, THEN the system SHALL refuse the call and leave the log unchanged.
+   - Acceptance check: in a log with no items, with items only in `review` or `ready`, and a second time after a first `factory delivery merged` has moved every `integrated` item to `delivered`, `factory delivery merged <head>` exits 1 with standard error naming `integrated` and `next: factory help assistant`, and the log does not grow.
+5. `R14.AC5` IF `<head>` does not resolve to a commit in any existing git worktree of the integrated items' repositories, THEN the system SHALL refuse `factory delivery merged` with a message that names `<head>` and the repositories checked.
+   - Acceptance check: with item `A` in `integrated`, `factory delivery merged 0123abc` (absent from `A`'s repository) exits 1, names `0123abc` and the repository, ends with `next: factory help assistant`, and the log does not grow; with `A` integrated in `walden` and `B` integrated in `walden-factory`, a commit present only in `walden-factory` is accepted and resolved to its 40-digit hash, while an absent hash is refused naming `walden` and `walden-factory`; when no git worktree exists on disk for any integrated item's repository, the call exits 1 naming the repositories and the log does not grow.
+6. `R14.AC6` WHEN `factory delivery --help` or `factory delivery merged --help` is called, the system SHALL print its usage on standard output and exit 0 without modifying the log.
+   - Acceptance check: `factory delivery --help` prints `usage: factory delivery <command> [options]` and lists `delivery merged`; `factory delivery merged --help` prints `usage: factory delivery merged`; both exit 0 with empty standard error and the log unchanged.
+7. `R14.AC7` The system SHALL list `factory delivery merged` with a working example under `factory help assistant` and omit it from `factory help` for the other five roles.
+   - Acceptance check: `factory help assistant` lists `factory delivery merged` with an example whose `--help` exits 0; `factory help` for `orchestrator`, `spec`, `implementer`, `reviewer`, and `tester` omits `delivery merged`.
+
 ## Non-Functional Requirements
 
 - `NFR1` **No external dependency.** The commands use the Go standard library only, and reach Herdr, Walden and git through their command lines. Bridges: `R8.AC7`, `R9.AC1`, `R10.AC1`.
 - `NFR2` **Tests that control time and the outside.** Every criterion is proven by tests that call the commands in the test's process, with a fake Herdr and a fake Walden, git repositories made by the test, and a clock that the test passes in: no test sleeps for whole seconds. The fake Walden behaves as Walden v0.16.1 does: its approval rewrites the front matter of the document (`status`, `approved_at`, `last_modified`, `approved_fingerprint`) and commits nothing, its status reports what the front matter says, and it refuses a second approval of an approved phase. Bridges: `R10.AC7`, `R8.AC5`, `R8.AC7`, `R8.AC9`, `R8.AC14`, `R1.AC6`, `R1.AC7`.
-- `NFR3` **Text is carried, never run.** No text, file content, fact or argument given to a command is run by a shell, or passed to git, Herdr or Walden where it could be read as an option. Bridges: `R3.AC4`, `R5.AC1`.
+- `NFR3` **Text is carried, never run.** No text, file content, fact or argument given to a command is run by a shell, or passed to git, Herdr or Walden where it could be read as an option. Bridges: `R3.AC4`, `R5.AC1`, `R14.AC3`.
 - `NFR4` **A write is whole, or can be finished.** A refused call or a wrong call appends no event, and a successful call appends the events that its criterion names and no other, apart from the events that `event-log` adds by itself. `event-log` appends one event at a time, so a call that writes two or more appends them in a fixed order: `factory approve` the `approval`, then the `question.answered`; `factory merge request` one `merge.requested` per repository, in the order of the repository names. When an append fails after another, or Walden approves in some worktrees of an item and not in others, the call says so, and the same call run again does only what is missing. A view error is not a failed append: the event is written, and the call says so and exits 0, so that nobody writes it twice. Bridges: every criterion whose check says "the log does not grow", `R8.AC7`, `R8.AC9`, `R8.AC10`, `R8.AC13`, `R9.AC1`, `R9.AC2`, `R9.AC7`, `R12.AC5`, `R12.AC6`.
 - `NFR5` **The guard is against mistakes, not against forgery.** An agent that sets `HERDR_PANE_ID` to another pane writes in that pane's name, as with `bin/approve.sh` today. The assistant runs in a Herdr pane that has no name and no row of `state/panes.tsv` (seen on 2026-12-07), so a pane without a row is the assistant's unless Herdr names an agent in it; when Herdr cannot be asked, such a pane is the assistant's. Bridges: `R1.AC1`, `R1.AC2`, `R1.AC6`.
 
@@ -388,7 +420,7 @@ The number of a question is given by `event-log` (R6.AC3 there); this feature pr
 - The log itself: its file, its lock, its types and fields, the ids, counts and numbers it sets, `factory log verify` and the state function (`event-log`).
 - The views: `board/STATUS.md`, the item boards and the Signals of `RETRO.md`, what they write and the text of a board that `factory show` prints (`board-views`).
 - `factory wait`, `factory inbox`, the cursors, and not prompting an agent whose `factory wait` runs (`factory-wait`).
-- Commands for the events `round.closed`, the delivery events, `agent.started`, `agent.stopped`, `lock.run`, `lock.incident` and `finding.closed` alone (a round closes findings with `closes`).
+- Commands for the events `round.closed`, the other delivery events (`delivery.preflight`, `delivery.pushed`, `delivery.opened`, `delivery.ci`), `agent.started`, `agent.stopped`, `lock.run`, `lock.incident` and `finding.closed` alone (a round closes findings with `closes`).
 - Routing the next step by the binary, typed tools through MCP, and `status`, `metrics`, `preflight` and `close` in Go.
 - Building and installing the binary, and the text of the roles and of the plan on the commands.
 - Guarding against an agent that forges its pane (`NFR5`).
