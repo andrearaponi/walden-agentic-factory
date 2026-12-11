@@ -1,0 +1,46 @@
+usage: factory <command> [options]
+
+commands:
+  log verify   Check every line of the log of the round.
+  version      Print the version of the binary.
+  note         Write a note in a section of an item, or of the round.
+  signal       Record a fact about the process, with where it comes from.
+  item add     Add a work item with its worktrees.
+  assign       Give a step of an item, or of the round, to an agent.
+  done         Close the step that you hold.
+  blocked      Say why you cannot go on with the step that you hold.
+  paused       Put the step that you hold on hold, with a handover.
+  review submit Record a review round: its findings and the findings that it closes.
+  finding leave Leave a finding open on purpose, with the reason.
+  ask          Ask the assistant or the operator a question, or ask for an approval.
+  answer       Answer a question.
+  decide       Record a decision that no question asked for.
+  drop         Drop an item, on a decision or an answer.
+  hold         Hold the round, with the reason.
+  resume       Resume a round that is held.
+  approve      Approve the requirements, the design or the tasks of an item, after the reviewer has read them.
+  merge request Ask for the merge of an item, checked against the integration head.
+  merge done   Record the merge of an item that was made in the integration worktree.
+  delivery merged Record that the delivery was merged, moving integrated items to delivered.
+  show         Print the board of an item, or of a step of the round.
+  status       Show agents, items, waiting questions, locks, events, and what needs attention.
+  view         Serve a read-only local browser page for one or more factory folders.
+  metrics      Print the numbers of the round as Markdown.
+  preflight    Check clean worktree, forbidden local paths, Walden evidence, and factory delivery checks.
+  validate-ci  Validate every specification in a worktree with the Walden version pinned by its CI.
+  lock         Run a command while holding an exclusive resource lock, or recover or clear a dirty lock.
+  close        Close a round: keep RETRO.md, PLAN.md, and numbers.txt, inspect wt/, and remove confirmed worktrees.
+  worktree main Create or update the detached _main worktree for a repository.
+  worktree add Create a worktree for a feature on a fresh untracked branch.
+  worktree integration Create the local-only _integration worktree for a repository.
+  worktree list List all git worktrees under wt/ with branch, commit, and dirty count.
+  notify       Notify the operator through Herdr, desktop notification, or bell.
+  agents up    Start every enabled agent of team.tsv in Herdr panes.
+  agents add   Start an agent from team.tsv, or clone another row under a new name.
+  agents remove Close an agent's recorded pane and disable its row in team.tsv.
+  agents list  List every row of team.tsv with its recorded pane and live Herdr state.
+  agents kinds List the agent CLIs known to factory agents.
+  init         Create a round folder, manage a product factory folder, or adopt files from a round.
+  help         List the commands that a role runs, each with an example.
+  inbox        Print what is new for you, and remember it as shown.
+  wait         Wait until something concerns you, print it and end.

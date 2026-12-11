@@ -23,12 +23,20 @@ const preparation = "preparation"
 // Walden or git as an option.
 var featureForm = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+func init() {
+	register(itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand)
+}
+
 var itemAddCommand = Command{
 	Path: []string{"item", "add"},
 	Usage: "item add <id> --title <title> --kind <kind> --source <source> --worktree <repo>=<path>... " +
 		"[--feature <feature>] [--branch <branch>] [--base <ref>] [--scope <scope>] [--factory <folder>]",
-	Help: "Add a work item with its worktrees.",
-	Args: [2]int{1, 1},
+	Help:  "Add a work item with its worktrees.",
+	Args:  [2]int{1, 1},
+	Roles: []string{orchestrator},
+	Example: `factory item add A --title "The log" --kind feature --feature event-log --source "plan, row 1" ` +
+		`--worktree walden-factory=wt/walden-factory/event-log`,
+	Order: 50,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "title", "the title", "kind", "feature, revision, reproduce-first or maintenance",
 			"feature", "the Walden feature", "source", "where the item comes from", "scope", "its scope",
@@ -154,8 +162,11 @@ var assignCommand = Command{
 	Path: []string{"assign"},
 	Usage: "assign [<item>] --to <agent or role> --step <step> [--on <subject>] [--commit [<repo>=]<sha>]... " +
 		"[--text <text> | --file <path>] [--factory <folder>]",
-	Help: "Give a step of an item, or of the round, to an agent.",
-	Args: [2]int{0, 1},
+	Help:    "Give a step of an item, or of the round, to an agent.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{orchestrator},
+	Example: `factory assign A --to reviewer --step round0 --on design --commit 66fed9d`,
+	Order:   60,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "to", "an agent, or a role that one agent has", "step", "the step",
 			"on", "requirements, design, tasks or code")
@@ -302,10 +313,16 @@ func (c *Context) held(command string) (scope, string, error) {
 }
 
 var doneCommand = Command{
-	Path:  []string{"done"},
-	Usage: "done [<item>] --step <step> [--commit [<repo>=]<sha>]... [--text <text> | --file <path>] [--factory <folder>]",
-	Help:  "Close the step that you hold.",
-	Args:  [2]int{0, 1},
+	Path:    []string{"done"},
+	Usage:   "done [<item>] --step <step> [--commit [<repo>=]<sha>]... [--text <text> | --file <path>] [--factory <folder>]",
+	Help:    "Close the step that you hold.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{holder},
+	Example: `factory done A --step design --commit 66fed9d --text "The design, ready for round 0."`,
+	ByRole: map[string]RoleExample{
+		tester: {Usage: "done --step test [--text <text> | --file <path>]", Call: `factory done --step test --text "3/0/1"`},
+	},
+	Order: 70,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "step", "the step that you hold")
 		fs.Var(&list{}, "commit", "a commit of the scope, as [<repo>=]<sha>; may be repeated")
@@ -344,10 +361,19 @@ var doneCommand = Command{
 }
 
 var blockedCommand = Command{
-	Path:  []string{"blocked"},
-	Usage: "blocked [<item>] --reason <reason> [--step <step>] [--text <text> | --file <path>] [--factory <folder>]",
-	Help:  "Say why you cannot go on with the step that you hold.",
-	Args:  [2]int{0, 1},
+	Path:    []string{"blocked"},
+	Usage:   "blocked [<item>] --reason <reason> [--step <step>] [--text <text> | --file <path>] [--factory <folder>]",
+	Help:    "Say why you cannot go on with the step that you hold.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{holder},
+	Example: `factory blocked A --reason "the proof of a criterion cannot run"`,
+	ByRole: map[string]RoleExample{
+		tester: {
+			Usage: "blocked --step test --reason <reason> [--text <text> | --file <path>]",
+			Call:  `factory blocked --step test --reason "the build does not start"`,
+		},
+	},
+	Order: 80,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "step", "the step that you hold", "reason", "why, in a line")
 		textOptions(fs)
@@ -374,10 +400,23 @@ var blockedCommand = Command{
 }
 
 var pausedCommand = Command{
-	Path:  []string{"paused"},
-	Usage: "paused [<item>] (--text <handover> | --file <path>) [--step <step>] [--commit [<repo>=]<sha>]... [--factory <folder>]",
-	Help:  "Put the step that you hold on hold, with a handover.",
-	Args:  [2]int{0, 1},
+	Path:    []string{"paused"},
+	Usage:   "paused [<item>] (--text <handover> | --file <path>) [--step <step>] [--commit [<repo>=]<sha>]... [--factory <folder>]",
+	Help:    "Put the step that you hold on hold, with a handover.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{holder},
+	Example: `factory paused A --commit 66fed9d --file handover.md`,
+	ByRole: map[string]RoleExample{
+		reviewer: {
+			Usage: "paused <item> (--text <handover> | --file <path>)",
+			Call:  `factory paused A --text "Read to the third section; the fourth is next."`,
+		},
+		tester: {
+			Usage: "paused --step test (--text <handover> | --file <path>)",
+			Call:  `factory paused --step test --text "Checks 1 to 3 pass; check 4 is next."`,
+		},
+	},
+	Order: 90,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "step", "the step that you hold")
 		fs.Var(&list{}, "commit", "the commit to go on from, as [<repo>=]<sha> (default: the HEAD of each worktree)")

@@ -1,0 +1,398 @@
+=== factory log verify --help ===
+usage: factory log verify [--factory <folder>]
+
+Check every line of the log of the round.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory version --help ===
+usage: factory version [--factory <folder>]
+
+Print the version of the binary.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory note --help ===
+usage: factory note [<item>] [--section <section>] (--text <text> | --file <path>) [--factory <folder>]
+
+Write a note in a section of an item, or of the round.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --section  one of reproduction, spec, implementation, review, handover, log
+  --text  the text
+=== factory signal --help ===
+usage: factory signal <fact> --source <source> [--factory <folder>]
+
+Record a fact about the process, with where it comes from.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --source  where the fact comes from
+=== factory item add --help ===
+usage: factory item add <id> --title <title> --kind <kind> --source <source> --worktree <repo>=<path>... [--feature <feature>] [--branch <branch>] [--base <ref>] [--scope <scope>] [--factory <folder>]
+
+Add a work item with its worktrees.
+
+options:
+  --base  what the branch starts from
+  --branch  the branch of the worktrees (default: the last folder of the first path)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --feature  the Walden feature
+  --kind  feature, revision, reproduce-first or maintenance
+  --scope  its scope
+  --source  where the item comes from
+  --title  the title
+  --worktree  a worktree as <repo>=wt/<repo>/<name>; may be repeated
+=== factory assign --help ===
+usage: factory assign [<item>] --to <agent or role> --step <step> [--on <subject>] [--commit [<repo>=]<sha>]... [--text <text> | --file <path>] [--factory <folder>]
+
+Give a step of an item, or of the round, to an agent.
+
+options:
+  --commit  a commit of the scope, as [<repo>=]<sha>; may be repeated
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --on  requirements, design, tasks or code
+  --step  the step
+  --text  the text
+  --to  an agent, or a role that one agent has
+=== factory done --help ===
+usage: factory done [<item>] --step <step> [--commit [<repo>=]<sha>]... [--text <text> | --file <path>] [--factory <folder>]
+
+Close the step that you hold.
+
+options:
+  --commit  a commit of the scope, as [<repo>=]<sha>; may be repeated
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --step  the step that you hold
+  --text  the text
+=== factory blocked --help ===
+usage: factory blocked [<item>] --reason <reason> [--step <step>] [--text <text> | --file <path>] [--factory <folder>]
+
+Say why you cannot go on with the step that you hold.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --reason  why, in a line
+  --step  the step that you hold
+  --text  the text
+=== factory paused --help ===
+usage: factory paused [<item>] (--text <handover> | --file <path>) [--step <step>] [--commit [<repo>=]<sha>]... [--factory <folder>]
+
+Put the step that you hold on hold, with a handover.
+
+options:
+  --commit  the commit to go on from, as [<repo>=]<sha> (default: the HEAD of each worktree)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --step  the step that you hold
+  --text  the text
+=== factory review submit --help ===
+usage: factory review submit [<item>] --file <round.json> [--factory <folder>]
+
+Record a review round: its findings and the findings that it closes.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a JSON file with round, on, commits, findings and, optionally, delta, closes and text; or -
+=== factory finding leave --help ===
+usage: factory finding leave [<item>] <finding> --reason <reason> [--question <n>] [--factory <folder>]
+
+Leave a finding open on purpose, with the reason.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --question  the number of the question that decided it
+  --reason  why it is left
+=== factory ask --help ===
+usage: factory ask (--file <question.json> [--item <item>] | --approval <item> <phase>) [--factory <folder>]
+
+Ask the assistant or the operator a question, or ask for an approval.
+
+options:
+  --approval  the item whose phase needs an approval
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a JSON file with audience, blocking, question and the other fields of a question; or -
+  --item  the item of the question
+=== factory answer --help ===
+usage: factory answer <n> (--text <answer> | --file <path>) [--by operator] [--changed] [--factory <folder>]
+
+Answer a question.
+
+options:
+  --by  operator, when you carry the operator's word
+  --changed  the answer is not the recommended one
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --text  the text
+=== factory decide --help ===
+usage: factory decide (--text <decision> | --file <path>) [--item <item>] [--by operator] [--factory <folder>]
+
+Record a decision that no question asked for.
+
+options:
+  --by  operator, when you carry the operator's word
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --item  the item of the decision
+  --text  the text
+=== factory drop --help ===
+usage: factory drop <item> (--decision <seq> | --question <n>) [--factory <folder>]
+
+Drop an item, on a decision or an answer.
+
+options:
+  --decision  the seq of the decision
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --question  the number of the answered question
+=== factory hold --help ===
+usage: factory hold (--text <reason> | --file <path>) [--factory <folder>]
+
+Hold the round, with the reason.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --text  the text
+=== factory resume --help ===
+usage: factory resume [--text <text> | --file <path>] [--factory <folder>]
+
+Resume a round that is held.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --text  the text
+=== factory approve --help ===
+usage: factory approve <item> <phase> [--feature <feature>] [--by operator] [--factory <folder>]
+
+Approve the requirements, the design or the tasks of an item, after the reviewer has read them.
+
+options:
+  --by  operator, when you carry the operator's word
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --feature  the Walden feature (default: the item's feature)
+=== factory merge request --help ===
+usage: factory merge request <item> [--factory <folder>]
+
+Ask for the merge of an item, checked against the integration head.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory merge done --help ===
+usage: factory merge done <item> [--repo <repo>] [--factory <folder>]
+
+Record the merge of an item that was made in the integration worktree.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --repo  the repository, when the item has more than one
+=== factory delivery merged --help ===
+usage: factory delivery merged <head> [--outcome <text>] [--link <url>] [--text <text> | --file <path>] [--factory <folder>]
+
+Record that the delivery was merged, moving integrated items to delivered.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --file  a file that holds the text, or - for standard input
+  --link  pull request or release URL
+  --outcome  short outcome of the delivery
+  --text  the text
+=== factory show --help ===
+usage: factory show (<item> | --step <integration|test>) [--factory <folder>]
+
+Print the board of an item, or of a step of the round.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --step  a step of the round, in place of an item
+=== factory status --help ===
+usage: factory status [--json] [--for operator|assistant] [--factory <folder>]
+
+Show agents, items, waiting questions, locks, events, and what needs attention.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --for  show only questions for operator or assistant
+  --json  print the reading as format 1 JSON
+=== factory view --help ===
+usage: factory view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]
+
+Serve a read-only local browser page for one or more factory folders.
+
+options:
+  --every  refresh interval in seconds, >= 1 (default 20; 1 clamps to 2)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --open  open the view URL in the browser
+  --port  loopback port on 127.0.0.1, 0..65535 (default 4780; 0 picks a free port)
+=== factory metrics --help ===
+usage: factory metrics [--factory <folder>]
+
+Print the numbers of the round as Markdown.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory preflight --help ===
+usage: factory preflight <worktree> [<feature> ... | --all] [--factory <folder>]
+
+Check clean worktree, forbidden local paths, Walden evidence, and factory delivery checks.
+
+options:
+  --all  check Walden release evidence for the whole repository
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory validate-ci --help ===
+usage: factory validate-ci <worktree> [<version>] [--factory <folder>]
+
+Validate every specification in a worktree with the Walden version pinned by its CI.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory lock --help ===
+usage: factory lock <resource> [--timeout <sec>] [--run-timeout <sec>] [--poll <sec>] -- <command...> | lock <resource> (--recover | --clear) [--factory <folder>]
+
+Run a command while holding an exclusive resource lock, or recover or clear a dirty lock.
+
+options:
+  --clear  free a dirty or stale lock without running any hook
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --poll  fallback polling and status interval in whole seconds (at least 1)
+  --recover  run the dead holder's post hook from its factory and free a dirty lock
+  --run-timeout  maximum whole seconds to let the command run (0 = unlimited)
+  --timeout  maximum whole seconds to wait for the lock (0 = unlimited)
+=== factory close --help ===
+usage: factory close [--product <product-dir>] [--remove-merged] [--factory <folder>]
+
+Close a round: keep RETRO.md, PLAN.md, and numbers.txt, inspect wt/, and remove confirmed worktrees.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --product  product folder to receive kept round files (default: state/origin)
+  --remove-merged  remove unneeded worktrees listed by the previous run (while telemetry is enabled, open Claude Code sessions are named on stderr so their cost reaches the export of the second run after stopping the agents)
+=== factory worktree main --help ===
+usage: factory worktree main <repo> <checkout> [--base <ref>] [--factory <folder>]
+
+Create or update the detached _main worktree for a repository.
+
+options:
+  --base  base ref (default: remote HEAD or <remote>/main)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory worktree add --help ===
+usage: factory worktree add <repo> <checkout> <feature> [--base <ref>] [--branch <name>] [--factory <folder>]
+
+Create a worktree for a feature on a fresh untracked branch.
+
+options:
+  --base  base ref (default: remote HEAD or <remote>/main)
+  --branch  branch name (default: [<BRANCH_PREFIX>/]<feature>)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory worktree integration --help ===
+usage: factory worktree integration <repo> <checkout> [--base <ref>] [--branch <name>] [--factory <folder>]
+
+Create the local-only _integration worktree for a repository.
+
+options:
+  --base  base ref (default: remote HEAD or <remote>/main)
+  --branch  branch name (default: [<BRANCH_PREFIX>/]integration-<slug(ROUND)>)
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory worktree list --help ===
+usage: factory worktree list [--factory <folder>]
+
+List all git worktrees under wt/ with branch, commit, and dirty count.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory notify --help ===
+usage: factory notify <title> [<body>] [--factory <folder>]
+
+Notify the operator through Herdr, desktop notification, or bell.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory agents up --help ===
+usage: factory agents up [--dry-run] [--factory <folder>]
+
+Start every enabled agent of team.tsv in Herdr panes.
+
+options:
+  --dry-run  print the Herdr commands without starting any agent
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory agents add --help ===
+usage: factory agents add <name> [--like <other>] [--dry-run] [--factory <folder>]
+
+Start an agent from team.tsv, or clone another row under a new name.
+
+options:
+  --dry-run  print the Herdr command without starting the agent
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --like  name of an existing agent in team.tsv to copy
+=== factory agents remove --help ===
+usage: factory agents remove <name> [--force] [--factory <folder>]
+
+Close an agent's recorded pane and disable its row in team.tsv.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --force  close the pane even if the agent is working
+=== factory agents list --help ===
+usage: factory agents list [--factory <folder>]
+
+List every row of team.tsv with its recorded pane and live Herdr state.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory agents kinds --help ===
+usage: factory agents kinds [--json] [--factory <folder>]
+
+List the agent CLIs known to factory agents.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --json  print the known CLIs as JSON
+=== factory init --help ===
+usage: factory init <factory-dir> [--name <round>] [--prefix <prefix>] [--update-scripts] [--product <product-dir> [--as-it-is] [--with-open-rounds]] [--skill <dir>] | init --new-product <product-dir> [--from <factory-dir> [--take <path>]...] | init --take <path>... [--update] --from <factory-dir> --product <product-dir> | init --update-product <product-dir>
+
+Create a round folder, manage a product factory folder, or adopt files from a round.
+
+options:
+  --as-it-is  start a round on product files even when skill templates are newer or older
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --from  source round folder for --new-product or --take
+  --name  round name (default: folder base name)
+  --new-product  create a new product factory folder
+  --prefix  agent name prefix (lowercase letters, digits, hyphens, at most 12 chars)
+  --product  product factory folder
+  --skill  skill folder holding assets/factory (default: derived from binary path)
+  --take  relative file path in --from to adopt (repeatable)
+  --update  replace existing product files during --take
+  --update-product  three-way merge skill template updates into a product factory folder
+  --update-scripts  refresh bin/ scripts and bin/factory without modifying templates
+  --with-open-rounds  start a round even when .open-rounds lists another unclosed round
+=== factory help --help ===
+usage: factory help <orchestrator|spec|implementer|reviewer|tester|assistant> [--factory <folder>]
+
+List the commands that a role runs, each with an example.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+=== factory inbox --help ===
+usage: factory inbox [--since <seq>] [--factory <folder>]
+
+Print what is new for you, and remember it as shown.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --since  print again what is for you after this seq, and remember nothing
+=== factory wait --help ===
+usage: factory wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>] [--factory <folder>]
+
+Wait until something concerns you, print it and end.
+
+options:
+  --factory  the factory folder (default: the parent of the folder of the binary)
+  --limit  the most seconds to wait, 1 to 86400 (default 3600)
+  --question-age  minutes a blocking question may be open, 1 to 1440 (the assistant only, default 30)
+  --stall  minutes an agent that holds a step may be free, 1 to 1440 (orchestrator 20, assistant 45)

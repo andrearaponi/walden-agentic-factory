@@ -11,6 +11,7 @@ import (
 const (
 	orchestrator = "orchestrator"
 	specRole     = "spec"
+	implementer  = "implementer"
 	reviewer     = "reviewer"
 	tester       = "tester"
 
@@ -19,62 +20,31 @@ const (
 )
 
 // roles are the roles that `factory help` knows.
-var roles = []string{orchestrator, specRole, "implementer", reviewer, tester, assistant}
+var roles = []string{orchestrator, specRole, implementer, reviewer, tester, assistant}
 
-var permissions = map[string][]string{
-	"item add":             {orchestrator},
-	"assign":               {orchestrator},
-	"done":                 {holder},
-	"blocked":              {holder},
-	"paused":               {holder},
-	"note":                 {anyone},
-	"signal":               {anyone},
-	"review submit":        {reviewer},
-	"finding leave":        {reviewer, orchestrator},
-	"ask":                  {orchestrator},
-	"answer":               {assistant},
-	"decide":               {assistant},
-	"drop":                 {orchestrator},
-	"hold":                 {assistant, orchestrator},
-	"resume":               {assistant, orchestrator},
-	"approve":              {assistant, specRole},
-	"merge request":        {orchestrator},
-	"merge done":           {assistant},
-	"delivery merged":      {assistant},
-	"inbox":                {anyone},
-	"wait":                 {anyone},
-	"show":                 {anyone},
-	"status":               {anyone},
-	"view":                 {anyone},
-	"metrics":              {anyone},
-	"preflight":            {anyone},
-	"validate-ci":          {anyone},
-	"lock":                 {anyone},
-	"close":                {assistant},
-	"worktree main":        {orchestrator, assistant},
-	"worktree add":         {orchestrator, assistant},
-	"worktree integration": {orchestrator, assistant},
-	"worktree list":        {orchestrator, assistant},
-	"notify":               {orchestrator, assistant},
-	"agents up":            {assistant},
-	"agents add":           {assistant},
-	"agents remove":        {assistant},
-	"agents list":          {anyone},
-	"agents kinds":         {assistant},
-	"init":                 {assistant},
-	"help":                 {anyone},
+func rolesOf(command string) []string {
+	if c := findCommand(command); c != nil {
+		return c.Roles
+	}
+	return nil
 }
 
-// admits says whether some actor of a role may run a command. Any agent of the
-// factory can be given a step, and the assistant none.
-func admits(command, role string) bool {
-	for _, admitted := range permissions[command] {
+// admitsRoles says whether some actor of a role may run a command with these
+// admitted roles. Any agent of the factory can be given a step, and the
+// assistant none.
+func admitsRoles(admitted []string, role string) bool {
+	for _, a := range admitted {
 		switch {
-		case admitted == anyone, admitted == role, admitted == holder && role != assistant:
+		case a == anyone, a == role, a == holder && role != assistant:
 			return true
 		}
 	}
 	return false
+}
+
+// admits says whether some actor of a role may run a command.
+func admits(command, role string) bool {
+	return admitsRoles(rolesOf(command), role)
 }
 
 // caller resolves who runs a command and refuses an actor whose role may not
@@ -83,7 +53,7 @@ func (c *Context) caller(command string) error {
 	if err := c.resolveActor(); err != nil {
 		return err
 	}
-	admitted := permissions[command]
+	admitted := rolesOf(command)
 	for _, a := range admitted {
 		switch {
 		case a == anyone, a == holder:
@@ -94,12 +64,7 @@ func (c *Context) caller(command string) error {
 			return nil
 		}
 	}
-	who := strings.Join(admitted, " or ")
-	if who != assistant {
-		who = "the " + who
-	} else {
-		who = "the " + assistant
-	}
+	who := "the " + strings.Join(admitted, " or ")
 	return RefuseNext(c.help(), "factory %s: only %s runs it, and you are %s", command, who, c.actor.name)
 }
 

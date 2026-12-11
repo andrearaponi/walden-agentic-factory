@@ -169,7 +169,7 @@ func TestCommands_R11_AC4_HelpWithExamples(t *testing.T) {
 func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 	f := newFixture(t)
 	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"}
-	for role, want := range map[string][]string{
+	wantByRole := map[string][]string{
 		"orchestrator": {"item add", "assign", "done", "blocked", "paused", "note", "signal", "finding leave",
 			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock",
 			"worktree main", "worktree add", "worktree integration", "worktree list", "notify", "agents list", "help"},
@@ -182,9 +182,34 @@ func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 			"delivery merged", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "close",
 			"worktree main", "worktree add", "worktree integration", "worktree list", "notify",
 			"agents up", "agents add", "agents remove", "agents list", "agents kinds", "init", "help"},
-	} {
-		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)
+	}
+	// known is the set of commands present in 0.6.0 (including log verify and
+	// version, which have no role and must never appear in factory help).
+	// Commands registered later in their own files are checked below against
+	// their declared Roles without editing this test.
+	known := map[string]bool{"log verify": true, "version": true}
+	for _, list := range wantByRole {
+		for _, name := range list {
+			known[name] = true
+		}
+	}
+	for role, want := range wantByRole {
+		got, _, _ := listed(t, f, role)
+		var gotKnown []string
+		for _, name := range got {
+			if known[name] {
+				gotKnown = append(gotKnown, name)
+			}
+		}
+		if !reflect.DeepEqual(gotKnown, want) {
+			t.Errorf("%s:\n%v\nwant\n%v", role, gotKnown, want)
+		}
+		for _, c := range commands {
+			name := commandName(c)
+			inHelp := contains(got, name)
+			if inHelp != admitsRoles(c.Roles, role) {
+				t.Errorf("%s, %q: listed=%v, admits=%v", role, name, inHelp, admitsRoles(c.Roles, role))
+			}
 		}
 	}
 }
