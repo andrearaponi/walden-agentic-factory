@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-11T21:29:13Z
-last_modified: 2026-12-11T21:29:13Z
-approved_fingerprint: sha256:dd4e3d2ab7cc12d168ef75150d8c1167639a5320d93153ddcc1d624d1b2e5f0a
+status: in-review
+approved_at: 
+last_modified: 2026-12-11T22:46:15Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -17,7 +17,7 @@ Stage 3 of the Go runtime moves the lock and setup scripts into `bin/factory`. T
 
 In 0.6.0, `factory init` copies its own executable into `<factory-dir>/bin/factory` instead of compiling Go during round setup, and refuses a product folder whose files reference removed skill scripts.
 
-**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts (`telemetry.py`, `session-costs.py`, and the 15 `telemetry_*.py` modules), replacing them with Go commands of `bin/factory` (`otel-core-and-exporter`, `agent-session-tracing`, `factory-metrics-and-lifecycle`, `script-event-hooks`, `factory-costs`). Those 17 files join the retired-script catalog (`R4.AC1`, 32 entries total) so `factory init --product` refuses product files naming any of them (`R4.AC2`) and shadow checks refuse them (`R3.AC3`). `R2.AC6`, `R3.AC3`, `R7.AC6`, and `C3` no longer expect Python scripts in `<skill>/scripts/` or `<factory-dir>/bin/`. All other requirements of `factory-setup` stay unchanged.
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts (`telemetry.py`, `session-costs.py`, and the 15 `telemetry_*.py` modules), leaving zero tracked files in `scripts/` and replacing them with Go commands of `bin/factory` (`otel-core-and-exporter`, `agent-session-tracing`, `factory-metrics-and-lifecycle`, `script-event-hooks`, `factory-costs`). Those 17 files join the retired-script catalog (`R4.AC1`, 32 entries total) so `factory init --product` refuses product files naming any of them (`R4.AC2`) and shadow checks refuse them (`R3.AC3`). `R2.AC6`, `R3.AC3`, `R7.AC6`, `R8.AC1`, `R8.AC3`, and `C3` no longer require tracked Python files in `scripts/` (with `install.sh` archiving `scripts` when `HEAD:scripts` exists, creating `<dest>/scripts` before building `./cmd/factory` into `<dest>/scripts/factory`, and refusing a commit with neither `HEAD:scripts` nor `HEAD:cmd/factory`). All other requirements of `factory-setup` stay unchanged.
 
 In this document:
 
@@ -203,12 +203,12 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R8.AC1` `install.sh` SHALL remain a Bash 3.2+ script that archives `SKILL.md`, `assets`, `references`, and `scripts` from `HEAD`, builds `./cmd/factory` from `HEAD` into `<dest>/scripts/factory` with `GOFLAGS=-mod=readonly`, `GOWORK=off`, `CGO_ENABLED=0`, `-trimpath`, and `-buildvcs=false`, swaps `<dest>` atomically with rollback on failure, and refuses unsafe `<dest>` or Claude symlink targets without modifying them.
-   - Acceptance check: running `tests/install.test.sh` against a scratch `HOME` passes all installation, Go build isolation, rollback, and refusal checks without touching the real user `HOME`.
+1. `R8.AC1` `install.sh` SHALL remain a Bash 3.2+ script that archives `SKILL.md`, `assets`, and `references` from `HEAD` along with `HEAD:scripts` for commits that contain it, refuses a commit that has neither `HEAD:scripts` nor `HEAD:cmd/factory`, creates `<dest>/scripts` and builds `./cmd/factory` from `HEAD` into `<dest>/scripts/factory` with `GOFLAGS=-mod=readonly`, `GOWORK=off`, `CGO_ENABLED=0`, `-trimpath`, and `-buildvcs=false` for commits containing `HEAD:cmd/factory`, swaps `<dest>` atomically with rollback on failure, and refuses unsafe `<dest>` or Claude symlink targets without modifying them.
+   - Acceptance check: running `tests/install.test.sh` against a scratch `HOME` passes all installation (both Go-only commits without `HEAD:scripts` and legacy pre-Go commits with `HEAD:scripts`), neither-`scripts`-nor-`cmd/factory` refusal, Go build isolation, rollback, and refusal checks without touching the real user `HOME`.
 2. `R8.AC2` WHEN `install.sh` checks for uncommitted source changes in the repository, `install.sh` SHALL include `skill.go` alongside `SKILL.md`, `assets`, `references`, `scripts`, `go.mod`, `cmd`, and `internal` in its notice.
    - Acceptance check: modifying `skill.go` without committing causes `install.sh` to print the uncommitted-changes notice while still installing `HEAD`.
-3. `R8.AC3` WHEN `scripts/factory init <factory-dir> --name <round> --prefix <prefix>` is invoked from an installation produced by `install.sh` with `go` absent from `PATH`, the command SHALL create `<factory-dir>` with `bin/factory` and runtime scripts such that `<factory-dir>/bin/factory status` exits 0.
-   - Acceptance check: installing into a scratch `HOME` with `install.sh`, stripping `go` from `PATH`, running `<dest>/scripts/factory init`, and running `<factory-dir>/bin/factory status` all exit 0.
+3. `R8.AC3` WHEN `scripts/factory init <factory-dir> --name <round> --prefix <prefix>` is invoked from an installation produced by `install.sh` with `go` absent from `PATH`, the command SHALL create `<factory-dir>` with `bin/factory` (and any eligible regular files from `<skill>/scripts/`) such that `<factory-dir>/bin/factory status` exits 0.
+   - Acceptance check: installing into a scratch `HOME` with `install.sh` (even when the repository has no `scripts/` directory), stripping `go` from `PATH`, running `<dest>/scripts/factory init`, and running `<factory-dir>/bin/factory status` all exit 0.
 
 ## Non-Functional Requirements
 
