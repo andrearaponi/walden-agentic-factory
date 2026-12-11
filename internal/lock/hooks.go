@@ -94,12 +94,19 @@ if [ "$_wl_phase" = run ]; then
         exec 5<&-
         printf 'cmd_pid %s\n' "$_wl_cmd_pid" >&3
       fi
+      _wl_prev_rc=""
       while :; do
         _wl_sig=""
         _wl_rc=0
         wait "$_wl_cmd_pid" 2>/dev/null || _wl_rc=$?
         if [ -z "$_wl_sig" ]; then
+          if [ "$_wl_rc" -eq 127 ] && [ -n "$_wl_prev_rc" ]; then
+            _wl_rc=$_wl_prev_rc
+          fi
           break
+        fi
+        if [ "$_wl_rc" -ne 127 ] || [ -z "$_wl_prev_rc" ]; then
+          _wl_prev_rc=$_wl_rc
         fi
       done
       printf 'done %s\n' "$_wl_rc" >&3
@@ -202,6 +209,13 @@ loop:
 			}
 			switch {
 			case line == "pre_ok":
+				if !r.interrupted {
+					if sig, ok := r.checkPendingSignal(false); ok {
+						r.interrupted = true
+						lastSig = sig
+						exitCode = holdSignalExitCode(sig)
+					}
+				}
 				if r.interrupted {
 					r.ignoreSignals()
 					sigCh = nil
@@ -212,7 +226,13 @@ loop:
 				}
 			case strings.HasPrefix(line, "pre_failed "):
 				if !r.interrupted {
-					exitCode = 70
+					if sig, ok := r.checkPendingSignal(false); ok {
+						r.interrupted = true
+						lastSig = sig
+						exitCode = holdSignalExitCode(sig)
+					} else {
+						exitCode = 70
+					}
 				}
 				r.ignoreSignals()
 				sigCh = nil
@@ -239,7 +259,18 @@ loop:
 				inCmd = false
 				timeoutCh = nil
 				if !r.interrupted && !r.timedOut {
-					exitCode = rc
+					if sig, ok := r.checkPendingSignal(isHandledSignalCode(rc)); ok {
+						r.interrupted = true
+						lastSig = sig
+						exitCode = holdSignalExitCode(sig)
+						r.ignoreSignals()
+						sigCh = nil
+						if pgid > 0 {
+							r.endGroup(pgid, nil, nil)
+						}
+					} else {
+						exitCode = rc
+					}
 				}
 				if pgid > 0 {
 					_ = os.Remove(filepath.Join(r.lockPath, "group"))
@@ -284,6 +315,13 @@ loop:
 						exitCode = holdSignalExitCode(sig)
 						r.ignoreSignals()
 						sigCh = nil
+					}
+				}
+				if !r.interrupted {
+					if sig, ok := r.checkPendingSignal(false); ok {
+						r.interrupted = true
+						lastSig = sig
+						exitCode = holdSignalExitCode(sig)
 					}
 				}
 				_ = os.Remove(filepath.Join(r.lockPath, "group"))

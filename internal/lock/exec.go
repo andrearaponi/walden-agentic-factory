@@ -42,6 +42,11 @@ func (r *runner) executeNoHooks() int {
 		select {
 		case err := <-waitCh:
 			code = exitCodeFromWait(cmd.ProcessState, err)
+			if sig, ok := r.checkPendingSignal(isHandledSignalCode(code)); ok {
+				r.interrupted = true
+				code = holdSignalExitCode(sig)
+			}
+			r.ignoreSignals()
 		case sig := <-r.sigCh:
 			r.interrupted = true
 			r.ignoreSignals()
@@ -82,8 +87,16 @@ func (r *runner) executeNoHooksWithTimeout() int {
 
 		select {
 		case err := <-waitCh:
-			_ = os.Remove(groupPath)
 			code = exitCodeFromWait(cmd.ProcessState, err)
+			if sig, ok := r.checkPendingSignal(isHandledSignalCode(code)); ok {
+				r.interrupted = true
+				code = holdSignalExitCode(sig)
+				r.ignoreSignals()
+				r.endGroup(pgid, nil, nil)
+			} else {
+				r.ignoreSignals()
+			}
+			_ = os.Remove(groupPath)
 		case <-timeoutCh:
 			_ = os.WriteFile(filepath.Join(r.lockPath, "timed-out"), []byte("1\n"), 0o644)
 			sec := int(r.opts.RunTimeout / time.Second)
@@ -107,6 +120,13 @@ func (r *runner) executeNoHooksWithTimeout() int {
 				}
 			}
 		timeoutDone:
+			if !r.interrupted {
+				if sig, ok := r.checkPendingSignal(false); ok {
+					r.interrupted = true
+					code = holdSignalExitCode(sig)
+				}
+			}
+			r.ignoreSignals()
 			_ = os.Remove(groupPath)
 			if !r.interrupted {
 				r.timedOut = true
@@ -159,6 +179,38 @@ func exitCodeFromWait(ps *os.ProcessState, err error) int {
 		return 0
 	}
 	return 1
+}
+
+const signalSettleWindow = 100 * time.Millisecond
+
+func isHandledSignalCode(code int) bool {
+	return code == 129 || code == 130 || code == 143
+}
+
+// checkPendingSignal drains any already-buffered signal from r.sigCh and, when
+// settle is true under real OS signal delivery (r.ownSigCh != nil), waits up to
+// signalSettleWindow for os/signal to forward a co-delivered signal that
+// arrived with the command's own termination.
+func (r *runner) checkPendingSignal(settle bool) (os.Signal, bool) {
+	if r.sigCh == nil {
+		return nil, false
+	}
+	select {
+	case sig := <-r.sigCh:
+		return sig, true
+	default:
+	}
+	if !settle || r.ownSigCh == nil {
+		return nil, false
+	}
+	timer := time.NewTimer(signalSettleWindow)
+	defer timer.Stop()
+	select {
+	case sig := <-r.sigCh:
+		return sig, true
+	case <-timer.C:
+		return nil, false
+	}
 }
 
 func holdSignalExitCode(sig os.Signal) int {
