@@ -35,7 +35,7 @@ func TestSessions_Commands_LexerAndComments(t *testing.T) {
 		{`f=${w##*:}; git log`, "git"},
 		{"cat <<EOF\ngit status\nEOF", "other"},
 		{"cat <<- 'EOF'\n\tgit status\n\tEOF\nwalden status feat", "walden"},
-		{`cat <<< "hello"; git status`, "git"}, // <<< here-string must NOT open heredoc
+		{"cat <<< \"hello\"\ngit status", "git"}, // multiline <<< here-string must NOT swallow line 2
 	}
 	for _, tc := range cases {
 		toks := CommandTokens(tc.cmd)
@@ -110,6 +110,13 @@ func TestSessions_Commands_DispatchRunsCD(t *testing.T) {
 	if !reflect.DeepEqual(runsVar, wantVar) {
 		t.Fatalf("var+heredoc runs = %+v, want %+v", runsVar, wantVar)
 	}
+
+	// Finding 1.4: residual $ or backtick command substitution rejects digest expansion -> "".
+	runsSub := DispatchRuns(CommandTokens("herdr agent prompt wf-spec \"$(date)\"; herdr agent prompt wf-impl \"`date`\""), "/f")
+	wantSub := []DispatchRun{{Agent: "wf-spec", Digest: ""}, {Agent: "wf-impl", Digest: ""}}
+	if !reflect.DeepEqual(runsSub, wantSub) {
+		t.Fatalf("command-substitution runs = %+v, want %+v", runsSub, wantSub)
+	}
 }
 
 func TestSessions_Commands_KindSkillsFailures(t *testing.T) {
@@ -131,7 +138,12 @@ func TestSessions_Commands_KindSkillsFailures(t *testing.T) {
 		{"walden status feat", "walden"},
 		{"herdr agent prompt wf-spec go", "herdr"},
 		{"env -i A=1 timeout --kill-after=5 30 git log", "git"},
+		{`bash -lc git`, "other"},
 		{`bash -lc "git status"`, "other"},
+		{"> git echo a", "other"},
+		{"X=1 command exec nohup time -p walden status", "walden"},
+		{"other/run.sh", "other"},
+		{"{ lint.sh; }", "other"},
 		{"for git in a b; do echo; done", "other"},
 		{"bin/factory status", "other"},
 		{"ls -la", "other"},
@@ -188,6 +200,11 @@ func TestSessions_Commands_KindSkillsFailures(t *testing.T) {
 	fTok := ToolFailure("pi", "bash", longLine, cleaner)
 	if fTok.Message != strings.Repeat("a", 240)+"[REDACTED]" || strings.Contains(fTok.Message, "gh"+"p_") {
 		t.Fatalf("256-rune boundary redaction failed: %q", fTok.Message)
+	}
+	// Finding 1.4: >18-digit exit code (19 digits fitting in int64) must yield Code==nil and Type=="unknown".
+	fHuge := ToolFailure("pi", "bash", "Command exited with code 1000000000000000000", nil)
+	if fHuge.Code != nil || fHuge.Type != "unknown" {
+		t.Fatalf("19-digit exit code = %+v, want Code=nil Type=unknown", fHuge)
 	}
 
 	// ModelFailure metadata & full.

@@ -79,6 +79,98 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 		}
 	}
 
+	// 2b. Finding 1.2: Claude file crossing BatchRecords (500) ON a new held 2-part assistant response (no user line between)
+	//     exercises checkpoint rollback in ReadSessionBatch without splitting or dropping part 1 of the boundary response.
+	eHeldSplit := newTestEnv(t)
+	eHeldSplit.env["FACTORY_OTEL_CAPTURE"] = "full"
+	var hLines []string
+	// Each iteration without a user line between responses emits gen_ai.chat + agent.turn (2 records) when the next assistant starts;
+	// 250 prior responses = 500 records emitted right as response 250's first part becomes held!
+	for i := 0; i < 251; i++ {
+		ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i*2) * time.Second)
+		if i == 250 {
+			// Boundary response spans TWO parts: rollback MUST re-read part 1 so completion is "BOUND_P1\nBOUND_P2".
+			hLines = append(hLines,
+				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m250","model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"BOUND_P1"}]}}`, ts.Format(time.RFC3339)),
+				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m250","model":"cm","usage":{"output_tokens":7},"content":[{"type":"text","text":"BOUND_P2"}]}}`, ts.Add(time.Second).Format(time.RFC3339)),
+			)
+		} else {
+			hLines = append(hLines,
+				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m%d","model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"r%d"}]}}`, ts.Format(time.RFC3339), i, i),
+			)
+		}
+	}
+	hLines = append(hLines, `{"type":"user","sessionId":"hs","timestamp":"2026-01-01T00:20:00Z","message":{"role":"user","content":"done"}}`)
+	eHeldSplit.writeClaude("held-split.jsonl", strings.Join(hLines, "\n")+"\n")
+	if err := eHeldSplit.export(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(eHeldSplit.collector.Requests()) < 2 {
+		t.Fatalf("held-split expected >= 2 batch requests, got %d", len(eHeldSplit.collector.Requests()))
+	}
+	hsChats := spansByName(eHeldSplit.collector.Spans(), "gen_ai.chat")
+	if len(hsChats) != 251 {
+		t.Fatalf("held-split got %d chats, want 251", len(hsChats))
+	}
+	foundBound := false
+	for _, sp := range hsChats {
+		if rid, _ := attrStr(sp, "gen_ai.response.id"); rid == "m250" {
+			foundBound = true
+			if comp, _ := attrStr(sp, "factory.completion"); comp != "BOUND_P1\nBOUND_P2" {
+				t.Fatalf("boundary held response m250 completion = %q, want BOUND_P1\\nBOUND_P2", comp)
+			}
+		}
+	}
+	if !foundBound {
+		t.Fatalf("boundary held response m250 missing")
+	}
+
+	// 2c. Finding 2.1: full-capture pi file with <500 records but >4 MiB content splits on BatchBytes
+	//     and checkpoints cursors.json after batch 1 (proven via SetStatuses(200, 503)).
+	eBytes := newTestEnv(t)
+	eBytes.env["FACTORY_OTEL_CAPTURE"] = "full"
+	chunk64K := strings.Repeat("B", 65536)
+	var bLines []string
+	for i := 0; i < 80; i++ {
+		bLines = append(bLines, fmt.Sprintf(
+			`{"type":"message","id":"b%d","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","timestamp":%d,"durationMs":10,"usage":{"output":5},"content":[{"type":"text","text":%q}]}}`,
+			i, 1767225601000+i*100, chunk64K,
+		))
+	}
+	bigPath := eBytes.writePi("bigbytes.jsonl", strings.Join(bLines, "\n")+"\n")
+	realBig, _ := filepath.EvalSymlinks(bigPath)
+	bigInfo, err := os.Stat(realBig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eBytes.collector.SetStatuses(200, 503)
+	if err := eBytes.export(false); err == nil {
+		t.Fatalf("expected error on batch 2 503")
+	}
+	curMid, err := telemetry.LoadCursors(filepath.Join(eBytes.factory, "state", "telemetry"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	midOff := curMid.Sources[realBig].Offset
+	if midOff <= 0 || midOff >= bigInfo.Size() {
+		t.Fatalf("ReadSessionBatch must checkpoint cursors.json mid-file on BatchBytes: offset=%d, size=%d", midOff, bigInfo.Size())
+	}
+	eBytes.collector.SetStatuses(200)
+	if err := eBytes.export(false); err != nil {
+		t.Fatalf("retry after 503 failed: %v", err)
+	}
+	if len(eBytes.collector.Requests()) < 3 {
+		t.Fatalf("BatchBytes split + retry expected >= 3 HTTP requests, got %d", len(eBytes.collector.Requests()))
+	}
+	// Count unique gen_ai.chat spanIds delivered across batch 1 (200) + retry batch 2 (200) — must be all 80.
+	uniqueChats := map[string]bool{}
+	for _, sp := range spansByName(eBytes.collector.Spans(), "gen_ai.chat") {
+		uniqueChats[sp["spanId"].(string)] = true
+	}
+	if len(uniqueChats) != 80 {
+		t.Fatalf("BatchBytes split + retry delivered %d unique chats, want 80", len(uniqueChats))
+	}
+
 	// 3. Upgrade 10-field "first" cursor + append 1 response -> only appended response exported.
 	eFirst := newTestEnv(t)
 	firstLine := `{"type":"message","id":"r1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m1","timestamp":1767225601000,"durationMs":100,"usage":{"output":5}}}` + "\n"
@@ -126,6 +218,36 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 	}
 	if id, _ := attrStr(hChats[0], "gen_ai.response.id"); id != "appended-hier" {
 		t.Fatalf("hierarchy-cursor upgrade chat id = %q, want appended-hier", id)
+	}
+
+	// 5. Finding 1.4: firstTime OS error on unreadable 0o000 file with a 10-field "first" cursor skips without resetting offset.
+	if os.Geteuid() != 0 {
+		eFirstErr := newTestEnv(t)
+		upPath := eFirstErr.writePi("unreadable-first.jsonl", firstLine+firstLine)
+		realUP, _ := filepath.EvalSymlinks(upPath)
+		upStateDir := filepath.Join(eFirstErr.factory, "state", "telemetry")
+		if err := os.MkdirAll(upStateDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		origOff := len(firstLine)
+		upCursors := fmt.Sprintf(`{"version":1,"sources":{%q:{"offset":%d,"generation":0,"session":{"kind":"pi","conversation":null,"agent":null,"model":"m1","provider":null,"item":null,"prompt":null,"time":"1767225601","calls":[],"last":null}}},"series":{},"tree":{"final":false,"roots_sent":false,"extents":{},"round":null,"dispatches":[]}}`, realUP, origOff)
+		if err := os.WriteFile(filepath.Join(upStateDir, "cursors.json"), []byte(upCursors), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(upPath, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(upPath, 0o644) })
+		if err := eFirstErr.export(false); err != nil {
+			t.Fatalf("export with unreadable first-cursor file failed: %v", err)
+		}
+		curAfter, err := telemetry.LoadCursors(upStateDir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if curAfter.Sources[realUP].Offset != int64(origOff) {
+			t.Fatalf("firstTime OS error reset offset from %d to %d", origOff, curAfter.Sources[realUP].Offset)
+		}
 	}
 }
 
@@ -543,6 +665,15 @@ func TestSessions_R9_AC2_SessionWaitsUntilEndedByNewerFile(t *testing.T) {
 	if len(spansByName(e.collector.Spans(), "agent.session")) != 0 {
 		t.Fatalf("active session must not emit agent.session yet")
 	}
+	// Finding 1.2: second file of the same agent with first == last (2026-01-01T00:00:01Z) MUST NOT end f1 (strict >)!
+	e.collector.Reset()
+	e.writePi("f-eq.jsonl", `{"type":"session_info","name":"wf-x","timestamp":"2026-01-01T00:00:01Z"}`+"\n")
+	if err := e.export(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(spansByName(e.collector.Spans(), "agent.session")) != 0 {
+		t.Fatalf("equal timestamp (first == last) must NOT end f1")
+	}
 	e.collector.Reset()
 	e.writePi("f2.jsonl", strings.Join([]string{
 		`{"type":"session_info","name":"wf-x","timestamp":"2026-01-01T00:00:10Z"}`,
@@ -796,15 +927,13 @@ func TestSessions_Hooks_PhaseAndResponseMetrics(t *testing.T) {
 		t.Fatalf("Cursors.Series not persisted atomically with CostAdded")
 	}
 
-	// 4. Subsequent --final with no new cost (costToAdd <= 0) must NOT emit another snapshot.
+	// 4. Subsequent --final with no new cost (costToAdd <= 0) must NOT invoke hook at all (len(calls) == 0, Finding 1.4).
 	calls = nil
 	if err := e.export(true); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range calls {
-		if c.ended != nil {
-			t.Fatalf("costToAdd == 0 must pass nil endedClaude, got %+v", c.ended)
-		}
+	if len(calls) != 0 {
+		t.Fatalf("costToAdd == 0 with no open work must make 0 hook calls, got %+v", calls)
 	}
 
 	// 5. Claude session with cost-state but NO timestamp (state.Time == nil) must pass nil endedClaude.

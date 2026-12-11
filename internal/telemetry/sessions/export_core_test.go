@@ -294,6 +294,8 @@ func TestSessions_R2_AC1_OneChatPerResponse(t *testing.T) {
 		// 2 lines without message.id -> 2 separate gen_ai.chat spans
 		`{"type":"assistant","sessionId":"cs1","timestamp":"2026-01-01T00:00:09Z","message":{"model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"a"}]}}`,
 		`{"type":"assistant","sessionId":"cs1","timestamp":"2026-01-01T00:00:10Z","message":{"model":"cm","usage":{"output_tokens":6},"content":[{"type":"text","text":"b"}]}}`,
+		// Finding 1.1: <synthetic> response must be skipped completely.
+		`{"type":"assistant","sessionId":"cs1","timestamp":"2026-01-01T00:00:11Z","message":{"id":"syn-1","model":"<synthetic>","usage":{"output_tokens":99},"content":[{"type":"text","text":"err"}]}}`,
 	}, "\n")+"\n")
 
 	if err := e.export(true); err != nil {
@@ -439,9 +441,13 @@ func TestSessions_R2_AC5_ClaudeMultiPartCountedOnceAndLatePart(t *testing.T) {
 	}
 
 	// Append late part with same message.id carrying tool_use + tool_result: no second gen_ai.chat, late tool call attaches to m1's turn!
+	// Then append a user prompt (closing m1's turn) followed by another late m1 part (Finding 1.2): must be ignored!
 	e.appendFile(p, strings.Join([]string{
 		`{"type":"assistant","sessionId":"cs","timestamp":"2026-01-01T00:01:10Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":50},"content":[{"type":"tool_use","id":"late-call","name":"Read","input":{}}]}}`,
 		`{"type":"user","sessionId":"cs","timestamp":"2026-01-01T00:01:11Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"late-call","content":"ok"}]}}`,
+		`{"type":"user","sessionId":"cs","timestamp":"2026-01-01T00:01:12Z","message":{"role":"user","content":"close turn"}}`,
+		`{"type":"assistant","sessionId":"cs","timestamp":"2026-01-01T00:01:13Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":50},"content":[{"type":"tool_use","id":"after-close-call","name":"Read","input":{}}]}}`,
+		`{"type":"user","sessionId":"cs","timestamp":"2026-01-01T00:01:14Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"after-close-call","content":"ok"}]}}`,
 	}, "\n")+"\n")
 	if err := e.export(true); err != nil {
 		t.Fatal(err)
@@ -453,7 +459,10 @@ func TestSessions_R2_AC5_ClaudeMultiPartCountedOnceAndLatePart(t *testing.T) {
 	calls := spansByName(allSpans, "agent.tool_call")
 	wantTurn := indepSpanID("agent.turn", "claude", "c", "m1")
 	if len(calls) != 1 || calls[0]["parentSpanId"] != wantTurn {
-		t.Fatalf("late tool_call = %+v, want parent %s", calls, wantTurn)
+		t.Fatalf("late tool_call = %+v, want 1 call under %s (after-close-call ignored)", calls, wantTurn)
+	}
+	if cid, _ := attrStr(calls[0], "gen_ai.tool.call.id"); cid != "late-call" {
+		t.Fatalf("expected only late-call, got %q", cid)
 	}
 }
 
@@ -798,7 +807,7 @@ func TestSessions_R2_AC14_CompactionSpan(t *testing.T) {
 	e := newTestEnv(t)
 	e.writePi("p.jsonl", strings.Join([]string{
 		`{"type":"session","id":"sp","timestamp":"2026-01-01T00:00:00Z"}`,
-		`{"type":"compaction","id":"cmp1","timestamp":"2026-01-01T00:00:05Z","tokensBefore":180000,"usage":{"input":10,"output":20,"cacheRead":30,"cacheWrite":40}}`,
+		`{"type":"compaction","id":"cmp1","timestamp":"2026-01-01T00:00:05Z","tokensBefore":180000,"usage":{"input":10,"output":20,"cacheRead":30,"cacheWrite":40,"cost":{"total":0.0125}}}`,
 	}, "\n")+"\n")
 	e.writeClaude("c.jsonl", strings.Join([]string{
 		`{"type":"user","sessionId":"sc","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"go"}}`,
@@ -819,6 +828,10 @@ func TestSessions_R2_AC14_CompactionSpan(t *testing.T) {
 			}
 			if out, _ := attrInt(sp, "gen_ai.usage.output_tokens"); out != "20" {
 				t.Fatalf("pi compaction output_tokens = %q, want 20", out)
+			}
+			// Finding 1.4: pi compaction carries factory.cost.estimated_usd when usage.cost is present.
+			if c, ok := attrDouble(sp, "factory.cost.estimated_usd"); !ok || c != 0.0125 {
+				t.Fatalf("pi compaction cost = (%v,%v), want 0.0125", c, ok)
 			}
 		} else {
 			if hasAttr(sp, "gen_ai.usage.input_tokens") || hasAttr(sp, "gen_ai.usage.output_tokens") {

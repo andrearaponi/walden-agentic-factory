@@ -76,6 +76,19 @@ func TestSessions_StateLoadAndUpgrade(t *testing.T) {
 	if diff == nil || FormatDecimal(diff) != "0.00001" {
 		t.Fatalf("CostToAdd = %v (%s), want 0.00001", diff, FormatDecimal(diff))
 	}
+	// Finding 1.4: zero and negative deltas must return nil.
+	clZero := NewSessionState("claude")
+	clZero.Cost = strPtr("1.0")
+	clZero.CostAdded = strPtr("1.0")
+	if got := CostToAdd(clZero); got != nil {
+		t.Fatalf("CostToAdd(1.0 vs 1.0) = %v, want nil", got)
+	}
+	clNeg := NewSessionState("claude")
+	clNeg.Cost = strPtr("0.5")
+	clNeg.CostAdded = strPtr("1.0")
+	if got := CostToAdd(clNeg); got != nil {
+		t.Fatalf("CostToAdd(0.5 vs 1.0) = %v, want nil", got)
+	}
 
 	// Reject rational "1/2" and hex "0x10" and null cost_added.
 	for _, bad := range []string{
