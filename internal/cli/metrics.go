@@ -4,12 +4,17 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/metrics"
 )
 
-var metricsCommand = Command{
-	Path:  []string{"metrics"},
-	Usage: "metrics [--factory <folder>]",
-	Help:  "Print the numbers of the round as Markdown.",
-	Args:  [2]int{0, 0},
-	Run:   runMetrics,
+func init() {
+	register(Command{
+		Path:    []string{"metrics"},
+		Usage:   "metrics [--factory <folder>]",
+		Help:    "Print the numbers of the round as Markdown.",
+		Args:    [2]int{0, 0},
+		Roles:   []string{anyone},
+		Example: `factory metrics`,
+		Order:   290,
+		Run:     runMetrics,
+	})
 }
 
 func runMetrics(c *Context) error {

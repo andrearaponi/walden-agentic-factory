@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:17:54Z
-last_modified: 2026-12-10T20:17:54Z
-approved_fingerprint: sha256:e4918524a4b93a9f53f33904fb736d596035268e20b549a2a9683c6637a75581
+approved_at: 2026-12-11T19:29:37Z
+last_modified: 2026-12-11T19:29:37Z
+approved_fingerprint: sha256:f2c6e4c1f3683744e80fd89ab9be7bfc699067eeb9148783aaee61a619dcdc57
 ---
 
 # Requirements Document
@@ -13,12 +13,13 @@ approved_fingerprint: sha256:e4918524a4b93a9f53f33904fb736d596035268e20b549a2a96
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-05, for the revision tool-call-diagnostics -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-session-reader -->
 
 ## Introduction
 
-The agents of a factory run in agent CLIs, and each CLI keeps a file per session with every prompt, every response of the model and every tool call. `bin/session-costs.py` already reads those files to sum what each agent used. Nothing sends them to an observability backend, so a backend cannot show what an agent did for an item, how long a tool call took, or which model spent the tokens.
+The agents of a factory run in agent CLIs, and each CLI keeps a file per session with every prompt, every response of the model and every tool call. `bin/factory costs` (`factory-costs`) reads those files through the shared session reader of this feature to sum what each agent used. This feature sends those sessions to an observability backend, so a backend can show what an agent did for an item, how long a tool call took, and which model spent the tokens.
 
-This feature makes `bin/telemetry.py` of `otel-core-and-exporter` read the session files of the factory's agents, a little more at each export cycle, and export them as spans with the attributes of the OpenTelemetry semantic conventions for generative AI (`gen_ai.*`). It reads the sessions of two CLIs, pi and Claude Code, in the folders where `bin/session-costs.py` finds them. It decides the item each response worked on, so that its spans are in the trace of that item, and links them to the trace of the round.
+This feature makes the Go telemetry exporter of `otel-core-and-exporter` (in `internal/telemetry`) read the session files of the factory's agents, incrementally at each export cycle, and export them as spans with the attributes of the OpenTelemetry semantic conventions for generative AI (`gen_ai.*`). It reads the sessions of two CLIs, pi and Claude Code, in the session folders shared with `bin/factory costs` (`factory-costs`). It decides the item each response worked on from `board/events.jsonl`, so that its spans are in the trace of that item, and links them to the trace of the round.
 
 **Revision `session-trace-hierarchy` (2026-12-05).** The first version exported one root `agent.turn` span per response, timed on the model's answer alone, with its tool calls as children that start after it ended: in round `wf-otel-r1`, 1,649 of 1,666 `agent.tool_call` spans started after their parent ended, and each item trace held up to 339 root spans (audit TEL-01, TEL-07). This revision gives each trace one tree whose children sit inside their parents:
 
@@ -31,32 +32,33 @@ factory.item (or factory.round, in the trace of the round)
    └─ agent.compaction
 ```
 
-It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and `bin/telemetry.py --final`, the last export of a round, which `bin/factory close` runs.
+It adds `factory.scope` to every span, a link from the tool call of `herdr agent prompt` that sent a prompt to the session that received it, and the final export of a round.
 
 **Revision `tool-call-diagnostics` (2026-12-05).** In round `wf-otel-r1` every one of the 33 failed tool call spans had an empty status message and no attribute that said why it failed, a lock that was held, a command that timed out and an edit that did not match all looked the same; a response the model never gave (no tokens, no response identifier) was not marked as an error; `agent.compaction` spans lasted 0 seconds and carried no model, no conversation and no size of the context; a `bash` call could be told from another only by parsing its arguments; and nothing said which skills an agent loaded (audit TEL-03, TEL-05, TEL-08, TEL-09). This revision gives a failed tool call an error type, its exit code and a status message (`R14`), marks a failed call of the model as an error (`R15`), completes `agent.compaction` (`R16`), classifies each shell command (`R17`), records the skills loaded (`R18`), and fills `gen_ai.response.model` from the requested model when the session does not record it (`R2.AC16`). It also reads a prompt that Claude Code takes while the agent is working (a queued prompt), which the first version skipped: such a prompt names its item (`R4.AC10`) and links to the dispatch that sent it (`R13.AC5`) (round 0 of `session-trace-hierarchy`, finding 0.3).
 
-**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/close.py`, `scripts/status.py`, `scripts/approve.sh` and the other legacy readers, replacing them with commands of `bin/factory`. `bin/factory close` (`factory-close`) runs `bin/telemetry.py --final` (`R11.AC5`, `C7`), and `bin/factory status --json` preserves format 1 (`C7`).
+**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 replaced the legacy Markdown readers with commands of `bin/factory`, keeping `bin/factory status --json` format 1 (`C7`).
 
-**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/with-lock.sh`, `scripts/wait.py`, `scripts/agents.py` and the other stage-3 scripts, replacing them with commands of `bin/factory`. `bin/factory lock` preserves the `with-lock: <resource> is still held after <n>s` stderr line on exit 75 (`R14`, `lock_busy`). `R17` (`factory.cmd.kind`) now classifies `factory wait` as `wait` and `factory lock` as `lock` (alongside legacy `wait.py` and `with-lock.sh`) so live 0.6.0 sessions running `bin/factory wait` and `bin/factory lock` are not misclassified as `other`.
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 replaced the stage-3 scripts with commands of `bin/factory`. `bin/factory lock` preserves the `with-lock: <resource> is still held after <n>s` stderr line on exit 75 (`R14`, `lock_busy`). `R17` (`factory.cmd.kind`) classifies `factory wait` as `wait` and `factory lock` as `lock` (alongside legacy `wait.py` and `with-lock.sh`).
+
+**Revision `go-session-reader` (stage 4, 2026-12-11).** Stage 4 moves the telemetry runtime into `bin/factory` (`internal/telemetry`, Go standard library only). This revision replaces the Python session reader (`scripts/telemetry_reader.py`, `scripts/telemetry_session.py`, `scripts/telemetry_commands.py`) with Go code in `internal/telemetry` plugged into the export cycle and final export of `otel-core-and-exporter`, and exposes shared session-folder discovery and session reading for `bin/factory costs` (`factory-costs`). Item attribution (`R4`) now reads items, worktree names, and holders from `board/events.jsonl` through the state function of `event-log` rather than from `board/STATUS.md`. Everything a collector receives stays unchanged (span names, attributes, links, status codes and messages, redaction and size limits, and the eight OpenTelemetry settings). Former R11 AC5 (`bin/factory close` invoking the final export) is retired here and governed by `factory-close` R6 AC8, which switches from the Python exporter to `bin/factory` when the legacy Python telemetry scripts and tests leave the repository.
 
 In this document:
 
-- *telemetry is enabled* and *telemetry is disabled*, *a setting*, *an export cycle*, *a record*, *the spool*, *the content* of a record, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that the requirements and the design of `otel-core-and-exporter` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`, after secrets are redacted and each text is cut at 65536 bytes;
+- *the telemetry exporter*, *telemetry is enabled*, *telemetry is disabled*, *a setting*, *an export cycle*, *the final export*, *a record*, *the content* of a record, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that `otel-core-and-exporter` gives them. In short: the telemetry exporter is the Go telemetry export command of `bin/factory` (`internal/telemetry`); telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`, after secrets are redacted and each text is cut at its limit (at most 65536 bytes); *the final export* is the final export pass of that command, and when it does not deliver everything, each later export cycle is a final export too, until one delivers everything;
 - *a session file* is a `*.jsonl` file directly in one of *the session folders* of the factory folder:
   - for pi, `~/.pi/agent/sessions/--<the folder, with "-" for each "/">--/`;
-  - for Claude Code, `<config>/projects/<the folder, with "-" for every character that is not a letter, a digit or "-">/`, where `<config>` is `$CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise, and a name longer than 200 characters is found as `bin/session-costs.py` finds it;
+  - for Claude Code, `<config>/projects/<the folder, with "-" for every character that is not a letter, a digit or "-">/`, where `<config>` is `$CLAUDE_CONFIG_DIR` when it is set and `~/.claude` otherwise, and a name longer than 200 characters is found by matching entries in `<config>/projects/` starting with its first 200 characters, as `bin/factory costs` (`factory-costs`) finds it;
   - where *the folder* is the path of the factory folder, and also its real path when that differs;
 - *a response* is one answer of a model in a session file: one `message` line whose `message.role` is `assistant` in pi; in Claude Code, the `assistant` lines that carry the same `message.id`, whose `message.model` does not start with `<`;
 - *a tool call* is one `toolCall` part of a pi response, or one `tool_use` part of a Claude Code response; *its result* is the pi `toolResult` message, or the Claude Code `tool_result` part, that carries its identifier;
 - *a prompt* is a pi `message` line whose `message.role` is `user`, a Claude Code `user` line whose content is text and not a `tool_result`, or a *queued prompt*: a Claude Code `attachment` line whose `attachment.type` is `queued_command`, whose `attachment.commandMode` is `prompt` and whose `attachment.prompt` is a text, which the CLI writes when it takes a prompt while the agent is working, after the tool result it took the prompt with; the text of a queued prompt is its `attachment.prompt`, and its time is the `timestamp` of its line, the time the prompt was sent;
 - *a compaction* is a pi `compaction` line, or a Claude Code `system` line whose `subtype` is `compact_boundary`;
 - *the turn* of a response is that response and the tool calls it holds. A turn is *complete* when a later prompt or a later response follows the response in its session file, when its session file has ended, or when the final export runs;
-- *the items* are the rows of `board/STATUS.md`, "## Items"; *the worktree name* of an item is the first word of its Feature cell; *the holders* of an item are the agent names in its Holder cell; *the phase* of an item is the first word of its Phase cell;
-- *the agent* of a session is the name the session was given (pi `session_info.name`, Claude Code `agentName`), as `bin/session-costs.py` reads it; *its role* is the role of its row in `team.tsv`, and *its pane* the pane of its row in `state/panes.tsv`;
+- *the items* are the items in the state folded from `board/events.jsonl` by the state function of `event-log`; *the worktree names* of an item are the base folder names of its declared worktree paths (`wt/<repo>/<name>`); *the holder* of an item is the holder of its open step, when it has one;
+- *the agent* of a session is the name the session was given (pi `session_info.name`, Claude Code `agentName`), as `bin/factory costs` (`factory-costs`) reads it; *its role* is the role of its row in `team.tsv`, and *its pane* the pane of its row in `state/panes.tsv`;
 - a session file *has ended* when another session file of the same agent has a first line whose time is later than the time of its last line, or when the final export runs;
 - *the spans of a session* are the `agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call` and `agent.compaction` spans of its session file;
-- *the final export* is the export cycle of `bin/telemetry.py --final`; when it does not deliver everything, each later export cycle is a final export too, until one delivers everything;
-- *the exported span* of a response or a tool call is what the mock collector receives for it after `bin/telemetry.py --once`, or after `bin/telemetry.py --final` for a span that waits for it.
+- *the exported span* of a response or a tool call is what the mock collector receives for it after an export cycle, or after the final export for a span that waits for it.
 - *a shell tool call* is a tool call of the tool `bash` in pi or `Bash` in Claude Code; *its command* is the text of its `command` argument;
 - *a failed tool call* is a tool call whose result says it is an error (pi `isError`, Claude Code `is_error`);
 - *the status line* of the result of a shell tool call is the line that its CLI adds to report how the command ended: in pi, the last line when it starts with `Command exited with code`, `Command timed out after`, `Command aborted` or `Command terminated`; in Claude Code, the first line when it is `Exit code <n>`;
@@ -114,6 +116,9 @@ In this document:
 <!-- assumed (round 0, finding 0.2): only a `SKILL.md` in a folder of a `skills` folder is a skill (`~/.agents/skills/<name>/`, `<factory>/skills/<name>/`, `.claude/skills/<name>/`, the folders the skill tools of both CLIs read). The factory's agents read the `SKILL.md` at the root of their worktree, the product's own guide; naming it after its folder would export the worktree's name as a skill, and in `metadata` capture the name of any folder that holds a `SKILL.md`. -->
 <!-- assumed: `factory.skills.loaded` is one text, the names joined with `,`, which the audit allows ("array/CSV"): `otel-core-and-exporter` maps a list to a JSON text, and a list would change the mapping of every record. A skill is named after the folder of its `SKILL.md`, the name the skill tools of both CLIs use; the path is not exported (`R6.AC6`). -->
 <!-- assumed: when the session records no response model, the requested model fills `gen_ai.response.model`, with `factory.model.inferred` = `true`, as the audit asks for the provider that never records one (TEL-05: 230 of 230 responses without it). -->
+<!-- assumed (revision go-session-reader): item attribution (R4) reads items, worktree names, and holders from board/events.jsonl through the state function of event-log (internal/round) rather than from board/STATUS.md. On any round written by bin/factory, board/STATUS.md is generated from board/events.jsonl, so what a collector receives does not change. -->
+<!-- assumed (revision go-session-reader): whether non-session span records arrive through state/telemetry/events.jsonl or board/events.jsonl is left open for otel-core-and-exporter and script-event-hooks to decide in design. R1.AC5, R1.AC6, R10.AC4, and R12 apply to non-session span records regardless of their source. -->
+<!-- assumed (revision go-session-reader): R11.AC5 (bin/factory close running the final export) is retired here and reserved without renumbering R11.AC6 because factory-close R6.AC8 owns that behavior and switches internal/closing/telemetry.go from the Python exporter to bin/factory when the Python telemetry scripts leave the repository. -->
 
 ## Requirements
 
@@ -124,21 +129,21 @@ In this document:
 #### Acceptance Criteria
 
 1. `R1.AC1` WHILE telemetry is enabled, WHEN an export cycle runs, the system SHALL export the responses of every session file in the pi session folder of the factory folder.
-   - Acceptance check: with `HOME` set to a scratch folder that holds a pi session file of the scratch factory with two responses, `--once` sends two `gen_ai.chat` spans.
+   - Acceptance check: with `HOME` set to a scratch folder that holds a pi session file of the scratch factory with two responses, an export cycle sends two `gen_ai.chat` spans.
 2. `R1.AC2` WHILE telemetry is enabled, WHEN an export cycle runs, the system SHALL export the responses of every session file in the Claude Code session folder of the factory folder, under `$CLAUDE_CONFIG_DIR` when it is set and under `~/.claude` otherwise.
-   - Acceptance check: a Claude Code session file with two responses under `~/.claude/projects/`, and in a second run one under a scratch `$CLAUDE_CONFIG_DIR/projects/`, each make `--once` send two `gen_ai.chat` spans.
+   - Acceptance check: a Claude Code session file with two responses under `~/.claude/projects/`, and in a second run one under a scratch `$CLAUDE_CONFIG_DIR/projects/`, each make an export cycle send two `gen_ai.chat` spans.
 3. `R1.AC3` WHEN the factory folder is reached through a symbolic link, the system SHALL export the session files of the folders named after its path and after its real path.
    - Acceptance check: with the scratch factory reached through a link, one pi session file in the folder named after the link and one in the folder named after the real path are both exported.
 4. `R1.AC4` The system SHALL export no session file outside the session folders of the factory folder.
    - Acceptance check: a pi and a Claude Code session file in the folders of another path, and a Claude Code file in a `subagents/` folder below the session folder, are not exported, while a session file of the factory beside them is.
-5. `R1.AC5` IF no session folder of the factory folder exists, THEN the system SHALL end the export cycle with what the spool holds and count it as successful.
-   - Acceptance check: with `HOME` pointing at an empty scratch folder and no `$CLAUDE_CONFIG_DIR`, `--once` exits 0 and sends the records of the spool.
-6. `R1.AC6` IF a session file or a session folder cannot be read, THEN the system SHALL export the other session files and the spool, and count the export cycle as successful.
-   - Acceptance check: with one session file made unreadable beside a readable one, `--once` exits 0 and sends the `gen_ai.chat` spans of the readable one.
-7. `R1.AC7` WHILE telemetry is disabled, WHEN `bin/telemetry.py --once` runs, the system SHALL send no span of any session file.
+5. `R1.AC5` IF no session folder of the factory folder exists, THEN the system SHALL end the export cycle with any other records of the export cycle and count it as successful.
+   - Acceptance check: with `HOME` pointing at an empty scratch folder and no `$CLAUDE_CONFIG_DIR`, an export cycle exits 0 and sends the non-session records of the cycle.
+6. `R1.AC6` IF a session file or a session folder cannot be read, THEN the system SHALL export the other session files and any other records of the export cycle, and count the export cycle as successful.
+   - Acceptance check: with one session file made unreadable beside a readable one, an export cycle exits 0 and sends the `gen_ai.chat` spans of the readable one.
+7. `R1.AC7` WHILE telemetry is disabled, WHEN an export cycle runs, the system SHALL send no span of any session file.
    - Acceptance check: with session files in place and the endpoint unset, the mock collector receives no request.
 8. `R1.AC8` The system SHALL leave every session file unchanged.
-   - Acceptance check: the bytes and the modification time of every session file are the same before and after `--once`, after `--final`, and after `--daemon` ran a cycle.
+   - Acceptance check: the bytes and the modification time of every session file are the same before and after a normal export cycle, after a final export, and after repeated export cycles.
 
 ### R2 One span per call of the model
 
@@ -198,7 +203,7 @@ In this document:
 6. `R3.AC6` WHEN the result of a tool call says it is an error, the system SHALL export the `agent.tool_call` span with status error.
    - Acceptance check: a pi result with `isError` true and a Claude Code `tool_result` with `is_error` true give `status.code` 2; results without an error give spans with no `status.code` 2.
 7. `R3.AC7` WHILE the result of a tool call is not in its session file, the system SHALL export no span for that tool call.
-   - Acceptance check: a response with one tool call and no result gives its `gen_ai.chat` span and no `agent.tool_call` span; after the result is appended, the next `--once` sends the tool call span, once.
+   - Acceptance check: a response with one tool call and no result gives its `gen_ai.chat` span and no `agent.tool_call` span; after the result is appended, the next export cycle sends the tool call span, once.
 
 ### R4 The item of a response
 
@@ -212,16 +217,16 @@ In this document:
    - Acceptance check: a prompt `go on with board/A-core.md` gives the responses after it the `traceId` of item `A`; a prompt naming `board/A-x.md` and `board/C-y.md` does not.
 3. `R4.AC3` WHEN a prompt names no item, the system SHALL keep for the turns of the responses that follow it the item of the last prompt of the session that named one.
    - Acceptance check: `Item C: start`, a response, `continue`, a response: both `gen_ai.chat` spans have the `traceId` of item `C`; a later `Item A: start` moves the next response to item `A`.
-4. `R4.AC4` WHEN no prompt before a response names an item, and its tool calls name a path under `wt/<repo>/<name>` for the worktree name of exactly one item, the system SHALL put the turn of that response in the trace of that item.
-   - Acceptance check: with item `A` of worktree name `core`, a response with no naming prompt whose tool call reads `wt/repo/core/x.py` gets the `traceId` of item `A`; one whose tool calls name the worktrees of two items does not.
-5. `R4.AC5` WHEN neither a prompt nor the tool calls of a response give it an item, and the agent of its session is a holder of exactly one item, the system SHALL put the turn of that response in the trace of that item.
+4. `R4.AC4` WHEN no prompt before a response names an item, and its tool calls name a path under `wt/<repo>/<name>` for a worktree name of exactly one item, the system SHALL put the turn of that response in the trace of that item.
+   - Acceptance check: with item `A` of worktree name `core`, a response with no naming prompt whose tool call reads `wt/repo/core/x.go` gets the `traceId` of item `A`; one whose tool calls name the worktrees of two items does not.
+5. `R4.AC5` WHEN neither a prompt nor the tool calls of a response give it an item, and the agent of its session is the holder of exactly one item, the system SHALL put the turn of that response in the trace of that item.
    - Acceptance check: with `wf-impl` the holder of item `B` only, a response of `wf-impl` without a naming prompt or path gets the `traceId` of item `B`; with `wf-impl` holder of `B` and `D`, it gets the `traceId` of the round.
 6. `R4.AC6` WHEN none of `R4.AC1` to `R4.AC5` gives a response an item, the system SHALL put its turn in the trace of the round.
    - Acceptance check: a response of an unnamed session with no prompt naming an item and no path of a worktree has the `traceId` of the round.
 7. `R4.AC7` WHEN a response is put in the trace of an item, the system SHALL give its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans the attributes `factory.item.id`, the item, and `factory.item.source`, one of `prompt`, `path` or `holder` after the rule that chose it.
    - Acceptance check: the spans of `R4.AC1`, `R4.AC4` and `R4.AC5` carry `prompt`, `path` and `holder` with their item; the spans of `R4.AC6` carry neither attribute.
-8. `R4.AC8` IF `board/STATUS.md` does not exist or has no "## Items" table, THEN the system SHALL put every turn in the trace of the round and still export it.
-   - Acceptance check: with `board/STATUS.md` removed, a prompt `Item C: go` and its response give a `gen_ai.chat` span with the `traceId` of the round, and `--once` exits 0.
+8. `R4.AC8` IF `board/events.jsonl` does not exist, cannot be read, or has no items, THEN the system SHALL put every turn in the trace of the round and still export it.
+   - Acceptance check: with `board/events.jsonl` absent, and in a second run empty, a prompt `Item C: go` and its response give a `gen_ai.chat` span with the `traceId` of the round, and the export cycle exits 0.
 9. `R4.AC9` WHEN an export cycle reads a compaction, the system SHALL put its `agent.compaction` span in the trace that `R4.AC1`, `R4.AC2`, `R4.AC3` and `R4.AC5` give at its place in the session, or in the trace of the round.
    - Acceptance check: a compaction after `Item C: start` has the `traceId` of item `C`; a compaction in a session without a naming prompt, whose agent holds no item, has the `traceId` of the round.
 10. `R4.AC10` WHEN a queued prompt starts with `Item <id>:` and `<id>` is one of the items, the system SHALL put the turns of the responses that follow it in the session in the trace of item `<id>`.
@@ -247,7 +252,7 @@ In this document:
 #### Acceptance Criteria
 
 1. `R6.AC1` WHILE `FACTORY_OTEL_CAPTURE` is not `full`, the system SHALL export no text of a prompt, of the thinking or the text of a response, of the arguments of a tool call or of its result.
-   - Acceptance check: a session whose prompt, thinking, response text, tool arguments and tool result each hold a distinct marker text is exported with capture unset and with `metadata`, through `--final`; no received body holds any marker.
+   - Acceptance check: a session whose prompt, thinking, response text, tool arguments and tool result each hold a distinct marker text is exported with capture unset and with `metadata`, through a final export; no received body holds any marker.
 2. `R6.AC2` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export the text of the prompt that comes just before a response in its session, and the thinking and text of the response, as attributes of its `gen_ai.chat` span.
    - Acceptance check: in `full` capture, the `gen_ai.chat` span of the first response after the prompt holds the markers of the prompt, of its thinking and of its text, each in an attribute of its own; the `gen_ai.chat` span of a later response that follows a tool result holds no prompt marker, and no `agent.turn` or `agent.session` span holds any marker.
 3. `R6.AC3` WHILE `FACTORY_OTEL_CAPTURE` is `full`, the system SHALL export the arguments and the result of a tool call as attributes of its `agent.tool_call` span.
@@ -257,7 +262,7 @@ In this document:
 5. `R6.AC5` IF a text of `R6.AC2` or `R6.AC3` is longer than 65536 bytes, THEN the system SHALL export it cut to at most 65536 bytes, with `truncated` = `true` on its span.
    - Acceptance check: in `full` capture, a tool result of 70000 bytes arrives with at most 65536 bytes, and its `agent.tool_call` span has `truncated` = `true`; the `gen_ai.chat` and `agent.turn` spans of its response have no `truncated` attribute.
 6. `R6.AC6` The system SHALL export no path that a tool call names outside the texts of `R6.AC2` and `R6.AC3`.
-   - Acceptance check: in `metadata` capture, a tool call that reads `wt/repo/core/marker-file.py` gives spans in whose bodies `marker-file` does not appear, after `--final`, while the spans of its turn are in the trace of the item of worktree `core`.
+   - Acceptance check: in `metadata` capture, a tool call that reads `wt/repo/core/marker-file.go` gives spans in whose bodies `marker-file` does not appear, after a final export, while the spans of its turn are in the trace of the item of worktree `core`.
 
 ### R7 Each span is sent once
 
@@ -266,19 +271,19 @@ In this document:
 #### Acceptance Criteria
 
 1. `R7.AC1` WHEN an export cycle starts after an earlier cycle exported the spans of a session file, the system SHALL send only the spans of what was appended to that file since, and the spans it held back.
-   - Acceptance check: after `--once` exported two responses and one more was appended, a second `--once` sends one `gen_ai.chat` span; over both runs each `spanId` arrives once.
-2. `R7.AC2` WHEN the daemon is stopped and started again, the system SHALL send no span that a cycle before the stop exported.
-   - Acceptance check: a daemon exports two responses, `--stop`, one response is appended, `--daemon` again, then `--final`: over all requests, each `spanId` arrives once, with three `gen_ai.chat` and three `agent.turn` spans in all.
+   - Acceptance check: after an export cycle exported two responses and one more was appended, a second export cycle sends one `gen_ai.chat` span; over both runs each `spanId` arrives once.
+2. `R7.AC2` WHEN the exporter is stopped and started again, the system SHALL send no span that a cycle before the stop exported.
+   - Acceptance check: after an exporter exports two responses and stops, one response is appended, a new exporter runs an export cycle and then a final export: over all requests, each `spanId` arrives once, with three `gen_ai.chat` and three `agent.turn` spans in all.
 3. `R7.AC3` WHEN the result of a tool call is read in a later export cycle than its response, the system SHALL send in that cycle the tool call span and not the `gen_ai.chat` span again.
-   - Acceptance check: in the check of `R3.AC7`, the second `--once` sends one `agent.tool_call` span and no `gen_ai.chat` span.
+   - Acceptance check: in the check of `R3.AC7`, the second export cycle sends one `agent.tool_call` span and no `gen_ai.chat` span.
 4. `R7.AC4` IF an export cycle fails, THEN the system SHALL send in a later cycle the spans it did not deliver, with the same span identifiers.
-   - Acceptance check: `--once` against a collector that answers 503, then `--once` against one that answers 200: the second sends every `gen_ai.chat` and `agent.tool_call` span, with the `spanId` values of the first attempt.
+   - Acceptance check: an export cycle against a collector that answers 503, then an export cycle against one that answers 200: the second sends every `gen_ai.chat` and `agent.tool_call` span, with the `spanId` values of the first attempt.
 5. `R7.AC5` The system SHALL derive the span identifiers of the `agent.turn` and `gen_ai.chat` spans of a response from its session and its own identifier in the session, so that the same response gives the same span identifiers in every run.
-   - Acceptance check: a session file exported through `--final`, then exported again through `--final` after `state/telemetry/cursors.json` is removed, gives the same `spanId` for the `agent.turn` and for the `gen_ai.chat` span of each response both times, each equal to the value the test computes from the formula of the design.
+   - Acceptance check: a session file exported through a final export, then exported again through a final export after `state/telemetry/cursors.json` is removed, gives the same `spanId` for the `agent.turn` and for the `gen_ai.chat` span of each response both times, each equal to the value the test computes from the formula of the design.
 6. `R7.AC6` IF a line of a session file is not complete or not valid JSON, THEN the system SHALL skip an invalid line, wait for an incomplete last line, and export the responses around them.
-   - Acceptance check: a session with a response, a line that is not JSON, and a response whose line has no newline yet sends one `gen_ai.chat` span; after the newline is appended, the next `--once` sends the second, once.
+   - Acceptance check: a session with a response, a line that is not JSON, and a response whose line has no newline yet sends one `gen_ai.chat` span; after the newline is appended, the next export cycle sends the second, once.
 7. `R7.AC7` IF a session file is shorter than what was read of it, THEN the system SHALL read it again from its start.
-   - Acceptance check: after a session file was exported, then replaced by a shorter one with a new response, `--once` sends the `gen_ai.chat` span of the new response.
+   - Acceptance check: after a session file was exported, then replaced by a shorter one with a new response, the next export cycle sends the `gen_ai.chat` span of the new response.
 
 ### R8 A turn holds the call of the model and its tool calls
 
@@ -287,9 +292,9 @@ In this document:
 #### Acceptance Criteria
 
 1. `R8.AC1` WHEN the turn of a response is complete, the system SHALL export one span named `agent.turn` for it.
-   - Acceptance check: a pi session with a prompt, a response with one tool call, its result, and a second response gives, after `--final`, two `agent.turn` spans; a Claude Code session of the same shape gives two.
+   - Acceptance check: a pi session with a prompt, a response with one tool call, its result, and a second response gives, after a final export, two `agent.turn` spans; a Claude Code session of the same shape gives two.
 2. `R8.AC2` WHILE the turn of a response is not complete, the system SHALL export no `agent.turn` span for it.
-   - Acceptance check: a pi session that ends with a response, its tool call and the result sends with `--once` the `gen_ai.chat` and `agent.tool_call` spans and no `agent.turn` span; after a prompt is appended, the next `--once` sends that `agent.turn` span, once.
+   - Acceptance check: a pi session that ends with a response, its tool call and the result sends in a normal export cycle the `gen_ai.chat` and `agent.tool_call` spans and no `agent.turn` span; after a prompt is appended, the next export cycle sends that `agent.turn` span, once.
 3. `R8.AC3` The system SHALL make the `gen_ai.chat` span of a response a child of the `agent.turn` span of its turn, in the same trace.
    - Acceptance check: the `parentSpanId` of each `gen_ai.chat` span equals the `spanId` of the `agent.turn` span of its response, and their `traceId` values are equal.
 4. `R8.AC4` The system SHALL give each `agent.turn` span the earliest start time and the latest end time of its `gen_ai.chat` span and its `agent.tool_call` spans.
@@ -308,9 +313,9 @@ In this document:
 #### Acceptance Criteria
 
 1. `R9.AC1` WHEN a session file has ended, the system SHALL export one span named `agent.session` for each trace that its turns or its compactions are in.
-   - Acceptance check: after `--final`, a pi session file whose responses are all after `Item C: start` gives one `agent.session` span in the trace of item `C`; a Claude Code session file with responses after `Item C: start` and after `Item A: start` gives two, one in each trace.
+   - Acceptance check: after a final export, a pi session file whose responses are all after `Item C: start` gives one `agent.session` span in the trace of item `C`; a Claude Code session file with responses after `Item C: start` and after `Item A: start` gives two, one in each trace.
 2. `R9.AC2` WHILE a session file has not ended, the system SHALL export no `agent.session` span for it.
-   - Acceptance check: `--once` on a session file whose agent has no other session file sends no `agent.session` span; after a second session file of the same agent, whose first line is later than the last line of the first file, is added, the next `--once` sends the `agent.session` span of the first file, and none of the second.
+   - Acceptance check: a normal export cycle on a session file whose agent has no other session file sends no `agent.session` span; after a second session file of the same agent, whose first line is later than the last line of the first file, is added, the next export cycle sends the `agent.session` span of the first file, and none of the second.
 3. `R9.AC3` The system SHALL make each `agent.turn` and each `agent.compaction` span a child of the `agent.session` span of its session file in its trace.
    - Acceptance check: the `parentSpanId` of every `agent.turn` and `agent.compaction` span equals the `spanId` of the `agent.session` span with the same `traceId` and the same session file.
 4. `R9.AC4` The system SHALL give each `agent.session` span the earliest start time and the latest end time of its children.
@@ -320,9 +325,9 @@ In this document:
 6. `R9.AC6` WHEN an `agent.session` span is in the trace of an item, the system SHALL give it the attribute `factory.item.id` with that item.
    - Acceptance check: the `agent.session` span of item `C` in `R9.AC1` carries `factory.item.id` = `C`; the `agent.session` span in the trace of the round carries no `factory.item.id`.
 7. `R9.AC7` IF a turn or a compaction of a session file is read after the `agent.session` span of that file in its trace was exported, THEN the system SHALL make it a child of a new `agent.session` span, with another span identifier, exported when the session file has ended again.
-   - Acceptance check: after `--final` exported the `agent.session` span of a session file, a prompt and a response are appended and `--final` runs again: it sends one new `agent.session` span with another `spanId`, parent of the new `agent.turn` span, and does not send the first `agent.session` span again.
+   - Acceptance check: after a final export exported the `agent.session` span of a session file, a prompt and a response are appended and a final export runs again: it sends one new `agent.session` span with another `spanId`, parent of the new `agent.turn` span, and does not send the first `agent.session` span again.
 8. `R9.AC8` The system SHALL derive the span identifier of an `agent.session` span from its session file and its trace, so that the same session gives the same span identifier in every run.
-   - Acceptance check: the session of `R7.AC5`, exported twice through `--final` with `state/telemetry/cursors.json` removed between the runs, gives the same `agent.session` `spanId` both times, equal to the value the test computes from the formula of the design.
+   - Acceptance check: the session of `R7.AC5`, exported twice through a final export with `state/telemetry/cursors.json` removed between the runs, gives the same `agent.session` `spanId` both times, equal to the value the test computes from the formula of the design.
 
 ### R10 One root per trace
 
@@ -331,23 +336,23 @@ In this document:
 #### Acceptance Criteria
 
 1. `R10.AC1` WHEN the final export runs, the system SHALL export one span named `factory.item` for each item whose trace holds a span that the system exported in the round.
-   - Acceptance check: with spans exported for items `A` and `C` and none for item `B`, `--final` sends one `factory.item` span with the `traceId` of item `A`, one with that of item `C`, and none with that of item `B`; an earlier `--once` sent no `factory.item` span.
+   - Acceptance check: with spans exported for items `A` and `C` and none for item `B`, the final export sends one `factory.item` span with the `traceId` of item `A`, one with that of item `C`, and none with that of item `B`; an earlier normal export cycle sent no `factory.item` span.
 2. `R10.AC2` WHEN the final export runs, the system SHALL export one span named `factory.round` in the trace of the round, with the span identifier of the links of `R5`.
-   - Acceptance check: `--final` sends one `factory.round` span whose `traceId` and `spanId` equal the `traceId` and `spanId` of the link of the `agent.turn` span of `R5.AC1`; an earlier `--once` sent none.
+   - Acceptance check: the final export sends one `factory.round` span whose `traceId` and `spanId` equal the `traceId` and `spanId` of the link of the `agent.turn` span of `R5.AC1`; an earlier normal export cycle sent none.
 3. `R10.AC3` The system SHALL make each `agent.session` span a child of the `factory.item` span of its trace, or of the `factory.round` span in the trace of the round.
    - Acceptance check: the `parentSpanId` of the `agent.session` span of item `C` equals the `spanId` of the `factory.item` span of item `C`, and that of an `agent.session` span in the trace of the round equals the `spanId` of `factory.round`.
-4. `R10.AC4` WHEN a span record of the spool has no parent span identifier, the system SHALL export it as a child of the `factory.item` span of its item, or of the `factory.round` span when it names no item.
-   - Acceptance check: a spool span record of item `A` without `parent_span_id` arrives with the `parentSpanId` of the `factory.item` span of item `A`; one without an item arrives with the `spanId` of `factory.round` as `parentSpanId`; one with a `parent_span_id` keeps it.
+4. `R10.AC4` WHEN a span record exported from outside a session has no parent span identifier, the system SHALL export it as a child of the `factory.item` span of its item, or of the `factory.round` span when it names no item.
+   - Acceptance check: a non-session span record of item `A` without `parent_span_id` arrives with the `parentSpanId` of the `factory.item` span of item `A`; one without an item arrives with the `spanId` of `factory.round` as `parentSpanId`; one with a `parent_span_id` keeps it.
 5. `R10.AC5` The system SHALL give each `factory.item` span the earliest start time and the latest end time of the spans of its trace that the system exported.
-   - Acceptance check: with a spool span of item `A` that starts at `T0` and a session turn of item `A` that ends at `T1` later than every other span of item `A`, the `factory.item` span of item `A` runs from `T0` to `T1`.
+   - Acceptance check: with a non-session span of item `A` that starts at `T0` and a session turn of item `A` that ends at `T1` later than every other span of item `A`, the `factory.item` span of item `A` runs from `T0` to `T1`.
 6. `R10.AC6` The system SHALL give the `factory.round` span the earliest start time and the latest end time of every span that the system exported in the round.
    - Acceptance check: with spans of item `A` and of the round, the `factory.round` span starts at the earliest of their starts and ends at the latest of their ends.
 7. `R10.AC7` The system SHALL give each `factory.item` span the attribute `factory.item.id` with its item.
    - Acceptance check: the `factory.item` span of item `A` carries `factory.item.id` = `A`.
 8. `R10.AC8` WHEN a final export runs after one that delivered the `factory.item` and `factory.round` spans, the system SHALL send neither again.
-   - Acceptance check: a second `--final` after a successful one sends no `factory.item` and no `factory.round` span.
+   - Acceptance check: a second final export after a successful one sends no `factory.item` and no `factory.round` span.
 9. `R10.AC9` The system SHALL give every span of a session, and every span whose parent is a `factory.item` or a `factory.round` span, a start time not before, and an end time not after, those of its parent.
-   - Acceptance check: after a scratch round of a pi and a Claude Code session with prompts for two items, tool calls, a compaction and spool spans, ending with `--final`, every received span whose parent was received has `startTimeUnixNano` ≥ the parent's and `endTimeUnixNano` ≤ the parent's: the count of spans outside their parent is 0.
+   - Acceptance check: after a scratch round of a pi and a Claude Code session with prompts for two items, tool calls, a compaction and non-session spans, ending with a final export, every received span whose parent was received has `startTimeUnixNano` ≥ the parent's and `endTimeUnixNano` ≤ the parent's: the count of spans outside their parent is 0.
 10. `R10.AC10` The system SHALL export no span without a parent in the trace of an item, other than the `factory.item` span of that item.
     - Acceptance check: after the round of `R10.AC9`, each item trace holds exactly one received span without `parentSpanId`, named `factory.item`, and every span of that trace reaches it through received parents.
 11. `R10.AC11` The system SHALL give each `factory.item` span one span link to the `factory.round` span.
@@ -359,18 +364,17 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R11.AC1` WHILE telemetry is enabled, WHEN `bin/telemetry.py --final` runs, the system SHALL run one export cycle that also exports every `agent.turn` and `agent.session` span it holds back.
-   - Acceptance check: with a session whose last turn and whose session span wait, `--final` exits 0 and sends that `agent.turn` and that `agent.session` span.
-2. `R11.AC2` WHILE telemetry is disabled, WHEN `bin/telemetry.py --final` runs, the system SHALL exit with status 0, send no request, and leave `state/telemetry/` as it was.
-   - Acceptance check: with session files in place and the endpoint unset, `--final` exits 0, the mock collector receives no request, and no file of `state/telemetry/` is created, changed or removed.
-3. `R11.AC3` IF the final export does not deliver every span, THEN the system SHALL send the spans it did not deliver in the next export cycle, by `--once`, `--final` or the daemon, with the same span identifiers.
-   - Acceptance check: after `--final` against a collector that answers 503, a following `--once` against one that answers 200 sends the `agent.turn`, `agent.session`, `factory.item` and `factory.round` spans, with the `spanId` values of the first attempt, each once.
-4. `R11.AC4` IF `--final` is given with `--daemon`, `--stop`, `--status`, `--sample` or `--once`, THEN the system SHALL exit with status 2 and the usage on standard error.
-   - Acceptance check: `--final --daemon` and `--final --once` each exit 2, print the usage on standard error and send no request.
-5. `R11.AC5` WHEN `bin/factory close` closes a round while telemetry is enabled, the system SHALL run the final export as the last export of the round.
-   - Acceptance check: in a scratch factory with a session file and the mock collector, `bin/factory close` returns and the collector has received the `factory.round` span and the `agent.session` span of that session.
-6. `R11.AC6` IF the final export does not deliver every span, THEN `bin/telemetry.py --final` SHALL exit with a non-zero status.
-   - Acceptance check: `--final` against a collector that answers 503 exits with a status other than 0.
+1. `R11.AC1` WHILE telemetry is enabled, WHEN the final export runs, the system SHALL run one export cycle that also exports every `agent.turn` and `agent.session` span it holds back.
+   - Acceptance check: with a session whose last turn and whose session span wait, the final export exits 0 and sends that `agent.turn` and that `agent.session` span.
+2. `R11.AC2` WHILE telemetry is disabled, WHEN the final export runs, the system SHALL exit with status 0, send no request, and leave `state/telemetry/` as it was.
+   - Acceptance check: with session files in place and the endpoint unset, the final export exits 0, the mock collector receives no request, and no file of `state/telemetry/` is created, changed or removed.
+3. `R11.AC3` IF the final export does not deliver every span, THEN the system SHALL send the spans it did not deliver in the next export cycle, with the same span identifiers.
+   - Acceptance check: after a final export against a collector that answers 503, a following normal export cycle against one that answers 200 sends the `agent.turn`, `agent.session`, `factory.item` and `factory.round` spans, with the `spanId` values of the first attempt, each once.
+4. `R11.AC4` IF the final export mode is combined with another mode of the telemetry exporter command, THEN the system SHALL exit with status 2 and print its usage on standard error.
+   - Acceptance check: invoking the final export mode together with the normal export mode or the status mode exits 2, prints the usage on standard error and sends no request.
+<!-- reserved: R11.AC5 (bin/factory close running the final export) is governed by factory-close R6.AC8, which switches internal/closing/telemetry.go from the Python exporter to bin/factory when the Python telemetry scripts leave the repository. -->
+5. `R11.AC6` IF the final export does not deliver every span, THEN the telemetry exporter command SHALL exit with a non-zero status.
+   - Acceptance check: running the final export against a collector that answers 503 exits with a status other than 0.
 
 ### R12 The scope of a span
 
@@ -379,15 +383,15 @@ In this document:
 #### Acceptance Criteria
 
 1. `R12.AC1` The system SHALL give every span it exports the attribute `factory.scope`, with the value `item`, `round` or `integration`.
-   - Acceptance check: after the round of `R10.AC9`, every received span, of a session or of the spool, carries `factory.scope` with one of the three values.
+   - Acceptance check: after the round of `R10.AC9`, every received span, whether from a session or from outside a session, carries `factory.scope` with one of the three values.
 2. `R12.AC2` WHEN a span is in the trace of an item, the system SHALL give it `factory.scope` = `item`.
-   - Acceptance check: the `factory.item`, `agent.session`, `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans of item `C`, and a spool span of item `A`, carry `item`.
+   - Acceptance check: the `factory.item`, `agent.session`, `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans of item `C`, and a non-session span of item `A`, carry `item`.
 3. `R12.AC3` WHEN a span of a session is in the trace of the round and the role of its agent is `tester`, the system SHALL give it `factory.scope` = `integration`.
    - Acceptance check: with `team.tsv` giving `wf-tester` the role `tester`, the spans of a session of `wf-tester` in the trace of the round carry `integration`.
 4. `R12.AC4` WHEN a turn is in the trace of the round and one of its tool calls names a path under `wt/<repo>/_integration`, the system SHALL give its `agent.turn`, `gen_ai.chat` and `agent.tool_call` spans `factory.scope` = `integration`.
    - Acceptance check: a response of an orchestrator session without an item whose tool call runs a command in `wt/repo/_integration` gives spans with `integration`; the next response, whose tool call names no worktree, gives spans with `round`.
 5. `R12.AC5` WHEN a span is in the trace of the round and neither `R12.AC3` nor `R12.AC4` applies to it, the system SHALL give it `factory.scope` = `round`.
-   - Acceptance check: the `factory.round` span, a spool span without an item, and the `agent.session` span of an orchestrator session in the trace of the round carry `round`.
+   - Acceptance check: the `factory.round` span, a non-session span without an item, and the `agent.session` span of an orchestrator session in the trace of the round carry `round`.
 
 ### R13 The link from a dispatch
 
@@ -474,7 +478,7 @@ In this document:
 #### Acceptance Criteria
 
 1. `R17.AC1` The system SHALL give the span of each shell tool call the attribute `factory.cmd.kind` with the kind of its command.
-   - Acceptance check: the commands `bin/factory wait --limit 300` (and legacy `wait.py --timeout 300`), `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh` (and legacy `with-lock.sh suite -- tests/run.sh`), `for i in $(seq 1 5); do test -e f && break; sleep 10; done`, `python3 run-proofs.py feat`, `bash tests/sessions.test.sh R1.AC1`, `walden status feat`, `herdr agent prompt wf-spec "go"`, `git -C wt/r/x log -1`, `bin/factory status` and `ls -la` give `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, `other` and `other`.
+   - Acceptance check: the commands `bin/factory wait --limit 300` (and legacy `wait.py --timeout 300`), `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh` (and legacy `with-lock.sh suite -- tests/run.sh`), `for i in $(seq 1 5); do test -e f && break; sleep 10; done`, `python3 run-proofs.py feat`, `bash tests/sample.test.sh R1.AC1`, `walden status feat`, `herdr agent prompt wf-spec "go"`, `git -C wt/r/x log -1`, `bin/factory status` and `ls -la` give `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, `other` and `other`.
 2. `R17.AC2` WHEN the simple commands of a command match more than one kind, the system SHALL give its span the kind that comes first in the order of the kinds.
    - Acceptance check: `git status; sleep 5; bin/factory wait` gives `wait`, and `while ! git fetch; do sleep 30; done` gives `poll`.
 3. `R17.AC3` IF the command of a shell tool call cannot be read as words, as an unclosed quote, or is not a text, THEN the system SHALL give its span `factory.cmd.kind` = `other`.
@@ -497,7 +501,7 @@ In this document:
 
 ## Non-Functional Requirements
 
-- `NFR1` Zero dependencies and portability: Python 3.9 standard library only, no `__pycache__` or `.pyc` in `scripts/` or `bin/`, no GNU-only option in a test. Bridged by every criterion: the checks run under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
+- `NFR1` Standard library only and portability: the Go implementation uses only the Go standard library (`go.mod` stays without `require` directives), uses no GNU-only CLI flags, and passes `gofmt -l .`, `go vet ./...`, and `go test ./...` on Linux and macOS. Tests inject the clock and never sleep for whole seconds; any deadline constant in `*_test.go` carries the `// clock-bound` marker. Bridged by every criterion (including `R2.AC13` for the 60-second idle threshold).
 - `NFR2` No cost when off: while telemetry is disabled nothing of a session is sent and no file of `state/telemetry/` is written for it. Bridged by `R1.AC7`, `R11.AC2`, and by `R1.AC1` and `R1.AC2` of `otel-core-and-exporter`.
 - `NFR3` Read-only on the agents: the system never writes, moves or locks a session file. Bridged by `R1.AC8`.
 - `NFR4` Privacy: what an agent wrote or read is content, exported only in `full` capture and cleaned by the exporter of `otel-core-and-exporter`; metadata spans carry names, identifiers, numbers, times and the fixed messages of the error types only. Bridged by `R6.AC1` to `R6.AC6`, `R14.AC4`, `R14.AC6`, `R15.AC4` and `R17.AC1`.
@@ -507,14 +511,14 @@ In this document:
 
 ## Constraints And Dependencies
 
-- `C1` This feature depends on `otel-core-and-exporter`: its settings rule, its export cycle, its cursors in `state/telemetry/cursors.json`, its identifiers of items and of the round, its cleaning of texts, its capture modes, and its mock collector `tests/mock-collector.py`. That feature is merged into this worktree before the design of this one is written.
-- `C2` The code lives in `scripts/telemetry.py`, and the checks in `tests/sessions.test.sh` or a test file of their own. `factory-metrics-and-lifecycle` extends the same script.
-- `C3` No environment variable is added. The session folders are found from `HOME` and `CLAUDE_CONFIG_DIR`, as `bin/session-costs.py` finds them.
-- `C4` The session files of the checks are written by the tests, under a scratch `HOME` and a scratch `CLAUDE_CONFIG_DIR`. They hold made-up text only: no session of a real agent, and no real token, path or name, is copied into the repository.
-- `C5` `tests/lint.sh` and the test files that this revision changes or whose checks read its spans pass, `tests/sessions.test.sh` also under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`; `tests/run.sh`, under the default `PATH` and under that one, is run at the integration of the round, not by a task of this revision.
-- `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file.
-- `C7` The revision adds one option, `bin/telemetry.py --final`, and `bin/factory close` (`factory-close`) runs it as the last export of the round. The settings, `FACTORY_OTEL_CAPTURE`, the record of the spool and format 1 of `bin/factory status --json` do not change.
-- `C8` The table "What is exported" of `references/running.md`, section 11, names the new spans `gen_ai.chat`, `agent.session`, `factory.item` and `factory.round`, and `--final` is described with the daemon, because the end-to-end check of `otel-docs-and-integration-tests` requires every span name received in its round to be in that table. The checks of `tests/telemetry-round.test.sh` that this revision changes are updated with it.
+- `C1` This feature depends on `otel-core-and-exporter`: its `internal/telemetry` package, settings rule, export cycle and CLI command, cursors in `state/telemetry/cursors.json`, identifiers of items and of the round, text cleaning, capture modes, and OTLP transport. Its design waits until `otel-core-and-exporter`'s design is approved and its branch is merged into this worktree.
+- `C2` The code lives in `internal/telemetry` (extending the Go package of `otel-core-and-exporter`), with Go tests in `internal/telemetry` (and `internal/cli` where invoking the command) against an in-process `httptest` OTLP collector on `127.0.0.1`. `factory-metrics-and-lifecycle` extends the same package, and `factory-costs` reuses its session-folder discovery and session reader.
+- `C3` No environment variable is added. The session folders are found from `HOME` and `CLAUDE_CONFIG_DIR`, shared with `bin/factory costs` (`factory-costs`).
+- `C4` The session files of the tests are written by the tests, under a scratch `HOME` and a scratch `CLAUDE_CONFIG_DIR`. They hold made-up text only: no session of a real agent, and no real token, path or name, is copied into the repository.
+- `C5` `gofmt -l .` prints nothing, `go vet ./...` and the Go tests of this feature pass, and `tests/lint.sh` passes; the full `tests/run.sh` suite runs at integration on the merged tree, not by a task of this revision. Legacy Python scripts (`scripts/telemetry*.py`, `scripts/session-costs.py`) and `tests/sessions.test.sh` stay untouched in this revision so the parity proof of `otel-docs-and-integration-tests` can compare Python 0.6.0 and Go before the Python files leave the repository.
+- `C6` No observability vendor, host name, LAN address, user path or private name appears in any tracked file, and no compiled binary is committed.
+- `C7` What a collector receives does not change: the span names, attributes, links, status codes and messages, redaction and truncation rules, the eight OpenTelemetry settings, and format 1 of `bin/factory status --json` stay as in 0.6.0 (except `telemetry.sdk.language` = `go`, decided by `otel-core-and-exporter`).
+- `C8` Documentation updates for the Go telemetry commands (`references/running.md` section 11, `SKILL.md`, `README.md`) and the Python-vs-Go parity proof belong to `otel-docs-and-integration-tests`; removing `scripts/telemetry*.py`, `scripts/session-costs.py`, and `tests/sessions.test.sh` and switching `internal/closing/telemetry.go` to `bin/factory` belong to the telemetry-removal maintenance work. This revision does not edit `CHANGELOG.md`.
 
 ## Out Of Scope
 
@@ -525,9 +529,11 @@ In this document:
 - A span that covers every turn after one prompt.
 - The cost of a Claude Code response: Claude Code records a cost per session, not per response.
 - Linking a `lock.run` span of `script-event-hooks` to the tool call that ran `bin/factory lock`.
-- Changing the item of a span once it is exported, when `board/STATUS.md` changes later.
-- The attribute `factory.item.phase` on the spans of a session, and the `item.phase` spans under `factory.item`: the revision `phase-history-and-board-events` of `factory-metrics-and-lifecycle` defines both (its `R13` and `R4.AC7`). Until it is merged, the spans of a session carry no `factory.item.phase`.
-- The sizes of the arguments and of the result of a tool call before they are cut, and the caps of each text: the revision `exporter-redaction-payload-resource` of `otel-core-and-exporter`.
+- Changing the item of a span once it is exported, when `board/events.jsonl` changes later.
+- The telemetry daemon loop, the attribute `factory.item.phase` on the spans of a session, the `item.phase` spans under `factory.item`, and the response metrics (`gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `factory.cost.usd`, including Claude Code `cost-state` accounting): `factory-metrics-and-lifecycle`.
+- The `bin/factory costs` command and table formatting: `factory-costs`, which reuses this feature's session reader.
+- `bin/factory close` invoking the final export (`factory-close` R6 AC8) and switching `internal/closing/telemetry.go` and `internal/agents/telemetry.go` from the Python exporter to `bin/factory`, as well as removing `scripts/telemetry*.py`, `scripts/session-costs.py`, and `tests/sessions.test.sh`: the telemetry-removal maintenance work.
+- The sizes of the arguments and of the result of a tool call before they are cut, and the caps of each text: `otel-core-and-exporter`.
 - `factory.cmd.is_wait`, which is the kinds `wait` and `poll` of `R17`, and a counter of the skills loaded (`factory.skill.loads`).
 - Resetting the session of an agent between items (`/new`): the role and the templates of the factory (audit TEL-05, operational part).
 - A status for `agent.turn` and `agent.session` from the status of their children.
@@ -539,4 +545,4 @@ In this document:
 - Exporting `agent.session`, `factory.item` or `factory.round` while the round runs, before the end that the definitions above give them.
 - A parent for log records.
 - A link from a prompt sent in another way than a tool call of a session file of the factory, such as the role prompt of `bin/factory agents` or a prompt the operator typed.
-- Documentation beyond `C8`: `SKILL.md`, `README.md`, the templates of a factory and `CHANGELOG.md`, which change at integration.
+- Documentation updates for the Go telemetry commands and the 0.6.0-Python-vs-Go parity proof (`otel-docs-and-integration-tests`), and `CHANGELOG.md` (the release step).

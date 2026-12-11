@@ -6,12 +6,17 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/checks"
 )
 
-var validateCICommand = Command{
-	Path:  []string{"validate-ci"},
-	Usage: "validate-ci <worktree> [<version>] [--factory <folder>]",
-	Help:  "Validate every specification in a worktree with the Walden version pinned by its CI.",
-	Args:  [2]int{1, 2},
-	Run:   runValidateCI,
+func init() {
+	register(Command{
+		Path:    []string{"validate-ci"},
+		Usage:   "validate-ci <worktree> [<version>] [--factory <folder>]",
+		Help:    "Validate every specification in a worktree with the Walden version pinned by its CI.",
+		Args:    [2]int{1, 2},
+		Roles:   []string{anyone},
+		Example: `factory validate-ci wt/app/feat-a`,
+		Order:   310,
+		Run:     runValidateCI,
+	})
 }
 
 func runValidateCI(c *Context) error {

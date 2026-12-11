@@ -18,17 +18,22 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/web"
 )
 
-var viewCommand = Command{
-	Path:  []string{"view"},
-	Usage: "view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]",
-	Help:  "Serve a read-only local browser page for one or more factory folders.",
-	Flags: func(fs *flag.FlagSet) {
-		fs.String("port", "4780", "loopback port on 127.0.0.1, 0..65535 (default 4780; 0 picks a free port)")
-		fs.String("every", "20", "refresh interval in seconds, >= 1 (default 20; 1 clamps to 2)")
-		fs.Bool("open", false, "open the view URL in the browser")
-	},
-	Args: [2]int{0, math.MaxInt},
-	Run:  runView,
+func init() {
+	register(Command{
+		Path:    []string{"view"},
+		Usage:   "view [--port <n>] [--every <seconds>] [--open] [--factory <folder>] [<factory-dir> ...]",
+		Help:    "Serve a read-only local browser page for one or more factory folders.",
+		Roles:   []string{anyone},
+		Example: `factory view`,
+		Order:   280,
+		Flags: func(fs *flag.FlagSet) {
+			fs.String("port", "4780", "loopback port on 127.0.0.1, 0..65535 (default 4780; 0 picks a free port)")
+			fs.String("every", "20", "refresh interval in seconds, >= 1 (default 20; 1 clamps to 2)")
+			fs.Bool("open", false, "open the view URL in the browser")
+		},
+		Args: [2]int{0, math.MaxInt},
+		Run:  runView,
+	})
 }
 
 func runView(c *Context) error {

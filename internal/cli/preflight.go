@@ -8,15 +8,20 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/checks"
 )
 
-var preflightCommand = Command{
-	Path:  []string{"preflight"},
-	Usage: "preflight <worktree> [<feature> ... | --all] [--factory <folder>]",
-	Help:  "Check clean worktree, forbidden local paths, Walden evidence, and factory delivery checks.",
-	Flags: func(fs *flag.FlagSet) {
-		fs.Bool("all", false, "check Walden release evidence for the whole repository")
-	},
-	Args: [2]int{1, math.MaxInt},
-	Run:  runPreflight,
+func init() {
+	register(Command{
+		Path:    []string{"preflight"},
+		Usage:   "preflight <worktree> [<feature> ... | --all] [--factory <folder>]",
+		Help:    "Check clean worktree, forbidden local paths, Walden evidence, and factory delivery checks.",
+		Roles:   []string{anyone},
+		Example: `factory preflight wt/app/feat-a --all`,
+		Order:   300,
+		Flags: func(fs *flag.FlagSet) {
+			fs.Bool("all", false, "check Walden release evidence for the whole repository")
+		},
+		Args: [2]int{1, math.MaxInt},
+		Run:  runPreflight,
+	})
 }
 
 func runPreflight(c *Context) error {

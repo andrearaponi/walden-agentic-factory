@@ -1,0 +1,48 @@
+=== factory log --help ===
+usage: factory log <command> [options]
+
+commands:
+  log verify   Check every line of the log of the round.
+=== factory item --help ===
+usage: factory item <command> [options]
+
+commands:
+  item add     Add a work item with its worktrees.
+=== factory review --help ===
+usage: factory review <command> [options]
+
+commands:
+  review submit Record a review round: its findings and the findings that it closes.
+=== factory finding --help ===
+usage: factory finding <command> [options]
+
+commands:
+  finding leave Leave a finding open on purpose, with the reason.
+=== factory merge --help ===
+usage: factory merge <command> [options]
+
+commands:
+  merge request Ask for the merge of an item, checked against the integration head.
+  merge done   Record the merge of an item that was made in the integration worktree.
+=== factory delivery --help ===
+usage: factory delivery <command> [options]
+
+commands:
+  delivery merged Record that the delivery was merged, moving integrated items to delivered.
+=== factory worktree --help ===
+usage: factory worktree <command> [options]
+
+commands:
+  worktree main Create or update the detached _main worktree for a repository.
+  worktree add Create a worktree for a feature on a fresh untracked branch.
+  worktree integration Create the local-only _integration worktree for a repository.
+  worktree list List all git worktrees under wt/ with branch, commit, and dirty count.
+=== factory agents --help ===
+usage: factory agents <command> [options]
+
+commands:
+  agents up    Start every enabled agent of team.tsv in Herdr panes.
+  agents add   Start an agent from team.tsv, or clone another row under a new name.
+  agents remove Close an agent's recorded pane and disable its row in team.tsv.
+  agents list  List every row of team.tsv with its recorded pane and live Herdr state.
+  agents kinds List the agent CLIs known to factory agents.
