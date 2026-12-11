@@ -17,14 +17,20 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
 )
 
-var inboxCommand = Command{
-	Path:  []string{"inbox"},
-	Usage: "inbox [--since <seq>] [--factory <folder>]",
-	Help:  "Print what is new for you, and remember it as shown.",
-	Flags: func(fs *flag.FlagSet) {
-		options(fs, "since", "print again what is for you after this seq, and remember nothing")
-	},
-	Run: command(inbox),
+func init() {
+	register(Command{
+		Path:      []string{"inbox"},
+		Usage:     "inbox [--since <seq>] [--factory <folder>]",
+		Help:      "Print what is new for you, and remember it as shown.",
+		Roles:     []string{anyone},
+		Example:   `factory inbox`,
+		Order:     440,
+		HelpOrder: 240,
+		Flags: func(fs *flag.FlagSet) {
+			options(fs, "since", "print again what is for you after this seq, and remember nothing")
+		},
+		Run: command(inbox),
+	})
 }
 
 // reader resolves who reads, and refuses a factory folder that cannot hold a

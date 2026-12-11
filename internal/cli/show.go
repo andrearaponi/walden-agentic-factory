@@ -13,13 +13,18 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
-var showCommand = Command{
-	Path:  []string{"show"},
-	Usage: "show (<item> | --step <integration|test>) [--factory <folder>]",
-	Help:  "Print the board of an item, or of a step of the round.",
-	Args:  [2]int{0, 1},
-	Flags: func(fs *flag.FlagSet) { options(fs, "step", "a step of the round, in place of an item") },
-	Run:   command(show),
+func init() {
+	register(Command{
+		Path:    []string{"show"},
+		Usage:   "show (<item> | --step <integration|test>) [--factory <folder>]",
+		Help:    "Print the board of an item, or of a step of the round.",
+		Args:    [2]int{0, 1},
+		Roles:   []string{anyone},
+		Example: `factory show A`,
+		Order:   260,
+		Flags:   func(fs *flag.FlagSet) { options(fs, "step", "a step of the round, in place of an item") },
+		Run:     command(show),
+	})
 }
 
 func show(c *Context) error {

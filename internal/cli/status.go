@@ -11,16 +11,21 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
 
-var statusCommand = Command{
-	Path:  []string{"status"},
-	Usage: "status [--json] [--for operator|assistant] [--factory <folder>]",
-	Help:  "Show agents, items, waiting questions, locks, events, and what needs attention.",
-	Flags: func(fs *flag.FlagSet) {
-		fs.Bool("json", false, "print the reading as format 1 JSON")
-		fs.String("for", "", "show only questions for operator or assistant")
-	},
-	Args: [2]int{0, 0},
-	Run:  runStatus,
+func init() {
+	register(Command{
+		Path:    []string{"status"},
+		Usage:   "status [--json] [--for operator|assistant] [--factory <folder>]",
+		Help:    "Show agents, items, waiting questions, locks, events, and what needs attention.",
+		Roles:   []string{anyone},
+		Example: `factory status`,
+		Order:   270,
+		Flags: func(fs *flag.FlagSet) {
+			fs.Bool("json", false, "print the reading as format 1 JSON")
+			fs.String("for", "", "show only questions for operator or assistant")
+		},
+		Args: [2]int{0, 0},
+		Run:  runStatus,
+	})
 }
 
 func runStatus(c *Context) error {
