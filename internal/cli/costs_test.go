@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/costs"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
@@ -185,7 +186,7 @@ func TestCosts_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 		}
 	}
 
-	// 2. --cwd also expands leading ~/.
+	// 2. --cwd also expands leading ~/ and bare ~.
 	code, out, errOut = runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
 		"costs", "--cwd", "~/tilde-cwd",
 		"--pi-sessions", "~/tilde-pi", "--claude-projects", "~/tilde-claude")
@@ -194,6 +195,51 @@ func TestCosts_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	}
 	if !strings.Contains(out, "| tilde-cwd-agent |") {
 		t.Fatalf("run 2 missing tilde-cwd-agent:\n%s", out)
+	}
+
+	// 3. Bare --cwd ~ expands to HOME.
+	costsWriteFile(t, filepath.Join(tildePi, costsEncodePi(home), "p3.jsonl"),
+		`{"type":"session_info","name":"bare-tilde-agent"}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-20T13:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":1500,"cost":{"total":0.5}},"content":[]}}`+"\n")
+	code, out, errOut = runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+		"costs", "--cwd", "~",
+		"--pi-sessions", "~/tilde-pi", "--claude-projects", "~/tilde-claude")
+	if code != 0 || errOut != "" {
+		t.Fatalf("run 3 (bare ~): code=%d stderr=%q stdout=%q", code, errOut, out)
+	}
+	if !strings.Contains(out, "| bare-tilde-agent |") {
+		t.Fatalf("run 3 missing bare-tilde-agent:\n%s", out)
+	}
+
+	// 4. ExpandTilde and costs.Read honor injected Options.LookupEnv("HOME") over process HOME.
+	altHome := filepath.Join(root, "alt-home")
+	altPi := filepath.Join(altHome, "alt-pi")
+	costsWriteFile(t, filepath.Join(altPi, costsEncodePi(altHome), "p4.jsonl"),
+		`{"type":"session_info","name":"lookup-home-agent"}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-20T14:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":2500,"cost":{"total":0.5}},"content":[]}}`+"\n")
+	lookupAlt := func(k string) (string, bool) {
+		if k == "HOME" {
+			return altHome, true
+		}
+		return "", false
+	}
+	if got := costs.ExpandTilde("~", lookupAlt); got != altHome {
+		t.Fatalf("ExpandTilde(\"~\", lookupAlt) = %q, want %q", got, altHome)
+	}
+	if got := costs.ExpandTilde("~/alt-pi", lookupAlt); got != altPi {
+		t.Fatalf("ExpandTilde(\"~/alt-pi\", lookupAlt) = %q, want %q", got, altPi)
+	}
+	repAlt, err := costs.Read(costs.Options{
+		TargetDir:         "~",
+		PiSessionsDir:     "~/alt-pi",
+		ClaudeProjectsDir: "~/alt-claude",
+		LookupEnv:         lookupAlt,
+	})
+	if err != nil {
+		t.Fatalf("costs.Read with alt HOME LookupEnv failed: %v", err)
+	}
+	if len(repAlt.Rows) != 1 || repAlt.Rows[0].Agent != "lookup-home-agent" {
+		t.Fatalf("unexpected rows from alt HOME LookupEnv: %+v", repAlt.Rows)
 	}
 }
 
@@ -351,6 +397,9 @@ func TestCosts_R3_AC5_InvalidSinceExits2(t *testing.T) {
 		"2026-1-01 10:00",
 		" 2026-11-20 10:00",
 		"2026-11-20 24:00",
+		"2026-11-20  2:30",
+		"2026-11-20 2:30",
+		"2026-11-20  12:30",
 	}
 	for _, val := range badValues {
 		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--since", val)
@@ -561,15 +610,16 @@ func TestCosts_R5_AC3_WrongCallsExit2(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 
 	cases := []struct {
-		name string
-		argv []string
+		name    string
+		argv    []string
+		wantErr string
 	}{
-		{name: "unknown_option", argv: []string{"costs", "--json"}},
-		{name: "missing_option_value", argv: []string{"costs", "--since"}},
-		{name: "positional_arg", argv: []string{"costs", "extra"}},
-		{name: "empty_cwd", argv: []string{"costs", "--cwd", ""}},
-		{name: "empty_pi_sessions", argv: []string{"costs", "--pi-sessions", ""}},
-		{name: "empty_claude_projects", argv: []string{"costs", "--claude-projects", ""}},
+		{name: "unknown_option", argv: []string{"costs", "--json"}, wantErr: "-json"},
+		{name: "missing_option_value", argv: []string{"costs", "--since"}, wantErr: "-since"},
+		{name: "positional_arg", argv: []string{"costs", "extra"}, wantErr: "extra"},
+		{name: "empty_cwd", argv: []string{"costs", "--cwd", ""}, wantErr: "--cwd"},
+		{name: "empty_pi_sessions", argv: []string{"costs", "--pi-sessions", ""}, wantErr: "--pi-sessions"},
+		{name: "empty_claude_projects", argv: []string{"costs", "--claude-projects", ""}, wantErr: "--claude-projects"},
 	}
 	for _, tc := range cases {
 		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, tc.argv...)
@@ -579,6 +629,10 @@ func TestCosts_R5_AC3_WrongCallsExit2(t *testing.T) {
 		}
 		if !strings.Contains(errOut, "usage: factory costs") {
 			t.Errorf("%s: stderr missing usage: %q", tc.name, errOut)
+		}
+		firstLine, _, _ := strings.Cut(errOut, "\n")
+		if !strings.Contains(firstLine, tc.wantErr) {
+			t.Errorf("%s: error line %q missing %q (full stderr: %q)", tc.name, firstLine, tc.wantErr, errOut)
 		}
 	}
 }

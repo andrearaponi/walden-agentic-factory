@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/costs"
+	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 func envLookup(vars map[string]string) func(string) (string, bool) {
@@ -111,29 +112,31 @@ func TestCosts_R1_AC1_DefaultFoldersAndClaudeConfigDir(t *testing.T) {
 	rowByAgentCLI(t, rep, "pi-mine", "pi")
 	rowByAgentCLI(t, rep, "claude-default", "claude")
 
-	// 2. CLAUDE_CONFIG_DIR set to custom directory: reads Claude sessions from custom dir only.
-	customCfg := filepath.Join(root, "custom-claude-cfg")
+	// 2. CLAUDE_CONFIG_DIR set to custom directory (both absolute and ~/...): reads Claude sessions from custom dir only.
+	customCfg := filepath.Join(home, "custom-claude-cfg")
 	customClaudeDir := filepath.Join(customCfg, "projects", encodeClaude(factory))
 	writeFile(t, filepath.Join(customClaudeDir, "c3.jsonl"),
 		`{"type":"agent-name","agentName":"claude-custom"}`+"\n"+
 			`{"type":"assistant","timestamp":"2026-11-20T12:00:00.000Z","message":{"id":"m9","model":"claude-big","usage":{"output_tokens":3000},"content":[]}}`+"\n"+
 			`{"type":"cost-state","totalCostUSD":2.0}`+"\n")
 
-	repCustom, err := costs.Read(costs.Options{
-		TargetDir: factory,
-		LookupEnv: envLookup(map[string]string{
-			"HOME":              home,
-			"CLAUDE_CONFIG_DIR": customCfg,
-		}),
-	})
-	if err != nil {
-		t.Fatalf("custom CLAUDE_CONFIG_DIR read failed: %v", err)
+	for _, cfgVal := range []string{customCfg, "~/custom-claude-cfg"} {
+		repCustom, err := costs.Read(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{
+				"HOME":              home,
+				"CLAUDE_CONFIG_DIR": cfgVal,
+			}),
+		})
+		if err != nil {
+			t.Fatalf("custom CLAUDE_CONFIG_DIR=%q read failed: %v", cfgVal, err)
+		}
+		if len(repCustom.Rows) != 2 {
+			t.Fatalf("custom config %q got %d rows (%+v), want 2", cfgVal, len(repCustom.Rows), repCustom.Rows)
+		}
+		rowByAgentCLI(t, repCustom, "pi-mine", "pi")
+		rowByAgentCLI(t, repCustom, "claude-custom", "claude")
 	}
-	if len(repCustom.Rows) != 2 {
-		t.Fatalf("custom config got %d rows (%+v), want 2", len(repCustom.Rows), repCustom.Rows)
-	}
-	rowByAgentCLI(t, repCustom, "pi-mine", "pi")
-	rowByAgentCLI(t, repCustom, "claude-custom", "claude")
 
 	// 3. CLAUDE_CONFIG_DIR="" (set to empty string) falls back to <HOME>/.claude/projects/.
 	repEmpty, err := costs.Read(costs.Options{
@@ -216,10 +219,10 @@ func TestCosts_R1_AC2_SymlinkDiscoveryAndDedup(t *testing.T) {
 	}
 	assertNear(t, "claude cost", claudeRow.Cost, 0.75)
 
-	// Non-existent target leaf under a symlinked parent: prefix-walk EvalSymlinks must find sessions
-	// recorded under the resolved real path.
-	removedUnderLink := filepath.Join(linkFactory, "removed-round")
-	removedUnderReal := filepath.Join(realFactory, "removed-round")
+	// Multi-segment non-existent target path under a symlinked parent: prefix-walk EvalSymlinks must
+	// re-append missing segments in exact order (kills reversed tail assembly in evalSymlinksPrefix).
+	removedUnderLink := filepath.Join(linkFactory, "removed-parent", "removed-round")
+	removedUnderReal := filepath.Join(realFactory, "removed-parent", "removed-round")
 	writeFile(t, filepath.Join(piBase, encodePi(removedUnderReal), "p-gone.jsonl"),
 		`{"type":"session_info","name":"ghost-agent"}`+"\n"+
 			`{"type":"message","timestamp":"2026-11-20T13:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":400,"cost":{"total":0.25}},"content":[]}}`+"\n")
@@ -624,8 +627,16 @@ func TestCosts_R2_AC5_UnnamedSessionFallback(t *testing.T) {
 
 	writeFile(t, filepath.Join(piBase, encodePi(target), "2026-11-20T10-00-00_abc.jsonl"),
 		`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":1000,"cost":{"total":0.1}},"content":[]}}`+"\n")
+	writeFile(t, filepath.Join(piBase, encodePi(target), "short.jsonl"),
+		`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":900,"cost":{"total":0.1}},"content":[]}}`+"\n")
+	writeFile(t, filepath.Join(piBase, encodePi(target), "ééééééééééééééééééé-tail.jsonl"),
+		`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":800,"cost":{"total":0.1}},"content":[]}}`+"\n")
 	writeFile(t, filepath.Join(claudeBase, encodeClaude(target), "feedc0de-1111-2222-3333-444455556666.jsonl"),
 		`{"type":"assistant","timestamp":"2026-11-20T10:00:00.000Z","message":{"id":"m1","model":"claude-big","usage":{"output_tokens":500},"content":[]}}`+"\n")
+	writeFile(t, filepath.Join(claudeBase, encodeClaude(target), "a.jsonl"),
+		`{"type":"assistant","timestamp":"2026-11-20T10:00:00.000Z","message":{"id":"m2","model":"claude-big","usage":{"output_tokens":400},"content":[]}}`+"\n")
+	writeFile(t, filepath.Join(claudeBase, encodeClaude(target), "éééééééé-1234.jsonl"),
+		`{"type":"assistant","timestamp":"2026-11-20T10:00:00.000Z","message":{"id":"m3","model":"claude-big","usage":{"output_tokens":300},"content":[]}}`+"\n")
 
 	rep, err := costs.Read(costs.Options{
 		TargetDir:         target,
@@ -636,7 +647,11 @@ func TestCosts_R2_AC5_UnnamedSessionFallback(t *testing.T) {
 		t.Fatalf("Read failed: %v", err)
 	}
 	rowByAgentCLI(t, rep, "2026-11-20T10-00-00", "pi")
+	rowByAgentCLI(t, rep, "short.jsonl", "pi")
+	rowByAgentCLI(t, rep, "ééééééééééééééééééé", "pi")
 	rowByAgentCLI(t, rep, "feedc0de", "claude")
+	rowByAgentCLI(t, rep, "a.jsonl", "claude")
+	rowByAgentCLI(t, rep, "éééééééé", "claude")
 }
 
 func TestCosts_R2_AC6_ZeroResponseSessionExcluded(t *testing.T) {
@@ -802,6 +817,15 @@ func TestCosts_R3_AC1_SinceBoundaryAndExclusions(t *testing.T) {
 	}
 	if !parsedCET.Equal(parsedUTC) {
 		t.Fatalf("CET 13:30 (%v) != UTC 12:30 (%v)", parsedCET, parsedUTC)
+	}
+	// nil zone defaults to view.MachineZone() without panicking.
+	parsedNilZone, err := costs.ParseSince("2026-11-20 12:30", nil)
+	if err != nil {
+		t.Fatalf("ParseSince(nil) failed: %v", err)
+	}
+	wantNilZone, _ := costs.ParseSince("2026-11-20 12:30", view.MachineZone())
+	if !parsedNilZone.Equal(wantNilZone) {
+		t.Fatalf("ParseSince(nil) = %v, want %v", parsedNilZone, wantNilZone)
 	}
 
 	root := t.TempDir()
@@ -1285,6 +1309,12 @@ func TestCosts_R4_AC4_CostCellMarkers(t *testing.T) {
 		`{"type":"assistant","timestamp":"2026-11-20T12:00:00.000Z","message":{"id":"m3","model":"claude-big","usage":{"output_tokens":50000},"content":[]}}`,
 	}, "\n")+"\n")
 
+	// Negative-zero cost (-0.001) must normalize to "0.00", never "-0.00".
+	writeFile(t, filepath.Join(piBase, encodePi(target), "p-negzero.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"pi-negzero"}`,
+		`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":1000,"cost":{"total":-0.001}},"content":[]}}`,
+	}, "\n")+"\n")
+
 	rep, err := costs.Read(costs.Options{
 		TargetDir:         target,
 		PiSessionsDir:     piBase,
@@ -1297,16 +1327,32 @@ func TestCosts_R4_AC4_CostCellMarkers(t *testing.T) {
 	if err := costs.Format(&out, rep, time.UTC); err != nil {
 		t.Fatal(err)
 	}
+	// Also verify Format with nil zone defaults to view.MachineZone() without panicking.
+	var nilZoneOut, machineOut bytes.Buffer
+	if err := costs.Format(&nilZoneOut, rep, nil); err != nil {
+		t.Fatalf("Format(nil) failed: %v", err)
+	}
+	if err := costs.Format(&machineOut, rep, view.MachineZone()); err != nil {
+		t.Fatalf("Format(MachineZone) failed: %v", err)
+	}
+	if nilZoneOut.String() != machineOut.String() {
+		t.Fatalf("Format(nil) differed from Format(view.MachineZone())")
+	}
+
 	text := out.String()
 	for _, want := range []string{
 		"| pi-all | pi | big | 2 | 2026-11-20 10:00 | 2026-11-20 11:00 | 2 | 0 | 400.0K | 0.0K | 0.0K | 0.0K | 0 | 4.25 |",
 		"| claude-mixed | claude | claude-big | 2 | 2026-11-20 10:00 | 2026-11-20 11:00 | 2 | 0 | 300.0K | 0.0K | 0.0K | 0.0K | 0 | 4.00 + |",
 		"| claude-none | claude | claude-big | 1 | 2026-11-20 12:00 | 2026-11-20 12:00 | 1 | 0 | 50.0K | 0.0K | 0.0K | 0.0K | 0 | ? |",
-		"| Total | | | 5 | 2026-11-20 10:00 | 2026-11-20 12:00 | 5 | 0 | 750.0K | 0.0K | 0.0K | 0.0K | 0 | 8.25 + |",
+		"| pi-negzero | pi | big | 1 | 2026-11-20 10:00 | 2026-11-20 10:00 | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.0K | 0 | 0.00 |",
+		"| Total | | | 6 | 2026-11-20 10:00 | 2026-11-20 12:00 | 6 | 0 | 751.0K | 0.0K | 0.0K | 0.0K | 0 | 8.25 + |",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing row:\nwant: %s\ngot:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "-0.00") {
+		t.Fatalf("table contains -0.00:\n%s", text)
 	}
 }
 

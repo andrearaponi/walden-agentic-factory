@@ -128,13 +128,40 @@ func evalSymlinksPrefix(absPath string) string {
 	}
 }
 
+func isSinceShape(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	for i := 0; i < 16; i++ {
+		switch i {
+		case 4, 7:
+			if s[i] != '-' {
+				return false
+			}
+		case 10:
+			if s[i] != ' ' {
+				return false
+			}
+		case 13:
+			if s[i] != ':' {
+				return false
+			}
+		default:
+			if s[i] < '0' || s[i] > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ParseSince parses a strict 16-character "YYYY-MM-DD HH:MM" local timestamp in zone
 // (defaulting to view.MachineZone() when zone is nil).
 func ParseSince(text string, zone *time.Location) (time.Time, error) {
 	if zone == nil {
 		zone = view.MachineZone()
 	}
-	if len(text) != 16 {
+	if !isSinceShape(text) {
 		return time.Time{}, fmt.Errorf(`--since takes a local time as "YYYY-MM-DD HH:MM", not %q`, text)
 	}
 	t, err := time.ParseInLocation("2006-01-02 15:04", text, zone)
