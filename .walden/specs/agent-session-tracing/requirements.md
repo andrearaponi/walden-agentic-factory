@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T18:15:55Z
-last_modified: 2026-12-11T18:15:55Z
-approved_fingerprint: sha256:71d016e784b13b5a5e49b07eadec5639e168173c7ed9491ace82f78268b36960
+approved_at: 2026-12-11T19:29:37Z
+last_modified: 2026-12-11T19:29:37Z
+approved_fingerprint: sha256:f2c6e4c1f3683744e80fd89ab9be7bfc699067eeb9148783aaee61a619dcdc57
 ---
 
 # Requirements Document
@@ -40,7 +40,7 @@ It adds `factory.scope` to every span, a link from the tool call of `herdr agent
 
 **Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 replaced the stage-3 scripts with commands of `bin/factory`. `bin/factory lock` preserves the `with-lock: <resource> is still held after <n>s` stderr line on exit 75 (`R14`, `lock_busy`). `R17` (`factory.cmd.kind`) classifies `factory wait` as `wait` and `factory lock` as `lock` (alongside legacy `wait.py` and `with-lock.sh`).
 
-**Revision `go-session-reader` (stage 4, 2026-12-11).** Stage 4 moves the telemetry runtime into `bin/factory` (`internal/telemetry`, Go standard library only). This revision replaces the Python session reader (`scripts/telemetry_reader.py`, `scripts/telemetry_session.py`, `scripts/telemetry_commands.py`) with Go code in `internal/telemetry` plugged into the export cycle and final export of `otel-core-and-exporter`, and exposes shared session-folder discovery and session reading for `bin/factory costs` (`factory-costs`). Item attribution (`R4`) now reads items, worktree names, and holders from `board/events.jsonl` through the state function of `event-log` rather than from `board/STATUS.md`. Everything a collector receives stays unchanged (span names, attributes, links, status codes and messages, redaction and size limits, and the eight OpenTelemetry settings). `R11.AC5` (`bin/factory close` invoking the final export) is retired here and governed by `factory-close` `R6.AC8`, which switches from the Python exporter to `bin/factory` when the legacy Python telemetry scripts and tests leave the repository.
+**Revision `go-session-reader` (stage 4, 2026-12-11).** Stage 4 moves the telemetry runtime into `bin/factory` (`internal/telemetry`, Go standard library only). This revision replaces the Python session reader (`scripts/telemetry_reader.py`, `scripts/telemetry_session.py`, `scripts/telemetry_commands.py`) with Go code in `internal/telemetry` plugged into the export cycle and final export of `otel-core-and-exporter`, and exposes shared session-folder discovery and session reading for `bin/factory costs` (`factory-costs`). Item attribution (`R4`) now reads items, worktree names, and holders from `board/events.jsonl` through the state function of `event-log` rather than from `board/STATUS.md`. Everything a collector receives stays unchanged (span names, attributes, links, status codes and messages, redaction and size limits, and the eight OpenTelemetry settings). Former R11 AC5 (`bin/factory close` invoking the final export) is retired here and governed by `factory-close` R6 AC8, which switches from the Python exporter to `bin/factory` when the legacy Python telemetry scripts and tests leave the repository.
 
 In this document:
 
@@ -532,7 +532,7 @@ In this document:
 - Changing the item of a span once it is exported, when `board/events.jsonl` changes later.
 - The telemetry daemon loop, the attribute `factory.item.phase` on the spans of a session, the `item.phase` spans under `factory.item`, and the response metrics (`gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, `factory.cost.usd`, including Claude Code `cost-state` accounting): `factory-metrics-and-lifecycle`.
 - The `bin/factory costs` command and table formatting: `factory-costs`, which reuses this feature's session reader.
-- `bin/factory close` invoking the final export (`factory-close` `R6.AC8`) and switching `internal/closing/telemetry.go` and `internal/agents/telemetry.go` from the Python exporter to `bin/factory`, as well as removing `scripts/telemetry*.py`, `scripts/session-costs.py`, and `tests/sessions.test.sh`: the telemetry-removal maintenance work.
+- `bin/factory close` invoking the final export (`factory-close` R6 AC8) and switching `internal/closing/telemetry.go` and `internal/agents/telemetry.go` from the Python exporter to `bin/factory`, as well as removing `scripts/telemetry*.py`, `scripts/session-costs.py`, and `tests/sessions.test.sh`: the telemetry-removal maintenance work.
 - The sizes of the arguments and of the result of a tool call before they are cut, and the caps of each text: `otel-core-and-exporter`.
 - `factory.cmd.is_wait`, which is the kinds `wait` and `poll` of `R17`, and a counter of the skills loaded (`factory.skill.loads`).
 - Resetting the session of an agent between items (`/new`): the role and the templates of the factory (audit TEL-05, operational part).

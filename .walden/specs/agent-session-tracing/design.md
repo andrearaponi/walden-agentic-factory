@@ -75,8 +75,22 @@ The records of a session never go through `state/telemetry/events.jsonl`: they a
 - Carry-over of `Tree.Final` and emission of `factory.item`/`factory.round` roots are executed by X's `telemetry.ExportPass` (`R10.AC1`, `R10.AC2`, `R10.AC8`, `R10.AC11`, `R11.AC3`). S calls `pass.WidenTree(records)` and `pass.KeepDispatches(dispatches)` before `pass.SaveCursors()` for every delivered session batch and closing pass, so X's `ExportRoots` computes exact extents across both non-session spans and session spans (`R10.AC5`, `R10.AC6`, `R10.AC9`).
 
 Two optional nil-by-default hooks in `internal/telemetry/sessions` let `factory-metrics-and-lifecycle` (item L) attach `factory.item.phase` and emit `gen_ai.client.*` / `factory.cost.usd` without editing S's files:
-- `RegisterPhaseResolver(fn func(factoryDir string) func(item string, startNano uint64) string)`: when registered, `Context` calls it once per pass and attaches `factory.item.phase` to every session span of an item. When nil (S standalone), no `factory.item.phase` attribute is added (matching S's Out Of Scope).
-- `RegisterResponseMetricsHook(fn func(ctx context.Context, pass *telemetry.ExportContext, records []telemetry.Record, endedClaude *ClaudeCostSnapshot) (costAdded bool, err error))`: when registered, called right after `pass.PostRecords` succeeds for each session batch (with `endedClaude == nil`) and each closing-pass file (with `endedClaude` populated for Claude Code files). When nil (S standalone), zero response metrics are posted; when non-nil and returning `costAdded == true`, `state.CostAdded` advances to `state.Cost` before `pass.SaveCursors()`.
+
+```go
+type ClaudeCostSnapshot struct {
+	Agent    string
+	Item     string
+	WhenNano uint64
+	Amount   float64
+}
+
+func RegisterPhaseResolver(fn func(factoryDir string) func(item string, startNano uint64) string)
+func RegisterResponseMetricsHook(fn func(ctx context.Context, pass *telemetry.ExportContext, records []telemetry.Record, endedClaude *ClaudeCostSnapshot) (costAdded bool, err error))
+```
+
+- **Registration rules**: both functions store the callback under a package `sync.Mutex` (intended for package `init()` wiring; replacing a previous hook or passing `nil` to clear is allowed for tests, and reads copy the function pointer once per pass so active exports never race).
+- **`RegisterPhaseResolver`**: when registered, `Context` calls it once per pass and attaches `factory.item.phase` to every session span of an item. When nil (S standalone), no `factory.item.phase` attribute is added (matching S's Out Of Scope).
+- **`RegisterResponseMetricsHook`**: when registered, called right after `pass.PostRecords` succeeds for each session batch (with `endedClaude == nil`) and each closing-pass file. In `ClosingPass`, `endedClaude` is non-nil ONLY for Claude Code files where `costToAdd(state) > 0` (exact `math/big.Rat` difference `Cost - CostAdded > 0`) AND `state.Time != nil`; its fields are `Agent` (dereferenced `state.Agent`), `Item` (`state.Last.Item` when `state.Last != nil`, else `""`), `WhenNano` (exact nanoseconds of `state.Time`), and `Amount` (`float64` of `costToAdd`). For pi files, or when `costToAdd <= 0` or `state.Time == nil`, `endedClaude` is `nil`. When the hook is nil (S standalone), zero response metrics are posted; when non-nil and returning `costAdded == true`, `ClosingPass` sets `state.CostAdded = state.Cost` and calls `pass.SaveCursors()` even when `len(reader.Records) == 0` (for example, a Claude file closed on an earlier `--final` that later wrote `cost-state`), persisting both `Sources[path]` and `Cursors.Series` atomically.
 
 ### Session folders and shared `factory-costs` API (`R1`, `C2`, `C3`)
 
@@ -99,7 +113,7 @@ func DiscoverFiles(absFactory, realFactory string, opts DiscoverOptions) []FileR
 
 type UsageSummary struct {
 	Kind        string
-	File        string
+	File        string // filepath.Base(path), matching scripts/session-costs.py
 	Agent       string
 	Models      map[string]int
 	First       *time.Time
@@ -112,7 +126,7 @@ type UsageSummary struct {
 	CacheWrite  int64
 	CacheRead   int64
 	Input       int64
-	Cost        *float64 // nil when uncosted (open Claude session or started before Since)
+	Cost        *float64 // non-nil (>= 0.0) for pi; nil for Claude when uncosted or Started < Since
 }
 
 type ReadUsageOptions struct {
@@ -127,11 +141,16 @@ Folder discovery rules (`DiscoverFolders` and `DiscoverFiles`):
 - *Factory paths*: `[absFactory]` when `absFactory == realFactory`, else `[absFactory, realFactory]` (`R1.AC3`).
 - *Home and config*: `home` from `lookupEnv("HOME")` (falling back to `os.UserHomeDir()` when unset); `claudeConfig` from `lookupEnv("CLAUDE_CONFIG_DIR")` when non-empty (expanding leading `~` or `~/` with `home`), else `filepath.Join(home, ".claude")` (`R1.AC2`, `C3`).
 - *pi folder*: `filepath.Join(piBase, "--"+strings.ReplaceAll(strings.Trim(path, "/"), "/", "-")+"--")` (`R1.AC1`).
-- *Claude Code folder*: `encoded` replaces every Unicode rune not in ASCII `[A-Za-z0-9-]` with `'-'`. When `len(encoded) <= 200`, `filepath.Join(projects, encoded)`; when `len(encoded) > 200`, `os.ReadDir(projects)` sorted entries starting with `encoded[:200]` (no `filepath.Glob`, so `[` or `]` in a factory path never acts as a pattern, `R1.AC2`).
+- *Claude Code folder*: `encoded` replaces every Unicode rune not in ASCII `[A-Za-z0-9-]` with `'-'`. When `len(encoded) <= 200`, `filepath.Join(projects, encoded)`; when `len(encoded) > 200`, `os.ReadDir(projects)` sorted entries starting with `encoded[:200]`, falling back to `[]string{filepath.Join(projects, encoded[:200])}` when no entry matches (matching `scripts/session-costs.py` so `factory costs` prints the 200-char folder prefix on stderr when exit 1, while `DiscoverFiles` ignores missing folders cleanly; no `filepath.Glob`, so `[` or `]` in a factory path never acts as a pattern, `R1.AC2`).
 - *Files*: `os.ReadDir(folder)` entries whose name ends with `.jsonl`, joined to `folder`, deduplicated by `filepath.EvalSymlinks` (falling back to `filepath.Clean`) preserving first-seen kind, sorted by path (`R1.AC4`). Subdirectories such as `subagents/` are never read by `DiscoverFiles`.
 - Missing folders yield zero files (`R1.AC5`). Any error listing a folder (`EACCES`), opening, statting, or reading a file (`EACCES`, `EISDIR` on a directory named `bad.jsonl`, or a file removed mid-pass) skips that folder or file without failing the cycle (`R1.AC6`).
 - Every file is opened strictly read-only (`os.Open`) and never written, moved, locked, or touched (`R1.AC8`, `NFR3`).
-- `ReadUsage` reuses the same JSONL line scanner (`bufio.Reader.ReadBytes('\n')`), timestamp parsers, pi/Claude model and token extractors, `<synthetic>` skip rule, `agentName`/`session_info.name` extraction, and Claude `cost-state` reader, with zero writes to `state/telemetry/` and zero network calls. When `IncludeSubagents` is true (for `factory costs`), it also scans sorted `<stem>/subagents/*.jsonl` files and attributes their responses and tool calls to the parent session while reading `agentName` and `cost-state` from the main file only.
+- **`ReadUsage` (`factory-costs` parity)**: reads session files strictly read-only with zero writes to `state/telemetry/` and zero network calls, preserving exact `scripts/session-costs.py` rules where they differ from incremental telemetry export:
+  - Sets `UsageSummary.File = filepath.Base(path)`.
+  - Reads through `bufio.Reader.ReadBytes('\n')` parsing a final line at `io.EOF` even without a trailing `\n`, and strips invalid UTF-8 bytes via `strings.ToValidUTF8(line, "")` (matching Python `open(..., encoding="utf-8", errors="ignore")`).
+  - Does NOT skip `"isSidechain": true` lines, so Claude Code subagent files under `<stem>/subagents/*.jsonl` are counted when `IncludeSubagents` is true (scanning sorted subagent `.jsonl` files while reading `agentName` and `cost-state` from the main file only).
+  - For pi: prefers outer event `timestamp` before `message.timestamp` (`at = eventTS else messageTS`); accepts scalar `usage.cost` alongside `usage.cost.total`; records `Models["-"]` when model is absent; initializes `Cost` to non-nil `0.0` and adds response costs inside `Since`.
+  - For Claude Code: ignores `model` starting with `"<"`; records `Models["-"]` when model is absent; updates `Started` (earliest response timestamp) BEFORE applying `Since` filtering; counts `tool_use` content parts BEFORE per-file `message.id` deduplication on the first part; sets `Cost` to `float64(recorded)` only when `recorded` is numeric and `Started` satisfies `Since` (`Since == nil || (Started != nil && !Started.Before(*Since))`), leaving `Cost == nil` otherwise.
 
 ### The cursor of a session file (`R7`, `NFR5`, `NFR6`)
 
@@ -162,13 +181,13 @@ Go struct fields (`internal/telemetry/sessions/state.go`):
 - `Prompt` (`*int64`, byte offset `< offset`, or `null`).
 - `Time`, `First` (`*string`, exact decimal seconds text matching `^-?\d+(\.\d+)?$`).
 - `Asked` (`*AskEntry`: 2-element JSON array `[hex16, uint64]` or `null`).
-- `Calls` (`[]PendingCall`, capped at `MaxCalls = 256`, oldest dropped first; each holds `ID`, `Parent`, `Item`, `Source`, `Scope`, `Name`, `Start`, `Line`, `Dispatch []DispatchRun` capped at `MaxRuns = 16`, `Kind *string`, `Skills []string` capped at `MaxCallSkills = 4`).
+- `Calls` (`[]PendingCall`, capped at `MaxCalls = 256`, oldest dropped first; each holds `ID`, `Parent`, `Item`, `Source`, `Scope`, `Name`, `Start`, `Line`, `Dispatch []DispatchRun` capped at `MaxRuns = 16` where `DispatchRun` uses custom `MarshalJSON`/`UnmarshalJSON` as a 2-element JSON array `[agent, digestOrNull]` mapping `""` <-> `null`, `Kind *string`, `Skills []string` capped at `MaxCallSkills = 4`).
 - `Last` (`*LastResponse`: `ID`, `Span`, `Item`, `Source`, Claude Code only).
 - `Turn` (`*OpenTurn`: `ID`, `Span`, `Item`, `Source`, `Scope`, `Start *uint64`, `End *uint64`, `Skills []string` capped at `MaxSkills = 32`).
 - `Traces` (`map[string]*OpenSession`: `Start *uint64`, `End *uint64`, `Asks []AskEntry` capped at `MaxAsks = 64`, `Skills []string` capped at `MaxSkills = 32`).
 - `Stretch` (`map[string]int`: count of `agent.session` spans delivered per trace key, `R9.AC7`).
 - `Queued` (`[]QueuedPrompt`: 4-element JSON array `[offset, timeNanoOrNull, hex16, itemOrNull]`, capped at `MaxQueued = 16`).
-- Claude Code sessions also preserve optional `Cost *string` and `CostAdded *string` (initialized to `"0"` for new Claude sessions, matching `COST_FIELDS` of 0.6.0 so `cursors.json` stays 100% compatible with 0.6.0 and `factory-metrics-and-lifecycle`).
+- Claude Code sessions also preserve optional `Cost *string` and `CostAdded *string` (initialized to `"0"` for new Claude sessions, marshaled with `omitempty` so `pi` sessions never emit either key, validated as finite decimal strings via `math/big.Rat` including scientific notation such as `"1.5e-5"`, and requiring `cost_added` to be non-null whenever present, matching `COST_FIELDS` and `_valid_session` of 0.6.0).
 
 The state in `Session` is the complete reader state at `offset`: reading from `offset` produces identical records to reading from byte 0 (`R7.AC1`, `NFR6`), except for targeted `os.File.Seek` rereads in `full` capture for `Prompt` and pending call `Line`.
 
@@ -177,7 +196,7 @@ Entries are persisted via `pass.SaveCursors()` (`WriteWhole`) ONLY after every H
 **Validating and upgrading 0.6.0 cursor entries (`LoadState`).** `LoadState(ctx, rawSession, path, kind, offset)` validates the exact JSON key sets and field types of three known shapes, matching `scripts/telemetry_session.py#load_state`:
 1. `current` (19 fields, plus optional `cost`/`cost_added` for `claude`): accepted directly.
 2. `hierarchy` (16 fields of `session-trace-hierarchy`, plus optional `cost`/`cost_added` for `claude`): upgraded in place with `cmodel = model` (pi) or `null`, `skill = null`, `queued = []`, and `kind = null`, `skills = []` on calls/turn/traces.
-3. `first` (10 fields of first version): upgraded to `hierarchy` (reading `first` once from `[0, offset)` via `firstTime`), then to `current`.
+3. `first` (10 fields of first version): upgraded to `hierarchy` (reading `first` once from `[0, offset)` via `firstTime`; an OS error from `firstTime` skips the file cleanly without resetting `offset`, and each upgraded pending call receives `scope = "item"` if `call.Item != nil`, else `"integration"` if `ctx.Roles[state.Agent] == "tester"`, else `"round"`), then to `current`.
 Any other malformed or unknown `Session` object returns `(nil, false)`: `exportSession` resets ONLY that file to `offset = 0` (keeping `generation` and without renaming `cursors.json` to `.bad`), so other sources' cursors stay intact and re-exported spans carry the same deterministic identifiers (`R7.AC5`).
 
 `TreeState` (`final`, `roots_sent`, `extents`, `round`, `dispatches`) lives on `pass.Cursors.Tree` (defined and validated by `otel-core-and-exporter`).
@@ -264,7 +283,7 @@ A prompt is matched to a dispatch by its agent and its time, with the text hash 
 
 **Reading a shell command (`CommandTokens`).** When a tool call becomes pending and its arguments hold a string `command`, the command is parsed once if it is a shell tool call (`bash`/`Bash`) or contains `"herdr"`:
 1. *Strip here-documents (`stripHeredocs`)*: scan line by line; find `<<` neither preceded nor followed by `<` (so `<<<` here-strings do not open a heredoc), optional `-`, optional spaces/tabs, and delimiter (`'...'`, `"..."`, or bare with optional leading `\`). Push `(stripTabs, word)` onto a FIFO queue; drop subsequent lines until a line (after `strings.TrimLeft(line, "\t")` if `stripTabs`) equals `word`.
-2. *Strip comments (`stripComments`)*: single-pass character scanner tracking `'...'`, `"..."` (handling `\"` and `\\`), and outside-quote `\` escapes / `\\\n` continuations; outside quotes, a `#` at index 0 or immediately after whitespace or one of `;`, `&`, `|`, `(`, `)`, `<`, `>` strips from `#` up to (excluding) `\n`.
+2. *Strip comments (`stripComments`)*: single-pass character scanner tracking `'...'`, `"..."` (handling `\"` and `\\`), outside-quote `\\\n` continuations (which do NOT consume a following `#`), and outside-quote `\` escapes followed by any character other than `\n`, which ALSO consume any immediately following `#` characters as literal word text (matching Python `\\[^\n]\#*`, so `echo a\ #b; git log` and `echo a\;#b; git log` keep `#b; git log` intact); otherwise, outside quotes, a `#` at index 0 or immediately after whitespace or one of `;`, `&`, `|`, `(`, `)`, `<`, `>` strips from `#` up to (excluding) `\n`.
 3. *POSIX tokenization (`tokenizeShell`)*: exact equivalent of Python `shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")` with `whitespace = " \t\r"`, `whitespace_split = True`, `commenters = ""`:
    - `' '`, `'\t'`, `'\r'` separate tokens.
    - Consecutive characters in `();<>|&\n` form a single punctuation token (`&&`, `||`, `;\n`, `>>`), splitting adjacent words (`>b` -> `>`, `b`).
@@ -274,9 +293,9 @@ A prompt is matched to a dispatch by its agent and its time, with the text hash 
    - Empty quotes (`""`, `''`) emit an empty-string word token `""`; adjacent quoted/unquoted spans concatenate into one word.
    - Any error returns `nil` tokens -> `kind = "other"`, zero dispatches, zero skills (`R17.AC3`).
 
-**`DispatchRuns(tokens, pwd)`**: splits tokens on every punctuation token into command word slices; tracks a local variable table starting with `PWD = pwd` (pi `session.cwd`; Claude Code `cwd` of the line holding the `tool_use` part); handles `cd <dir>` (single arg not `"-"` updates `filepath.Clean(filepath.Join(PWD, target))`, other `cd` deletes `PWD`) and `export`/`NAME=value` assignments; scans each `herdr agent prompt` (first word `"herdr"` or ending in `"/herdr"`), skipping `-`-prefixed tokens, expanding `$NAME`/`${NAME}` against the local table (never process env; rejecting unknown variables or residual `$`/`` ` ``). Stores up to `MaxRuns = 16` pairs `[agent, sha16(strings.TrimSpace(text)) or null]` on `PendingCall.Dispatch`. When the call's result produces `agent.tool_call`, each entry yields a `telemetry.Dispatch` added to `ctx.Dispatches` and (after 2xx) to `pass.Cursors.Tree.Dispatches` via `pass.KeepDispatches`.
+**`DispatchRuns(tokens, pwd)`**: splits tokens on every punctuation token into command word slices; tracks a local variable table starting with `PWD = pwd` (pi `session.cwd`; Claude Code `cwd` of the line holding the `tool_use` part); handles `cd <dir>` by expanding `target` only when `len(words) == 2 && words[1] != "-"`: if `target != ""` and `filepath.IsAbs(target)`, sets `PWD = filepath.Clean(target)`; else if `target != ""` and `PWD` is present in `table`, sets `PWD = filepath.Clean(filepath.Join(PWD, target))`; otherwise `delete(table, "PWD")`. Handles `export`/`NAME=value` assignments; scans each `herdr agent prompt` (first word `"herdr"` or ending in `"/herdr"`), skipping `-`-prefixed tokens, expanding `$NAME`/`${NAME}` against the local table (never process env; rejecting unknown variables or residual `$`/`` ` ``). Stores up to `MaxRuns = 16` pairs `[agent, sha16(strings.TrimSpace(text)) or null]` on `PendingCall.Dispatch`. When the call's result produces `agent.tool_call`, each entry yields a `telemetry.Dispatch` added to `ctx.Dispatches` and (after 2xx) to `pass.Cursors.Tree.Dispatches` via `pass.KeepDispatches`.
 
-**Prompts and dispatch matching.** Every prompt (except a Claude Code `user` line with `isCompactSummary == true`) sets `state.Asked = &AskEntry{Digest: sha16(strings.TrimSpace(text)), TimeNano: nanos}`. The next completed response appends `Asked` to `traces[key].Asks` (capped at `MaxAsks = 64`) and clears it. In `CloseSessions`, each ask matches dispatches whose `Agent == state.Agent` and `StartNano <= ask.TimeNano <= EndNano`: if multiple qualify, choose the unique one matching `ask.Digest`, else the one with the latest `StartNano`, deduplicating links by `SpanID` in ask order (`R13.AC1`–`R13.AC4`).
+**Prompts and dispatch matching.** Every prompt (except a Claude Code `user` line with `isCompactSummary == true`) sets `state.Asked = &AskEntry{Digest: sha16(strings.TrimSpace(text)), TimeNano: nanos}`. The next completed response appends `Asked` to `traces[key].Asks` (capped at `MaxAsks = 64`) and clears it. In `CloseSessions` (`sessionLinks`), each ask matches dispatches whose `Agent == state.Agent` and `StartNano <= ask.TimeNano <= EndNano`: if multiple qualify, deduplicate digest-matching dispatches by `SpanID` BEFORE checking `len(same) == 1`; if `len(same) == 1` pick that dispatch, else pick the dispatch with the latest `StartNano` (breaking ties by keeping the first match, `>`), deduplicating emitted links by `SpanID` in ask order (`R13.AC1`–`R13.AC4`).
 
 ### Prompts and item attribution from `board/events.jsonl` (`R4`)
 
@@ -292,7 +311,7 @@ Prompt text (string or `text` parts joined with `"\n"`) is inspected in both cap
 
 Item choice (`choose(worktreeNames)`) on response completion:
 1. Sticky `state.Item` if still present in `ctx.Items` -> `(item, "prompt")` (`R4.AC1`–`R4.AC3`).
-2. Matches of `wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)` (with explicit left boundary `start == 0 || !isIDChar(s[start-1])`) across tool-call argument JSON texts: if **exactly one** item's `Worktrees` intersects those names -> `(item, "path")` (`R4.AC4`).
+2. Matches of `wt/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)` scanned iteratively advancing `pos = absStart + 1` whenever the left boundary check (`absStart == 0 || !isIDChar(s[absStart-1])`) fails (never `FindAllStringSubmatchIndex` + post-filter, so `wt/repo/core` inside `"awt/wt/repo/core"` is found) across tool-call argument JSON texts: if **exactly one** item's `Worktrees` intersects those names -> `(item, "path")` (`R4.AC4`).
 3. If `state.Agent != ""` and **exactly one** item has `Holder == state.Agent` -> `(item, "holder")` (`R4.AC5`).
 4. Otherwise `("", "")` -> round trace (`R4.AC6`).
 
@@ -313,7 +332,7 @@ Every record is a `telemetry.Record` (`Kind: "span"`) handed directly to `pass.P
 - `factory.round`: `telemetry.RoundSpanID(roundID)`
 
 **Span attributes summary:**
-- **`gen_ai.chat`** (parent = `agent.turn`, `R2`, `R8.AC3`, `R15`): `gen_ai.operation.name = "chat"`, `gen_ai.provider.name` (pi `message.provider` else `state.Provider`; Claude `"anthropic"`), `gen_ai.request.model`, `gen_ai.response.model` (pi `responseModel` else `model` with `factory.model.inferred = true`; Claude `message.model`, `R2.AC3`, `R2.AC16`), `gen_ai.response.id`, `gen_ai.conversation.id`, integer `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.usage.input_tokens` (sum of uncached + cache read + cache write, `R2.AC4`), `float64` `factory.cost.estimated_usd` for pi (so integers like `2` still marshal as OTLP `doubleValue`, `R2.AC6`), optional `error.type` and `Status`/`StatusMessage` (`R15`).
+- **`gen_ai.chat`** (parent = `agent.turn`, `R2`, `R8.AC3`, `R15`): `gen_ai.operation.name = "chat"`, `gen_ai.provider.name` (pi `message.provider` else `state.Provider`; Claude `"anthropic"`), `gen_ai.request.model`, `gen_ai.response.model` (pi `responseModel` else `model` with `factory.model.inferred = true`; Claude `message.model`, `R2.AC3`, `R2.AC16`), `gen_ai.response.id`, `gen_ai.conversation.id`, integer `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.usage.input_tokens` (sum of uncached + cache read + cache write, `R2.AC4`), `float64` `factory.cost.estimated_usd` for pi (accepting both `usage.cost.total` and scalar `usage.cost`, so integers like `2` still marshal as OTLP `doubleValue`, `R2.AC6`), optional `error.type` and `Status`/`StatusMessage` (`R15`). All session span timestamps (`gen_ai.chat`, `agent.tool_call`, `agent.compaction`, `agent.turn`, `agent.session`) clamp `if start > end { start = end }` (clamping `start` down to `end`, never raising `end`, matching `scripts/telemetry_reader.py#times`). In-memory prompt/argument caches truncate at `MAX_KEPT = 262144` bytes on a UTF-8 rune boundary.
 - **`agent.turn`** (parent = `agent.session`, `R8`): `gen_ai.conversation.id`, optional `factory.skills.loaded` (`R18.AC2`), agent/item/scope attrs, link to `factory.round` when `item != ""` (`R5`), no token or cost attributes (`R8.AC7`), no content.
 - **`agent.tool_call`** (parent = `agent.turn`, `R3`, `R14`, `R17`, `R18`): `gen_ai.operation.name = "execute_tool"`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `factory.cmd.kind` on shell calls (`R17`), `factory.skill.name` on skill-loading calls (`R18.AC1`), `Status: "error"` + `error.type` + `factory.tool.timed_out` + optional `process.exit_code` + `StatusMessage` on failed calls (`R14`).
 - **`agent.compaction`** (parent = `agent.session`, `R2.AC14`, `R16`): `gen_ai.operation.name = "compaction"`, `gen_ai.conversation.id`, `gen_ai.request.model = state.CModel`, `factory.compaction.tokens_before` / `factory.compaction.tokens_after`, pi token/cost attrs when `usage` is present, agent/item/scope attrs.
@@ -331,7 +350,7 @@ Every record is a `telemetry.Record` (`Kind: "span"`) handed directly to `pass.P
 - **Shell command kinds (`R17`)**: `SimpleCommands` drops redirections (punctuation starting with `<`/`>` plus next word) and splits on all other punctuation tokens. `Program` skips shell keywords (`!`, `if`, `then`, `elif`, `else`, `while`, `until`, `do`, `{`; `for` has no program), `NAME=...` assignments, wrappers (`env` with flags/assignments, `command`, `exec`, `nohup`, `time` with `-p`, `timeout` with flags + 1 duration word), and unwraps `bash`/`sh`/`python`/`python3` scripts (preserving `-m <mod>`, leaving `-c` as interpreter). Kind priority: `wait` (`factory wait` or `wait.py`), `lock` (`factory lock` or `with-lock.sh`), `poll` (`sleep`), `proofs` (`run-proofs.py`), `test` (`*.test.sh`, `tests/run.sh`, `tests/lint.sh`, `pytest`, `bats`, or `go`/`cargo`/`npm`/`pnpm`/`yarn`/`make` followed by `test`), `walden`, `herdr`, `git`, else `other`. Stored on `PendingCall.Kind` (legacy `null` -> `"other"`).
 - **Tool call failures (`R14`)**: on `isError`/`is_error == true`, strip `<tool_use_error>` / `</tool_use_error>`, split on `\n`, `strings.TrimRightFunc(..., unicode.IsSpace)`, drop empty lines. Detect pi status line (last line starting with `Command exited with code `, `Command timed out after `, `Command aborted`, `Command terminated`) and Claude status line (first line matching `^Exit code (-?\d+)$`). Extract exit code (<= 18 digits). Match error type in exact 0.6.0 precedence (`command_timeout`, `lock_busy` matching `with-lock: \S.* is still held after \d+s` with exit 75, `command_exit_nonzero`, `aborted`, per-CLI `edit_mismatch`/`permission_denied`/`aborted`/`invalid_input`, else `unknown`). Status message: fixed text in `metadata` mode; in `full` mode, replace multiline PEM private-key blocks with `[REDACTED]` first, choose last non-empty non-status line (else status line, else fixed message), run `cfg.Cleaner.Basic`, then slice to at most 256 Unicode runes (`R14.AC4`–`R14.AC6`).
 - **Model failures (`R15`)**: pi `stopReason == "error"` -> `model_error`, `"aborted"` -> `aborted`, else `output == 0 && responseID == ""` -> `empty_model_response`. Fixed message in `metadata` mode; in `full` mode, PEM-stripped first non-empty line of pi `errorMessage` cleaned via `cfg.Cleaner.Basic` and sliced to 256 runes (`R15.AC4`, `R15.AC5`).
-- **Compactions (`R16`)**: `state.CModel` updated on pi `model_change` and first line of any pi/Claude response. `end = moment` (else `state.Time`); `start = max(0, end - durationMs)` when `durationMs` is a non-negative count (`R16.AC6`), else `state.Time` before the line (`R16.AC7`), clamped `start <= end`.
+- **Compactions (`R16`)**: `state.CModel` updated on pi `model_change` and first line of any pi/Claude response. `end = moment` (else `state.Time`); `start = max(0, end - durationMs)` when `durationMs` is a non-negative count (`R16.AC6`), else `state.Time` before the line (`R16.AC7`), with `if start > end { start = end }`.
 - **Skills (`R18`)**: validated against `^[A-Za-z0-9._:-]{1,128}$`. Loaded from Claude `Skill` (`skill` arg), pi `read` (`path`) / Claude `Read` (`file_path`) matching `.../skills/<name>/SKILL.md`, shell `cat`/`head`/`sed`/`less`/`more`/`nl` words matching `.../skills/<name>/SKILL.md` (max 4 per call -> `factory.skill.name` = first), and pi user prompts starting with `<skill name="<name>"`. Merged deduplicated in first-seen order into `turn.Skills` and `traces[key].Skills` (max 32 -> comma-joined `factory.skills.loaded`).
 
 ### Test harness
@@ -388,10 +407,10 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R1.AC1` | `Options.LookupEnv` scratch `HOME`; pi file with 2 responses in factory folder; `ExportPass` | `collector.Spans()` | 2 `gen_ai.chat` | example | inner loop | controllability (`HOME`): closed by `DiscoverOptions.LookupEnv` |
 | `R1.AC2` | Claude file with 2 responses under `$HOME/.claude/projects`, then second factory with `CLAUDE_CONFIG_DIR` (including > 200-char factory path) | spans per run | 2 `gen_ai.chat` each | example | inner loop | controllability (`HOME`/`CLAUDE_CONFIG_DIR`): closed by `DiscoverOptions.LookupEnv` |
 | `R1.AC3` | factory reached via symlink `l[1]`; one pi file per folder; `ExportPass` via symlink | `gen_ai.response.id` of `gen_ai.chat` | both files' ids | example | inner loop | none |
-| `R1.AC4` | pi/Claude files of another path; Claude `subagents/` file; one factory file | response ids received | only the factory file's | example | inner loop | none |
+| `R1.AC4` | pi/Claude files of another path; Claude `subagents/` file; Claude `"isSidechain": true` line inside the factory's own session file beside a non-sidechain line; one factory file | response ids received | only the non-sidechain response of the factory file | example | inner loop | none |
 | `R1.AC5` | empty scratch `HOME`, no `CLAUDE_CONFIG_DIR`; one spool span; `ExportPass` | error; spans | nil; the spool span only | example | inner loop | none |
 | `R1.AC6` | readable file beside directory `bad.jsonl`; when `os.Geteuid() != 0`, `0o000` file and folder | error; spans; `last.json` | nil; readable file's `gen_ai.chat`; `"ok": true` | example | inner loop | controllability (root `chmod 000`): closed by `bad.jsonl` directory + non-root `0o000` |
-| `R1.AC7` | session files; endpoint unset; `ExportPass` | `collector.Requests()`; `state/telemetry/` | 0 requests; not created | example | inner loop | none |
+| `R1.AC7` | session files; endpoint unset (disabled), then enabled contrast with same files; `ExportPass` | `collector.Requests()`; `state/telemetry/` | 0 requests and untouched when disabled; spans received when enabled | example | inner loop | none |
 | `R1.AC8` | session files; normal export, final export, repeated export | bytes and `ModTime` of each file | identical before and after | example | inner loop | none |
 | `R2.AC1` | pi file with 3 responses; Claude response over 3 parts + prompt; Claude parts around `tool_result`; 2 Claude lines without `message.id` | `gen_ai.chat` counts | 3; 1; 1 with both tool calls under its turn; 2 | example | inner loop | none |
 | `R2.AC2` | pi `m-one`, `p-one`, session `s-one`; Claude `c-model` | 4 attributes of `gen_ai.chat` | `chat`, `p-one`, `m-one`, `s-one`; `anthropic`, `c-model` | example | inner loop | none |
@@ -425,7 +444,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R4.AC7` | sessions of `R4.AC1`, `R4.AC4`, `R4.AC5`, `R4.AC6`; `--final` | `factory.item.id`, `factory.item.source` on turn, chat, tool call | item and `prompt`/`path`/`holder`; neither | example | inner loop | none |
 | `R4.AC8` | `board/events.jsonl` absent, then empty; `Item C: go`, response | `traceId`; error | round's; nil | example | inner loop | none |
 | `R4.AC9` | compaction after `Item C: start`; compaction in unnamed session | `traceId` | C's; round's | example | inner loop | none |
-| `R4.AC10` | Claude session: `Item A: start`; response with two `tool_use` at T0; first `tool_result` at T1; queued prompt `Item C: also this` at `Tq < T1`; second `tool_result` at T2; second response at T3 | `traceId` of turns/chats/calls; start of second `gen_ai.chat` | first turn + both calls in A; second turn + chat in C; start T2 (literal), not Tq | example | inner loop | none |
+| `R4.AC10` | Claude session: `Item A: start`; response with two `tool_use` at T0; first `tool_result` at T1; queued prompt `Item C: also this` at `Tq < T1` plus a `commandMode: "bash"` attachment (ignored); second `tool_result` at T2; second response at T3 (including cross-cycle `full` capture `Seek` reread of queued prompt as `factory.prompt`) | `traceId` of turns/chats/calls; start of second `gen_ai.chat`; `factory.prompt` | first turn + both calls in A; second turn + chat in C; start T2 (literal), not Tq; `commandMode: "bash"` ignored; `factory.prompt` holds queued prompt text | example | inner loop | none |
 | `R5.AC1` | session of `R4.AC1` | `links` of `agent.turn` | 1: round `traceId`, independent `round_span_id` | example | inner loop | none |
 | `R5.AC2` | two sessions, two runs | link `spanId`s | equal | example | inner loop | none |
 | `R5.AC3` | session of `R4.AC6` | `links` of `agent.turn` | absent or empty | example | inner loop | none |
@@ -465,17 +484,17 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R10.AC6` | spans of `A` and of round | `factory.round` start, end | min start and max end computed by test from received spans | example | inner loop | none |
 | `R10.AC7` | round of `R10.AC5` | `factory.item.id` | `A` | example | inner loop | none |
 | `R10.AC8` | `--final` twice | second run's roots | none | example | inner loop | none |
-| `R10.AC9` | scratch round: pi + Claude sessions, 2 items, calls, compaction, non-session spans; `--final` | every received span with received parent | count outside parent = 0, computed by test | example | inner loop | none |
+| `R10.AC9` | scratch round: pi + Claude sessions, 2 items, calls, compaction, non-session spans; `--final`; plus negative contrast on test's `outside(spans)` helper shifting a child past its parent | every received span with received parent | count outside parent = 0 (and 1 on shifted contrast), computed by test | example | inner loop | none |
 | `R10.AC10` | round of `R10.AC9` | spans without `parentSpanId` per item trace | exactly 1 (`factory.item`), every span reaches it | example | inner loop | none |
 | `R10.AC11` | round of `R10.AC5` | `links` of `factory.item` | 1, `factory.round`'s ids | example | inner loop | none |
 | `R11.AC1` | session with held turn and session; `cli.Main("telemetry", "export", "--final")` | exit; spans | 0; that `agent.turn` and `agent.session` | example | inner loop | observability (CLI wiring): closed by `internal/cli/telemetry_sessions_test.go` |
-| `R11.AC2` | endpoint unset; `cli.Main("telemetry", "export", "--final")` | exit; requests; `state/telemetry/` | 0; 0 requests; unchanged | example | inner loop | none |
+| `R11.AC2` | endpoint unset with pre-existing `state/telemetry/other` file, then enabled contrast with same files; `cli.Main("telemetry", "export", "--final")` | exit; requests; `state/telemetry/` | 0, 0 requests, `state/telemetry/other` unchanged when disabled; spans sent when enabled | example | inner loop | none |
 | `R11.AC3` | `export --final` at 503; `export` at 200 | spans on 200 | turn, session, roots, first attempt's ids, once each | example | inner loop | none |
 | `R11.AC4` | `cli.Main("telemetry", "status", "--final")` and `cli.Main("telemetry", "export", "--final", "status")` | exit; stderr; requests | 2; usage; 0 requests | example | inner loop | none |
 | `R11.AC6` | `cli.Main("telemetry", "export", "--final")` at 503 | exit; stderr | 1; single sanitized line | example | inner loop | none |
 | `R12.AC1` | the round of `R10.AC9` | `factory.scope` on every span | one of the three values | example | inner loop | none |
 | `R12.AC2` | spans of item `C`; a spool span of `A` | `factory.scope` | `item` | example | inner loop | none |
-| `R12.AC3` | `team.tsv` gives `wf-tester` role `tester`; its session in the round | `factory.scope` on its spans | `integration` | example | inner loop | none |
+| `R12.AC3` | `team.tsv` gives `wf-tester` role `tester`; its session in the round, plus upgrading a 10-field `first` cursor for `wf-tester` with a pending call | `factory.scope` on its spans and upgraded pending call | `integration` | example | inner loop | none |
 | `R12.AC4` | orchestrator response whose call runs in `wt/repo/_integration`, then one without a path | `factory.scope` of turn, chat, call | `integration`; `round` | example | inner loop | none |
 | `R12.AC5` | `factory.round`; spool span without item; orchestrator session | `factory.scope` | `round` | example | inner loop | none |
 | `R13.AC1` | orchestrator `bash` call `B=$PWD`, a line end, then `herdr agent prompt wf-spec "Item C: read $B/board"`, its `tool_use` at T0 and its result at T2; a `wf-spec` prompt at T1 holding the expanded path; a later file of each agent | `links` of the `wf-spec` session | one: the call's `traceId` and `spanId`, test's formula | example | inner loop | none |
@@ -488,14 +507,14 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R14.AC3` | the timeout and the exit 2 of `R14.AC1` | `factory.tool.timed_out` | `true`; `false` | example | inner loop | none |
 | `R14.AC4` | the results of `R14.AC1` with marker texts in their outputs; `metadata` | `status.message`; every body | the nine fixed messages; no marker | example | inner loop | none |
 | `R14.AC5` | `full`; `building\nFAIL: marker-x\n\nCommand exited with code 1`; a lone timeout line; a last line of 300 characters | `status.message` | `FAIL: marker-x`; the line; its first 256, sliced by the test | example | inner loop | none |
-| `R14.AC6` | `full`; a last line with a `ghp_` token built from pieces; a line of 240 characters `a` followed by a `ghp_` token of 36 characters built from pieces | `status.message`; every body | `[REDACTED]`; the 240 characters then `[REDACTED]`; no body holds `ghp_` with the token's first 12 characters | example | inner loop | none |
-| `R14.AC7` | pi `bash` result not an error ending `Command exited with code 0` | its tool call span | no `error.type`, `process.exit_code`, `factory.tool.timed_out`, `status.message` | example | inner loop | none |
+| `R14.AC6` | `full`; a last line with a `ghp_` token built from pieces; a line of 240 characters `a` followed by a `ghp_` token of 36 characters built from pieces; a multiline PEM private-key block inside a failed result | `status.message`; every body | `[REDACTED]`; the 240 characters then `[REDACTED]`; `[REDACTED]` with no inner key line leaking; no body holds `ghp_` with the token's first 12 characters | example | inner loop | none |
+| `R14.AC7` | pi `bash` result not an error ending `Command exited with code 0`, beside a failed tool call contrast in the same run | its tool call span | no `error.type`, `process.exit_code`, `factory.tool.timed_out`, `status.message` on ok span; present on failed contrast | example | inner loop | none |
 | `R15.AC1` | pi response `stopReason` `error` | `status.code`, `error.type` of its chat | 2, `model_error` | example | inner loop | none |
 | `R15.AC2` | pi `stopReason` `aborted`, `output` 0, no `responseId` | same | 2, `aborted` | example | inner loop | none |
 | `R15.AC3` | pi `stop`, `output` 0, no `responseId`; one with a `responseId` | same | 2, `empty_model_response`; neither | example | inner loop | none |
 | `R15.AC4` | the three of `R15.AC1` to `R15.AC3`, `errorMessage` holding a marker; `metadata` | `status.message`; every body | `model error`, `aborted`, `empty model response`; no marker | example | inner loop | none |
 | `R15.AC5` | `full`; `stopReason` `error`, `errorMessage` `marker-e: overloaded`; an `errorMessage` whose first line is 240 characters `a` followed by a `ghp_` token of 36 characters built from pieces | `status.message`; every body | `marker-e: overloaded`; the 240 characters then `[REDACTED]`, and no body holds `ghp_` with the token's first 12 characters | example | inner loop | none |
-| `R15.AC6` | the responses of `R2.AC1` | `status.code`, `error.type` | not 2; absent | example | inner loop | none |
+| `R15.AC6` | the responses of `R2.AC1` beside a failed model response contrast in the same run | `status.code`, `error.type` | not 2 and absent on ok responses; 2 and `error.type` on failed contrast | example | inner loop | none |
 | `R16.AC1` | pi `compaction`; Claude `compact_boundary` | `gen_ai.operation.name` of `agent.compaction` | `compaction` | example | inner loop | none |
 | `R16.AC2` | the same in `s-one` and in a Claude `sessionId` | `gen_ai.conversation.id` | `s-one`; the `sessionId` | example | inner loop | none |
 | `R16.AC3` | pi compaction after a response of `m-one`; Claude after `c-model`, with a response held at the boundary; a compaction on line 1 | `gen_ai.request.model` | `m-one`; `c-model`; absent | example | inner loop | none |
@@ -503,7 +522,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R16.AC5` | Claude `postTokens` 9000; a pi compaction | `factory.compaction.tokens_after` | 9000; absent | example | inner loop | none |
 | `R16.AC6` | Claude boundary at T, `durationMs` 41000 | start, end nanos | literals T − 41000 ms, T | example | inner loop | none |
 | `R16.AC7` | pi compaction at T1 after a line at T0; one on line 1 at T2 | start, end | literals T0, T1; T2, T2 | example | inner loop | none |
-| `R17.AC1` | `bash` calls with the commands of the check (`bin/factory wait --limit 300`, legacy `wait.py`, `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh`, legacy `with-lock.sh`, `sleep`, `run-proofs.py`, `.test.sh`, `walden`, `herdr`, `git`, `bin/factory status`, `ls -la`) | `factory.cmd.kind` | `wait`, `wait`, `lock`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, `other`, `other` | example | inner loop | none |
+| `R17.AC1` | `bash` calls with the commands of the check (`bin/factory wait --limit 300`, legacy `wait.py`, `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh`, legacy `with-lock.sh`, `sleep`, `run-proofs.py`, `.test.sh`, `walden`, `herdr`, `git`, `bin/factory status`, `ls -la`) plus lexer/comment/wrapper/heredoc edge cases (`echo a\ #b; git log`, `ls;# git log`, `f=${w##*:}; git log`, `env -i A=1 timeout --kill-after=5 30 git log`, `python3 -B -m pytest -q`, `bash -lc "git status"`, `cat <<EOF\ngit status\nEOF`, `for git in a b; do echo; done`, Claude `Bash`, and cross-cycle pending call keeping `kind`) | `factory.cmd.kind` | `wait`, `wait`, `lock`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, `other`, `other`; and `git`, `other`, `git`, `git`, `test`, `other`, `other`, `other`, expected Claude `Bash` kind, and preserved `kind` across cycles | example | inner loop | none |
 | `R17.AC2` | `git status; sleep 5; bin/factory wait`; legacy `git status; sleep 5; wait.py`; `while ! git fetch; do sleep 30; done` | `factory.cmd.kind` | `wait`; `wait`; `poll` | example | inner loop | none |
 | `R17.AC3` | `echo "unclosed`; a `command` that is a number | `factory.cmd.kind` | `other` | example | inner loop | none |
 | `R17.AC4` | pi `read`; Claude `Edit` | attributes of their tool calls | no `factory.cmd.kind` | example | inner loop | none |
@@ -540,7 +559,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R8` | `OpenTurn`, `widenTurn`, `completeTurn` (`reader.go`); `TestSessions_R8_AC*` |
 | `R9` | `OpenSession`, `Stretch`, `HasEnded`, `ClosingPass`, `CloseSessions` (`reader.go`, `export.go`); `TestSessions_R9_AC*` |
 | `R10` | `pass.WidenTree`, X's `ExportRoots` and `PlaceSpoolSpan`, tree timing invariants (`export.go`); `TestSessions_R10_AC*` |
-| `R11` | `internal/cli/telemetry_sessions.go` + X's `factory telemetry export [--final]`, `Tree.Final` carry-over (`R11.AC5` retired, owned by `factory-close#R6.AC8`); `TestSessions_R11_AC*` |
+| `R11` | `internal/cli/telemetry_sessions.go` + X's `factory telemetry export [--final]`, `Tree.Final` carry-over (former R11 AC5 retired, owned by `factory-close` R6 AC8); `TestSessions_R11_AC*` |
 | `R12` | `scope` (`reader.go`) + X's `PlaceSpoolSpan`; `TestSessions_R12_AC*` |
 | `R13` | `CommandTokens`, `DispatchRuns`, `sessionLinks`, `pass.KeepDispatches`, queued prompts (`commands.go`, `reader.go`); `TestSessions_R13_AC*` |
 | `R14` | `ToolFailure` (`commands.go`), PEM-first redaction + 256-rune cut; `TestSessions_R14_AC*` |
@@ -555,7 +574,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `NFR5` | Cursors and tree saved only after 2xx, deterministic IDs, `Stretch`, `RootsSent`, `Tree.Final`; `TestSessions_R7_AC*`, `R9.AC7`, `R10.AC8`, `R11.AC3`, `R11.AC6` |
 | `NFR6` | Incremental reads from `SourceCursor.Offset`; `TestSessions_R7_AC1`, `R7.AC3`, `R2.AC13` |
 | `NFR7` | Parent start/end derived from children, single `factory.item` root per item trace; `TestSessions_R8.AC4`, `R9.AC4`, `R10.AC5`, `R10.AC6`, `R10.AC9`, `R10.AC10` |
-| `C1` | Merged `otel-core-and-exporter` (`ea25d28`); reuses `internal/telemetry` and `telemetrytest.Collector` without modifying X's files |
+| `C1` | Merged `otel-core-and-exporter` (`a95ce86`); reuses `internal/telemetry` and `telemetrytest.Collector` without modifying X's files |
 | `C2` | New `internal/telemetry/sessions` package + `internal/cli/telemetry_sessions.go`; exposes `DiscoverFolders`/`DiscoverFiles`/`ReadUsage` for `factory-costs` and hooks for `factory-metrics-and-lifecycle` |
 | `C3` | `HOME` and `CLAUDE_CONFIG_DIR` only, shared with `bin/factory costs` (`factory-costs`) |
 | `C4` | Scratch `t.TempDir()` `HOME`/`CLAUDE_CONFIG_DIR`, made-up JSONL lines, secret samples built from pieces |
@@ -568,6 +587,6 @@ No proposed change was rejected. No criterion is unverifiable.
 
 Queue integration order: `M -> X -> S -> L -> H -> C -> V -> D -> E -> R` (`A` already merged).
 
-- **`internal/cli/`**: M (`command-registration`, merged first) and X (`otel-core-and-exporter`, merged into S at `ea25d28`) provide self-registering commands. S adds ONLY `internal/cli/telemetry_sessions.go` (blank-import wiring) and `internal/cli/telemetry_sessions_test.go`, touching zero files of M, X, L, H, C, or V.
+- **`internal/cli/`**: M (`command-registration`, merged first) and X (`otel-core-and-exporter`, merged into S at `a95ce86`) provide self-registering commands. S adds ONLY `internal/cli/telemetry_sessions.go` (blank-import wiring) and `internal/cli/telemetry_sessions_test.go`, touching zero files of M, X, L, H, C, or V.
 - **`internal/telemetry/`**: created by X (merged before S). S adds subpackage `internal/telemetry/sessions/` and edits zero files of X. L (`factory-metrics-and-lifecycle`, merged after S) hooks into S via `sessions.RegisterPhaseResolver` and `sessions.RegisterResponseMetricsHook` without editing S's files; C (`factory-costs`, merged after S) imports `internal/telemetry/sessions` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`) without editing S's files.
 - **`scripts/telemetry*.py`, `scripts/session-costs.py`, `tests/sessions.test.sh`, `references/running.md`, `internal/closing/telemetry.go`, `CHANGELOG.md`**: untouched by S. D (`otel-docs-and-integration-tests`, after X, S, L, H) updates docs and adds the 0.6.0-Python-vs-Go parity proof; E (`telemetry-out`, after D) removes the 17 Python files and `tests/sessions.test.sh` and switches `internal/closing/telemetry.go`; R (`release-0-7-0`, last) writes `0.7.0` and `CHANGELOG.md`.
