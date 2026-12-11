@@ -168,17 +168,20 @@ func TestCommands_R11_AC4_HelpWithExamples(t *testing.T) {
 
 func TestCommands_R11_AC5_OnlyWhatTheRoleMayRun(t *testing.T) {
 	f := newFixture(t)
-	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "help"}
+	agent := []string{"done", "blocked", "paused", "note", "signal", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"}
 	for role, want := range map[string][]string{
 		"orchestrator": {"item add", "assign", "done", "blocked", "paused", "note", "signal", "finding leave",
-			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "help"},
-		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "help"},
+			"ask", "drop", "hold", "resume", "merge request", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock",
+			"worktree main", "worktree add", "worktree integration", "worktree list", "notify", "agents list", "help"},
+		"spec":        {"done", "blocked", "paused", "note", "signal", "approve", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"},
 		"implementer": agent,
 		"reviewer": {"done", "blocked", "paused", "note", "signal", "review submit", "finding leave",
-			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "help"},
+			"inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "agents list", "help"},
 		"tester": agent,
 		"assistant": {"note", "signal", "answer", "decide", "hold", "resume", "approve", "merge done",
-			"delivery merged", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "close", "help"},
+			"delivery merged", "inbox", "wait", "show", "status", "view", "metrics", "preflight", "validate-ci", "lock", "close",
+			"worktree main", "worktree add", "worktree integration", "worktree list", "notify",
+			"agents up", "agents add", "agents remove", "agents list", "agents kinds", "init", "help"},
 	} {
 		if got, _, _ := listed(t, f, role); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n%v\nwant\n%v", role, got, want)

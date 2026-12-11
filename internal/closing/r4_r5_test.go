@@ -277,7 +277,7 @@ func TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval(t *testing.T) {
 		t.Fatalf("running agent: err=%v removed=%d", err, res.Removed)
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "agents of this factory are running (t-impl)") || !strings.Contains(out, "bin/agents.py remove") {
+	if !strings.Contains(out, "agents of this factory are running (t-impl)") || !strings.Contains(out, "bin/factory agents remove") {
 		t.Fatalf("unexpected stdout:\n%s", out)
 	}
 	if strings.Contains(out, "t-rev") || strings.Contains(out, "other-factory") {
@@ -605,9 +605,9 @@ func TestClose_R4_AC10_BranchDeletionRules(t *testing.T) {
 	for _, want := range []string{
 		"wt/app/feat-a: removed, with its branch wf/feat-a",
 		"wt/app/feat-e: removed. Its branch wf/feat-e stays: origin/main does not have its commits, only their work",
-		"wt/app/feat-g: removed. Its branch special-g stays: factory close deletes only the branch that bin/worktree.sh made for an item",
-		"wt/app/_main: removed. Its branch wf/_main stays: factory close deletes only the branch that bin/worktree.sh made for an item",
-		"wt/app/_integration: removed. Its branch integration-wf stays: factory close deletes only the branch that bin/worktree.sh made for an item",
+		"wt/app/feat-g: removed. Its branch special-g stays: factory close deletes only the branch that bin/factory worktree made for an item",
+		"wt/app/_main: removed. Its branch wf/_main stays: factory close deletes only the branch that bin/factory worktree made for an item",
+		"wt/app/_integration: removed. Its branch integration-wf stays: factory close deletes only the branch that bin/factory worktree made for an item",
 		"wt/app/feat-moved: removed. Its branch wf/feat-moved stays: git did not delete it",
 	} {
 		if !strings.Contains(out, want) {

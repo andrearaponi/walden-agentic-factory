@@ -84,31 +84,9 @@ expect_grep "both put the audience field right after the bracket, never inside i
 CELL=$(given '<name> (Walden: ')
 expect_eq "the template gives a Feature cell: the name of the worktrees, then a note" "$CELL" "<name> (Walden: <feature>, revision)"
 
-# --- The closing lines of PLAN.md and of the roles: bin/wait.py ---------------------------
-# Who is working is asked to Herdr: a stand-in answers that the session has no agents.
-
-fake_herdr
-wait_py() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/wait.py" "$@" > "$SCRATCH/wait.out" 2>&1; }
-
-rm -f "$F/board/A1-feat-a.md" "$F/state/wait-state.json"
-wait_py 0
-board
-wait_py 1
-expect_grep "a new board made from the template does not wake the orchestrator" 'waited 1s' "$SCRATCH/wait.out"
-
-grep -h -o -E '`(DONE|BLOCKED|PAUSED) [^`]*`' "$F/PLAN.md" "$F"/roles/*.md | tr -d '`' | sort -u > "$SCRATCH/closings"
-expect_grep "PLAN.md and the roles give a closing line for a hold" '^PAUSED <item> <phase>$' "$SCRATCH/closings"
-unseen=""; count=0
-while IFS= read -r line; do
-  count=$((count + 1))
-  say "$(printf '%s\n' "$line" | sed 's/<item>/A1/g')"
-  wait_py 2
-  if ! grep -q 'waited 0s' "$SCRATCH/wait.out"; then unseen="$unseen [$line]"; fi
-done < "$SCRATCH/closings"
-expect_eq "each of the $count closing lines of PLAN.md and the roles ends the wait of the orchestrator" "$unseen" ""
-
 # --- The templates of STATUS.md: phases, columns, event line ------------------------------
 
+fake_herdr
 in_herdr() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
 data() { env -u HERDR_ENV "$F/bin/factory" status --json > "$SCRATCH/status.json" 2> /dev/null; }
 json() { json_of "$SCRATCH/status.json" "$1"; }
@@ -256,8 +234,8 @@ with open(sys.argv[1], "w", encoding="utf-8") as handle:
         handle.write(json.dumps(line) + "\n")
 PY
 # A call of the lock in the worktree of A1, then one sample and one export.
-( cd "$WT" && tele "$F/bin/with-lock.sh" fmt -- true ) > "$SCRATCH/r5-lock.out" 2>&1
-expect_eq "bin/with-lock.sh runs in the worktree ($OT R5.AC8)" "$?" "0"
+( cd "$WT" && tele "$F/bin/factory" lock fmt -- true ) > "$SCRATCH/r5-lock.out" 2>&1
+expect_eq "bin/factory lock runs in the worktree ($OT R5.AC8)" "$?" "0"
 tele "$F/bin/telemetry.py" --sample > "$SCRATCH/r5-sample.out" 2>&1
 expect_eq "bin/telemetry.py --sample runs on the boards of the templates ($OT R5.AC2)" "$?" "0"
 tele "$F/bin/telemetry.py" --once > "$SCRATCH/r5-once.out" 2>&1
@@ -337,7 +315,8 @@ expect_grep "the plan gives the row of a repository: its name, then the path of 
 row=$(printf '%s\n' "$REPO" | sed -e 's/<short name>/docs/' -e "s|<absolute path>|$SCRATCH/elsewhere/docs|")
 awk -v row="$row" '{ print } /^\| <short name> \|/ { print row }' "$F/PLAN.md" > "$SCRATCH/PLAN.new" && cp "$SCRATCH/PLAN.new" "$F/PLAN.md"
 echo "- 2026-11-21 10:00 · t-orchestrator · the guide is at $SCRATCH/elsewhere/docs/guide.md · board/STATUS.md" >> "$F/RETRO.md"
-"$SKILL/scripts/factory-init.sh" --new-product "$SCRATCH/product" > /dev/null 2>&1
+ensure_factory_bin
+"$FACTORY_BIN" init --new-product "$SCRATCH/product" --skill "$SKILL" > /dev/null 2>&1
 env -u HERDR_ENV "$F/bin/factory" close --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
 expect_grep "bin/factory close reads the checkout of a row written that way, and takes its path out of what the product keeps" \
   'the guide is at <the checkout of docs>/guide\.md' "$SCRATCH/product/rounds/test-round/RETRO.md"
@@ -354,8 +333,19 @@ unknown=""; count=0
 while IFS= read -r line; do
   count=$((count + 1))
   read -r -a words <<< "$line"
+  is_group=0
   case ${words[0]} in
-    item | review | finding | merge | log) command="${words[0]} ${words[1]:-}" ;;
+    item | review | finding | merge | log | worktree | agents | delivery)
+      case ${words[1]:-} in
+        '' | *'|'* | '<'* | '['* | -*)
+          command=${words[0]}
+          is_group=1
+          ;;
+        *)
+          command="${words[0]} ${words[1]}"
+          ;;
+      esac
+      ;;
     '<'*) continue ;;
     *) command=${words[0]} ;;
   esac
@@ -363,12 +353,20 @@ while IFS= read -r line; do
   # the usage line is what tells.
   # shellcheck disable=SC2086  # the command is one word or two
   "$F/bin/factory" $command --help > "$SCRATCH/usage" 2>&1
-  if ! grep -q -E "^usage: factory $command( |\$)" <<< "$(head -n 1 "$SCRATCH/usage")" || grep -q '^commands:$' "$SCRATCH/usage"; then
-    unknown="$unknown [$command]"; continue
+  if [ "$is_group" -eq 1 ]; then
+    if ! grep -q -E "^usage: factory $command <command>" <<< "$(head -n 1 "$SCRATCH/usage")"; then
+      unknown="$unknown [$command]"; continue
+    fi
+  else
+    if ! grep -q -E "^usage: factory $command( |\$)" <<< "$(head -n 1 "$SCRATCH/usage")" || grep -q '^commands:$' "$SCRATCH/usage"; then
+      unknown="$unknown [$command]"; continue
+    fi
   fi
+  opts_line=${line%% -- *}
+  opts_line=${opts_line% --}
   while IFS= read -r option; do
-    if [ -n "$option" ] && ! grep -q -E -- "(^|[ (\[])$option([] )]|$)" "$SCRATCH/usage"; then unknown="$unknown [$command $option]"; fi
-  done < <(printf '%s\n' "$line" | grep -o -E -- '(^| )\(?--[a-z-]+' | grep -o -E -- '--[a-z-]+')
+    if [ -n "$option" ] && ! grep -q -E -- "(^|[ (\\[])$option([] )]|$)" "$SCRATCH/usage"; then unknown="$unknown [$command $option]"; fi
+  done < <(printf '%s\n' "$opts_line" | grep -o -E -- '(^| )\(?--[a-z-]+' | grep -o -E -- '--[a-z-]+')
 done < "$SCRATCH/named"
 expect_eq "each of the $count commands that the documents name is one that bin/factory has, with its options" "$unknown" ""
 # A board is written by the command alone: no skill of the factory sends an agent to write there.
@@ -385,10 +383,10 @@ expect_grep "the spec agent closes the requirements whoever approves them" \
 # is then what the binary wrote.
 
 F="$SCRATCH/commands"
-if ! "$SKILL/scripts/factory-init.sh" "$F" --name "a walk" --prefix t > "$SCRATCH/init2.out" 2>&1; then
+if ! "$FACTORY_BIN" init "$F" --skill "$SKILL" --name "a walk" --prefix t > "$SCRATCH/init2.out" 2>&1; then
   fail "a second factory for the walk" "$(cat "$SCRATCH/init2.out")"; finish
 fi
-if ! new_repo lib feat-b || ! "$F/bin/worktree.sh" integration lib "$SCRATCH/checkout-lib" > /dev/null 2>&1; then
+if ! new_repo lib feat-b || ! "$F/bin/factory" worktree integration lib "$SCRATCH/checkout-lib" > /dev/null 2>&1; then
   fail "the worktrees of the walk"; finish
 fi
 awk -F '\t' -v OFS='\t' '{ print } $1 == "t-implementer" { $1 = "t-tester"; $2 = "tester"; print }' "$F/team.tsv" > "$SCRATCH/team.new"

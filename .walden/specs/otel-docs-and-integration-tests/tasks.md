@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T03:24:30Z
-last_modified: 2026-12-10T04:17:30Z
-approved_fingerprint: sha256:8262959b09ea485d7ada5b8e87a3276afac66e80ff7ed2b3e47b0a341e1ce997
-source_design_approved_at: 2026-12-10T02:20:39Z
-source_design_fingerprint: sha256:84be3d7105cf9e8216823a422494f24012ccf4adbaab1131de38a23bd3709a20
+approved_at: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T02:13:55Z
+approved_fingerprint: sha256:c921e397c2abda1d3891ad35b7ab1fba6cba0b7b1ae28900afdef4c3ef11b5ee
+source_design_approved_at: 2026-12-11T01:27:31Z
+source_design_fingerprint: sha256:4d77d2876757e4a633ebb5d24704876492d42f3095f19e2451607e647b50ef55
 ---
 
 # Implementation Plan
@@ -134,23 +134,20 @@ Conventions of every task below:
     - `tests/lint.test.sh`: the case of Block 2 of the design (`references/running.md` without its telemetry section), with `caught` on the start of the descriptive line of the check of `R3.AC4`.
     - The documents name `bin/telemetry.py --sample`, `--interval` and `--sample-interval`: Block 1 (`R4.AC3`) holds them to the usage of `factory-metrics-and-lifecycle`.
 
-- [x] 4. A factory starts with telemetry off, can turn it on from its template line, and has both scripts
+- [x] 4. A factory starts with telemetry off, can turn it on from its template line, and has `bin/telemetry.py` and all telemetry modules
   - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`
-  - Design: Architecture ("`tests/init.test.sh`"), Verification Plan
+  - Design: Architecture ("`factory-setup` Go tests (`R1.AC1`, `R1.AC3`, `R2`)"), Verification Plan
   - Verification:
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC1)"
-      covers: ["R1.AC1"]
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R1.AC3)"
-      covers: ["R1.AC3"]
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R2.AC1)"
-      covers: ["R2.AC1"]
-    - command: ["bash", "tests/init.test.sh"]
-      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R2.AC2)"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable"
+      covers: ["R1.AC1", "R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_OtelDocs_R2_AllTelemetryModules$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_OtelDocs_R2_AllTelemetryModules"
+      covers: ["R2.AC1", "R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry"
       covers: ["R2.AC2"]
-  - Notes: no code is expected: `scripts/factory-init.sh` copies every file of `scripts/` but `factory-*`, and task 1 made the template disabled. The checks of the design, after the checks of `bin/` in `tests/init.test.sh`, each criterion with its closing line. `R1.AC1` also has a contrast: with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` on the command line, `--status` prints `telemetry: enabled`. `R1.AC3` saves `$F/factory.env` before it appends the line and puts it back after the check; its mock goes into `BG_PIDS`.
+  - Notes: In stage 3 (`setup-out`, task 14), `scripts/factory-init.sh`, `scripts/telemetry-hook.sh`, and `tests/init.test.sh` are removed and replaced by `bin/factory init` (`factory-setup`) and its Go proofs in `./internal/setup`: `TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable` (`R1.AC1`, `R1.AC3`), `TestSetup_OtelDocs_R2_AllTelemetryModules` (all 16 `scripts/telemetry*.py` files immediately after initial `factory init` and after `--update-scripts`, `R2.AC1`, `R2.AC2`), and `TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry` (`R2.AC2`).
 
 - [x] 5. The lines that the templates and the roles tell an agent to write are read by the telemetry
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `NFR3`
@@ -373,4 +370,75 @@ Conventions of every task below:
       expect_output: " passed, 0 failed"
       covers: ["C5"]
       timeout: 10m
+
+- [x] 14. Update `tests/lib.sh`, `tests/telemetry.test.sh`, `tests/formats.test.sh`, `tests/telemetry-round.test.sh`, and add `TestSetup_OtelDocs_R2_AllTelemetryModules` (revision `setup-out`)
+  - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R6.AC10`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `NFR1`, `NFR2`, `NFR3`, `C2`, `C4`, `C5`, `C6`
+  - Design: Architecture (revision `setup-out`, "`factory-setup` Go tests", "`tests/formats.test.sh`", "`tests/telemetry-round.test.sh`"), Verification Plan, Testability Matrix (`R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R5.AC8`, `R6`, `R7`), Shared files
+  - Notes: Complete this task before task 15 (and before `script-event-hooks` task 28, `factory-metrics-and-lifecycle` task 27, and `agent-session-tracing` task 24, which reuse `tests/lib.sh`).
+    1. In `tests/lib.sh`: export `FACTORY_NOTIFY_SILENT=1` at top; expose a lazy `ensure_factory_bin` helper caching `FACTORY_BIN` in its own temp dir `FACTORY_BIN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/factory-bin.XXXXXX")` outside `$SCRATCH` (removed in `cleanup()` on `EXIT`), building from `$SKILL/cmd/factory` whenever `[ -d "$SKILL/cmd/factory" ]` with `GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" go build -trimpath -buildvcs=false -o "$FACTORY_BIN_DIR/factory" ./cmd/factory` (matching `install.sh`) and falling back to `$SKILL/scripts/factory` only when `cmd/factory` is absent; update `new_factory` to call `ensure_factory_bin` and `"$FACTORY_BIN" init "$F" --skill "$SKILL" --name "test round" --prefix t` (dropping the `bin/notify.sh` stub); update `new_repo` to call `"$F/bin/factory" worktree add "$repo" "$checkout" "$feature"`.
+    2. In `tests/telemetry.test.sh` (`mkfactory`, `:163`): call `ensure_factory_bin` and `"$FACTORY_BIN" init "$F2" --skill "$SKILL" --name "$2" --prefix t` (keeps `otel-core-and-exporter` green across `begin()` scratch resets without a spec revision).
+    3. In `internal/setup/round_test.go`: add `TestSetup_OtelDocs_R2_AllTelemetryModules` globbing `scripts/telemetry_*.py` plus `scripts/telemetry.py` (all 16 files), asserting every file exists executable and byte-equal immediately after initial `factory init` (`R2.AC1`), and then removing `bin/telemetry.py` plus a `telemetry_*.py` module and verifying `factory init --update-scripts` restores both executable and byte-equal (`R2.AC2`). Mark any duration constant in `*_test.go` with `// clock-bound`.
+    4. In `tests/formats.test.sh`: retire the `wait.py` closing-line check (`:87-111`), update `R5.AC8` (`:259-260`) to `bin/factory lock fmt -- true`, update factory/worktree calls (`:340,388,391`) to `ensure_factory_bin` + `"$FACTORY_BIN" init --skill "$SKILL"` and `bin/factory worktree`, extend the backticked `bin/factory <cmd>` `case` statement (`:359`) to `worktree | agents | delivery` accepting bare/alternation group tokens via `^usage: factory <group> <command>` while still rejecting `^commands:$` on concrete two-word subcommands, and strip tokens from bare `--` onward before checking `--<option>` flags against `--help`.
+    5. In `tests/telemetry-round.test.sh`: call `ensure_factory_bin` in `run_round`, repoint steps 0–9 to `"$FACTORY_BIN" init --skill "$SKILL"`, `"$FACTORY_BIN" init --new-product "$R/product" --skill "$SKILL"` (`:311`), `bin/factory worktree add`, `bin/factory agents up`, `bin/factory lock`, `env -u FACTORY_NOTIFY_SILENT HERDR_ENV=1 bin/factory notify`, and `bin/factory agents remove` (dropping the `scripts/notify.sh` copy), update `off_contrast` (`:392`) to `"$F/bin/factory" notify` (which still writes the spool under `FACTORY_NOTIFY_SILENT=1` without firing live notifications), and update the `c_R6_AC8` pass/fail label (`:487`) to name `bin/factory agents up`.
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'factory-init\\.sh|worktree\\.sh|with-lock\\.sh|notify\\.sh|agents\\.py|wait\\.py' tests/lib.sh tests/telemetry.test.sh tests/formats.test.sh tests/telemetry-round.test.sh; then exit 1; fi; echo 'lib.sh, telemetry, formats, and telemetry-round use bin/factory'"]
+      expect_output: "lib.sh, telemetry, formats, and telemetry-round use bin/factory"
+      covers: ["R5.AC8", "R6.AC1", "R6.AC8", "C5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable"
+      covers: ["R1.AC1", "R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_OtelDocs_R2_AllTelemetryModules$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_OtelDocs_R2_AllTelemetryModules"
+      covers: ["R2.AC1", "R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry$", "./internal/setup"]
+      expect_output: "--- PASS: TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry"
+      covers: ["R2.AC2"]
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R5.AC8)"
+      covers: ["R5.AC1", "R5.AC2", "R5.AC3", "R5.AC4", "R5.AC5", "R5.AC6", "R5.AC7", "R5.AC8", "NFR3"]
+      timeout: 10m
+    - command: ["bash", "tests/telemetry-round.test.sh"]
+      expect_output: "ok    every criterion of otel-docs-and-integration-tests holds (16)"
+      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC5", "R6.AC6", "R6.AC7", "R6.AC8", "R6.AC9", "R6.AC10", "R7.AC1", "R7.AC2", "R7.AC3", "R7.AC4", "R7.AC5", "R7.AC6", "NFR2", "NFR3"]
+      timeout: 15m
+
+- [x] 15. Remove the 8 stage-3 scripts and 6 Bash test files atomically with updating docs, roles, templates, `tests/lint.sh`, `tests/lint.test.sh`, `scripts/telemetry.py`, and `internal/status/status.go` (revision `setup-out`)
+  - Requirements: `R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `C2`, `C4`, `C5`
+  - Design: Architecture (revision `setup-out`, "`tests/lint.sh`", "`tests/lint.test.sh`", stage-3 preflight gate), Verification Plan, Testability Matrix (`R3.AC6`, `R3.AC9`, `R4.AC3`, `R4.AC5`, `R4.AC6`)
+  - Notes: Complete after task 14, `board-views` task 10, `factory-checks` task 9, `factory-close` task 8, `script-event-hooks` task 28, `factory-metrics-and-lifecycle` task 27, and `agent-session-tracing` task 24 so every surviving test already runs on `bin/factory`. Perform the removal and document/lint updates together in one atomic transition so `tests/lint.sh` passes immediately:
+    1. Remove the 8 stage-3 scripts (`scripts/{with-lock.sh,worktree.sh,agents.py,factory-init.sh,factory-adopt.py,notify.sh,wait.py,telemetry-hook.sh}`) and 6 Bash test files (`tests/{with-lock,agents,init,adopt,product,wait}.test.sh`).
+    2. Update all callers to `bin/factory`: roles (`assets/factory/roles/{implementer,orchestrator,reviewer}.md`, preserving role line limits), `assets/factory/{PLAN.md,team.tsv,hooks/README.md}` (including bare `with-lock.sh` at `hooks/README.md:12`), `assets/factory/skills/{benchmark-checklist,correct,create-verification-skill}/SKILL.md`, `assets/product/README.md`, `SKILL.md` (body + Scripts table leaving `bin/factory`, `bin/session-costs.py`, `bin/telemetry.py`), `README.md`, `references/{agent-clis,integration-and-delivery,interview,lessons,running}.md` (preserving `of a holder that is gone`, `pgrep -l -g`, `kill -- -` in `references/running.md` section 5 for `script-event-hooks` task 22 while updating bare `with-lock.sh` at `:134`, keeping section 11 rule titles in `references/lessons.md` unchanged, and in `references/lessons.md:316` section 12 backlog item 13 avoiding an invented `--needs-answer` flag inside backticked `` `bin/factory notify ...` `` since `tests/formats.test.sh` rejects unknown options on `bin/factory` commands — e.g. drop `bin/` or put `--needs-answer` outside the backticks). Do NOT edit `CHANGELOG.md` (reserved for release item R).
+    3. Update `scripts/telemetry.py:94` hint (`factory init <factory-dir> --update-scripts`), `scripts/telemetry_emit.py:79` docstring (`bin/with-lock.sh` -> `bin/factory lock`, avoiding an unexpected refusal in Q4 Option B's 0.5.0 preflight), `scripts/telemetry_session.py:462` comment (`scripts/agents.py`), and `internal/status/status.go:404` (`bin/factory lock %s --recover`).
+    4. Update `tests/lint.sh`: `R3.AC6` (`:338`) -> `"bin/factory agents up"`, comment at `:30`, and agent CLI `KINDS` check (`:460-488`) querying `factory agents kinds --json` (building `./cmd/factory` into `$SCRATCH/factory` with `GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" go build -trimpath -buildvcs=false` whenever `[ -d cmd/factory ]`, falling back to `./scripts/factory` on installed copies and `tests/lint.test.sh`'s `$TREE`; note `factory agents kinds --json` exposes `"role_option"` rather than `"role"`, and preserve the exact failure/diagnostic strings `"the rows of the agent CLIs"` and `"agent-clis.md does not show the row of claude"` asserted by `tests/lint.test.sh:66-74`).
+    5. Update `tests/lint.test.sh`: call `ensure_factory_bin` once and copy `"$FACTORY_BIN"` into `"$TREE/scripts/factory"` inside `copy()` (avoiding ~30 Go rebuilds), and switch the shell/python syntax-error cases (`:35,38`) from removed `scripts/notify.sh` / `scripts/wait.py` to `install.sh` and `scripts/telemetry.py`.
+    6. Gate (Question 4, Option B decided by operator): 0.6.0's `factory preflight --factory <0.6.0 factory folder>` (with `checks/` and `tools/shellcheck/shellcheck`) must pass with 0 findings; beside it, 0.5.0's compiled `bin/factory preflight` on a throwaway clone with an empty `scripts/factory-init.sh` committed must refuse only the known intentional historical/fixture/synthetic lines (`CHANGELOG.md`, `internal/lock/testdata/with-lock-0.5.0.sh`, `internal/checks/preflight_test.go`, `factory-wait/requirements.md`, `factory-commands/design.md`, `otel-core-and-exporter/requirements.md`, etc.).
+  - Verification:
+    - command: ["sh", "-c", "for f in scripts/with-lock.sh scripts/worktree.sh scripts/agents.py scripts/factory-init.sh scripts/factory-adopt.py scripts/notify.sh scripts/wait.py scripts/telemetry-hook.sh tests/with-lock.test.sh tests/agents.test.sh tests/init.test.sh tests/adopt.test.sh tests/product.test.sh tests/wait.test.sh; do if [ -e \"$f\" ]; then echo \"still present: $f\"; exit 1; fi; done; echo '8 stage-3 scripts and 6 test files removed'"]
+      expect_output: "8 stage-3 scripts and 6 test files removed"
+      covers: ["C5"]
+    - command: ["sh", "-c", "if grep -nE 'bin/(with-lock|worktree|notify|telemetry-hook)\\.sh|bin/(agents|wait)\\.py|scripts/(with-lock|worktree|notify|telemetry-hook|factory-init)\\.sh|scripts/(agents|wait|factory-adopt)\\.py|factory-init\\.sh|factory-adopt\\.py' references/running.md SKILL.md README.md references/lessons.md references/agent-clis.md references/integration-and-delivery.md references/interview.md assets/factory/PLAN.md assets/factory/team.tsv assets/factory/roles/*.md assets/factory/hooks/README.md assets/factory/skills/*/SKILL.md assets/product/README.md tests/lint.sh tests/lint.test.sh scripts/telemetry.py scripts/telemetry_emit.py scripts/telemetry_session.py internal/status/status.go || grep -nE 'with-lock\\.sh' references/running.md assets/factory/hooks/README.md; then exit 1; fi; echo 'docs, templates, lint, telemetry scripts, and status.go use bin/factory'"]
+      expect_output: "docs, templates, lint, telemetry scripts, and status.go use bin/factory"
+      covers: ["R3.AC6", "R3.AC9", "R4.AC3", "R4.AC5"]
+    - command: ["sh", "-c", "grep -Fq 'bin/factory agents up' tests/lint.sh && grep -Fq 'agents kinds --json' tests/lint.sh && echo 'lint.sh checks R3.AC6 and KINDS via bin/factory'"]
+      expect_output: "lint.sh checks R3.AC6 and KINDS via bin/factory"
+      covers: ["R3.AC6", "C5"]
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R3.AC6)"
+      covers: ["R3.AC6", "R3.AC9", "R4.AC3", "R4.AC5", "C5"]
+      timeout: 10m
+    - command: ["bash", "tests/lint.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
+    - command: ["bash", "tests/lint.test.sh"]
+      expect_output: "ok    criterion holds (otel-docs-and-integration-tests R4.AC6)"
+      covers: ["R4.AC3", "R4.AC5", "R4.AC6"]
+      timeout: 15m
+    - command: ["bash", "tests/formats.test.sh"]
+      expect_output: " passed, 0 failed"
+      covers: ["C5"]
+      timeout: 10m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R5_AC3_", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R5_AC3_"
+      covers: ["C5"]
 

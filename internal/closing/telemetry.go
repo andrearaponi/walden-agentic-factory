@@ -239,7 +239,7 @@ func nameOpenSessions(f *round.Folder, agState agentsState, stderr io.Writer) {
 		}
 	}
 	for _, name := range openSessions(f, runningClaude) {
-		fmt.Fprintf(stderr, "close: %s has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/agents.py remove %s) and factory close runs again with --remove-merged\n",
+		fmt.Fprintf(stderr, "close: %s has a Claude Code session still open: its cost reaches the export after the agent is stopped (bin/factory agents remove %s) and factory close runs again with --remove-merged\n",
 			name, name)
 	}
 }

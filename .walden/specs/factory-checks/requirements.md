@@ -1,20 +1,23 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T22:32:27Z
-last_modified: 2026-12-09T22:32:27Z
-approved_fingerprint: sha256:73ae57e96995bc50e244b906d10740dbdb0f890d2f317268cf2f794eab3d4b99
+approved_at: 2026-12-10T20:17:54Z
+last_modified: 2026-12-10T20:17:54Z
+approved_fingerprint: sha256:a1a1eb873388cf949f753650a3ef70091f65900eea6d11aaa998b47e79276f5f
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 
 ## Introduction
 
 Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) moved round state into `board/events.jsonl` and introduced `factory approve` for the assistant while keeping `scripts/approve.sh` for the spec agent's delegated approvals, `scripts/preflight-delivery.sh` for delivery readiness checks, and `scripts/validate-ci-walden.sh` for CI-version Walden validation. Stage 2 replaces those three scripts with Go commands of `bin/factory` so no runtime reader parses Markdown boards.
 
 This feature extends `factory approve` so the spec agent can run delegated approvals and revisions with explicit `--feature` selection, adds `factory preflight` (with the factory's `checks/*.delivery.sh` delivery checks), and adds `factory validate-ci`.
+
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/factory-init.sh` (replaced by `bin/factory init`, feature `factory-setup`) along with the other stage-3 scripts. `R3.AC4` previously recognized the skill repository solely by a tracked `scripts/factory-init.sh`, which stops matching once `scripts/factory-init.sh` is deleted. `R3.AC4` now recognizes the skill repository when `<worktree>` tracks both `SKILL.md` and at least one file under `cmd/factory` (while continuing to recognize older skill trees that track `scripts/factory-init.sh`). All other requirements of `factory-checks` stay unchanged.
 
 In this document:
 
@@ -100,8 +103,8 @@ In this document:
    - Acceptance check: modifying a tracked file or creating an untracked file each cause `factory preflight <wt>` to exit 1 with `REFUSED uncommitted:` naming the dirty count and path, while still reporting any local-path or delivery-check findings in the same run.
 3. `R3.AC3` IF any non-binary tracked file of `<worktree>` contains `$HOME` (when non-empty and not `/`), the factory folder path or its resolved real path (when not `/`), the factory folder's base name followed by `/` as a path token, or `/(Users|home)/<current-user>` as a path token, THEN `factory preflight` SHALL record a local-path finding showing the unique matching line count and up to 20 sorted `file:line:text` lines (truncated at 220 bytes, with `…` when more than 20 match) and exit 1.
    - Acceptance check: committed files containing `$HOME/dev/tool.sh`, `<factory>/tmp/e2e`, `../<factory-base>/tmp/logs`, or `/home/<current-user>/src` (or `/Users/<current-user>/src`) each exit 1 with `REFUSED local paths:` and the `file:line:` hit; a binary file containing NUL bytes and `$HOME`, or a file referencing another user `/home/other/src`, exits 0; 25 matching lines show 20 hits followed by `…`.
-4. `R3.AC4` IF any non-binary tracked file of `<worktree>` contains `bin/<name>` as a path token for a regular file `<name>` in `<factory>/bin/`, THEN `factory preflight` SHALL record a local-path finding and exit 1, EXCEPT when `<worktree>` tracks `bin/<name>`, or when `<worktree>` tracks `scripts/factory-init.sh` and either tracks `scripts/<name>` or `<name>` equals `factory` and `<worktree>` tracks at least one file under `cmd/factory`.
-   - Acceptance check: referencing `bin/with-lock.sh` in an ordinary repository exits 1 (while `combined-with-lock.sh` and `sbin/with-lock.sh.old` exit 0); tracking `bin/with-lock.sh` makes it exit 0; in a repository tracking `scripts/factory-init.sh`, referencing `bin/with-lock.sh` with `scripts/with-lock.sh` tracked and referencing `bin/factory` with `cmd/factory/main.go` tracked exit 0, while referencing an untracked `bin/wait.py` or an absolute `<factory>/bin/with-lock.sh` exits 1.
+4. `R3.AC4` IF any non-binary tracked file of `<worktree>` contains `bin/<name>` as a path token for a regular file `<name>` in `<factory>/bin/`, THEN `factory preflight` SHALL record a local-path finding and exit 1, EXCEPT when `<worktree>` tracks `bin/<name>`, or when `<worktree>` is the skill repository (tracking both `SKILL.md` and at least one file under `cmd/factory`, or tracking `scripts/factory-init.sh`) and either tracks `scripts/<name>` or `<name>` equals `factory` and `<worktree>` tracks at least one file under `cmd/factory`.
+   - Acceptance check: referencing `bin/telemetry.py` in an ordinary repository exits 1 (while `combined-telemetry.py` and `sbin/telemetry.py.old` exit 0); tracking `bin/telemetry.py` makes it exit 0; in a repository tracking `SKILL.md` and `cmd/factory/main.go` (without `scripts/factory-init.sh`), referencing `bin/telemetry.py` with `scripts/telemetry.py` tracked and referencing `bin/factory` exit 0, while referencing an untracked `bin/helper.sh` (present in `<factory>/bin/`) or an absolute `<factory>/bin/telemetry.py` exits 1; a repository tracking `SKILL.md` and `scripts/telemetry.py` without `cmd/factory/` still refuses `bin/telemetry.py`; a legacy skill repository tracking `scripts/factory-init.sh` continues to exempt tracked `scripts/<name>`.
 5. `R3.AC5` IF `<worktree>` does not exist, is not a directory, is not inside a git worktree, or has no commit (`HEAD`), THEN `factory preflight` SHALL exit 2 with an error message on standard error naming the problem.
    - Acceptance check: a missing path, a non-git folder, and a newly initialized git repository with zero commits each exit 2 with an informative message on standard error.
 6. `R3.AC6` WHEN `factory preflight` runs, the system SHALL take no log lock, create, modify, and remove no file in `<worktree>`, and while telemetry is disabled create, modify, and remove no file in the factory folder (while telemetry is enabled, touching only `state/telemetry/events.jsonl` in the factory folder).

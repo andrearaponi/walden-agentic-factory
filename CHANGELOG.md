@@ -2,9 +2,36 @@
 
 The versions of the skill, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Before 1.0.0 a minor version can change the templates and the scripts of a factory. A factory keeps the scripts it was created with: `scripts/factory-init.sh <factory-dir> --update-scripts` gives it the ones of the installed skill.
+Before 1.0.0 a minor version can change the templates and the scripts of a factory. A factory keeps the scripts it was created with: `scripts/factory init <factory-dir> --update-scripts` gives it the ones of the installed skill.
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- `bin/factory lock`, with `--timeout`, `--run-timeout`, `--poll`, `--recover`, and `--clear`. It watches the lock folder with `inotify` on Linux and `kqueue` on macOS for prompt hand-overs, with `--poll` as the fallback. It shares the on-disk lock protocol with 0.5.0 `scripts/with-lock.sh` and runs pre and post hooks in one Bash shell. When telemetry is enabled, it writes `lock.run` and `lock.incident` records to the telemetry spool.
+- `bin/factory worktree`, with `main`, `add`, `integration`, and `list`, and `bin/factory notify`. `bin/factory notify` delivers notifications through Herdr, the desktop, or the terminal bell and supports `FACTORY_NOTIFY_SILENT=1` for tests. When telemetry is enabled, it writes `operator.notify` records to the telemetry spool. `bin/factory lock` uses the same notifier when a lock turns dirty.
+- `bin/factory agents`, with `up`, `add`, `remove`, `list`, and `kinds`. It manages mixed teams of pi and Claude Code agents in Herdr, filters skills per row of `team.tsv`, and writes `state/panes.tsv` atomically. When telemetry is enabled, it writes `agent.lifecycle` records to the telemetry spool and starts `bin/telemetry.py --daemon` on `up`.
+- `factory init`, which creates round folders and manages product folders with `--new-product`, `--product`, `--update-product`, `--as-it-is`, `--with-open-rounds`, and `--update-scripts`. It adopts rounds and individual files with `--from`, `--take`, and `--update`. It refuses product files that name removed skill scripts, and copies its own executable into `bin/factory` without Go.
+- `bin/factory delivery merged`, an assistant command that records `delivery.merged` in `board/events.jsonl` with `<head>` and optional `--outcome`, `--link`, `--text`, or `--file`. It moves every `integrated` item to `delivered` so `bin/factory close` marks those worktrees as no longer needed. It refuses when no item has phase `integrated`.
+
+### Changed
+
+- `.github/workflows/tests.yml` installs pinned `shellcheck` v0.12.0 from the release archives and verifies its SHA-256 checksum on both Linux and macOS runners. It no longer depends on Homebrew on macOS or the preinstalled Linux package.
+- `install.sh` now includes `skill.go` in its post-install notice of uncommitted changes that were not installed from `HEAD`.
+- The roles, templates, `SKILL.md`, `README.md`, and `references/` now use `bin/factory` and `scripts/factory init` instead of the removed scripts. `tests/lint.sh` and the surviving test suites check and run those commands. `bin/factory status`, `bin/factory close`, and `scripts/telemetry.py` name `bin/factory` and `factory init` in their messages.
+- `bin/factory preflight` recognizes the skill repository when a worktree tracks `SKILL.md` and files under `cmd/factory/`. It keeps recognition of `scripts/factory-init.sh` for older trees.
+- `scripts/telemetry_commands.py` classifies `bin/factory wait` as `wait` and `bin/factory lock` as `lock` under `factory.cmd.kind`. It keeps the same kinds for `wait.py` and `with-lock.sh`.
+
+### Removed
+
+- The eight replaced scripts: `scripts/with-lock.sh`, `scripts/worktree.sh`, `scripts/agents.py`, `scripts/factory-init.sh`, `scripts/factory-adopt.py`, `scripts/notify.sh`, `scripts/wait.py`, and `scripts/telemetry-hook.sh`.
+- Their six Bash test files: `tests/with-lock.test.sh`, `tests/agents.test.sh`, `tests/init.test.sh`, `tests/adopt.test.sh`, `tests/product.test.sh`, and `tests/wait.test.sh`.
+
+### Fixed
+
+- `bin/factory done --step integration` now closes an open `integration` round step. Previously, the command refused it as a review step. `bin/factory review submit` still closes an open `integration` review, and `bin/factory done` still refuses `round0`, `review`, and `delta`.
 
 ## [0.5.0] - 2026-12-10
 

@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T03:24:29Z
-last_modified: 2026-12-10T03:50:38Z
-approved_fingerprint: sha256:9571dde6543c69f2ba87ba59ae4e9ab7274f612b9ae8620f0de6f130a08009b3
-source_design_approved_at: 2026-12-10T02:20:39Z
-source_design_fingerprint: sha256:e603d39cb4af09041f45efd1a70f8d4a1682d2a054a039a7a569def4e09a7bcc
+approved_at: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T02:02:13Z
+approved_fingerprint: sha256:60088d61aee644a60492626c009037d968f6448ea30b8bdb85fbc48853afb5b8
+source_design_approved_at: 2026-12-11T01:00:12Z
+source_design_fingerprint: sha256:3adb55c42c7eb8e3221f6b5a90d809c5590fa9a24a393f3ee35274db9bfc10fe
 ---
 
 # Implementation Plan
@@ -897,3 +897,31 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_EndToEnd_Binary$", "./internal/cli"]
       expect_output: "--- PASS: TestClose_EndToEnd_Binary"
       covers: ["C5"]
+
+- [x] 24. Classify `bin/factory wait` and `bin/factory lock` in `R17` and switch `tests/sessions.test.sh` live calls to `bin/factory` (revision `setup-out`)
+  - Requirements: `R10.AC9`, `R10.AC10`, `R11.AC5`, `R14.AC1`, `R17.AC1`, `R17.AC2`, `C5`, `C6`, `C7`
+  - Design: Architecture (revision `setup-out`, "Reading a shell command", "Why a tool call failed"), Verification Plan, Testability Matrix (`R11.AC5`, `R14.AC1`, `R17.AC1`, `R17.AC2`), Shared files
+  - Notes: Complete after `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh` `ensure_factory_bin`/`FACTORY_BIN` and `FACTORY_NOTIFY_SILENT=1`).
+    - In `scripts/telemetry_commands.py#_simple_kind`: extend the `wait` and `lock` branches to match `name == "factory" and follows == "wait"` (`"wait"`) and `name == "factory" and follows == "lock"` (`"lock"`), alongside legacy `name == "wait.py"` and `name == "with-lock.sh"`, keeping `bin/factory status` and other `factory` subcommands as `None` (`"other"`). Leave `LOCK_BUSY` unchanged (`bin/factory lock` preserves `with-lock: <resource> is still held after <n>s` per `factory-lock#R4.AC8`).
+    - In `tests/sessions.test.sh`:
+      1. `second_factory` (`:293`): call `ensure_factory_bin` and `"$FACTORY_BIN" init "$F2" --name "$2" --prefix t --skill "$SKILL"` in place of `scripts/factory-init.sh`;
+      2. `c_R11_AC5` (`:1492`): call `"$F/bin/factory" init --new-product "$P" --skill "$SKILL"` in place of `scripts/factory-init.sh --new-product "$P"`;
+      3. `tree_round` (`:1517-1523`): populate canonical `board/events.jsonl` via `bin/factory item add A --title "Item A" --kind feature --source "test" --worktree "repo=wt/repo/core" --feature core` (using a temporary `t-orchestrator` pane in `state/panes.tsv` with `HERDR_PANE_ID`, removing that temporary `state/panes.tsv` afterward if it did not exist so agent-pane checks stay unaffected, and removing the mode-`0444` `$F/board/STATUS.md` with `rm -f "$file"` in `write_status` — or before calling `write_status` — so redirecting `> "$file"` succeeds and `board/STATUS.md` still holds both items `A` and `C` for Markdown readers) before running `"$F/bin/factory" lock plain -- true` in `$F/wt/repo/core` and in `$F`;
+      4. `c_R17_AC1`: replace the legacy `bin/wait.py` and `bin/with-lock.sh` strings in the 9-command check with `bin/factory wait --limit 300` and `cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh`, and add a check named `bin/factory wait and bin/factory lock give wait and lock while bin/factory status gives other` testing `"bin/factory wait --limit 300"`, `"wait.py --timeout 300"`, `"cd wt/r/x && ../../../bin/factory lock suite -- tests/run.sh"`, `"with-lock.sh suite -- tests/run.sh"`, and `"bin/factory status"` (expecting `["wait", "wait", "lock", "lock", "other"]`);
+      5. `c_R17_AC2`: replace `bin/wait.py` with `bin/factory wait` and add a check named `bin/factory wait wins over git and sleep in a compound command` testing `"git status; sleep 5; bin/factory wait"`, `"git status; sleep 5; wait.py"`, and `"while ! git fetch; do sleep 30; done"` (expecting `["wait", "wait", "poll"]`).
+  - Verification:
+    - command: ["sh", "-c", "if grep -nE 'factory-init\\.sh|bin/with-lock\\.sh|bin/wait\\.py' tests/sessions.test.sh; then exit 1; fi; echo 'sessions.test.sh invokes bin/factory and has no bin/<removed>'"]
+      expect_output: "sessions.test.sh invokes bin/factory and has no bin/<removed>"
+      covers: ["R11.AC5", "R17.AC1", "R17.AC2", "C7"]
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC1"]
+      expect_output: "ok    bin/factory wait and bin/factory lock give wait and lock while bin/factory status gives other (agent-session-tracing R17.AC1)"
+      covers: ["R17.AC1"]
+      timeout: 2m
+    - command: ["bash", "tests/sessions.test.sh", "R17.AC2"]
+      expect_output: "ok    bin/factory wait wins over git and sleep in a compound command (agent-session-tracing R17.AC2)"
+      covers: ["R17.AC2"]
+      timeout: 2m
+    - command: ["bash", "tests/sessions.test.sh", "R10.AC9", "R10.AC10", "R11.AC5", "R14.AC1"]
+      expect_output: " passed, 0 failed"
+      covers: ["R10.AC9", "R10.AC10", "R11.AC5", "R14.AC1"]
+      timeout: 5m

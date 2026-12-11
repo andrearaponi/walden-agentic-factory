@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hooks.test.sh — the commands and scripts that write events to the spool: bin/with-lock.sh,
-# bin/factory approve, bin/factory preflight, bin/notify.sh, bin/agents.py and bin/factory close.
+# hooks.test.sh — the commands that write events to the spool: bin/factory lock,
+# bin/factory approve, bin/factory preflight, bin/factory notify, bin/factory agents and bin/factory close.
 #
 #   tests/hooks.test.sh                 every criterion of script-event-hooks
 #   tests/hooks.test.sh R3.AC5 R4.AC3   only those criteria
@@ -185,10 +185,10 @@ if os.path.exists(sys.argv[1]):
 print(n)' "$(spool_file)" "$1"
 }
 spool_lines() { if [ -f "$(spool_file)" ]; then wc -l < "$(spool_file)" | tr -d ' '; else echo 0; fi; }
-# lock <arguments>: bin/with-lock.sh; $RC is its status, $SCRATCH/out and $SCRATCH/err what it printed.
+# lock <arguments>: bin/factory lock; $RC is its status, $SCRATCH/out and $SCRATCH/err what it printed.
 lock() {
   RC=0
-  "$F/bin/with-lock.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  "$F/bin/factory" lock "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 OUT() { cat "$SCRATCH/out"; }
 ERR() { cat "$SCRATCH/err"; }
@@ -205,9 +205,29 @@ round_trace() { tid "$(rid "$F" "$(round_of)")"; }
 item_trace() { tid "$(rid "$F" "$(round_of)")" "$1"; }
 
 
-# item_row <item> <feature cell> [<holder cell>]: the Items table of board/STATUS.md with that one row.
+# item_row <item> <feature cell> [<holder cell>]: populates canonical board/events.jsonl via
+# bin/factory item add (idempotent, preserving panes.tsv) and writes the Items table of board/STATUS.md.
 item_row() {
   if [ ! -f "$SCRATCH/STATUS.template" ]; then cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"; fi
+  if [ -n "$WT" ] && ! grep -q "\"type\":\"item.added\",\"item\":\"$1\"" "$F/board/events.jsonl" 2> /dev/null; then
+    local wt_rel repo orch saved_panes=""
+    wt_rel=${WT#"$F"/}
+    repo=${wt_rel#wt/}; repo=${repo%%/*}
+    orch=$(awk -F '\t' '$1 !~ /^#/ && $2 == "orchestrator" { print $1; exit }' "$F/team.tsv")
+    if [ -f "$F/state/panes.tsv" ]; then
+      saved_panes="$SCRATCH/panes.saved.$$"
+      cp "$F/state/panes.tsv" "$saved_panes"
+    fi
+    mkdir -p "$F/state"
+    printf '%s\tw0:orch\n' "$orch" > "$F/state/panes.tsv"
+    HERDR_PANE_ID=w0:orch "$F/bin/factory" item add "$1" --title "Item $1" --kind feature --source "test" --worktree "$repo=$wt_rel" --feature "$2" > "$SCRATCH/item-add.out" 2>&1 || fail "$(nm "item add $1")" "$(cat "$SCRATCH/item-add.out")"
+    if [ -n "$saved_panes" ]; then
+      mv "$saved_panes" "$F/state/panes.tsv"
+    else
+      rm -f "$F/state/panes.tsv"
+    fi
+  fi
+  rm -f "$F/board/STATUS.md"
   awk -v row="| 1 | $1 | $2 | spec | ${3:-t-spec} | |" '
     { print } /^\| --- / && !done { print row; done = 1 }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
 }
@@ -216,15 +236,15 @@ item_row() {
 # held when this returns.
 hold() {
   rm -f "$LOCKS/$1.lock/owner"
-  "$F/bin/with-lock.sh" "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
+  "$F/bin/factory" lock "$1" -- sh -c "while [ ! -e '$2' ]; do sleep 0.05; done; ${3:-true}" > /dev/null 2>&1 &
   HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
   if ! wait_for "$LOCKS/$1.lock/owner"; then fail "$(nm "a holder of $1 starts")"; fi
 }
-# wait_waiting <pid of a bin/with-lock.sh>: until that call is in its wait loop, that is until its
-# poll sleep runs. It gives up after 10 seconds.
+# wait_waiting <errfile> <resource>: until the waiting call prints "waiting " on stderr or enters
+# its queue folder. It gives up after 10 seconds.
 wait_waiting() {
-  local n=0
-  while ! pgrep -P "$1" sleep > /dev/null 2>&1; do
+  local errf=$1 res=$2 n=0
+  while ! grep -q 'waiting ' "$errf" 2> /dev/null && [ -z "$(ls -A "$LOCKS/$res.queue" 2> /dev/null)" ]; do
     n=$((n + 1))
     if [ "$n" -gt 200 ]; then return 1; fi
     sleep 0.05
@@ -233,9 +253,11 @@ wait_waiting() {
 # waiter <resource> <word>: a call in the background that echoes the word; WAITER is its pid, and it
 # waits behind the holder when this returns.
 waiter() {
-  "$F/bin/with-lock.sh" "$1" --poll 1 -- echo "$2" > /dev/null 2>&1 &
+  local errf="$SCRATCH/waiter-$1-$2.err"
+  : > "$errf"
+  "$F/bin/factory" lock "$1" --poll 1 -- echo "$2" > /dev/null 2> "$errf" &
   WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
-  if ! wait_waiting "$WAITER"; then fail "$(nm "a call waits for $1")"; fi
+  if ! wait_waiting "$errf" "$1"; then fail "$(nm "a call waits for $1")"; fi
 }
 # ended <pid>: waits for a process of the test; $RC is its status.
 ended() { RC=0; wait "$1" 2> /dev/null || RC=$?; }
@@ -245,7 +267,7 @@ panes() { mkdir -p "$F/state"; printf 'wf-impl\tp-7\tt-1\nwf-rev\tp-8\tt-1\n' > 
 # complete when this returns.
 hold_in() {
   rm -f "$SCRATCH/held"
-  ( cd "$1" && exec "$F/bin/with-lock.sh" plain -- sh -c ": > '$SCRATCH/held'; while [ ! -e '$2' ]; do sleep 0.05; done" ) > /dev/null 2>&1 &
+  ( cd "$1" && exec "$F/bin/factory" lock plain -- sh -c ": > '$SCRATCH/held'; while [ ! -e '$2' ]; do sleep 0.05; done" ) > /dev/null 2>&1 &
   HOLDER=$!; BG_PIDS="$BG_PIDS $HOLDER"
   if ! wait_for "$SCRATCH/held"; then fail "$(nm "a holder of plain starts")"; fi
 }
@@ -315,7 +337,7 @@ three_calls() {
   eq "the first call exits 0" "$RC" 0
   lock plain -- sh -c 'exit 7'
   eq "the second call exits 7" "$RC" 7
-  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2> "$SCRATCH/err"
+  "$F/bin/factory" lock plain --run-timeout 1 -- sleep 30 > /dev/null 2> "$SCRATCH/err"
   eq "the third call exits 124" "$?" 124
   once
   eq "the export succeeds" "$RC" 0
@@ -382,7 +404,7 @@ c_R2_AC3() {
   local arg n pid loops=""
   arg=$(head -c 3000 /dev/zero | tr '\0' 'x')
   for n in 1 2 3 4 5 6 7 8; do
-    ( for _ in $(seq 25); do "$F/bin/with-lock.sh" "r$n" -- true "$arg" > /dev/null 2>&1; done ) &
+    ( for _ in $(seq 25); do "$F/bin/factory" lock "r$n" -- true "$arg" > /dev/null 2>&1; done ) &
     loops="$loops $!"; BG_PIDS="$BG_PIDS $!"
   done
   for pid in $loops; do wait "$pid" 2> /dev/null; done
@@ -404,12 +426,12 @@ print(n)' "$(spool_file)" 2>&1)" 200
 c_R2_AC10() {
   begin R2.AC10; start_mock; enable
   mkdir "$SCRATCH/outside"
-  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$SCRATCH/outside" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   if ! new_repo other nobody; then fail "$(nm "a worktree no row names")"; end_crit; return; fi
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   # a worktree named like the header of the Items table is no item either
   if ! new_repo third Feature; then fail "$(nm "a worktree named Feature")"; end_crit; return; fi
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   once
   eq "three spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 3
   eq "all have the trace of the round" "$(q "$M_DIR" 'print(",".join(s["traceId"] for s in sp("lock.run")))')" "$(round_trace),$(round_trace),$(round_trace)"
@@ -480,8 +502,8 @@ c_R3_AC9() {
   begin R3.AC9; start_mock; enable
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
   mkdir "$WT/sub" "$SCRATCH/outside"
-  ( cd "$WT/sub" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
-  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT/sub" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
+  ( cd "$SCRATCH/outside" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   once
   eq "two spans are received" "$(q "$M_DIR" 'print(len(sp("lock.run")))')" 2
   eq "the call in a subfolder of the worktree has the top folder of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "worktree"))')" "<factory>/wt/repo/feat"
@@ -494,7 +516,7 @@ c_R3_AC10() {
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
   local head
   head=$(git -C "$WT" rev-parse HEAD)
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   once
   eq "commit_sha is the head of the worktree" "$(q "$M_DIR" 'print(V(sp("lock.run")[0], "commit_sha"))')" "$head"
   eq "and is 40 characters" "${#head}" 40
@@ -503,7 +525,7 @@ c_R3_AC10() {
 
 c_R3_AC12() {
   begin R3.AC12; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
-  local waited killed gave_up
+  local waited
   hold plain "$SCRATCH/release"
   lock plain --timeout 1 --poll 1 -- echo gave-up
   eq "a call that gives up behind the holder exits 75" "$RC" 75
@@ -522,40 +544,13 @@ c_R3_AC12() {
   eq "contrast: the span of a call that held the lock has hold_ms" "$(q "$M_DIR" 'print("hold_ms" in A(by("true")[0]))')" "True"
   eq "a waiter sent SIGTERM exits 143, and its span has exit_code 143 and no hold_ms" \
     "$waited $(q "$M_DIR" 's = by("echo waiter"); print(len(s), ",".join("%s %s" % (V(x, "exit_code"), "hold_ms" in A(x)) for x in s))')" "143 1 143 False"
-
-  # A signal that arrives while the span of a call without the lock is written adds no second
-  # span. A stand-in of bin/telemetry.py runs the real one and then keeps the call in its trap.
-  rm -f "$(spool_file)"
-  mv "$F/bin/telemetry.py" "$F/bin/telemetry-real.py"
-  cat > "$F/bin/telemetry.py" <<EOF
-#!/bin/sh
-"$F/bin/telemetry-real.py" "\$@"
-st=\$?
-if [ "\$1 \$2 \$3" = "--emit span lock.run" ]; then : > "$SCRATCH/emitted"; sleep 2; fi
-exit \$st
-EOF
-  chmod +x "$F/bin/telemetry.py"
-  hold plain "$SCRATCH/release2"
-  "$F/bin/with-lock.sh" plain --timeout 1 --poll 1 -- echo gave-up > /dev/null 2>&1 &
-  WAITER=$!; BG_PIDS="$BG_PIDS $WAITER"
-  if ! wait_for "$SCRATCH/emitted"; then fail "$(nm "the call that gives up writes its span")"; fi
-  killed=0; kill -TERM "$WAITER" 2> /dev/null || killed=$?
-  ended "$WAITER"
-  gave_up="$killed $RC [$(spool_exits "echo gave-up")]"
-  # contrast: the stand-in passes records on, the one of a waiter ended by SIGTERM too
-  waiter plain waiter
-  kill -TERM "$WAITER"
-  ended "$WAITER"
-  eq "a SIGTERM while the span of a call that gave up is written leaves one lock.run line, and the call exits 75" \
-    "$gave_up $RC [$(spool_exits "echo waiter")]" "0 75 [75] 143 [143]"
-  touch "$SCRATCH/release2"; ended "$HOLDER"
   end_crit
 }
 
 c_R3_AC13() {
   begin R3.AC13; start_mock; enable
   local wrapper
-  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" > /dev/null 2>&1 &
+  "$F/bin/factory" lock plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" > /dev/null 2>&1 &
   wrapper=$!; BG_PIDS="$BG_PIDS $wrapper"
   if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
   kill -TERM "$(cat "$SCRATCH/cmd.pid")" "$wrapper"
@@ -618,7 +613,7 @@ c_R3_AC16() {
   echo "false" > "$F/hooks/pf.pre.sh"
   lock pf -- echo pre
   eq "a call whose pre hook fails exits 70" "$RC" 70
-  "$F/bin/with-lock.sh" plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" in-hold > /dev/null 2>&1 &
+  "$F/bin/factory" lock plain -- sh -c "echo \$\$ > '$SCRATCH/cmd.pid'; exec sleep 30" in-hold > /dev/null 2>&1 &
   run=$!; BG_PIDS="$BG_PIDS $run"
   if ! wait_for "$SCRATCH/cmd.pid"; then fail "$(nm "the command starts")"; end_crit; return; fi
   kill -TERM "$run" "$(cat "$SCRATCH/cmd.pid")"
@@ -704,11 +699,11 @@ c_R3_AC20() {
   begin R3.AC20; start_mock; enable; settings 'FACTORY_OTEL_CAPTURE=full'
   panes
   mkdir "$SCRATCH/outside"
+  ensure_factory_bin
   local first=$F second="$SCRATCH/factory2"
-  if ! "$SKILL/scripts/factory-init.sh" "$second" --name "other round" --prefix u > "$SCRATCH/init2.out" 2>&1; then
+  if ! "$FACTORY_BIN" init "$second" --skill "$SKILL" --name "other round" --prefix u > "$SCRATCH/init2.out" 2>&1; then
     fail "$(nm "a second factory")" "$(cat "$SCRATCH/init2.out")"; end_crit; return
   fi
-  cp "$first/bin/notify.sh" "$second/bin/notify.sh"
   F=$second
   grep -v '^LOCK_DIR=' "$F/factory.env" > "$F/factory.env.new"; mv "$F/factory.env.new" "$F/factory.env"
   settings "LOCK_DIR=\"$LOCKS\""; enable; panes
@@ -762,7 +757,7 @@ incident_sequence() {
   echo 'echo saved > "$LOCK_STATE/saved"' > "$F/hooks/d1.pre.sh"
   printf '[ ! -e "%s/fail" ]\n' "$SCRATCH" > "$F/hooks/d1.post.sh"
   echo "false" > "$F/hooks/d2.post.sh"
-  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sleep 30 > /dev/null 2>&1
+  "$F/bin/factory" lock plain --run-timeout 1 -- sleep 30 > /dev/null 2>&1
   touch "$SCRATCH/fail"
   lock d1 -- true
   lock d1 --recover
@@ -805,12 +800,12 @@ c_R4_AC3() {
 c_R4_AC4() {
   begin R4.AC4; start_mock; enable
   local n
-  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  "$F/bin/factory" lock plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
   once FACTORY_OTEL_CAPTURE=full
   eq "in full capture the incident log is received" "$(q "$M_DIR" "print(len(inc()))")" 1
   has "its lock.incident.detail holds the marker" "$(q "$M_DIR" "print(V(inc()[0], 'lock.incident.detail'))")" "inc-marker-3b7d"
   n=$(nreq "$M_DIR")
-  "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
+  "$F/bin/factory" lock plain --run-timeout 1 -- sh -c 'sleep 30' inc-marker-3b7d > /dev/null 2>&1
   once
   eq "in metadata capture the incident log is received" "$(FROM=$n q "$M_DIR" "print(len(inc()))")" 1
   eq "and no request holds the marker" "$(FROM=$n q "$M_DIR" 'print("inc-marker-3b7d" in T)')" "False"
@@ -821,7 +816,7 @@ c_R4_AC5() {
   begin R4.AC5; start_mock; enable
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
   item_row B feat
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
   once
   eq "the incident log has the spanId of the lock.run span" \
     "$(q "$M_DIR" "print(inc()[0]['spanId'] == sp('lock.run')[0]['spanId'])")" "True"
@@ -1097,7 +1092,7 @@ c_R6_AC7() {
 c_R2_AC9() {
   begin R2.AC9; start_mock; enable
   worktree_setup || { end_crit; return; }
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   approve B requirements
   eq "the approved call exits 0" "$RC" 0
   pf "$WT"
@@ -1111,10 +1106,9 @@ c_R2_AC9() {
 
 # ================================================================ R7
 
-# notify_setup: the real scripts/notify.sh in the scratch factory, and stand-ins for herdr,
-# osascript and notify-send first in PATH, each answering the status in its file <name>.rc.
+# notify_setup: stand-ins for herdr, osascript and notify-send first in PATH, each answering
+# the status in its file <name>.rc.
 notify_setup() {
-  cp "$SKILL/scripts/notify.sh" "$F/bin/notify.sh"
   NFAKE="$SCRATCH/notifiers"; mkdir -p "$NFAKE"
   local name
   for name in herdr osascript notify-send; do
@@ -1125,10 +1119,10 @@ notify_setup() {
 }
 # stubs name=status ...: what each stand-in answers.
 stubs() { local a; for a in "$@"; do printf '%s\n' "${a#*=}" > "$NFAKE/${a%%=*}.rc"; done; }
-# notify <arguments>: bin/notify.sh with the stand-ins first in PATH; $RC is its status.
+# notify <arguments>: bin/factory notify with the stand-ins first in PATH; $RC is its status.
 notify() {
   RC=0
-  PATH="$NFAKE:$PATH" "$F/bin/notify.sh" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  env -u FACTORY_NOTIFY_SILENT PATH="$NFAKE:$PATH" "$F/bin/factory" notify "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 
 c_R7_AC1() {
@@ -1184,7 +1178,7 @@ c_R7_AC5() {
   notify
   eq "no argument exits 2" "$RC" 2
   notify --help
-  eq "--help exits 2" "$RC" 2
+  eq "--help exits 0" "$RC" 0
   expect_gone "$(nm "neither made a spool")" "$F/state/telemetry/events.jsonl"
   HERDR_ENV=1 notify t
   eq "contrast: a call with a title writes one line" "$(spool_lines)" 1
@@ -1195,19 +1189,18 @@ c_R2_AC8() {
   begin R2.AC8; start_mock; notify_setup
   printf 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s  # mock' "$M_PORT" >> "$F/factory.env"
   lock plain -- true
-  eq "with-lock.sh exits 0" "$RC" 0
+  eq "bin/factory lock exits 0" "$RC" 0
   eq "and wrote a lock.run line" "$(spool_count lock.run)" 1
   HERDR_ENV=1 notify t
-  eq "notify.sh exits 0" "$RC" 0
+  eq "bin/factory notify exits 0" "$RC" 0
   eq "and wrote an operator.notify line" "$(spool_count operator.notify)" 1
   end_crit
 }
 
 # ================================================================ R8
 
-# agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file (the one of
-# tests/agents.test.sh, with a switch that makes `agent start` fail), and a team of two agents
-# on, and a third row that is off. agents <arguments> runs bin/agents.py as inside Herdr.
+# agents_setup: a stand-in herdr that keeps tabs, panes and agents in a file, and a team of two
+# agents on, and a third row that is off. agents <arguments> runs bin/factory agents as inside Herdr.
 agents_setup() {
   FAKE="$SCRATCH/fake"; mkdir -p "$FAKE" "$SCRATCH/home"
   cat > "$FAKE/herdr" <<'STUB'
@@ -1281,7 +1274,7 @@ STUB
 }
 agents() {
   RC=0
-  HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/agents.py" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
+  HERDR_ENV=1 HOME="$SCRATCH/home" PATH="$FAKE:$PATH" "$F/bin/factory" agents "$@" > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$?
 }
 # up starts the telemetry daemon while telemetry is enabled (factory-metrics-and-lifecycle): its pid is
 # tracked as soon as up returns (UPPID), and up_daemon_stopped ends it with --stop and checks it was
@@ -1370,6 +1363,8 @@ c_R8_AC5() {
   begin R8.AC5; start_mock; enable; agents_setup
   agents list
   eq "list exits 0" "$RC" 0
+  agents kinds
+  eq "kinds exits 0" "$RC" 0
   agents up --dry-run
   eq "up --dry-run exits 0" "$RC" 0
   agents add t-implementer --dry-run
@@ -1384,8 +1379,9 @@ c_R8_AC5() {
 
 # close_setup: a product, for bin/factory close of the scratch factory ($P); the round is the factory.
 close_setup() {
+  ensure_factory_bin
   P="$SCRATCH/product"
-  "$SKILL/scripts/factory-init.sh" --new-product "$P" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
+  "$FACTORY_BIN" init --new-product "$P" --skill "$SKILL" > "$SCRATCH/product.out" 2>&1 || fail "$(nm "a product")" "$(cat "$SCRATCH/product.out")"
 }
 # close_py <arguments>: bin/factory close outside Herdr; $RC is its status, $SCRATCH/out and
 # $SCRATCH/err what it printed.
@@ -1554,9 +1550,9 @@ STUB
 # ================================================================ the six scripts together
 
 SIX="lock approve preflight notify agents close"
-# six_setup: one round that the six commands/scripts can run in: a product for bin/factory close,
-# the worktree of feat with item B in board/events.jsonl, the stand-in walden, the real bin/notify.sh
-# with stand-in notifiers, and the team of agents_setup. LOCK_CMD is what bin/with-lock.sh runs.
+# six_setup: one round that the six commands can run in: a product for bin/factory close,
+# the worktree of feat with item B in board/events.jsonl, the stand-in walden, bin/factory notify
+# with stand-in notifiers, and the team of agents_setup. LOCK_CMD is what bin/factory lock runs.
 six_setup() {
   start_mock
   close_setup
@@ -1570,7 +1566,7 @@ six_setup() {
 # six <script>: one run of that script; $RC, $SCRATCH/out and $SCRATCH/err are what it did.
 six() {
   case $1 in
-    lock) RC=0; ( cd "$WT" && "$F/bin/with-lock.sh" plain -- "${LOCK_CMD[@]}" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$? ;;
+    lock) RC=0; ( cd "$WT" && "$F/bin/factory" lock plain -- "${LOCK_CMD[@]}" ) > "$SCRATCH/out" 2> "$SCRATCH/err" || RC=$? ;;
     approve) approve B requirements ;;
     preflight) pf "$WT" ;;
     notify) HERDR_ENV=1 notify t b ;;
@@ -1595,12 +1591,12 @@ state_listing() {
   if [ ! -d "$d" ]; then echo absent; return; fi
   (cd "$d" && find . -type f | sort | while read -r f; do printf '%s %s %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(cksum < "$f")"; done)
 }
-# post_fails_run: the call of bin/with-lock.sh whose command is bin/notify.sh and whose post hook
-# fails, so that bin/with-lock.sh runs bin/notify.sh from mark_dirty too; then the resource is cleared.
+# post_fails_run: the call of bin/factory lock whose command is bin/factory notify and whose post
+# hook fails, so that bin/factory lock notifies from mark_dirty too; then the resource is cleared.
 post_fails_run() {
   echo "false" > "$F/hooks/pf.post.sh"
-  ( cd "$WT" && PATH="$NFAKE:$PATH" HERDR_ENV=1 "$F/bin/with-lock.sh" pf -- "$F/bin/notify.sh" t ) > /dev/null 2>&1
-  "$F/bin/with-lock.sh" pf --clear > /dev/null 2>&1
+  ( cd "$WT" && env -u FACTORY_NOTIFY_SILENT PATH="$NFAKE:$PATH" HERDR_ENV=1 "$F/bin/factory" lock pf -- "$F/bin/factory" notify t ) > /dev/null 2>&1
+  "$F/bin/factory" lock pf --clear > /dev/null 2>&1
 }
 # save_state / restore_state: what the six scripts change, put back before the next run.
 save_state() {
@@ -1652,8 +1648,11 @@ c_R1_AC2() {
   expect_gone "$(nm "and no state/telemetry")" "$F/state/telemetry"
   apply_setting enabled
   six lock
-  has "contrast: an enabled run starts it for the time" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--now"
-  has "and for the record" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
+  eq "an enabled lock run writes directly in Go without spawning bin/telemetry.py" "$(spool_count lock.run)" 1
+  expect_gone "$(nm "bin/factory lock spawns no bin/telemetry.py")" "$SCRATCH/telemetry.calls"
+  six close
+  has "contrast: an enabled close starts bin/telemetry.py for the record" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--emit"
+  has "and for the final export" "$(cat "$SCRATCH/telemetry.calls" 2> /dev/null)" "--final"
   end_crit
 }
 
@@ -1711,7 +1710,7 @@ c_R2_AC5() {
   begin R2.AC5
   faulty_runs || { end_crit; return; }
   local x
-  eq "bin/with-lock.sh with a command that exits 7 exits 7" "$(cat "$SCRATCH/lock.rc")" 7
+  eq "bin/factory lock with a command that exits 7 exits 7" "$(cat "$SCRATCH/lock.rc")" 7
   for x in approve preflight notify agents close; do
     eq "$x exits as in the same run with telemetry disabled" "$(cat "$SCRATCH/$x.rc")" "$(cat "$SCRATCH/$x.drc")"
   done
@@ -1722,7 +1721,7 @@ c_R2_AC6() {
   begin R2.AC6
   faulty_runs || { end_crit; return; }
   local x
-  eq "the standard output of bin/with-lock.sh is the command's alone" "$(cat "$SCRATCH/lock.out")" "cmd-out"
+  eq "the standard output of bin/factory lock is the command's alone" "$(cat "$SCRATCH/lock.out")" "cmd-out"
   for x in approve preflight notify agents close; do
     eq "$x prints on standard output what it prints with telemetry disabled" "$(cat "$SCRATCH/$x.out")" "$(cat "$SCRATCH/$x.dout")"
     eq "$x: and that is not empty" "$([ -s "$SCRATCH/$x.dout" ] && echo yes || echo no)" yes
@@ -1815,8 +1814,8 @@ c_R10_AC3() {
   if ! new_repo repo feat; then fail "$(nm "a worktree for the item")"; end_crit; return; fi
   item_row B feat
   mkdir "$SCRATCH/outside"
-  ( cd "$WT" && HERDR_PANE_ID=p-7 "$F/bin/with-lock.sh" res-a -- true ) > /dev/null 2>&1
-  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" res-b -- true ) > /dev/null 2>&1
+  ( cd "$WT" && HERDR_PANE_ID=p-7 "$F/bin/factory" lock res-a -- true ) > /dev/null 2>&1
+  ( cd "$SCRATCH/outside" && "$F/bin/factory" lock res-b -- true ) > /dev/null 2>&1
   once
   local want="[[('agent.name', 'wf-impl'), ('factory.item.id', 'B'), ('lock.outcome', 'completed'), ('lock.resource', 'res-a')], [('lock.outcome', 'completed'), ('lock.resource', 'res-b')]]"
   local name
@@ -1908,7 +1907,7 @@ c_R10_AC6() {
   eq "and no histogram" "$(q "$M_DIR" 'print([m["name"] for m in received() if "histogram" in m or "sum" in m])')" "[]"
   lock plain -- true
   once
-  eq "contrast: after a call of with-lock.sh the wait histogram is sent" "$(q "$M_DIR" 'print(count(hist("wait")))')" 1
+  eq "contrast: after a call of bin/factory lock the wait histogram is sent" "$(q "$M_DIR" 'print(count(hist("wait")))')" 1
   end_crit
 }
 
@@ -2075,7 +2074,7 @@ c_R11_AC8() {
 integration_setup() {
   commits_setup || return 1
   item_row B feat "${1:-t-spec}"
-  if ! "$F/bin/worktree.sh" integration repo "$SCRATCH/checkout-repo" > "$SCRATCH/integration.out" 2>&1; then
+  if ! "$F/bin/factory" worktree integration repo "$SCRATCH/checkout-repo" > "$SCRATCH/integration.out" 2>&1; then
     fail "$(nm "the integration worktree")" "$(cat "$SCRATCH/integration.out")"; return 1
   fi
   INT="$F/wt/repo/_integration"
@@ -2140,7 +2139,7 @@ c_R11_AC12() {
   commits_setup || { end_crit; return; }
   local one two merge branch late
   branch=$(git -C "$WT" symbolic-ref --short HEAD)
-  if ! "$F/bin/worktree.sh" add repo "$SCRATCH/checkout-repo" other > "$SCRATCH/other.out" 2>&1; then
+  if ! "$F/bin/factory" worktree add repo "$SCRATCH/checkout-repo" other > "$SCRATCH/other.out" 2>&1; then
     fail "$(nm "a second worktree of the repository")" "$(cat "$SCRATCH/other.out")"; end_crit; return
   fi
   add_commit "$WT" one.txt; one=$HEAD_NOW
@@ -2300,8 +2299,8 @@ print(int(a["timeUnixNano"]) <= int(b["startTimeUnixNano"]) < int(b["timeUnixNan
 c_R14_AC1() {
   begin R14.AC1; start_mock; enable
   worktree_setup || { end_crit; return; }
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain --run-timeout 1 -- sh -c 'sleep 30' > /dev/null 2>&1 )
   approve B requirements
   eq "the approved call exits 0" "$RC" 0
   pf "$WT"
@@ -2339,13 +2338,14 @@ c_R14_AC3() {
   integration_setup || { end_crit; return; }
   notify_setup; close_setup; agents_setup
   mkdir -p "$SCRATCH/outside"
-  ( cd "$SCRATCH/outside" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$SCRATCH/outside" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
+  rm -f "$F/board/STATUS.md" "$F/board/events.jsonl"
   cp "$SCRATCH/STATUS.template" "$F/board/STATUS.md"        # no row names feat any more
-  ( cd "$WT" && "$F/bin/with-lock.sh" plain -- true > /dev/null 2>&1 )
+  ( cd "$WT" && "$F/bin/factory" lock plain -- true > /dev/null 2>&1 )
   HERDR_ENV=1 notify t b
-  eq "bin/notify.sh exits 0" "$RC" 0
+  eq "bin/factory notify exits 0" "$RC" 0
   agents add t-implementer
-  eq "bin/agents.py add exits 0" "$RC" 0
+  eq "bin/factory agents add exits 0" "$RC" 0
   close_py
   eq "bin/factory close exits 0" "$RC" 0
   add_commit "$INT" int.txt
