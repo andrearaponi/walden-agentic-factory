@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: in-review
-approved_at: 
-last_modified: 2026-12-11T19:00:09Z
-approved_fingerprint: 
-source_design_approved_at: 
-source_design_fingerprint: 
+status: approved
+approved_at: 2026-12-11T19:11:24Z
+last_modified: 2026-12-11T19:11:24Z
+approved_fingerprint: sha256:d12aa85ac319cd83d2ba20fe3492dca6bc0f002fc1bca0d8279e90be9c26f960
+source_design_approved_at: 2026-12-11T19:00:09Z
+source_design_fingerprint: sha256:94eae440f033dc0ac77828a996f49b6dc021e1dfc5f56747eafe9fc3624a2a6b
 ---
 
 # Implementation Plan
@@ -82,9 +82,9 @@ Conventions for all tasks below:
       covers: ["R3.AC6"]
 
 - [ ] 2. Implement spool record version 1 parser (`record.go`) and OTLP JSON span/log/metric encoders (`otlp.go`)
-  - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC7`, `C4`
+  - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R3.AC8`, `R3.AC10`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `C4`
   - Design: Architecture ("The spool record, version 1", "OTLP JSON mapping and derived metrics"), Failure Modes And Tradeoffs, Verification Plan
-  - Notes: Create `internal/telemetry/record.go` (`Record`, `Link`, `ParseLine` rejecting raw invalid UTF-8 via `utf8.Valid` and decoding via `json.NewDecoder` + `UseNumber()` with trailing-token rejection, `ParseTimeNano` using `math/big.Rat` for exact 9-decimal nanoseconds `< 2^64`, `SeverityNumber`, `NamesParent` tracking non-null `parent_span_id`, link filtering). Complete core `internal/telemetry/otlp.go`: pointer fields (`*string`, `*bool`, `*float64`, `*OTLPArrayValue`) on `OTLPValue` and metric data point `AsInt`/`AsDouble`, non-`omitempty` `Status` marshaling `{}` when unset, non-nil empty slices (`[]OTLPAttr{}`), `AttributeList` with lexicographically sorted keys, `PlaceSpoolSpan`, `ToSpan`, `ToLog`, `ToMetric`, and `PostRecords` (chunking at `BatchRecords=500` and UTF-8 content weight `BatchBytes=4 MiB`). Add `internal/telemetry/record_otlp_test.go` posting encoded spans, logs, and metrics to `telemetrytest.Collector` and asserting zero-value preservation (`false`, `""`, `0`, `status: {}`), exact 9-decimal `startTimeUnixNano`, invalid UTF-8 rejection, `WARNING -> WARN (13)`, `parent_span_id: "xyz"` dropped vs omitted `parent_span_id` defaulting to `ItemSpanID`/`RoundSpanID` with `factory.scope`, and valid/invalid span `links`.
+  - Notes: Create `internal/telemetry/record.go` (`Record`, `Link`, `ParseLine` rejecting raw invalid UTF-8 via `utf8.Valid` and decoding via `json.NewDecoder` + `UseNumber()` with trailing-token rejection, `ParseTimeNano` using `math/big.Rat` for exact 9-decimal nanoseconds `< 2^64`, `SeverityNumber`, `NamesParent` tracking non-null `parent_span_id`, link filtering). Complete core `internal/telemetry/otlp.go`: pointer fields (`*string`, `*bool`, `*float64`, `*OTLPArrayValue`) on `OTLPValue` and metric data point `AsInt`/`AsDouble`, non-`omitempty` `Status` marshaling `{}` when unset, non-nil empty slices (`[]OTLPAttr{}`), `AttributeList` with lexicographically sorted keys, `PlaceSpoolSpan`, `ToSpan`, `ToLog`, `ToMetric`, and `PostRecords` (chunking at `BatchRecords=500` and UTF-8 content weight `BatchBytes=4 MiB`). Add `internal/telemetry/record_otlp_test.go` posting encoded spans, logs, and metrics to `telemetrytest.Collector` and asserting zero-value preservation (`false`, `""`, `0`, `status: {}`), exact 9-decimal `startTimeUnixNano`, invalid UTF-8 rejection, `WARNING -> WARN (13)`, `parent_span_id: "xyz"` dropped, and valid/invalid span `links` (export-cycle wiring of `PlaceSpoolSpan` for `R3.AC9` and invalid-line cursor skipping for `R5.AC7` are proven end-to-end through `ExportPass` in Task 5).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R2_AC1_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R2_AC1_"
@@ -98,9 +98,6 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R3_AC8_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R3_AC8_"
       covers: ["R3.AC8"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R3_AC9_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R3_AC9_"
-      covers: ["R3.AC9"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R3_AC10_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R3_AC10_"
       covers: ["R3.AC10"]
@@ -116,14 +113,11 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC5_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R5_AC5_"
       covers: ["R5.AC5"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC7_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R5_AC7_"
-      covers: ["R5.AC7"]
 
 - [ ] 3. Implement text cleaning, secret/path/user redaction, capture gating, and attribute caps (`clean.go`, `otlp.go`)
-  - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R4.AC15`, `R4.AC16`, `R4.AC17`, `R4.AC18`, `NFR4`, `NFR7`
+  - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R4.AC11`, `R4.AC12`, `R4.AC13`, `R4.AC14`, `R4.AC15`, `R4.AC16`, `R4.AC17`, `R4.AC18`, `NFR4`, `NFR7`
   - Design: Architecture ("Cleaning a text", "OTLP JSON mapping and derived metrics"), Options Considered (5, 6), Failure Modes And Tradeoffs, Verification Plan
-  - Notes: Complete `internal/telemetry/clean.go` with exact step ordering (UTF-8 valid -> paths -> secrets -> user names -> size cap) and wire `TruncatedAttributes` into `ToSpan`/`ToLog` in `internal/telemetry/otlp.go`. Pin every round-0 parity detail: (a) Claude Code dash-encoded factory paths replace every Unicode rune not in ASCII `[A-Za-z0-9-]` with `'-'`; (b) dash-encoded user folders use single-dash regex `-(home|Users)-([A-Za-z0-9._]+)` with `!isDashLeftChar(s[start-1])` so `a--home-bob-dev` and `cmd--Users-alice-proj` redact while `make-home-page` stays intact; (c) `IsSecretName(key)` requires all bytes in `[A-Za-z0-9_.-]` and lowercased `key` containing any of `password`, `passwd`, `secret`, `authorization`, `api_key`, `apikey`, `api-key` anywhere OR `token` not followed by `[a-z]` (so `passwords="abc"`, `secretKey=myval`, `api_keys=myval` redact while `secret/foo`, `gen_ai.usage.input_tokens`, `max_tokens`, and `tokenizer` stay intact); (d) empty quoted secret values (`password=""`, `password=''`) stay unchanged; (e) `SecretValues` (headers + endpoint password, >= 8 runes) redacted before user names; (f) user names >= 3 runes from `USER`, `LOGNAME`, and `Options.OSUser()` redacted whole-word case-insensitively while sparing literal `<user>`, `<factory>`, and `[REDACTED]`; (g) `Caps` (4096 for `gen_ai.tool.call.arguments`/`gen_ai.tool.call.result`, 2048 for `factory.thinking`, 65536 default `MaxText`) with UTF-8 rune-boundary truncation, `truncated=true`, sorted `factory.attr.truncated_fields`, and `factory.attr.<name>.original_bytes`. Add `internal/telemetry/clean_test.go` observing all 18 criteria on received HTTP request bodies at `telemetrytest.Collector` (constructing secret samples from string pieces at run time).
+  - Notes: Complete `internal/telemetry/clean.go` with exact step ordering (UTF-8 valid -> paths -> secrets -> user names -> size cap) and wire `TruncatedAttributes` into `ToSpan`/`ToLog` in `internal/telemetry/otlp.go`. Pin every round-0 parity detail: (a) Claude Code dash-encoded factory paths replace every Unicode rune not in ASCII `[A-Za-z0-9-]` with `'-'`; (b) dash-encoded user folders use single-dash regex `-(home|Users)-([A-Za-z0-9._]+)` with `!isDashLeftChar(s[start-1])` so `a--home-bob-dev` and `cmd--Users-alice-proj` redact while `make-home-page` stays intact; (c) `IsSecretName(key)` requires all bytes in `[A-Za-z0-9_.-]` and lowercased `key` containing any of `password`, `passwd`, `secret`, `authorization`, `api_key`, `apikey`, `api-key` anywhere OR `token` not followed by `[a-z]` (so `passwords="abc"`, `secretKey=myval`, `api_keys=myval` redact while `secret/foo`, `gen_ai.usage.input_tokens`, `max_tokens`, and `tokenizer` stay intact); (d) empty quoted secret values (`password=""`, `password=''`) stay unchanged; (e) `SecretValues` (headers + endpoint password, >= 8 runes) redacted before user names; (f) user names >= 3 runes from `USER`, `LOGNAME`, and `Options.OSUser()` redacted whole-word case-insensitively while sparing literal `<user>`, `<factory>`, and `[REDACTED]`; (g) `Caps` (4096 for `gen_ai.tool.call.arguments`/`gen_ai.tool.call.result`, 2048 for `factory.thinking`, 65536 default `MaxText`) with UTF-8 rune-boundary truncation, `truncated=true`, sorted `factory.attr.truncated_fields`, and `factory.attr.<name>.original_bytes`. Add `internal/telemetry/clean_test.go` observing all 17 criteria below on received HTTP request bodies at `telemetrytest.Collector` (constructing secret samples from string pieces at run time; `R4.AC7` is proven in Task 6 through `cli.Main` across bodies, stdout/stderr, and `state/telemetry/` files).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R4_AC1_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R4_AC1_"
@@ -143,9 +137,6 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R4_AC6_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R4_AC6_"
       covers: ["R4.AC6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R4_AC7_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R4_AC7_"
-      covers: ["R4.AC7"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R4_AC8_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R4_AC8_"
       covers: ["R4.AC8"]
@@ -181,25 +172,10 @@ Conventions for all tasks below:
       covers: ["R4.AC18", "NFR7"]
 
 - [ ] 4. Implement derived/response metrics (`otlp.go`) and atomic state/cursor persistence (`state.go`)
-  - Requirements: `R5.AC6`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R6.AC4`, `NFR5`, `C4`
+  - Requirements: `C4`
   - Design: Architecture ("State files under `<factory>/state/telemetry/`", "OTLP JSON mapping and derived metrics"), Verification Plan
-  - Notes: Complete `internal/telemetry/otlp.go` with `LockBounds`, `TokenBounds`, `DurationBounds`, `HistogramMetric` (delta temporality 1, non-omitempty `Sum`/`Min`/`Max` `float64`, non-nil `BucketCounts`/`ExplicitBounds`), `SumMetric` (delta temporality 1, `IsMonotonic: true`, `AsInt`/`AsDouble`), `pointTimes` (compact sorted-key canonical JSON series key via `MarshalJSONNoEscape`, minimum 1 ms interval), `DerivedMetrics` (`lock.run` wait/held histograms and `factory.git.commit` code counters), `CostRecord(agent, item string, whenNano uint64, amount float64) Record`, and `ResponseMetrics` (appending `gen_ai.token.type` as an uncleaned literal attribute AFTER `AttributeList` so `input`, `output`, `cache_read`, and `cache_creation` never redact). Create `internal/telemetry/state.go` with `Cursors`, `SourceCursor`, `TreeState`, `MaxDispatches = 1024`, `Dispatch` (custom `MarshalJSON`/`UnmarshalJSON` encoding as the 6-element heterogeneous JSON array `[agent, digest, startNano, endNano, traceID, spanID]`, where `Digest == ""` marshals as JSON `null` and JSON `null` unmarshals as `Digest == ""`, while non-empty non-hex16 digests are rejected, matching `scripts/telemetry_session.py:228-230,397-410`), `EnsureState`, `WriteWhole` (unique temp + `Sync` + `Rename`), `LoadCursors` (renaming to `cursors.json.bad` ONLY on invalid top-level JSON or invalid `sources`; resetting corrupt `series`/`tree` in place while keeping `Sources`), `SaveCursors`, `ReadBatch` using `bufio.Reader.ReadBytes('\n')` (never `bufio.Scanner`, supporting lines > 64 KiB and holding back trailing partial lines without `\n`), `WriteLast`, `ReadLast`, `LockExport`, `ProbeDaemon` (strictly read-only `O_RDONLY` + `LOCK_EX|LOCK_NB`), and `ReadPID`. Add `internal/telemetry/metrics_state_test.go` covering `R5.AC6`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R6.AC4`, plus dedicated contract tests `TestTelemetry_DispatchJSON` (`"" <-> null` and hex16 validation), `TestTelemetry_ResponseMetrics_TokenTypesUnredacted` (all four token types unredacted + `CostRecord`), `TestTelemetry_ReadBatch_Over64KiB` (100 KiB single line), and `TestTelemetry_LoadCursors_PartialRecovery` (corrupt `series`/`tree` reset without `.bad` rename while keeping `Sources`).
+  - Notes: Complete `internal/telemetry/otlp.go` with `LockBounds`, `TokenBounds`, `DurationBounds`, `HistogramMetric` (delta temporality 1, non-omitempty `Sum`/`Min`/`Max` `float64`, non-nil `BucketCounts`/`ExplicitBounds`), `SumMetric` (delta temporality 1, `IsMonotonic: true`, `AsInt`/`AsDouble`), `pointTimes` (compact sorted-key canonical JSON series key via `MarshalJSONNoEscape`, minimum 1 ms interval), `DerivedMetrics` (`lock.run` wait/held histograms and `factory.git.commit` code counters), `CostRecord(agent, item string, whenNano uint64, amount float64) Record`, and `ResponseMetrics` (appending `gen_ai.token.type` as an uncleaned literal attribute AFTER `AttributeList` so `input`, `output`, `cache_read`, and `cache_creation` never redact). Create `internal/telemetry/state.go` with `Cursors`, `SourceCursor`, `TreeState`, `MaxDispatches = 1024`, `Dispatch` (custom `MarshalJSON`/`UnmarshalJSON` encoding as the 6-element heterogeneous JSON array `[agent, digest, startNano, endNano, traceID, spanID]`, where `Digest == ""` marshals as JSON `null` and JSON `null` unmarshals as `Digest == ""`, while non-empty non-hex16 digests are rejected, matching `scripts/telemetry_session.py:228-230,397-410`), `EnsureState`, `WriteWhole` (unique temp + `Sync` + `Rename`), `LoadCursors` (renaming to `cursors.json.bad` ONLY on invalid top-level JSON or invalid `sources`; resetting corrupt `series`/`tree` in place while keeping `Sources`), `SaveCursors`, `ReadBatch` using `bufio.Reader.ReadBytes('\n')` (never `bufio.Scanner`, supporting lines > 64 KiB and holding back trailing partial lines without `\n`), `WriteLast`, `ReadLast`, `LockExport`, `ProbeDaemon` (strictly read-only `O_RDONLY` + `LOCK_EX|LOCK_NB`), and `ReadPID`. Add `internal/telemetry/metrics_state_test.go` with the four contract proofs below (`R5.AC6`, `R5.AC11`-`R5.AC13`, and `R6.AC4` are proven end-to-end through `ExportPass` in Task 5).
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC6_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R5_AC6_"
-      covers: ["R5.AC6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC11_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R5_AC11_"
-      covers: ["R5.AC11"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC12_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R5_AC12_"
-      covers: ["R5.AC12"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC13_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R5_AC13_"
-      covers: ["R5.AC13"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R6_AC4_", "./internal/telemetry"]
-      expect_output: "--- PASS: TestTelemetry_R6_AC4_"
-      covers: ["R6.AC4", "NFR5"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_DispatchJSON$", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_DispatchJSON"
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_ResponseMetrics_TokenTypesUnredacted$", "./internal/telemetry"]
@@ -210,9 +186,9 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestTelemetry_LoadCursors_PartialRecovery"
 
 - [ ] 5. Implement `ExportPass`, pluggable `Source` registry, `--final` trace roots, and read-only `FormatStatus` (`export.go`)
-  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R3.AC7`, `R5.AC1`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC5`, `R7.AC13`, `R7.AC14`, `NFR2`, `NFR3`, `C4`, `C5`
+  - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R3.AC7`, `R3.AC9`, `R5.AC1`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R5.AC9`, `R5.AC10`, `R5.AC11`, `R5.AC12`, `R5.AC13`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R7.AC13`, `R7.AC14`, `NFR2`, `NFR3`, `NFR5`, `C4`, `C5`
   - Design: Architecture ("An export cycle and pluggable `Source` registry", "Spool vs `board/events.jsonl` boundary", "Command line"), Verification Plan
-  - Notes: Create `internal/telemetry/export.go` with `Source`, `RegisterSource` (panicking on empty or duplicate `Name()`, ordering by `(Order(), Name())`), `ExportContext` (`Config`, `Cursors`, `Options`, `StateDir`, `SaveCursors`, `PostRecords`, `PostResponseMetrics`, `PostDerivedMetrics`, `WidenTree`, `KeepDispatches`), `ExportPass` (early disabled no-op, `EnsureState`, `BeforeLock`/`AfterLock` around `LockExport`, `exportLocked` with `exportSpool`, ordered registered `Sources`, `ExportRoots` on `final`, persisted `Tree.Final` retry, error cleaning through `cfg.Cleaner.Basic` and `syscall.Errno`-only `StateError` wrapping for `state/telemetry` `*os.PathError`, `WriteLast`), and strictly read-only `FormatStatus` (never creating or altering any file under `state/telemetry/`, cleaning all output lines through `Cleaner.Basic`). Add `internal/telemetry/export_test.go` covering every AC below (including enabled contrast in `R1.AC1`, concurrent `-race` overlap via `Collector` `Started`/`Release` + `BeforeLock`/`AfterLock` in `R6.AC5`, and `TestTelemetry_SourceRegistry` proving `(Order(), Name())` ordering, duplicate-name panic, and no-op idle behavior).
+  - Notes: Create `internal/telemetry/export.go` with `Source`, `RegisterSource` (panicking on empty or duplicate `Name()`, ordering by `(Order(), Name())`), `ExportContext` (`Config`, `Cursors`, `Options`, `StateDir`, `SaveCursors`, `PostRecords`, `PostResponseMetrics`, `PostDerivedMetrics`, `WidenTree`, `KeepDispatches`), `ExportPass` (early disabled no-op, `EnsureState`, `BeforeLock`/`AfterLock` around `LockExport`, `exportLocked` with `exportSpool`, ordered registered `Sources`, `ExportRoots` on `final`, persisted `Tree.Final` retry, error cleaning through `cfg.Cleaner.Basic` and `syscall.Errno`-only `StateError` wrapping for `state/telemetry` `*os.PathError`, `WriteLast`), and strictly read-only `FormatStatus` (never creating or altering any file under `state/telemetry/`, cleaning all output lines through `Cleaner.Basic`). Add `internal/telemetry/export_test.go` proving every AC below through the real `ExportPass` against `telemetrytest.Collector` and `state/telemetry/cursors.json` (including enabled contrast in `R1.AC1`, `PlaceSpoolSpan` default root `parentSpanId` + `factory.scope` in `R3.AC9`, trailing partial line + cursor preservation in `R5.AC6`, invalid line skip + cursor advance in `R5.AC7`, derived lock histograms/code counters/503-safe `cursors.json["series"]` persistence in `R5.AC11`-`R5.AC13`, unparsable `cursors.json` -> `cursors.json.bad` rename in `R6.AC4`, concurrent `-race` overlap via `Collector` `Started`/`Release` + `BeforeLock`/`AfterLock` in `R6.AC5`, and `TestTelemetry_SourceRegistry` proving `(Order(), Name())` ordering, duplicate-name panic, and no-op idle behavior).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R1_AC1_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R1_AC1_"
@@ -235,9 +211,18 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R3_AC7_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R3_AC7_"
       covers: ["R3.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R3_AC9_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R3_AC9_"
+      covers: ["R3.AC9"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC1_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R5_AC1_"
       covers: ["R5.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC6_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R5_AC6_"
+      covers: ["R5.AC6"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC7_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R5_AC7_"
+      covers: ["R5.AC7"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC8_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R5_AC8_"
       covers: ["R5.AC8"]
@@ -247,6 +232,15 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC10_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R5_AC10_"
       covers: ["R5.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC11_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R5_AC11_"
+      covers: ["R5.AC11"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC12_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R5_AC12_"
+      covers: ["R5.AC12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R5_AC13_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R5_AC13_"
+      covers: ["R5.AC13"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R6_AC1_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R6_AC1_"
       covers: ["R6.AC1"]
@@ -256,6 +250,9 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R6_AC3_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R6_AC3_"
       covers: ["R6.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R6_AC4_", "./internal/telemetry"]
+      expect_output: "--- PASS: TestTelemetry_R6_AC4_"
+      covers: ["R6.AC4", "NFR5"]
     - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestTelemetry_R6_AC5_", "./internal/telemetry"]
       expect_output: "--- PASS: TestTelemetry_R6_AC5_"
       covers: ["R6.AC5", "NFR3"]
@@ -269,13 +266,16 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestTelemetry_SourceRegistry"
 
 - [ ] 6. Wire `factory telemetry export [--final]` and `factory telemetry status` in `internal/cli/telemetry.go`
-  - Requirements: `R2.AC12`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC10`, `R7.AC11`, `R7.AC12`, `R7.AC15`, `R7.AC16`, `R7.AC17`, `C1`, `C3`
+  - Requirements: `R2.AC12`, `R4.AC7`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC10`, `R7.AC11`, `R7.AC12`, `R7.AC15`, `R7.AC16`, `R7.AC17`, `C1`, `C3`
   - Design: Architecture ("Command line", "Version"), Shared files, Verification Plan
-  - Notes: Create `internal/cli/telemetry.go` calling M's `register(...)` in `init()` (zero edits to `commands.go`, `perm.go`, `help.go`, `help_test.go`, `cli.go`, or `testdata/0.6.0/`) to register `telemetry export` (`Usage: "telemetry export [--final] [--factory <folder>]"`, `Roles: []string{assistant}`, `Example: "factory telemetry export"`, `Args: [2]int{0, 0}`, boolean `--final`) and `telemetry status` (`Usage: "telemetry status [--factory <folder>]"`, `Roles: []string{assistant}`, `Example: "factory telemetry status"`, `Args: [2]int{0, 0}`). Neither calls `c.caller` or Herdr and neither requires `team.tsv`. On error from `telemetry.ExportPass`, `runTelemetryExport` returns `Refuse("telemetry: %s", err.Error())` (single cleaned line on stderr, exit 1). Add `internal/cli/telemetry_test.go` covering `R7.AC1`, `R7.AC2` (including 503, 302 redirect asserting `302` on stderr and zero `GET` requests, closed port, and `file:///etc/passwd`), `R7.AC3`, `R7.AC10` (fixed `Now`/`Zone`, held vs free `daemon.lock` + `daemon.pid`, `http://user:pw@127.0.0.1:<p>/?k=v`, corrupt `cursors.json`/`last.json`, read-only snapshot), `R7.AC11` (`state/telemetry` as regular file, single line naming `state/telemetry`, no scratch abs path), `R7.AC12`, `R7.AC15`, `R7.AC16`, `R7.AC17` (plus verifying `TestCommandRegistration_060Contract` and `TestCommandRegistration_NewCommandIsolation` stay green), and `TestTelemetry_R2_AC12_CompiledBinaryVersion` (building `./cmd/factory` into `t.TempDir()` and running `bin/factory telemetry export` inside an isolated scratch factory lacking `SKILL.md` to confirm `service.version` and `telemetry.sdk.version` equal `metadata.version` parsed independently from repo `SKILL.md`).
+  - Notes: Create `internal/cli/telemetry.go` calling M's `register(...)` in `init()` (zero edits to `commands.go`, `perm.go`, `help.go`, `help_test.go`, `cli.go`, or `testdata/0.6.0/`) to register `telemetry export` (`Usage: "telemetry export [--final] [--factory <folder>]"`, `Roles: []string{assistant}`, `Example: "factory telemetry export"`, `Args: [2]int{0, 0}`, boolean `--final`) and `telemetry status` (`Usage: "telemetry status [--factory <folder>]"`, `Roles: []string{assistant}`, `Example: "factory telemetry status"`, `Args: [2]int{0, 0}`). Neither calls `c.caller` or Herdr and neither requires `team.tsv`. On error from `telemetry.ExportPass`, `runTelemetryExport` returns `Refuse("telemetry: %s", err.Error())` (single cleaned line on stderr, exit 1). Add `internal/cli/telemetry_test.go` covering: `TestTelemetry_R4_AC7_` running `telemetry export` (503 then 200, plus a header marker in the endpoint path and a user-in-header secret) and `telemetry status` through `cli.Main` and verifying the marker appears in request headers only and NEVER in received bodies, stdout/stderr, or any file under `state/telemetry/` other than `events.jsonl`; `R7.AC1`; `R7.AC2` and `R7.AC3` (503, 302 redirect asserting `302` on stderr and zero `GET` requests, short `Release`-channel `50 * time.Millisecond // clock-bound` timeout asserting exit 1 and timeout stderr line, closed port, and `file:///etc/passwd`); `R7.AC10` (fixed `Now`/`Zone`, held vs free `daemon.lock` + `daemon.pid`, `http://user:pw@127.0.0.1:<p>/?k=v`, corrupt `cursors.json`/`last.json`, read-only snapshot); `R7.AC11` (`state/telemetry` as regular file, single line naming `state/telemetry`, no scratch abs path); `R7.AC12`; `R7.AC15`; `R7.AC16`; `R7.AC17` (plus verifying `TestCommandRegistration_060Contract` and `TestCommandRegistration_NewCommandIsolation` stay green); and `TestTelemetry_R2_AC12_CompiledBinaryVersion` (building `./cmd/factory` into `t.TempDir()` and running `bin/factory telemetry export` inside an isolated scratch factory lacking `SKILL.md` to confirm `service.version` and `telemetry.sdk.version` equal `metadata.version` parsed independently from repo `SKILL.md`).
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R2_AC12_", "./internal/cli"]
       expect_output: "--- PASS: TestTelemetry_R2_AC12_"
       covers: ["R2.AC12"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R4_AC7_", "./internal/cli"]
+      expect_output: "--- PASS: TestTelemetry_R4_AC7_"
+      covers: ["R4.AC7"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestTelemetry_R7_AC1_", "./internal/cli"]
       expect_output: "--- PASS: TestTelemetry_R7_AC1_"
       covers: ["R7.AC1"]
@@ -332,9 +332,9 @@ Conventions for all tasks below:
       expect_output: "gofmt ok"
     - command: ["sh", "-c", "go vet ./internal/telemetry/... ./internal/cli/... ./cmd/factory && GOOS=darwin go build -o /dev/null ./cmd/factory && echo 'vet and darwin build ok'"]
       expect_output: "vet and darwin build ok"
-    - command: ["sh", "-c", "if grep -q '^require ' go.mod; then exit 1; fi; echo 'stdlib only ok'"]
+    - command: ["sh", "-c", "if grep -qE '^require([[:space:]]|\\()' go.mod; then exit 1; fi; echo 'stdlib only ok'"]
       expect_output: "stdlib only ok"
     - command: ["sh", "-c", "test -d internal/telemetry && test -f internal/cli/telemetry_test.go && { grep -rn 'time\\.Sleep' internal/telemetry internal/cli/telemetry_test.go; rc=$?; test \"$rc\" -eq 1; } && echo 'no time.Sleep ok'"]
       expect_output: "no time.Sleep ok"
     - command: ["bash", "tests/lint.sh"]
-      expect_output: "0 failed"
+      expect_output: ", 0 failed"
