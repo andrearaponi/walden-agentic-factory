@@ -470,6 +470,9 @@ func ReadBatch(path string, offset int64) ([]SpoolLine, int64, error) {
 
 	for len(lines) < BatchRecords {
 		line, readErr := r.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, offset, readErr
+		}
 		if len(line) == 0 || line[len(line)-1] != '\n' {
 			break
 		}
@@ -537,11 +540,17 @@ func LockExport(stateDir string) (*os.File, error) {
 	if err != nil {
 		return nil, wrapStateError(err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, wrapStateError(err)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if errors.Is(err, syscall.EINTR) {
+			continue
+		}
+		if err != nil {
+			_ = f.Close()
+			return nil, wrapStateError(err)
+		}
+		return f, nil
 	}
-	return f, nil
 }
 
 // ProbeDaemon reports whether a daemon currently holds state/telemetry/daemon.lock.
