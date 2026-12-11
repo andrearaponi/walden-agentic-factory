@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T21:14:56Z
-last_modified: 2026-12-11T21:14:56Z
+last_modified: 2026-12-11T21:30:17Z
 approved_fingerprint: sha256:be452593e1ec1490c1ac0fcf994c8fbe033d70ec7b75bc883fbaff0d9535e4b3
 source_design_approved_at: 2026-12-11T20:39:25Z
 source_design_fingerprint: sha256:44a7d65f30732a737a71ce9d207aa1231727ed59ccd2b1003346a891b2f4e82d
@@ -19,7 +19,7 @@ Conventions for all tasks below:
   - Strengthen all seven named proofs (`R1.AC6` unreadable session folder, `R2.AC1` missing-model before `model_change` plus timestamp override/epoch-ms fallback, `R2.AC2` two lines without `message.id`, `R2.AC3` per-file `message.id` reuse plus sub-agent tool/compaction folding, `R3.AC4` sub-agent-only pre-`--since` response, `R4.AC1` same-agent equal-output CLI tie-break, `R4.AC7` `view.MachineZone()` oracle and `--since` under both `TZ` values with a winter timestamp).
 - **Test naming and non-vacuous proofs.** Every acceptance criterion `R<n>.AC<m>` has a dedicated Go test named `TestCosts_R<n>_AC<m>_<ShortName>` verified with `go test -count=1 -v -run '^TestCosts_R<n>_AC<m>_'` matching `--- PASS: TestCosts_R<n>_AC<m>_`. Expected values are independent hand-worked literals matching `scripts/session-costs.py` and `tests/session-costs.test.sh` (portable after telemetry removal deletes Python files), never computed by the code under test. No test calls `time.Sleep`, reads real user sessions, or touches the network. Full `tests/run.sh` runs once at integration (`C5`).
 
-- [ ] 1. Build `internal/costs` session discovery, path resolution, and pi/Claude usage reading (`costs.go`, `costs_test.go`)
+- [x] 1. Build `internal/costs` session discovery, path resolution, and pi/Claude usage reading (`costs.go`, `costs_test.go`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC6`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `NFR1`, `NFR3`, `C1`, `C2`, `C3`, `C4`
   - Design: Architecture ("Package layout", "Core package API", "Path resolution and session discovery", "Aggregation and Markdown formatting"), Failure Modes And Tradeoffs, Verification Plan
   - Notes: Create `internal/costs/costs.go` exporting `Options` (`TargetDir`, `PiSessionsDir`, `ClaudeProjectsDir`, `Since *time.Time`, `LookupEnv func(string) (string, bool)` — omitting unused `Zone` per finding `0.2`), `Row`, `Report`, `ErrNoSessions`, `ExpandTilde`, `ResolvePaths` (prefix-walk `EvalSymlinks` matching `os.path.realpath` even when the target leaf does not exist on disk), `Read` (strictly read-only delegation to `sessions.DiscoverFolders`, `sessions.DiscoverFiles`, and `sessions.ReadUsage` with `IncludeSubagents: true`, skipping unreadable entries and zero-response sessions, returning `*ErrNoSessions` with deduplicated searched folders), and `Aggregate` (agent label fallback: first 19 Unicode runes for pi, first 8 Unicode runes for Claude Code). Add `internal/costs/costs_test.go` with `t.Parallel()`, `t.TempDir()`, and injected `Options.LookupEnv`:
@@ -69,7 +69,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R2_AC8_"
       covers: ["R2.AC8"]
 
-- [ ] 2. Implement `--since` parsing, grouping, and Markdown table formatting (`internal/costs/costs.go`, `internal/costs/costs_test.go`)
+- [x] 2. Implement `--since` parsing, grouping, and Markdown table formatting (`internal/costs/costs.go`, `internal/costs/costs_test.go`)
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `NFR4`
   - Design: Architecture ("`--since` parsing", "Aggregation and Markdown formatting", "Parity with `scripts/session-costs.py`"), Verification Plan
   - Notes: Complete `ParseSince(text string, zone *time.Location)` (defaulting nil `zone` to `view.MachineZone()` from `internal/view/zone.go`, strict `len(text) == 16` + `time.ParseInLocation("2006-01-02 15:04", text, zone)`), row sorting (`Output` desc, `Agent` asc, `CLI` asc), model sorting (count desc, model name asc), `Format(w io.Writer, rep *Report, zone *time.Location)` (14 columns, `>= 1_000_000` `%.2fM` vs `< 1_000_000` `%.1fK`, `Cost (est.)` formatting `%.2f` / `%.2f +` / `?` with `-0.00` normalized to `0.00`, multi-space collapse matching `scripts/session-costs.py:270`, optional `+ <missing> session(s)...` paragraph, trailing `Tokens in <millions|thousands>. ...` paragraph). Add unit tests in `internal/costs/costs_test.go` with hand-worked expected literals (never calling Python or code under test to compute expectations):
@@ -109,7 +109,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R4_AC6_"
       covers: ["R4.AC6"]
 
-- [ ] 3. Wire self-registering `factory costs` CLI command (`internal/cli/costs.go`, `internal/cli/costs_test.go`)
+- [x] 3. Wire self-registering `factory costs` CLI command (`internal/cli/costs.go`, `internal/cli/costs_test.go`)
   - Requirements: `R1.AC4`, `R1.AC5`, `R1.AC7`, `R3.AC5`, `R4.AC7`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `NFR2`
   - Design: Architecture ("CLI registration and flags"), Options Considered (3, 4), Verification Plan
   - Notes: Create `internal/cli/costs.go` registering `costs` via `register(...)` in `init()` with `Roles: []string{anyone}`, `Example: "factory costs"`, `Args: [2]int{0, 0}`, unset `Order`/`HelpOrder`, and flags `--since`, `--cwd`, `--pi-sessions`, `--claude-projects` (inheriting `--factory`). Reuse `c.given(name)` and `c.option(name)` from `internal/cli/args.go` (finding `0.2`) so `--since ""` and explicitly empty path flags exit 2 with `Wrong(...)`, and resolve `zone := c.zone()` (defaulting to `view.MachineZone()` from `internal/view/zone.go`). Never call `c.caller`, `c.Env.Herdr`, `c.Env.Walden`, `c.log`, or `round.Open`. Add `internal/cli/costs_test.go` (clearing ambient `CLAUDE_CONFIG_DIR`/`OTEL_*`/proxy vars and setting scratch `HOME` with `t.Setenv`):
@@ -151,7 +151,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R5_AC5_"
       covers: ["R5.AC5"]
 
-- [ ] 4. Run end-to-end feature scenario, race checks, cross-platform build, and repository gates
+- [x] 4. Run end-to-end feature scenario, race checks, cross-platform build, and repository gates
   - Requirements: `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`, `C2`, `C3`, `C4`, `C5`, `C6`
   - Design: Verification Plan, Requirement Coverage
   - Notes: Verify the entire `internal/costs` package and all `TestCosts_*` + `TestCommandRegistration_*` contract tests under `-race`, confirm all four implementation and test files exist, clean `gofmt -l .`, `go vet` (including `./cmd/factory`), macOS cross-build, zero `require` in `go.mod`, zero `time.Sleep` in `internal/costs` and `internal/cli/costs*.go`, and `tests/lint.sh`, and leave `scripts/session-costs.py`, `tests/session-costs.test.sh`, docs, roles, templates, and `CHANGELOG.md` untouched (`C6`). Full `tests/run.sh` runs at integration on the merged tree (`C5`).
