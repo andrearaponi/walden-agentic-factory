@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:04Z
-last_modified: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T01:54:41Z
 approved_fingerprint: sha256:c921e397c2abda1d3891ad35b7ab1fba6cba0b7b1ae28900afdef4c3ef11b5ee
 source_design_approved_at: 2026-12-11T01:27:31Z
 source_design_fingerprint: sha256:4d77d2876757e4a633ebb5d24704876492d42f3095f19e2451607e647b50ef55
@@ -371,7 +371,7 @@ Conventions of every task below:
       covers: ["C5"]
       timeout: 10m
 
-- [ ] 14. Update `tests/lib.sh`, `tests/telemetry.test.sh`, `tests/formats.test.sh`, `tests/telemetry-round.test.sh`, and add `TestSetup_OtelDocs_R2_AllTelemetryModules` (revision `setup-out`)
+- [x] 14. Update `tests/lib.sh`, `tests/telemetry.test.sh`, `tests/formats.test.sh`, `tests/telemetry-round.test.sh`, and add `TestSetup_OtelDocs_R2_AllTelemetryModules` (revision `setup-out`)
   - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R6.AC10`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R7.AC6`, `NFR1`, `NFR2`, `NFR3`, `C2`, `C4`, `C5`, `C6`
   - Design: Architecture (revision `setup-out`, "`factory-setup` Go tests", "`tests/formats.test.sh`", "`tests/telemetry-round.test.sh`"), Verification Plan, Testability Matrix (`R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R5.AC8`, `R6`, `R7`), Shared files
   - Notes: Complete this task before task 15 (and before `script-event-hooks` task 28, `factory-metrics-and-lifecycle` task 27, and `agent-session-tracing` task 24, which reuse `tests/lib.sh`).

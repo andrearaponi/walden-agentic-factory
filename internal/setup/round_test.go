@@ -478,6 +478,63 @@ func TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry(t *testing.T) {
 	}
 }
 
+func TestSetup_OtelDocs_R2_AllTelemetryModules(t *testing.T) {
+	skill := repoRoot(t)
+	exe1 := fakeExe(t, "factory-v1")
+	exe2 := fakeExe(t, "factory-v2")
+	dir := filepath.Join(t.TempDir(), "r-all-telemetry")
+
+	mods, err := filepath.Glob(filepath.Join(skill, "scripts", "telemetry_*.py"))
+	if err != nil {
+		t.Fatalf("glob telemetry modules: %v", err)
+	}
+	allFiles := append([]string{filepath.Join(skill, "scripts", "telemetry.py")}, mods...)
+	if len(allFiles) < 16 {
+		t.Fatalf("expected at least 16 scripts/telemetry*.py files, found %d", len(allFiles))
+	}
+
+	if err := Run(Options{Mode: ModeRound, Dir: dir, Skill: skill, Executable: exe1}); err != nil {
+		t.Fatalf("initial Run: %v", err)
+	}
+	checkAll := func(stage string) {
+		t.Helper()
+		for _, src := range allFiles {
+			name := filepath.Base(src)
+			dst := filepath.Join(dir, "bin", name)
+			info, err := os.Stat(dst)
+			if err != nil || info.Mode()&0o111 == 0 {
+				t.Fatalf("%s: bin/%s not executable: err=%v mode=%v", stage, name, err, info)
+			}
+			want, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatalf("read %s: %v", src, err)
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil {
+				t.Fatalf("%s: read bin/%s: %v", stage, name, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("%s: bin/%s differs from scripts/%s", stage, name, name)
+			}
+		}
+	}
+
+	// R2.AC1: immediately after initial factory init, every telemetry script and module exists executable and byte-equal.
+	checkAll("initial init")
+
+	// R2.AC2: remove bin/telemetry.py and one telemetry_*.py module; --update-scripts restores both.
+	removedMod := filepath.Base(mods[0])
+	for _, name := range []string{"telemetry.py", removedMod} {
+		if err := os.Remove(filepath.Join(dir, "bin", name)); err != nil {
+			t.Fatalf("remove bin/%s: %v", name, err)
+		}
+	}
+	if err := Run(Options{Mode: ModeRound, Dir: dir, UpdateScripts: true, Skill: skill, Executable: exe2}); err != nil {
+		t.Fatalf("Run --update-scripts: %v", err)
+	}
+	checkAll("after --update-scripts")
+}
+
 func unsetEnvForTest(t *testing.T, keys ...string) {
 	t.Helper()
 	for _, k := range keys {

@@ -159,9 +159,10 @@ _spool.close()" "$(spool_file)"
 }
 # mkfactory <folder> <round name>: another factory in \$SCRATCH/<folder>/factory, in \$F2.
 mkfactory() {
+  ensure_factory_bin
   F2="$SCRATCH/$1/factory"
-  if ! "$SKILL/scripts/factory-init.sh" "$F2" --name "$2" --prefix t > "$SCRATCH/init2.out" 2>&1; then
-    fail "$(nm "factory-init.sh makes a second factory")" "$(cat "$SCRATCH/init2.out")"
+  if ! "$FACTORY_BIN" init "$F2" --skill "$SKILL" --name "$2" --prefix t > "$SCRATCH/init2.out" 2>&1; then
+    fail "$(nm "factory init makes a second factory")" "$(cat "$SCRATCH/init2.out")"
   fi
 }
 round_of() { sed -n 's/^ROUND="\(.*\)"$/\1/p' "$1/factory.env"; }
@@ -440,7 +441,7 @@ res() {
   q "$M_DIR" "d = A({'attributes': resources()[0]})
 print(' '.join(k + '=' + d.get(k, {}).get('stringValue', 'absent') for k in sys.argv[2:]))" "$@"
 }
-# origin <product-commit text>: a state/origin as scripts/factory-init.sh writes it.
+# origin <product-commit text>: a state/origin as factory init writes it.
 origin() {
   mkdir -p "$F/state"
   printf '%s\n' "skill: $(skill_version)" "product: $SCRATCH/the-product" "product-commit: $1" "made: 2026-12-05 11:00" > "$F/state/origin"
