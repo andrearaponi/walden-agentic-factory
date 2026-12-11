@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-11T01:47:04Z
-last_modified: 2026-12-11T01:47:04Z
+last_modified: 2026-12-11T02:00:11Z
 approved_fingerprint: sha256:fedf28b563c5093d497aaadd0ccae4efeb9c63d4c5738996288bed2365dee645
 source_design_approved_at: 2026-12-11T01:00:12Z
 source_design_fingerprint: sha256:27aa7bdad0e3949ff4db390594226eb241af862c7bf47c71a7d782a2b8d0e557
@@ -931,7 +931,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2"
       covers: ["R9.AC3"]
 
-- [ ] 28. Switch `tests/hooks.test.sh` to `bin/factory lock`, `notify`, `agents`, `worktree`, and `init`, and map `R1.AC3`, `R7`, `R8`, `R13`, and `R15` to stage-3 Go proofs (revision `setup-out`)
+- [x] 28. Switch `tests/hooks.test.sh` to `bin/factory lock`, `notify`, `agents`, `worktree`, and `init`, and map `R1.AC3`, `R7`, `R8`, `R13`, and `R15` to stage-3 Go proofs (revision `setup-out`)
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC8`, `R2.AC9`, `R2.AC11`, `R3.AC1`, `R3.AC3`, `R3.AC5`, `R3.AC12`, `R3.AC13`, `R3.AC15`, `R3.AC16`, `R3.AC17`, `R3.AC18`, `R3.AC19`, `R3.AC20`, `R3.AC21`, `R4.AC1`, `R4.AC4`, `R4.AC5`, `R7.AC1`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `R7.AC5`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `R9.AC5`, `R10.AC3`, `R10.AC6`, `R11.AC4`, `R11.AC9`, `R13.AC1`, `R13.AC2`, `R13.AC3`, `R13.AC4`, `R13.AC5`, `R13.AC6`, `R13.AC7`, `R13.AC8`, `R13.AC9`, `R13.AC10`, `R13.AC11`, `R13.AC12`, `R13.AC13`, `R13.AC14`, `R13.AC15`, `R13.AC16`, `R14.AC1`, `R14.AC3`, `R15.AC1`, `R15.AC2`, `R15.AC3`, `R15.AC4`, `R15.AC5`, `R15.AC6`, `R15.AC7`, `NFR2`, `NFR3`, `NFR9`, `NFR10`, `C2`, `C5`, `C10`, `C12`
   - Design: Architecture (revision `setup-out`), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R3.AC12`, `R7`, `R8`, `R13`, `R14`, `R15`), Shared files
   - Notes: Complete after `otel-docs-and-integration-tests` task 14 (for updated `tests/lib.sh` `ensure_factory_bin`, `FACTORY_BIN`, `FACTORY_NOTIFY_SILENT=1`, `new_factory`, and `new_repo`). Update `tests/hooks.test.sh` to repoint all wrappers (`lock`, `hold`, `waiter`, `notify`, `agents`, `post_fails_run`, `worktree_setup`, `integration_setup`, and the second factory in `c_R3_AC20`) to `bin/factory lock`, `env -u FACTORY_NOTIFY_SILENT bin/factory notify`, `bin/factory agents`, `bin/factory worktree`, and `ensure_factory_bin` + `"$FACTORY_BIN" init --skill "$SKILL"` (dropping all `scripts/notify.sh` copies). Apply all five Go adaptations:
