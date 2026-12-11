@@ -16,9 +16,9 @@ source_requirements_fingerprint:
 
 ## Architecture
 
-Stage 4 removes the last runtime dependency on `scripts/telemetry_emit.py` (`bin/telemetry.py --emit` and `--now`), ports git commit discovery (`R11`, `R14.AC2`, `state/telemetry/commits.txt`) from `scripts/telemetry_sampler.py` into Go, decides the spool boundary (`C5` of `otel-core-and-exporter`), and proves all 121 criteria (`R1` to `R15`) in Go against `internal/telemetry` (`bin/factory telemetry export`) with zero edits to item X's files (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `internal/telemetry/telemetrytest/*`).
+Stage 4 removes the last runtime dependency on `scripts/telemetry_emit.py` (`bin/telemetry.py --emit` and `--now`), ports git commit discovery (`R11`, `R14.AC2`, `state/telemetry/commits.txt`) from `scripts/telemetry_sampler.py` into Go, decides the spool boundary (C5 of `otel-core-and-exporter`), and proves all 121 criteria (`R1` to `R15`) in Go against `internal/telemetry` (`bin/factory telemetry export`) with zero edits to item X's files (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `internal/telemetry/telemetrytest/*`).
 
-### Decision on the spool (`C5`, `design-go-runtime.md` §12): Option H1 chosen
+### Decision on the spool (C5 of `otel-core-and-exporter`, `design-go-runtime.md` §12): Option H1 chosen
 
 **Chosen: Option H1 (keep `internal/spool` writing spool record version 1 to `state/telemetry/events.jsonl`, and migrate `factory close`'s `round.closed` log to `internal/spool.EmitLog`).**
 
@@ -84,14 +84,14 @@ New subpackage `internal/telemetry/commits` (standard library only, imports `int
 - **`Source` no-op invariant**: when `<factory>/wt/` does not exist, has no healthy non-`_main` worktrees, or has no new unrecorded commits, `Export` returns `nil` with zero HTTP requests and without creating `commits.txt`.
 - **Worktree discovery (`worktreeFolders`)**:
   - Scans `<factory>/wt/<repo>/<name>` in sorted lexicographical order by `<repo>` then `<name>`.
-  - Skips names starting with `.`, skips `<name> == "_main"`, and skips non-directories (`os.Stat` -> `IsDir()`).
+  - Skips names starting with `.` and `"_main"` at both `<repo>` and `<name>` levels (matching `scripts/telemetry_sampler.py:227-229`), and skips non-directories (`os.Stat` -> `IsDir()`).
   - Includes `wt/<repo>/_integration` (whose item is `""`, placing its commits in the round trace with no `factory.item.id` and no `agent.name`).
 - **Git execution (`readWorktree`)**:
-  - Default `runGit` executes `git` with a clean environment (copy of `os.Environ()` with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` removed and `GIT_OPTIONAL_LOCKS=0` added), `Stdin = nil`, stderr discarded, and `context.WithTimeout(ctx, gitTimeout)` (`gitTimeout = 10 * time.Second`, injectable on `Source` alongside `runGit` for fast unit tests).
+  - Default `runGit` executes `git` with a clean environment (copy of `os.Environ()` with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` removed and `GIT_OPTIONAL_LOCKS=0` added), `Stdin = nil`, stderr discarded, and `context.WithTimeout(ctx, gitTimeout)` (`gitTimeout = 30 * time.Second`, matching 0.6.0 `GIT_SECONDS = 30`, injectable on `Source` alongside `runGit` for fast unit tests).
   - Step 1: `git -C <folder> rev-parse --show-toplevel --symbolic-full-name HEAD`. Requires at least 2 lines and `evalSymlinks(lines[0]) == evalSymlinks(folder)`. Branch is `strings.TrimPrefix(lines[1], "refs/heads/")` when `lines[1]` has prefix `"refs/heads/"`, else `""` (detached HEAD omits `vcs.ref.head.name`, `R11.AC4`).
-  - Step 2: `git -C <folder> rev-list --first-parent --max-count=500 HEAD --not --remotes` -> `own` commit ID set.
-  - Step 3: `git -c log.showSignature=false -C <folder> log --no-color --no-renames --max-count=500 --format=%x1e%H%x1f%P%x1f%ct%x1f%s --numstat HEAD --not --remotes`.
-  - **Chunk parser (`parseCommits`)**: scans bytes for record separator `0x1e` ONLY when immediately followed by `([0-9a-f]{40}|[0-9a-f]{64})\x1f` (so a literal `0x1e` byte inside a commit subject never splits a record, matching `scripts/telemetry_sampler.py:252`). Splits header on `\x1f` (max 4 fields: 40/64-hex hash, space-separated parent hashes with `merge = len(parents) > 1`, ASCII-digit committer Unix timestamp in seconds, UTF-8-normalized subject). Parses remaining `\t`-separated 3-field numstat lines (`files++`, ASCII-digit `added` and `deleted`, treating binary `"-"` as 0 lines added/deleted, `R11.AC7`).
+  - Step 2: `git -C <folder> rev-list --first-parent --max-count=1000 HEAD --not --remotes` (`CommitLimit = 1000`, matching 0.6.0 `COMMIT_LIMIT = 1000`) -> `own` commit ID set.
+  - Step 3: `git -c log.showSignature=false -C <folder> log --no-color --no-renames --max-count=1000 --format=%x1e%H%x1f%P%x1f%ct%x1f%s --numstat HEAD --not --remotes`.
+  - **Chunk parser (`parseCommits`)**: scans bytes for record separator `0x1e` ONLY when immediately followed by `([0-9a-f]{40}|[0-9a-f]{64})\x1f` (so a literal `0x1e` byte inside a commit subject never splits a record, matching `scripts/telemetry_sampler.py:252`). Splits header on `\x1f` (max 4 fields: 40/64-hex hash, space-separated parent hashes with `merge = len(parents) > 1`, non-empty ASCII-digit committer Unix timestamp `sec` bounded by `sec <= math.MaxUint64/1_000_000_000`, UTF-8-normalized subject). Parses remaining `\t`-separated 3-field numstat lines (`files++`, ASCII-digit `added` and `deleted`, treating binary `"-"` as 0 lines added/deleted, `R11.AC7`).
   - **Broken worktree isolation (`R11.AC13`)**: if any git step fails or fails to parse on a worktree, that worktree is skipped silently without failing the export cycle, and all other worktrees continue normally.
 - **First-parent worktree ownership (`R11.AC9`)**:
   - Reads every healthy worktree first.
@@ -100,14 +100,14 @@ New subpackage `internal/telemetry/commits` (standard library only, imports `int
   - Thus a commit from `wt/repo/feat` merged into `wt/repo/_integration` before any export stays attributed to `wt/repo/feat`.
 - **Item and single-holder attribution from `board/events.jsonl` (`R11.AC9`, `R11.AC10`, `R14.AC2`)**:
   - Reads `board/events.jsonl` once via `(&round.Folder{Dir: abs, RealDir: real}).ReadLog()` (missing/damaged log yields empty state without failing export).
-  - Resolves worktree `wt/<repo>/<name>` (`!strings.HasPrefix(name, "_")`) against `it.Worktrees` (`wt.Repo == repo && path.Clean(filepath.ToSlash(wt.Path)) == "wt/"+repo+"/"+name`), identical to `internal/spool.ItemOfWorktree`.
+  - Derives `wt/<repo>/<name>` from `filepath.Rel(pass.Config.RealFactory, evalSymlinks(wt.Top))` (matching `internal/spool/spool.go:75-86` and `scripts/telemetry_emit.py:24-30`), rejecting paths outside `RealFactory` or where `name` starts with `"_"`, then matches against `it.Worktrees` (`wt.Repo == repo && path.Clean(filepath.ToSlash(wt.Path)) == "wt/"+repo+"/"+name`), identical to `internal/spool.ItemOfWorktree`.
   - Resolves `agent.name` (`R11.AC10`): when the owning `board.Item` has `it.Step != nil` and its trimmed `Holder` holds exactly one non-empty agent token (no comma/multiple holders), sets `agent.name = holder`; otherwise omits `agent.name`.
 - **Record construction and batch export (`R11`, `R12`, `R14.AC2`)**:
-  - For each worktree in path order, iterates `wt.commits` oldest-first (`i = len-1` down to `0`), keeping commits where `owner[id] == wt` and `id` is not in `recorded` (`commits.txt`).
-  - Builds one `telemetry.Record` per new commit: `Kind: "log"`, `TimeNano: uint64(sec) * 1_000_000_000`, `Severity: "INFO"`, `Body: "commit " + id[:12]`, `Item: item`, `Attrs: {"event.name": "factory.git.commit", "vcs.ref.head.revision": id, "worktree": wt.Top, "factory.git.merge": merge}` plus optional `"vcs.ref.head.name"`, non-merge `"factory.git.files_changed"`/`"factory.git.lines_added"`/`"factory.git.lines_deleted"`, optional `"factory.item.id"`, optional `"agent.name"`, and `Content: {"factory.git.subject": subject}`.
-  - Posts logs in chunks of at most `telemetry.BatchRecords` (500) via `telemetry.ToLog` + `telemetry.Payload("logs", ...)` + `telemetry.Post(ctx, "logs", ...)`.
+  - For each worktree in path order, iterates `wt.commits` oldest-first (`i = len-1` down to `0`), keeping commits where `owner[id] == wt` and `id` is not in `recorded` (`commits.txt`, keeping only valid 40- or 64-character lowercase hex lines matching `scripts/telemetry_sampler.py:316`).
+  - Builds one `telemetry.Record` per new commit: `Kind: "log"`, `TimeNano: sec * 1_000_000_000`, `Severity: "INFO"`, `Body: "commit " + id[:12]`, `Item: item`, `Attrs: {"event.name": "factory.git.commit", "vcs.ref.head.revision": id, "worktree": wt.Top, "factory.git.merge": merge}` plus optional `"vcs.ref.head.name"`, non-merge `"factory.git.files_changed"`/`"factory.git.lines_added"`/`"factory.git.lines_deleted"`, optional `"factory.item.id"`, optional `"agent.name"`, and `Content: {"factory.git.subject": subject}` ONLY when `subject != ""` (omitting `factory.git.subject` when empty, matching `scripts/telemetry_sampler.py:213-215,301-302`).
+  - Posts logs in chunks bounded by both `telemetry.BatchRecords` (500) and `telemetry.BatchBytes` (4 MiB, measuring UTF-8 `subject` weight capped at `telemetry.MaxText` and always taking at least one record per chunk) via `telemetry.ToLog` + `telemetry.Payload("logs", ...)` + `telemetry.Post(ctx, "logs", ...)`.
   - On 2xx for a chunk's logs, calls `pass.PostDerivedMetrics(ctx, chunk)` to export `factory.code.lines_added`, `factory.code.lines_deleted`, and `factory.code.files_changed` (`R12`) and update `pass.Cursors.Series`.
-  - On 2xx for both logs and derived metrics: calls `pass.SaveCursors()`, then appends the chunk's commit SHAs (`id + "\n"`) in one `O_APPEND` `Write` to `filepath.Join(pass.StateDir, "commits.txt")` (`R11.AC12`).
+  - On 2xx for both logs and derived metrics: calls `pass.SaveCursors()` (propagating any error before touching `commits.txt`), then appends the chunk's commit SHAs (`id + "\n"`) in one `O_APPEND` `Write` to `filepath.Join(pass.StateDir, "commits.txt")` and propagates any `OpenFile`/`Write`/`Close` error (`R11.AC12`).
   - On any non-2xx failure (logs or metrics): returns the error immediately WITHOUT appending to `commits.txt` and WITHOUT updating `pass.Cursors.Series`, so the next export retries cleanly (`R11.AC12`, `R12.AC4`).
   - If `commits.txt` exists but cannot be read (`os.ReadFile` returns an error other than `fs.ErrNotExist`), returns `nil` without emitting commits (matching `scripts/telemetry_sampler.py:306-316`, never duplicating commits).
 
@@ -148,12 +148,12 @@ Zero files of item X (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `i
 
 ## Failure Modes And Tradeoffs
 
-- **Partial failure between `/v1/logs` (200) and `/v1/metrics` (503) in `commits`:** `commits.txt` is not appended and `cursors.Series` is not updated, so the next export resends the `factory.git.commit` logs and retries `factory.code.*` counters (at-least-once delivery, matching `NFR3` of `otel-core-and-exporter`).
+- **Partial failure between `/v1/logs` (200) and `/v1/metrics` (503) in `commits`:** `commits.txt` is not appended and `cursors.Series` is not updated, so the next export resends the `factory.git.commit` logs and retries `factory.code.*` counters (at-least-once delivery, matching NFR3 of `otel-core-and-exporter`).
 - **`commits.txt` unreadable:** returns `nil` without emitting commits (never duplicates all historical commits in the repo).
 - **`commits.txt` deleted manually:** next export re-discovers unpushed commits on worktrees and counts them again; documented behavior matching 0.6.0.
-- **Broken or timing-out git worktree (`R11.AC13`):** each git invocation is bounded by `gitTimeout` (10s) and failures on one worktree skip only that worktree without failing healthy worktrees or the export cycle.
+- **Broken or timing-out git worktree (`R11.AC13`):** each git invocation is bounded by `gitTimeout` (30s) and failures on one worktree skip only that worktree without failing healthy worktrees or the export cycle.
 - **Multi-holder legacy state (`R11.AC10`):** `board/events.jsonl` enforces at most one open step holder per item; checking `len(strings.Fields(strings.ReplaceAll(holder, ",", " "))) == 1` also guards against any malformed multi-holder string.
-- **`factory-close` R6 AC1 interim alignment before item E:** H updates `internal/closing/r6_test.go` and `internal/cli/close_test.go` so `go test ./...` passes when H switches `round.closed` from `--emit` to `spool.EmitLog`, and item E revises `factory-close/requirements.md` (R6 AC1 and AC3 to AC9) together when switching `--stop` and `--final`.
+- **`factory-close` R6 AC1 interim alignment before item E:** H updates `internal/closing/r6_test.go` and `internal/cli/close_test.go` so `go test ./...` passes when H switches `round.closed` from `--emit` to `spool.EmitLog` (keeping `// clock-bound` on any `time.(Second|Minute|Hour)` constants in those files as required by `factory-close`), and item E revises `factory-close/requirements.md` (R6 AC1 and AC3 to AC9) together when switching `--stop` and `--final`.
 - **`R13` and `R15` (`internal/lock`):** already implemented and proven in Go under `factory-lock` (`internal/lock` + `internal/cli/lock_test.go`); H preserves all existing Go proofs without duplicating them.
 
 ## Verification Plan
@@ -161,10 +161,10 @@ Zero files of item X (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `i
 All 121 acceptance criteria (`R1.AC1` to `R15.AC7`) are proven by fast, deterministic, offline Go tests (zero `scripts/telemetry.py` dependency, surviving item E):
 - **Existing Go unit/integration tests reused directly (already on branch):**
   - `internal/lock` (`TestLock_R1_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`) covering `R13.AC1` to `R13.AC16`, `R15.AC1` to `R15.AC7`, and lock-level `R3`/`R4` spool emission.
-  - `internal/checks` (`TestChecks_R8_*`, `TestApprove_R8_*`), `internal/notify` (`TestNotify_R6_*`), `internal/agents` (`TestAgents_R6_*`), and `internal/closing` (`TestClose_R6_*`) covering command-level hook behavior and `R9.AC4` to `R9.AC8`.
+  - `internal/checks` (`TestChecks_R8_*`), `internal/cli` (`TestChecks_R8_AC1_ApproveDisabled`, `TestChecks_R8_AC2_ApproveTelemetrySpans`, `TestChecks_R8_AC3_ApproveRejectedNoSpan`, `TestChecks_R8_AC6_ApproveUnwritable`), `internal/notify` (`TestNotify_R6_*`), `internal/agents` (`TestAgents_R6_*`), and `internal/closing` (`TestClose_R6_*`) covering command-level hook behavior and `R9.AC4` and `R9.AC6` to `R9.AC8`.
 - **New Go tests added by item H:**
   - `internal/telemetry/commits/commits_test.go` (`TestHooks_R11_AC1_` to `TestHooks_R11_AC13_`, `TestHooks_R12_AC1_` to `TestHooks_R12_AC4_`, `TestHooks_R14_AC2_`, `TestHooks_CommitsNoOpAndTimeout`): tests real isolated git worktrees (bare `origin` in `t.TempDir()`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, explicit `GIT_COMMITTER_DATE`) through `telemetry.ExportPass` against `telemetrytest.Collector`.
-  - `internal/cli/hooks_telemetry_test.go` (`TestHooks_R1_AC*`, `R2_AC*`, `R3_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`, `R8_AC*`, `R9_AC1_` to `R9_AC3_`, `R10_AC*`, `R14_AC1_`, `R14_AC3_`): exercises all six hooked Go commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) exported through `bin/factory telemetry export` (`internal/telemetry`) against `telemetrytest.Collector`, proving full round-trip OTLP parity, zero `--emit`/`--now` subprocesses, derived `R10` lock histograms, and `R14` `factory.item.id`.
+  - `internal/cli/hooks_telemetry_test.go` (`TestHooks_R1_AC*`, `R2_AC*`, `R3_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`, `R8_AC*`, `R9_AC1_` to `R9_AC3_`, `R9_AC5_`, `R10_AC*`, `R14_AC1_`, `R14_AC3_`): exercises all six hooked Go commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) exported through `bin/factory telemetry export` (`internal/telemetry`) against `telemetrytest.Collector`, proving full round-trip OTLP parity, zero `--emit`/`--now` subprocesses, derived `R10` lock histograms, and `R14` `factory.item.id`. Every test isolates `HOME` and `CLAUDE_CONFIG_DIR` to `t.TempDir()` and filters collector assertions to the hooked record and metric names (`lock.run`, `lock.incident`, `walden.approve`, `delivery.preflight`, `operator.notify`, `agent.lifecycle`, `round.closed`, `factory.lock.*`) so post-integration runs with L (`Order=10`) and S (`Order=20`) blank-imported into `internal/cli/` remain isolated. `TestHooks_R9_AC5_` writes pending `lock`/`notify` records, installs a stand-in `bin/telemetry.py` that delegates `--final` to the compiled `bin/factory telemetry export --final` (no `scripts/telemetry.py` dependency, surviving item E when `closing` switches directly to `bin/factory telemetry`), runs `bin/factory close`, and asserts `telemetrytest.Collector` received both the pending records and `round.closed` before `close` returned. `TestHooks_R3_AC5_`, `TestHooks_R3_AC6_`, and `TestHooks_R10_AC4_` drive `internal/lock.Execute` with an injected `clocktest.Clock` (`lock.Options.Now`/`After`, zero real sleeps), and `TestHooks_R10_AC4_` also checks exact bucket boundaries (`wait_ms=1000`, `hold_ms=5000`) and multi-cycle series continuity (`b.start == a.time`).
 - **Repository gates:** `gofmt -l .`, `go vet ./...`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, stdlib-only `go.mod`, zero `time.Sleep` in new `*_test.go`, `bash tests/lint.sh`, and `bash tests/hooks.test.sh` (checked before close; omitted from post-item-E Walden proofs so `walden verify script-event-hooks` survives item E's deletion of `tests/hooks.test.sh`).
 
 ### Testability Matrix
@@ -173,7 +173,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| `R1.AC1` | unset, empty-env-over-`factory.env`, `OTEL_SDK_DISABLED=true`; run all 6 hooked commands | `state/telemetry/` snapshot before/after | identical; absent stays absent | example | inner loop | none |
+| `R1.AC1` | unset, empty-env-over-`factory.env`, `OTEL_SDK_DISABLED=true` (both absent and pre-existing `state/telemetry/`); run all 6 hooked commands + enabled contrast | `state/telemetry/` snapshot before/after | absent stays absent and existing stays identical while disabled; enabled contrast writes spool | example | inner loop | none |
 | `R1.AC2` | stand-in `bin/telemetry.py` recording calls; run all 6 disabled, then all 6 enabled | stand-in call log | 0 calls disabled; 0 `--emit`/`--now` calls enabled | example | inner loop | none |
 | `R1.AC3` | run Go test suites of all 6 hooked commands with `OTEL_*` unset | `go test` exit status | all pass with exit 0 | example | inner loop | none |
 | `R2.AC1` | run all 6 hooked commands enabled, then `factory telemetry export` | collector requests; stand-in call log | every span/log received; 0 `--emit`/`--now` calls | example | inner loop | none |
@@ -191,8 +191,8 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R3.AC2` | same run | `lock.resource` attr | `"plain"` | example | inner loop | none |
 | `R3.AC3` | `lock` exit 0, exit 7, `--run-timeout` 124 + `export` | `exit_code` attrs | `0`, `7`, `124` | example | inner loop | none |
 | `R3.AC4` | same three runs | `status.code` | `1`, `2`, `2` | example | inner loop | none |
-| `R3.AC5` | free lock, waited lock, wait-timeout lock + `export` | `wait_ms` attr | bounded by measured wait and duration | example | inner loop | none |
-| `R3.AC6` | held lock with controlled command duration + `export` | `hold_ms` attr | matches hold duration | example | inner loop | none |
+| `R3.AC5` | free lock, waited lock, wait-timeout lock driven with injected `clocktest.Clock` (`lock.Options.Now`/`After`, zero real sleeps) + `export` | `wait_ms` attr | exact injected wait duration | example | inner loop | none |
+| `R3.AC6` | held lock driven with injected `clocktest.Clock` (`lock.Options.Now`/`After`, zero real sleeps) + `export` | `hold_ms` attr | exact injected hold duration | example | inner loop | none |
 | `R3.AC7` | `--run-timeout` vs normal runs + `export` | `timed_out` attr | `true`; `false` | example | inner loop | none |
 | `R3.AC8` | failing post hook vs succeeding post hook + `export` | `dirty` attr | `true`; `false` | example | inner loop | none |
 | `R3.AC9` | `lock` in `wt/repo/feat/sub` vs outside git + `export` | `worktree` attr | `<factory>/wt/repo/feat`; absent | example | inner loop | none |
@@ -241,14 +241,14 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R9.AC2` | `factory close` with 1 needed, 2 unneeded, 0 removed + `export` | `close.worktrees.*` attrs | `intValue` `1`, `2`, `0` | example | inner loop | none |
 | `R9.AC3` | `close` exit 1 (no product) and exit 2 (`--bogus`) + `export` | collector logs | `0` `round.closed` logs | example | inner loop | none |
 | `R9.AC4` | `close` with held `daemon.lock` (enabled and disabled) | stand-in `--stop` call | `--stop` invoked in both (`internal/closing/r6_test.go`) | example | inner loop | none |
-| `R9.AC5` | `close` enabled with pending records + stand-in/exporter | stand-in `--final` + collector logs | `round.closed` + pending records exported | example | inner loop | none |
+| `R9.AC5` | pending `lock`/`notify` records + `factory close` with stand-in `bin/telemetry.py` delegating `--final` to compiled `bin/factory telemetry export --final` (`TestHooks_R9_AC5_`) | `telemetrytest.Collector` logs and spans when `close` returns | both pending records and `round.closed` received before `close` returns | example | inner loop | none |
 | `R9.AC6` | `close` with failing, timed-out, missing exporter | exit status | `0` (`internal/closing/r6_test.go`) | example | inner loop | none |
 | `R9.AC7` | same 3 runs | stderr; stdout | 1 stderr line naming `not all exported`, no stack trace; identical stdout | example | inner loop | none |
 | `R9.AC8` | `OTEL_EXPORTER_OTLP_TIMEOUT=500`, blocked exporter, `clocktest.Clock` | elapsed bound; process group | terminated at `5.5s` on fake clock; child `ESRCH` (`internal/closing/r6_test.go`) | example | inner loop | none |
 | `R10.AC1` | 3 `factory lock` calls + `export` | `factory.lock.wait.duration` | count sum 3, value sum matches `wait_ms/1000` within `0.003` | example | inner loop | none |
 | `R10.AC2` | 2 held + 1 wait-timeout `factory lock` + `export` | `factory.lock.held.duration` | count sum 2, value sum matches `hold_ms/1000` within `0.002` | example | inner loop | none |
 | `R10.AC3` | `res-a` by `wf-impl` in item `B` and `res-b` unattributed + `export` | histogram point attrs | `(res-a, completed, B, wf-impl)` and `(res-b, completed)` | example | inner loop | none |
-| `R10.AC4` | lock wait of 2s (via spool/lock) + `export` | `aggregationTemporality`, `explicitBounds`, `bucketCounts` | `1`, exact 12 bounds, count in `(1, 5]` bucket | example | inner loop | none |
+| `R10.AC4` | lock wait/hold driven with injected `clocktest.Clock` (including exact bucket boundaries `wait_ms=1000`, `hold_ms=5000`, and two export cycles) + `export` | `aggregationTemporality`, `explicitBounds`, `bucketCounts`, `startTimeUnixNano` | `1`, exact 12 bounds, exact boundary bucket counts, and `b.start == a.time` across cycles | example | inner loop | none |
 | `R10.AC5` | 2 calls -> `export` -> 1 call -> `export`; 503 then 200 retry | histogram counts across cycles | total 3; single count on 200 after 503 | example | inner loop | controllability (503 retry): closed by `telemetrytest.Collector` status queue |
 | `R10.AC6` | `walden.approve` only + `export` | `/v1/metrics` | 0 `factory.lock.*` metrics | example | inner loop | none |
 | `R11.AC1` | isolated repo `wt/repo/feat` with 2 unpushed commits + `export` | `/v1/logs` | 2 `factory.git.commit` logs | example | inner loop | controllability (git env): closed by isolated bare `origin` + clean git config |
@@ -261,8 +261,8 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R11.AC8` | merge commit of `R11.AC6` + `export` | diff count attrs | all three absent | example | inner loop | none |
 | `R11.AC9` | `board/events.jsonl` maps `wt/repo/feat` -> `B`; commit on `feat`, merged into `_integration`, plus `_integration` commit + `export` | `traceId`s | `B` for `feat` commit (even after merge); round for `_integration` commit | example | inner loop | none |
 | `R11.AC10` | item `B` open step held by `wf-impl` vs no holder vs `_integration` + `export` | `agent.name` | `"wf-impl"`; absent; absent | example | inner loop | none |
-| `R11.AC11` | marked subject (and subject containing `0x1e` byte) in `full` vs `metadata` + `export` | `factory.git.subject`; raw body | present in `full` (including `0x1e` commit + next commit); absent in `metadata` | example | inner loop | none |
-| `R11.AC12` | 2nd `export`; merge into `wt/repo/other`; 503 then 200 retry; corrupt `cursors.json` reset | `commits.txt`; `/v1/logs` | 0 dupes; merge only; unchanged on 503 then written on 200; survives `cursors.json.bad` | example | inner loop | controllability (503 retry): closed by `telemetrytest.Collector` status queue |
+| `R11.AC11` | multi-line commit message (subject marker + body marker), empty subject, and subject containing `0x1e` byte in `full` vs `metadata` + `export`; `references/running.md` check | `factory.git.subject`; raw body; `references/running.md` | subject marker only (no body marker) in `full` (empty omitted, `0x1e` + next commit intact); absent in `metadata`; `references/running.md` names first line under `full` | example | inner loop | none |
+| `R11.AC12` | 2nd `export`; merge into `wt/repo/other`; 503-logs/200 retry; partial 200-logs/503-metrics retry; unreadable `commits.txt`; corrupt `cursors.json` reset | `commits.txt`; `/v1/logs`; `/v1/metrics` | 0 dupes; merge only; unchanged on full or partial 503 then written on 200; unreadable `commits.txt` skips safely; survives `cursors.json.bad` | example | inner loop | controllability (503 retry): closed by `telemetrytest.Collector` status queue |
 | `R11.AC13` | broken `.git` worktree beside healthy worktree + `export` (plus injected timeout test) | exit status; `/v1/logs`; stderr | `0`; healthy commit exported; no stack trace | example | inner loop | controllability (git failure/timeout): closed by broken `.git` dir + `Source.runGit`/`gitTimeout` seam |
 | `R12.AC1` | 2 commits (3+5 added, 2+0 deleted, 1+2 files) + `export` | `factory.code.*` metrics | sums `8`, `2`, `3` | example | inner loop | none |
 | `R12.AC2` | item `B` (`wf-impl`) commits + `_integration` commit + `export` | point attrs | `(B, wf-impl)` and none | example | inner loop | none |
@@ -286,7 +286,7 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R13.AC16` | `internal/lock#TestLock_R5_AC1_` + `TestLock_R6_AC4_` (`--recover` after early exit) | exit; `.dirty` | `0`; removed | example | inner loop | none |
 | `R14.AC1` | `lock.run`, `lock.incident`, `walden.approve`, `delivery.preflight` for item `B` + `export` | `factory.item.id`, `traceId` | `"B"` and `TraceID(rid, "B")` on all 4 | example | inner loop | none |
 | `R14.AC2` | `factory.git.commit` for `wt/repo/feat` (item `B`), including merged into `_integration` + `export` | `factory.item.id` | `"B"` | example | inner loop | none |
-| `R14.AC3` | unowned `lock`, `notify`, `agents`, `close`, `_integration` commit + `export` | `factory.item.id` | absent on all 5 | example | inner loop | none |
+| `R14.AC3` | `lock` outside any git worktree, `lock` in an unowned worktree, `notify`, `agents`, `close`, and `_integration` commit + `export` | `factory.item.id` | absent on all 6 | example | inner loop | none |
 | `R15.AC1` | `internal/lock#TestLock_R4_AC3_` (3 waiters FIFO) | execution order | `W1`, `W2`, `W3` | example | inner loop | none |
 | `R15.AC2` | `internal/lock#TestLock_R4_AC3_` (re-request behind waiter) | execution order | `chain`, `waiter`, `chain` | example | inner loop | none |
 | `R15.AC3` | `internal/lock#TestLock_R4_AC4_` (killed/timed-out earlier waiters) | next waiter exit | `0` | example | inner loop | none |
@@ -301,7 +301,7 @@ Gap lines:
 - `R9.AC1`: clock controllability for `round.closed` timestamp. Seam: reuse existing `closing.Options.Now` (Architecture, "Component 1"). State: **accepted**.
 - `R10.AC5`, `R11.AC12`, `R12.AC4`: collector failure/retry controllability. Platform control: reuse item X's `telemetrytest.Collector` status queue (`503`, then `200`, Verification Plan). State: **accepted**.
 - `R11.AC1` to `R11.AC13`, `R12.AC1` to `R12.AC4`: git environment isolation. Platform control: isolated bare `origin` + worktrees in `t.TempDir()` with `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, and explicit committer dates (Verification Plan). State: **accepted**.
-- `R11.AC13`: git failure and timeout controllability without a 10-second wall sleep. Platform control (broken `.git` file) plus injectable `Source.runGit` and `Source.gitTimeout` fields on `internal/telemetry/commits.Source` (Architecture, "Component 2"). State: **accepted**.
+- `R11.AC13`: git failure and timeout controllability without a 30-second wall sleep. Platform control (broken `.git` file) plus injectable `Source.runGit` and `Source.gitTimeout` fields on `internal/telemetry/commits.Source` (Architecture, "Component 2"). State: **accepted**.
 
 No proposed change was rejected. No criterion is unverifiable.
 
@@ -317,7 +317,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R6` | `internal/checks` `delivery.preflight` span exported via `internal/telemetry`; `TestHooks_R6_AC*` + `internal/checks` tests |
 | `R7` | `internal/notify` `operator.notify` log exported via `internal/telemetry`; `TestHooks_R7_AC*` + `internal/notify` tests |
 | `R8` | `internal/agents` `agent.lifecycle` log exported via `internal/telemetry`; `TestHooks_R8_AC*` + `internal/agents` tests |
-| `R9` | `internal/closing/telemetry.go` (`spool.EmitLog` `round.closed`, `--stop`, bounded `--final`); `TestHooks_R9_AC1_` to `R9_AC3_` + `internal/closing/r6_test.go` |
+| `R9` | `internal/closing/telemetry.go` (`spool.EmitLog` `round.closed`, `--stop`, bounded `--final`); `TestHooks_R9_AC1_` to `R9_AC3_`, `R9_AC5_` + `internal/closing/r6_test.go` |
 | `R10` | `internal/telemetry#DerivedMetrics` (`factory.lock.wait.duration`, `factory.lock.held.duration`); `TestHooks_R10_AC*` |
 | `R11` | `internal/telemetry/commits` (`Source` `Order=15`, `commits.txt`, `board/events.jsonl` item/holder, first-parent ownership, `0x1e`-safe parser); `TestHooks_R11_AC*` |
 | `R12` | `internal/telemetry/commits` -> `pass.PostDerivedMetrics` (`factory.code.lines_added`, `_deleted`, `files_changed`); `TestHooks_R12_AC*` |
@@ -334,7 +334,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `NFR8` | Low-cardinality attributes on lock histograms and code counters (`TestHooks_R10_AC3_`, `R12_AC2_`) |
 | `NFR9` | Lock timeout, process-group kill before post hook, orphan group guard (`internal/lock` `R13` proofs) |
 | `NFR10` | FIFO wait queue across factories (`internal/lock` `R15` proofs) |
-| `C1` | Built on merged `otel-core-and-exporter` (item X @ `df0671f`); zero edits to X's files |
+| `C1` | Built on merged `otel-core-and-exporter` (item X @ `a95ce86`); zero edits to X's files |
 | `C2` | Option H1 chosen (`internal/spool` + in-process `round.closed` + `internal/telemetry/commits`); zero `--emit`/`--now` calls |
 | `C3` | No new environment variable added |
 | `C4` | Offline tests in `t.TempDir()` with fake Herdr/Walden, `FACTORY_NOTIFY_SILENT=1`, and loopback `telemetrytest.Collector` |
@@ -355,4 +355,4 @@ Queue integration order: `M -> X -> S, L, H, C, V -> D -> E -> R` (`A` already m
 - **`internal/agents/telemetry.go`**: untouched by H; E switches `--daemon` from `bin/telemetry.py` to `bin/factory telemetry daemon`.
 - **`tests/hooks.test.sh`**: minimal update in H (`c_R1_AC2` enabled `close` contrast) so `tests/run.sh` stays green until E deletes `tests/hooks.test.sh` and the 17 Python files. H merges before E.
 - **`internal/cli/`**: H adds two new files only (`internal/cli/telemetry_commits.go` and `internal/cli/hooks_telemetry_test.go`), touching zero files of X (`telemetry.go`), L (`telemetry_daemon.go`), S (`telemetry_sessions.go`), C, or V.
-- **`internal/telemetry/`**: X merges first (already merged into H at `df0671f`); H adds only subpackage `internal/telemetry/commits/` with zero edits to X's files and zero overlap with S (`internal/telemetry/sessions/`) or L (`internal/telemetry/lifecycle/`).
+- **`internal/telemetry/`**: X merges first (already merged into H at `a95ce86`); H adds only subpackage `internal/telemetry/commits/` with zero edits to X's files and zero overlap with S (`internal/telemetry/sessions/`) or L (`internal/telemetry/lifecycle/`).
