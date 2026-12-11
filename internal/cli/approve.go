@@ -28,18 +28,26 @@ import (
 // maxSummary is the most of what Walden printed that an approval keeps.
 const maxSummary = 1024
 
-var approveCommand = Command{
-	Path:  []string{"approve"},
-	Usage: "approve <item> <phase> [--feature <feature>] [--by operator] [--factory <folder>]",
-	Help:  "Approve the requirements, the design or the tasks of an item, after the reviewer has read them.",
-	Args:  [2]int{2, 2},
-	Flags: func(fs *flag.FlagSet) {
-		options(fs,
-			"feature", "the Walden feature (default: the item's feature)",
-			"by", "operator, when you carry the operator's word",
-		)
-	},
-	Run: command(approve),
+func init() {
+	register(Command{
+		Path:    []string{"approve"},
+		Usage:   "approve <item> <phase> [--feature <feature>] [--by operator] [--factory <folder>]",
+		Help:    "Approve the requirements, the design or the tasks of an item, after the reviewer has read them.",
+		Args:    [2]int{2, 2},
+		Roles:   []string{assistant, specRole},
+		Example: `factory approve A design`,
+		ByRole: map[string]RoleExample{
+			specRole: {Usage: "approve <item> <phase> [--feature <feature>]", Call: `factory approve A design`},
+		},
+		Order: 200,
+		Flags: func(fs *flag.FlagSet) {
+			options(fs,
+				"feature", "the Walden feature (default: the item's feature)",
+				"by", "operator, when you carry the operator's word",
+			)
+		},
+		Run: command(approve),
+	})
 }
 
 // approval is one call of factory approve.

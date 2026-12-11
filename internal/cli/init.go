@@ -7,29 +7,34 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/setup"
 )
 
-var initCommand = Command{
-	Path: []string{"init"},
-	Usage: "init <factory-dir> [--name <round>] [--prefix <prefix>] [--update-scripts] [--product <product-dir> [--as-it-is] [--with-open-rounds]] [--skill <dir>] | " +
-		"init --new-product <product-dir> [--from <factory-dir> [--take <path>]...] | " +
-		"init --take <path>... [--update] --from <factory-dir> --product <product-dir> | " +
-		"init --update-product <product-dir>",
-	Help: "Create a round folder, manage a product factory folder, or adopt files from a round.",
-	Flags: func(fs *flag.FlagSet) {
-		fs.String("name", "", "round name (default: folder base name)")
-		fs.String("prefix", "", "agent name prefix (lowercase letters, digits, hyphens, at most 12 chars)")
-		fs.String("from", "", "source round folder for --new-product or --take")
-		fs.String("skill", "", "skill folder holding assets/factory (default: derived from binary path)")
-		fs.Var(new(list), "product", "product factory folder")
-		fs.Var(new(list), "new-product", "create a new product factory folder")
-		fs.Var(new(list), "update-product", "three-way merge skill template updates into a product factory folder")
-		fs.Var(new(list), "take", "relative file path in --from to adopt (repeatable)")
-		fs.Bool("update-scripts", false, "refresh bin/ scripts and bin/factory without modifying templates")
-		fs.Bool("as-it-is", false, "start a round on product files even when skill templates are newer or older")
-		fs.Bool("with-open-rounds", false, "start a round even when .open-rounds lists another unclosed round")
-		fs.Bool("update", false, "replace existing product files during --take")
-	},
-	Args: [2]int{0, 1},
-	Run:  runInit,
+func init() {
+	register(Command{
+		Path: []string{"init"},
+		Usage: "init <factory-dir> [--name <round>] [--prefix <prefix>] [--update-scripts] [--product <product-dir> [--as-it-is] [--with-open-rounds]] [--skill <dir>] | " +
+			"init --new-product <product-dir> [--from <factory-dir> [--take <path>]...] | " +
+			"init --take <path>... [--update] --from <factory-dir> --product <product-dir> | " +
+			"init --update-product <product-dir>",
+		Help:    "Create a round folder, manage a product factory folder, or adopt files from a round.",
+		Roles:   []string{assistant},
+		Example: `factory init ./my-round --name my-round --prefix r1`,
+		Order:   435,
+		Flags: func(fs *flag.FlagSet) {
+			fs.String("name", "", "round name (default: folder base name)")
+			fs.String("prefix", "", "agent name prefix (lowercase letters, digits, hyphens, at most 12 chars)")
+			fs.String("from", "", "source round folder for --new-product or --take")
+			fs.String("skill", "", "skill folder holding assets/factory (default: derived from binary path)")
+			fs.Var(new(list), "product", "product factory folder")
+			fs.Var(new(list), "new-product", "create a new product factory folder")
+			fs.Var(new(list), "update-product", "three-way merge skill template updates into a product factory folder")
+			fs.Var(new(list), "take", "relative file path in --from to adopt (repeatable)")
+			fs.Bool("update-scripts", false, "refresh bin/ scripts and bin/factory without modifying templates")
+			fs.Bool("as-it-is", false, "start a round on product files even when skill templates are newer or older")
+			fs.Bool("with-open-rounds", false, "start a round even when .open-rounds lists another unclosed round")
+			fs.Bool("update", false, "replace existing product files during --take")
+		},
+		Args: [2]int{0, 1},
+		Run:  runInit,
+	})
 }
 
 func runInit(c *Context) error {

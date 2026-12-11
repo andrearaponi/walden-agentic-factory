@@ -43,12 +43,19 @@ func (c *Context) integrationHead(repo string) (worktree, string, error) {
 	return w, head, err
 }
 
+func init() {
+	register(mergeRequestCommand, mergeDoneCommand)
+}
+
 var mergeRequestCommand = Command{
-	Path:  []string{"merge", "request"},
-	Usage: "merge request <item> [--factory <folder>]",
-	Help:  "Ask for the merge of an item, checked against the integration head.",
-	Args:  [2]int{1, 1},
-	Run:   command(mergeRequest),
+	Path:    []string{"merge", "request"},
+	Usage:   "merge request <item> [--factory <folder>]",
+	Help:    "Ask for the merge of an item, checked against the integration head.",
+	Args:    [2]int{1, 1},
+	Roles:   []string{orchestrator},
+	Example: `factory merge request A`,
+	Order:   210,
+	Run:     command(mergeRequest),
 }
 
 func mergeRequest(c *Context) error {
@@ -138,12 +145,15 @@ func requested(item *board.Item, assigned int64, request map[string]any) bool {
 }
 
 var mergeDoneCommand = Command{
-	Path:  []string{"merge", "done"},
-	Usage: "merge done <item> [--repo <repo>] [--factory <folder>]",
-	Help:  "Record the merge of an item that was made in the integration worktree.",
-	Args:  [2]int{1, 1},
-	Flags: func(fs *flag.FlagSet) { options(fs, "repo", "the repository, when the item has more than one") },
-	Run:   command(mergeDone),
+	Path:    []string{"merge", "done"},
+	Usage:   "merge done <item> [--repo <repo>] [--factory <folder>]",
+	Help:    "Record the merge of an item that was made in the integration worktree.",
+	Args:    [2]int{1, 1},
+	Roles:   []string{assistant},
+	Example: `factory merge done A --repo walden-factory`,
+	Order:   220,
+	Flags:   func(fs *flag.FlagSet) { options(fs, "repo", "the repository, when the item has more than one") },
+	Run:     command(mergeDone),
 }
 
 func mergeDone(c *Context) error {
