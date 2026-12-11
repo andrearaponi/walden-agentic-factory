@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"context"
+	"flag"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/agents"
+)
+
+func agentsOptions(c *Context) agents.Options {
+	return agents.Options{
+		Factory: c.Factory,
+		Stdout:  c.Env.Stdout,
+		Stderr:  c.Env.Stderr,
+		Now:     c.Env.Now,
+		After:   c.Env.After,
+		Herdr:   c.Env.Herdr,
+	}
+}
+
+func flagBoolVal(fs *flag.FlagSet, name string) bool {
+	if f := fs.Lookup(name); f != nil {
+		if getter, ok := f.Value.(flag.Getter); ok {
+			if b, ok := getter.Get().(bool); ok {
+				return b
+			}
+		}
+	}
+	return false
+}
+
+func flagStringVal(fs *flag.FlagSet, name string) string {
+	if f := fs.Lookup(name); f != nil {
+		return f.Value.String()
+	}
+	return ""
+}
+
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
+var agentsUpCommand = Command{
+	Path:  []string{"agents", "up"},
+	Usage: "agents up [--dry-run] [--factory <folder>]",
+	Help:  "Start every enabled agent of team.tsv in Herdr panes.",
+	Flags: func(fs *flag.FlagSet) {
+		fs.Bool("dry-run", false, "print the Herdr commands without starting any agent")
+	},
+	Args: [2]int{0, 0},
+	Run: func(c *Context) error {
+		if err := agents.Up(context.Background(), agentsOptions(c), flagBoolVal(c.Flags, "dry-run")); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsAddCommand = Command{
+	Path:  []string{"agents", "add"},
+	Usage: "agents add <name> [--like <other>] [--dry-run] [--factory <folder>]",
+	Help:  "Start an agent from team.tsv, or clone another row under a new name.",
+	Flags: func(fs *flag.FlagSet) {
+		fs.String("like", "", "name of an existing agent in team.tsv to copy")
+		fs.Bool("dry-run", false, "print the Herdr command without starting the agent")
+	},
+	Args: [2]int{1, 1},
+	Run: func(c *Context) error {
+		like := flagStringVal(c.Flags, "like")
+		if flagWasSet(c.Flags, "like") && like == "" {
+			return Wrong("--like needs the name of an agent of team.tsv")
+		}
+		if err := agents.Add(context.Background(), agentsOptions(c), c.Args[0], like, flagBoolVal(c.Flags, "dry-run")); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsRemoveCommand = Command{
+	Path:  []string{"agents", "remove"},
+	Usage: "agents remove <name> [--force] [--factory <folder>]",
+	Help:  "Close an agent's recorded pane and disable its row in team.tsv.",
+	Flags: func(fs *flag.FlagSet) {
+		fs.Bool("force", false, "close the pane even if the agent is working")
+	},
+	Args: [2]int{1, 1},
+	Run: func(c *Context) error {
+		if err := agents.Remove(context.Background(), agentsOptions(c), c.Args[0], flagBoolVal(c.Flags, "force")); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsListCommand = Command{
+	Path:  []string{"agents", "list"},
+	Usage: "agents list [--factory <folder>]",
+	Help:  "List every row of team.tsv with its recorded pane and live Herdr state.",
+	Args:  [2]int{0, 0},
+	Run: func(c *Context) error {
+		if err := agents.List(context.Background(), agentsOptions(c)); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsKindsCommand = Command{
+	Path:  []string{"agents", "kinds"},
+	Usage: "agents kinds [--json] [--factory <folder>]",
+	Help:  "List the agent CLIs known to factory agents.",
+	Flags: func(fs *flag.FlagSet) {
+		fs.Bool("json", false, "print the known CLIs as JSON")
+	},
+	Args: [2]int{0, 0},
+	Run: func(c *Context) error {
+		if err := agents.Kinds(c.Env.Stdout, flagBoolVal(c.Flags, "json")); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}

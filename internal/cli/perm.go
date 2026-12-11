@@ -56,6 +56,11 @@ var permissions = map[string][]string{
 	"worktree integration": {orchestrator, assistant},
 	"worktree list":        {orchestrator, assistant},
 	"notify":               {orchestrator, assistant},
+	"agents up":            {assistant},
+	"agents add":           {assistant},
+	"agents remove":        {assistant},
+	"agents list":          {anyone},
+	"agents kinds":         {assistant},
 	"help":                 {anyone},
 }
 

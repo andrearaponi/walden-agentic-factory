@@ -46,6 +46,11 @@ var examples = []struct{ name, call string }{
 	{"worktree integration", `factory worktree integration app /path/to/app`},
 	{"worktree list", `factory worktree list`},
 	{"notify", `factory notify "A: decision needed" "Choose option A or B"`},
+	{"agents up", `factory agents up --dry-run`},
+	{"agents add", `factory agents add implementer3 --like implementer`},
+	{"agents remove", `factory agents remove implementer3`},
+	{"agents list", `factory agents list`},
+	{"agents kinds", `factory agents kinds --json`},
 	{"help", `factory help reviewer`},
 }
 
