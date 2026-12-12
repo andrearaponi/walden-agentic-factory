@@ -77,6 +77,12 @@ The round that released version 0.6.0 of this skill (2026-12-11) showed another 
 
 So while any item is not integrated, the assistant asks in its message and keeps `bin/factory wait` running. A dialog waits for delivery, when no merge request can arrive.
 
+The round that released version 0.7.0 of this skill (2026-12-12) showed that naming an overnight risk is not enough without a default:
+- At 22:30 the assistant told the operator that a parity check against the previous release was the likeliest thing to wait for morning, and asked for no default.
+- That question arrived at 00:05 and held three items for 7 h 10 min until morning.
+
+So before the operator leaves, the assistant reads what the items in flight can still find overnight and asks for a default on each reserved decision, recorded with `bin/factory decide --by operator`. When the question arrives, the assistant answers it at once with the default and lists it in the morning report.
+
 ## 2. Size the team on the queue
 
 What happened:
@@ -196,6 +202,12 @@ The rounds that released versions 0.5.0 (2026-12-10) and 0.6.0 (2026-12-11) of t
 - In the 0.6.0 round, macOS CI found one more defect after the final verify, and the extra verify run took 72 minutes.
 
 So when CI covers a platform that the factory machine does not have, the assistant checks the release branch with `bin/factory preflight`, pushes a draft pull request after the operator's OK, and starts the final verify only after every platform job in CI is green.
+
+The round that released version 0.7.0 of this skill (2026-12-12) showed two gaps before the final verify:
+- 250 test lines broke a repository-wide guard held by the proofs of two features that no item of the round touched. Five item verifies and four code reviews missed them. A 13-minute dry verify of all 19 features on a clone of the merged tree caught them before the release branch. A trial on 2026-12-12 showed that running the dry verify on a shallow clone breaks proofs that read git history.
+- The plan kept an older round's estimate of 16 minutes per feature, which promised 4 to 5 hours for delivery. All 19 features ran in 13 minutes in the dry verify.
+
+So before making the release branch, every feature is verified on a full-history clone of the merged tree with `walden verify <feature> --all --check` through the lock, and the plan uses that measured time for the final verify instead of copying an estimate from an older round.
 
 ## 6. The orchestrator must not stop
 
