@@ -233,7 +233,7 @@ func TestCommands_R11_AC8_ShowNamesVerify(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
 	for _, call := range []string{"show A --step verify", "show --step design", "show"} {
-		f.wrong(noPane, args(call), "integration", "test", "verify", "usage: factory show")
+		f.wrong(noPane, args(call), "integration, test or verify", "usage: factory show")
 	}
 	out := f.ok(noPane, "show", "--help").stdout
 	want := "usage: factory show (<item> | --step <integration|test|verify>)"

@@ -564,7 +564,7 @@ func TestCommands_R4_AC16_NoItemNamesVerify(t *testing.T) {
 	f.itemA()
 	for _, call := range []string{"done --step design", "blocked --reason x", "paused --text x",
 		"assign --to wf-spec --step design", "assign --to wf-spec", "done"} {
-		f.wrong(pSpec, args(call), "integration", "test", "verify", "usage: factory "+args(call)[0])
+		f.wrong(pSpec, args(call), "integration, test or verify", "usage: factory "+args(call)[0])
 	}
 }
 
