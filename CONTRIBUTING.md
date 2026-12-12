@@ -16,7 +16,7 @@ One person maintains this project. Issues and pull requests are welcome, and an 
 - **A script has a test.** A change in what a script does comes with a check that fails without it. `tests/formats.test.sh` binds what a template or a role tells an agent to write to what a script reads: when a format changes, it changes there too.
 - **A rule has something that holds it.** A rule of `SKILL.md`, "What holds a factory together", needs its row in section 11 of `references/lessons.md`. The row says which script or check holds the rule, and what is left to text. `tests/lint.sh` fails without it.
 - **A lesson has its evidence.** A lesson goes in `references/lessons.md` with the numbers of the round that taught it. Keep one only when it will still hold in six months and would change what an agent does. Leave out the names of people, products and repositories.
-- **The scripts stay portable.** They run on bash 3.2, which macOS ships, and on the standard library of Python 3.9 or later. They have no other dependency.
+- **The scripts stay portable.** The Go runtime uses only the Go standard library; `install.sh` and the shell helpers of `tests/` run on bash 3.2, which macOS ships. They have no other dependency.
 - **The roles stay short.** A role is a system prompt, and `tests/lint.sh` limits its lines.
 - **The changelog says it.** [CHANGELOG.md](CHANGELOG.md), under "Unreleased", says what a user of the skill will notice.
 
@@ -26,7 +26,7 @@ The documents are in English, in plain sentences that are understood at the firs
 
 ## A release
 
-A version is the `version` in the front matter of `SKILL.md`, the first numbered entry of [CHANGELOG.md](CHANGELOG.md), a tag `v<version>`, and the constant `VERSION` in `scripts/telemetry_core.py`. `tests/lint.sh` checks that the first two agree, and the check `R2.AC12` of `tests/telemetry.test.sh` that the constant equals the version of `SKILL.md`.
+A version is the `version` in the front matter of `SKILL.md`, the first numbered entry of [CHANGELOG.md](CHANGELOG.md), and a tag `v<version>`. The `factory` binary reads its version from `SKILL.md` embedded via `skill.go`. `tests/lint.sh` checks that `SKILL.md` and `CHANGELOG.md` agree, and `internal/telemetry` checks that the telemetry resource version equals `SKILL.md`.
 
 ## Licence
 

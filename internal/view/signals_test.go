@@ -29,18 +29,45 @@ func TestBoardViews_R7_AC1_SignalLines(t *testing.T) {
 		"- 2026-12-07 10:52 · wf-reviewer · plain text · plain text\n" + endMarker + "\n"; content != want {
 		t.Errorf("RETRO.md:\n%s\nwant:\n%s", content, want)
 	}
-	installReaders(t, f.dir)
-	rows, _ := probe(t, f.dir, "read_signals", retro).([]any)
-	var got []any
-	for _, row := range rows {
-		got = append(got, row.([]any)[1:])
-	}
-	if want := [][]string{
+	got := parseSignalBlock(t, content)
+	want := [][]string{
 		{"2026-12-07 10:51", "wf-implementer", "plain text", "plain text"},
 		{"2026-12-07 10:52", "wf-reviewer", "plain text", "plain text"},
-	}; encode(t, got) != encode(t, want) {
-		t.Errorf("read_signals: %s", encode(t, got))
 	}
+	if encode(t, got) != encode(t, want) {
+		t.Errorf("signal block rows: %s, want %s", encode(t, got), encode(t, want))
+	}
+}
+
+// parseSignalBlock extracts the lines between beginMarker and endMarker and
+// splits each "- <time> · <actor> · <fact> · <source>" line into 4 parts.
+func parseSignalBlock(t *testing.T, content string) [][]string {
+	t.Helper()
+	all := lines(content)
+	startIdx, endIdx := -1, -1
+	for i, line := range all {
+		if line == beginMarker {
+			startIdx = i
+		} else if line == endMarker && startIdx >= 0 {
+			endIdx = i
+			break
+		}
+	}
+	if startIdx < 0 || endIdx < 0 {
+		t.Fatalf("missing signal markers in:\n%s", content)
+	}
+	var rows [][]string
+	for _, line := range all[startIdx+1 : endIdx] {
+		if !strings.HasPrefix(line, "- ") {
+			t.Fatalf("unexpected signal line %q", line)
+		}
+		parts := strings.Split(strings.TrimPrefix(line, "- "), " · ")
+		if len(parts) != 4 {
+			t.Fatalf("signal line %q split into %d parts, want 4", line, len(parts))
+		}
+		rows = append(rows, parts)
+	}
+	return rows
 }
 
 func TestBoardViews_R7_AC2_KeepsTheRest(t *testing.T) {
@@ -112,14 +139,13 @@ func TestBoardViews_R7_AC4_Creates(t *testing.T) {
 	if info, err := os.Lstat(retro); err != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("%v %v", info, err)
 	}
-	installReaders(t, f.dir)
-	rows, _ := probe(t, f.dir, "read_signals", retro).([]any)
+	rows := parseSignalBlock(t, read(t, retro))
 	if len(rows) != 1 {
-		t.Fatalf("read_signals: %v", rows)
+		t.Fatalf("signal rows: %v", rows)
 	}
-	if got, want := encode(t, rows[0].([]any)[1:]), encode(t,
+	if got, want := encode(t, rows[0]), encode(t,
 		[]string{"2026-12-07 09:00", "wf-spec", "the fact", "the source"}); got != want {
-		t.Errorf("read_signals: %s", got)
+		t.Errorf("signal row: %s, want %s", got, want)
 	}
 }
 

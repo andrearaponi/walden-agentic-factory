@@ -8,9 +8,14 @@ ensure_factory_bin
 TREE="$SCRATCH/tree"
 
 copy() {
-  rm -rf "$TREE"; mkdir "$TREE"
-  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/tests" "$TREE/"
+  rm -rf "$TREE"; mkdir -p "$TREE/scripts"
+  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/tests" "$TREE/"
+  if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$TREE/"; fi
   cp -p "$FACTORY_BIN" "$TREE/scripts/factory"
+  if [ -f "$SKILL/internal/telemetry/config.go" ]; then
+    mkdir -p "$TREE/internal/telemetry"
+    cp -p "$SKILL/internal/telemetry/config.go" "$TREE/internal/telemetry/config.go"
+  fi
   # The page for the operator, the files that it links to, and the script that installs the
   # skill: a tree older than them has none. cp -p keeps the script executable.
   local f
@@ -37,7 +42,7 @@ caught "a folder in scripts/ is caught" "scripts/ holds only files"
 copy; echo 'if then' >> "$TREE/install.sh"
 caught "a shell syntax error is caught" "bash -n"
 
-copy; echo 'def broken(:' >> "$TREE/scripts/telemetry.py"
+copy; echo 'def broken(:' > "$TREE/scripts/broken.py"; chmod +x "$TREE/scripts/broken.py"
 caught "a python syntax error is caught" "python syntax"
 
 copy; echo 'See [the missing page](references/nowhere.md).' >> "$TREE/SKILL.md"
@@ -136,6 +141,10 @@ expect_grep "the lint names the variable ($OTEL R4.AC1)" "README.md: OTEL_EXPORT
 copy; printf '\nThe variables OTEL_EXPORTER_OTLP_* and OTEL_* are the standard ones.\n' >> "$TREE/README.md"
 lint || true
 expect_no_grep "a family written with a star is not taken for a variable ($OTEL R4.AC1)" "^FAIL  the documents name only settings of telemetry" "$SCRATCH/lint.out"
+copy; rm -f "$TREE"/scripts/telemetry*.py
+printf '\nThe variable **OTEL_EXPORTER_OTLP_TRACES_ENDPOINT** is not read.\n' >> "$TREE/README.md"
+caught "a foreign OTEL variable is still caught when scripts/telemetry*.py are absent ($OTEL C7)" "the documents name only settings of telemetry"
+expect_grep "the lint names the variable without Python telemetry scripts ($OTEL C7)" "README.md: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" "$SCRATCH/lint.out"
 crit R4.AC1 "$mark"
 
 mark=$FAILED
@@ -147,12 +156,17 @@ crit R4.AC2 "$mark"
 mark=$FAILED
 copy
 # shellcheck disable=SC2016  # the backticks are the text of the document
-printf '\nRun `bin/telemetry.py --flush` now.\n' >> "$TREE/references/running.md"
-caught "an option that bin/telemetry.py does not have is caught ($OTEL R4.AC3)" "the options the documents give bin/telemetry.py are in its usage"
+printf '\nRun `bin/factory telemetry export --flush` now.\n' >> "$TREE/references/running.md"
+caught "an option that bin/factory telemetry export does not have is caught ($OTEL R4.AC3)" "the subcommands and options the documents give bin/factory telemetry are in its usage"
 expect_grep "the lint names the option ($OTEL R4.AC3)" "running.md: --flush" "$SCRATCH/lint.out"
-copy; printf '\nRun bin/telemetry.py, then bin/factory status --json.\n' >> "$TREE/references/running.md"
+copy
+# shellcheck disable=SC2016  # the backticks are the text of the document
+printf '\nRun `bin/factory telemetry bogus` now.\n' >> "$TREE/references/running.md"
+caught "a subcommand that bin/factory telemetry does not have is caught ($OTEL R4.AC3)" "the subcommands and options the documents give bin/factory telemetry are in its usage"
+expect_grep "the lint names the subcommand ($OTEL R4.AC3)" "running.md: bogus" "$SCRATCH/lint.out"
+copy; printf '\nRun bin/factory telemetry, then bin/factory status --json.\n' >> "$TREE/references/running.md"
 lint || true
-expect_no_grep "the option of another script on the same line is not checked ($OTEL R4.AC3)" "^FAIL  the options the documents give" "$SCRATCH/lint.out"
+expect_no_grep "the option of another command on the same line is not checked ($OTEL R4.AC3)" "^FAIL  the subcommands and options the documents give bin/factory telemetry" "$SCRATCH/lint.out"
 crit R4.AC3 "$mark"
 
 mark=$FAILED
@@ -176,21 +190,22 @@ copy; printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/extra.sh"; chmod +x 
 caught "a script that the Scripts table does not name is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
 expect_grep "the lint names the script ($OTEL R4.AC5)" "extra\.sh" "$SCRATCH/lint.out"
 
-# The modules of bin/telemetry.py are the files named telemetry_<words>.py, and no other name.
+# The modules of telemetry are the files named telemetry_<words>.py, and no other name.
+LEGACY_TEL="bin/""telemetry.py"
 mods=$FAILED
 copy
 for name in telemetry_extra.sh telemetry_extra.py.sh; do
   printf '#!/usr/bin/env bash\ntrue\n' > "$TREE/scripts/$name"; chmod +x "$TREE/scripts/$name"
 done
-caught "a script named like a module of bin/telemetry.py but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
+caught "a script named like a module of $LEGACY_TEL but not one is caught ($OTEL R4.AC5)" "every script that is not factory-\* is in the Scripts table"
 expect_grep "the lint names telemetry_extra.sh ($OTEL R4.AC5)" "telemetry_extra\.sh" "$SCRATCH/lint.out"
 expect_grep "the lint names telemetry_extra.py.sh: the pattern is anchored ($OTEL R4.AC5)" "telemetry_extra\.py\.sh" "$SCRATCH/lint.out"
 copy
 printf '#!/usr/bin/env python3\n"""A module that no row names."""\n' > "$TREE/scripts/telemetry_extra.py"; chmod +x "$TREE/scripts/telemetry_extra.py"
 lint || true
-expect_no_grep "a module of bin/telemetry.py that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"
-if [ "$FAILED" -eq "$mods" ]; then pass "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)"
-else fail "exactly the modules of bin/telemetry.py are exempt ($OTEL R4.AC5)" "a case of it failed"; fi
+expect_no_grep "a module of $LEGACY_TEL that no row names passes ($OTEL R4.AC5)" "^FAIL  every script that is not factory-" "$SCRATCH/lint.out"
+if [ "$FAILED" -eq "$mods" ]; then pass "exactly the modules of $LEGACY_TEL are exempt ($OTEL R4.AC5)"
+else fail "exactly the modules of $LEGACY_TEL are exempt ($OTEL R4.AC5)" "a case of it failed"; fi
 crit R4.AC5 "$mark"
 
 # What the documents say: a copy whose running.md has no telemetry section fails the checks of
@@ -254,5 +269,11 @@ copy
 sed 's/\*\*Telemetry\.\*\*/**Signals.**/' "$TREE/references/interview.md" > "$TREE/interview.new" && mv "$TREE/interview.new" "$TREE/references/interview.md"
 caught "an interview without the question about telemetry is caught ($OTEL NFR5)" "the telemetry texts have no dash"
 expect_grep "the lint says that it found no text in interview.md ($OTEL NFR5)" "references/interview.md: no telemetry text found" "$SCRATCH/lint.out"
+
+if [ "$FAILED" -eq "$all" ]; then
+  pass "all Go telemetry lint failure cases hold ($OTEL R4.AC6)"
+else
+  fail "all Go telemetry lint failure cases hold ($OTEL R4.AC6)" "a telemetry lint failure case failed"
+fi
 
 finish

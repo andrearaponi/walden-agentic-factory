@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
 
 var reClaudeEncode = regexp.MustCompile(`[^A-Za-z0-9-]`)
@@ -259,7 +260,7 @@ func runBoundedCommand(ctx context.Context, afterFn func(time.Duration) <-chan t
 	if err := cmd.Start(); err != nil {
 		_ = rErr.Close()
 		_ = wErr.Close()
-		return "no bin/telemetry.py"
+		return "no bin/factory"
 	}
 	_ = wErr.Close()
 
@@ -312,7 +313,7 @@ func runBoundedCommand(ctx context.Context, afterFn func(time.Duration) <-chan t
 }
 
 func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState agentsState, opts Options) {
-	program := filepath.Join(f.Dir, "bin", "telemetry.py")
+	program := filepath.Join(f.Dir, "bin", "factory")
 	enabled := f.TelemetryEnabled()
 	otlpTimeout := parseOTLPTimeout(f.TelemetrySetting("OTEL_EXPORTER_OTLP_TIMEOUT"))
 	afterFn := opts.After
@@ -321,20 +322,25 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 	}
 
 	if enabled {
-		emit := exec.Command(program,
-			"--emit", "log", "round.closed", "body=round closed",
-			fmt.Sprintf("i:close.worktrees.needed=%d", res.Needed),
-			fmt.Sprintf("i:close.worktrees.unneeded=%d", res.Unneeded),
-			fmt.Sprintf("i:close.worktrees.removed=%d", res.Removed),
-		)
-		emit.Stdin = nil
-		emit.Stdout = io.Discard
-		emit.Stderr = opts.Stderr
-		_ = emit.Run() // --final below meets the same cause and reports it
+		nowFn := opts.Now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		spool.EmitLog(f.Dir, spool.Log{
+			EventName: "round.closed",
+			Time:      nowFn(),
+			Body:      "round closed",
+			Severity:  "INFO",
+			Attrs: map[string]any{
+				"close.worktrees.needed":   res.Needed,
+				"close.worktrees.unneeded": res.Unneeded,
+				"close.worktrees.removed":  res.Removed,
+			},
+		}, opts.Stderr)
 	}
 
 	if daemonHoldsLock(f.Dir) {
-		if why := runBoundedCommand(ctx, afterFn, otlpTimeout+15*time.Second, program, "--stop"); why != "" {
+		if why := runBoundedCommand(ctx, afterFn, otlpTimeout+15*time.Second, program, "telemetry", "stop"); why != "" {
 			fmt.Fprintf(opts.Stderr, "close: the telemetry daemon did not stop (%s)\n", why)
 		}
 	}
@@ -345,7 +351,7 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 
 	nameOpenSessions(f, agState, opts.Stderr)
 
-	if why := runBoundedCommand(ctx, afterFn, otlpTimeout+5*time.Second, program, "--final"); why != "" {
-		fmt.Fprintf(opts.Stderr, "close: the telemetry of the round was not all exported (%s); bin/telemetry.py --once sends the rest\n", why)
+	if why := runBoundedCommand(ctx, afterFn, otlpTimeout+5*time.Second, program, "telemetry", "export", "--final"); why != "" {
+		fmt.Fprintf(opts.Stderr, "close: the telemetry of the round was not all exported (%s); bin/factory telemetry export sends the rest\n", why)
 	}
 }

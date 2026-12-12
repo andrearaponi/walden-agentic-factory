@@ -13,6 +13,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 func specifyFeature(f *fixture, dir, feat string) {
@@ -644,6 +645,10 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 	}
 
 	parse := func(line string) map[string]any {
+		rec, ok := telemetry.ParseLine([]byte(line))
+		if !ok || rec.Kind != "span" || rec.Name != "walden.approve" {
+			t.Fatalf("telemetry.ParseLine rejected walden.approve spool line: ok=%v rec=%+v\n%s", ok, rec, line)
+		}
 		var m map[string]any
 		if err := json.Unmarshal([]byte(line), &m); err != nil {
 			t.Fatalf("bad JSON: %v\n%s", err, line)
@@ -710,6 +715,7 @@ func TestChecks_R8_AC2_ApproveTelemetrySpans(t *testing.T) {
 	if err != nil || !strings.Contains(string(rawEnv), `"name":"walden.approve"`) {
 		t.Fatalf("factory.env-only approve did not emit walden.approve span: err=%v raw=%q", err, rawEnv)
 	}
+	_ = parse(strings.TrimSpace(string(rawEnv)))
 }
 
 func TestChecks_R8_AC3_ApproveRejectedNoSpan(t *testing.T) {

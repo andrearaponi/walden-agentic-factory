@@ -2,102 +2,75 @@ package notify
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
-func findScriptsDir(t *testing.T) string {
+func validateSpoolWithGo(t *testing.T, spoolPath string) {
 	t.Helper()
-	wd, err := os.Getwd()
+	raw, err := os.ReadFile(spoolPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read spool %s: %v", spoolPath, err)
 	}
-	dir := filepath.Clean(filepath.Join(wd, "..", "..", "scripts"))
-	if _, err := os.Stat(filepath.Join(dir, "telemetry_record.py")); err != nil {
-		t.Fatalf("scripts/telemetry_record.py not found at %s: %v", dir, err)
+	parsed := 0
+	for i, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		rec, ok := telemetry.ParseLine([]byte(line))
+		if !ok || rec.Kind != "log" || rec.Attrs["event.name"] != "operator.notify" {
+			t.Fatalf("telemetry.ParseLine rejected line %d: ok=%v rec=%+v raw=%q", i+1, ok, rec, line)
+		}
+		parsed++
 	}
-	return dir
-}
-
-func validateSpoolWithPython(t *testing.T, spoolPath string) {
-	t.Helper()
-	scriptsDir := findScriptsDir(t)
-	pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-		"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l.strip()]\n" +
-		"assert len(lines) >= 1, 'empty spool'\n" +
-		"for l in lines:\n" +
-		"    r = telemetry_record.parse_line(l)\n" +
-		"    assert r['kind'] == 'log' and r['attrs']['event.name'] == 'operator.notify', r\n"
-	cmd := exec.Command("python3", "-B", "-c", pyCode, scriptsDir, spoolPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("telemetry_record.py#parse_line failed: %v\n%s", err, out)
+	if parsed == 0 {
+		t.Fatalf("empty spool at %s", spoolPath)
 	}
 }
 
-func runTelemetryOnce(t *testing.T, factory, captureMode string) (logs []string) {
+func exportWithGo(t *testing.T, factory, captureMode string) (logs []string) {
 	t.Helper()
-	scriptsDir := findScriptsDir(t)
-	binDir := filepath.Join(factory, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
+	col := telemetrytest.NewCollector(t)
+	env := map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    col.URL,
+		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
+		"OTEL_SDK_DISABLED":              "",
+		"FACTORY_OTEL_CAPTURE":           captureMode,
 	}
-	matches, err := filepath.Glob(filepath.Join(scriptsDir, "telemetry*.py"))
-	if err != nil {
-		t.Fatal(err)
+	if err := telemetry.ExportPass(context.Background(), factory, false, telemetry.Options{
+		LookupEnv: func(k string) (string, bool) {
+			v, ok := env[k]
+			return v, ok
+		},
+		Sources: []telemetry.Source{},
+	}); err != nil {
+		t.Fatalf("telemetry.ExportPass (%s) failed: %v", captureMode, err)
 	}
-	for _, src := range matches {
-		data, err := os.ReadFile(src)
-		if err != nil {
-			t.Fatal(err)
+	for _, req := range col.Requests() {
+		if req.Path == "/v1/logs" {
+			logs = append(logs, string(req.RawBody))
 		}
-		if err := os.WriteFile(filepath.Join(binDir, filepath.Base(src)), data, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if r.URL.Path == "/v1/logs" {
-			mu.Lock()
-			logs = append(logs, string(body))
-			mu.Unlock()
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{}"))
-	}))
-	defer srv.Close()
-
-	cmd := exec.Command("python3", "-B", filepath.Join(binDir, "telemetry.py"), "--once")
-	cmd.Env = append(os.Environ(),
-		"PYTHONDONTWRITEBYTECODE=1",
-		"OTEL_EXPORTER_OTLP_ENDPOINT="+srv.URL,
-		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
-		"OTEL_SDK_DISABLED=",
-		"FACTORY_OTEL_CAPTURE="+captureMode,
-	)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("telemetry.py --once (%s) failed: %v\n%s", captureMode, err, out)
 	}
 	return logs
 }
 
-func TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract(t *testing.T) {
+func TestNotify_R6_AC1_SpoolRecordInProcessAndGoContract(t *testing.T) {
 	isolateNotifyEnv(t)
 	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("PATH", "")
 
 	var hits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -113,13 +86,13 @@ func TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Sentinel bin/telemetry.py that fails if spawned as a subprocess.
+	// Sentinel bin/factory that fails if spawned as a subprocess.
 	binDir := filepath.Join(fac, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	subMarker := filepath.Join(fac, "telemetry-subprocess-called")
-	if err := os.WriteFile(filepath.Join(binDir, "telemetry.py"), []byte("#!/bin/sh\ntouch '"+subMarker+"'\nexit 99\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "factory"), []byte("#!/bin/sh\n: > '"+subMarker+"'\nexit 99\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +141,7 @@ func TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract(t *testing.T) {
 		t.Fatalf("expected 0 HTTP requests during Send, got %d", hits.Load())
 	}
 	if _, err := os.Stat(subMarker); !os.IsNotExist(err) {
-		t.Fatalf("bin/telemetry.py subprocess was invoked")
+		t.Fatalf("bin/factory subprocess was invoked")
 	}
 
 	spoolPath := filepath.Join(fac, "state", "telemetry", "events.jsonl")
@@ -200,14 +173,13 @@ func TestNotify_R6_AC1_SpoolRecordInProcessAndPythonContract(t *testing.T) {
 		t.Fatalf("operator.notify must omit factory.item.id, got %+v", attrs)
 	}
 
-	// Restore cwd before running python scripts relative to repo.
 	if err := os.Chdir(origWD); err != nil {
 		t.Fatal(err)
 	}
-	validateSpoolWithPython(t, spoolPath)
-	logs := runTelemetryOnce(t, fac, "full")
+	validateSpoolWithGo(t, spoolPath)
+	logs := exportWithGo(t, fac, "full")
 	if len(logs) == 0 || !strings.Contains(strings.Join(logs, "\n"), "operator.notify") {
-		t.Fatalf("telemetry.py --once did not export operator.notify: %v", logs)
+		t.Fatalf("telemetry.ExportPass did not export operator.notify: %v", logs)
 	}
 }
 
@@ -241,7 +213,7 @@ func TestNotify_R6_AC2_ContentBodyOnlyAndCaptureModes(t *testing.T) {
 			t.Fatalf("content = %+v, want {notify.body: %q}", content, marker)
 		}
 
-		logs := runTelemetryOnce(t, fac, mode)
+		logs := exportWithGo(t, fac, mode)
 		joined := strings.Join(logs, "\n")
 		if mode == "metadata" && strings.Contains(joined, marker) {
 			t.Fatalf("metadata export must omit marker, got:\n%s", joined)
@@ -282,7 +254,7 @@ func TestNotify_R6_AC3_EmptyBodyOmitsContentKey(t *testing.T) {
 		if strings.Contains(string(raw), `"content"`) {
 			t.Fatalf("%s spool line must omit content key: %s", tc.name, string(raw))
 		}
-		validateSpoolWithPython(t, spoolPath)
+		validateSpoolWithGo(t, spoolPath)
 	}
 }
 
@@ -315,6 +287,7 @@ func TestNotify_R6_AC4_DisabledTelemetryNoOp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateNotifyEnv(t)
 			t.Setenv("HERDR_ENV", "1")
+			t.Setenv("PATH", "")
 			tc.setEnv(t)
 
 			// Case A: state/telemetry/ missing -> stays missing.
@@ -327,7 +300,7 @@ func TestNotify_R6_AC4_DisabledTelemetryNoOp(t *testing.T) {
 				t.Fatal(err)
 			}
 			subMarker := filepath.Join(fac1, "sub-called")
-			if err := os.WriteFile(filepath.Join(binDir, "telemetry.py"), []byte("#!/bin/sh\ntouch '"+subMarker+"'\nexit 99\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(binDir, "factory"), []byte("#!/bin/sh\n: > '"+subMarker+"'\nexit 99\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			if err := Send(Options{
@@ -340,7 +313,7 @@ func TestNotify_R6_AC4_DisabledTelemetryNoOp(t *testing.T) {
 				t.Fatalf("state/telemetry created while disabled")
 			}
 			if _, err := os.Stat(subMarker); !os.IsNotExist(err) {
-				t.Fatalf("telemetry.py subprocess started while disabled")
+				t.Fatalf("bin/factory subprocess started while disabled")
 			}
 
 			// Case B: existing events.jsonl stays unchanged.

@@ -304,7 +304,7 @@ func TestSetup_R7_AC4_PlaceholderRestorationEncodingAndRoundTrip(t *testing.T) {
 }
 
 func TestSetup_R7_AC5_OwnFilesDiscoverySymlinksAndRefusedOwn(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	exe := fakeExe(t, "bin")
 	from := makeSampleRound(t, skill, "r-own", "o1")
 
@@ -355,7 +355,7 @@ func TestSetup_R7_AC5_OwnFilesDiscoverySymlinksAndRefusedOwn(t *testing.T) {
 			t.Fatalf("expected own file %s taken", want)
 		}
 	}
-	for _, omit := range []string{"docs/.hidden", "docs/__pycache__/a.pyc", "bin/sub/nested.sh", "bin/factory", "bin/telemetry.py", "bin/status.py", "docs/key.pem", "docs/huge.dat"} {
+	for _, omit := range []string{"docs/.hidden", "docs/__pycache__/a.pyc", "bin/sub/nested.sh", "bin/factory", "bin/tool.sh", "bin/status.py", "docs/key.pem", "docs/huge.dat"} {
 		if _, err := os.Lstat(filepath.Join(prod, "factory", filepath.FromSlash(omit))); !os.IsNotExist(err) {
 			t.Fatalf("file %s should not be taken", omit)
 		}
@@ -443,7 +443,7 @@ func TestSetup_R7_AC5_OwnFilesDiscoverySymlinksAndRefusedOwn(t *testing.T) {
 }
 
 func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	exe := fakeExe(t, "bin")
 	from := makeSampleRound(t, skill, "r-refuse", "rf")
 	prod := makeProductFromSkill(t, skill)
@@ -455,7 +455,7 @@ func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(from, "state", "panes.tsv"), []byte("p\n"), 0o644)
 	_ = os.MkdirAll(filepath.Join(from, "wt", "r"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "wt", "r", "a.txt"), []byte("w\n"), 0o644)
-	_ = os.MkdirAll(filepath.Join(from, "bin", "telemetry.py"), 0o755)
+	_ = os.MkdirAll(filepath.Join(from, "bin", "tool.sh"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "docs_valid.md"), []byte("valid\n"), 0o644)
 	// 300 KB private key file.
 	key300 := append(bytes.Repeat([]byte("x"), 300*1024), []byte("\n-----BEGIN PRIVATE KEY-----\n")...)
@@ -477,7 +477,7 @@ func TestSetup_R7_AC6_TakeRefusalsAndAllOrNothing(t *testing.T) {
 	badPaths := []string{
 		"retro.md",             // wrong case
 		"Roles/spec.md",        // wrong case
-		"Bin/telemetry.py",     // wrong case
+		"Bin/factory",          // wrong case
 		"State/panes.tsv",      // wrong case
 		"../outside",           // traversal
 		"/etc/passwd",          // absolute
@@ -587,7 +587,7 @@ func TestSetup_R7_AC7_TakeUnchangedTemplateNoOp(t *testing.T) {
 }
 
 func TestSetup_R7_AC8_TakeUpdateExistingFiles(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	exe := fakeExe(t, "bin")
 	from := makeSampleRound(t, skill, "r-upd", "u1")
 	prod := makeProductFromSkill(t, skill)
@@ -640,7 +640,7 @@ func TestSetup_R7_AC8_TakeUpdateExistingFiles(t *testing.T) {
 	// Still refuses skill scripts, RETRO.md, and private keys even with --update.
 	_ = os.WriteFile(filepath.Join(from, "RETRO.md"), []byte("r\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(from, "hooks", "key.sh"), []byte("-----BEGIN EC PRIVATE KEY-----\n"), 0o644)
-	for _, bad := range []string{"bin/telemetry.py", "RETRO.md", "hooks/key.sh"} {
+	for _, bad := range []string{"bin/tool.sh", "RETRO.md", "hooks/key.sh"} {
 		if err := Run(Options{Mode: ModeTake, Product: prod, From: from, Take: []string{bad}, TakeUpdate: true, Skill: skill, Executable: exe}); err == nil {
 			t.Fatalf("--take --update should still refuse %s", bad)
 		}
@@ -727,7 +727,7 @@ func TestSetup_R7_AC10_TransactionalRollbackOnWriteFailure(t *testing.T) {
 }
 
 func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	// Use a multi-line roles/spec.md template so modifying + adding lines exercises the LCS DP loop.
 	_ = os.WriteFile(filepath.Join(skill, "assets", "factory", "roles", "spec.md"), []byte("Header\nSpec role for {{NAME}}\nMiddle\nFooter\n"), 0o644)
 	exe := fakeExe(t, "bin")
@@ -756,8 +756,8 @@ func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 	}
 	// Differing template (roles/spec.md): replace one line and insert another around a shared Middle line (+2 -1 via LCS).
 	_ = os.WriteFile(filepath.Join(from, "roles", "spec.md"), []byte("Header\nModified spec\nMiddle\nAdded line\nFooter\n"), 0o644)
-	// Changed skill script (bin/telemetry.py) AND modified bin/factory (must be excluded!).
-	_ = os.WriteFile(filepath.Join(from, "bin", "telemetry.py"), []byte("#!/bin/sh\necho changed\n"), 0o755)
+	// Changed skill script (bin/tool.sh) AND modified bin/factory (must be excluded!).
+	_ = os.WriteFile(filepath.Join(from, "bin", "tool.sh"), []byte("#!/bin/sh\necho changed\n"), 0o755)
 	_ = os.WriteFile(filepath.Join(from, "bin", "factory"), []byte("different-binary"), 0o755)
 	// Also put scripts/factory in synthetic skill to prove changedScripts ignores bin/factory even when scripts/factory exists!
 	_ = os.WriteFile(filepath.Join(skill, "scripts", "factory"), []byte("installed-binary"), 0o755)
@@ -789,7 +789,7 @@ func TestSetup_R7_AC11_AdoptionReport(t *testing.T) {
 		"the plan names files of this machine outside the folder of the round: ~/external.cfg",
 		"roles/spec.md (+2 -1)",
 		"To take one: factory init --take <path> --from " + from + " --product " + prod,
-		"the round has these scripts otherwise than the skill has them now: bin/telemetry.py",
+		"the round has these scripts otherwise than the skill has them now: bin/tool.sh",
 		"not read: board/, tmp/, tools/, state/ and wt/",
 	} {
 		if !strings.Contains(rep, want) {

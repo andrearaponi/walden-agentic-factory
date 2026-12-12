@@ -1,20 +1,23 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T21:15:42Z
-last_modified: 2026-12-09T21:15:42Z
-approved_fingerprint: sha256:4b52f9f93a560a87efd8536152913992a01e9fcfa485abfb2bea562ef907c04b
-source_requirements_approved_at: 2026-12-09T20:24:36Z
-source_requirements_fingerprint: sha256:b735d914fa587abb1790d6d00902e1079b83214a232a7b48fccbd396c44f1c88
+approved_at: 2026-12-11T23:10:57Z
+last_modified: 2026-12-11T23:10:57Z
+approved_fingerprint: sha256:f09df4b152efa9b6a2947887a54ba3baf88d8784829de0a60b2022cd4a21be87
+source_requirements_approved_at: 2026-12-11T21:29:14Z
+source_requirements_fingerprint: sha256:fe8e11aff36b576422c53406b1e3c4690c91802f0ba93ee12102210677131523
 ---
 
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Architecture
 
 This feature adds three internal Go packages (`internal/round`, `internal/status`, and `internal/web`), wires `factory status` and `factory view` into `internal/cli`, fixes `internal/herdr.CLI.Agents` to preserve `Agent.Status`, and adds `git.HeadCommit` in `internal/git`. It uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts and moves the exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/{events.jsonl,cursors.json,daemon.lock,daemon.pid,last.json}` file formats read by `internal/status/telemetry.go` (`R4.AC4`–`R4.AC6`) unchanged. No code or test files of `internal/round`, `internal/status`, `internal/web`, or `internal/cli/status*`/`view*` change; the existing architecture, testability matrix, and proofs stand unchanged.
 
 ### Package layout and boundaries
 

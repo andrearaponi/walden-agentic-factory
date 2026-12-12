@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# servers.test.sh — the two HTTP servers of this repository, bin/factory view and
-# tests/mock-collector.py, are ready without asking a resolver for the name of their address.
-# The server of Python's standard library asks before it is ready (socket.getfqdn). On the
-# macOS runners of CI that answer took 35 seconds: the tests gave up on every mock collector,
-# and the job ran into its time limit.
+# servers.test.sh — bin/factory view is ready without asking a resolver for the name of
+# its address. On the macOS runners of CI a reverse lookup took 35 seconds before a local
+# HTTP server answered.
 # shellcheck disable=SC1091
 . "$(dirname "$0")/lib.sh"
 new_factory
@@ -31,14 +29,6 @@ asked() { tr '\n' ';' < "$RESOLVER_ASKED"; }
 # The contrast: the stand-in is in force, so an empty file below means that nobody asked.
 PYTHONPATH="$SCRATCH/resolver" python3 -B -c 'import socket; socket.getfqdn("127.0.0.1")'
 expect_eq "contrast: the stand-in for the resolver writes down who asks" "$(asked)" "getfqdn 127.0.0.1;"
-
-: > "$RESOLVER_ASKED"
-mkdir -p "$SCRATCH/mock"
-PYTHONPATH="$SCRATCH/resolver" python3 -B "$TESTS/mock-collector.py" "$SCRATCH/mock" > "$SCRATCH/mock.log" 2>&1 &
-BG_PIDS="$BG_PIDS $!"
-if wait_for "$SCRATCH/mock/port"; then pass "the mock collector of the tests starts"
-else fail "the mock collector of the tests starts" "$(cat "$SCRATCH/mock.log")"; fi
-expect_eq "and asks no resolver for the name of its address" "$(asked)" ""
 
 : > "$RESOLVER_ASKED"
 env -u HERDR_ENV PYTHONPATH="$SCRATCH/resolver" "$F/bin/factory" view --port 0 > "$SCRATCH/view.out" 2>&1 &

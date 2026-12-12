@@ -1,0 +1,4933 @@
+[
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "83d738bb32b08880",
+                  "name": "item.phase",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795168890000000000",
+                  "endTimeUnixNano": "1795168950000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "queued"
+                      }
+                    },
+                    {
+                      "key": "factory.item.next_phase",
+                      "value": {
+                        "stringValue": "spec"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase.entry_seen",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fc2f6b2575168d1c",
+                  "name": "item.phase",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795168950000000000",
+                  "endTimeUnixNano": "1795169730000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "spec"
+                      }
+                    },
+                    {
+                      "key": "factory.item.next_phase",
+                      "value": {
+                        "stringValue": "round_0"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase.entry_seen",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "9a32e9cdfb015dcc",
+                  "name": "item.phase",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795169730000000000",
+                  "endTimeUnixNano": "1795170030000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "round_0"
+                      }
+                    },
+                    {
+                      "key": "factory.item.next_phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase.entry_seen",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "1111111111111111",
+                  "name": "lock.run",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170060000000000",
+                  "endTimeUnixNano": "1795170062000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {
+                    "code": 1
+                  },
+                  "attributes": [
+                    {
+                      "key": "lock.resource",
+                      "value": {
+                        "stringValue": "suite"
+                      }
+                    },
+                    {
+                      "key": "lock.outcome",
+                      "value": {
+                        "stringValue": "ok"
+                      }
+                    },
+                    {
+                      "key": "wait_ms",
+                      "value": {
+                        "intValue": "500"
+                      }
+                    },
+                    {
+                      "key": "hold_ms",
+                      "value": {
+                        "intValue": "1500"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "command",
+                      "value": {
+                        "stringValue": "check --dir <factory>/wt/app/feat --auth Bearer [REDACTED]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "2222222222222222",
+                  "name": "walden.approve",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170063000000000",
+                  "endTimeUnixNano": "1795170064000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {
+                    "code": 1
+                  },
+                  "attributes": [
+                    {
+                      "key": "walden.phase",
+                      "value": {
+                        "stringValue": "design"
+                      }
+                    },
+                    {
+                      "key": "walden.feature",
+                      "value": {
+                        "stringValue": "feat"
+                      }
+                    },
+                    {
+                      "key": "walden.outcome",
+                      "value": {
+                        "stringValue": "approved"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "3333333333333333",
+                  "name": "delivery.preflight",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170065000000000",
+                  "endTimeUnixNano": "1795170066000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {
+                    "code": 1
+                  },
+                  "attributes": [
+                    {
+                      "key": "preflight.outcome",
+                      "value": {
+                        "stringValue": "ok"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/logs",
+    "body": {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "1795169100000000000",
+                  "observedTimeUnixNano": "1795169100000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "question 1"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "operator.question"
+                      }
+                    },
+                    {
+                      "key": "operator.question.number",
+                      "value": {
+                        "stringValue": "1"
+                      }
+                    },
+                    {
+                      "key": "operator.question.blocking",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "operator.question.by_default",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "spec"
+                      }
+                    },
+                    {
+                      "key": "operator.question.text",
+                      "value": {
+                        "stringValue": "for operator: Which format? Options: A; B. Recommended: A, because clear. Risk: low. Waiting behind it: A."
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fc2f6b2575168d1c"
+                },
+                {
+                  "timeUnixNano": "1795169160000000000",
+                  "observedTimeUnixNano": "1795169160000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "question 2"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "operator.question"
+                      }
+                    },
+                    {
+                      "key": "operator.question.number",
+                      "value": {
+                        "stringValue": "2"
+                      }
+                    },
+                    {
+                      "key": "operator.question.blocking",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "operator.question.by_default",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "spec"
+                      }
+                    },
+                    {
+                      "key": "operator.question.text",
+                      "value": {
+                        "stringValue": "for assistant: Which label? Options: foo; bar. Recommended: foo, because reversible. Decided by default: foo. Risk: low."
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fc2f6b2575168d1c"
+                },
+                {
+                  "timeUnixNano": "1795169400000000000",
+                  "observedTimeUnixNano": "1795169400000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "decision of question 1"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "operator.decision"
+                      }
+                    },
+                    {
+                      "key": "operator.question.number",
+                      "value": {
+                        "stringValue": "1"
+                      }
+                    },
+                    {
+                      "key": "wait_seconds",
+                      "value": {
+                        "intValue": "300"
+                      }
+                    },
+                    {
+                      "key": "operator.decision.outcome",
+                      "value": {
+                        "stringValue": "as recommended"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "spec"
+                      }
+                    },
+                    {
+                      "key": "operator.decision.text",
+                      "value": {
+                        "stringValue": "question 1 (asked 2026-11-20 10:05): A (as recommended)"
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fc2f6b2575168d1c"
+                },
+                {
+                  "timeUnixNano": "1795169460000000000",
+                  "observedTimeUnixNano": "1795169460000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "operator.decision"
+                      }
+                    },
+                    {
+                      "key": "operator.decision.text",
+                      "value": {
+                        "stringValue": "Keep default layout"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                },
+                {
+                  "timeUnixNano": "1795169790000000000",
+                  "observedTimeUnixNano": "1795169790000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "finding 0.1 opened"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "review.finding.opened"
+                      }
+                    },
+                    {
+                      "key": "review.finding.id",
+                      "value": {
+                        "stringValue": "0.1"
+                      }
+                    },
+                    {
+                      "key": "review.finding.severity",
+                      "value": {
+                        "stringValue": "minor"
+                      }
+                    },
+                    {
+                      "key": "review.finding.owner",
+                      "value": {
+                        "stringValue": "t-spec"
+                      }
+                    },
+                    {
+                      "key": "review.finding.state",
+                      "value": {
+                        "stringValue": "open"
+                      }
+                    },
+                    {
+                      "key": "review.round",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "round_0"
+                      }
+                    },
+                    {
+                      "key": "review.finding.text",
+                      "value": {
+                        "stringValue": "Clarify schema"
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "9a32e9cdfb015dcc"
+                },
+                {
+                  "timeUnixNano": "1795169910000000000",
+                  "observedTimeUnixNano": "1795169910000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "finding 0.1 closed"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "review.finding.closed"
+                      }
+                    },
+                    {
+                      "key": "review.finding.id",
+                      "value": {
+                        "stringValue": "0.1"
+                      }
+                    },
+                    {
+                      "key": "review.finding.severity",
+                      "value": {
+                        "stringValue": "minor"
+                      }
+                    },
+                    {
+                      "key": "review.finding.owner",
+                      "value": {
+                        "stringValue": "t-spec"
+                      }
+                    },
+                    {
+                      "key": "review.finding.state",
+                      "value": {
+                        "stringValue": "closed"
+                      }
+                    },
+                    {
+                      "key": "review.round",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "review.finding.resolution_seconds",
+                      "value": {
+                        "intValue": "120"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "round_0"
+                      }
+                    },
+                    {
+                      "key": "review.finding.text",
+                      "value": {
+                        "stringValue": "Clarify schema"
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "9a32e9cdfb015dcc"
+                },
+                {
+                  "timeUnixNano": "1795169940000000000",
+                  "observedTimeUnixNano": "1795169940000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "signal from t-spec"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "retro.signal"
+                      }
+                    },
+                    {
+                      "key": "retro.who",
+                      "value": {
+                        "stringValue": "t-spec"
+                      }
+                    },
+                    {
+                      "key": "retro.source",
+                      "value": {
+                        "stringValue": "board/A"
+                      }
+                    },
+                    {
+                      "key": "retro.fact",
+                      "value": {
+                        "stringValue": "Schema check passed"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                },
+                {
+                  "timeUnixNano": "1795170020000000000",
+                  "observedTimeUnixNano": "1795170020000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "commit 5fb2d53220fd"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "factory.git.commit"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.revision",
+                      "value": {
+                        "stringValue": "5fb2d53220fd616370952127f98d9863e22dabae"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.name",
+                      "value": {
+                        "stringValue": "feat"
+                      }
+                    },
+                    {
+                      "key": "worktree",
+                      "value": {
+                        "stringValue": "<factory>/wt/app/feat"
+                      }
+                    },
+                    {
+                      "key": "factory.git.merge",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "factory.git.files_changed",
+                      "value": {
+                        "intValue": "2"
+                      }
+                    },
+                    {
+                      "key": "factory.git.lines_added",
+                      "value": {
+                        "intValue": "4"
+                      }
+                    },
+                    {
+                      "key": "factory.git.lines_deleted",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.git.subject",
+                      "value": {
+                        "stringValue": "Add parity schema file"
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0"
+                },
+                {
+                  "timeUnixNano": "1795170062500000000",
+                  "observedTimeUnixNano": "1795170062500000000",
+                  "severityText": "WARN",
+                  "severityNumber": 13,
+                  "body": {
+                    "stringValue": "lock incident on suite"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "lock.incident"
+                      }
+                    },
+                    {
+                      "key": "lock.resource",
+                      "value": {
+                        "stringValue": "suite"
+                      }
+                    },
+                    {
+                      "key": "lock.incident.kind",
+                      "value": {
+                        "stringValue": "dirty"
+                      }
+                    },
+                    {
+                      "key": "lock.incident.detail",
+                      "value": {
+                        "stringValue": "post script failed"
+                      }
+                    }
+                  ],
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "1111111111111111"
+                },
+                {
+                  "timeUnixNano": "1795170067000000000",
+                  "observedTimeUnixNano": "1795170067000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "operator notify"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "operator.notify"
+                      }
+                    },
+                    {
+                      "key": "notify.title",
+                      "value": {
+                        "stringValue": "Decision needed"
+                      }
+                    },
+                    {
+                      "key": "notify.body",
+                      "value": {
+                        "stringValue": "Check option A"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                },
+                {
+                  "timeUnixNano": "1795170068000000000",
+                  "observedTimeUnixNano": "1795170068000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "agent started"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "agent.lifecycle"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.lifecycle.event",
+                      "value": {
+                        "stringValue": "started"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                },
+                {
+                  "timeUnixNano": "1795170069000000000",
+                  "observedTimeUnixNano": "1795170069000000000",
+                  "severityText": "INFO",
+                  "severityNumber": 9,
+                  "body": {
+                    "stringValue": "round closed"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "round.closed"
+                      }
+                    },
+                    {
+                      "key": "round.outcome",
+                      "value": {
+                        "stringValue": "closed"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                },
+                {
+                  "timeUnixNano": "1795170070000000000",
+                  "observedTimeUnixNano": "1795170070000000000",
+                  "severityText": "WARN",
+                  "severityNumber": 13,
+                  "body": {
+                    "stringValue": "suite is dirty"
+                  },
+                  "attributes": [
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "factory.attention"
+                      }
+                    },
+                    {
+                      "key": "attention.kind",
+                      "value": {
+                        "stringValue": "dirty_lock"
+                      }
+                    },
+                    {
+                      "key": "attention.text",
+                      "value": {
+                        "stringValue": "suite is dirty"
+                      }
+                    }
+                  ],
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/metrics",
+    "body": {
+      "resourceMetrics": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeMetrics": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "metrics": [
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168890000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "queued"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168890000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168890000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168950000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168950000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168950000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795168950000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "queued"
+                            }
+                          }
+                        ],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169130000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169130000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169130000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169190000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169190000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169190000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169430000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169430000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169430000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169490000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169490000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169490000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169730000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "round_0"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169730000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169730000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169730000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "spec"
+                            }
+                          }
+                        ],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169790000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "round_0"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169790000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169790000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169910000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "round_0"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169910000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169910000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169970000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "round_0"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169970000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795169970000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170030000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "implementation"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170030000000000",
+                        "attributes": [],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.questions.non_blocking",
+                  "unit": "{question}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170030000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.items",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170030000000000",
+                        "attributes": [
+                          {
+                            "key": "factory.item.phase",
+                            "value": {
+                              "stringValue": "round_0"
+                            }
+                          }
+                        ],
+                        "asInt": "0"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.agents",
+                  "unit": "{agent}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170070000000000",
+                        "attributes": [
+                          {
+                            "key": "agent.role",
+                            "value": {
+                              "stringValue": "implementer"
+                            }
+                          },
+                          {
+                            "key": "agent.status",
+                            "value": {
+                              "stringValue": "idle"
+                            }
+                          }
+                        ],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.lock.held_seconds",
+                  "unit": "s",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170070000000000",
+                        "attributes": [
+                          {
+                            "key": "lock.resource",
+                            "value": {
+                              "stringValue": "suite"
+                            }
+                          }
+                        ],
+                        "asDouble": 1.5
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.disk.free_gb",
+                  "unit": "GiBy",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170070000000000",
+                        "attributes": [],
+                        "asDouble": 42.5
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.disk.min_free_gb",
+                  "unit": "GiBy",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170070000000000",
+                        "attributes": [],
+                        "asDouble": 5.0
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.attention.count",
+                  "unit": "{item}",
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "timeUnixNano": "1795170070000000000",
+                        "attributes": [],
+                        "asInt": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.lock.wait.duration",
+                  "unit": "s",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170060000000000",
+                        "timeUnixNano": "1795170062000000000",
+                        "count": "1",
+                        "sum": 0.5,
+                        "min": 0.5,
+                        "max": 0.5,
+                        "bucketCounts": [
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          0.1,
+                          1,
+                          5,
+                          15,
+                          30,
+                          60,
+                          120,
+                          300,
+                          600,
+                          900,
+                          1800,
+                          3600
+                        ],
+                        "attributes": [
+                          {
+                            "key": "lock.resource",
+                            "value": {
+                              "stringValue": "suite"
+                            }
+                          },
+                          {
+                            "key": "lock.outcome",
+                            "value": {
+                              "stringValue": "ok"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.lock.held.duration",
+                  "unit": "s",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170060000000000",
+                        "timeUnixNano": "1795170062000000000",
+                        "count": "1",
+                        "sum": 1.5,
+                        "min": 1.5,
+                        "max": 1.5,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          0.1,
+                          1,
+                          5,
+                          15,
+                          30,
+                          60,
+                          120,
+                          300,
+                          600,
+                          900,
+                          1800,
+                          3600
+                        ],
+                        "attributes": [
+                          {
+                            "key": "lock.resource",
+                            "value": {
+                              "stringValue": "suite"
+                            }
+                          },
+                          {
+                            "key": "lock.outcome",
+                            "value": {
+                              "stringValue": "ok"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.code.lines_added",
+                  "unit": "{line}",
+                  "sum": {
+                    "aggregationTemporality": 1,
+                    "isMonotonic": true,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170020000000000",
+                        "timeUnixNano": "1795170020001000000",
+                        "asInt": "4",
+                        "attributes": [
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.code.lines_deleted",
+                  "unit": "{line}",
+                  "sum": {
+                    "aggregationTemporality": 1,
+                    "isMonotonic": true,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170020000000000",
+                        "timeUnixNano": "1795170020001000000",
+                        "asInt": "0",
+                        "attributes": [
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.code.files_changed",
+                  "unit": "{file}",
+                  "sum": {
+                    "aggregationTemporality": 1,
+                    "isMonotonic": true,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170020000000000",
+                        "timeUnixNano": "1795170020001000000",
+                        "asInt": "2",
+                        "attributes": [
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "e5d59693c2cb9dfe",
+                  "name": "gen_ai.chat",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170072000000000",
+                  "endTimeUnixNano": "1795170076000000000",
+                  "parentSpanId": "fa5b9a6646a974ca",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "c-model"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "c-model"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.id",
+                      "value": {
+                        "stringValue": "cc-msg-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-cc-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "100"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "30"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "15"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "5"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "claude"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p4"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "path"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "factory.prompt",
+                      "value": {
+                        "stringValue": "Please review the updated module."
+                      }
+                    },
+                    {
+                      "key": "factory.completion",
+                      "value": {
+                        "stringValue": "Inspecting module."
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "718bd9a2a174039b",
+                  "name": "agent.tool_call",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170076000000000",
+                  "endTimeUnixNano": "1795170078000000000",
+                  "parentSpanId": "fa5b9a6646a974ca",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "cc-tu-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "Read"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "claude"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p4"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "path"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"file_path\":\"<factory>/wt/app/feat/README.md\"}"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.result",
+                      "value": {
+                        "stringValue": "module docs"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "cb3b46c0c79b5aaf",
+                  "name": "agent.tool_call",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170076000000000",
+                  "endTimeUnixNano": "1795170078000000000",
+                  "parentSpanId": "fa5b9a6646a974ca",
+                  "status": {
+                    "code": 2,
+                    "message": "failed credential [REDACTED]"
+                  },
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "cc-tu-2"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "Bash"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "claude"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p4"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "path"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.cmd.kind",
+                      "value": {
+                        "stringValue": "lock"
+                      }
+                    },
+                    {
+                      "key": "error.type",
+                      "value": {
+                        "stringValue": "command_exit_nonzero"
+                      }
+                    },
+                    {
+                      "key": "factory.tool.timed_out",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "process.exit_code",
+                      "value": {
+                        "intValue": "1"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"command\":\"bin/factory lock fmt -- false\"}"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.result",
+                      "value": {
+                        "stringValue": "Exit code 1\nfailed credential [REDACTED]"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fa5b9a6646a974ca",
+                  "name": "agent.turn",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170072000000000",
+                  "endTimeUnixNano": "1795170078000000000",
+                  "parentSpanId": "ddb78b1bbccc07c1",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-cc-1"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "claude"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p4"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "path"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    }
+                  ],
+                  "links": [
+                    {
+                      "traceId": "a3e7b8983b969d5f8a14bef3a60c4844",
+                      "spanId": "e26789cdad530f84"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/metrics",
+    "body": {
+      "resourceMetrics": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeMetrics": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "metrics": [
+                {
+                  "name": "gen_ai.client.token.usage",
+                  "unit": "{token}",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170072000000000",
+                        "timeUnixNano": "1795170076000000000",
+                        "count": "1",
+                        "sum": 5,
+                        "min": 5,
+                        "max": 5,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "c-model"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "cache_creation"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170072000000000",
+                        "timeUnixNano": "1795170076000000000",
+                        "count": "1",
+                        "sum": 15,
+                        "min": 15,
+                        "max": 15,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "c-model"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "cache_read"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170072000000000",
+                        "timeUnixNano": "1795170076000000000",
+                        "count": "1",
+                        "sum": 100,
+                        "min": 100,
+                        "max": 100,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "c-model"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "input"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170072000000000",
+                        "timeUnixNano": "1795170076000000000",
+                        "count": "1",
+                        "sum": 30,
+                        "min": 30,
+                        "max": 30,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "c-model"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "output"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "gen_ai.client.operation.duration",
+                  "unit": "s",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170072000000000",
+                        "timeUnixNano": "1795170076000000000",
+                        "count": "1",
+                        "sum": 4.0,
+                        "min": 4.0,
+                        "max": 4.0,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          0.01,
+                          0.02,
+                          0.04,
+                          0.08,
+                          0.16,
+                          0.32,
+                          0.64,
+                          1.28,
+                          2.56,
+                          5.12,
+                          10.24,
+                          20.48,
+                          40.96,
+                          81.92
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "c-model"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "9a266cc0a18d5d8a",
+                  "name": "gen_ai.chat",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170065000000000",
+                  "endTimeUnixNano": "1795170069000000000",
+                  "parentSpanId": "26bf0bfb48b7ed9e",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "p-one"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "m-one"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "m-one"
+                      }
+                    },
+                    {
+                      "key": "factory.model.inferred",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-pi-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "150"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "45"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "20"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "10"
+                      }
+                    },
+                    {
+                      "key": "factory.cost.estimated_usd",
+                      "value": {
+                        "doubleValue": 0.0125
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "factory.prompt",
+                      "value": {
+                        "stringValue": "Item A: implement schema changes in <factory>/wt/app/feat and check ~/notes.txt"
+                      }
+                    },
+                    {
+                      "key": "factory.thinking",
+                      "value": {
+                        "stringValue": "alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta alpha beta gamma delta a"
+                      }
+                    },
+                    {
+                      "key": "factory.completion",
+                      "value": {
+                        "stringValue": "Checking files and dispatching."
+                      }
+                    },
+                    {
+                      "key": "truncated",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "factory.attr.truncated_fields",
+                      "value": {
+                        "arrayValue": {
+                          "values": [
+                            {
+                              "stringValue": "factory.thinking"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "key": "factory.attr.factory.thinking.original_bytes",
+                      "value": {
+                        "intValue": "2529"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "5c4ffcacb5ecd5f9",
+                  "name": "agent.tool_call",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170065800000000",
+                  "endTimeUnixNano": "1795170066000000000",
+                  "parentSpanId": "26bf0bfb48b7ed9e",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "pi-tc-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "read"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.skill.name",
+                      "value": {
+                        "stringValue": "walden"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"path\":\"<factory>/skills/walden/SKILL.md\"}"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.result",
+                      "value": {
+                        "stringValue": "skill body"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "13668b3ffb58c19b",
+                  "name": "agent.tool_call",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170067500000000",
+                  "endTimeUnixNano": "1795170068000000000",
+                  "parentSpanId": "26bf0bfb48b7ed9e",
+                  "status": {
+                    "code": 2,
+                    "message": "theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta thet"
+                  },
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "pi-tc-2"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "bash"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.cmd.kind",
+                      "value": {
+                        "stringValue": "other"
+                      }
+                    },
+                    {
+                      "key": "error.type",
+                      "value": {
+                        "stringValue": "unknown"
+                      }
+                    },
+                    {
+                      "key": "factory.tool.timed_out",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"command\":\"echo omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma kappa omega sigma"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.result",
+                      "value": {
+                        "stringValue": "Process exited with code 2\ntheta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta theta lambda zeta t"
+                      }
+                    },
+                    {
+                      "key": "truncated",
+                      "value": {
+                        "boolValue": true
+                      }
+                    },
+                    {
+                      "key": "factory.attr.truncated_fields",
+                      "value": {
+                        "arrayValue": {
+                          "values": [
+                            {
+                              "stringValue": "gen_ai.tool.call.arguments"
+                            },
+                            {
+                              "stringValue": "gen_ai.tool.call.result"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "key": "factory.attr.gen_ai.tool.call.arguments.original_bytes",
+                      "value": {
+                        "intValue": "4518"
+                      }
+                    },
+                    {
+                      "key": "factory.attr.gen_ai.tool.call.result.original_bytes",
+                      "value": {
+                        "intValue": "4526"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "fb8023fd26e6c1f4",
+                  "name": "agent.tool_call",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170070000000000",
+                  "endTimeUnixNano": "1795170075000000000",
+                  "parentSpanId": "26bf0bfb48b7ed9e",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "pi-tc-3"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "bash"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.cmd.kind",
+                      "value": {
+                        "stringValue": "herdr"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"command\":\"herdr agent prompt t-reviewer \\\"Review feat\\\"\"}"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.result",
+                      "value": {
+                        "stringValue": "dispatched"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "93cf49cbfe7ac325",
+                  "name": "agent.compaction",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170075000000000",
+                  "endTimeUnixNano": "1795170080000000000",
+                  "parentSpanId": "ca4ff2991385fb4b",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "compaction"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-pi-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "m-one"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "10"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "26bf0bfb48b7ed9e",
+                  "name": "agent.turn",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170065000000000",
+                  "endTimeUnixNano": "1795170075000000000",
+                  "parentSpanId": "ca4ff2991385fb4b",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-pi-1"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.item.source",
+                      "value": {
+                        "stringValue": "prompt"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.skills.loaded",
+                      "value": {
+                        "stringValue": "walden"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    }
+                  ],
+                  "links": [
+                    {
+                      "traceId": "a3e7b8983b969d5f8a14bef3a60c4844",
+                      "spanId": "e26789cdad530f84"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/metrics",
+    "body": {
+      "resourceMetrics": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeMetrics": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "metrics": [
+                {
+                  "name": "gen_ai.client.token.usage",
+                  "unit": "{token}",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "count": "1",
+                        "sum": 10,
+                        "min": 10,
+                        "max": 10,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "cache_creation"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "count": "1",
+                        "sum": 20,
+                        "min": 20,
+                        "max": 20,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "cache_read"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "count": "1",
+                        "sum": 150,
+                        "min": 150,
+                        "max": 150,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "input"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "count": "1",
+                        "sum": 45,
+                        "min": 45,
+                        "max": 45,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          1,
+                          4,
+                          16,
+                          64,
+                          256,
+                          1024,
+                          4096,
+                          16384,
+                          65536,
+                          262144,
+                          1048576,
+                          4194304,
+                          16777216,
+                          67108864
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.token.type",
+                            "value": {
+                              "stringValue": "output"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "gen_ai.client.operation.duration",
+                  "unit": "s",
+                  "histogram": {
+                    "aggregationTemporality": 1,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "count": "1",
+                        "sum": 4.0,
+                        "min": 4.0,
+                        "max": 4.0,
+                        "bucketCounts": [
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "1",
+                          "0",
+                          "0",
+                          "0",
+                          "0",
+                          "0"
+                        ],
+                        "explicitBounds": [
+                          0.01,
+                          0.02,
+                          0.04,
+                          0.08,
+                          0.16,
+                          0.32,
+                          0.64,
+                          1.28,
+                          2.56,
+                          5.12,
+                          10.24,
+                          20.48,
+                          40.96,
+                          81.92
+                        ],
+                        "attributes": [
+                          {
+                            "key": "gen_ai.operation.name",
+                            "value": {
+                              "stringValue": "chat"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "factory.cost.usd",
+                  "unit": "{USD}",
+                  "sum": {
+                    "aggregationTemporality": 1,
+                    "isMonotonic": true,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170065000000000",
+                        "timeUnixNano": "1795170069000000000",
+                        "asDouble": 0.0125,
+                        "attributes": [
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "p-one"
+                            }
+                          },
+                          {
+                            "key": "gen_ai.request.model",
+                            "value": {
+                              "stringValue": "m-one"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-implementer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "ddb78b1bbccc07c1",
+                  "name": "agent.session",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170072000000000",
+                  "endTimeUnixNano": "1795170078000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-cc-1"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "claude"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p4"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    }
+                  ],
+                  "links": [
+                    {
+                      "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                      "spanId": "fb8023fd26e6c1f4"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/metrics",
+    "body": {
+      "resourceMetrics": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeMetrics": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "metrics": [
+                {
+                  "name": "factory.cost.usd",
+                  "unit": "{USD}",
+                  "sum": {
+                    "aggregationTemporality": 1,
+                    "isMonotonic": true,
+                    "dataPoints": [
+                      {
+                        "startTimeUnixNano": "1795170082000000000",
+                        "timeUnixNano": "1795170082001000000",
+                        "asDouble": 0.05,
+                        "attributes": [
+                          {
+                            "key": "gen_ai.provider.name",
+                            "value": {
+                              "stringValue": "anthropic"
+                            }
+                          },
+                          {
+                            "key": "factory.item.id",
+                            "value": {
+                              "stringValue": "A"
+                            }
+                          },
+                          {
+                            "key": "agent.name",
+                            "value": {
+                              "stringValue": "t-reviewer"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "ca4ff2991385fb4b",
+                  "name": "agent.session",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795170065000000000",
+                  "endTimeUnixNano": "1795170080000000000",
+                  "parentSpanId": "e7e819d10de67867",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "parity-pi-1"
+                      }
+                    },
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "agent.kind",
+                      "value": {
+                        "stringValue": "pi"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "t-implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.role",
+                      "value": {
+                        "stringValue": "implementer"
+                      }
+                    },
+                    {
+                      "key": "agent.pane",
+                      "value": {
+                        "stringValue": "w1:p3"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    },
+                    {
+                      "key": "factory.skills.loaded",
+                      "value": {
+                        "stringValue": "walden"
+                      }
+                    },
+                    {
+                      "key": "factory.item.phase",
+                      "value": {
+                        "stringValue": "implementation"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/traces",
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "walden-agentic-factory"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "python"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.6.0"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "local"
+                }
+              },
+              {
+                "key": "os.type",
+                "value": {
+                  "stringValue": "linux"
+                }
+              },
+              {
+                "key": "host.arch",
+                "value": {
+                  "stringValue": "amd64"
+                }
+              },
+              {
+                "key": "factory.base_commit",
+                "value": {
+                  "stringValue": "deadbeef1234"
+                }
+              },
+              {
+                "key": "factory.round.id",
+                "value": {
+                  "stringValue": "213d3e7e9c725db5"
+                }
+              },
+              {
+                "key": "factory.round.name",
+                "value": {
+                  "stringValue": "parity-round"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "walden-agentic-factory"
+              },
+              "spans": [
+                {
+                  "traceId": "2e2ed6593d596f60ecc2174cb9dd70c0",
+                  "spanId": "e7e819d10de67867",
+                  "name": "factory.item",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795168890000000000",
+                  "endTimeUnixNano": "1795170080000000000",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "factory.item.id",
+                      "value": {
+                        "stringValue": "A"
+                      }
+                    },
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "item"
+                      }
+                    }
+                  ],
+                  "links": [
+                    {
+                      "traceId": "a3e7b8983b969d5f8a14bef3a60c4844",
+                      "spanId": "e26789cdad530f84"
+                    }
+                  ]
+                },
+                {
+                  "traceId": "a3e7b8983b969d5f8a14bef3a60c4844",
+                  "spanId": "e26789cdad530f84",
+                  "name": "factory.round",
+                  "kind": 1,
+                  "startTimeUnixNano": "1795168890000000000",
+                  "endTimeUnixNano": "1795170080000000000",
+                  "status": {},
+                  "attributes": [
+                    {
+                      "key": "factory.scope",
+                      "value": {
+                        "stringValue": "round"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

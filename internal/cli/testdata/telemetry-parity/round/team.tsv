@@ -1,0 +1,5 @@
+# name	role	kind	skills	arguments
+t-orch	orchestrator	pi	none	--name {name} --model m-one --append-system-prompt {role_file}
+t-spec	spec	pi	none	--name {name} --model m-one --append-system-prompt {role_file}
+t-implementer	implementer	pi	none	--name {name} --model m-one --append-system-prompt {role_file}
+t-reviewer	reviewer	claude	none	--name {name} --model c-model --append-system-prompt-file {role_file}

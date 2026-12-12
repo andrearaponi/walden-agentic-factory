@@ -358,18 +358,18 @@ func TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions(t *testing.T) {
 func TestChecks_R3_AC4_SkillRepoWithoutFactoryInit(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	fac := makeFactoryDir(t)
-	for _, name := range []string{"factory", "telemetry.py", "helper.sh"} {
+	for _, name := range []string{"factory", "tool.sh", "helper.sh"} {
 		if err := os.WriteFile(filepath.Join(fac, "bin", name), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// (1) Skill repo tracking SKILL.md, cmd/factory/main.go, and scripts/telemetry.py
-	// without scripts/factory-init.sh exempts bin/factory and bin/telemetry.py.
+	// (1) Skill repo tracking SKILL.md, cmd/factory/main.go, and scripts/tool.sh
+	// without scripts/factory-init.sh exempts bin/factory and bin/tool.sh.
 	wtSkill := initTestRepo(t, map[string]string{
-		"SKILL.md":             "Use bin/factory and bin/telemetry.py here.\n",
-		"cmd/factory/main.go":  "package main\n",
-		"scripts/telemetry.py": "#!/usr/bin/env python3\n",
+		"SKILL.md":            "Use bin/factory and bin/tool.sh here.\n",
+		"cmd/factory/main.go": "package main\n",
+		"scripts/tool.sh":     "#!/bin/sh\n",
 	})
 	var out bytes.Buffer
 	if code := Preflight(context.Background(), PreflightOptions{
@@ -378,17 +378,17 @@ func TestChecks_R3_AC4_SkillRepoWithoutFactoryInit(t *testing.T) {
 		t.Fatalf("skill repo without scripts/factory-init.sh should pass: code=%d out=%s", code, out.String())
 	}
 
-	// (2) Non-skill repo tracking SKILL.md and scripts/telemetry.py without cmd/factory/
-	// still refuses bin/telemetry.py.
+	// (2) Non-skill repo tracking SKILL.md and scripts/tool.sh without cmd/factory/
+	// still refuses bin/tool.sh.
 	wtNonSkill := initTestRepo(t, map[string]string{
-		"SKILL.md":             "Use bin/telemetry.py here.\n",
-		"scripts/telemetry.py": "#!/usr/bin/env python3\n",
+		"SKILL.md":        "Use bin/tool.sh here.\n",
+		"scripts/tool.sh": "#!/bin/sh\n",
 	})
 	out.Reset()
 	if code := Preflight(context.Background(), PreflightOptions{
 		Factory: fac, Worktree: wtNonSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
 	}); code != 1 || !strings.Contains(out.String(), "SKILL.md:1:") {
-		t.Fatalf("non-skill repo without cmd/factory/ must refuse bin/telemetry.py: code=%d out=%s", code, out.String())
+		t.Fatalf("non-skill repo without cmd/factory/ must refuse bin/tool.sh: code=%d out=%s", code, out.String())
 	}
 
 	// (3a) Skill repo without scripts/factory-init.sh still refuses untracked bin/helper.sh.
@@ -400,21 +400,21 @@ func TestChecks_R3_AC4_SkillRepoWithoutFactoryInit(t *testing.T) {
 		t.Fatalf("skill repo must refuse untracked bin/helper.sh: code=%d out=%s", code, out.String())
 	}
 
-	// (3b) Skill repo without scripts/factory-init.sh still refuses absolute <factory>/bin/telemetry.py.
-	commitFiles(t, wtSkill, map[string]string{"bad.md": "clean\n", "abs.md": fac + "/bin/telemetry.py\n"}, "add abs telemetry ref")
+	// (3b) Skill repo without scripts/factory-init.sh still refuses absolute <factory>/bin/tool.sh.
+	commitFiles(t, wtSkill, map[string]string{"bad.md": "clean\n", "abs.md": fac + "/bin/tool.sh\n"}, "add abs tool ref")
 	out.Reset()
 	if code := Preflight(context.Background(), PreflightOptions{
 		Factory: fac, Worktree: wtSkill, Home: "/h/u", User: "u", Walden: &waldentest.Fake{}, Stdout: &out, Stderr: &out,
 	}); code != 1 || !strings.Contains(out.String(), "abs.md:1:") {
-		t.Fatalf("skill repo must refuse absolute <factory>/bin/telemetry.py: code=%d out=%s", code, out.String())
+		t.Fatalf("skill repo must refuse absolute <factory>/bin/tool.sh: code=%d out=%s", code, out.String())
 	}
 
 	// (4) Legacy skill repo tracking scripts/factory-init.sh continues to pass.
 	wtLegacy := initTestRepo(t, map[string]string{
 		"scripts/factory-init.sh": "#!/bin/sh\n",
-		"scripts/telemetry.py":    "#!/usr/bin/env python3\n",
+		"scripts/tool.sh":         "#!/bin/sh\n",
 		"cmd/factory/main.go":     "package main\n",
-		"doc.md":                  "Use bin/factory and bin/telemetry.py.\n",
+		"doc.md":                  "Use bin/factory and bin/tool.sh.\n",
 	})
 	out.Reset()
 	if code := Preflight(context.Background(), PreflightOptions{

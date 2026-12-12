@@ -19,16 +19,22 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
 )
 
-var waitCommand = Command{
-	Path:  []string{"wait"},
-	Usage: "wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>] [--factory <folder>]",
-	Help:  "Wait until something concerns you, print it and end.",
-	Flags: func(fs *flag.FlagSet) {
-		options(fs, "limit", "the most seconds to wait, 1 to 86400 (default 3600)",
-			"stall", "minutes an agent that holds a step may be free, 1 to 1440 (orchestrator 20, assistant 45)",
-			"question-age", "minutes a blocking question may be open, 1 to 1440 (the assistant only, default 30)")
-	},
-	Run: command(waitFor),
+func init() {
+	register(Command{
+		Path:      []string{"wait"},
+		Usage:     "wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>] [--factory <folder>]",
+		Help:      "Wait until something concerns you, print it and end.",
+		Roles:     []string{anyone},
+		Example:   `factory wait --limit 3600`,
+		Order:     450,
+		HelpOrder: 250,
+		Flags: func(fs *flag.FlagSet) {
+			options(fs, "limit", "the most seconds to wait, 1 to 86400 (default 3600)",
+				"stall", "minutes an agent that holds a step may be free, 1 to 1440 (orchestrator 20, assistant 45)",
+				"question-age", "minutes a blocking question may be open, 1 to 1440 (the assistant only, default 30)")
+		},
+		Run: command(waitFor),
+	})
 }
 
 // number is the value of an option that is a whole number in a range, or def

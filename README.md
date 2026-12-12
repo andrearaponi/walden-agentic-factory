@@ -45,7 +45,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 
 - **The agents run commands as you.** pi, as installed, asks for no approval before a command: it has lists of the tools an agent may use, and no permission mode. On Claude Code the template starts each agent with `--permission-mode auto`, in which a classifier refuses the risky actions. [The agent CLIs](references/agent-clis.md) has the details. An agent can reach what your user can reach: your files, your credentials, your network. Keep out of its reach what it must not touch.
 - **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/factory preflight` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
-- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/session-costs.py` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
+- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/factory costs` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
 - **It has run in one place.** One operator, on macOS, with pi and Claude Code. The checks of this repository pass on Ubuntu and on macOS. No round has run on Linux.
 
 ## How it works
@@ -124,7 +124,7 @@ Ready items are merged in a local integration branch and tested together. They l
 
 ### 1. Check what you need
 
-- `git`, `bash`, and `python3`, version 3.9 or later.
+- `git` and `bash`.
 - [Go](https://go.dev/doc/install), the version that `go.mod` names or later. It builds the `factory` command of the skill from its source. The command has no dependency outside the standard library of Go.
 - Herdr, and a pane inside it when you start a round. The factory needs panes that it can prompt and read. The [install page of Herdr](https://herdr.dev/tui/docs/install/) has the commands.
 - The `walden` CLI, version 0.16.1 or later: the check before a delivery uses `walden release check`. The [README of Walden](https://github.com/andrearaponi/walden#install) says how to install it.
@@ -141,7 +141,7 @@ npx skills add herdrdev/herdr --skill herdr --global
 
 The CLI asks what these commands do not say. `--agent <name>` says which CLI gets the skills, `pi` or `claude-code`, and `--yes` skips the confirmations. An agent that installs for you adds `--yes`: without it the command waits for an answer that nobody gives.
 
-The assistant checks Herdr, `walden`, `git`, and `python3` before it asks you anything.
+The assistant checks Herdr, `walden`, and `git` before it asks you anything.
 
 ### 2. Install the skill
 
@@ -161,9 +161,9 @@ cd walden-agentic-factory
 ./install.sh
 ```
 
-The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
+The script copies the three committed parts of the skill (`SKILL.md`, `assets/`, and `references/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond those parts and `scripts/` (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.6.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.7.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 A factory keeps the scripts it was created with. To give an existing factory the binary and scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory init <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
@@ -300,7 +300,7 @@ One page shows them all. Name the other folders after the command, `bin/factory 
 
 ## Telemetry
 
-A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts the exporter. It works with any collector that speaks OTLP, needs no package, and costs nothing while it is off.
+A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts the exporter (or run `bin/factory telemetry daemon` directly). `bin/factory telemetry` uses only the Go standard library, works with any collector that speaks OTLP/HTTP JSON, needs no external package, and costs nothing while it is off.
 
 `FACTORY_OTEL_CAPTURE` chooses what leaves the machine. `metadata`, the default, sends names, times, numbers and identifiers. `full` also sends prompts, completions, tool calls, the first line of each commit message and the texts of the boards. In both, a secret becomes `[REDACTED]`, the folder of the factory becomes `<factory>`, your home folder becomes `~`, and the folder of any user under `/home/` or `/Users/` becomes `<user>`, as does your user name where it is a whole word of 3 characters or more. Long texts are cut: the arguments and the result of a tool call at 4 KB, the thinking at 2 KB, every other text at 64 KB. A collector that is not on your machine, and `full`, are your decisions: the assistant asks before it uses either. [Running the round](references/running.md), section 11, has every setting and every name that is exported.
 
@@ -342,8 +342,8 @@ Section 10 of the lessons has the whole list.
 | `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
 | `assets/factory/` | the templates of a factory folder |
 | `assets/product/` | the pages of the factory of a product, which `scripts/factory init --new-product` makes |
-| `scripts/` | the Python telemetry and cost scripts that `scripts/factory init` copies into the `bin/` of a factory (and `scripts/factory` once `./install.sh` builds it) |
-| `install.sh` | installs the skill for your user: the four parts above, as they are committed |
+| `scripts/` | holds the built `scripts/factory` binary after `./install.sh` builds it (not committed); `scripts/factory init` copies it into the `bin/` of a factory |
+| `install.sh` | installs the skill for your user: the three committed parts above and the built `scripts/factory` binary |
 | `tests/` | the checks of this repository |
 
 Run `tests/run.sh` before a commit. `tests/run.sh status` runs only the files whose name contains that word. The tests need bash, python3, git, and Go, and they use shellcheck when it is installed. They start no agent. For a change to the Go code, `gofmt -l .` prints nothing, and `go vet ./...` and `go test ./...` pass.

@@ -24,7 +24,7 @@
 set -euo pipefail
 
 NAME=walden-agentic-factory
-PARTS=(SKILL.md assets references scripts)
+CORE_PARTS=(SKILL.md assets references)
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 
 claude=auto
@@ -50,15 +50,26 @@ top=$(git -C "$ROOT" rev-parse --show-toplevel 2> /dev/null) \
 if [ "$(real "$top")" != "$ROOT" ]; then
   echo "install: $ROOT is inside another repository, $top: clone this one on its own" >&2; exit 1
 fi
-for part in "${PARTS[@]}"; do
+for part in "${CORE_PARTS[@]}"; do
   if ! git -C "$ROOT" cat-file -e "HEAD:$part" 2> /dev/null; then
     echo "install: the commit you are on has no $part" >&2; exit 1
   fi
 done
+has_scripts=no
+ARCHIVE_PARTS=("${CORE_PARTS[@]}")
+if git -C "$ROOT" cat-file -e "HEAD:scripts" 2> /dev/null; then
+  has_scripts=yes
+  ARCHIVE_PARTS+=(scripts)
+fi
 # A commit from before the factory command is installed without it, and without go.
 command_source=no
 if git -C "$ROOT" cat-file -e "HEAD:cmd/factory" 2> /dev/null; then
   command_source=yes
+fi
+if [ "$has_scripts" = no ] && [ "$command_source" = no ]; then
+  echo "install: the commit you are on has neither scripts nor cmd/factory" >&2; exit 1
+fi
+if [ "$command_source" = yes ]; then
   if ! command -v go > /dev/null 2>&1; then
     echo "install: no go in PATH: the commit you are on has the source of the factory command, and go builds it. README.md, \"Check what you need\", says which Go" >&2
     exit 1
@@ -152,9 +163,9 @@ work=$(mktemp -d "$HOME/.agents/.$NAME.XXXXXX")
 mkdir "$work/new"
 # Write the tar to a file instead of piping to tar -x: BSD tar on macOS can exit on EOF
 # before draining trailing zero padding, causing git archive to fail with SIGPIPE under pipefail.
-git -C "$ROOT" archive --format=tar -o "$work/skill.tar" HEAD "${PARTS[@]}"
+git -C "$ROOT" archive --format=tar -o "$work/skill.tar" HEAD "${ARCHIVE_PARTS[@]}"
 tar -xf "$work/skill.tar" -C "$work/new"
-for part in "${PARTS[@]}"; do
+for part in "${ARCHIVE_PARTS[@]}"; do
   if [ ! -e "$work/new/$part" ]; then echo "install: $part could not be copied" >&2; exit 1; fi
 done
 # The command is built from the commit too, never from the working folder, and before the
@@ -163,6 +174,7 @@ done
 # out the Go settings of whoever runs this, those of `go env -w` too: an empty value would
 # not, because go then reads its settings file.
 if [ "$command_source" = yes ]; then
+  mkdir -p "$work/new/scripts"
   mkdir "$work/src"
   git -C "$ROOT" archive --format=tar -o "$work/src.tar" HEAD
   tar -xf "$work/src.tar" -C "$work/src"
@@ -221,7 +233,7 @@ fi
 if [ "$link" != no ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
   echo "  CLAUDE_CONFIG_DIR is set to $CLAUDE_CONFIG_DIR: a Claude Code that keeps its skills there does not look in $CLAUDE_SKILLS"
 fi
-if [ -n "$(git -C "$ROOT" status --porcelain -- "${PARTS[@]}" go.mod skill.go cmd internal 2> /dev/null)" ]; then
+if [ -n "$(git -C "$ROOT" status --porcelain -- "${CORE_PARTS[@]}" scripts go.mod skill.go cmd internal 2> /dev/null)" ]; then
   echo "  what is not committed in $ROOT was not installed: the copy is the commit"
 fi
 echo "Nothing else was installed. README.md, \"Check what you need\", lists what a factory needs."

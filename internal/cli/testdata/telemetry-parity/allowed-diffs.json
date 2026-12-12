@@ -1,0 +1,47 @@
+[
+  {
+    "id": "sdk-language",
+    "decision": "PLAN.md Goal (operator, 2026-12-11): telemetry.sdk.language becomes go",
+    "scope": {
+      "resource": ["telemetry.sdk.language"]
+    }
+  },
+  {
+    "id": "event-log-timestamps",
+    "decision": "PLAN.md Goal / design-go-runtime.md section 12: gauges, item.phase spans, and board logs take board/events.jsonl timestamps instead of 1-minute sampling",
+    "scope": {
+      "item_phase_span": [
+        "startTimeUnixNano",
+        "endTimeUnixNano",
+        "spanId",
+        "factory.item.phase.entry_seen"
+      ],
+      "root_span": [
+        "startTimeUnixNano",
+        "endTimeUnixNano"
+      ],
+      "event_derived_gauges": [
+        "factory.items",
+        "factory.questions.blocking",
+        "factory.questions.non_blocking"
+      ],
+      "board_logs": [
+        "operator.question",
+        "operator.decision",
+        "review.finding.opened",
+        "review.finding.closed",
+        "retro.signal"
+      ]
+    }
+  },
+  {
+    "id": "board-log-structured-text",
+    "decision": "Question 3 (operator, 2026-12-12): operator.question.text and question.answered operator.decision.text in full capture carry data.question and data.answer from board/events.jsonl instead of rendered Markdown lines from board/STATUS.md",
+    "scope": {
+      "board_log_attrs": [
+        "operator.question.text",
+        "operator.decision.text"
+      ]
+    }
+  }
+]

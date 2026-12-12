@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
@@ -224,7 +226,7 @@ func TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2(t *testing.T) {
 	dir, _ := makeCloseFactory(t, "wf-r6-ac2")
 	_ = os.Remove(filepath.Join(dir, "state", "origin")) // causes exit 1 (no --product)
 	callsFile := filepath.Join(t.TempDir(), "tel.calls")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
 
@@ -242,7 +244,10 @@ func TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2(t *testing.T) {
 
 	if _, err := os.Stat(callsFile); !os.IsNotExist(err) {
 		b, _ := os.ReadFile(callsFile)
-		t.Fatalf("bin/telemetry.py was invoked on exit 1/2: %q", string(b))
+		t.Fatalf("bin/factory was invoked on exit 1/2: %q", string(b))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state", "telemetry")); !os.IsNotExist(err) {
+		t.Fatalf("state/telemetry created on exit 1/2: err=%v", err)
 	}
 }
 
@@ -273,7 +278,7 @@ func TestClose_R7_AC1_HelpAndOpenSessionNote(t *testing.T) {
 func TestClose_R7_AC2_WrongCallsExit2(t *testing.T) {
 	dir, _ := makeCloseFactory(t, "wf-r7-ac2")
 	callsFile := filepath.Join(t.TempDir(), "tel.calls")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 
 	for _, argv := range [][]string{
@@ -290,7 +295,7 @@ func TestClose_R7_AC2_WrongCallsExit2(t *testing.T) {
 		t.Fatal("wrong call wrote state/closed")
 	}
 	if _, err := os.Stat(callsFile); !os.IsNotExist(err) {
-		t.Fatal("wrong call invoked bin/telemetry.py")
+		t.Fatal("wrong call invoked bin/factory")
 	}
 }
 
@@ -428,7 +433,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(product, ".open-rounds"), []byte(dir+"\twf-e2e-close\n"+otherRound+"\twf-other\n"), 0o644)
 
 	telLog := filepath.Join(t.TempDir(), "tel.log")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+telLog+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+telLog+"'\n"), 0o755)
 
 	boardBefore := snapshotTree(t, filepath.Join(dir, "board"))
 	otherCWD := t.TempDir()
@@ -505,10 +510,40 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	}
 
 	tel1Bytes, _ := os.ReadFile(telLog)
-	if !strings.Contains(string(tel1Bytes), "i:close.worktrees.needed=1 i:close.worktrees.unneeded=1 i:close.worktrees.removed=0") ||
-		!strings.Contains(string(tel1Bytes), "--final") {
+	if strings.Contains(string(tel1Bytes), "--emit") || strings.Contains(string(tel1Bytes), "--now") ||
+		!strings.Contains(string(tel1Bytes), "telemetry export --final") {
 		t.Fatalf("Run 1 telemetry calls:\n%s", string(tel1Bytes))
 	}
+	checkCloseSpool := func(label string, wantIdx, need, unneed, rem int) {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "state", "telemetry", "events.jsonl"))
+		if err != nil {
+			t.Fatalf("%s read spool: %v", label, err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) != wantIdx+1 {
+			t.Fatalf("%s spool lines = %d, want %d", label, len(lines), wantIdx+1)
+		}
+		if _, ok := telemetry.ParseLine([]byte(lines[wantIdx])); !ok {
+			t.Fatalf("%s telemetry.ParseLine rejected spool line: %q", label, lines[wantIdx])
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(lines[wantIdx]), &rec); err != nil {
+			t.Fatalf("%s invalid spool JSON: %v", label, err)
+		}
+		attrs := rec["attrs"].(map[string]any)
+		if rec["kind"] != "log" || rec["body"] != "round closed" || rec["severity"] != "INFO" ||
+			attrs["event.name"] != "round.closed" ||
+			int(attrs["close.worktrees.needed"].(float64)) != need ||
+			int(attrs["close.worktrees.unneeded"].(float64)) != unneed ||
+			int(attrs["close.worktrees.removed"].(float64)) != rem {
+			t.Fatalf("%s unexpected round.closed record: %#v", label, rec)
+		}
+		if _, hasItem := rec["item"]; hasItem {
+			t.Fatalf("%s round.closed unexpectedly has item: %#v", label, rec)
+		}
+	}
+	checkCloseSpool("Run 1", 0, 1, 1, 0)
 
 	// Run 2: --remove-merged removes feat-done and its branch, keeps feat-open and operator-work.
 	_ = os.WriteFile(telLog, nil, 0o644)
@@ -533,10 +568,11 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("checkout branch = (%q, %v), want operator-work", cur, err)
 	}
 	tel2Bytes, _ := os.ReadFile(telLog)
-	if !strings.Contains(string(tel2Bytes), "i:close.worktrees.needed=1 i:close.worktrees.unneeded=0 i:close.worktrees.removed=1") ||
-		!strings.Contains(string(tel2Bytes), "--final") {
+	if strings.Contains(string(tel2Bytes), "--emit") || strings.Contains(string(tel2Bytes), "--now") ||
+		!strings.Contains(string(tel2Bytes), "telemetry export --final") {
 		t.Fatalf("Run 2 telemetry calls:\n%s", string(tel2Bytes))
 	}
+	checkCloseSpool("Run 2", 1, 1, 0, 1)
 
 	// board/ untouched across both runs.
 	if !reflect.DeepEqual(boardBefore, snapshotTree(t, filepath.Join(dir, "board"))) {

@@ -1,22 +1,25 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T20:44:08Z
-last_modified: 2026-12-09T20:44:08Z
-approved_fingerprint: sha256:073910a7524ddedd3643d2fc3b6fb1713c7040a5b8f1b75645e8983cf5b1cf8b
+approved_at: 2026-12-11T21:29:13Z
+last_modified: 2026-12-11T21:29:13Z
+approved_fingerprint: sha256:09d708cde4c2d55a7f02cda188870dc50ea5e3b72a258d5fd06bd9c92477aa75
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
 Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) moved round state into `board/events.jsonl` and generated Markdown views so the 0.3.1 readers could keep running. Stage 2 replaces those Markdown readers with Go commands of `bin/factory` that read `board/events.jsonl` directly through the state function of `event-log`.
 
-This feature adds `factory metrics`, a read-only command that computes and prints the round's Markdown metrics report on standard output from `board/events.jsonl` alone. It replaces the behavior of `scripts/metrics.py` while taking all timestamps and elapsed durations from the UTC `at` fields recorded in `board/events.jsonl` rather than from times typed into Markdown boards. Removing `scripts/metrics.py`, its Bash tests, and its callers belongs to a later maintenance item.
+This feature adds `factory metrics`, a read-only command that computes and prints the round's Markdown metrics report on standard output from `board/events.jsonl` alone. It replaces the behavior of `scripts/metrics.py` while taking all timestamps and elapsed durations from the UTC `at` fields recorded in `board/events.jsonl` rather than from times typed into Markdown boards.
 
-The existing specification `factory-metrics-and-lifecycle` governs OpenTelemetry sampling and response metrics in `scripts/telemetry.py` and `scripts/close.py` (which move to Go in stage 4). That specification only cites `scripts/metrics.py` as a legacy format reference and stays unchanged here.
+The existing specification `factory-metrics-and-lifecycle` governs OpenTelemetry sampling, lifecycle events, and response metrics in `bin/factory`.
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry and cost scripts and replaces them with Go commands of `bin/factory` (`factory-metrics-and-lifecycle`, `factory-costs`). The introduction and out-of-scope references now name `bin/factory` and `bin/factory costs` rather than the removed Python scripts. All requirements of `factory-metrics` stay unchanged.
 
 In this document:
 
@@ -135,7 +138,7 @@ In this document:
 
 - Removing `scripts/metrics.py` and `tests/metrics.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, `SKILL.md`, `README.md`, `references/`, templates, and roles to point at `bin/factory` (item E).
 - Changing `scripts/close.py` to invoke `bin/factory metrics` (item D, `factory-close`, replaces `scripts/close.py`).
-- Agent session cost reporting (`bin/session-costs.py`, stage 4).
+- Agent session cost reporting (`bin/factory costs`, governed by `factory-costs`).
 - JSON output (`--json`) or filtering flags for `factory metrics`: `scripts/metrics.py` produces Markdown only.
 - Parsing `board/STATUS.md` or item Markdown boards as a fallback when `board/events.jsonl` is absent.
 - Adding a `Nit` column or round-step rows to the Markdown table.

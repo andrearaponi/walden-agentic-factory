@@ -2,41 +2,116 @@ package cli
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	skill "github.com/andrearaponi/walden-agentic-factory"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 )
 
-// commands is the table of commands of the binary.
-var commands = []Command{
-	{
-		Path:  []string{"log", "verify"},
-		Usage: "log verify [--factory <folder>]",
-		Help:  "Check every line of the log of the round.",
-		Run:   logVerify,
-	},
-	{
-		Path:  []string{"version"},
-		Usage: "version [--factory <folder>]",
-		Help:  "Print the version of the binary.",
-		Run:   version,
-	},
+const (
+	// orderDefault places commands without an explicit Order after ordered
+	// commands (and before help in `factory help <role>`), sorted by path.
+	orderDefault = 10000
+	// orderLast pins a command (such as help) after unordered commands in
+	// `factory help <role>`.
+	orderLast = 20000
+)
+
+// commands is the table of commands of the binary, populated by register calls
+// in each command file's init.
+var commands []Command
+
+// register adds one or more commands to the binary's command table, keeping
+// the table in deterministic order independent of file init order.
+func register(cmds ...Command) {
+	for _, c := range cmds {
+		if len(c.Path) == 0 {
+			panic("cli: command has empty Path")
+		}
+		for _, word := range c.Path {
+			if word == "" {
+				panic("cli: command Path contains empty word")
+			}
+		}
+		name := commandName(c)
+		if findCommand(name) != nil {
+			panic(fmt.Sprintf("cli: duplicate command %q", name))
+		}
+		if len(c.Roles) > 0 {
+			for _, r := range c.Roles {
+				if r != anyone && r != holder && !contains(roles, r) {
+					panic(fmt.Sprintf("cli: command %q has unknown role %q", name, r))
+				}
+			}
+			if c.Example == "" {
+				panic(fmt.Sprintf("cli: command %q admits roles but has no Example", name))
+			}
+		}
+		for r, ex := range c.ByRole {
+			if !contains(roles, r) {
+				panic(fmt.Sprintf("cli: command %q has ByRole for unknown role %q", name, r))
+			}
+			if ex.Usage == "" || ex.Call == "" {
+				panic(fmt.Sprintf("cli: command %q has incomplete ByRole[%q]", name, r))
+			}
+		}
+		commands = append(commands, c)
+	}
+	sort.SliceStable(commands, func(i, j int) bool {
+		ki, kj := mainOrderKey(commands[i]), mainOrderKey(commands[j])
+		if ki != kj {
+			return ki < kj
+		}
+		return commandName(commands[i]) < commandName(commands[j])
+	})
 }
 
-// The commands of the agents follow those of the log. init adds them, because
-// their help reads the table.
+func commandName(c Command) string { return strings.Join(c.Path, " ") }
+
+func findCommand(name string) *Command {
+	for i := range commands {
+		if commandName(commands[i]) == name {
+			return &commands[i]
+		}
+	}
+	return nil
+}
+
+func mainOrderKey(c Command) int {
+	if c.Order == 0 {
+		return orderDefault
+	}
+	return c.Order
+}
+
+func helpOrderKey(c Command) int {
+	if c.HelpOrder != 0 {
+		return c.HelpOrder
+	}
+	if c.Order != 0 {
+		return c.Order
+	}
+	return orderDefault
+}
+
 func init() {
-	commands = append(commands, noteCommand, signalCommand,
-		itemAddCommand, assignCommand, doneCommand, blockedCommand, pausedCommand,
-		reviewSubmitCommand, findingLeaveCommand,
-		askCommand, answerCommand, decideCommand, dropCommand, holdCommand, resumeCommand,
-		approveCommand, mergeRequestCommand, mergeDoneCommand, deliveryMergedCommand,
-		showCommand, statusCommand, viewCommand, metricsCommand, preflightCommand, validateCICommand, lockCommand, closeCommand,
-		worktreeMainCommand, worktreeAddCommand, worktreeIntegrationCommand, worktreeListCommand, notifyCommand,
-		agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
-		initCommand,
-		helpCommand, inboxCommand, waitCommand)
+	register(
+		Command{
+			Path:  []string{"log", "verify"},
+			Usage: "log verify [--factory <folder>]",
+			Help:  "Check every line of the log of the round.",
+			Order: 10,
+			Run:   logVerify,
+		},
+		Command{
+			Path:  []string{"version"},
+			Usage: "version [--factory <folder>]",
+			Help:  "Print the version of the binary.",
+			Order: 20,
+			Run:   version,
+		},
+	)
 }
 
 func version(c *Context) error {

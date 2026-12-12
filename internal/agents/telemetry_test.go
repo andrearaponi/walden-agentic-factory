@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -23,53 +21,17 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
-func repoScriptsDir(t *testing.T) string {
+func writeSentinelFactoryBinary(t *testing.T, factoryDir, sh string) string {
 	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Clean(filepath.Join(wd, "..", "..", "scripts"))
-	if _, err := os.Stat(filepath.Join(dir, "telemetry.py")); err != nil {
-		t.Fatalf("scripts/telemetry.py not found at %s: %v", dir, err)
-	}
-	return dir
-}
-
-func copyTelemetryScripts(t *testing.T, factoryDir string) string {
-	t.Helper()
-	scriptsDir := repoScriptsDir(t)
-	binDir := filepath.Join(factoryDir, "bin")
-	mustMkdirAll(t, binDir)
-	matches, err := filepath.Glob(filepath.Join(scriptsDir, "telemetry*.py"))
-	if err != nil || len(matches) == 0 {
-		t.Fatalf("glob telemetry*.py in %s: %v (%d)", scriptsDir, err, len(matches))
-	}
-	for _, src := range matches {
-		data, err := os.ReadFile(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(binDir, filepath.Base(src)), data, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return binDir
-}
-
-func writeSentinelTelemetryScript(t *testing.T, factoryDir string) string {
-	t.Helper()
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	marker := filepath.Join(factoryDir, "telemetry-invoked.log")
-	scriptPath := filepath.Join(factoryDir, "bin", "telemetry.py")
-	mustMkdirAll(t, filepath.Dir(scriptPath))
-	body := "#!" + sh + "\nprintf '%s\\n' \"$*\" >> '" + marker + "'\n"
-	if err := os.WriteFile(scriptPath, []byte(body), 0o755); err != nil {
+	binPath := filepath.Join(factoryDir, "bin", "factory")
+	mustMkdirAll(t, filepath.Dir(binPath))
+	body := "#!" + sh + "\nprintf '%s\\n' \"$*\" >> '" + marker + "'\nexit 99\n"
+	if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return marker
@@ -98,62 +60,62 @@ func readSpoolLines(t *testing.T, factoryDir string) []map[string]any {
 	return out
 }
 
-func validateSpoolWithPython(t *testing.T, factoryDir string, exportOnce bool) (logs []string) {
+func validateSpoolWithGo(t *testing.T, factoryDir string, exportOnce bool) (logs []string) {
 	t.Helper()
-	scriptsDir := repoScriptsDir(t)
 	spoolPath := filepath.Join(factoryDir, "state", "telemetry", "events.jsonl")
-
-	// 1. Validate every line through scripts/telemetry_record.py#parse_line.
-	pyCode := `import sys
-sys.dont_write_bytecode = True
-sys.path.insert(0, sys.argv[1])
-import telemetry_record
-with open(sys.argv[2], "rb") as fh:
-    lines = [l for l in fh if l.strip()]
-assert lines, "empty spool"
-for i, line in enumerate(lines, 1):
-    rec = telemetry_record.parse_line(line)
-    assert rec is not None, f"parse_line rejected line {i}: {line!r}"
-`
-	cmd := exec.Command("python3", "-B", "-c", pyCode, scriptsDir, spoolPath)
-	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("telemetry_record.py#parse_line failed: %v\n%s", err, out)
+	data, err := os.ReadFile(spoolPath)
+	if err != nil {
+		t.Fatalf("read spool %s: %v", spoolPath, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	parsed := 0
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if _, ok := telemetry.ParseLine([]byte(line)); !ok {
+			t.Fatalf("telemetry.ParseLine rejected line %d: %q", i+1, line)
+		}
+		parsed++
+	}
+	if parsed == 0 {
+		t.Fatalf("empty spool at %s", spoolPath)
 	}
 	if !exportOnce {
 		return nil
 	}
 
-	// 2. Copy telemetry*.py into factoryDir/bin and export via --once to an offline httptest server.
-	binDir := copyTelemetryScripts(t, factoryDir)
-	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if r.URL.Path == "/v1/logs" {
-			mu.Lock()
-			logs = append(logs, string(body))
-			mu.Unlock()
+	col := telemetrytest.NewCollector(t)
+	env := map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    col.URL,
+		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
+		"OTEL_SDK_DISABLED":              "",
+		"FACTORY_OTEL_CAPTURE":           "full",
+	}
+	err = telemetry.ExportPass(context.Background(), factoryDir, false, telemetry.Options{
+		LookupEnv: func(k string) (string, bool) {
+			v, ok := env[k]
+			return v, ok
+		},
+		Sources: []telemetry.Source{},
+	})
+	if err != nil {
+		t.Fatalf("telemetry.ExportPass failed: %v", err)
+	}
+	for _, req := range col.Requests() {
+		if req.Path == "/v1/logs" {
+			logs = append(logs, string(req.RawBody))
 		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{}"))
-	}))
-	defer srv.Close()
-
-	exp := exec.Command("python3", "-B", filepath.Join(binDir, "telemetry.py"), "--once")
-	exp.Env = append(os.Environ(),
-		"PYTHONDONTWRITEBYTECODE=1",
-		"OTEL_EXPORTER_OTLP_ENDPOINT="+srv.URL,
-		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
-		"OTEL_SDK_DISABLED=",
-		"FACTORY_OTEL_CAPTURE=full",
-	)
-	if out, err := exp.CombinedOutput(); err != nil {
-		t.Fatalf("telemetry.py --once failed: %v\n%s", err, out)
 	}
 	return logs
 }
 
 func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	cases := []struct {
 		name     string
 		envFile  string
@@ -170,6 +132,7 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newTestFixture(t)
 			t.Setenv("HERDR_ENV", "1")
+			t.Setenv("PATH", "")
 			if tc.envFile != "" {
 				fx.writeEnv(t, tc.envFile)
 			}
@@ -189,7 +152,7 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 			}
 			t.Setenv("OTEL_SDK_DISABLED", tc.disabled)
 
-			marker := writeSentinelTelemetryScript(t, fx.dir)
+			marker := writeSentinelFactoryBinary(t, fx.dir, sh)
 			fx.writeTeam(t,
 				"t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"+
 					"#off t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
@@ -215,15 +178,20 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 			}
 			if _, err := os.Stat(marker); err == nil {
 				data, _ := os.ReadFile(marker)
-				t.Fatalf("disabled telemetry invoked bin/telemetry.py: %s", string(data))
+				t.Fatalf("disabled telemetry invoked bin/factory: %s", string(data))
 			}
 		})
 	}
 }
 
 func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
 	fx := newTestFixture(t)
 	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("PATH", "")
 
 	var httpHits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +201,7 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL)
-	marker := writeSentinelTelemetryScript(t, fx.dir)
+	marker := writeSentinelFactoryBinary(t, fx.dir, sh)
 
 	clk := clocktest.New(time.Date(2026, 12, 10, 15, 30, 0, 123456000, time.UTC))
 	fx.writeTeam(t,
@@ -260,7 +228,7 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		data, _ := os.ReadFile(marker)
-		t.Fatalf("expected 0 bin/telemetry.py --emit calls, got: %s", string(data))
+		t.Fatalf("expected 0 bin/factory telemetry calls, got: %s", string(data))
 	}
 
 	panes, err := LoadPanes(fx.dir)
@@ -303,10 +271,10 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 		}
 	}
 
-	// Validate via Python telemetry_record.py#parse_line AND telemetry.py --once.
-	exportedLogs := validateSpoolWithPython(t, fx.dir, true)
+	// Validate via internal/telemetry.ParseLine AND ExportPass.
+	exportedLogs := validateSpoolWithGo(t, fx.dir, true)
 	if len(exportedLogs) == 0 || !strings.Contains(strings.Join(exportedLogs, "\n"), "agent.lifecycle") {
-		t.Fatalf("telemetry.py --once did not export agent.lifecycle logs: %v", exportedLogs)
+		t.Fatalf("telemetry.ExportPass did not export agent.lifecycle logs: %v", exportedLogs)
 	}
 }
 
@@ -359,7 +327,7 @@ func TestAgents_R6_AC3_StartFailedSpoolRecord(t *testing.T) {
 	if _, hasItemID := attrs["factory.item.id"]; hasItemID {
 		t.Fatalf("must omit factory.item.id: %+v", attrs)
 	}
-	validateSpoolWithPython(t, fx.dir, false)
+	validateSpoolWithGo(t, fx.dir, false)
 }
 
 func TestAgents_R6_AC4_RemoveLifecycleSpoolRecord(t *testing.T) {
@@ -403,7 +371,7 @@ func TestAgents_R6_AC4_RemoveLifecycleSpoolRecord(t *testing.T) {
 			t.Errorf("remove record must omit %s: %+v", forbidden, attrs)
 		}
 	}
-	validateSpoolWithPython(t, fx.dir, false)
+	validateSpoolWithGo(t, fx.dir, false)
 }
 
 func TestAgents_R6_AC5_ReadOnlyDryRunAndRefusalsWriteZeroSpool(t *testing.T) {
@@ -471,101 +439,109 @@ func TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit(t *testing.T) {
 }
 
 func TestAgents_R6_AC7_UpStartsTelemetryDaemon(t *testing.T) {
-	t.Run("stub daemon verifies HERDR_ENV=1 and forwards stdout verbatim", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-
-		sh, err := exec.LookPath("sh")
-		if err != nil {
-			t.Fatal(err)
-		}
-		envCheckFile := filepath.Join(fx.dir, "daemon-env.txt")
-		scriptPath := filepath.Join(fx.dir, "bin", "telemetry.py")
-		mustMkdirAll(t, filepath.Dir(scriptPath))
-		body := "#!" + sh + "\n" +
-			"printf 'args=%s HERDR_ENV=%s\\n' \"$*\" \"$HERDR_ENV\" > '" + envCheckFile + "'\n" +
-			"printf 'telemetry: daemon started (pid 4242)\\n'\n"
-		if err := os.WriteFile(scriptPath, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		var out, errBuf bytes.Buffer
-		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-			t.Fatalf("Up: %v", err)
-		}
-		if errBuf.Len() != 0 {
-			t.Fatalf("unexpected stderr: %q", errBuf.String())
-		}
-		if !strings.HasSuffix(out.String(), "telemetry: daemon started (pid 4242)\n") {
-			t.Fatalf("Up stdout missing daemon output:\n%s", out.String())
-		}
-		envGot, err := os.ReadFile(envCheckFile)
-		if err != nil {
-			t.Fatalf("read daemon env check: %v", err)
-		}
-		if string(envGot) != "args=--daemon HERDR_ENV=1\n" {
-			t.Fatalf("daemon env = %q, want 'args=--daemon HERDR_ENV=1\\n'", string(envGot))
-		}
-	})
-
-	t.Run("real scripts/telemetry.py --daemon exports spool and stops cleanly", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("PYTHONDONTWRITEBYTECODE", "1")
-
-		receivedLog := make(chan string, 4)
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, _ := io.ReadAll(r.Body)
-			if r.URL.Path == "/v1/logs" && strings.Contains(string(body), "agent.lifecycle") {
-				select {
-				case receivedLog <- string(body):
-				default:
-				}
-			}
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("{}"))
-		}))
-		defer srv.Close()
-
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL)
-		t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
-		t.Setenv("FACTORY_OTEL_CAPTURE", "full")
-
-		// Copy scripts/telemetry*.py into <tempFactory>/bin/ (Finding 0.6) so ROOT resolves to fx.dir.
-		binDir := copyTelemetryScripts(t, fx.dir)
-		t.Cleanup(func() {
-			stop := exec.Command("python3", "-B", filepath.Join(binDir, "telemetry.py"), "--stop")
-			stop.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-			_, _ = stop.CombinedOutput()
-		})
-
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		var out, errBuf bytes.Buffer
-		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-			t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
-		}
-		if !strings.Contains(out.String(), "telemetry: daemon started (pid ") {
-			t.Fatalf("expected real daemon started line on stdout, got:\nstdout=%s\nstderr=%s", out.String(), errBuf.String())
-		}
-
-		select {
-		case payload := <-receivedLog:
-			if !strings.Contains(payload, "t-orch") {
-				t.Fatalf("exported log missing agent name t-orch: %s", payload)
-			}
-		case <-time.After(15 * time.Second): // clock-bound
-			t.Fatal("timed out waiting for real telemetry daemon to export /v1/logs")
-		}
-	})
-}
-
-func TestAgents_R6_AC8_OnlyLiveUpStartsDaemon(t *testing.T) {
 	fx := newTestFixture(t)
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-	marker := writeSentinelTelemetryScript(t, fx.dir)
+	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envCheckFile := filepath.Join(fx.dir, "daemon-env.txt")
+	binPath := filepath.Join(fx.dir, "bin", "factory")
+	mustMkdirAll(t, filepath.Dir(binPath))
+	body := "#!" + sh + "\n" +
+		"printf 'args=%s HERDR_ENV=%s\\n' \"$*\" \"$HERDR_ENV\" > '" + envCheckFile + "'\n" +
+		"printf 'telemetry: daemon started (pid 4242)\\n'\n"
+	if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("unexpected stderr: %q", errBuf.String())
+	}
+	if !strings.HasSuffix(out.String(), "telemetry: daemon started (pid 4242)\n") {
+		t.Fatalf("Up stdout missing daemon output:\n%s", out.String())
+	}
+	envGot, err := os.ReadFile(envCheckFile)
+	if err != nil {
+		t.Fatalf("read daemon env check: %v", err)
+	}
+	if string(envGot) != "args=telemetry daemon HERDR_ENV=1\n" {
+		t.Fatalf("daemon env = %q, want 'args=telemetry daemon HERDR_ENV=1\\n'", string(envGot))
+	}
+}
+
+func TestAgents_R6_AC7_RealBinaryGoDaemon(t *testing.T) {
+	fx := newTestFixture(t)
+	t.Setenv("HERDR_ENV", "1")
+
+	isoHome := t.TempDir()
+	t.Setenv("HOME", isoHome)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(isoHome, ".claude"))
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	t.Setenv("no_proxy", "127.0.0.1")
+
+	col := telemetrytest.NewCollector(t)
+	receivedLog := make(chan string, 4)
+	col.SetOnRequest(func(req telemetrytest.RecordedRequest) {
+		if req.Path == "/v1/logs" && strings.Contains(string(req.RawBody), "agent.lifecycle") {
+			select {
+			case receivedLog <- string(req.RawBody):
+			default:
+			}
+		}
+	})
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	t.Setenv("FACTORY_OTEL_CAPTURE", "full")
+
+	binPath := filepath.Join(fx.dir, "bin", "factory")
+	mustMkdirAll(t, filepath.Dir(binPath))
+	build := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build cmd/factory: %v\n%s", err, out)
+	}
+	t.Cleanup(func() {
+		stop := exec.Command(binPath, "telemetry", "stop")
+		_, _ = stop.CombinedOutput()
+	})
+
+	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+	var out, errBuf bytes.Buffer
+	if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+		t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "telemetry: daemon started (pid ") {
+		t.Fatalf("expected real daemon started line on stdout, got:\nstdout=%s\nstderr=%s", out.String(), errBuf.String())
+	}
+
+	select {
+	case payload := <-receivedLog:
+		if !strings.Contains(payload, "t-orch") {
+			t.Fatalf("exported log missing agent name t-orch: %s", payload)
+		}
+	case <-time.After(15 * time.Second): // clock-bound
+		t.Fatal("timed out waiting for real Go telemetry daemon to export /v1/logs")
+	}
+}
+
+func TestAgents_R6_AC8_OnlyLiveUpStartsDaemon(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx := newTestFixture(t)
+	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+	marker := writeSentinelFactoryBinary(t, fx.dir, sh)
 	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
 
 	// up --dry-run, list, kinds, add --dry-run, live add, remove, refused up, failed up.
@@ -613,7 +589,7 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("missing bin/telemetry.py", func(t *testing.T) {
+	t.Run("missing bin/factory", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
@@ -623,7 +599,7 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
 			t.Fatalf("Up must exit 0: %v", err)
 		}
-		want := "agents: the telemetry daemon did not start (no bin/telemetry.py): bin/telemetry.py --daemon starts it\n"
+		want := "agents: the telemetry daemon did not start (no bin/factory): bin/factory telemetry daemon starts it\n"
 		if errBuf.String() != want {
 			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 		}
@@ -632,14 +608,14 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		}
 	})
 
-	t.Run("failing script with stderr message", func(t *testing.T) {
+	t.Run("failing binary with stderr message", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		scriptPath := filepath.Join(fx.dir, "bin", "telemetry.py")
-		mustMkdirAll(t, filepath.Dir(scriptPath))
-		if err := os.WriteFile(scriptPath, []byte("#!"+sh+"\necho 'first line' >&2\necho '  bad   config  ' >&2\nexit 3\n"), 0o755); err != nil {
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
+		if err := os.WriteFile(binPath, []byte("#!"+sh+"\necho 'first line' >&2\necho '  bad   config  ' >&2\nexit 3\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 
@@ -647,20 +623,20 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
 			t.Fatalf("Up must exit 0: %v", err)
 		}
-		want := "agents: the telemetry daemon did not start (bad config): bin/telemetry.py --daemon starts it\n"
+		want := "agents: the telemetry daemon did not start (bad config): bin/factory telemetry daemon starts it\n"
 		if errBuf.String() != want {
 			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 		}
 	})
 
-	t.Run("failing script with empty stderr", func(t *testing.T) {
+	t.Run("failing binary with empty stderr", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		scriptPath := filepath.Join(fx.dir, "bin", "telemetry.py")
-		mustMkdirAll(t, filepath.Dir(scriptPath))
-		if err := os.WriteFile(scriptPath, []byte("#!"+sh+"\nexit 7\n"), 0o755); err != nil {
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
+		if err := os.WriteFile(binPath, []byte("#!"+sh+"\nexit 7\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 
@@ -668,13 +644,13 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
 			t.Fatalf("Up must exit 0: %v", err)
 		}
-		want := "agents: the telemetry daemon did not start (exit 7): bin/telemetry.py --daemon starts it\n"
+		want := "agents: the telemetry daemon did not start (exit 7): bin/factory telemetry daemon starts it\n"
 		if errBuf.String() != want {
 			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 		}
 	})
 
-	t.Run("hanging child-spawning script killed at 30s on fake clock", func(t *testing.T) {
+	t.Run("hanging child-spawning binary killed at 30s on fake clock", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
@@ -684,15 +660,15 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
 			t.Fatalf("Mkfifo: %v", err)
 		}
-		scriptPath := filepath.Join(fx.dir, "bin", "telemetry.py")
-		mustMkdirAll(t, filepath.Dir(scriptPath))
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
 		// Spawn a background child in the same process group, send its PID over the FIFO, then wait forever.
 		body := "#!" + sh + "\n" +
 			"sleep 300 &\n" +
 			"child=$!\n" +
 			"printf '%s\\n' \"$child\" > '" + fifoPath + "'\n" +
 			"wait\n"
-		if err := os.WriteFile(scriptPath, []byte(body), 0o755); err != nil {
+		if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 
@@ -725,7 +701,7 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		select {
 		case childPID = <-pidCh:
 		case <-time.After(10 * time.Second): // clock-bound
-			t.Fatal("timed out waiting for hanging script to spawn child")
+			t.Fatal("timed out waiting for hanging binary to spawn child")
 		}
 
 		clk.BlockUntil(1)
@@ -734,7 +710,7 @@ func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatalf("Up must exit 0 after daemon timeout: %v", err)
 		}
-		want := "agents: the telemetry daemon did not start (no answer in 30 s): bin/telemetry.py --daemon starts it\n"
+		want := "agents: the telemetry daemon did not start (no answer in 30 s): bin/factory telemetry daemon starts it\n"
 		if errBuf.String() != want {
 			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 		}

@@ -12,16 +12,21 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/closing"
 )
 
-var closeCommand = Command{
-	Path:  []string{"close"},
-	Usage: "close [--product <product-dir>] [--remove-merged] [--factory <folder>]",
-	Help:  "Close a round: keep RETRO.md, PLAN.md, and numbers.txt, inspect wt/, and remove confirmed worktrees.",
-	Flags: func(fs *flag.FlagSet) {
-		fs.String("product", "", "product folder to receive kept round files (default: state/origin)")
-		fs.Bool("remove-merged", false, "remove unneeded worktrees listed by the previous run (while telemetry is enabled, open Claude Code sessions are named on stderr so their cost reaches the export of the second run after stopping the agents)")
-	},
-	Args: [2]int{0, 0},
-	Run:  runClose,
+func init() {
+	register(Command{
+		Path:    []string{"close"},
+		Usage:   "close [--product <product-dir>] [--remove-merged] [--factory <folder>]",
+		Help:    "Close a round: keep RETRO.md, PLAN.md, and numbers.txt, inspect wt/, and remove confirmed worktrees.",
+		Roles:   []string{assistant},
+		Example: `factory close`,
+		Order:   330,
+		Flags: func(fs *flag.FlagSet) {
+			fs.String("product", "", "product folder to receive kept round files (default: state/origin)")
+			fs.Bool("remove-merged", false, "remove unneeded worktrees listed by the previous run (while telemetry is enabled, open Claude Code sessions are named on stderr so their cost reaches the export of the second run after stopping the agents)")
+		},
+		Args: [2]int{0, 0},
+		Run:  runClose,
+	})
 }
 
 func runClose(c *Context) error {
