@@ -159,3 +159,22 @@ func TestSetup_R4_AC3_IgnorePartialBinaryAndPresentScripts(t *testing.T) {
 		t.Fatalf("round not initialized: %v", err)
 	}
 }
+
+func TestSetup_R4_AC1_LiveRepoAll32Removed(t *testing.T) {
+	active := ActiveRemovedScripts(repoRoot(t))
+	if len(active) != 32 {
+		t.Fatalf("ActiveRemovedScripts(repoRoot) = %d entries, want 32", len(active))
+	}
+	seen := make(map[string]bool, len(active))
+	for _, r := range active {
+		if r.Replacement == "" {
+			t.Errorf("retired script %s has empty replacement", r.Name())
+		}
+		seen[r.Name()] = true
+	}
+	for _, r := range RetiredCatalog {
+		if !seen[r.Name()] {
+			t.Errorf("retired script %s not active against live repo", r.Name())
+		}
+	}
+}

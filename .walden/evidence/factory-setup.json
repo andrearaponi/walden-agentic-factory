@@ -1377,6 +1377,139 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-12T01:36:53Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:3f1c010f43c42aed6127b2fc8e585751fda3841bd2bf28271b658569fe8b6019",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:5d1323e88081b15358e66a88640ccb43480ecebe352f3640d2f939858f769135"
+      },
+      "requirements_fingerprint": "sha256:adc732ea9082e711cfcd04a23ca228f91f9ea4df7175a1d8899161b7eae77890",
+      "design_fingerprint": "sha256:361d45a2ef4642442beea9fd10660c2936fc81d60c9e0be0e9c15527d27a3214",
+      "tasks_fingerprint": "sha256:eb6c205ee22d02f14d8c3af8aabfa2cfdfa26082c1c7aac1274256dfe8905af3",
+      "code_identity": "sha256:5d1323e88081b15358e66a88640ccb43480ecebe352f3640d2f939858f769135",
+      "tree": {
+        "commit": "a4918ab4ea2a859d0eebd859ad2c4d2479394c28",
+        "paths": {
+          "CONTRIBUTING.md": "100644:60e86fa3e4620984e4c132b2918f162ed03df2ce",
+          "README.md": "100644:9ac2d8c818094acb54a92ffc7138b5c78c97dc7b",
+          "SKILL.md": "100644:08a23d4fbea36f99a5334af6b3b8e5e5b80db090",
+          "assets/factory/PLAN.md": "100644:60c5b267414924da1a5753c1d41191345a2bbfb6",
+          "assets/factory/factory.env": "100644:8c5357bb1d676a1b0508e4a503a3cd0ed46e9dca",
+          "internal/setup/retired_test.go": "100644:56e479cdc79903a718f38ebd0a2849e72dc3df1f",
+          "references/agent-clis.md": "100644:e69273366ba9f0f4ef4c9fc5c5e2c39b8b6f5fa2",
+          "references/lessons.md": "100644:b5a8f0aebee094f915c7869b0713140abcf90648",
+          "scripts/session-costs.py": "",
+          "scripts/telemetry.py": "",
+          "scripts/telemetry_board.py": "",
+          "scripts/telemetry_clean.py": "",
+          "scripts/telemetry_commands.py": "",
+          "scripts/telemetry_config.py": "",
+          "scripts/telemetry_core.py": "",
+          "scripts/telemetry_daemon.py": "",
+          "scripts/telemetry_emit.py": "",
+          "scripts/telemetry_export.py": "",
+          "scripts/telemetry_otlp.py": "",
+          "scripts/telemetry_phases.py": "",
+          "scripts/telemetry_reader.py": "",
+          "scripts/telemetry_record.py": "",
+          "scripts/telemetry_sampler.py": "",
+          "scripts/telemetry_session.py": "",
+          "scripts/telemetry_state.py": "",
+          "tests/formats.test.sh": "100755:3219262e62bfedbe3d5ec874b507bbdf263ca00e",
+          "tests/hooks.test.sh": "",
+          "tests/lifecycle.test.sh": "",
+          "tests/lint.sh": "100755:d6e61fa5c3d4ee7611c4357038cc54d83a2cb475",
+          "tests/lint.test.sh": "100755:9a49f1f869fbf0ea06d1089834a04f8d9d487f99",
+          "tests/mock-collector.py": "",
+          "tests/servers.test.sh": "100755:a5e50414e720954da361b98efce88cbeb534e6e6",
+          "tests/session-costs.test.sh": "",
+          "tests/sessions.test.sh": "",
+          "tests/telemetry-round.test.sh": "",
+          "tests/telemetry.test.sh": ""
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:87b117941e7481a918a402999dd75d00b02eb00f1ac9b903d191d4f8ff60db25",
+          "R4.AC1": "sha256:b26197ebe190aabc65d63c4789168dca1e151067e03df11ae8e7623e97a8ce89",
+          "R4.AC2": "sha256:1fa1a6b065caedce6b9c866f650cad5452bcb7646a1c8a3245b6d3dff4885778",
+          "R8.AC1": "sha256:f7f7009ad302312c8e97bc76ea08b08f7b71aa591f98d7008b7ac3c1e0977c7a",
+          "R8.AC3": "sha256:133f361804d2261a2672ec6baa87dc0242c02e28ff71df7107168151f08eeb6a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "tracked=$(git ls-files scripts) || exit 2; [ -z \"$tracked\" ] || { printf 'scripts still tracked:\\n%s\\n' \"$tracked\"; exit 1; }; for f in telemetry.test.sh sessions.test.sh lifecycle.test.sh hooks.test.sh session-costs.test.sh telemetry-round.test.sh mock-collector.py; do [ ! -e \"tests/$f\" ] || { echo \"still exists: tests/$f\"; exit 1; }; done; echo 'all 17 scripts and 7 test files removed'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5f79eac836a23426adec40934c5f594ddff65dfddb0fb706e0d38aa05bb97b79",
+          "duration_ms": 3
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSetup_R4_AC1_LiveRepoAll32Removed$",
+            "./internal/setup"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b4f80e3fe12772b21a56a0ba50e10e0580fb7b2295ed020c940a3e51c428025e",
+          "duration_ms": 666
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ -z \"$(git ls-files scripts)\" ] || { echo 'scripts still tracked'; exit 1; }; bash tests/lint.sh \u0026\u0026 bash tests/servers.test.sh \u0026\u0026 bash tests/formats.test.sh \u0026\u0026 echo 'lint, servers, and formats: 0 failed'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:adf7cb55a02265f5d261965298d7af5531995dd7bd35428030ef752cfd1b7161",
+          "duration_ms": 4460
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ -z \"$(git ls-files scripts)\" ] || { echo 'scripts still tracked'; exit 1; }; bash tests/lint.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5f8ec5069f26d99e0e6dc9b241c2df73698637e69782aefec2595f1a0d620940",
+          "duration_ms": 44129
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ -z \"$(git ls-files scripts)\" ] || { echo 'scripts still tracked'; exit 1; }; hits=$(git grep -nE '(^|[^A-Za-z0-9_.-])bin/(telemetry|session-costs|telemetry_[a-z_]+)[.]py([^A-Za-z0-9_.-]|$)'); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -vE '^((CHANGELOG\\.md|internal/lock/testdata/with-lock-0\\.5\\.0\\.sh|internal/cli/hooks_telemetry_test\\.go):|\\.walden/specs/(script-event-hooks|otel-docs-and-integration-tests)/)' | grep -v '^$'); [ -z \"$bad\" ] || { printf 'unexpected removed-script references:\\n%s\\n' \"$bad\"; exit 1; }; echo 'stage-4 retirement gate: clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f7f42fe88085729fef2f6135fa304b8c2aa1cae5dc218d267ddc0bd958340c31",
+          "duration_ms": 33
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:42:33Z"
     }
   }
 }

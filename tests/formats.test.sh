@@ -9,15 +9,12 @@ new_factory
 cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"
 if ! new_repo app feat-a; then fail "a worktree for the item"; finish; fi
 
-status() { env -u HERDR_ENV "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
 sha() { git -C "$WT" rev-parse --short HEAD; }
 # closing <words that start the line>: the closing line that the reviewer's role gives, as
 # it is written there between backticks. The longest one wins: it has the optional part.
 closing() {
   grep -o "\`$1[^\`]*\`" "$F/roles/reviewer.md" | tr -d '`' | awk '{ if (length($0) > length(best)) best = $0 } END { print best }'
 }
-board() { cp "$F/board/_ITEM.md" "$F/board/A1-feat-a.md"; }
-say() { printf '%s\n' "$1" >> "$F/board/A1-feat-a.md"; }
 
 # --- The reviewer's closing lines and Findings table: roles/reviewer.md, board/_ITEM.md --
 
@@ -58,16 +55,6 @@ expect_grep "the item's board gives the row of a finding, with its owner and its
 expect_grep "the reviewer's role sends every finding to that table" "the finding's row of the board's Findings table" "$F/roles/reviewer.md"
 CLOSED=$(grep -o '`closed @ [^`]*`' "$F/roles/reviewer.md" | tr -d '`' | head -n 1)
 expect_eq "and gives the state of a finding that was closed" "$CLOSED" "closed @ <sha>"
-# row <owner> <state>: the row an agent writes from the template's.
-row() {
-  printf '%s\n' "$ROW" | sed -e 's/<round>\.<number>/1.2/' -e 's/<blocker, major, minor or nit>/minor/' -e 's/<one line>/a name that misleads/' \
-    -e "s/<the agent that acts>/$1/" -e "s/<open, closed @ sha, or left: why>/$2/"
-}
-# put <row>: the row in the Findings table of the board, under the row of the template.
-put() {
-  awk -v row="$1" '{ print } /^\| <round>\.<number> \|/ { print row }' "$F/board/A1-feat-a.md" > "$SCRATCH/board.new"
-  mv "$SCRATCH/board.new" "$F/board/A1-feat-a.md"
-}
 
 # --- The lines of STATUS.md: board/STATUS.md ---------------------------------------------
 
@@ -97,212 +84,6 @@ PHASES=$(grep '^Phases: ' "$SCRATCH/STATUS.template")
 expect_grep "the template gives the phases of an item" '^Phases: queued, .*, delivered\.$' <(echo "$PHASES")
 HEADER=$(grep -E '^\| # \| Item ' "$SCRATCH/STATUS.template")
 expect_eq "the template gives the columns of the Items table" "$HEADER" "| # | Item | Feature | Phase | Holder | Waiting for |"
-
-# --- The lines that the telemetry reads: board/STATUS.md, board/_ITEM.md, RETRO.md, roles/orchestrator.md ---
-# Each line is taken from the template or the role, filled in, and written where an agent writes it. A
-# sample and one export give them to a mock collector (tests/mock-collector.py, on 127.0.0.1), and the
-# checks read what it received. Telemetry is on only on the command lines below, and the identifiers
-# of the traces are computed here from the formulas of otel-core-and-exporter.
-OT=otel-docs-and-integration-tests
-r5_open() { R5_P=$PASSED; R5_F=$FAILED; }
-r5_close() {
-  if [ "$PASSED" -gt "$R5_P" ] && [ "$FAILED" -eq "$R5_F" ]; then pass "criterion holds ($OT $1)"
-  else fail "criterion holds ($OT $1)" "checks run: $((PASSED - R5_P)), failed: $((FAILED - R5_F))"; fi
-}
-mkdir -p "$SCRATCH/r5mock" "$SCRATCH/r5home"
-python3 -B "$TESTS/mock-collector.py" "$SCRATCH/r5mock" > "$SCRATCH/r5mock.log" 2>&1 &
-BG_PIDS="$BG_PIDS $!"
-if ! wait_for "$SCRATCH/r5mock/port"; then fail "the mock collector of the telemetry section starts" "$(cat "$SCRATCH/r5mock.log")"; finish; fi
-R5_PORT=$(cat "$SCRATCH/r5mock/port")
-# tele <command...>: a command of the factory with telemetry on, for this section only.
-tele() {
-  env -u HERDR_ENV -u CLAUDE_CONFIG_DIR -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy \
-    no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 HOME="$SCRATCH/r5home" TZ=UTC PYTHONDONTWRITEBYTECODE=1 \
-    OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$R5_PORT" "$@"
-}
-
-# Build a valid canonical board/events.jsonl covering all 10 phases of assets/factory/board/STATUS.md
-# (with P9 merge.done before delivery.merged and P8 merge.done after delivery.merged), verified read-only
-# by bin/factory log verify, before writing the template-filled board/STATUS.md for R5.AC2-R5.AC4.
-PHASE_LIST=$(sed -n 's/^Phases: \(.*\)\.$/\1/p' "$SCRATCH/STATUS.template" | tr ',' '\n' | sed 's/^ *//')
-python3 -B - "$F/board/events.jsonl" "$PHASE_LIST" <<'PY'
-import json, sys
-out, phases = sys.argv[1], [p.strip() for p in sys.argv[2].splitlines() if p.strip()]
-events = []
-seq = 0
-def emit(typ, item, actor, data):
-    global seq
-    seq += 1
-    events.append({
-        "seq": seq, "at": "2026-11-20T10:%02d:00.000Z" % (seq % 60), "actor": actor,
-        "type": typ, "item": item or None, "ref": None, "data": data, "text": "",
-    })
-emit("log.opened", "", "factory", {"format": 1, "round": "test-round", "version": "0.4.0"})
-def add_item(item, feat):
-    emit("item.added", item, "t-orchestrator", {
-        "title": "Item " + item, "kind": "feature", "source": "test", "feature": feat,
-        "worktrees": [{"repo": "app", "path": "wt/app/" + feat, "branch": feat, "base": "origin/main"}],
-    })
-# Map each phase word to an item id, placing delivered before delivery.merged and integrated after it.
-n = 0
-items = []
-for word in phases:
-    if word == "spec":
-        items.append(("A1", "feat-a", word))
-    else:
-        n += 1
-        items.append(("P%d" % n, "feat-p%d" % n, word))
-tree40 = "0123456789abcdef0123456789abcdef01234567"
-for item, feat, word in items:
-    if word == "delivered":
-        add_item(item, feat)
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
-        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
-        emit("merge.done", item, "assistant", {"repo": "app", "commit": "0123abc", "tree": tree40, "as_predicted": True})
-emit("delivery.merged", "", "assistant", {"head": "0123abc"})
-for item, feat, word in items:
-    if word == "delivered":
-        continue
-    add_item(item, feat)
-    if word == "queued":
-        pass
-    elif word == "preparation":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "preparation"})
-    elif word == "reproduction":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "reproduction"})
-    elif word == "spec":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-spec", "step": "spec"})
-    elif word == "round 0":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-reviewer", "step": "round0", "on": "design"})
-    elif word == "implementation":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
-    elif word == "review":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-reviewer", "step": "review", "on": "code"})
-    elif word == "ready":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
-        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
-    elif word == "integrated":
-        emit("item.assigned", item, "t-orchestrator", {"to": "t-implementer", "step": "implementation"})
-        emit("merge.requested", item, "t-orchestrator", {"repo": "app", "branch": feat, "commit": "0123abc", "against": "0123abc", "tree": tree40})
-        emit("merge.done", item, "assistant", {"repo": "app", "commit": "0123abc", "tree": tree40, "as_predicted": True})
-with open(out, "w", encoding="utf-8") as h:
-    for e in events:
-        h.write(json.dumps(e, separators=(",", ":")) + "\n")
-PY
-"$F/bin/factory" log verify > "$SCRATCH/r5-verify.out" 2>&1
-expect_eq "board/events.jsonl for R5.AC7 passes bin/factory log verify ($OT R5.AC7)" "$?" "0"
-
-# STATUS.md: one item per phase of the template's list. A1 is in spec, with the Feature cell of the template.
-CELL5=$(printf '%s\n' "$CELL" | sed -e 's/<name>/feat-a/' -e 's/<feature>/feat-a/')
-n=0; : > "$SCRATCH/r5rows"
-while IFS= read -r word; do
-  if [ "$word" = spec ]; then printf '| 1 | A1 | %s | spec | t-spec | |\n' "$CELL5" >> "$SCRATCH/r5rows"
-  else n=$((n + 1)); printf '| %s | P%s | `feat-p%s` | %s | t-implementer | |\n' "$((n + 1))" "$n" "$n" "$word" >> "$SCRATCH/r5rows"; fi
-done <<< "$PHASE_LIST"
-decision5=$(printf '%s\n' "$DECISION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 16:00/' -e 's/YYYY-MM-DD HH:MM/2026-11-20 10:00/' -e 's/<n>/7/' -e 's/<the decision>/A/')
-question5=$(printf '%s\n' "$QUESTION" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:00/' -e 's/<n>/8/' -e 's/<item>/A1/' -e 's/<operator|assistant>/operator/' -e 's/<the question>/Which contract?/')
-default5=$(printf '%s\n' "$DEFAULT" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 17:10/' -e 's/<n>/9/' -e 's/<item>/A1/' -e 's/<operator|assistant>/assistant/' -e 's/<the question>/Which name?/')
-awk -v rowsfile="$SCRATCH/r5rows" -v decision="$decision5" -v question="$question5" -v chosen="$default5" '
-  /^## Waiting on the operator/ { print decision; print "" }
-  { print }
-  /^\| --- / && !done { while ((getline line < rowsfile) > 0) print line; done = 1 }
-  /^### Blocking/ { print ""; print question }
-  /^### Non-blocking/ { print ""; print chosen }' "$SCRATCH/STATUS.template" > "$F/board/STATUS.md"
-# The board of A1, with the finding row of the template filled in.
-board; put "$(row t-implementer open)"
-# RETRO.md: the signal line that the template gives under Signals.
-SIGNAL=$(grep -o '`- YYYY-MM-DD HH:MM · who[^`]*`' "$F/RETRO.md" | tr -d '`' | head -n 1)
-signal=$(printf '%s\n' "$SIGNAL" | sed -e 's/YYYY-MM-DD HH:MM/2026-11-20 18:00/' -e 's/who/t-spec/' -e 's/fact/the spec agent was told/' -e 's|source|board/A1|')
-awk -v line="$signal" '{ print } /^## Signals/ { print ""; print line }' "$F/RETRO.md" > "$SCRATCH/RETRO.new" && mv "$SCRATCH/RETRO.new" "$F/RETRO.md"
-# The pi session: the spec prompt of the orchestrator's role, filled in, and a response to it.
-SPEC_PROMPT=$(sed -n 's/^.*herdr agent prompt t-spec "\([^"]*\)".*$/\1/p' "$F/roles/orchestrator.md" | head -n 1)
-PI_DIR5="$SCRATCH/r5home/.pi/agent/sessions/--$(printf '%s' "${F#/}" | tr / -)--"
-mkdir -p "$PI_DIR5"
-SPEC_PROMPT=$(printf '%s\n' "$SPEC_PROMPT" | sed -e 's/<id>/A1/g' -e 's/<feature>/feat-a/g') python3 -B - "$PI_DIR5/fmt.jsonl" <<'PY'
-import json, os, sys, time
-ms = int(time.time() * 1000) - 120000
-iso = lambda offset: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(ms / 1000 + offset))
-lines = [
-    {"type": "session", "id": "fmt-1", "timestamp": iso(0), "cwd": "/x"},
-    {"type": "message", "id": "pu-1", "timestamp": iso(1), "message": {"role": "user", "content": [{"type": "text", "text": os.environ["SPEC_PROMPT"]}], "timestamp": ms + 1000}},
-    {"type": "message", "id": "pa-1", "timestamp": iso(3), "message": {"role": "assistant", "content": [{"type": "text", "text": "reading the board"}], "timestamp": ms + 3000,
-        "model": "m-one", "provider": "p-one", "durationMs": 2000, "usage": {"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0}}},
-    {"type": "message", "id": "pu-2", "timestamp": iso(5), "message": {"role": "user", "content": [{"type": "text", "text": "thanks"}], "timestamp": ms + 5000}},
-]
-with open(sys.argv[1], "w", encoding="utf-8") as handle:
-    for line in lines:
-        handle.write(json.dumps(line) + "\n")
-PY
-# A call of the lock in the worktree of A1, then one sample and one export.
-( cd "$WT" && tele "$F/bin/factory" lock fmt -- true ) > "$SCRATCH/r5-lock.out" 2>&1
-expect_eq "bin/factory lock runs in the worktree ($OT R5.AC8)" "$?" "0"
-tele "$F/bin/telemetry.py" --sample > "$SCRATCH/r5-sample.out" 2>&1
-expect_eq "bin/telemetry.py --sample runs on the boards of the templates ($OT R5.AC2)" "$?" "0"
-tele "$F/bin/telemetry.py" --once > "$SCRATCH/r5-once.out" 2>&1
-expect_eq "bin/telemetry.py --once sends them ($OT R5.AC2)" "$?" "0"
-
-# q5 <python code>: runs the code over the requests of the mock, with the expected trace of an item.
-R5PRE='
-import hashlib, json, os, sys
-D = sys.argv[1]
-R = [json.loads(l) for l in open(os.path.join(D, "requests.jsonl"), encoding="utf-8")]
-def reqs(path): return [r for r in R if r["method"] == "POST" and r["path"].endswith(path)]
-def walk(path, top, scope, inner):
-    return [i for r in reqs(path) for x in (r["body"] or {}).get(top, []) for s in x.get(scope, []) for i in s.get(inner, [])]
-spans = walk("/v1/traces", "resourceSpans", "scopeSpans", "spans")
-logs = walk("/v1/logs", "resourceLogs", "scopeLogs", "logRecords")
-metrics = walk("/v1/metrics", "resourceMetrics", "scopeMetrics", "metrics")
-def A(x): return {a["key"]: next(iter(a["value"].values())) for a in x.get("attributes", [])}
-def sha(text, n): return hashlib.sha256(text.encode()).hexdigest()[:n]
-RID = sha("walden-agentic-factory/round\0" + os.environ["FREAL"] + "\0" + os.environ["RNAME"], 16)
-def tid(item=None): return sha("trace\0" + RID + ("\0" + item if item else ""), 32)
-def event(name): return [l for l in logs if A(l).get("event.name") == name]
-def points(name): return [p for m in metrics if m["name"] == name for v in m.values() if isinstance(v, dict) for p in v.get("dataPoints", [])]
-'
-RNAME5=$(sed -n 's/^ROUND="\(.*\)"$/\1/p' "$F/factory.env")
-q5() { FREAL="$F" RNAME="$RNAME5" python3 -B -c "$R5PRE
-$1" "$SCRATCH/r5mock" 2>&1; }
-
-r5_open
-expect_eq "the response to the spec prompt of the role is in the trace of A1, found by its prompt ($OT R5.AC1)" \
-  "$(q5 'print(sorted((s["traceId"] == tid("A1"), A(s).get("factory.item.source")) for s in spans if s["name"] == "agent.turn"))')" "[(True, 'prompt')]"
-r5_close R5.AC1
-
-r5_open
-expect_eq "the question line of the template gives one operator.question log, number 8, in the trace of A1 ($OT R5.AC2)" \
-  "$(q5 'print([(A(l).get("operator.question.number"), l["traceId"] == tid("A1")) for l in event("operator.question") if str(A(l).get("operator.question.number")) == "8"])')" "[('8', True)]"
-r5_close R5.AC2
-
-r5_open
-expect_eq "the line of a choice taken by default gives by_default true ($OT R5.AC3)" \
-  "$(q5 'print([A(l).get("operator.question.by_default") for l in event("operator.question") if str(A(l).get("operator.question.number")) == "9"])')" "[True]"
-r5_close R5.AC3
-
-r5_open
-expect_eq "the decision line of the template gives 21600 seconds and as recommended ($OT R5.AC4)" \
-  "$(q5 'print([(int(A(l).get("wait_seconds", -1)), A(l).get("operator.decision.outcome")) for l in event("operator.decision")])')" "[(21600, 'as recommended')]"
-r5_close R5.AC4
-
-r5_open
-expect_eq "the finding row of the board gives one review.finding.opened log with its four values ($OT R5.AC5)" \
-  "$(q5 'print([tuple(A(l).get("review.finding." + k) for k in ("id", "severity", "owner", "state")) for l in event("review.finding.opened")])')" "[('1.2', 'minor', 't-implementer', 'open')]"
-r5_close R5.AC5
-
-r5_open
-expect_eq "the signal line of the template gives one retro.signal log with its who and its source ($OT R5.AC6)" \
-  "$(q5 'print([(A(l).get("retro.who"), A(l).get("retro.source")) for l in event("retro.signal")])')" "[('t-spec', 'board/A1')]"
-r5_close R5.AC6
-
-r5_open
-expect_eq "each phase of the template's list is the phase of a factory.items point ($OT R5.AC7)" \
-  "$(q5 'print(sorted(set(A(p).get("factory.item.phase") for p in points("factory.items"))))')" \
-  "$(printf '%s\n' "$PHASE_LIST" | tr ' ' '_' | sort | python3 -B -c 'import sys; print(sorted(l.strip() for l in sys.stdin))')"
-r5_close R5.AC7
-
-r5_open
-expect_eq "the lock.run span of a call in wt/app/feat-a is in the trace of A1 ($OT R5.AC8)" \
-  "$(q5 'print([s["traceId"] == tid("A1") for s in spans if s["name"] == "lock.run"])')" "[True]"
-r5_close R5.AC8
 
 # --- The row of the Repositories table: PLAN.md, bin/factory close --------------------------
 # bin/factory close takes the paths of the operator's checkouts out of what the product keeps of

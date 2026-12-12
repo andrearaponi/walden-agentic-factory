@@ -28,7 +28,12 @@ fi
 
 # Python syntax, without writing bytecode: a __pycache__ in scripts/ would be copied by
 # nobody and would clutter the skill's scripts/ folder.
-if python3 - scripts/*.py > "$SCRATCH/python.out" 2>&1 <<'PY'
+py_files=()
+for f in scripts/*.py; do
+  if [ -f "$f" ]; then py_files+=("$f"); fi
+done
+if [ "${#py_files[@]}" -gt 0 ]; then
+  if python3 - "${py_files[@]}" > "$SCRATCH/python.out" 2>&1 <<'PY'
 import sys
 bad = 0
 for path in sys.argv[1:]:
@@ -40,11 +45,19 @@ for path in sys.argv[1:]:
 print("%d files" % (len(sys.argv) - 1))
 sys.exit(1 if bad else 0)
 PY
-then pass "python syntax on $(tail -n 1 "$SCRATCH/python.out")"
-else fail "python syntax" "$(cat "$SCRATCH/python.out")"; fi
+  then pass "python syntax on $(tail -n 1 "$SCRATCH/python.out")"
+  else fail "python syntax" "$(cat "$SCRATCH/python.out")"; fi
+else
+  pass "python syntax on 0 files"
+fi
 
-expect_eq "scripts/ holds only files" "$(find scripts -mindepth 1 -maxdepth 1 ! -type f | tr '\n' ' ')" ""
-expect_eq "every file of scripts/ is executable" "$(find scripts -maxdepth 1 -type f ! -perm -100 | tr '\n' ' ')" ""
+if [ -d scripts ]; then
+  expect_eq "scripts/ holds only files" "$(find scripts -mindepth 1 -maxdepth 1 ! -type f | tr '\n' ' ')" ""
+  expect_eq "every file of scripts/ is executable" "$(find scripts -maxdepth 1 -type f ! -perm -100 | tr '\n' ' ')" ""
+else
+  pass "scripts/ holds only files"
+  pass "every file of scripts/ is executable"
+fi
 if [ -f install.sh ]; then
   expect_eq "install.sh is executable" "$(find install.sh -type f ! -perm -100)" ""
 fi

@@ -45,7 +45,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 
 - **The agents run commands as you.** pi, as installed, asks for no approval before a command: it has lists of the tools an agent may use, and no permission mode. On Claude Code the template starts each agent with `--permission-mode auto`, in which a classifier refuses the risky actions. [The agent CLIs](references/agent-clis.md) has the details. An agent can reach what your user can reach: your files, your credentials, your network. Keep out of its reach what it must not touch.
 - **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/factory preflight` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
-- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/session-costs.py` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
+- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/factory costs` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
 - **It has run in one place.** One operator, on macOS, with pi and Claude Code. The checks of this repository pass on Ubuntu and on macOS. No round has run on Linux.
 
 ## How it works
@@ -124,7 +124,7 @@ Ready items are merged in a local integration branch and tested together. They l
 
 ### 1. Check what you need
 
-- `git`, `bash`, and `python3`, version 3.9 or later.
+- `git` and `bash`.
 - [Go](https://go.dev/doc/install), the version that `go.mod` names or later. It builds the `factory` command of the skill from its source. The command has no dependency outside the standard library of Go.
 - Herdr, and a pane inside it when you start a round. The factory needs panes that it can prompt and read. The [install page of Herdr](https://herdr.dev/tui/docs/install/) has the commands.
 - The `walden` CLI, version 0.16.1 or later: the check before a delivery uses `walden release check`. The [README of Walden](https://github.com/andrearaponi/walden#install) says how to install it.
@@ -141,7 +141,7 @@ npx skills add herdrdev/herdr --skill herdr --global
 
 The CLI asks what these commands do not say. `--agent <name>` says which CLI gets the skills, `pi` or `claude-code`, and `--yes` skips the confirmations. An agent that installs for you adds `--yes`: without it the command waits for an answer that nobody gives.
 
-The assistant checks Herdr, `walden`, `git`, and `python3` before it asks you anything.
+The assistant checks Herdr, `walden`, and `git` before it asks you anything.
 
 ### 2. Install the skill
 
@@ -342,7 +342,7 @@ Section 10 of the lessons has the whole list.
 | `references/` | what the assistant reads when a step needs it: the interview, the round, the agent CLIs, integration and delivery, and the lessons of the rounds with their evidence |
 | `assets/factory/` | the templates of a factory folder |
 | `assets/product/` | the pages of the factory of a product, which `scripts/factory init --new-product` makes |
-| `scripts/` | the Python telemetry and cost scripts that `scripts/factory init` copies into the `bin/` of a factory (and `scripts/factory` once `./install.sh` builds it) |
+| `scripts/` | holds the built `scripts/factory` binary after `./install.sh` builds it (not committed); `scripts/factory init` copies it into the `bin/` of a factory |
 | `install.sh` | installs the skill for your user: the four parts above, as they are committed |
 | `tests/` | the checks of this repository |
 
