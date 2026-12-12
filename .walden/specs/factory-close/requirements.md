@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T21:29:12Z
-last_modified: 2026-12-11T21:29:12Z
-approved_fingerprint: sha256:9a6f9079ca4de4ca3be0cfc23eed93fd08419045a2a8660936a602c99d06cd67
+approved_at: 2026-12-12T10:43:49Z
+last_modified: 2026-12-12T10:43:49Z
+approved_fingerprint: sha256:1b5eb4da0a525e62271ced40e1932cfd5185b1db13c93c223061f8576f7f649b
 ---
 
 # Requirements Document
@@ -11,6 +11,7 @@ approved_fingerprint: sha256:9a6f9079ca4de4ca3be0cfc23eed93fd08419045a2a8660936a
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for the revision agents-up-serve -->
 
 ## Introduction
 
@@ -22,7 +23,9 @@ The existing specifications `script-event-hooks` (R9), `agent-session-tracing` (
 
 **Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` and `scripts/worktree.sh`, replacing them with `bin/factory agents` (`factory-agents`) and `bin/factory worktree` (`factory-worktree`). `R4.AC5` and `R6.AC6` now print `bin/factory agents remove <name>` in place of `agents.py remove <name>`, and the user-facing branch-retention notice under `R4.AC10` names `bin/factory worktree` in place of `worktree.sh`.
 
-**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the telemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`, `script-event-hooks`). `factory close` now appends the `round.closed` log record directly in-process via `internal/spool` (`R6.AC1`), stops any running daemon via `<factory>/bin/factory telemetry stop` (`R6.AC3`, `R6.AC4`), and runs the bounded final export via `<factory>/bin/factory telemetry export --final` (`R6.AC8`, `R6.AC9`, with failure guidance naming `bin/factory telemetry export`). All other requirements of `factory-close` stay unchanged.
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the telemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`, `script-event-hooks`). `factory close` now appends the `round.closed` log record directly in-process via `internal/spool` (`R6.AC1`), stops any running daemon via `<factory>/bin/factory telemetry stop` (`R6.AC3`, `R6.AC4`), and runs the bounded final export via `<factory>/bin/factory telemetry export --final` (`R6.AC8`, `R6.AC9`, with failure guidance naming `bin/factory telemetry export`).
+
+**Revision `agents-up-serve` (2026-12-12).** Trial of 0.7.0 showed that with telemetry disabled `factory close` did not stop a running `factory serve` process because `serve` held only `state/serve.lock` and not `state/telemetry/daemon.lock`. Now that `factory agents up` starts `factory serve` detached whether telemetry is enabled or disabled (`factory-agents`, `factory-serve`), `factory close` stops any running `factory serve` holding `state/serve.lock` in both cases (`R6.AC10`, `R6.AC11`) before checking for a standalone telemetry daemon and running final export, while still leaving `state/telemetry/` untouched when telemetry is disabled (`R6.AC5`, `NFR4`). All other requirements of `factory-close` stay unchanged.
 
 In this document:
 
@@ -165,16 +168,16 @@ In this document:
 5. `R5.AC5` WHEN `factory close` runs on a round, the system SHALL acquire no `state/events.lock`, leave all files in `board/` unchanged, and allow closing an already-closed round again to rewrite kept copies anew.
    - Acceptance check: `board/events.jsonl` and any files in `board/` have identical bytes and modification times before and after `factory close` (even while another process holds `state/events.lock`), and running `factory close` twice in a row succeeds both times.
 
-### R6 Telemetry close lifecycle
+### R6 Stopping `factory serve` and telemetry close lifecycle
 
-**User Story:** As an operator using OpenTelemetry, I want `factory close` to emit the `round.closed` log, stop any running telemetry daemon, name running Claude Code agents whose sessions are still open, and run a bounded final export without ever failing the close.
+**User Story:** As an operator running rounds with or without OpenTelemetry, I want `factory close` to stop any running `factory serve` (whether telemetry is enabled or disabled), emit the `round.closed` log, stop any standalone telemetry daemon, name running Claude Code agents whose sessions are still open, and run a bounded final export without ever failing the close.
 
 #### Acceptance Criteria
 
 1. `R6.AC1` WHILE telemetry is enabled, WHEN `factory close` closes the round (exit 0), the system SHALL append in-process (starting zero telemetry emission subprocesses and making zero network requests for emission) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to `"round closed"`, `severity` equal to `"INFO"`, `attrs` containing `event.name: "round.closed"` and integer `close.worktrees.needed`, `close.worktrees.unneeded`, and `close.worktrees.removed` matching the three summary counts, and neither `item` nor `factory.item.id` (printing one warning line naming `state/telemetry` on standard error without changing exit status 0 or standard output if writing fails).
    - Acceptance check: a successful close with 1 needed, 2 unneeded, and 0 removed appends one valid spool record version 1 `round.closed` line with counts `1`, `2`, `0`, body `"round closed"`, severity `"INFO"`, and no item attribute (parsed by `internal/telemetry.ParseLine`), invoking zero emission subprocesses; replacing `state/telemetry` with a regular file prints one warning naming `state/telemetry` on stderr while keeping exit 0 and stdout unchanged.
-2. `R6.AC2` IF `factory close` exits 1 or 2, THEN the system SHALL invoke no telemetry command and write no `round.closed` telemetry record.
-   - Acceptance check: a close failing with exit 1 (no product) or exit 2 (unknown flag) invokes zero telemetry commands and writes no spool line.
+2. `R6.AC2` IF `factory close` exits 1 or 2, THEN the system SHALL invoke no telemetry command, stop no running `factory serve`, and write no `round.closed` telemetry record.
+   - Acceptance check: a close failing with exit 1 (no product) or exit 2 (unknown flag) invokes zero telemetry commands, leaves any running `factory serve` undisturbed, and writes no spool line.
 3. `R6.AC3` WHEN `factory close` closes the round and a process holds a lock on `state/telemetry/daemon.lock` (checked read-only without creating the file), the system SHALL invoke `<factory>/bin/factory telemetry stop` with a timeout of `otlpTimeout + 15` seconds whether telemetry is enabled or disabled.
    - Acceptance check: with a process holding `flock` on `state/telemetry/daemon.lock`, both telemetry-enabled and telemetry-disabled closes invoke `<factory>/bin/factory telemetry stop`.
 4. `R6.AC4` IF `<factory>/bin/factory telemetry stop` fails, times out, or cannot be executed while a daemon holds `daemon.lock`, THEN `factory close` SHALL print one warning line on standard error and still exit 0.
@@ -189,6 +192,10 @@ In this document:
    - Acceptance check: a successful close runs `<factory>/bin/factory telemetry export --final`; with `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a stand-in `<factory>/bin/factory` that sleeps on `telemetry export --final`, the stand-in is terminated within the bound on the clock and is no longer running when `factory close` returns.
 9. `R6.AC9` IF `<factory>/bin/factory telemetry export --final` fails, times out, or cannot be executed, THEN `factory close` SHALL print one line on standard error stating that the telemetry of the round was not all exported (naming `bin/factory telemetry export` to send the rest, with no stack trace), keep standard output identical to a telemetry-disabled run, and exit 0.
    - Acceptance check: with `<factory>/bin/factory telemetry export --final` exiting 1, timing out, or `<factory>/bin/factory` absent, `factory close` exits 0, prints one line naming `not all exported` and `bin/factory telemetry export` on stderr with no stack trace, and emits stdout byte-identical to the same close with telemetry disabled.
+10. `R6.AC10` WHEN `factory close` closes the round (exit 0) and a process holds a lock on `state/serve.lock` (checked read-only without creating the file), the system SHALL stop `factory serve` whether telemetry is enabled or disabled — sending `SIGTERM`, waiting up to `otlpTimeout + 5` seconds for `state/serve.lock` to be released (escalating to `SIGKILL` with a bounded wait if still held), and removing `state/serve.pid` — before checking for a standalone telemetry daemon and running final export, while leaving `state/telemetry/` untouched when telemetry is disabled.
+    - Acceptance check: with a running `factory serve` (in one run with telemetry disabled and in a second run with telemetry enabled), `factory close` exits 0 after `factory serve` has exited cleanly, leaves `state/serve.pid` absent and `state/serve.lock` unlocked (and `state/telemetry/` absent when disabled, or `state/telemetry/daemon.pid` absent and `daemon.lock` unlocked before final export when enabled).
+11. `R6.AC11` IF stopping a running `factory serve` holding `state/serve.lock` fails (for example because `state/serve.pid` is missing or unreadable, or `state/serve.lock` remains held after timeout and `SIGKILL`), THEN `factory close` SHALL print one warning line on standard error naming `factory serve`, keep standard output unchanged, and still exit 0.
+    - Acceptance check: with `state/serve.lock` held while `state/serve.pid` is missing (and in a second case while a stubborn holder ignores `SIGTERM` past the injected timeout), `factory close` prints one warning line on stderr naming `factory serve`, preserves stdout byte-for-byte, and exits 0.
 
 ### R7 Command-line interface, help, and caller access
 
@@ -210,7 +217,7 @@ In this document:
 - `NFR1` **Standard library only and portability.** The Go implementation uses only the Go standard library (`go.mod` stays without `require` directives), uses no GNU-only CLI flags, and passes `gofmt -l .`, `go vet ./...`, and `go test ./...` on Linux and macOS. Bridges: all criteria.
 - `NFR2` **Fast, deterministic, offline tests.** Every criterion is proven by Go tests with injected clock, time zone, Herdr, and command/metrics seams using local temporary git repositories, zero network access, and no whole-second sleeps; any deadline constant in `*_test.go` carries the `// clock-bound` marker. Bridges: `R3.AC2`, `R4.AC4`, `R5.AC1`, `R6.AC3`, `R6.AC8`.
 - `NFR3` **Safe file and worktree operations.** All writes to `state/id`, `state/close.checkouts`, `state/close.list`, `state/closed`, `<product>/rounds/<slug>/*`, and `<product>/.open-rounds` are atomic (write temporary file in the same directory and rename); symlinks under `wt/` are never followed for inspection or removal; `git worktree remove` is never called with `--force`; untrusted paths and arguments are never passed through a shell. Bridges: `R1.AC6`, `R2.AC1`, `R2.AC3`, `R3.AC1`, `R4.AC7`, `R4.AC8`, `R5.AC1`, `R5.AC3`.
-- `NFR4` **Telemetry failure isolation and zero cost when disabled.** Telemetry hooks never alter `factory close`'s exit status or standard output, never send prompts to agents, and touch nothing under `state/telemetry/` when telemetry is disabled and no daemon holds `daemon.lock`. Bridges: `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC8`, `R6.AC9`.
+- `NFR4` **Telemetry and `factory serve` failure isolation, and zero telemetry cost when disabled.** Telemetry hooks and stopping `factory serve` never alter `factory close`'s exit status or standard output, never send prompts to agents, and touch nothing under `state/telemetry/` when telemetry is disabled and no daemon holds `daemon.lock`. Bridges: `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC8`, `R6.AC9`, `R6.AC10`, `R6.AC11`.
 - `NFR5` **Read-only on round boards and session files.** `factory close` never acquires `state/events.lock`, never modifies `board/`, and never modifies or locks Claude Code session files. Bridges: `R5.AC5`, `R6.AC6`.
 
 ## Constraints And Dependencies

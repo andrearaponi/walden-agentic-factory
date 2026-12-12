@@ -1,15 +1,16 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T21:29:14Z
-last_modified: 2026-12-11T21:29:14Z
-approved_fingerprint: sha256:fe8e11aff36b576422c53406b1e3c4690c91802f0ba93ee12102210677131523
+approved_at: 2026-12-12T10:43:49Z
+last_modified: 2026-12-12T10:43:49Z
+approved_fingerprint: sha256:397064e3b821e6a1b227682234eb80242f5d7362bdab9242ba88c531ba7241e7
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for the revision agents-up-serve -->
 
 ## Introduction
 
@@ -17,7 +18,9 @@ Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) mov
 
 This feature implements `factory status` (plain text and `--json`) and `factory view` (the local read-only browser page and `/status.json`), replacing the behavior of `scripts/status.py` and `scripts/view.py` while keeping `status --json` format 1 as a public contract. It also establishes the shared read-only factory reader that later stage 2 features (`factory-metrics`, `factory-checks`, and `factory-close`) use to read the folded log and factory folder.
 
-**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the OpenTelemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/` file formats read by `R4.AC4` to `R4.AC6` unchanged. The out-of-scope note drops the removed Python telemetry script filename. All requirements of `factory-status` stay unchanged.
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the OpenTelemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/` file formats read by `R4.AC4` to `R4.AC6` unchanged. The out-of-scope note drops the removed Python telemetry script filename.
+
+**Revision `agents-up-serve` (2026-12-12).** Trial of 0.7.0 showed that with telemetry disabled `factory status` said nothing about whether `factory serve` was running. Now that `factory agents up` starts `factory serve` detached whether telemetry is enabled or disabled (`factory-agents`, `factory-serve`), `factory status` text output reports whether `factory serve` is running via a strictly read-only `serve:` line in both cases (`R4.AC8`), while keeping `factory status --json` format 1 unchanged at its exact 13 top-level keys (`R4.AC7`, `C2`). All other requirements of `factory-status` stay unchanged.
 
 In this document:
 
@@ -107,9 +110,9 @@ In this document:
 8. `R3.AC8` WHILE the round is not held (`state.Status` is not `"held"`), `factory status` SHALL set `paused_since` to `null`.
    - Acceptance check: before any `round.hold`, after `round.resume`, and after `round.closed`, `paused_since` is `null`.
 
-### R4 Text output, audience filtering, and telemetry lag line
+### R4 Text output, audience filtering, `serve:` line, and telemetry lag line
 
-**User Story:** As an operator or assistant inspecting the factory in a terminal, I want readable status text, audience filtering with `--for`, and the telemetry lag line when telemetry is enabled.
+**User Story:** As an operator or assistant inspecting the factory in a terminal, I want readable status text, audience filtering with `--for`, a `serve:` line saying whether `factory serve` runs (with or without telemetry), and the telemetry lag line when telemetry is enabled.
 
 #### Acceptance Criteria
 
@@ -125,8 +128,10 @@ In this document:
    - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset and with `OTEL_SDK_DISABLED=true`, text output contains no `telemetry:` line.
 6. `R4.AC6` IF files under `state/telemetry/` are missing or contain malformed data while telemetry is enabled, THEN `factory status` SHALL exit 0, print the `telemetry:` line with what it could read, and leave `state/telemetry/` untouched.
    - Acceptance check: with `state/telemetry/` missing and with invalid JSON in `cursors.json` and `last.json`, `factory status` exits 0, prints a `telemetry:` line (with `0 bytes not exported` or `last export cannot be read`), and creates or alters no file under `state/telemetry/`.
-7. `R4.AC7` WHEN `factory status --json` runs, the system SHALL print the exact 13 format 1 keys with no telemetry key added, whether telemetry is enabled or disabled.
-   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` set and with it unset, `factory status --json` outputs the exact same 13 keys and `format` 1.
+7. `R4.AC7` WHEN `factory status --json` runs, the system SHALL print the exact 13 format 1 keys with no telemetry or serve key added, whether telemetry is enabled or disabled and whether `factory serve` is running or not.
+   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` set and with it unset, and with `state/serve.lock` held and unlocked, `factory status --json` outputs the exact same 13 keys and `format` 1.
+8. `R4.AC8` WHEN `factory status` runs without `--json` (whether telemetry is enabled or disabled), the system SHALL probe `state/serve.lock` strictly read-only without creating `state/` or `state/serve.lock` and print one line starting with `serve:` reporting `serve: running (pid <pid>)` when a process holds `state/serve.lock` (using the positive decimal PID from `state/serve.pid`, or `unknown` if missing, unreadable, or malformed), `serve: not running` when `state/serve.lock` does not exist or is not locked, or `serve: state cannot be read` when `state/serve.lock` exists and cannot be opened or probed.
+   - Acceptance check: with telemetry disabled and again with telemetry enabled, `factory status` text output prints `serve: not running` when no process holds `state/serve.lock` (leaving `state/` untouched), prints `serve: running (pid <pid>)` when `state/serve.lock` is held with valid `state/serve.pid`, prints `serve: running (pid unknown)` when `state/serve.lock` is held with missing or malformed `state/serve.pid`, and prints `serve: state cannot be read` when `state/serve.lock` is unreadable, while creating, modifying, and removing no file in the factory folder.
 
 ### R5 Exclusive resources and disk checks
 
@@ -273,7 +278,7 @@ In this document:
 
 - `NFR1` Standard library only and portability: the Go implementation uses only the Go standard library (`go.mod` has no `require`), passes `gofmt -l .`, `go vet ./...`, and `go test ./...` on both Linux and macOS. Bridged by all criteria and CI checks.
 - `NFR2` Fast, deterministic tests: tests control time, Herdr responses, browser opening, and view folder readers via dependency injection and never sleep for whole seconds. Bridged by `R2.AC4`, `R5.AC5`, `R6.AC4`, `R8.AC6`, `R8.AC7`, and `R8.AC8`.
-- `NFR3` Strictly read-only: neither `factory status` nor `factory view` acquires `state/events.lock` or creates, edits, or removes any file in any factory folder, including `state/telemetry/`. Bridged by `R1.AC8`, `R4.AC6`, and `R9.AC7`.
+- `NFR3` Strictly read-only: neither `factory status` nor `factory view` acquires `state/events.lock` or creates, edits, or removes any file in any factory folder, including `state/serve.lock` and `state/telemetry/`. Bridged by `R1.AC8`, `R4.AC6`, `R4.AC8`, and `R9.AC7`.
 - `NFR4` Bounded execution: Herdr calls time out at 10 seconds, each status check is bounded by `FACTORY_CHECK_SECONDS` (default 10s) and 65,536 bytes with full process-group termination on timeout, byte limit, or signal, and each factory read in `factory view` is bounded by `FACTORY_VIEW_SECONDS` (default 120s). Bridged by `R2.AC4`, `R7.AC3`, `R7.AC5`, `R7.AC7`, and `R8.AC8`.
 - `NFR5` Local-only browser security: `factory view` binds only to `127.0.0.1`, enforces `Host` matching, answers only `GET`/`HEAD` on `/` and `/status.json`, emits strict CSP and no-sniff/no-store/no-referrer headers, and HTML-escapes all dynamic content. Bridged by `R8.AC1`, `R9.AC1` through `R9.AC6`.
 
