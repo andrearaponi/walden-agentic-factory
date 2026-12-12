@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:25:49Z
-last_modified: 2026-12-12T00:25:49Z
+last_modified: 2026-12-12T00:52:09Z
 approved_fingerprint: sha256:f736037ee96c0bda5f46e9f7932be6e58dd773318c5ac4f729d009b09bc89f7c
 source_design_approved_at: 2026-12-12T00:01:25Z
 source_design_fingerprint: sha256:51e717a790aff970e82b3f6075f1ce119214d3e30b5c8820c10457e93d78f571
@@ -19,7 +19,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
 - **Open Question 3 (operator decision pending).** Question 3 asks whether Go keeps structured event fields (`data.question`, `data.answer`) for `operator.question.text` and `operator.decision.text` in `full` capture (Option A) or restores 0.6.0 Markdown bullet strings in `factory-metrics-and-lifecycle` (Option B). `internal/cli/testdata/telemetry-parity/allowed-diffs.json` begins with the two Goal-decided entries (`sdk-language`, `event-log-timestamps`). Until the operator answers Question 3, `TestOtelDocs_R8_AC3_RecordParity` (Task 7) is expected to pass in `metadata` capture and fail only on `operator.question.text` (questions 1 and 2) and `operator.decision.text` (question 1) in `full` capture; all other tasks and all other `R8` tests (`R8.AC1`, `R8.AC2`, `R8.AC4`, `R8.AC5`) pass regardless of Question 3.
 - **Proofs run before review.** All 49 proof steps were run once on the approved design tree (`2b4d216`, with `M`, `X`, `S`, `L`, `H`, `C`, `V`, `T`, `A` merged): 47 failed for the exact reason their task is about (bridge file and new `TestOtelDocs_*` tests not yet present, docs still naming 0.6.0 commands, `tests/formats.test.sh` missing `telemetry` group, `tests/lint.sh` and `tests/lint.test.sh` missing new Go-source and `bin/factory telemetry` checks, and `internal/cli/testdata/telemetry-parity/` not yet created); the 2 regression guard steps (`TestTelemetry_R8_` in Task 2 and `R3.AC14` version match in Task 3) passed as expected while their tasks fail on all other steps. `bash tests/lint.sh` took ~8 s and `bash tests/lint.test.sh` took ~279 s (bounded by `timeout: 15m`).
 
-- [ ] 1. Wire the `sessions` + `lifecycle` integration bridge (`internal/cli/telemetry_bridge.go`) and add Go setup proofs (`internal/setup/otel_docs_test.go`)
+- [x] 1. Wire the `sessions` + `lifecycle` integration bridge (`internal/cli/telemetry_bridge.go`) and add Go setup proofs (`internal/setup/otel_docs_test.go`)
   - Requirements: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `NFR1`, `NFR2`, `C1`, `C2`
   - Design: Architecture ("Integration bridge (`internal/cli/telemetry_bridge.go`)", "Go setup tests (`internal/setup/otel_docs_test.go`: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`)"), Verification Plan
   - Notes:
@@ -46,7 +46,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "--- PASS: TestOtelDocs_R2_AC2_"
       covers: ["R2.AC2"]
 
-- [ ] 2. Update telemetry documentation (`SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`) and `tests/formats.test.sh`
+- [x] 2. Update telemetry documentation (`SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`) and `tests/formats.test.sh`
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R3.AC12`, `NFR4`, `NFR5`, `C2`, `C3`, `C4`, `C5`, `C6`, `C8`, `C9`
   - Design: Architecture ("Documents (`R1`, `R3`)", "Shared files and merge order", "Lint checks (`tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`)"), Verification Plan
   - Notes:
@@ -77,7 +77,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "--- PASS: TestTelemetry_R8_AC5_DocsAttributeCapsAndTruncation"
       covers: ["R3.AC7", "NFR5"]
 
-- [ ] 3. Update `tests/lint.sh` and `tests/lint.test.sh` to read settings from Go source and check `bin/factory telemetry` usage
+- [x] 3. Update `tests/lint.sh` and `tests/lint.test.sh` to read settings from Go source and check `bin/factory telemetry` usage
   - Requirements: `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R3.AC12`, `R3.AC13`, `R3.AC14`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `NFR1`, `NFR4`, `NFR5`, `C5`, `C7`, `C8`
   - Design: Architecture ("Lint checks (`tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`)"), Verification Plan
   - Notes:
@@ -119,7 +119,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       covers: ["R4.AC1", "R4.AC2", "R4.AC3", "R4.AC4", "R4.AC5", "R4.AC6", "R3.AC13", "R3.AC14", "NFR1", "NFR4", "NFR5", "C7"]
       timeout: 15m
 
-- [ ] 4. Add Go template-contract tests (`internal/cli/telemetry_formats_test.go`: `R5.AC1` to `R5.AC8`)
+- [x] 4. Add Go template-contract tests (`internal/cli/telemetry_formats_test.go`: `R5.AC1` to `R5.AC8`)
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `R5.AC6`, `R5.AC7`, `R5.AC8`, `NFR1`, `NFR2`, `NFR3`
   - Design: Architecture ("Go template-contract tests (`internal/cli/telemetry_formats_test.go`: `R5.AC1` to `R5.AC8`)"), Verification Plan
   - Notes:
@@ -160,7 +160,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "--- PASS: TestOtelDocs_R5_AC8_"
       covers: ["R5.AC8", "NFR3"]
 
-- [ ] 5. Add Go end-to-end round tests, `full` capture mode (`internal/cli/telemetry_round_test.go`: `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4`)
+- [x] 5. Add Go end-to-end round tests, `full` capture mode (`internal/cli/telemetry_round_test.go`: `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R7.AC2`, `R7.AC3`, `R7.AC4`, `NFR1`, `NFR2`, `NFR3`
   - Design: Architecture ("Go end-to-end round tests (`internal/cli/telemetry_round_test.go`: `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6`)"), Verification Plan
   - Notes:
@@ -205,7 +205,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "--- PASS: TestOtelDocs_R7_AC4_"
       covers: ["R7.AC4", "NFR2", "NFR3"]
 
-- [ ] 6. Add Go end-to-end round tests, `metadata` (+ HTTP 503 retry) and `off` modes (`internal/cli/telemetry_round_test.go`: `R6.AC10`, `R7.AC1`, `R7.AC5`, `R7.AC6`)
+- [x] 6. Add Go end-to-end round tests, `metadata` (+ HTTP 503 retry) and `off` modes (`internal/cli/telemetry_round_test.go`: `R6.AC10`, `R7.AC1`, `R7.AC5`, `R7.AC6`)
   - Requirements: `R6.AC10`, `R7.AC1`, `R7.AC5`, `R7.AC6`, `NFR1`, `NFR2`, `NFR3`
   - Design: Architecture ("Go end-to-end round tests (`internal/cli/telemetry_round_test.go`: `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6`)"), Verification Plan
   - Notes:

@@ -1,0 +1,17 @@
+{
+  "repo": "app",
+  "branch": "feat",
+  "worktree": "wt/app/feat",
+  "author_name": "Parity Bot",
+  "author_email": "parity@example.invalid",
+  "base_date": "2026-11-20T09:00:00Z",
+  "base_files": {
+    "README.md": "Module overview\n"
+  },
+  "commit_date": "2026-11-20T10:20:20Z",
+  "commit_message": "Add parity schema file",
+  "commit_files": {
+    "README.md": "Module overview\nUpdated notes\n",
+    "schema.txt": "field_a: int\nfield_b: string\nfield_c: bool\n"
+  }
+}

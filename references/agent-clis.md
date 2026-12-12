@@ -34,7 +34,7 @@ Contents:
 - **Approvals.** pi, as installed, asks for none: it has no permission mode, and an agent runs every command that its tools allow. What an agent on pi may do is settled by the tools of its row and by the plan. Say so to the operator at setup: an agent can reach what their user can reach.
 - **A new conversation** is `/new`. The role stays. The name of the session does not: send `/name <the agent's name>` after it, or `bin/session-costs.py` lists that session under the name of its file. The live round showed both.
 - **Sessions:** `~/.pi/agent/sessions/`, one folder per working directory. pi writes, with each response, the cost it estimates.
-- **Telemetry.** While telemetry is enabled, `bin/telemetry.py` reads the folder of the factory under `~/.pi/agent/sessions/`, and only reads it ([running.md](running.md), section 11).
+- **Telemetry.** While telemetry is enabled, `bin/factory telemetry` reads the folder of the factory under `~/.pi/agent/sessions/`, and only reads it ([running.md](running.md), section 11).
 - **A whole team on pi keeps its roles.** A round of six items ran with the whole team on pi: the specifications, the reviews, the manual test in a browser, and a pull request on a real remote. No agent lost its role, and no session compacted, in 16 sessions. Every session kept its name, so `bin/session-costs.py` read each one by it.
 - **One spec agent with two open items.** Two rules of the plan meet there: a fresh context for every new item, and no `/new` in the middle of an item. In that round the spec agent held an item whose design waited for a dependency when the next item arrived. The orchestrator handed it over without `/new`, and logged a signal. By its fourth item the session held 474 thousand tokens, 47% of its window. The second rule wins: an agent that holds an open item gets the next one without `/new` (the reviewer excepted, section 3), and the plan says so. The other answer is a second spec writer ([running.md](running.md), section 4).
 
@@ -76,7 +76,7 @@ What the row does not settle:
 
 **Sessions:** `~/.claude/projects/`, one folder per working directory. Claude Code writes what a session cost when the session ends, also when its pane is closed, and deletes a session 30 days after its last use unless its settings say otherwise: run `bin/session-costs.py` at the end of the round.
 
-**Telemetry.** While telemetry is enabled, `bin/telemetry.py` reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set, and only reads it ([running.md](running.md), section 11).
+**Telemetry.** While telemetry is enabled, `bin/factory telemetry` reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set, and only reads it ([running.md](running.md), section 11).
 
 ## 4. Another CLI
 
