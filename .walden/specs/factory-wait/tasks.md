@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-12T10:50:29Z
+last_modified: 2026-12-12T11:42:03Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -376,3 +376,29 @@ Conventions of every task below:
       expect_output: "factory: standard library only"
     - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
+- [ ] 12. Route `step.done` of round step `verify` to `assistant` and prove wait wake-up and inbox formatting (revision `final-verify-step`)
+  - Requirements: `R2.AC1`, `R2.AC2`, `R3.AC2`, `R9.AC1`, `R9.AC3`, `NFR5`, `C5`
+  - Design: Architecture ("What a wait and an inbox print", revision `final-verify-step`), Verification Plan, Testability Matrix (`R2.AC1`, `R2.AC2`, `R3.AC2`, `R9.AC1`, `R9.AC3`), Shared files
+  - Notes: Complete `event-log` task 12 (`internal/board/types.go`) first, and merge W's `factory-wait` branch before implementing this task. In `internal/wait/events.go#concerns`, split `"step.done"` out of the orchestrator-only switch case so it returns `true` for `role == Orchestrator` or `role == Assistant && e.Item == nil && dataOf(e).Step == "verify"` (keeping `step.done` of `integration`/`test` and `step.blocked`/`step.paused` of `verify` orchestrator-only). Leave `For`, `Scope`, `ShowLine`, `Lines`, `Watch`, `Run`, `cli/wait.go`, `cli/inbox.go`, and `cli/prompt.go` unchanged. Add six exact-anchored tests (hand-written literals, zero sleeps, `// clock-bound` on any whole-second duration): (1) `TestWait_R2_AC1_VerifyStepDone` in `internal/wait/events_test.go` asserting `For` on a fixture holding `step.done` of `integration`, `test`, `verify`, `step.blocked`/`step.paused` of `verify`, `question.asked`, and `merge.requested` returns all five step events to `orchestrator`, returns `question.asked`, `merge.requested`, and `step.done` of `verify` ONLY to `assistant`, and none of the five step events to `spec` or `reviewer`; (2) `TestWait_R2_AC1_InboxVerify` in `internal/cli/inbox_test.go` proving the same table through synchronous `cli.Main` `inbox` calls across `pOrch`, `pSpec`, `pRev`, and `noPane`; (3) `TestWait_R2_AC2_AssistantOwnVerifyDone` in `internal/wait/events_test.go` asserting `For` excludes a `step.done` of `verify` whose `actor` is `"assistant"` from `assistant` while keeping it for `orchestrator`; (4) `TestWait_R3_AC2_AssistantWakesOnVerifyDone` in `internal/cli/wait_test.go` (using the `wait_test.go` helpers `waiting`, `f.start`, `w.goesOn`, `w.clock.Advance`, `w.result`): starts an assistant wait (`f.start(noPane)`), appends `item.assigned`, `step.blocked`, and `step.paused` of `verify`, advances `tick` asserting `w.goesOn()`, then appends `step.done` of `verify` by `wf-implementer` with a commit, advances `tick` (200 ms), and asserts exit 0 with the `#<seq> ... wf-implementer step.done verify verify <repo>=<sha7>` line and `factory show --step verify`; (5) `TestWait_R9_AC1_VerifyLine` in `internal/wait/events_test.go` asserting `Lines` on `step.done` of `verify` with commit `66fed9d…` in UTC+01:00 gives `#<seq> 20:41 wf-implementer step.done verify verify walden-factory=66fed9d`; (6) `TestWait_R9_AC3_ShowLineVerify` in `internal/cli/inbox_test.go` asserting `inbox` over events of `B`, `A`, `B`, `test`, `verify`, and a bare `decision` ends with `factory show B; factory show A; factory show --step test; factory show --step verify\n`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R2_AC1_VerifyStepDone$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R2_AC1_VerifyStepDone"
+      covers: ["R2.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R2_AC1_InboxVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestWait_R2_AC1_InboxVerify"
+      covers: ["R2.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R2_AC2_AssistantOwnVerifyDone$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R2_AC2_AssistantOwnVerifyDone"
+      covers: ["R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R3_AC2_AssistantWakesOnVerifyDone$", "./internal/cli"]
+      expect_output: "--- PASS: TestWait_R3_AC2_AssistantWakesOnVerifyDone"
+      covers: ["R3.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC1_VerifyLine$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R9_AC1_VerifyLine"
+      covers: ["R9.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC3_ShowLineVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestWait_R9_AC3_ShowLineVerify"
+      covers: ["R9.AC3"]
+    - command: ["sh", "-c", "grep -Fq '\"verify\"' internal/wait/events.go || { echo 'verify routing missing from internal/wait/events.go'; exit 1; }; out=$(gofmt -l internal/wait internal/cli/inbox_test.go internal/cli/wait_test.go) && [ -z \"$out\" ] && go vet ./internal/wait ./internal/cli && hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/wait internal/cli/inbox_test.go internal/cli/wait_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; echo 'factory-wait verify: gofmt, go vet and clock-bound clean'"]
+      expect_output: "factory-wait verify: gofmt, go vet and clock-bound clean"
+      covers: ["NFR5", "C5"]
