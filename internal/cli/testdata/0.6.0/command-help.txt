@@ -203,7 +203,7 @@ options:
   --outcome  short outcome of the delivery
   --text  the text
 === factory show --help ===
-usage: factory show (<item> | --step <integration|test>) [--factory <folder>]
+usage: factory show (<item> | --step <integration|test|verify>) [--factory <folder>]
 
 Print the board of an item, or of a step of the round.
 

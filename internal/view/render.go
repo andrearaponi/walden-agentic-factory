@@ -61,7 +61,7 @@ func Render(events []board.Event, zone *time.Location) (*Set, error) {
 			set.Files = append(set.Files, File{Path: path, Bytes: j.itemBoard(it, zone)})
 		}
 	}
-	for _, step := range roundSteps {
+	for _, step := range board.RoundStepNames() {
 		if t := j.state.RoundSteps[step]; t != nil {
 			set.scopes["@"+step] = "board/step@" + step + ".md"
 			set.Files = append(set.Files, File{Path: set.scopes["@"+step], Bytes: j.roundBoard(step, t, zone)})

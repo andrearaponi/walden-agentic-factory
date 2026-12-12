@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T18:32:37Z
-last_modified: 2026-12-11T18:32:37Z
-approved_fingerprint: sha256:f969dcfa43c71d8e4242527ff50c05a134cf75798f250f5b6c0cfd39b655d3e3
+approved_at: 2026-12-12T10:38:06Z
+last_modified: 2026-12-12T10:38:06Z
+approved_fingerprint: sha256:bb24ce710cef905c924176afa478a06d978d92cda4de865d3341a3764b3a026c
 ---
 
 # Requirements Document
@@ -14,6 +14,7 @@ approved_fingerprint: sha256:f969dcfa43c71d8e4242527ff50c05a134cf75798f250f5b6c0
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-script-event-hooks -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for the revision stale-telemetry-text -->
 
 ## Introduction
 
@@ -51,6 +52,8 @@ The code review of the revision found one more path to the same defect (round `w
 
 What `script-event-hooks` leaves to `telemetry-out` (item E): switching `internal/agents/telemetry.go` from `bin/telemetry.py --daemon` to `bin/factory telemetry daemon`, switching `internal/closing/telemetry.go` from `bin/telemetry.py --stop` and `--final` to `bin/factory telemetry stop` and `bin/factory telemetry export --final`, removing `scripts/telemetry_emit.py` and the other 16 Python telemetry files and `tests/hooks.test.sh`, and revising `factory-close` and `factory-agents`.
 
+**Revision `stale-telemetry-text` (2026-12-12).** Release 0.7.0 (`telemetry-out`) removed all 17 Python telemetry files (`scripts/telemetry*.py` and `scripts/session-costs.py`) and `tests/hooks.test.sh`, and switched `internal/agents/telemetry.go` and `internal/closing/telemetry.go` to invoke `bin/factory telemetry` directly. This revision updates the stale `bin/telemetry.py` stand-in wording and pre-removal transitional notes in `R1.AC2`, `R2.AC1`, `R9.AC1`, `R9.AC4`, `R9.AC5`, the glossary, `NFR1`, `C1`, `C2`, `C5`, `C7`, and Out Of Scope so the specification states what the 0.7.0 Go runtime does today. No runtime behaviour or OTLP payload changes.
+
 A command that writes a record records it locally without opening a network connection and never changes its own exit status or standard output for telemetry. `bin/factory close` is the one command that runs the exporter: it exports pending records when the round closes, and stops any running exporter daemon.
 
 In this document:
@@ -62,7 +65,7 @@ In this document:
 - *the item of a worktree* `wt/<repo>/<name>` of the factory folder is the item that owns that worktree in `board/events.jsonl` (for every hooked command and for git commit discovery `R11`, never read from `board/STATUS.md`);
 - *the agent of a call* is the agent whose row of `state/panes.tsv` names, as its pane, the value of `HERDR_PANE_ID` in the environment of the call; a call whose environment has no `HERDR_PANE_ID`, or whose pane no row names, has no agent;
 - *the holder found by a call* of `bin/factory lock` is the call that held the lock of the resource the first time the call found the lock held by a holder that runs or has not signed its journal yet; before the revision `lock-queue` that was always the first try that failed;
-- *a commit scan* (formerly performed by a sample of `bin/telemetry.py --sample`) is the worktree git scan run during an export cycle (`bin/factory telemetry export`) to emit `factory.git.commit` logs for new commits not yet in `state/telemetry/commits.txt`;
+- *a commit scan* is the worktree git scan run during an export cycle (`bin/factory telemetry export`) to emit `factory.git.commit` logs for new commits not yet in `state/telemetry/commits.txt`;
 - *a worktree of the factory* is a folder `wt/<repo>/<name>` of the factory folder that is the top folder of a git worktree, other than `wt/<repo>/_main` and names starting with `.`;
 - *a new commit* of a worktree of the factory is a commit that its `HEAD` reaches, that no remote-tracking branch of its repository reaches, and that no earlier export cycle recorded in `state/telemetry/commits.txt`, from that worktree or from another;
 - *a merge commit* is a commit with more than one parent;
@@ -107,8 +110,8 @@ In this document:
 
 1. `R1.AC1` WHILE telemetry is disabled, WHEN a hooked script runs, the system SHALL leave `state/telemetry/` of the factory folder as it was, creating, changing and removing no file there.
    - Acceptance check: for each hooked script, run with the endpoint unset, with it set in `factory.env` and empty in the environment, and with `OTEL_SDK_DISABLED=true`, a listing of `state/telemetry/` with sizes is the same before and after the run; in a factory with no `state/telemetry/`, the folder still does not exist after it.
-2. `R1.AC2` WHILE telemetry is disabled, WHEN a hooked command runs in a factory folder that has no `state/telemetry/`, the system SHALL run no `bin/telemetry.py` and no telemetry export subprocess.
-   - Acceptance check: with `bin/telemetry.py` of the scratch factory replaced by a stand-in that records each call, runs of all six hooked commands leave its record empty while disabled, and while enabled none of the six hooked commands invokes `bin/telemetry.py --emit` or `bin/telemetry.py --now`.
+2. `R1.AC2` WHILE telemetry is disabled, WHEN a hooked command runs in a factory folder that has no `state/telemetry/`, the system SHALL run no telemetry subprocess.
+   - Acceptance check: with `bin/factory` of the scratch factory replaced by a stand-in that records each call, runs of all six hooked commands leave its record empty while disabled; while enabled, all six write their spool records in-process, none invokes `--emit` or `--now`, and only `bin/factory close` invokes `bin/factory telemetry export --final`.
 3. `R1.AC3` WHILE telemetry is disabled, each hooked script SHALL give the exit status and the output that it gives without telemetry.
    - Acceptance check: the Go tests of all six hooked commands (`factory lock`, `factory notify`, `factory agents`, `factory approve`, `factory preflight` and `factory close`) pass with every `OTEL_*` variable unset.
 
@@ -118,8 +121,8 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R2.AC1` WHILE telemetry is enabled, WHEN a hooked command writes a record, the system SHALL record it locally in-process (without spawning `bin/telemetry.py --emit` or `--now`) so that `bin/factory telemetry export` exports it to the collector.
-   - Acceptance check: after running all six hooked commands with telemetry enabled, `bin/factory telemetry export` exports every span and log record with zero calls to `bin/telemetry.py --emit` or `--now`.
+1. `R2.AC1` WHILE telemetry is enabled, WHEN a hooked command writes a record, the system SHALL record it locally in-process without spawning an emit subprocess so that `bin/factory telemetry export` exports it to the collector.
+   - Acceptance check: after running all six hooked commands with telemetry enabled and `bin/factory` replaced by a stand-in that records calls, `bin/factory telemetry export` exports every span and log record with zero `--emit` or `--now` subprocess calls.
 2. `R2.AC2` WHILE telemetry is enabled, IF `state/telemetry/` does not exist when appending a spool record, THEN the system SHALL create it before appending the record.
    - Acceptance check: in a factory with no `state/telemetry/`, one call of `bin/factory lock` creates `state/telemetry/` as needed and produces one `lock.run` span on export.
 3. `R2.AC3` WHEN several hooked scripts append records at the same time, the system SHALL keep each record on a line of its own, whole.
@@ -289,16 +292,16 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R9.AC1` WHEN `bin/factory close` closes the round, the system SHALL write one log record in-process (without spawning `bin/telemetry.py --emit`) with `event.name` = `round.closed`, body `round closed`, and naming no item.
-   - Acceptance check: a run of `bin/factory close` that exits 0 produces zero `--emit` calls to `bin/telemetry.py` and exports one log with `event.name` = `round.closed`, body `round closed`, and the `traceId` of the round.
+1. `R9.AC1` WHEN `bin/factory close` closes the round, the system SHALL write one log record in-process without spawning an emit subprocess, with `event.name` = `round.closed`, body `round closed`, and naming no item.
+   - Acceptance check: with `bin/factory` replaced by a stand-in that records calls, a run of `bin/factory close` that exits 0 produces zero `--emit` or `--now` calls (invoking only `telemetry export --final`) and exports one log with `event.name` = `round.closed`, body `round closed`, and the `traceId` of the round.
 2. `R9.AC2` The system SHALL give the `round.closed` log the integer attributes `close.worktrees.needed`, `close.worktrees.unneeded` and `close.worktrees.removed`, the three numbers of the line "worktrees of wt/" that `bin/factory close` prints.
    - Acceptance check: a run that prints `worktrees of wt/: 1 still needed, 2 not needed and still there, 0 removed` is exported with the values 1, 2 and 0.
 3. `R9.AC3` IF `bin/factory close` does not close the round, THEN the system SHALL write no `round.closed` record.
    - Acceptance check: a run that exits 1 because the folder has no product, and one that exits 2 for an unknown argument, leave no `round.closed` record.
 4. `R9.AC4` WHEN `bin/factory close` closes the round while a telemetry daemon of the factory runs, the system SHALL stop that daemon before it returns, whether telemetry is enabled or disabled.
-   - Acceptance check: with a daemon lock held on `state/telemetry/daemon.lock`, `bin/factory close` invokes stop before returning whether telemetry is enabled or disabled (`bin/telemetry.py --stop` until item E switches it to `bin/factory telemetry stop`).
+   - Acceptance check: with a daemon lock held on `state/telemetry/daemon.lock`, `bin/factory close` invokes `bin/factory telemetry stop` before returning whether telemetry is enabled or disabled.
 5. `R9.AC5` WHILE telemetry is enabled, WHEN `bin/factory close` closes the round, the system SHALL export the pending records of the round, `round.closed` included, before it returns.
-   - Acceptance check: with records of other commands pending, no daemon and a mock collector that answers 200, the mock collector has received those records and the `round.closed` log when `bin/factory close` returns (`bin/telemetry.py --final` until item E switches it to `bin/factory telemetry export --final`).
+   - Acceptance check: with records of other commands pending, no daemon and a mock collector that answers 200, `bin/factory close` invokes `bin/factory telemetry export --final` and the mock collector has received those records and the `round.closed` log before `bin/factory close` returns.
 6. `R9.AC6` IF the export of `R9.AC5` fails or cannot run, THEN `bin/factory close` SHALL exit with the status it gives with telemetry disabled.
    - Acceptance check: with the endpoint at a port where nothing listens, with a collector that answers 503, and with the exporter unavailable, `bin/factory close` exits 0.
 7. `R9.AC7` IF the export of `R9.AC5` fails or cannot run, THEN `bin/factory close` SHALL print on standard error one line that says the telemetry of the round was not all exported.
@@ -451,7 +454,7 @@ In this document:
 
 ## Non-Functional Requirements
 
-- `NFR1` Zero dependencies and portability: all hooked commands, git commit discovery, and metric derivation live in Go using only the Go standard library (`go.mod` has no `require`; Bash 3.2 is used only for product hooks sourced by `factory lock`), passing `gofmt -l .`, `go vet ./...`, and `go test ./...` on Linux and macOS, while legacy Python scripts stay passing `tests/lint.sh` and `tests/hooks.test.sh` until item E removes them. Bridged by every criterion.
+- `NFR1` Zero dependencies and portability: all hooked commands, git commit discovery, and metric derivation live in Go using only the Go standard library (`go.mod` has no `require`; Bash 3.2 is used only for product hooks sourced by `factory lock`), passing `gofmt -l .`, `go vet ./...`, `go test ./...`, and `tests/lint.sh` on Linux and macOS. Bridged by every criterion.
 - `NFR2` No cost when off: while telemetry is disabled a hook writes no file, starts no process for telemetry and sends nothing. Bridged by `R1.AC1`, `R1.AC2` and `R1.AC3`.
 - `NFR3` Never break a factory command: telemetry never changes the exit status of a hooked command or its standard output, also when the spool cannot be written or the collector is down (in stage 3 `factory lock` also handles `SIGINT` while waiting uniformly whether telemetry is enabled or disabled, removing the stage-0 Bash exception). Bridged by `R1.AC3`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R9.AC6` and `R9.AC7`.
 - `NFR4` Non-blocking: a hook records locally in-process. It opens no network connection and does not wait for the exporter; only `bin/factory close` runs the exporter, and waits at most the bound of `R9.AC8`. Bridged by `R2.AC3`, `R2.AC4` and `R9.AC8`.
@@ -464,13 +467,13 @@ In this document:
 
 ## Constraints And Dependencies
 
-- `C1` This feature depends on `otel-core-and-exporter` (item X): on `internal/telemetry` (its settings, identifiers, `DerivedMetrics`, `Source` registry, `bin/factory telemetry export` and `status`, and `internal/telemetry/telemetrytest.Collector`). X's branch is merged into this worktree before this feature's design is written.
-- `C2` In stage 4, all six hooked commands (`factory lock`, `factory notify`, `factory agents`, `factory approve`, `factory preflight`, `factory close`) emit their records in-process in Go with zero calls to `bin/telemetry.py --emit` or `--now`, and git commit discovery (`R11`, `commits.txt`) runs in Go inside `internal/telemetry`'s export pass. Whether hooked command records stay in `state/telemetry/events.jsonl` via `internal/spool` (Option H1) or move to `board/events.jsonl` via a registered `Source` (Option H2) is left open here and decided in H's design with X's approved design; OTLP collector output does not change either way.
+- `C1` This feature depends on `otel-core-and-exporter`: on `internal/telemetry` (its settings, identifiers, `DerivedMetrics`, `Source` registry, `bin/factory telemetry export` and `status`, and `internal/telemetry/telemetrytest.Collector`).
+- `C2` All six hooked commands (`factory lock`, `factory notify`, `factory agents`, `factory approve`, `factory preflight`, `factory close`) emit their spool version 1 records in-process in Go to `state/telemetry/events.jsonl` via `internal/spool` with zero emit subprocesses, and git commit discovery (`R11`, `commits.txt`) runs in Go inside `internal/telemetry`'s export pass.
 - `C3` No environment variable is added. The hooks read the settings of `otel-core-and-exporter`, and only to know whether telemetry is enabled.
 - `C4` Go tests run offline against scratch factories in `t.TempDir()`, with fakes for Herdr and Walden, and `telemetrytest.Collector` on `127.0.0.1`. No test touches the machine lock folder, a real Herdr, or any address outside `127.0.0.1`, and no test sends real notifications (`FACTORY_NOTIFY_SILENT=1` or fake notifier).
-- `C5` `gofmt -l .`, `go vet ./...`, `go test ./...` (including the Go tests of all six hooked commands and `internal/telemetry`), `tests/lint.sh`, and `tests/hooks.test.sh` (updated only where `R1.AC2` previously asserted `factory close` spawned `--emit`) pass; `tests/run.sh` runs once at integration.
+- `C5` `gofmt -l .`, `go vet ./...`, the Go tests of this feature (all six hooked commands and `internal/telemetry/commits`), and `tests/lint.sh` pass; `tests/run.sh` runs once at integration.
 - `C6` No observability vendor, host name, LAN address, user path, private name, or local factory script path appears in any tracked file.
-- `C7` Item E (`telemetry-out`) owns switching `internal/agents/telemetry.go` (`--daemon`) and `internal/closing/telemetry.go` (`--stop` and `--final`) from `bin/telemetry.py` to `bin/factory telemetry`, removing `scripts/telemetry_emit.py` and the other 16 Python telemetry files and `tests/hooks.test.sh`, and revising `factory-close` and `factory-agents`. `scripts/telemetry*.py` are not deleted by H.
+- `C7` All Python telemetry scripts (`scripts/telemetry*.py`) and `tests/hooks.test.sh` were removed in 0.7.0; `internal/agents/telemetry.go` and `internal/closing/telemetry.go` invoke `bin/factory telemetry` directly, and no requirement or proof of this feature depends on `scripts/` or `tests/hooks.test.sh`.
 - `C8` The checks of commits make their repositories in `t.TempDir()`, with a bare repository as `origin`; no check reads or changes a repository outside the scratch folder.
 - `C9` The table "What is exported" of `references/running.md`, section 11, keeps `factory.git.commit`, `factory.lock.wait.duration`, `factory.lock.held.duration` and the three `factory.code.*` counters (`otel-docs-and-integration-tests` updates command names there without removing them).
 - `C10` The limits of revision `lock-timeouts` (`R13`) remain in `bin/factory lock` (`internal/lock`), with their Go proofs intact.
@@ -479,7 +482,7 @@ In this document:
 
 ## Out Of Scope
 
-- Switching `internal/agents/telemetry.go` (`--daemon`) and `internal/closing/telemetry.go` (`--stop` and `--final`) from `bin/telemetry.py` to `bin/factory telemetry`, removing `scripts/telemetry_emit.py` and the other 16 Python files and `tests/hooks.test.sh`, and revising `factory-close` and `factory-agents`: `telemetry-out` (item E).
+- Runtime Go code changes, product hook changes, or collector-visible OTLP payload changes in revision `stale-telemetry-text`; daemon launch in `bin/factory agents` and daemon stop/export orchestration in `bin/factory close` are governed by `factory-agents` and `factory-close`.
 - Event-log-driven factory gauges, `item.phase` spans, board logs, and the telemetry daemon (`factory telemetry daemon` and `stop`): `factory-metrics-and-lifecycle` (item L).
 - Spans of agent turns and tool calls, and linking a `lock.run` span to the tool call that started it: `agent-session-tracing` (item S).
 - Documentation in `SKILL.md`, `README.md`, `references/`, templates, and the Python-vs-Go parity proof: `otel-docs-and-integration-tests` (item D); `CHANGELOG.md` belongs to item R.

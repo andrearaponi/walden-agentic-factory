@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T00:05:35Z
-last_modified: 2026-12-12T01:29:09Z
-approved_fingerprint: sha256:02410c9489a3f803e984d15b699d2ab826d666a9510270a3e4741ead4e10101b
-source_design_approved_at: 2026-12-11T23:10:57Z
-source_design_fingerprint: sha256:65a457a20d5b42416c65e27e8baf23ba53f0a5cbee133104f27ecc70991387ab
+approved_at: 2026-12-12T12:09:01Z
+last_modified: 2026-12-12T12:35:57Z
+approved_fingerprint: sha256:e3494981f0deb999a28beb5310d710d34850273acef6cc64e96b9a19ce892985
+source_design_approved_at: 2026-12-12T11:39:31Z
+source_design_fingerprint: sha256:246a9cd6b340d4cb1982d48f72710a9f036ea69fb74b3df2d505a1d9248dbba3
 ---
 
 # Implementation Plan
@@ -273,7 +273,7 @@ Conventions of every task below:
   - Design: Architecture (revision `telemetry-out`, "Close engine (`internal/closing`)" step 10), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC9`)
   - Notes: Keep item H's in-process `spool.EmitLog` for `round.closed` (`R6.AC1`). Update `internal/closing/telemetry.go`: set `program := filepath.Join(f.Dir, "bin", "factory")`, change `runBoundedCommand` start-error string to `"no bin/factory"`, invoke `runBoundedCommand(..., program, "telemetry", "stop")` (`R6.AC3`, `R6.AC4`), invoke `runBoundedCommand(..., program, "telemetry", "export", "--final")` (`R6.AC8`), and update the failure warning to `close: the telemetry of the round was not all exported (%s); bin/factory telemetry export sends the rest\n` (`R6.AC9`). Update `internal/closing/r1_r2_test.go` (`TestClose_R1_AC1_`) moving the sentinel to `<dir>/bin/factory` and asserting `state/telemetry/` stays absent on refusal. Update `internal/closing/r6_test.go`: move `installStandinTelemetry` to `<dir>/bin/factory`; in `TestClose_R6_AC1_EmitRoundClosedCounts` validate every `round.closed` line with `internal/telemetry.ParseLine` and `ExportPass` (`Options.Sources: []telemetry.Source{}`) against `telemetrytest.NewCollector(t)`, verify `"telemetry export --final"` was invoked with zero emission subprocesses, and add an unwritable `state/telemetry` (regular file) subcheck asserting one stderr line naming `state/telemetry` while keeping exit 0 and unchanged stdout; update `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC7`, `R6.AC8`, and `R6.AC9` tests to match `"telemetry stop"`, `"telemetry export --final"`, `no bin/factory`, and `bin/factory telemetry export`. Update `internal/cli/close_test.go`: in `TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2` (carrying round 0 finding 0.8), `TestClose_R7_AC2_WrongCallsExit2`, and `TestClose_EndToEnd_Binary`, move the sentinel/stand-in to `<dir>/bin/factory`, assert `os.Stat(filepath.Join(dir, "state", "telemetry"))` returns `os.ErrNotExist` in `TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2`, assert `"telemetry export --final"` in `TestClose_EndToEnd_Binary`, and validate both `round.closed` spool lines with `internal/telemetry.ParseLine`. Preserve `// clock-bound` on every `time.(Second|Minute|Hour)` literal.
   - Verification:
-    - command: ["sh", "-c", "if grep -rnE 'telemetry[.]py|\"--stop\"|\"--once\"' internal/closing/telemetry.go internal/closing/r1_r2_test.go internal/closing/r6_test.go internal/cli/close_test.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/closing/telemetry.go && grep -q '\"telemetry\", \"stop\"' internal/closing/telemetry.go && grep -q '\"telemetry\", \"export\", \"--final\"' internal/closing/telemetry.go && grep -q 'bin/factory telemetry export sends the rest' internal/closing/telemetry.go && grep -q 'telemetry\\.ParseLine' internal/closing/r6_test.go && grep -q 'telemetry\\.ExportPass' internal/closing/r6_test.go && grep -q 'Sources:' internal/closing/r6_test.go && grep -q 'telemetry\\.ParseLine' internal/cli/close_test.go && echo 'internal/closing switched to bin/factory telemetry'"]
+    - command: ["sh", "-c", "if grep -rnE 'telemetry[.]py|\"--once\"' internal/closing/telemetry.go internal/closing/r1_r2_test.go internal/closing/r6_test.go internal/cli/close_test.go; then exit 1; fi; if grep -n '\"--stop\"' internal/closing/telemetry.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/closing/telemetry.go && grep -q '\"telemetry\", \"stop\"' internal/closing/telemetry.go && grep -q '\"telemetry\", \"export\", \"--final\"' internal/closing/telemetry.go && grep -q 'bin/factory telemetry export sends the rest' internal/closing/telemetry.go && grep -q 'telemetry\\.ParseLine' internal/closing/r6_test.go && grep -q 'telemetry\\.ExportPass' internal/closing/r6_test.go && grep -q 'Sources:' internal/closing/r6_test.go && grep -q 'telemetry\\.ParseLine' internal/cli/close_test.go && echo 'internal/closing switched to bin/factory telemetry'"]
       expect_output: "internal/closing switched to bin/factory telemetry"
       covers: ["R1.AC1", "R6.AC1", "R6.AC3", "R6.AC8", "R6.AC9", "NFR4"]
     - command: ["sh", "-c", "! grep -q 'telemetry[.]py' internal/closing/telemetry.go internal/closing/r1_r2_test.go internal/closing/r6_test.go || exit 1; go test -race -count=1 -v -run '^(TestClose_R1_AC1_|TestClose_R6_AC[1345789]_)' ./internal/closing && echo 'internal/closing telemetry-out proofs: pass'"]
@@ -284,3 +284,27 @@ Conventions of every task below:
       expect_output: "factory-close CLI telemetry-out proofs: pass"
       covers: ["R6.AC2", "R6.AC1", "R6.AC8"]
       timeout: 5m
+
+- [x] 10. Stop running `factory serve` in `factory close` with telemetry enabled or disabled (revision `agents-up-serve`)
+  - Requirements: `R6.AC2`, `R6.AC5`, `R6.AC10`, `R6.AC11`, `NFR1`, `NFR2`, `NFR4`, `C5`
+  - Design: Architecture (revision `agents-up-serve`, "Close engine (`internal/closing`)" step 10), Testability Matrix (`R6.AC2`, `R6.AC5`, `R6.AC10`, `R6.AC11`)
+  - Notes: Depends on `factory-serve` tasks 6 and 7. Update `internal/closing/telemetry.go` to import `internal/serve`; in `closeTelemetry`, right after optional `round.closed` emission and BEFORE checking `daemonHoldsLock(f.Dir)`, probe `serve.ProbeServe(filepath.Join(f.Dir, "state"))` strictly read-only (never creating `state/` or `state/serve.lock`) and when held call `serve.Stop(ctx, f.Dir, serve.StopOptions{Now: opts.Now, After: afterFn})`; on error print `close: factory serve did not stop (%s)\n` on `opts.Stderr` and continue without changing stdout or exit 0. Add tests in `internal/closing/r6_test.go` and `internal/cli/close_test.go`:
+    - `TestClose_R6_AC10_StopsServeBothTelemetryModes`: compile `./cmd/factory`, start detached `factory serve --detach` with scrubbed `HERDR_ENV`/`HERDR_PANE_ID`, isolated `HOME`/`XDG_STATE_HOME`/`LOCK_DIR`/`NO_PROXY=127.0.0.1`, and `FACTORY_NOTIFY_SILENT=1` (note: `f.defaultOpts` injects a frozen `Now` with real `After: nil`, so reset `opts.Now = nil` in this real-process test so `serve.Stop`'s deadline loop uses real wall time); run 1 (telemetry disabled): `closing.Run` exits 0, `serve` is dead (`ESRCH`), `state/serve.pid` absent, `state/serve.lock` unlocked, `state/telemetry/` stays absent; run 2 (telemetry enabled against `telemetrytest.Collector`): `closing.Run` exits 0, `serve` is dead (`ESRCH`), `state/serve.pid` and `state/telemetry/daemon.pid` absent, both locks unlocked cleanly before `telemetry export --final` delivers `round.closed` and roots.
+    - `TestClose_R6_AC11_ServeStopFailureWarningAndExitZero`: (a) held `state/serve.lock` with missing `state/serve.pid`; (b) held `state/serve.lock` with a reaped dead child PID advanced past `otlpTimeout + 5s + 5s` on `clocktest.Clock`; both exit 0 with stdout byte-identical to a clean run and one warning line on stderr naming `factory serve`.
+    - `TestClose_R6_AC2_Exit1And2LeaveServeRunning`: with compiled `factory serve --detach` running, `factory close` exiting 1 (no product) and exiting 2 (`--everything`) leave `serve` alive and `state/serve.lock` held (stopped in `t.Cleanup`).
+    - Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Verification:
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestClose_R6_AC10_StopsServeBothTelemetryModes$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC10_StopsServeBothTelemetryModes"
+      covers: ["R6.AC10", "R6.AC5", "NFR4"]
+      timeout: 5m
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestClose_R6_AC11_ServeStopFailureWarningAndExitZero$", "./internal/closing"]
+      expect_output: "--- PASS: TestClose_R6_AC11_ServeStopFailureWarningAndExitZero"
+      covers: ["R6.AC11", "NFR4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestClose_R6_AC2_Exit1And2LeaveServeRunning$", "./internal/cli"]
+      expect_output: "--- PASS: TestClose_R6_AC2_Exit1And2LeaveServeRunning"
+      covers: ["R6.AC2"]
+      timeout: 5m
+    - command: ["sh", "-c", "grep -q 'serve\\.ProbeServe' internal/closing/telemetry.go || exit 1; grep -q 'serve\\.Stop' internal/closing/telemetry.go || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/closing/r6_test.go internal/cli/close_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/closing internal/cli/close_test.go)\" && go vet ./internal/closing ./internal/cli && echo 'factory-close agents-up-serve proofs: pass'"]
+      expect_output: "factory-close agents-up-serve proofs: pass"
+      covers: ["NFR1", "NFR2"]

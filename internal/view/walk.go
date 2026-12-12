@@ -7,9 +7,8 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 )
 
-// The steps of the round, which have a board of their own, in the order of
-// their boards.
-var roundSteps = []string{"integration", "test"}
+// reviewScope is the round step that holds the review of the integration.
+const reviewScope = "integration"
 
 // entry is an event of the log, with what the views need to know of it.
 type entry struct {
@@ -86,7 +85,7 @@ func newEntry(e board.Event) (*entry, error) {
 	case "item.assigned", "step.done", "step.blocked", "step.paused":
 		en.roundStep = en.text("step")
 	case "review.round", "finding.closed", "finding.left":
-		en.roundStep = roundSteps[0] // the review of the integration
+		en.roundStep = reviewScope // the review of the integration
 	}
 	return en, nil
 }

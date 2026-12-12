@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:59:09Z
-last_modified: 2026-12-10T21:02:51Z
-approved_fingerprint: sha256:a008cb41faa52e4b4a8465606c4cba5a6ef58123105bcc5f7af31cd427148933
-source_design_approved_at: 2026-12-10T20:41:19Z
-source_design_fingerprint: sha256:8e21f16fe738dfb6917dac3c2164b7a93a89008d21b5781322e8e22cdc31f47e
+approved_at: 2026-12-12T11:59:03Z
+last_modified: 2026-12-12T13:02:29Z
+approved_fingerprint: sha256:3ec0bfe2b28635e996f12593c43f017e1a14c40600015db285033a3ae535e68c
+source_design_approved_at: 2026-12-12T11:37:52Z
+source_design_fingerprint: sha256:770970925d823ea39e31937cf289b4a77a408e18ecc0da9b86474eb01df1fa79
 ---
 
 # Implementation Plan
@@ -544,3 +544,39 @@ Conventions of every task below:
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "files=$(git ls-files) || exit 1; if printf '%s\\n' \"$files\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; [ -f go.mod ] || { echo 'no go.mod'; exit 1; }; echo 'no built binary tracked'"]
       expect_output: "no built binary tracked"
+- [x] 16. Support round step `verify` across commit ancestry, `show` usage, `0.6.0` help fixtures, and `orchestrator.md` (revision `final-verify-step`)
+  - Requirements: `R2.AC2`, `R2.AC7`, `R3.AC1`, `R4.AC15`, `R4.AC16`, `R10.AC1`, `R11.AC7`, `R11.AC8`, `NFR3`, `C5`
+  - Design: Architecture ("Who may run what", "Text, files and commits", "`factory show` and `factory help`", revision `final-verify-step`), Verification Plan, Testability Matrix (`R2.AC2`, `R2.AC7`, `R3.AC1`, `R4.AC15`, `R4.AC16`, `R10.AC1`, `R11.AC7`, `R11.AC8`), Shared files
+  - Notes: Complete `event-log` task 12 (`internal/board/types.go`) and `board-views` task 12 (`internal/view/{walk,render}.go`, committed in its own `internal/view/`-only commit) first. Runtime and role edits: (a) in `internal/cli/scope.go#commitOf`, add `const verifyStep = "verify"` and for round steps (`s.item == nil`) with `s.step == verifyStep`, call `git.IsAncestor(w.dir, "HEAD", full)` against `wt/<repo>/_integration` refusing with `"factory: commit %s does not descend from %s"` when `!descends`, while keeping `git.IsAncestor(w.dir, full, "HEAD")` for `integration`, `test`, and `review submit`; (b) in `internal/cli/show.go`, build `show`'s `Usage` as `"show (<item> | --step <" + strings.Join(board.RoundStepNames(), "|") + ">) [--factory <folder>]"` (`<integration|test|verify>`) and add helper `joinOr(names []string) string` formatting `["integration", "test", "verify"]` as `"integration, test or verify"` for `show` (`R11.AC8`) and `internal/cli/items.go#Context.stepScope` (`R4.AC16`); (c) in `internal/cli/testdata/0.6.0/`, update the single `show` usage line from `<integration|test>` to `<integration|test|verify>` in `command-help.txt` and `help-{assistant,implementer,orchestrator,reviewer,spec,tester}.txt` so `TestCommandRegistration_060Contract` stays green; (d) in `assets/factory/roles/orchestrator.md` (round 0 finding 0.1: line 39, not line 40), update line 16 (`` `integration`, `test` and `verify` take no item. ``) and line 39 (`- **Integration, manual test and final verify:** when the assistant asks, \`bin/factory assign --to <agent> --step integration\` (the reviewer), \`--step test\` (the tester) or \`--step verify\` (an implementer).`), staying at 69/80 lines within `tests/lint.sh`. Add eight exact-anchored tests (hand-written literals, `f.head(...)` from test git, `// clock-bound` on any whole-second duration): (1) `TestCommands_R2_AC2_VerifyHolder` in `internal/cli/items_test.go` (non-holder `pSpec` exits 1 with `next: factory show --step verify` and log unchanged; `noPane` exits 1; holder `pImpl` appends `step.done` with no item and `{"step":"verify"}`; second `done` refused); (2) `TestCommands_R2_AC7_DoneVerify` in `internal/cli/items_test.go` (`done --step verify` succeeds for both `wf-implementer` and `wf-reviewer`, while `round0`/`review`/`delta` stay refused naming `factory review submit`); (3) `TestCommands_R3_AC1_VerifyCommits` in `internal/cli/items_test.go` (creates `_integration` with `older` then `head`, unmerged item commit `unmerged`, and a release worktree branched from `head` with descendant commit `release`; verifies `assign`/`paused`/`done` on `--step verify` accept `head` and `release` recording 40-digit SHAs and refuse `0123abc`, `unmerged`, and `older` naming the sha with `next: factory show --step verify`; also verifies `review submit` with no item still refuses `release`); (4) `TestCommands_R4_AC15_VerifyRoundStep` in `internal/cli/items_test.go` (with `integration` open, runs `assign`/`blocked`/`paused`/`done` on `--step verify` with release commit and text, asserts 0 Herdr prompts on `done`, `integration` still open, and `assign A --to wf-implementer --step verify` refused); (5) `TestCommands_R4_AC16_NoItemNamesVerify` in `internal/cli/items_test.go` (wrong calls without item/round step exit 2 naming `integration`, `test`, `verify`); (6) `TestCommands_R10_AC1_VerifyPrompt` in `internal/cli/prompt_test.go` (`assign --to wf-implementer --step verify` prompts `"factory: verify verify is assigned to you by wf-orchestrator. Read it with: factory show --step verify"`); (7) `TestCommands_R11_AC7_ShowVerify` in `internal/cli/views_test.go` (`show --step verify` refuses before first event with `no event yet`, and after events equals `board/step@verify.md` after its first line); (8) `TestCommands_R11_AC8_ShowNamesVerify` in `internal/cli/help_test.go` (wrong `show` calls exit 2 naming `integration`, `test`, `verify`, and `show --help` prints `usage: factory show (<item> | --step <integration|test|verify>)`).
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC2_VerifyHolder$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC2_VerifyHolder"
+      covers: ["R2.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R2_AC7_DoneVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R2_AC7_DoneVerify"
+      covers: ["R2.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R3_AC1_VerifyCommits$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R3_AC1_VerifyCommits"
+      covers: ["R3.AC1", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC15_VerifyRoundStep$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC15_VerifyRoundStep"
+      covers: ["R4.AC15"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC16_NoItemNamesVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R4_AC16_NoItemNamesVerify"
+      covers: ["R4.AC16"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC1_VerifyPrompt$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R10_AC1_VerifyPrompt"
+      covers: ["R10.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC7_ShowVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC7_ShowVerify"
+      covers: ["R11.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R11_AC8_ShowNamesVerify$", "./internal/cli"]
+      expect_output: "--- PASS: TestCommands_R11_AC8_ShowNamesVerify"
+      covers: ["R11.AC8"]
+    - command: ["sh", "-c", "grep -Fq '`integration`, `test` and `verify` take no item.' assets/factory/roles/orchestrator.md && grep -Fq -- '--step verify' assets/factory/roles/orchestrator.md || { echo 'orchestrator.md missing verify round step'; exit 1; }; bash tests/lint.sh && bash tests/formats.test.sh && echo 'orchestrator.md verify, lint and formats clean'"]
+      expect_output: "orchestrator.md verify, lint and formats clean"
+      covers: ["R4.AC15", "C5"]
+      timeout: 10m
+    - command: ["sh", "-c", "grep -Fq '<integration|test|verify>' internal/cli/testdata/0.6.0/command-help.txt || { echo 'testdata/0.6.0/command-help.txt missing verify'; exit 1; }; go test -count=1 -v -run '^TestCommandRegistration_060Contract$' ./internal/cli || exit 1; out=$(gofmt -l internal/cli) && [ -z \"$out\" ] && go vet ./internal/cli || { printf '%s\\n' \"$out\"; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/cli); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; echo 'factory-commands verify: 0.6.0 contract, gofmt, go vet and clock-bound clean'"]
+      expect_output: "factory-commands verify: 0.6.0 contract, gofmt, go vet and clock-bound clean"
+      covers: ["R11.AC8", "C5"]

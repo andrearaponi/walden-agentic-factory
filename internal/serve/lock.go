@@ -6,6 +6,7 @@ package serve
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,9 @@ const (
 	servePIDFile   = "serve.pid"
 	watchStateFile = "serve-watch.json"
 )
+
+// ErrServeAlreadyRunning indicates another process already holds state/serve.lock.
+var ErrServeAlreadyRunning = errors.New("factory serve already running")
 
 // AlreadyRunningError indicates another factory serve process holds state/serve.lock.
 type AlreadyRunningError struct {
@@ -60,31 +64,17 @@ func AcquireLock(factoryDir string) (*ServeLock, error) {
 		return nil, fmt.Errorf("%s has no folder state/", factoryDir)
 	}
 
-	lockPath := filepath.Join(stateDir, serveLockFile)
-	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o644)
+	f, err := tryLockServe(stateDir, true)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", lockPath, err)
-	}
-
-	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if errors.Is(err, syscall.EINTR) {
-			continue
+		if errors.Is(err, ErrServeAlreadyRunning) {
+			return nil, &AlreadyRunningError{PID: ReadServePID(stateDir)}
 		}
-		if err != nil {
-			_ = f.Close()
-			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-				return nil, &AlreadyRunningError{PID: ReadServePID(stateDir)}
-			}
-			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
-		}
-		break
+		return nil, err
 	}
 
 	pid := os.Getpid()
 	if err := WriteAtomic(stateDir, servePIDFile, []byte(fmt.Sprintf("%d\n", pid))); err != nil {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
+		releaseFlock(f)
 		return nil, err
 	}
 
@@ -95,6 +85,69 @@ func AcquireLock(factoryDir string) (*ServeLock, error) {
 	}, nil
 }
 
+// tryLockServe attempts a non-blocking exclusive flock on state/serve.lock.
+// When create is false and the file does not exist, it returns fs.ErrNotExist
+// without creating any file or directory. When another holder owns the lock,
+// it returns ErrServeAlreadyRunning.
+func tryLockServe(stateDir string, create bool) (*os.File, error) {
+	lockPath := filepath.Join(stateDir, serveLockFile)
+	flags := os.O_RDONLY
+	if create {
+		flags = os.O_RDWR | os.O_CREATE
+	}
+	f, err := os.OpenFile(lockPath, flags, 0o644)
+	if err != nil {
+		if !create && errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("open %s: %w", lockPath, err)
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if errors.Is(err, syscall.EINTR) {
+			continue
+		}
+		if err != nil {
+			_ = f.Close()
+			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+				return nil, ErrServeAlreadyRunning
+			}
+			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
+		}
+		return f, nil
+	}
+}
+
+func releaseFlock(f *os.File) {
+	if f == nil {
+		return
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
+}
+
+// ProbeServe checks strictly read-only whether a live process holds state/serve.lock.
+// It never creates state/ or state/serve.lock, and returns false when missing or unreadable.
+func ProbeServe(stateDir string) bool {
+	f, err := tryLockServe(stateDir, false)
+	if errors.Is(err, ErrServeAlreadyRunning) {
+		return true
+	}
+	if err == nil {
+		releaseFlock(f)
+	}
+	return false
+}
+
+// RemoveServePID deletes state/serve.pid. When expectedPID > 0, it removes the
+// file only if its recorded PID still equals expectedPID.
+func RemoveServePID(stateDir string, expectedPID int) {
+	if expectedPID > 0 && ReadServePID(stateDir) != expectedPID {
+		return
+	}
+	_ = os.Remove(filepath.Join(stateDir, servePIDFile))
+}
+
 // Release removes state/serve.pid when it still holds this process's PID,
 // unlocks state/serve.lock, and closes the file descriptor.
 func (l *ServeLock) Release() {
@@ -102,12 +155,9 @@ func (l *ServeLock) Release() {
 		return
 	}
 	l.released = true
-	if ReadServePID(l.stateDir) == l.pid {
-		_ = os.Remove(filepath.Join(l.stateDir, servePIDFile))
-	}
+	RemoveServePID(l.stateDir, l.pid)
 	if l.file != nil {
-		_ = syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
-		_ = l.file.Close()
+		releaseFlock(l.file)
 		l.file = nil
 	}
 }

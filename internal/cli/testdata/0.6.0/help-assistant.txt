@@ -20,7 +20,7 @@ factory inbox [--since <seq>]
   example: factory inbox
 factory wait [--limit <seconds>] [--stall <minutes>] [--question-age <minutes>]
   example: factory wait --limit 3600
-factory show (<item> | --step <integration|test>)
+factory show (<item> | --step <integration|test|verify>)
   example: factory show A
 factory status [--json] [--for operator|assistant]
   example: factory status

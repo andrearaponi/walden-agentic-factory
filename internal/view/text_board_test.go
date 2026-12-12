@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 )
@@ -50,6 +51,26 @@ func TestBoardViews_R9_AC2_RoundStepText(t *testing.T) {
 		if want := afterFirstLine(t, f, "step@"+step+".md"); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", step, got, want)
 		}
+	}
+}
+
+func TestBoardViews_R9_AC2_VerifyText(t *testing.T) {
+	f := live(t)
+	f.item("A", "event-log", "event-log")
+	v := &Views{Dir: f.dir, Zone: time.UTC, Stderr: io.Discard}
+	var none *NoBoardError
+	got, err := v.Text("", "verify")
+	if got != "" || !errors.As(err, &none) || none.Item != "" || none.RoundStep != "verify" {
+		t.Fatalf("before verify event: %q, %v (want *NoBoardError{RoundStep: verify})", got, err)
+	}
+	f.assign("", "verify", "wf-implementer")
+	f.add("wf-implementer", "step.done", "", `{"step":"verify",`+commit(sha1)+`}`, "all green")
+	got, err = v.Text("", "verify")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := afterFirstLine(t, f, "step@verify.md"); got != want {
+		t.Errorf("verify text:\n%s\nwant:\n%s", got, want)
 	}
 }
 

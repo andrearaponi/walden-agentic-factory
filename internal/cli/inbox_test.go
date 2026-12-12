@@ -244,6 +244,40 @@ func TestWait_R2_AC1_Inbox(t *testing.T) {
 	}
 }
 
+func TestWait_R2_AC1_InboxVerify(t *testing.T) {
+	f := newFixture(t)
+	f.zone = time.UTC
+	hash, tree := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	f.addItem("A", "event-log", "event-log", "walden-factory")
+	f.assigned("", "wf-implementer", "integration", "")
+	intDone := f.put("wf-implementer", "step.done", "", map[string]any{"step": "integration"}, "").Seq
+	f.assigned("", "wf-tester", "test", "")
+	testDone := f.put("wf-tester", "step.done", "", map[string]any{"step": "test"}, "").Seq
+	f.assigned("", "wf-implementer", "verify", "")
+	verifyBlocked := f.put("wf-implementer", "step.blocked", "", map[string]any{"step": "verify", "reason": "lock dirty"}, "").Seq
+	verifyPaused := f.put("wf-implementer", "step.paused", "", map[string]any{"step": "verify"}, "").Seq
+	verifyDone := f.put("wf-implementer", "step.done", "", map[string]any{"step": "verify"}, "").Seq
+	qAsked := f.put(orch, "question.asked", "A", map[string]any{"audience": "operator", "blocking": true, "question": "q?"}, "").Seq
+	mergeReq := f.put(orch, "merge.requested", "A", map[string]any{
+		"repo": "walden-factory", "branch": "event-log", "commit": hash, "against": hash, "tree": tree,
+	}, "").Seq
+
+	for _, c := range []struct {
+		pane string
+		want []int64
+	}{
+		{pOrch, []int64{intDone, testDone, verifyBlocked, verifyPaused, verifyDone}},
+		{noPane, []int64{verifyDone, qAsked, mergeReq}},
+		{pSpec, nil},
+		{pRev, nil},
+	} {
+		r := f.ok(c.pane, "inbox")
+		if got := printed(r.stdout); !equal(got, c.want) {
+			t.Errorf("pane %q gets %v, want %v\n%s", c.pane, got, c.want, r.stdout)
+		}
+	}
+}
+
 func equal(a, b []int64) bool {
 	if len(a) != len(b) {
 		return false
@@ -360,6 +394,27 @@ func TestWait_R9_AC3_ShowLine(t *testing.T) {
 	r := f.ok(pOrch, "inbox")
 	if !strings.HasSuffix(r.stdout, "    d\nfactory show B; factory show A; factory show --step test\n") {
 		t.Errorf("%q", r.stdout)
+	}
+}
+
+func TestWait_R9_AC3_ShowLineVerify(t *testing.T) {
+	f := newFixture(t)
+	f.zone = time.UTC
+	f.addItem("A", "event-log", "event-log", "walden-factory")
+	f.addItem("B", "factory-commands", "factory-commands", "walden-factory")
+	for _, item := range []string{"B", "A", "B"} {
+		f.assigned(item, "wf-spec", "design", "")
+		f.put("wf-spec", "step.done", item, map[string]any{"step": "design"}, "")
+	}
+	f.put(orch, "item.assigned", "", map[string]any{"to": "wf-tester", "step": "test"}, "")
+	f.put("wf-tester", "step.done", "", map[string]any{"step": "test"}, "")
+	f.put(orch, "item.assigned", "", map[string]any{"to": "wf-implementer", "step": "verify"}, "")
+	f.put("wf-implementer", "step.done", "", map[string]any{"step": "verify"}, "")
+	f.put("assistant", "decision", "", map[string]any{"decision": "d", "by": "operator"}, "")
+	r := f.ok(pOrch, "inbox")
+	want := "    d\nfactory show B; factory show A; factory show --step test; factory show --step verify\n"
+	if !strings.HasSuffix(r.stdout, want) {
+		t.Errorf("got %q, want suffix %q", r.stdout, want)
 	}
 }
 

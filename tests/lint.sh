@@ -299,10 +299,7 @@ named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
 script_names = sorted(os.listdir("scripts")) if os.path.isdir("scripts") else []
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
       [name for name in script_names
-       if not name.startswith("factory-") and not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name) and name not in named])
-# Exactly the files that match telemetry_[a-z0-9_]+.py are the modules of the 0.6.0 Python
-# exporter: imported by it, never run, and named in its row. Any other name, such as
-# telemetry_extra.sh, needs a row of its own.
+       if not name.startswith("factory-") and name not in named])
 
 # ---- Block 2: what the documents say ----
 def has(text, *words):

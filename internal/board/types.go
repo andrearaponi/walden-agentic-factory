@@ -11,7 +11,7 @@ const (
 	itemRequired                 // an item that was added
 	itemNew                      // an item that was not added yet
 	// An item, or none when the event belongs to a round step: the steps
-	// integration and test, and the review of the integration.
+	// integration, test and verify, and the review of the integration.
 	itemRequiredOrRound
 )
 
@@ -170,6 +170,7 @@ var steps = []stepRule{
 	{name: "delta", phase: phaseReview, review: true},
 	{name: "integration", round: true},
 	{name: "test", round: true},
+	{name: "verify", round: true},
 }
 
 func stepNames() []string {

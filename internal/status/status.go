@@ -126,9 +126,10 @@ func DefaultOptions() Options {
 	}
 }
 
-// Result is the output of Read: format 1 Data plus the optional telemetry line.
+// Result is the output of Read: format 1 Data plus the optional serve and telemetry lines.
 type Result struct {
 	Data      *Data
+	Serve     string // empty when WithTelemetry is false
 	Telemetry string // empty when disabled or WithTelemetry is false
 }
 
@@ -444,10 +445,14 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		})
 	}
 
-	// Optional read-only telemetry lag line (text mode only).
+	// Optional read-only serve and telemetry lines (text mode only).
+	serveLine := ""
 	telemetry := ""
-	if opts.WithTelemetry && f.TelemetryEnabled() {
-		telemetry = readTelemetryLine(f.Dir, zone)
+	if opts.WithTelemetry {
+		serveLine = readServeLine(f.Dir)
+		if f.TelemetryEnabled() {
+			telemetry = readTelemetryLine(f.Dir, zone)
+		}
 	}
 
 	// Paused or stalled-factory Attention line.
@@ -475,6 +480,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 
 	return &Result{
 		Data:      data,
+		Serve:     serveLine,
 		Telemetry: telemetry,
 	}, nil
 }

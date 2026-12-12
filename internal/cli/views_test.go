@@ -203,6 +203,24 @@ func TestCommands_R11_AC7_ShowTheBoardOfARoundStep(t *testing.T) {
 		"A remark on the item.")
 }
 
+func TestCommands_R11_AC7_ShowVerify(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	integration := f.worktree("walden-factory", "_integration")
+	f.refused(pSpec, args("show --step verify"), "no event yet", "next: factory help spec")
+
+	f.ok(pOrch, "assign", "--to", "wf-implementer", "--step", "verify", "--text", "Run final verify.")
+	f.ok(pSpec, "note", "A", "--text", "A remark on the item.")
+	f.ok(pImpl, "done", "--step", "verify", "--commit", f.head(integration)[:7], "--text", "All 19 features green.")
+
+	out := f.ok(pRev, "show", "--step", "verify").stdout
+	if body := boardBody(t, f, "step@verify.md"); out != body {
+		t.Errorf("show --step verify:\n%s\nthe board:\n%s", out, body)
+	}
+	wantHolds(t, out, []string{"# verify —", "Run final verify.", "All 19 features green.",
+		"DONE verify verify @ walden-factory=" + f.head(integration)[:7]}, "A remark on the item.")
+}
+
 func TestCommands_R12_AC6_ViewError(t *testing.T) {
 	f, dir := approvable(t)
 	f.readRound("design", at(f.head(dir)))

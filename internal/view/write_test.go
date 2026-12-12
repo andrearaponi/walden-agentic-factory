@@ -426,6 +426,30 @@ func TestBoardViews_R1_AC5_FirstTime(t *testing.T) {
 	}
 }
 
+func TestBoardViews_R1_AC5_VerifyBoard(t *testing.T) {
+	f := live(t)
+	boardDir := filepath.Join(f.dir, "board")
+	f.assign("", "test", "wf-tester")
+	equalLines(t, "board/ after test", listed(t, boardDir),
+		[]string{"STATUS.md", "events.jsonl", "step@test.md"})
+
+	f.assign("", "verify", "wf-implementer")
+	equalLines(t, "board/ after verify", listed(t, boardDir),
+		[]string{"STATUS.md", "events.jsonl", "step@test.md", "step@verify.md"})
+
+	verifyPath := filepath.Join(boardDir, "step@verify.md")
+	info, err := os.Lstat(verifyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().String() != "-r--r--r--" {
+		t.Errorf("step@verify.md mode = %s, want -r--r--r--", info.Mode())
+	}
+	if !strings.HasPrefix(read(t, verifyPath), generated+"\n") {
+		t.Errorf("step@verify.md does not start with the generated line")
+	}
+}
+
 func TestBoardViews_R1_AC6_CannotWrite(t *testing.T) {
 	f := live(t)
 	f.item("A", "event-log", "event-log")

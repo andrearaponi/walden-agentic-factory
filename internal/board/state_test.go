@@ -273,3 +273,35 @@ func TestEventLog_R7_AC11_IntegrationStepDone(t *testing.T) {
 		t.Fatalf("%d items, want 0", len(j.s.Items))
 	}
 }
+
+func TestEventLog_R7_AC11_VerifyIndependentOfIntegration(t *testing.T) {
+	j := newJournal(t)
+	j.at = "2026-12-07T09:00:00.000Z"
+	intAssign := j.must(in("item.assigned", "", `{"to":"wf-reviewer","step":"integration"}`))
+	j.at = "2026-12-07T09:05:00.000Z"
+	j.must(in("item.assigned", "", `{"to":"wf-implementer","step":"verify"}`))
+	j.at = "2026-12-07T09:20:00.000Z"
+	doneSeq := j.must(by("wf-implementer", in("step.done", "", `{"step":"verify","commits":{"walden-factory":"8e20abf"}}`)))
+
+	verify := j.s.RoundSteps["verify"]
+	if verify.Step != nil {
+		t.Fatalf("verify open step = %+v, want nil", verify.Step)
+	}
+	same(t, *verify.LastDone, Done{
+		Step:    "verify",
+		Actor:   "wf-implementer",
+		Commits: map[string]string{"walden-factory": "8e20abf"},
+		Seq:     doneSeq,
+		At:      "2026-12-07T09:20:00.000Z",
+	})
+	same(t, *j.s.RoundSteps["integration"].Step, Step{
+		Step:   "integration",
+		Holder: "wf-reviewer",
+		Seq:    intAssign,
+		At:     "2026-12-07T09:00:00.000Z",
+		Status: "working",
+	})
+	if len(j.s.Items) != 0 {
+		t.Fatalf("%d items, want 0", len(j.s.Items))
+	}
+}

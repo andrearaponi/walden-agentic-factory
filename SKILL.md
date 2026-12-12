@@ -4,7 +4,7 @@ description: "Sets up and runs an agentic software factory on Herdr: a team of c
 license: Apache-2.0
 metadata:
   short-description: A team of agents on Herdr that delivers a Walden backlog
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # Walden Agentic Factory
@@ -95,23 +95,25 @@ Then start:
 ```bash
 bin/factory worktree main <repo> <checkout>  # once per repository: a clean checkout of the base
 bin/factory agents up --dry-run              # the commands it will run, and that the names are free
-bin/factory agents up                        # a new Herdr tab with the team
+bin/factory agents up                        # a new Herdr tab with the team, and bin/factory serve detached
 bin/factory agents list                      # the names to use with herdr
 herdr agent prompt <prefix>-orchestrator "Read <factory-dir>/PLAN.md and start."
 ```
+
+`bin/factory agents up` starts `bin/factory serve` detached whether telemetry is enabled or disabled. It watches for stalled holders, waiting blocking questions, and open merge requests, and runs the telemetry export loop when telemetry is enabled.
 
 ### 4. Run the round
 
 The factory now works by itself. Its state is a log of events, `board/events.jsonl`, which only `bin/factory` writes: `board/STATUS.md` and the item boards are views of it, and neither you nor an agent edits them. [references/running.md](references/running.md) has the details of what follows.
 
-- **Status.** When the operator asks, run `bin/factory status` and answer in their language: a short table of the items by state, each blocking question with its options and your recommendation, an estimate, and whatever the command lists under Attention.
+- **Status.** When the operator asks, run `bin/factory status` and answer in their language: a short table of the items by state, each blocking question with its options and your recommendation, an estimate, whether `bin/factory serve` is running, and whatever the command lists under Attention.
 - **A page for the operator.** When they want to look themselves: `bin/factory view --open`, in a pane inside Herdr, shows the same in the browser and reads it again by itself. Name the folders of the other factories of the machine after it, and one page has them all. It only shows: an answer still comes to you.
 - **Wait for what is yours.** Run `bin/factory wait` in the background: it returns for a question, a merge request, or an agent that has stopped with its step open. `bin/factory inbox` prints what is new without waiting.
 - **Check before you ask.** Before a question reaches the operator, verify what you can verify yourself, and say what you found. A recommendation with its evidence gets a one-word answer.
 - **Record the answers.** `bin/factory answer <n> --text "<the answer>" --by operator`, with `--changed` when it is not the recommended one. The command tells the orchestrator.
 - **Approve through the command.** When the plan gives you the phase approvals: `bin/factory approve <item> <phase>`. It approves a design or a task plan only after the reviewer's round 0, and only the text that round 0 read. When it refuses, the phase goes to the reviewer first.
 - **Scale the team.** When items with an approved specification wait for an implementer: `bin/factory agents add implementer3 --like implementer`, then tell the orchestrator. When implementers wait for specifications: `bin/factory agents add spec2 --like spec`. `bin/factory agents remove <name>` when its queue is empty. The command takes the names with or without the factory's prefix.
-- **Watch for stalls.** Nobody working while items are open means the orchestrator ended its turn with no wait running: prompt it with what has finished. An agent in the `blocked` state has a question in its pane: read it and bring it to the operator.
+- **Watch for stalls.** Nobody working while items are open means the orchestrator ended its turn with no wait running: prompt it with what has finished. An agent in the `blocked` state has a question in its pane: read it and bring it to the operator. `bin/factory serve` also notifies the operator independently when an agent stays free with an open step or a blocking question or merge request waits past its limit; if it stopped, `bin/factory serve --detach` starts it again.
 - **Stop and resume.** To stop the factory, for the night, a restart or a budget that is reached, have the orchestrator hold: the workers leave a `wip:` commit and a Handover on the item's board. After a stop of any kind, start the agents that are not running, and have the orchestrator resume from the boards. After a usage limit of the session the workers go on by themselves at the reset; the orchestrator, when its turn ended there, needs that prompt.
 - **Change the process only by a decision of the operator.** Update `PLAN.md`, record it with `bin/factory decide --by operator` and `bin/factory signal`, and tell the orchestrator.
 
@@ -145,7 +147,7 @@ When the round is over:
 3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook, a check or a script of its own, a field or a line of its plan, and a sentence in a role last.
 4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product is written in it, in step 6.
 5. Never edit this skill: not its repository, and not the installed copy. A round is the evidence of one product, and the next install replaces a copy that was edited. Write what the round would teach the skill in `RETRO.md`, "To propose to the skill": each lesson with its evidence, and with the script, the check or the text that could hold it. Propose a lesson only when it will still hold in six months and would change what an agent does. A rule of the skill that the round judged goes there too, with its number. Show the list to the operator. Whether a proposal reaches the people who maintain the skill is the operator's decision: after their OK, an issue in the repository of the skill, https://github.com/andrearaponi/walden-agentic-factory.
-6. Close the round. A product that has no factory yet gets one out of this round first: `scripts/factory init --new-product <product-dir> --from <factory-dir>`. Write in the factory of the product what the actions change: edit its file in `<product-dir>/factory/`, or bring a file that this round changed or wrote with `scripts/factory init --take <path> --from <factory-dir> --product <product-dir>` (pass `--update` when `<product-dir>/factory/` already has that file), which puts the placeholders back. A lesson about working on the product is a row of its `LESSONS.md`. Then run `bin/factory close`, with `--product <product-dir>` in a folder that was made without one. It keeps `RETRO.md`, the plan and the numbers of the round in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. Show that list to the operator. After their OK, stop the agents (`bin/factory agents remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs. While telemetry is enabled, the first run of `bin/factory close` names on standard error each Claude Code agent whose session is still open: the cost of the sessions still open is written when their agents stop, and reaches the export of the second run, after `bin/factory agents remove`. Show the operator what changed in the product folder, and commit it there after their OK.
+6. Close the round. A product that has no factory yet gets one out of this round first: `scripts/factory init --new-product <product-dir> --from <factory-dir>`. Write in the factory of the product what the actions change: edit its file in `<product-dir>/factory/`, or bring a file that this round changed or wrote with `scripts/factory init --take <path> --from <factory-dir> --product <product-dir>` (pass `--update` when `<product-dir>/factory/` already has that file), which puts the placeholders back. A lesson about working on the product is a row of its `LESSONS.md`. Then run `bin/factory close`, with `--product <product-dir>` in a folder that was made without one. It stops `bin/factory serve` (and any standalone telemetry daemon) whether telemetry is enabled or disabled, keeps `RETRO.md`, the plan and the numbers of the round in the product, and lists the worktrees that are not needed any more, each with what git ignores in it. Show that list to the operator. After their OK, stop the agents (`bin/factory agents remove <name>`) and run it again with `--remove-merged`: it removes what the run before listed, and nothing while an agent of the factory runs. While telemetry is enabled, the first run of `bin/factory close` names on standard error each Claude Code agent whose session is still open: the cost of the sessions still open is written when their agents stop, and reaches the export of the second run, after `bin/factory agents remove`. Show the operator what changed in the product folder, and commit it there after their OK.
 
 ## What holds a factory together
 

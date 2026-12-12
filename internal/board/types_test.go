@@ -191,3 +191,24 @@ func TestEventLog_R4_AC10_RoundStepsHaveNoItem(t *testing.T) {
 		accepted(t, prepare(in(typ, "", `{"step":"test"`+extra+`}`)))
 	}
 }
+
+func TestEventLog_R4_AC10_VerifyRoundStep(t *testing.T) {
+	if !RoundStep("verify") {
+		t.Fatalf("RoundStep(%q) = false, want true", "verify")
+	}
+	if ReviewStep("verify") {
+		t.Fatalf("ReviewStep(%q) = true, want false", "verify")
+	}
+	same(t, RoundStepNames(), []string{"integration", "test", "verify"})
+
+	refused(t, prepare(in("item.assigned", "A", `{"to":"wf-implementer","step":"verify"}`)), "item")
+	accepted(t, prepare(in("item.assigned", "", `{"to":"wf-implementer","step":"verify"}`)))
+	for _, typ := range []string{"step.done", "step.blocked", "step.paused"} {
+		extra := ""
+		if typ == "step.blocked" {
+			extra = `,"reason":"r"`
+		}
+		refused(t, prepare(in(typ, "A", `{"step":"verify"`+extra+`}`)), "item")
+		accepted(t, prepare(in(typ, "", `{"step":"verify"`+extra+`}`)))
+	}
+}

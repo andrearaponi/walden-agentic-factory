@@ -311,6 +311,36 @@ func TestWait_R3_AC2_Within200ms(t *testing.T) {
 	w.result().want(t, 0, "events #1..#4\n"+doneLine+"factory show A\n"+allWorking, "")
 }
 
+func TestWait_R3_AC2_AssistantWakesOnVerifyDone(t *testing.T) {
+	f := waiting(t)
+	w := f.start(noPane)
+	w.goesOn()
+
+	f.assigned("", "wf-implementer", "verify", "")
+	f.put("wf-implementer", "step.blocked", "", map[string]any{"step": "verify", "reason": "lock dirty"}, "")
+	f.put("wf-implementer", "step.paused", "", map[string]any{"step": "verify"}, "handover")
+	w.advance(tick)
+	w.goesOn()
+
+	hash := "66fed9d0123456789012345678901234567890ab"
+	doneEv := f.put("wf-implementer", "step.done", "", map[string]any{
+		"step":    "verify",
+		"commits": map[string]any{"walden-factory": hash},
+	}, "all 19 features green")
+	w.clock.Advance(tick)
+	r := w.result()
+	if r.code != 0 || r.stderr != "" {
+		t.Fatalf("assistant wait: exit %d, stdout=%q, stderr=%q", r.code, r.stdout, r.stderr)
+	}
+	wantLine := fmt.Sprintf("#%d 12:00 wf-implementer step.done verify verify walden-factory=66fed9d\n", doneEv.Seq)
+	if !strings.Contains(r.stdout, wantLine) {
+		t.Errorf("stdout missing %q:\n%s", wantLine, r.stdout)
+	}
+	if !strings.Contains(r.stdout, "factory show --step verify\n") {
+		t.Errorf("stdout missing %q:\n%s", "factory show --step verify", r.stdout)
+	}
+}
+
 func TestWait_R3_AC3_NotForActor(t *testing.T) {
 	f := waiting(t)
 	w := f.start(pOrch)

@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T00:05:34Z
-last_modified: 2026-12-12T01:24:57Z
-approved_fingerprint: sha256:37b58050ebe20f1796757c86f394e2f8a9429cf2777c0bfc9591c3f65ef16dc0
-source_design_approved_at: 2026-12-11T23:10:56Z
-source_design_fingerprint: sha256:22278e12d526e88a50b710e0ef8cb6a208d80dee9703a9145eafa8fe4a5ff4ed
+approved_at: 2026-12-12T12:09:01Z
+last_modified: 2026-12-12T12:33:01Z
+approved_fingerprint: sha256:15099b06a94fa097e67d66ae48c8a3e309bb4a8f581f148b368022ae62ce30b1
+source_design_approved_at: 2026-12-12T11:39:30Z
+source_design_fingerprint: sha256:0cd766d71de3d585ad8ef189fda1419fccba3d41908cd4cf05bcbc565d831f2e
 ---
 
 # Implementation Plan
@@ -226,19 +226,52 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/agents/agents.go internal/cli/agents.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
 
-- [x] 7. Switch telemetry daemon launch to `bin/factory telemetry daemon` and telemetry tests to `internal/telemetry` (revision `telemetry-out`)
+- [x] 7. Switch telemetry launch to `bin/factory` and telemetry tests to `internal/telemetry` (revision `telemetry-out`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `NFR4`, `C3`
-  - Design: Architecture (revision `telemetry-out`, "Subcommand engine and telemetry daemon"), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC9`)
-  - Notes: Update `internal/agents/telemetry.go`: in `osStartDaemon`, switch `program` to `filepath.Join(absFactory, "bin", "factory")`, return `why = "no bin/factory"` on missing binary or `fs.ErrNotExist`/`exec.ErrNotFound`, and run `exec.Command(program, "telemetry", "daemon")` with `Stdin = nil`, inherited env (`HERDR_ENV=1`), `SysProcAttr{Setpgid: true}`, separate pipes, and 30-second timeout kill on `opts.After(DaemonTimeout)`; in `launchTelemetryDaemon`, print `agents: the telemetry daemon did not start (%s): bin/factory telemetry daemon starts it\n`. Update `internal/agents/telemetry_test.go`: (a) replace the removed Python sentinel helper with a failing executable sentinel at `<factory>/bin/factory` using POSIX builtin `printf` (and call `exec.LookPath("sh")` **before** `t.Setenv("PATH", "")` in `R6.AC1` and `R6.AC2`, carrying round 0 finding 0.7); (b) replace `validateSpoolWithPython` with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` (`Options.Sources: []telemetry.Source{}`) against `internal/telemetry/telemetrytest.NewCollector(t)` for `R6.AC2`–`R6.AC4`; (c) update `TestAgents_R6_AC7_UpStartsTelemetryDaemon` (stub `<factory>/bin/factory` verifying `args=telemetry daemon HERDR_ENV=1` and verbatim stdout, plus add `TestAgents_R6_AC7_RealBinaryGoDaemon` compiling `./cmd/factory` into `<factory>/bin/factory`, isolating `HOME`/`CLAUDE_CONFIG_DIR`/`NO_PROXY=127.0.0.1`, running `Up`, waiting on `telemetrytest.Collector.SetOnRequest` channel for `agent.lifecycle` for `t-orch`, and stopping via `<factory>/bin/factory telemetry stop` in `t.Cleanup`); (d) update `TestAgents_R6_AC8_` and `TestAgents_R6_AC9_` for `<factory>/bin/factory`, `no bin/factory`, and `bin/factory telemetry daemon starts it`. Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Design: Architecture (revision `telemetry-out`), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC9`)
+  - Notes: Completed in stage 4 (`telemetry-out`): removed Python telemetry sentinel/subprocess references from `internal/agents/telemetry.go` and `internal/agents/telemetry_test.go`, switched spool contract checks to `internal/telemetry.ParseLine` and `ExportPass` (`Options.Sources: []telemetry.Source{}`), and switched launch binary to `<absFactory>/bin/factory` (`no bin/factory`). Revision `agents-up-serve` (task 8) supersedes the `"telemetry", "daemon"` subcommand launch with `"serve", "--detach", "--factory"` unconditionally; this completed task retains the surviving stage-4 invariants (zero Python telemetry, `"no bin/factory"`, `internal/telemetry` spool validation, and `R6.AC2`–`R6.AC4` contract tests).
   - Verification:
-    - command: ["sh", "-c", "if grep -rnE 'python3|telemetry_record|telemetry[.]py|--daemon' internal/agents/telemetry.go internal/agents/telemetry_test.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/agents/telemetry.go && grep -q 'bin/factory telemetry daemon starts it' internal/agents/telemetry.go && grep -q '\"telemetry\", \"daemon\"' internal/agents/telemetry.go && grep -q 'telemetry\\.ParseLine' internal/agents/telemetry_test.go && grep -q 'telemetry\\.ExportPass' internal/agents/telemetry_test.go && grep -q 'Sources:' internal/agents/telemetry_test.go && grep -q 't\\.Setenv(\"PATH\", \"\")' internal/agents/telemetry_test.go && echo 'internal/agents switched to bin/factory telemetry daemon'"]
-      expect_output: "internal/agents switched to bin/factory telemetry daemon"
-      covers: ["R6.AC1", "R6.AC7", "R6.AC9", "NFR4"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC7_RealBinaryGoDaemon$", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R6_AC7_RealBinaryGoDaemon"
-      covers: ["R6.AC7"]
+    - command: ["sh", "-c", "if grep -rnE 'python3|telemetry_record|telemetry[.]py|--daemon' internal/agents/telemetry.go internal/agents/telemetry_test.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/agents/telemetry.go && grep -q 'telemetry\\.ParseLine' internal/agents/telemetry_test.go && grep -q 'telemetry\\.ExportPass' internal/agents/telemetry_test.go && grep -q 'Sources:' internal/agents/telemetry_test.go && grep -q 't\\.Setenv(\"PATH\", \"\")' internal/agents/telemetry_test.go && echo 'internal/agents free of legacy Python telemetry'"]
+      expect_output: "internal/agents free of legacy Python telemetry"
+      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "NFR4"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC[234]_", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC4_"
+      covers: ["R6.AC2", "R6.AC3", "R6.AC4"]
       timeout: 5m
-    - command: ["sh", "-c", "! grep -qE 'python3|telemetry[.]py' internal/agents/telemetry.go internal/agents/telemetry_test.go || { echo 'legacy python telemetry still present'; exit 1; }; go test -race -count=1 -v -run '^TestAgents_R6_AC[1234789]_' ./internal/agents && out=$(gofmt -l internal/agents) && [ -z \"$out\" ] && go vet ./internal/agents && echo 'factory-agents telemetry-out proofs: pass'"]
-      expect_output: "factory-agents telemetry-out proofs: pass"
-      covers: ["R6.AC1", "R6.AC2", "R6.AC3", "R6.AC4", "R6.AC7", "R6.AC8", "R6.AC9", "NFR4", "C3"]
+
+- [x] 8. Switch live `factory agents up` to launch `bin/factory serve --detach` unconditionally (revision `agents-up-serve`)
+  - Requirements: `R3.AC2`, `R6.AC1`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R7.AC3`, `NFR1`, `NFR2`, `NFR4`, `C5`
+  - Design: Architecture (revision `agents-up-serve`, "Subcommand engine and `factory serve` startup"), Verification Plan, Testability Matrix (`R3.AC2`, `R6.AC1`, `R6.AC7`–`R6.AC9`)
+  - Notes: Depends on `factory-serve` tasks 6 and 7. Update `internal/agents/agents.go`: rename `Options.StartDaemon` to `Options.StartServe` and call `launchServe(ctx, absFactory, opts)` after `List(ctx, opts)` in live `Up`. Update `internal/agents/telemetry.go`: replace `launchTelemetryDaemon`/`osStartDaemon` with `launchServe`/`osStartServe` without the `if !spool.TelemetryEnabled(absFactory)` early return, executing `<absFactory>/bin/factory serve --detach --factory <absFactory>` with `Stdin = nil`, inherited env (`HERDR_ENV=1`), `SysProcAttr{Setpgid: true}`, separate pipes, and 30-second timeout kill on `opts.After(DaemonTimeout)`; print stdout verbatim on success and `agents: factory serve did not start (%s): bin/factory serve --detach starts it\n` on stderr on failure/missing/timeout while still returning `nil` (exit 0). Update `internal/agents/telemetry_test.go` (remembering to update `opts.StartDaemon` -> `opts.StartServe` in `TestAgents_R6_AC2_StartLifecycleSpoolRecords` and to use a POSIX `sh` fake `herdr`, never `python3`, so completed Task 7 step 1 stays green):
+    - `TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe` (replacing `TestAgents_R6_AC1_DisabledTelemetryIsNoOp`, still matching Task 5's `^TestAgents_R6_AC1_`): with telemetry disabled (unset, empty env override, `OTEL_SDK_DISABLED=TRUE`), `up` invokes only `serve --detach --factory <absFactory>` (zero `telemetry daemon` calls, `state/telemetry/` stays absent, proven with stub and real compiled `<factory>/bin/factory` using POSIX `sh` fake `herdr` on `PATH` and isolated `HOME`/`XDG_STATE_HOME`/`LOCK_DIR`/`HERDR_PANE_ID`, stopped via `serve --stop` in `t.Cleanup`), and `add`/`remove`/`list`/`kinds` invoke nothing.
+    - `TestAgents_R6_AC7_UpStartsServeBothModes`: stub `<factory>/bin/factory` verifies exact args `serve --detach --factory <absFactory>`, `HERDR_ENV=1`, and verbatim stdout (`serve: started (pid N)` and `serve: already running (pid N)`) in BOTH telemetry-enabled and telemetry-disabled modes.
+    - `TestAgents_R6_AC7_RealBinaryGoServe`: real compiled `./cmd/factory` at `<factory>/bin/factory` with POSIX `sh` fake `herdr` on `PATH` and isolated `HOME`/`CLAUDE_CONFIG_DIR`/`XDG_STATE_HOME`/`LOCK_DIR`/`HERDR_PANE_ID`/`NO_PROXY=127.0.0.1` proves detached `serve` holds `state/serve.lock` in BOTH modes, exports `agent.lifecycle` for `t-orch` to `telemetrytest.Collector` when enabled, and leaves `state/telemetry/` absent when disabled (stopped via `<factory>/bin/factory serve --stop` in `t.Cleanup`).
+    - `TestAgents_R6_AC8_OnlyLiveUpStartsServe`: sentinel `<factory>/bin/factory` records 0 calls across `up --dry-run` (`R3.AC2`), refused `up`, failed `up`, `add`, `remove`, `list`, `kinds` in BOTH telemetry-enabled and telemetry-disabled modes.
+    - `TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill`: missing `<factory>/bin/factory`, failing script (stderr line and empty stderr), and hanging child-spawning script killed at 30 s on `clocktest.Clock` each exit 0 with team started and exact warning `agents: factory serve did not start (...): bin/factory serve --detach starts it` in BOTH telemetry modes.
+    - Update `internal/cli/agents_test.go`: in `TestAgents_R7_AC3_FactoryFlagOverridesExeParent`, plant stub `<other>/bin/factory` verifying `serve --detach --factory <other>`; in `TestAgents_EndToEndBinary`, place compiled binary at `<dir>/bin/factory`, scrub `HERDR_PANE_ID`, isolate `XDG_STATE_HOME`/`LOCK_DIR`, assert `serve: started (pid ` on `agents up` stdout and `serve: running (pid ` on `factory status`, and stop via `serve --stop --factory <dir>` in `t.Cleanup`. Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Verification:
+    - command: ["sh", "-c", "if grep -rnE 'StartDaemon|osStartDaemon|launchTelemetryDaemon|bin/factory telemetry daemon starts it|\"telemetry\", \"daemon\"' internal/agents/agents.go internal/agents/telemetry.go; then exit 1; fi; grep -q 'StartServe' internal/agents/agents.go && grep -q '\"serve\", \"--detach\", \"--factory\"' internal/agents/telemetry.go && grep -q 'bin/factory serve --detach starts it' internal/agents/telemetry.go && echo 'internal/agents switched to bin/factory serve --detach'"]
+      expect_output: "internal/agents switched to bin/factory serve --detach"
+      covers: ["R6.AC7", "R6.AC9", "NFR4"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe"
+      covers: ["R6.AC1"]
+      timeout: 5m
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC7_UpStartsServeBothModes$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC7_UpStartsServeBothModes"
+      covers: ["R6.AC7"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC7_RealBinaryGoServe$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC7_RealBinaryGoServe"
+      covers: ["R6.AC1", "R6.AC7", "NFR4"]
+      timeout: 5m
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC8_OnlyLiveUpStartsServe$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC8_OnlyLiveUpStartsServe"
+      covers: ["R3.AC2", "R6.AC8"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill$", "./internal/agents"]
+      expect_output: "--- PASS: TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill"
+      covers: ["R6.AC9", "NFR4"]
+      timeout: 5m
+    - command: ["sh", "-c", "grep -q 'serve: started' internal/cli/agents_test.go || exit 1; go test -count=1 -v -run '^(TestAgents_R7_AC3_FactoryFlagOverridesExeParent$|TestAgents_EndToEndBinary$)' ./internal/cli || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/agents/*_test.go internal/cli/agents_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/agents internal/cli/agents_test.go)\" && go vet ./internal/agents ./internal/cli && echo 'factory-agents agents-up-serve proofs: pass'"]
+      expect_output: "factory-agents agents-up-serve proofs: pass"
+      covers: ["R7.AC3", "NFR1", "NFR2"]
       timeout: 5m

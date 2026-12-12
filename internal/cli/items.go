@@ -153,7 +153,7 @@ func (c *Context) placeOfWorktree(repo, place string) (string, error) {
 // step of the round.
 func (c *Context) stepScope() error {
 	if c.arg(0) == "" && !board.RoundStep(c.option("step")) {
-		return Wrong("without an item, --step names a step of the round: %s", strings.Join(board.RoundStepNames(), " or "))
+		return Wrong("without an item, --step names a step of the round: %s", joinOr(board.RoundStepNames()))
 	}
 	return nil
 }

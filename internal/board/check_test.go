@@ -211,6 +211,38 @@ func TestEventLog_R5_AC13_DoneIntegration(t *testing.T) {
 	}
 }
 
+func TestEventLog_R5_AC13_DoneVerify(t *testing.T) {
+	j := newJournal(t)
+	j.must(assigned("", "verify"))
+	accepted(t, j.add(done("", "verify")))
+	if got := j.s.RoundSteps["verify"].Step; got != nil {
+		t.Fatalf("RoundSteps[%q].Step = %+v, want nil", "verify", got)
+	}
+	refused(t, j.add(done("", "verify")), "data.step")
+}
+
+func TestEventLog_R5_AC14_ReviewRefusedOnVerify(t *testing.T) {
+	j := newJournal(t)
+	roundInt := reviewed("", "1", "code", "[]", "")
+	checkNoOpenReview := func(err error) {
+		t.Helper()
+		refused(t, err, "item")
+		if !strings.Contains(err.Error(), "has no open review step") {
+			t.Fatalf("error %q does not say %q", err, "has no open review step")
+		}
+	}
+
+	j.must(assigned("", "verify"))
+	checkNoOpenReview(j.add(roundInt))
+
+	j.must(assigned("", "integration"), done("", "integration"))
+	checkNoOpenReview(j.add(roundInt))
+
+	j.must(assigned("", "integration"))
+	accepted(t, j.add(roundInt))
+	checkNoOpenReview(j.add(roundInt))
+}
+
 func TestEventLog_R5_AC14_ReviewAfterIntegrationDone(t *testing.T) {
 	j := newJournal(t)
 	roundA := reviewed("A", "1", "code", "[]", "")

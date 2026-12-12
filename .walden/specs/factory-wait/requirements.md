@@ -1,20 +1,23 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-07T20:12:38Z
-last_modified: 2026-12-07T20:12:38Z
-approved_fingerprint: sha256:747850b0fea7d9e42199602122ac9037c2a8c292ca175b15c3c0b4849d092db4
+approved_at: 2026-12-12T10:50:48Z
+last_modified: 2026-12-12T10:50:48Z
+approved_fingerprint: sha256:4310bfa5eb2cfec289a08910257cfb69e44c30d373de7278a5d909c56356534c
 ---
 
 # Requirements Document
 
 <!-- assumed: the phases of this specification are approved by the operator's assistant, after a reviewer's reading (decisions 1 and 3 of round wf-r5, 2026-12-07). -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for revision final-verify-step -->
 
 ## Introduction
 
 Today the orchestrator learns what happened in a round from `bin/wait.py`. That script returns when any agent of the factory changes status, when a board gets a new line with `DONE`, `BLOCKED` or `PAUSED`, or at its time limit. It knows a line by the hash of its text, so a closing line written again word for word wakes nobody. In round `wf-r3` it returned 353 times for 145 closing lines: 102 returns at the limit with nothing new, and 251 early returns, most of them for a change of status that needed nothing from the orchestrator. Two workers once ran it and disturbed the orchestrator's state, because it keeps one state for the whole factory.
 
 The feature `event-log` puts the state of a round in a log of typed events, and `factory-commands` gives the agents the commands that write it. This feature gives them the commands that read it for one caller: `factory wait` blocks until something concerns the caller, prints it and ends; `factory inbox` prints what is new for the caller and ends at once. Each actor has its own cursor, the `seq` of the last event it was shown. A wait of the orchestrator also watches the agents through Herdr, and reports an agent that is blocked, gone, or free for some minutes while it holds an open step. A wait of the assistant reports a holder that stopped, an orchestrator that is free with no wait running, and a question that waits too long. An agent whose wait runs is not prompted by the commands: its wait returns instead. An event that reached an agent by a prompt is not shown again by its next wait.
+
+**Revision `final-verify-step` (2026-12-12).** Aligns with `event-log` revision `final-verify-step`: closing the round step `verify` (`step.done` with no item and `step` `"verify"`) is now an event for `assistant` in `R2`, in addition to the orchestrator, so the close of the final verify wakes the assistant's `factory wait` (`R2.AC1`, `R3.AC2`) and appears in `factory inbox` with scope `verify` and `factory show --step verify` (`R9.AC1`, `R9.AC3`). `step.done` of `integration` and `test`, and `step.blocked` or `step.paused` of `verify`, remain events for the orchestrator only.
 
 In this document:
 
@@ -79,14 +82,14 @@ In this document:
 | --- | --- |
 | any actor | an `item.assigned` whose `to` is this actor; a `question.answered` whose question was asked by this actor |
 | the orchestrator, besides | `step.done`, `step.blocked`, `step.paused` and `review.round` of any scope; `question.answered` of any question; `decision`; `approval`; `merge.done`; `round.hold`, `round.resume` and `round.closed` |
-| `assistant`, besides | `question.asked`; `merge.requested` |
+| `assistant`, besides | `question.asked`; `merge.requested`; `step.done` of the round step `verify` |
 
 #### Acceptance Criteria
 
 1. `R2.AC1` The system SHALL take as the events for an actor exactly the events that the table of R2 lists for that actor.
-   - Acceptance check: on a fixture log with one event of every type of `event-log`, written by several actors, `factory inbox` from the orchestrator, from a spec agent, from a reviewer and without a pane prints, for each, the `seq` values that the test lists by hand from the table, and no other.
+   - Acceptance check: on a fixture log with one event of every type of `event-log` (including `step.done` of `integration`, `test`, and `verify`, and `step.blocked` and `step.paused` of `verify`), written by several actors, `factory inbox` from the orchestrator, from a spec agent, from a reviewer and without a pane prints, for each, the `seq` values that the test lists by hand from the table, and no other: `assistant` receives `question.asked`, `merge.requested`, and `step.done` of `verify`, and receives neither `step.done` of `integration` or `test` nor `step.blocked` or `step.paused` of `verify`.
 2. `R2.AC2` The system SHALL not count as an event for an actor an event whose `actor` is that actor.
-   - Acceptance check: an `item.assigned` of step `preparation` to `wf-orchestrator` written by `wf-orchestrator`, and a `question.answered` written by the assistant, are not printed by the inbox of their writer.
+   - Acceptance check: an `item.assigned` of step `preparation` to `wf-orchestrator` written by `wf-orchestrator`, a `question.answered` written by the assistant, and a `step.done` of `verify` written by the assistant are not printed by the inbox of their writer.
 
 ### R3 Waiting for events
 
@@ -97,7 +100,7 @@ In this document:
 1. `R3.AC1` WHEN `factory wait` starts and the log has new events for its actor, the system SHALL print them and end with exit status 0, without waiting for a change of status of any watched agent.
    - Acceptance check: with two new events for the orchestrator in the log and three watched agents, `factory wait` prints both and exits 0 before the test advances its clock, and the fake Herdr records one reading of the status of each watched agent and no call that waits for a change; the same for the assistant, run from a pane without a row, where the fake also records the call of `factory-commands` R1 that tells that pane from a foreign one.
 2. `R3.AC2` WHEN an event for the actor of a running wait is appended, the system SHALL print the new events for that actor and end the wait with exit status 0 within 200 milliseconds of its clock after the append.
-   - Acceptance check: with a wait of the orchestrator running, the test appends a `step.done` of item `A` written by `wf-spec`, advances the clock by 200 milliseconds, and the wait has ended with exit 0 and printed that event.
+   - Acceptance check: with a wait of the orchestrator running, the test appends a `step.done` of item `A` written by `wf-spec`, advances the clock by 200 milliseconds, and the wait has ended with exit 0 and printed that event; with a wait of the assistant running, appending a `step.done` of the round step `verify` written by `wf-implementer` and advancing the clock by 200 milliseconds ends the wait with exit 0 and prints that event and `factory show --step verify`.
 3. `R3.AC3` WHILE a wait runs, WHEN an event that is not for its actor is appended, the system SHALL keep waiting.
    - Acceptance check: with a wait of the orchestrator running, a `note` and a `signal` are appended and the clock is advanced by 10 minutes; the wait has not ended; it ends at its limit and prints neither event.
 4. `R3.AC4` WHEN the limit of a wait passes on its clock with no new event for its actor and no report, the system SHALL print that nothing is new and the limit, and end with exit status 0.
@@ -251,11 +254,11 @@ For each event the line holds, after the common part of `R9.AC1`:
 #### Acceptance Criteria
 
 1. `R9.AC1` WHEN a wait or an inbox prints an event, the system SHALL print one line that starts with `#<seq> <HH:MM> <actor> <type> <scope>`, where `<HH:MM>` is the local time of `at` and `<scope>` is the item, or the round step of the event when it has no item, or `-`, followed by what the table of R9 gives for its type.
-   - Acceptance check: with the test's time zone set to UTC+01:00, a `step.done` of item `A`, step `design`, at `2026-12-07T19:41:05.000Z` by `wf-spec` with commit `walden-factory=66fed9d…`, is printed as a line that starts with `#14 20:41 wf-spec step.done A design walden-factory=66fed9d`; a `step.done` of the round step `test` prints `test` as its scope.
+   - Acceptance check: with the test's time zone set to UTC+01:00, a `step.done` of item `A`, step `design`, at `2026-12-07T19:41:05.000Z` by `wf-spec` with commit `walden-factory=66fed9d…`, is printed as a line that starts with `#14 20:41 wf-spec step.done A design walden-factory=66fed9d`; a `step.done` of the round step `test` prints `test` as its scope, and a `step.done` of the round step `verify` with commit `walden-factory=66fed9d…` prints `verify` as its scope followed by `verify walden-factory=66fed9d`.
 2. `R9.AC2` WHEN the column "The line under it" of the table of R9 gives a non-empty text for a printed event, the system SHALL print under the line of the event the first non-empty line of that text, indented by four spaces and cut to 200 characters.
    - Acceptance check: a `step.done` whose text has an empty first line, then a line of 300 characters, then more lines, prints under its line four spaces and the first 200 characters of the line of 300; an event with an empty text prints no line under it.
 3. `R9.AC3` WHEN a wait or an inbox prints an event whose scope is an item or a round step, the system SHALL end the events with one line that names, for each such scope in the order of its first event, `factory show <item>` or `factory show --step <round step>`.
-   - Acceptance check: an inbox that prints events of items `B`, `A` and `B`, of the round step `test` and a `decision` with no item ends its events with a line that names `factory show B`, `factory show A` and `factory show --step test`, in that order, and no other.
+   - Acceptance check: an inbox that prints events of items `B`, `A` and `B`, of the round steps `test` and `verify` and a `decision` with no item ends its events with a line that names `factory show B`, `factory show A`, `factory show --step test` and `factory show --step verify`, in that order, and no other.
 4. `R9.AC4` The system SHALL print in a wait the line of `R1.AC9` and the events first, then the reports, then the line of `R6.AC3`.
    - Acceptance check: a wait of the orchestrator that ends with one event and one report prints, in this order, the range line, the event's line, the report and the line of the statuses.
 
