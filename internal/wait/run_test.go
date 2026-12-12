@@ -596,35 +596,87 @@ func TestWait_R6_AC1_HandshakeCancelNoDeadlock(t *testing.T) {
 
 	t.Run("ctx_cancel_in_after20m_before_ack", func(t *testing.T) {
 		base := runtime.NumGoroutine()
-		// Repeat to catch pseudo-random select choice if case <-done lacks ctx.Err() guard.
-		for i := 0; i < 20; i++ {
-			f := newRunFixture(t, at(20, 50))
-			f.fake.Set(testSpec, "working", 300, paneSpec)
+		f := newRunFixture(t, at(20, 50))
+		f.fake.Set(testSpec, "working", 300, paneSpec)
 
-			ctx, cancel := context.WithCancel(context.Background())
-			f.afterFn = func(d time.Duration) {
-				if d == 20*time.Minute { // clock-bound
-					cancel()
-				}
-			}
-
-			errCh := make(chan error, 1)
-			go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-			if !f.fake.Waiting(testSpec) {
+		ctx, cancel := context.WithCancel(context.Background())
+		f.afterFn = func(d time.Duration) {
+			if d == 20*time.Minute { // clock-bound
 				cancel()
-				t.Fatalf("iter %d: wf-spec did not enter AgentWait #1", i)
 			}
-			waitTickCount(t, f.clock, f.tickCh, 1)
+		}
 
-			f.fake.Set(testSpec, "idle", 301, paneSpec)
+		errCh := make(chan error, 1)
+		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
 
-			err := waitResult(t, errCh)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("iter %d: Run error = %v, want context.Canceled", i, err)
+		if !f.fake.Waiting(testSpec) {
+			cancel()
+			t.Fatal("wf-spec did not enter AgentWait #1")
+		}
+		waitTickCount(t, f.clock, f.tickCh, 1)
+
+		f.fake.Set(testSpec, "idle", 301, paneSpec)
+
+		err := waitResult(t, errCh)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run error = %v, want context.Canceled", err)
+		}
+		if got := countAgentWaits(f.fake, testSpec); got != 1 {
+			t.Fatalf("agent wait calls for %s = %d, want 1 (spurious AgentWait #2)", testSpec, got)
+		}
+		assertNoGoroutineLeak(t, base)
+	})
+
+	t.Run("both_done_and_ctx_ready_before_select", func(t *testing.T) {
+		// Pin GOMAXPROCS(1) so cancel() and close(a.done) both complete before
+		// changes() enters select on done / ctx.Done(), ensuring both cases are
+		// simultaneously ready and killing any omission of the ctx.Err() guard
+		// on case <-done:.
+		prev := runtime.GOMAXPROCS(1)
+		defer runtime.GOMAXPROCS(prev)
+		base := runtime.NumGoroutine()
+
+		for i := 0; i < 50; i++ {
+			clock := clocktest.New(at(20, 50))
+			fake := &herdrtest.Fake{}
+			fake.Set(testSpec, "idle", 301, paneSpec)
+
+			w := &waiter{
+				c:       Config{Limit: time.Hour}, // clock-bound
+				d:       Deps{Now: clock.Now, Herdr: fake},
+				answers: make(chan answer),
 			}
-			if got := countAgentWaits(f.fake, testSpec); got != 1 {
-				t.Fatalf("iter %d: agent wait calls for %s = %d, want 1 (spurious AgentWait #2)", i, testSpec, got)
+			ctx, cancel := context.WithCancel(context.Background())
+			exited := make(chan struct{})
+			go func() {
+				defer close(exited)
+				w.changes(ctx, testSpec, paneSpec, "working")
+			}()
+
+			// Let changes() run AgentWait #1 and block sending on w.answers,
+			// then receive a and close both ctx and a.done before yielding.
+			runtime.Gosched()
+			var a answer
+			select {
+			case a = <-w.answers:
+			case <-time.After(5 * time.Second): // clock-bound
+				cancel()
+				t.Fatalf("iter %d: changes() did not send answer", i)
+			}
+			if a.done == nil {
+				cancel()
+				t.Fatalf("iter %d: answer.done is nil", i)
+			}
+			cancel()
+			close(a.done)
+
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second): // clock-bound
+				t.Fatalf("iter %d: changes() did not exit", i)
+			}
+			if got := countAgentWaits(fake, testSpec); got != 1 {
+				t.Fatalf("iter %d: agent wait calls for %s = %d, want 1 (missing ctx.Err() guard on case <-done)", i, testSpec, got)
 			}
 		}
 		assertNoGoroutineLeak(t, base)
