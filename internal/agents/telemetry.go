@@ -65,19 +65,19 @@ func launchTelemetryDaemon(ctx context.Context, absFactory string, opts Options)
 	if collapsed == "" {
 		collapsed = "error"
 	}
-	fmt.Fprintf(opts.stderr(), "agents: the telemetry daemon did not start (%s): bin/telemetry.py --daemon starts it\n", collapsed)
+	fmt.Fprintf(opts.stderr(), "agents: the telemetry daemon did not start (%s): bin/factory telemetry daemon starts it\n", collapsed)
 }
 
 func osStartDaemon(ctx context.Context, absFactory string, afterFn func(time.Duration) <-chan time.Time) (stdout, why string) {
-	program := filepath.Join(absFactory, "bin", "telemetry.py")
+	program := filepath.Join(absFactory, "bin", "factory")
 	if _, err := os.Stat(program); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", "no bin/telemetry.py"
+			return "", "no bin/factory"
 		}
 		return "", osErrReason(err)
 	}
 
-	cmd := exec.Command(program, "--daemon")
+	cmd := exec.Command(program, "telemetry", "daemon")
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
@@ -100,7 +100,7 @@ func osStartDaemon(ctx context.Context, absFactory string, afterFn func(time.Dur
 		_ = rErr.Close()
 		_ = wErr.Close()
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-			return "", "no bin/telemetry.py"
+			return "", "no bin/factory"
 		}
 		return "", osErrReason(err)
 	}

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:34Z
-last_modified: 2026-12-12T00:05:34Z
+last_modified: 2026-12-12T01:24:57Z
 approved_fingerprint: sha256:37b58050ebe20f1796757c86f394e2f8a9429cf2777c0bfc9591c3f65ef16dc0
 source_design_approved_at: 2026-12-11T23:10:56Z
 source_design_fingerprint: sha256:22278e12d526e88a50b710e0ef8cb6a208d80dee9703a9145eafa8fe4a5ff4ed
@@ -226,7 +226,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/agents/agents.go internal/cli/agents.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
 
-- [ ] 7. Switch telemetry daemon launch to `bin/factory telemetry daemon` and telemetry tests to `internal/telemetry` (revision `telemetry-out`)
+- [x] 7. Switch telemetry daemon launch to `bin/factory telemetry daemon` and telemetry tests to `internal/telemetry` (revision `telemetry-out`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `NFR4`, `C3`
   - Design: Architecture (revision `telemetry-out`, "Subcommand engine and telemetry daemon"), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC9`)
   - Notes: Update `internal/agents/telemetry.go`: in `osStartDaemon`, switch `program` to `filepath.Join(absFactory, "bin", "factory")`, return `why = "no bin/factory"` on missing binary or `fs.ErrNotExist`/`exec.ErrNotFound`, and run `exec.Command(program, "telemetry", "daemon")` with `Stdin = nil`, inherited env (`HERDR_ENV=1`), `SysProcAttr{Setpgid: true}`, separate pipes, and 30-second timeout kill on `opts.After(DaemonTimeout)`; in `launchTelemetryDaemon`, print `agents: the telemetry daemon did not start (%s): bin/factory telemetry daemon starts it\n`. Update `internal/agents/telemetry_test.go`: (a) replace the removed Python sentinel helper with a failing executable sentinel at `<factory>/bin/factory` using POSIX builtin `printf` (and call `exec.LookPath("sh")` **before** `t.Setenv("PATH", "")` in `R6.AC1` and `R6.AC2`, carrying round 0 finding 0.7); (b) replace `validateSpoolWithPython` with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` (`Options.Sources: []telemetry.Source{}`) against `internal/telemetry/telemetrytest.NewCollector(t)` for `R6.AC2`–`R6.AC4`; (c) update `TestAgents_R6_AC7_UpStartsTelemetryDaemon` (stub `<factory>/bin/factory` verifying `args=telemetry daemon HERDR_ENV=1` and verbatim stdout, plus add `TestAgents_R6_AC7_RealBinaryGoDaemon` compiling `./cmd/factory` into `<factory>/bin/factory`, isolating `HOME`/`CLAUDE_CONFIG_DIR`/`NO_PROXY=127.0.0.1`, running `Up`, waiting on `telemetrytest.Collector.SetOnRequest` channel for `agent.lifecycle` for `t-orch`, and stopping via `<factory>/bin/factory telemetry stop` in `t.Cleanup`); (d) update `TestAgents_R6_AC8_` and `TestAgents_R6_AC9_` for `<factory>/bin/factory`, `no bin/factory`, and `bin/factory telemetry daemon starts it`. Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.

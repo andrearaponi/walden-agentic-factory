@@ -1157,6 +1157,88 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-11T10:22:39Z"
+    },
+    "7": {
+      "task_fingerprint": "sha256:7aa5e45823e60f834338f31e6cc719693003dcaba1f7e199064fab20cce5b2f9",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:59dcd1c44434066d307c71292167f0ba62927127923218433a26bad1cb98945f"
+      },
+      "requirements_fingerprint": "sha256:263b6a2c690cae0fee2861b111a670c27a9e5b86d6839752120b3520afcdcf45",
+      "design_fingerprint": "sha256:22278e12d526e88a50b710e0ef8cb6a208d80dee9703a9145eafa8fe4a5ff4ed",
+      "tasks_fingerprint": "sha256:37b58050ebe20f1796757c86f394e2f8a9429cf2777c0bfc9591c3f65ef16dc0",
+      "code_identity": "sha256:59dcd1c44434066d307c71292167f0ba62927127923218433a26bad1cb98945f",
+      "tree": {
+        "commit": "b5863cc72e9f93955a82ab2f799e899bfc580834",
+        "paths": {
+          "internal/agents/telemetry.go": "100644:48738ba70cf985fb1515c1b94c2ce5fc32ae9aa7",
+          "internal/agents/telemetry_test.go": "100644:c75917e55fd515fe7d639f579da73080d5930711"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:c1c5f86b6b16821f6f16f8cf5da80a26b3385ccd0e5b34711406af5e94cd5df9",
+          "NFR4": "sha256:8cf822b6be371c53fc1b8ab30003fe487d9141c991658286f8f12a2028cfd81a",
+          "R6.AC1": "sha256:22df53feb0bd4dba3617aa33369e88632c5b9092b16d3ade3a523d4876fd26ff",
+          "R6.AC2": "sha256:4db3611ea12d8b1688a94fa32c6bf9e7a71b894e069b6267a03d375ca3817158",
+          "R6.AC3": "sha256:5aede295840f5c4d65290dd8a4c2f7f7bce675ab459312a7131883b98d6811b6",
+          "R6.AC4": "sha256:7281c67f4b89ce3d4e4b32c454dff88cb3a2af37d5fbd5ac772dacdb2710beaa",
+          "R6.AC7": "sha256:9bd005ae871b243f53d8c5e7b3fe96117157aa4603758cd904124dab4f92fa6f",
+          "R6.AC8": "sha256:2d456b83523d954cd4ee3b11c35c4859de3f6902294c3fc4067dd94bc4ca540d",
+          "R6.AC9": "sha256:8788a98c09a44dc7bb7e4502b8bfa5907fb91b9aa524d0ef201d48d6538aefcb"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'python3|telemetry_record|telemetry[.]py|--daemon' internal/agents/telemetry.go internal/agents/telemetry_test.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/agents/telemetry.go \u0026\u0026 grep -q 'bin/factory telemetry daemon starts it' internal/agents/telemetry.go \u0026\u0026 grep -q '\"telemetry\", \"daemon\"' internal/agents/telemetry.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/agents/telemetry_test.go \u0026\u0026 grep -q 'telemetry\\.ExportPass' internal/agents/telemetry_test.go \u0026\u0026 grep -q 'Sources:' internal/agents/telemetry_test.go \u0026\u0026 grep -q 't\\.Setenv(\"PATH\", \"\")' internal/agents/telemetry_test.go \u0026\u0026 echo 'internal/agents switched to bin/factory telemetry daemon'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:352258f322a0f047cd9443bc31d50cdb9d1ba00f2d11c8489a40d07f65c29909",
+          "duration_ms": 11
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC7_RealBinaryGoDaemon$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f96d65b55405ec3bc42199c0885bfe400c0dea5f46b722d2415234371d8bd438",
+          "duration_ms": 7268
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -qE 'python3|telemetry[.]py' internal/agents/telemetry.go internal/agents/telemetry_test.go || { echo 'legacy python telemetry still present'; exit 1; }; go test -race -count=1 -v -run '^TestAgents_R6_AC[1234789]_' ./internal/agents \u0026\u0026 out=$(gofmt -l internal/agents) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/agents \u0026\u0026 echo 'factory-agents telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6be514ac36f7fa2fb4d7b282e8925d62d9f061d337877d4af0e175c92ae8a5fb",
+          "duration_ms": 7390
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:24:57Z"
     }
   }
 }
