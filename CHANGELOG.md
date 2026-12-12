@@ -6,6 +6,31 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- Go OpenTelemetry core and exporter (`internal/telemetry`) with `bin/factory telemetry export` (and `--final`) and `bin/factory telemetry status`, using only the Go standard library. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, it exports OTLP/HTTP JSON with secret redaction, attribute caps, derived lock and code metrics, trace roots, and `telemetry.sdk.language` set to `go`.
+- Pi and Claude Code agent session reader, shell command analyzer, failure diagnostics, and session span exporter in `bin/factory` (`internal/telemetry/sessions`), reading item attribution from `board/events.jsonl` and sharing session discovery and usage reading with `bin/factory costs`.
+- Go telemetry lifecycle exporter and daemon commands (`bin/factory telemetry daemon`, `bin/factory telemetry stop`, and `bin/factory telemetry sample`) in `internal/telemetry/lifecycle`. Event-derived gauges, `item.phase` spans, and board logs read `board/events.jsonl` directly with exact event timestamps instead of 1-minute Markdown sampling; live machine gauges and `factory.attention` logs read `internal/status` in-process.
+- Go worktree commit discovery (`factory.git.commit` logs and `factory.code.*` counters) in `internal/telemetry/commits`, and in-process `round.closed` log emission from `bin/factory close`.
+- `bin/factory costs`, with `--since`, to report per-agent pi and Claude Code session usage, token totals, compactions, and estimated cost as Markdown without Python.
+- Foreground `bin/factory serve`, combining the OpenTelemetry export loop with operator watches for stalled agents, blocking questions, and open merge requests.
+- Go template-contract and end-to-end telemetry round proofs (`internal/cli/telemetry_formats_test.go`, `internal/cli/telemetry_round_test.go`) and an offline 0.6.0-Python-vs-Go OTLP parity proof (`internal/cli/telemetry_parity_test.go` with committed baseline fixtures).
+
+### Changed
+
+- Switched `bin/factory agents up`, `bin/factory close`, `install.sh`, `SKILL.md`, `README.md`, `CONTRIBUTING.md`, `references/`, `assets/factory/`, `tests/lint.sh`, `tests/lint.test.sh`, and `tests/formats.test.sh` to `bin/factory telemetry` and `bin/factory costs`. The runtime no longer requires Python.
+- `bin/factory` reads its telemetry and CLI version directly from embedded `SKILL.md` via `skill.go`. `tests/lint.sh` reads the eight telemetry settings from `internal/telemetry/config.go` and checks `bin/factory telemetry` subcommands and options against `--help`.
+- Expanded the retired-script catalog of `factory init` to all 32 stage-2, stage-3, and stage-4 removed scripts so product folders referencing any of them are refused.
+- Documented three operational rules in `references/running.md`, `references/integration-and-delivery.md`, `assets/factory/PLAN.md`, and `references/lessons.md`: keep assistant questions in messages instead of blocking dialogs while items are in flight, run cross-platform CI on a draft pull request before the final verify, and restrict `CHANGELOG.md` edits to the release item in rounds that release. Logged the concurrency-order lesson for `factory-lock` in `.walden/lessons.md`.
+- Pinned `actions/checkout` (`v7.0.1`) and `actions/setup-go` (`v7.1.0`) by commit SHA in `.github/workflows/validate-walden.yml` to match `.github/workflows/tests.yml`.
+
+### Removed
+
+- All 17 Python telemetry and session-cost scripts: `scripts/telemetry.py`, the 15 `scripts/telemetry_*.py` modules, and `scripts/session-costs.py`.
+- Their 7 legacy test files: `tests/telemetry.test.sh`, `tests/sessions.test.sh`, `tests/lifecycle.test.sh`, `tests/hooks.test.sh`, `tests/session-costs.test.sh`, `tests/telemetry-round.test.sh`, and `tests/mock-collector.py`.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
