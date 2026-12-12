@@ -86,23 +86,40 @@ while IFS= read -r name; do
 done < <(grep -rhoE 'bin/[a-z-]+\.(py|sh)' "${documents[@]}" | sort -u)
 expect_eq "the $names bin/ names used in the documents exist in scripts/" "$missing" ""
 
+# Build or locate the Go factory binary once for both the telemetry usage checks and the
+# agent CLI kinds check below.
+LINT_FACTORY=""
+if [ -d cmd/factory ]; then
+  if (GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
+    go build -trimpath -buildvcs=false -o "$SCRATCH/factory" ./cmd/factory) > "$SCRATCH/factory-build.out" 2>&1; then
+    LINT_FACTORY="$SCRATCH/factory"
+  fi
+elif [ -x scripts/factory ]; then
+  LINT_FACTORY=./scripts/factory
+fi
+
 # What the documents say about telemetry, held to the code. Block 1 ties the names, options,
-# endpoints and scripts that the documents give to scripts/telemetry.py and scripts/. The python
-# below prints one line per check, `ok<TAB>name` or `FAIL<TAB>name<TAB>detail...`, and after each
-# criterion a closing line, `criterion holds (...)`, that is `ok` only when its check ran and
-# held. The settings are read from the source with ast, so nothing is imported (no bytecode).
-if [ -f scripts/telemetry.py ]; then
-  python3 -B - > "$SCRATCH/otel.out" 2>&1 <<'PY'
+# endpoints and scripts that the documents give to internal/telemetry/config.go, bin/factory
+# telemetry --help, and scripts/. The python below prints one line per check, `ok<TAB>name`
+# or `FAIL<TAB>name<TAB>detail...`, and after each criterion a closing line,
+# `criterion holds (...)`, that is `ok` only when its check ran and held.
+if [ -f internal/telemetry/config.go ] || [ -f scripts/telemetry.py ]; then
+  python3 -B - "$LINT_FACTORY" > "$SCRATCH/otel.out" 2>&1 <<'PY'
 import ast, glob, os, re, subprocess, sys
 from urllib.parse import urlsplit
 
 FEATURE = "otel-docs-and-integration-tests"
+FACTORY_BIN = sys.argv[1] if len(sys.argv) > 1 else ""
+LEGACY_TELEMETRY = "bin/" + "telemetry.py"
 OUT = []
+ANY_FAIL = False
 
 def check(criterion, name, failures):
+    global ANY_FAIL
     label = "%s (%s %s)" % (name, FEATURE, criterion)
     closing = "criterion holds (%s %s)" % (FEATURE, criterion)
     if failures:
+        ANY_FAIL = True
         shown = [line.replace("\t", " ") for line in failures]
         OUT.append("FAIL\t" + label + "\t" + "\t".join(shown))
         OUT.append("FAIL\t" + closing + "\ta check of this criterion failed")
@@ -144,28 +161,53 @@ DOCS = documents()
 TEXT = {path: read(path) for path in DOCS}
 
 def settings_of_source():
-    # bin/telemetry.py and its modules, scripts/telemetry_*.py: SETTINGS is in one of them.
-    for path in ["scripts/telemetry.py"] + sorted(glob.glob("scripts/telemetry_*.py")):
+    if os.path.isfile("internal/telemetry/config.go"):
+        src = read("internal/telemetry/config.go")
+        match = re.search(r"func ReadSettings\(.*?(?=\nfunc |\Z)", src, re.S)
+        if match:
+            seen, ordered = set(), []
+            for name in re.findall(r'values\["((?:FACTORY_)?OTEL_[A-Z0-9_]+)"\]', match.group(0)):
+                if name not in seen:
+                    seen.add(name)
+                    ordered.append(name)
+            if ordered:
+                return ordered, True
+    for path in (["scripts/telemetry.py"] if os.path.isfile("scripts/telemetry.py") else []) + sorted(glob.glob("scripts/telemetry_*.py")):
         tree = ast.parse(read(path))
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SETTINGS" for t in node.targets):
-                return list(ast.literal_eval(node.value))
-    return None
+                return list(ast.literal_eval(node.value)), False
+    return None, False
 
-def usage_options():
-    run = subprocess.run([sys.executable, "-B", "scripts/telemetry.py", "--help"], stdout=subprocess.PIPE,
+def telemetry_usage(factory_bin):
+    if not factory_bin:
+        return None
+    run = subprocess.run([factory_bin, "telemetry", "--help"], stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, universal_newlines=True)
     if run.returncode != 0:
         return None
-    return set(re.findall(r"--[a-z][a-z-]*", run.stdout)) | {"--help", "-h"}
+    subcmds = sorted(set(re.findall(r"^\s+telemetry\s+([a-z][a-z0-9-]*)\b", run.stdout, re.M)))
+    if not subcmds:
+        return None
+    by_sub = {}
+    for sub in subcmds:
+        sub_run = subprocess.run([factory_bin, "telemetry", sub, "--help"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, universal_newlines=True)
+        if sub_run.returncode != 0:
+            return None
+        by_sub[sub] = set(re.findall(r"--[a-z][a-z-]*", sub_run.stdout)) | {"--help", "-h"}
+    return by_sub
 
 # ---- Block 1: what the documents name ----
-SETTINGS = settings_of_source()
-OPTIONS = usage_options()
+SETTINGS, FROM_GO = settings_of_source()
+SUBCMD_OPTIONS = telemetry_usage(FACTORY_BIN)
+TOP_OPTIONS = {"--help", "-h"}
+if FROM_GO:
+    OUT.append("ok\ttelemetry settings are read from internal/telemetry/config.go (%s R4.AC1)" % FEATURE)
 if SETTINGS is None:
-    check("R4.AC1", "the documents name only settings of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
-    check("R4.AC2", "factory.env names every setting of telemetry", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
-    check("R1.AC2", "factory.env holds each setting on a comment line", ["scripts/telemetry.py and scripts/telemetry_*.py have no SETTINGS"])
+    check("R4.AC1", "the documents name only settings of telemetry", ["internal/telemetry/config.go and scripts/telemetry*.py have no telemetry settings"])
+    check("R4.AC2", "factory.env names every setting of telemetry", ["internal/telemetry/config.go and scripts/telemetry*.py have no telemetry settings"])
+    check("R1.AC2", "factory.env holds each setting on a comment line", ["internal/telemetry/config.go and scripts/telemetry*.py have no telemetry settings"])
 else:
     NAME = re.compile(r"(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])")
     bad = []
@@ -188,20 +230,35 @@ else:
             bad.append("%s: %d lines of the form # NAME=value" % (name, count))
     check("R1.AC2", "factory.env holds each setting on a comment line", bad)
 
-if OPTIONS is None:
-    check("R4.AC3", "the options the documents give bin/telemetry.py are in its usage", ["bin/telemetry.py --help fails"])
+if SUBCMD_OPTIONS is None:
+    check("R4.AC3", "the subcommands and options the documents give bin/factory telemetry are in its usage", ["bin/factory telemetry --help fails"])
 else:
     bad = []
     for path in DOCS:
         for line in TEXT[path].split("\n"):
-            for found in re.finditer(r"bin/telemetry\.py", line):
+            for found in re.finditer(r"bin/factory telemetry(?![A-Za-z0-9_-])", line):
                 rest = line[found.end():]
-                cut = re.search(r"`|bin/|;|,|\.(?:\s|$)", rest)
+                cut = re.search(r"`|bin/|;|,|\.(?:\s|$)|\)", rest)
                 rest = rest[:cut.start()] if cut else rest
-                for option in re.findall(r"(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*", rest):
-                    if option not in OPTIONS:
-                        bad.append("%s: %s" % (path, option))
-    check("R4.AC3", "the options the documents give bin/telemetry.py are in its usage", sorted(set(bad)))
+                tokens = [tok.strip("[]") for tok in rest.split() if tok.strip("[]")]
+                if not tokens:
+                    continue
+                first = tokens[0]
+                if first.startswith("-"):
+                    for option in re.findall(r"(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*", " ".join(tokens)):
+                        if option not in TOP_OPTIONS:
+                            bad.append("%s: %s" % (path, option))
+                elif first.startswith("<") and first.endswith(">"):
+                    continue
+                else:
+                    if first not in SUBCMD_OPTIONS:
+                        bad.append("%s: %s" % (path, first))
+                    else:
+                        allowed = SUBCMD_OPTIONS[first]
+                        for option in re.findall(r"(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*", " ".join(tokens[1:])):
+                            if option not in allowed:
+                                bad.append("%s: %s" % (path, option))
+    check("R4.AC3", "the subcommands and options the documents give bin/factory telemetry are in its usage", sorted(set(bad)))
 
 bad = []
 for path in DOCS:
@@ -226,11 +283,13 @@ check("R4.AC4", "the endpoints the documents give are loopback or a placeholder"
 
 table = section(TEXT["SKILL.md"], ["Scripts"], 2) or ""
 named = set(re.findall(r"^\|\s*`bin/([^`]+)`\s*\|", table, re.M))
+script_names = sorted(os.listdir("scripts")) if os.path.isdir("scripts") else []
 check("R4.AC5", "every script that is not factory-* is in the Scripts table of SKILL.md",
-      [name for name in sorted(os.listdir("scripts"))
+      [name for name in script_names
        if not name.startswith("factory-") and not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name) and name not in named])
-# Exactly the files that match telemetry_[a-z0-9_]+.py are the modules of bin/telemetry.py: imported by it,
-# never run, and named in its row. Any other name, such as telemetry_extra.sh, needs a row of its own.
+# Exactly the files that match telemetry_[a-z0-9_]+.py are the modules of the 0.6.0 Python
+# exporter: imported by it, never run, and named in its row. Any other name, such as
+# telemetry_extra.sh, needs a row of its own.
 
 # ---- Block 2: what the documents say ----
 def has(text, *words):
@@ -283,12 +342,12 @@ missing_text(bad, ["telemetry", "collector", "FACTORY_OTEL_CAPTURE"], section(IN
 check("R1.AC6", "the setup interview asks about telemetry", bad)
 
 bad = []
-rows = [line for line in section(SKILL, ["Scripts"], 2).split("\n") if line.startswith("| `bin/telemetry.py` |")] if section(SKILL, ["Scripts"], 2) else []
+rows = [line for line in section(SKILL, ["Scripts"], 2).split("\n") if line.startswith("| `bin/factory` |")] if section(SKILL, ["Scripts"], 2) else []
 if not rows:
-    bad.append("SKILL.md: no row of the Scripts table starts with bin/telemetry.py")
+    bad.append("SKILL.md: no row of the Scripts table starts with bin/factory")
 else:
-    missing_text(bad, ["--once", "--daemon", "--stop", "--status", "--sample"], rows[0])
-check("R3.AC1", "the Scripts table of SKILL.md names the modes of bin/telemetry.py", bad)
+    missing_text(bad, ["telemetry export", "telemetry daemon", "telemetry stop", "telemetry status", "telemetry sample"], rows[0])
+check("R3.AC1", "the Scripts table of SKILL.md names the telemetry subcommands of bin/factory", bad)
 
 bad = []
 paragraphs = [p for p in re.split(r"\n\s*\n", SKILL) if "OTEL_EXPORTER_OTLP_ENDPOINT" in p]
@@ -307,11 +366,11 @@ if "README.md" in TEXT:
 if RUNNING is None:
     for criterion, name in (("R3.AC4", "the settings table of the telemetry section has a filled row for each setting"),
                             ("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env"),
-                            ("R3.AC6", "the telemetry section says how the daemon is run"),
+                            ("R3.AC6", "the telemetry section says how the Go telemetry commands and daemon are run"),
                             ("R3.AC7", "the telemetry section says what full adds, the redaction and the cut"),
                             ("R3.AC8", "the telemetry section says how traces are made"),
                             ("R3.AC9", "the catalog table of the telemetry section has a kind and a source for each name"),
-                            ("R3.AC10", "the files table of the telemetry section says what each file is for")):
+                            ("R3.AC10", "the files table of the telemetry section names the Go state files")):
         check(criterion, name, ["references/running.md: no section names telemetry"])
 else:
     bad = []
@@ -335,8 +394,21 @@ else:
     check("R3.AC5", "the telemetry section says that a setting of the environment wins over factory.env", bad)
 
     bad = []
-    missing_text(bad, ["bin/factory agents up", "--status", "bin/factory status", "--stop", "bin/factory close"], RUNNING)
-    check("R3.AC6", "the telemetry section says how the daemon is run", bad)
+    missing_text(bad, [
+        "bin/factory agents up",
+        "bin/factory telemetry daemon",
+        "bin/factory telemetry export",
+        "--final",
+        "bin/factory telemetry sample",
+        "bin/factory telemetry status",
+        "bin/factory status",
+        "bin/factory telemetry stop",
+        "bin/factory close",
+        "board/events.jsonl",
+    ], RUNNING)
+    if not re.search(r"`telemetry\.sdk\.language`[^.\n]*`go`", RUNNING):
+        bad.append("missing: telemetry.sdk.language tied to `go`")
+    check("R3.AC6", "the telemetry section says how the Go telemetry commands and daemon are run", bad)
 
     bad = []
     missing_text(bad, ["full", "[REDACTED]", "64 KB", "truncated"], RUNNING)
@@ -364,35 +436,53 @@ else:
                 bad.append("%s: kind %r is not span, log or metric" % (name, row[1]))
             if not row[2]:
                 bad.append("%s: Written by is empty" % name)
+            elif LEGACY_TELEMETRY in row[2]:
+                bad.append("%s: Written by still names legacy Python exporter" % name)
     check("R3.AC9", "the catalog table of the telemetry section has a kind and a source for each name", bad)
 
     bad = []
     rows = table(RUNNING, ["File", "What it is for"])
     by_name = {name_of(row[0]): row for row in rows or [] if len(row) == 2}
-    for name in ("events.jsonl", "cursors.json", "lifecycle.json"):
+    for name in (
+        "events.jsonl",
+        "cursors.json",
+        "lifecycle.json",
+        "lifecycle.lock",
+        "commits.txt",
+        "last.json",
+        "daemon.pid",
+        "daemon.log",
+        "daemon.lock",
+        "export.lock",
+        "sample.lock",
+    ):
         if name not in by_name or not by_name[name][1]:
             bad.append("%s: no row, or an empty second cell" % name)
-    check("R3.AC10", "the files table of the telemetry section says what each file is for", bad)
+    for retired in ("phases.jsonl", "phases.lock"):
+        if retired in by_name:
+            bad.append("%s: retired file still in files table" % retired)
+    check("R3.AC10", "the files table of the telemetry section names the Go state files", bad)
 
 bad = []
-missing_text(bad, ["bin/telemetry.py", "~/.pi/agent/sessions/"], section(CLIS, ["2. pi"], 2) or "")
+missing_text(bad, ["bin/factory telemetry", "~/.pi/agent/sessions/"], section(CLIS, ["2. pi"], 2) or "")
 check("R3.AC11", "the section of pi in agent-clis.md says where the sessions are read", bad)
 
 bad = []
-missing_text(bad, ["bin/telemetry.py", "~/.claude/projects/", "CLAUDE_CONFIG_DIR"], section(CLIS, ["3. Claude Code"], 2) or "")
+missing_text(bad, ["bin/factory telemetry", "~/.claude/projects/", "CLAUDE_CONFIG_DIR"], section(CLIS, ["3. Claude Code"], 2) or "")
 check("R3.AC12", "the section of Claude Code in agent-clis.md says where the sessions are read", bad)
 
 CHANGES = None
 if "CHANGELOG.md" in TEXT:
     # The telemetry is described in an entry: under Unreleased before a release, under a
     # numbered one after it, also with later releases above. The first entry, in the order of
-    # the file, that names both words is the one that the checks below read.
+    # the file, that names OTEL_EXPORTER_OTLP_ENDPOINT and the exporter command is the one
+    # that the checks below read.
     entries = [e for e in re.split(r"(?m)^(?=## \[)", TEXT["CHANGELOG.md"]) if e.startswith("## [")]
     CHANGES = next((e for e in entries
-                    if "bin/telemetry.py" in e and "OTEL_EXPORTER_OTLP_ENDPOINT" in e), "")
+                    if "OTEL_EXPORTER_OTLP_ENDPOINT" in e and ("bin/factory telemetry" in e or LEGACY_TELEMETRY in e)), "")
     bad = []
     if not CHANGES:
-        bad.append("no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT")
+        bad.append("no entry of CHANGELOG.md names OTEL_EXPORTER_OTLP_ENDPOINT and the telemetry command")
     check("R3.AC13", "CHANGELOG.md describes the telemetry under Unreleased or a numbered entry", bad)
 
 # NFR5, the part of it that words show: the telemetry texts have no dash, no curly quote and none
@@ -421,6 +511,9 @@ for path, text in sorted(texts.items()):
         if re.search(r"\b%s\b" % word, text, re.I):
             bad.append("%s: the word %s" % (path, word))
 check("NFR5", "the telemetry texts have no dash, curly quote or word that unslop names", bad)
+
+if not ANY_FAIL:
+    OUT.append("ok\tall telemetry document and lint checks hold (%s R3.AC13)" % FEATURE)
 
 print("\n".join(OUT))
 PY
@@ -459,16 +552,12 @@ else fail "the borrowed skills named by path in the documents" "$(cat "$SCRATCH/
 # The row of each agent CLI is written in three places: the template of team.tsv shows
 # it, references/agent-clis.md explains it, and bin/factory agents knows which option takes
 # the role file. An agent started with the wrong one has no role, and nothing says so.
-LINT_FACTORY=""
-if [ -d cmd/factory ]; then
-  if (GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
-    go build -trimpath -buildvcs=false -o "$SCRATCH/factory" ./cmd/factory) > "$SCRATCH/kinds.out" 2>&1; then
-    LINT_FACTORY="$SCRATCH/factory"
+if [ -z "$LINT_FACTORY" ]; then
+  if [ -f "$SCRATCH/factory-build.out" ]; then
+    cp "$SCRATCH/factory-build.out" "$SCRATCH/kinds.out"
+  else
+    echo "no cmd/factory or scripts/factory to query agent CLI kinds" > "$SCRATCH/kinds.out"
   fi
-elif [ -x scripts/factory ]; then
-  LINT_FACTORY=./scripts/factory
-else
-  echo "no cmd/factory or scripts/factory to query agent CLI kinds" > "$SCRATCH/kinds.out"
 fi
 if [ -n "$LINT_FACTORY" ] && "$LINT_FACTORY" agents kinds --json > "$SCRATCH/kinds.json" 2> "$SCRATCH/kinds.out" &&
   python3 -B - "$SCRATCH/kinds.json" > "$SCRATCH/kinds.out" 2>&1 <<'PY'
