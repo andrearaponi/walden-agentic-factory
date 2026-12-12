@@ -28,7 +28,7 @@ func TestLifecycle_R2_AC4_DaemonSampleIntervalSchedule(t *testing.T) {
 		var logBuf bytes.Buffer
 		err := RunLoop(ctx, e.factory, LoopOptions{
 			Interval:       500 * time.Millisecond,
-			SampleInterval: 1 * time.Second,
+			SampleInterval: 1 * time.Second, // clock-bound
 			Now: func() time.Time {
 				mu.Lock()
 				defer mu.Unlock()
@@ -64,7 +64,7 @@ func TestLifecycle_R2_AC4_DaemonSampleIntervalSchedule(t *testing.T) {
 			t.Fatalf("expected 3-4 samples across 3.5s with 1s interval, got %d: %v", len(sampleTimes), sampleTimes)
 		}
 		for i := 1; i < len(sampleTimes); i++ {
-			if diff := sampleTimes[i].Sub(sampleTimes[i-1]); diff < time.Second {
+			if diff := sampleTimes[i].Sub(sampleTimes[i-1]); diff < time.Second { // clock-bound
 				t.Fatalf("samples %d and %d spaced by %v < 1s", i-1, i, diff)
 			}
 		}
@@ -74,14 +74,14 @@ func TestLifecycle_R2_AC4_DaemonSampleIntervalSchedule(t *testing.T) {
 	t.Run("default_60s_interval", func(t *testing.T) {
 		e := newLCTestEnv(t)
 		curTime := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-		endTime := curTime.Add(3 * time.Second)
+		endTime := curTime.Add(3 * time.Second) // clock-bound
 		var mu sync.Mutex
 		samples := 0
 
 		ctx, cancel := context.WithCancel(context.Background())
 		var logBuf bytes.Buffer
 		err := RunLoop(ctx, e.factory, LoopOptions{
-			Interval: 1 * time.Second,
+			Interval: 1 * time.Second, // clock-bound
 			Now: func() time.Time {
 				mu.Lock()
 				defer mu.Unlock()
@@ -148,8 +148,8 @@ func TestLifecycle_R2_AC9_DaemonSurvivesSampleFailureAndRecovers(t *testing.T) {
 	}
 
 	err := RunLoop(ctx, e.factory, LoopOptions{
-		Interval:       1 * time.Second,
-		SampleInterval: 1 * time.Second,
+		Interval:       1 * time.Second, // clock-bound
+		SampleInterval: 1 * time.Second, // clock-bound
 		Now: func() time.Time {
 			mu.Lock()
 			defer mu.Unlock()
@@ -202,8 +202,8 @@ func TestLifecycle_R20_AC5_DaemonLogsTransitionsAndRetries503To200(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	err := RunLoop(ctx, e.factory, LoopOptions{
-		Interval:       1 * time.Second,
-		SampleInterval: 60 * time.Second,
+		Interval:       1 * time.Second,  // clock-bound
+		SampleInterval: 60 * time.Second, // clock-bound
 		Now: func() time.Time {
 			mu.Lock()
 			defer mu.Unlock()

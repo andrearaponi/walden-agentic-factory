@@ -50,11 +50,11 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 	eBig := newTestEnv(t)
 	var lines []string
 	for i := 0; i < 300; i++ {
-		ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i*3) * time.Second)
+		ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i*3) * time.Second) // clock-bound
 		lines = append(lines,
 			fmt.Sprintf(`{"type":"user","sessionId":"big","timestamp":%q,"message":{"role":"user","content":"go %d"}}`, ts.Format(time.RFC3339), i),
-			fmt.Sprintf(`{"type":"assistant","sessionId":"big","timestamp":%q,"message":{"id":"m%d","model":"cm","usage":{"output_tokens":5},"content":[{"type":"tool_use","id":"c%d","name":"Read","input":{}}]}}`, ts.Add(time.Second).Format(time.RFC3339), i, i),
-			fmt.Sprintf(`{"type":"user","sessionId":"big","timestamp":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c%d","content":"ok"}]}}`, ts.Add(2*time.Second).Format(time.RFC3339), i),
+			fmt.Sprintf(`{"type":"assistant","sessionId":"big","timestamp":%q,"message":{"id":"m%d","model":"cm","usage":{"output_tokens":5},"content":[{"type":"tool_use","id":"c%d","name":"Read","input":{}}]}}`, ts.Add(time.Second).Format(time.RFC3339), i, i), // clock-bound
+			fmt.Sprintf(`{"type":"user","sessionId":"big","timestamp":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c%d","content":"ok"}]}}`, ts.Add(2*time.Second).Format(time.RFC3339), i),                                           // clock-bound
 		)
 	}
 	lines = append(lines, `{"type":"user","sessionId":"big","timestamp":"2026-01-01T00:20:00Z","message":{"role":"user","content":"end"}}`)
@@ -87,12 +87,12 @@ func TestSessions_R7_AC1_IncrementalBatchesAndCursorUpgrades(t *testing.T) {
 	// Each iteration without a user line between responses emits gen_ai.chat + agent.turn (2 records) when the next assistant starts;
 	// 250 prior responses = 500 records emitted right as response 250's first part becomes held!
 	for i := 0; i < 251; i++ {
-		ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i*2) * time.Second)
+		ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i*2) * time.Second) // clock-bound
 		if i == 250 {
 			// Boundary response spans TWO parts: rollback MUST re-read part 1 so completion is "BOUND_P1\nBOUND_P2".
 			hLines = append(hLines,
 				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m250","model":"cm","usage":{"output_tokens":5},"content":[{"type":"text","text":"BOUND_P1"}]}}`, ts.Format(time.RFC3339)),
-				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m250","model":"cm","usage":{"output_tokens":7},"content":[{"type":"text","text":"BOUND_P2"}]}}`, ts.Add(time.Second).Format(time.RFC3339)),
+				fmt.Sprintf(`{"type":"assistant","sessionId":"hs","timestamp":%q,"message":{"id":"m250","model":"cm","usage":{"output_tokens":7},"content":[{"type":"text","text":"BOUND_P2"}]}}`, ts.Add(time.Second).Format(time.RFC3339)), // clock-bound
 			)
 		} else {
 			hLines = append(hLines,

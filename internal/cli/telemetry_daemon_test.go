@@ -335,7 +335,7 @@ func TestTelemetryDaemon_R2_AC8_SampleFailureExits1SingleLineNoStackTrace(t *tes
 			Zone:   time.UTC,
 			After: func(d time.Duration) <-chan time.Time {
 				ch := make(chan time.Time, 1)
-				if d >= 60*time.Second {
+				if d >= 60*time.Second { // clock-bound
 					ch <- time.Now()
 				}
 				return ch

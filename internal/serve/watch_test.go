@@ -195,9 +195,9 @@ func (b *eventBuilder) writeLog(factoryDir string) {
 }
 
 var defaultThresholds = serve.WatchThresholds{
-	Stall:       45 * time.Minute,
-	QuestionAge: 30 * time.Minute,
-	MergeAge:    30 * time.Minute,
+	Stall:       45 * time.Minute, // clock-bound
+	QuestionAge: 30 * time.Minute, // clock-bound
+	MergeAge:    30 * time.Minute, // clock-bound
 }
 
 func TestServeLock_R1_AC3_StalePIDOverwritten(t *testing.T) {
@@ -253,8 +253,8 @@ func TestServeWatch_R3_AC2_NonStalledAgentsProduceNoAlert(t *testing.T) {
 	eb.assign(t0, "A", "wf-spec", "design")
 	eb.assign(t0, "B", "wf-spec", "tasks")
 	eb.assign(t0, "C", "wf-rev", "review")
-	eb.stepBlocked(t0.Add(time.Minute), "wf-spec", "A", "design", "waiting")
-	eb.stepPaused(t0.Add(time.Minute), "wf-spec", "B", "tasks")
+	eb.stepBlocked(t0.Add(time.Minute), "wf-spec", "A", "design", "waiting") // clock-bound
+	eb.stepPaused(t0.Add(time.Minute), "wf-spec", "B", "tasks")              // clock-bound
 	st, evs := eb.fold()
 
 	w := serve.NewWatchState()
@@ -264,7 +264,7 @@ func TestServeWatch_R3_AC2_NonStalledAgentsProduceNoAlert(t *testing.T) {
 
 	for i, status := range []string{"working", "blocked", "unknown", "gone"} {
 		w.Observe(serve.Obs{Agent: "wf-rev", Status: status, Change: int64(10 + i)}, i > 0, t0)
-		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute))
+		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 		if len(due) != 0 {
 			t.Fatalf("status=%s produced unexpected alerts: %+v", status, due)
 		}
@@ -289,18 +289,18 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0); len(due) != 0 {
 			t.Fatalf("unexpected alert at t0: %+v", due)
 		}
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "working", Change: 2}, true, t0.Add(40*time.Minute))
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(41*time.Minute))
-		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(41*time.Minute)); len(due) != 0 {
+		w.Observe(serve.Obs{Agent: "wf-spec", Status: "working", Change: 2}, true, t0.Add(40*time.Minute))            // clock-bound
+		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(41*time.Minute))               // clock-bound
+		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(41*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 41m: %+v", due)
 		}
-		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m: %+v", due)
 		}
-		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(85*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(85*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 85m: %+v", due)
 		}
-		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(86*time.Minute))
+		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(86*time.Minute)) // clock-bound
 		if len(due) != 1 || due[0].Agent != "wf-spec" {
 			t.Fatalf("expected 1 alert at 86m, got %+v", due)
 		}
@@ -317,13 +317,13 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		w := serve.NewWatchState()
 		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 		w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0)
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "unknown", Change: 2}, true, t0.Add(40*time.Minute))
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(40*time.Minute))
-		w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(40*time.Minute))
-		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		w.Observe(serve.Obs{Agent: "wf-spec", Status: "unknown", Change: 2}, true, t0.Add(40*time.Minute))            // clock-bound
+		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(40*time.Minute))               // clock-bound
+		w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(40*time.Minute))                               // clock-bound
+		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m: %+v", due)
 		}
-		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(85*time.Minute))
+		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(85*time.Minute)) // clock-bound
 		if len(due) != 1 {
 			t.Fatalf("expected 1 alert at 85m, got %+v", due)
 		}
@@ -341,9 +341,9 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
-		eb.stepDone(t0.Add(40*time.Minute), "wf-spec", "A", "design")
+		eb.stepDone(t0.Add(40*time.Minute), "wf-spec", "A", "design") // clock-bound
 		st2, evs2 := eb.fold()
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert after step.done: %+v", due)
 		}
 	})
@@ -360,20 +360,20 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
-		eb.stepBlocked(t0.Add(40*time.Minute), "wf-spec", "A", "design", "spec gap")
+		eb.stepBlocked(t0.Add(40*time.Minute), "wf-spec", "A", "design", "spec gap") // clock-bound
 		st2, evs2 := eb.fold()
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert when blocked: %+v", due)
 		}
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m while blocked: %+v", due)
 		}
 		// Even if the same step seq returned to working later, its pruned start restarts cleanly.
 		st2.Items[0].Step.Status = "working"
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("pruned blocked step must restart measure at 45m, got %+v", due)
 		}
-		due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(90*time.Minute))
+		due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 		if len(due) != 1 {
 			t.Fatalf("expected 1 alert at 90m after restart, got %+v", due)
 		}
@@ -391,19 +391,19 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
-		eb.stepPaused(t0.Add(40*time.Minute), "wf-spec", "A", "design")
+		eb.stepPaused(t0.Add(40*time.Minute), "wf-spec", "A", "design") // clock-bound
 		st2, evs2 := eb.fold()
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert when paused: %+v", due)
 		}
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m while paused: %+v", due)
 		}
 		st2.Items[0].Step.Status = "working"
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("pruned paused step must restart measure at 45m, got %+v", due)
 		}
-		due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(90*time.Minute))
+		due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 		if len(due) != 1 {
 			t.Fatalf("expected 1 alert at 90m, got %+v", due)
 		}
@@ -421,18 +421,18 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
-		eb.assign(t0.Add(40*time.Minute), "A", "wf-spec2", "design")
+		eb.assign(t0.Add(40*time.Minute), "A", "wf-spec2", "design") // clock-bound
 		st2, evs2 := eb.fold()
-		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 {
+		if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(40*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert after reassignment away: %+v", due)
 		}
-		eb.assign(t0.Add(41*time.Minute), "A", "wf-spec", "design")
+		eb.assign(t0.Add(41*time.Minute), "A", "wf-spec", "design") // clock-bound
 		st3, evs3 := eb.fold()
-		w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(41*time.Minute))
-		if due, _ := w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 {
+		w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(41*time.Minute))                               // clock-bound
+		if due, _ := w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m after reassignment back: %+v", due)
 		}
-		due, _ := w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(86*time.Minute))
+		due, _ := w.Due(st3, serve.OpenMerges(evs3, st3), defaultThresholds, t0.Add(86*time.Minute)) // clock-bound
 		if len(due) != 1 || due[0].Scope != "A" || due[0].Step != "design" {
 			t.Fatalf("expected 1 alert at 86m, got %+v", due)
 		}
@@ -447,14 +447,14 @@ func TestServeWatch_R3_AC6_MultipleOpenStepsTrackedIndependently(t *testing.T) {
 	eb.addItem(t0, "B", "walden-factory")
 	eb.addItem(t0, "C", "walden-factory")
 	eb.assign(t0, "B", "wf-spec2", "design")
-	eb.assign(t0.Add(10*time.Minute), "C", "wf-spec2", "requirements")
+	eb.assign(t0.Add(10*time.Minute), "C", "wf-spec2", "requirements") // clock-bound
 	st, evs := eb.fold()
 
 	w := serve.NewWatchState()
-	w.Observe(serve.Obs{Agent: "wf-spec2", Status: "idle", Change: 5}, false, t0.Add(10*time.Minute))
-	w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(10*time.Minute))
+	w.Observe(serve.Obs{Agent: "wf-spec2", Status: "idle", Change: 5}, false, t0.Add(10*time.Minute)) // clock-bound
+	w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(10*time.Minute))                   // clock-bound
 
-	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(55*time.Minute))
+	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(55*time.Minute)) // clock-bound
 	if len(due) != 2 {
 		t.Fatalf("expected 2 independent stall alerts, got %+v", due)
 	}
@@ -475,15 +475,15 @@ func TestServeWatch_R3_AC11_HeldAndClosedRoundSuppressStall(t *testing.T) {
 			eb.addItem(t0, "A", "walden-factory")
 			eb.assign(t0, "A", "wf-spec", "design")
 			if kind == "held" {
-				eb.hold(t0.Add(time.Minute))
+				eb.hold(t0.Add(time.Minute)) // clock-bound
 			} else {
-				eb.closeRound(t0.Add(time.Minute))
+				eb.closeRound(t0.Add(time.Minute)) // clock-bound
 			}
 			st, evs := eb.fold()
 
 			w := serve.NewWatchState()
 			w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
-			due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute))
+			due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 			if len(due) != 0 {
 				t.Fatalf("%s round must suppress stall alerts, got %+v", kind, due)
 			}
@@ -504,17 +504,17 @@ func TestServeWatch_R3_AC12_RoundResumeRestartsStallMeasure(t *testing.T) {
 	w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
 	w.Due(stOpen1, serve.OpenMerges(evsOpen1, stOpen1), defaultThresholds, t0)
 
-	eb.hold(t0.Add(5 * time.Minute))
-	eb.resume(t0.Add(95 * time.Minute))
+	eb.hold(t0.Add(5 * time.Minute))    // clock-bound
+	eb.resume(t0.Add(95 * time.Minute)) // clock-bound
 	stResumed, evsResumed := eb.fold()
 
-	resumeObserved := t0.Add(95 * time.Minute)
+	resumeObserved := t0.Add(95 * time.Minute) // clock-bound
 	w.Log(stResumed, serve.LastResumeSeq(evsResumed), resumeObserved)
 
 	if due, _ := w.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved); len(due) != 0 {
 		t.Fatalf("unexpected alert immediately at resume: %+v", due)
 	}
-	if due, _ := w.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved.Add(44*time.Minute)); len(due) != 0 {
+	if due, _ := w.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved.Add(44*time.Minute)); len(due) != 0 { // clock-bound
 		t.Fatalf("unexpected alert at resume+44m: %+v", due)
 	}
 
@@ -527,9 +527,9 @@ func TestServeWatch_R3_AC12_RoundResumeRestartsStallMeasure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w2.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, resumeObserved.Add(45*time.Minute))
-	w2.Log(stResumed, serve.LastResumeSeq(evsResumed), resumeObserved.Add(45*time.Minute))
-	due, _ := w2.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved.Add(45*time.Minute))
+	w2.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, resumeObserved.Add(45*time.Minute))               // clock-bound
+	w2.Log(stResumed, serve.LastResumeSeq(evsResumed), resumeObserved.Add(45*time.Minute))                                      // clock-bound
+	due, _ := w2.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved.Add(45*time.Minute)) // clock-bound
 	if len(due) != 1 || due[0].Kind != serve.AlertStall || due[0].Minutes != 45 {
 		t.Fatalf("expected stall alert at resume+45m after restart, got %+v", due)
 	}
@@ -543,11 +543,11 @@ func TestServeWatch_R4_AC2_NonBlockingAndAnsweredQuestionsNoAlert(t *testing.T) 
 	eb.addItem(t0, "A", "walden-factory")
 	eb.askQuestion(t0, 1, "A", "operator", false)
 	eb.askQuestion(t0, 2, "A", "operator", true)
-	eb.answerQuestion(t0.Add(20*time.Minute), 2, "operator")
+	eb.answerQuestion(t0.Add(20*time.Minute), 2, "operator") // clock-bound
 	st, evs := eb.fold()
 
 	w := serve.NewWatchState()
-	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute))
+	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 	if len(due) != 0 {
 		t.Fatalf("non-blocking and answered questions must produce 0 alerts, got %+v", due)
 	}
@@ -567,9 +567,9 @@ func TestServeWatch_R4_AC5_ClosedMergeRequestsNoAlert(t *testing.T) {
 	eb.mergeRequested(t0, "B", "walden-factory", sha1, sha2)
 	eb.mergeRequested(t0, "C", "walden-factory", sha1, sha2)
 
-	eb.mergeDone(t0.Add(10*time.Minute), "A", "walden-factory", sha1)
-	eb.assign(t0.Add(10*time.Minute), "B", "wf-impl", "fixes")
-	eb.dropItem(t0.Add(10*time.Minute), "C")
+	eb.mergeDone(t0.Add(10*time.Minute), "A", "walden-factory", sha1) // clock-bound
+	eb.assign(t0.Add(10*time.Minute), "B", "wf-impl", "fixes")        // clock-bound
+	eb.dropItem(t0.Add(10*time.Minute), "C")                          // clock-bound
 	st, evs := eb.fold()
 
 	open := serve.OpenMerges(evs, st)
@@ -577,7 +577,7 @@ func TestServeWatch_R4_AC5_ClosedMergeRequestsNoAlert(t *testing.T) {
 		t.Fatalf("expected 0 open merges, got %+v", open)
 	}
 	w := serve.NewWatchState()
-	due, _ := w.Due(st, open, defaultThresholds, t0.Add(90*time.Minute))
+	due, _ := w.Due(st, open, defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 	if len(due) != 0 {
 		t.Fatalf("expected 0 alerts for closed merge requests, got %+v", due)
 	}
@@ -596,22 +596,22 @@ func TestServeWatch_R4_AC7_ReassignedThenNewMergeRequestRenotifies(t *testing.T)
 	st1, evs1 := eb.fold()
 
 	w := serve.NewWatchState()
-	due1, _ := w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0.Add(30*time.Minute))
+	due1, _ := w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0.Add(30*time.Minute)) // clock-bound
 	if len(due1) != 1 || due1[0].Seq != seq1 {
 		t.Fatalf("expected first merge alert seq=%d, got %+v", seq1, due1)
 	}
 	w.MarkNotified(due1[0])
 
 	// Reassign B, then issue a brand new merge.requested -> must be treated as a new open merge request.
-	eb.assign(t0.Add(40*time.Minute), "B", "wf-impl", "fixes")
-	eb.stepDone(t0.Add(45*time.Minute), "wf-impl", "B", "fixes")
-	seq2 := eb.mergeRequested(t0.Add(50*time.Minute), "B", "walden-factory", sha3, sha2)
+	eb.assign(t0.Add(40*time.Minute), "B", "wf-impl", "fixes")                           // clock-bound
+	eb.stepDone(t0.Add(45*time.Minute), "wf-impl", "B", "fixes")                         // clock-bound
+	seq2 := eb.mergeRequested(t0.Add(50*time.Minute), "B", "walden-factory", sha3, sha2) // clock-bound
 	st2, evs2 := eb.fold()
 
-	if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(79*time.Minute)); len(due) != 0 {
+	if due, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(79*time.Minute)); len(due) != 0 { // clock-bound
 		t.Fatalf("unexpected early alert at +29m: %+v", due)
 	}
-	due2, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(80*time.Minute))
+	due2, _ := w.Due(st2, serve.OpenMerges(evs2, st2), defaultThresholds, t0.Add(80*time.Minute)) // clock-bound
 	if len(due2) != 1 || due2[0].Kind != serve.AlertMerge || due2[0].Item != "B" || due2[0].Repo != "walden-factory" || due2[0].Seq != seq2 {
 		t.Fatalf("expected new merge alert seq=%d, got %+v", seq2, due2)
 	}
@@ -630,14 +630,14 @@ func TestServeWatch_R4_AC9_HeldAndClosedRoundSuppressQuestionAndMerge(t *testing
 			eb.askQuestion(t0, 1, "B", "operator", true)
 			eb.mergeRequested(t0, "B", "walden-factory", "1111111", "2222222")
 			if kind == "held" {
-				eb.hold(t0.Add(5 * time.Minute))
+				eb.hold(t0.Add(5 * time.Minute)) // clock-bound
 			} else {
-				eb.closeRound(t0.Add(5 * time.Minute))
+				eb.closeRound(t0.Add(5 * time.Minute)) // clock-bound
 			}
 			st, evs := eb.fold()
 
 			w := serve.NewWatchState()
-			due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute))
+			due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 			if len(due) != 0 {
 				t.Fatalf("%s round must suppress question and merge alerts, got %+v", kind, due)
 			}
@@ -653,21 +653,21 @@ func TestServeWatch_R4_AC10_RoundResumeRestartsQuestionAndMergeMeasures(t *testi
 	eb.addItem(t0, "B", "walden-factory")
 	eb.askQuestion(t0, 1, "B", "operator", true)
 	eb.mergeRequested(t0, "B", "walden-factory", "1111111", "2222222")
-	eb.hold(t0.Add(5 * time.Minute))
-	eb.resume(t0.Add(95 * time.Minute))
+	eb.hold(t0.Add(5 * time.Minute))    // clock-bound
+	eb.resume(t0.Add(95 * time.Minute)) // clock-bound
 	st, evs := eb.fold()
 
-	resumeObserved := t0.Add(95 * time.Minute)
+	resumeObserved := t0.Add(95 * time.Minute) // clock-bound
 	w := serve.NewWatchState()
 	w.Log(st, serve.LastResumeSeq(evs), resumeObserved)
 
 	if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved); len(due) != 0 {
 		t.Fatalf("unexpected alerts at resume+0m: %+v", due)
 	}
-	if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved.Add(29*time.Minute)); len(due) != 0 {
+	if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved.Add(29*time.Minute)); len(due) != 0 { // clock-bound
 		t.Fatalf("unexpected alerts at resume+29m: %+v", due)
 	}
-	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved.Add(30*time.Minute))
+	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved.Add(30*time.Minute)) // clock-bound
 	if len(due) != 2 || due[0].Kind != serve.AlertQuestion || due[1].Kind != serve.AlertMerge {
 		t.Fatalf("expected 1 question + 1 merge alert at resume+30m, got %+v", due)
 	}
