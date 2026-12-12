@@ -1406,6 +1406,86 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-11T10:23:46Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:14686b353e8f24c684842e8ee642a5a81f6d3a574b2e8ddae5c7f22762b23997",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:9ef7066ea8c47b81db78e5bc825261e505289357652e5735cb3d06914c5baede"
+      },
+      "requirements_fingerprint": "sha256:9a6f9079ca4de4ca3be0cfc23eed93fd08419045a2a8660936a602c99d06cd67",
+      "design_fingerprint": "sha256:65a457a20d5b42416c65e27e8baf23ba53f0a5cbee133104f27ecc70991387ab",
+      "tasks_fingerprint": "sha256:02410c9489a3f803e984d15b699d2ab826d666a9510270a3e4741ead4e10101b",
+      "code_identity": "sha256:9ef7066ea8c47b81db78e5bc825261e505289357652e5735cb3d06914c5baede",
+      "tree": {
+        "commit": "36837dc7f0f6b768db591086403e956394b6618c",
+        "paths": {
+          "internal/cli/close_test.go": "100644:d05c393b0359f081a75cb4ca80f333482a5f3207",
+          "internal/closing/r1_r2_test.go": "100644:56bc8788a0a042b0d9483b400d0ce67d597e74a5",
+          "internal/closing/r6_test.go": "100644:07140fdd78a7131d60928fc1a97408e9baca77a4",
+          "internal/closing/telemetry.go": "100644:8d4cf9b1727bd52f706c7014c32cbb2a0da6fdc6"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR4": "sha256:ff582a7f8f895fe51b3b951ad47b6b2a3fcb9c0e60c02e64191bf1c7f8470387",
+          "R1.AC1": "sha256:bc84011d969ef86b2c8cd481b26f2e9e443aebebf337ca4562612aa27ca81d26",
+          "R6.AC1": "sha256:63bfd8dea4db7a1d5b2cda77c63a4af36c204ea58b3fb3eba6bfabcbd4bda829",
+          "R6.AC2": "sha256:06ddd2990aa66e0cef6b6a18bbb788567c71472335bc0621a07384974374139a",
+          "R6.AC3": "sha256:3f8b973e7fcc7a53adfa8bc5a88e9b8606b691fee79bb6d2849fe4e45f8458f6",
+          "R6.AC4": "sha256:3877b57774236fb9d74ff13c44a3cad1ef606a0059506529f5b7a22d75619ead",
+          "R6.AC5": "sha256:581f7949c87183cf52bf869d6870438109abfb0fdc93d191af325da6be1987f8",
+          "R6.AC7": "sha256:691374522dbc2dfae30945fd0088b3a1b63553e14ec4d624c5efefb71bc542cd",
+          "R6.AC8": "sha256:4d641af09950792846544c69a76c87b19aa8cd766997df82b5edbd7d0b6a9af8",
+          "R6.AC9": "sha256:5ec618f691407f6cd1a5c1fbb01f51263b2aa194de2b1656c9b5f6bc495970e4"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'telemetry[.]py|\"--stop\"|\"--once\"' internal/closing/telemetry.go internal/closing/r1_r2_test.go internal/closing/r6_test.go internal/cli/close_test.go; then exit 1; fi; grep -q '\"no bin/factory\"' internal/closing/telemetry.go \u0026\u0026 grep -q '\"telemetry\", \"stop\"' internal/closing/telemetry.go \u0026\u0026 grep -q '\"telemetry\", \"export\", \"--final\"' internal/closing/telemetry.go \u0026\u0026 grep -q 'bin/factory telemetry export sends the rest' internal/closing/telemetry.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/closing/r6_test.go \u0026\u0026 grep -q 'telemetry\\.ExportPass' internal/closing/r6_test.go \u0026\u0026 grep -q 'Sources:' internal/closing/r6_test.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/cli/close_test.go \u0026\u0026 echo 'internal/closing switched to bin/factory telemetry'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ac06423e29e0501c6baeb6dd46e4a760ef4650831dc61c914761dd57e818ca70",
+          "duration_ms": 11
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -q 'telemetry[.]py' internal/closing/telemetry.go internal/closing/r1_r2_test.go internal/closing/r6_test.go || exit 1; go test -race -count=1 -v -run '^(TestClose_R1_AC1_|TestClose_R6_AC[1345789]_)' ./internal/closing \u0026\u0026 echo 'internal/closing telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:287dec426421a89de56fbe747c52d440faeb4fd905f309d7d11a97735df2ee40",
+          "duration_ms": 2189
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -q 'telemetry[.]py' internal/cli/close_test.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/cli/close_test.go || exit 1; go test -count=1 -v -run '^(TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2$|TestClose_R7_AC2_|TestClose_EndToEnd_Binary$)' ./internal/cli \u0026\u0026 out=$(gofmt -l internal/closing internal/cli/close_test.go) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/closing ./internal/cli \u0026\u0026 echo 'factory-close CLI telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:788916fbfc14ad8b253c4635ae3e6b662053bad090e781c4f629b051f266fdf2",
+          "duration_ms": 2745
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:29:09Z"
     }
   }
 }

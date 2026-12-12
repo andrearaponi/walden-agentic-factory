@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:35Z
-last_modified: 2026-12-12T00:05:35Z
+last_modified: 2026-12-12T01:29:09Z
 approved_fingerprint: sha256:02410c9489a3f803e984d15b699d2ab826d666a9510270a3e4741ead4e10101b
 source_design_approved_at: 2026-12-11T23:10:57Z
 source_design_fingerprint: sha256:65a457a20d5b42416c65e27e8baf23ba53f0a5cbee133104f27ecc70991387ab
@@ -268,7 +268,7 @@ Conventions of every task below:
       expect_output: "internal/closing: gofmt and go vet clean"
       covers: ["C4"]
 
-- [ ] 9. Switch `factory close` daemon stop and final export to `bin/factory telemetry` and align `R6` tests (revision `telemetry-out`)
+- [x] 9. Switch `factory close` daemon stop and final export to `bin/factory telemetry` and align `R6` tests (revision `telemetry-out`)
   - Requirements: `R1.AC1`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `NFR4`
   - Design: Architecture (revision `telemetry-out`, "Close engine (`internal/closing`)" step 10), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC9`)
   - Notes: Keep item H's in-process `spool.EmitLog` for `round.closed` (`R6.AC1`). Update `internal/closing/telemetry.go`: set `program := filepath.Join(f.Dir, "bin", "factory")`, change `runBoundedCommand` start-error string to `"no bin/factory"`, invoke `runBoundedCommand(..., program, "telemetry", "stop")` (`R6.AC3`, `R6.AC4`), invoke `runBoundedCommand(..., program, "telemetry", "export", "--final")` (`R6.AC8`), and update the failure warning to `close: the telemetry of the round was not all exported (%s); bin/factory telemetry export sends the rest\n` (`R6.AC9`). Update `internal/closing/r1_r2_test.go` (`TestClose_R1_AC1_`) moving the sentinel to `<dir>/bin/factory` and asserting `state/telemetry/` stays absent on refusal. Update `internal/closing/r6_test.go`: move `installStandinTelemetry` to `<dir>/bin/factory`; in `TestClose_R6_AC1_EmitRoundClosedCounts` validate every `round.closed` line with `internal/telemetry.ParseLine` and `ExportPass` (`Options.Sources: []telemetry.Source{}`) against `telemetrytest.NewCollector(t)`, verify `"telemetry export --final"` was invoked with zero emission subprocesses, and add an unwritable `state/telemetry` (regular file) subcheck asserting one stderr line naming `state/telemetry` while keeping exit 0 and unchanged stdout; update `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC7`, `R6.AC8`, and `R6.AC9` tests to match `"telemetry stop"`, `"telemetry export --final"`, `no bin/factory`, and `bin/factory telemetry export`. Update `internal/cli/close_test.go`: in `TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2` (carrying round 0 finding 0.8), `TestClose_R7_AC2_WrongCallsExit2`, and `TestClose_EndToEnd_Binary`, move the sentinel/stand-in to `<dir>/bin/factory`, assert `os.Stat(filepath.Join(dir, "state", "telemetry"))` returns `os.ErrNotExist` in `TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2`, assert `"telemetry export --final"` in `TestClose_EndToEnd_Binary`, and validate both `round.closed` spool lines with `internal/telemetry.ParseLine`. Preserve `// clock-bound` on every `time.(Second|Minute|Hour)` literal.

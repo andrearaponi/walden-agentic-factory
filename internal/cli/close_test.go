@@ -15,6 +15,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
@@ -225,7 +226,7 @@ func TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2(t *testing.T) {
 	dir, _ := makeCloseFactory(t, "wf-r6-ac2")
 	_ = os.Remove(filepath.Join(dir, "state", "origin")) // causes exit 1 (no --product)
 	callsFile := filepath.Join(t.TempDir(), "tel.calls")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
 
@@ -243,7 +244,10 @@ func TestClose_R6_AC2_ZeroTelemetryCallsOnExit1AndExit2(t *testing.T) {
 
 	if _, err := os.Stat(callsFile); !os.IsNotExist(err) {
 		b, _ := os.ReadFile(callsFile)
-		t.Fatalf("bin/telemetry.py was invoked on exit 1/2: %q", string(b))
+		t.Fatalf("bin/factory was invoked on exit 1/2: %q", string(b))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state", "telemetry")); !os.IsNotExist(err) {
+		t.Fatalf("state/telemetry created on exit 1/2: err=%v", err)
 	}
 }
 
@@ -274,7 +278,7 @@ func TestClose_R7_AC1_HelpAndOpenSessionNote(t *testing.T) {
 func TestClose_R7_AC2_WrongCallsExit2(t *testing.T) {
 	dir, _ := makeCloseFactory(t, "wf-r7-ac2")
 	callsFile := filepath.Join(t.TempDir(), "tel.calls")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\necho \"$*\" >> '"+callsFile+"'\n"), 0o755)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 
 	for _, argv := range [][]string{
@@ -291,7 +295,7 @@ func TestClose_R7_AC2_WrongCallsExit2(t *testing.T) {
 		t.Fatal("wrong call wrote state/closed")
 	}
 	if _, err := os.Stat(callsFile); !os.IsNotExist(err) {
-		t.Fatal("wrong call invoked bin/telemetry.py")
+		t.Fatal("wrong call invoked bin/factory")
 	}
 }
 
@@ -429,7 +433,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(product, ".open-rounds"), []byte(dir+"\twf-e2e-close\n"+otherRound+"\twf-other\n"), 0o644)
 
 	telLog := filepath.Join(t.TempDir(), "tel.log")
-	_ = os.WriteFile(filepath.Join(dir, "bin", "telemetry.py"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+telLog+"'\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bin", "factory"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+telLog+"'\n"), 0o755)
 
 	boardBefore := snapshotTree(t, filepath.Join(dir, "board"))
 	otherCWD := t.TempDir()
@@ -507,7 +511,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 
 	tel1Bytes, _ := os.ReadFile(telLog)
 	if strings.Contains(string(tel1Bytes), "--emit") || strings.Contains(string(tel1Bytes), "--now") ||
-		!strings.Contains(string(tel1Bytes), "--final") {
+		!strings.Contains(string(tel1Bytes), "telemetry export --final") {
 		t.Fatalf("Run 1 telemetry calls:\n%s", string(tel1Bytes))
 	}
 	checkCloseSpool := func(label string, wantIdx, need, unneed, rem int) {
@@ -519,6 +523,9 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 		if len(lines) != wantIdx+1 {
 			t.Fatalf("%s spool lines = %d, want %d", label, len(lines), wantIdx+1)
+		}
+		if _, ok := telemetry.ParseLine([]byte(lines[wantIdx])); !ok {
+			t.Fatalf("%s telemetry.ParseLine rejected spool line: %q", label, lines[wantIdx])
 		}
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(lines[wantIdx]), &rec); err != nil {
@@ -562,7 +569,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	}
 	tel2Bytes, _ := os.ReadFile(telLog)
 	if strings.Contains(string(tel2Bytes), "--emit") || strings.Contains(string(tel2Bytes), "--now") ||
-		!strings.Contains(string(tel2Bytes), "--final") {
+		!strings.Contains(string(tel2Bytes), "telemetry export --final") {
 		t.Fatalf("Run 2 telemetry calls:\n%s", string(tel2Bytes))
 	}
 	checkCloseSpool("Run 2", 1, 1, 0, 1)
