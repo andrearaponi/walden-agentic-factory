@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-12T10:37:48Z
+last_modified: 2026-12-12T10:42:14Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -13,10 +13,13 @@ source_requirements_fingerprint:
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-script-event-hooks -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-12, for the revision stale-telemetry-text -->
 
 ## Architecture
 
-Stage 4 removes the last runtime dependency on `scripts/telemetry_emit.py` (`bin/telemetry.py --emit` and `--now`), ports git commit discovery (`R11`, `R14.AC2`, `state/telemetry/commits.txt`) from `scripts/telemetry_sampler.py` into Go, decides the spool boundary (C5 of `otel-core-and-exporter`), and proves all 121 criteria (`R1` to `R15`) in Go against `internal/telemetry` (`bin/factory telemetry export`) with zero edits to item X's files (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `internal/telemetry/telemetrytest/*`).
+**Revision `stale-telemetry-text` (2026-12-12).** Release 0.7.0 (`telemetry-out`) deleted all 17 Python telemetry files (`scripts/telemetry*.py` and `scripts/session-costs.py`) and `tests/hooks.test.sh`, switched `internal/agents/telemetry.go` and `internal/closing/telemetry.go` directly to `bin/factory telemetry`, and updated `internal/cli/hooks_telemetry_test.go` (`installStandinTelemetry`, `TestHooks_R1_AC2_*`, `TestHooks_R9_AC1_*`, `TestHooks_R9_AC5_*`, and `TestHooks_EndToEnd_Binary`) so stand-in call tracing wraps `bin/factory` instead of `bin/telemetry.py` and `TestHooks_R9_AC5_` runs compiled `bin/factory close` directly. Zero Go runtime or test files change in this revision: all 121 acceptance criteria (`R1.AC1` to `R15.AC7`) are already implemented and proven in Go. This revision aligns `design.md` and `tasks.md` with the 0.7.0 runtime and proofs.
+
+Stage 4 eliminated the last runtime dependency on `scripts/telemetry_emit.py`, ported git commit discovery (`R11`, `R14.AC2`, `state/telemetry/commits.txt`) into Go, decided the spool boundary (C5 of `otel-core-and-exporter`), and proved all 121 criteria (`R1` to `R15`) in Go against `internal/telemetry` (`bin/factory telemetry export`).
 
 ### Decision on the spool (C5 of `otel-core-and-exporter`, `design-go-runtime.md` §12): Option H1 chosen
 
@@ -68,12 +71,11 @@ In `internal/closing/telemetry.go#closeTelemetry`:
   ```
 - Exact wire parity: `v = 1`, `kind = "log"`, `time` to 6 decimals, `body = "round closed"`, `severity = "INFO"`, no `item`, no `factory.item.id`, integer attributes `close.worktrees.needed`, `close.worktrees.unneeded`, and `close.worktrees.removed`.
 - Failure isolation (`R2.AC5` to `R2.AC7`): if `state/telemetry` is unwritable (such as a regular file), `spool.EmitLog` writes one warning line naming `state/telemetry` to `opts.Stderr` and returns without altering exit status `0` or stdout.
-- Zero calls to `bin/telemetry.py --emit` or `--now` remain anywhere in the Go codebase.
-- **Boundary with item E (`telemetry-out`)**: `internal/closing/telemetry.go` keeps calling `bin/telemetry.py --stop` and `bin/telemetry.py --final` (and `internal/agents/telemetry.go` keeps calling `bin/telemetry.py --daemon`) until item E switches them to `bin/factory telemetry stop`, `bin/factory telemetry export --final`, and `bin/factory telemetry daemon` (after item L lands), deletes `scripts/telemetry*.py` and `tests/hooks.test.sh`, and revises `factory-close` and `factory-agents`.
-- **Existing tests updated in H to stay green until item E**:
-  - `internal/closing/r6_test.go` (`TestClose_R6_AC1_EmitRoundClosedCounts`): assert zero `--emit` calls on the stand-in `bin/telemetry.py`, read the appended `round.closed` JSON line from `state/telemetry/events.jsonl` verifying exact counts/body/omitted `item`, and keep the `--final` assertion intact.
-  - `internal/cli/close_test.go` (`TestClose_EndToEnd_Binary`): assert zero `--emit` calls in `telLog`, verify the appended `round.closed` JSON lines in `state/telemetry/events.jsonl` for both runs, and keep the `--final` assertions intact.
-  - `tests/hooks.test.sh` (`c_R1_AC2`): update the enabled contrast for `close` to verify zero `--emit` calls, one `round.closed` spool record written directly in Go, and `--final` still called on `bin/telemetry.py`.
+- Zero calls to `--emit` or `--now` subprocesses remain anywhere in the Go codebase.
+- **Post-0.7.0 runtime (`internal/closing/telemetry.go`, `internal/agents/telemetry.go`):** `internal/closing/telemetry.go` invokes `bin/factory telemetry stop` and `bin/factory telemetry export --final` directly, and `internal/agents/telemetry.go` invokes `bin/factory telemetry daemon` directly; all 17 Python scripts and `tests/hooks.test.sh` were removed in 0.7.0.
+- **Existing tests aligned with 0.7.0:**
+  - `internal/closing/r6_test.go` (`TestClose_R6_AC1_EmitRoundClosedCounts`): uses a stand-in `bin/factory` (`installStandinTelemetry`), asserts zero `--emit`/`--now` calls, verifies the appended `round.closed` JSON line in `state/telemetry/events.jsonl` (counts, body, omitted `item`), and asserts `telemetry export --final`.
+  - `internal/cli/close_test.go` (`TestClose_EndToEnd_Binary`): uses a stand-in `bin/factory`, asserts zero `--emit`/`--now` calls, verifies the appended `round.closed` JSON lines in `state/telemetry/events.jsonl`, and asserts `telemetry export --final`.
 
 ### Component 2: Git commit discovery subpackage `internal/telemetry/commits` (`R11`, `R12`, `R14.AC2`)
 
@@ -115,29 +117,28 @@ New subpackage `internal/telemetry/commits` (standard library only, imports `int
 
 - `internal/spool` (`TelemetryEnabled`, `NewSpanID`, `ItemOfWorktree`, `PaneAgent`, `EmitSpan`, `EmitLog`), `internal/lock` (`R3`, `R4`, `R13`, `R14.AC1`, `R15`), `internal/checks` (`R5`, `R6`, `R14.AC1`), `internal/notify` (`R7`), and `internal/agents` (`R8`) remain unchanged.
 - `internal/telemetry` (item X) already exports all spool records and derives `factory.lock.wait.duration` and `factory.lock.held.duration` (`R10`) from `lock.run` spans.
-- H adds Go integration tests in `internal/telemetry/commits/hooks_integration_test.go` (or `internal/cli/hooks_telemetry_test.go`) exercising all six hooked commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) through `bin/factory telemetry export` / `internal/telemetry.ExportPass` against `telemetrytest.Collector` so every AC of `script-event-hooks` is proven in Go without `scripts/telemetry.py` or `tests/hooks.test.sh` (surviving item E).
+- `internal/cli/hooks_telemetry_test.go` exercises all six hooked commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) through `bin/factory telemetry export` / `internal/telemetry.ExportPass` against `telemetrytest.Collector` so every AC of `script-event-hooks` is proven in Go with zero Python dependencies.
 
-### Files changed by item H
+### Files owned by `script-event-hooks`
 
-| File | Change |
+Revision `stale-telemetry-text` edits `.walden/specs/script-event-hooks/` only (zero Go code or test files change). The feature's Go implementation and proofs live in:
+
+| File | Role |
 | --- | --- |
-| `internal/closing/telemetry.go` | Replace `bin/telemetry.py --emit log round.closed` with in-process `spool.EmitLog` (keeping `--stop` and `--final` until item E) |
-| `internal/closing/r6_test.go` | Update `TestClose_R6_AC1_EmitRoundClosedCounts` to assert zero `--emit` calls and verify the `round.closed` spool record directly |
-| `internal/cli/close_test.go` | Update `TestClose_EndToEnd_Binary` to assert zero `--emit` calls and verify the `round.closed` spool record directly |
-| `tests/hooks.test.sh` | Update `c_R1_AC2` enabled `close` contrast (zero `--emit` calls, in-process `round.closed` record, `--final` still called) until item E removes `tests/hooks.test.sh` |
-| `internal/telemetry/commits/commits.go` | New subpackage implementing `Source` (`Name="commits"`, `Order=15`) for `R11`, `R12`, `R14.AC2` and `state/telemetry/commits.txt` |
+| `internal/closing/telemetry.go` | In-process `spool.EmitLog` for `round.closed`, plus `bin/factory telemetry stop` and `bin/factory telemetry export --final` |
+| `internal/closing/r6_test.go` | `TestClose_R6_AC1_EmitRoundClosedCounts`, `R6_AC3`, `R6_AC8`, `R6_AC9` with stand-in `bin/factory` |
+| `internal/cli/close_test.go` | `TestClose_EndToEnd_Binary` verifying in-process `round.closed` and `telemetry export --final` |
+| `internal/telemetry/commits/commits.go` | Subpackage implementing `Source` (`Name="commits"`, `Order=15`) for `R11`, `R12`, `R14.AC2` and `state/telemetry/commits.txt` |
 | `internal/telemetry/commits/commits_test.go` | Go proofs for `R11.AC1` to `R11.AC13`, `R12.AC1` to `R12.AC4`, `R14.AC2`, `0x1e` subject edge case, and `Source` no-op invariant |
-| `internal/cli/telemetry_commits.go` | Blank-import wiring (`import _ ".../internal/telemetry/commits"`) linking `commits` into `bin/factory` with zero edits to X's files |
-| `internal/cli/hooks_telemetry_test.go` | End-to-end Go proofs wiring all six hooked commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) through `bin/factory telemetry export` (`R1`, `R2`, `R3`, `R4`, `R5`, `R6`, `R7`, `R8`, `R9`, `R10`, `R14`) |
-
-Zero files of item X (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `internal/telemetry/telemetrytest/*`) are modified.
+| `internal/cli/telemetry_commits.go` | Blank-import wiring (`import _ ".../internal/telemetry/commits"`) linking `commits` into `bin/factory` |
+| `internal/cli/hooks_telemetry_test.go` | End-to-end Go proofs wiring all six hooked commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) through `bin/factory telemetry export` (`R1` to `R10`, `R14`) |
 
 ## Options Considered
 
 1. **Chosen: Option H1 (keep `internal/spool` + in-process `round.closed`) over Option H2 (event-log `Source` writing command hooks to `board/events.jsonl`).** Option H1 keeps `factory lock`, `factory preflight`, `factory notify`, `factory agents`, and `factory close` completely free of `state/events.lock` contention and `board/` mutations, keeps `R1`/`R2` failure isolation cleanly under `state/telemetry/`, preserves `factory close`'s read-only `board/` invariant, avoids inventing seven telemetry-only event types in `internal/board`, and delivers 100% identical OTLP output to 0.6.0. Option H2 rejected for those reasons.
 2. **Chosen: dedicated `internal/telemetry/commits` subpackage (`Order = 15`, blank-imported by `internal/cli/telemetry_commits.go`) over putting commit scanning inside item L or editing X's `internal/telemetry/export.go`.** Keeps X's files completely untouched (zero merge conflict with X, S, or L), cleanly separates git worktree scanning (`R11`/`R12`, owned by H) from event-log gauges/phases/daemon (owned by L), and runs automatically in every `factory telemetry export` and L daemon pass.
 3. **Chosen: append commit SHAs to `state/telemetry/commits.txt` ONLY after HTTP 2xx for both `/v1/logs` and `/v1/metrics` (`R11.AC12`) over appending before export (as 0.6.0 `--sample` did).** Improves durability on collector outages (failed batches retry both logs and code counters without losing commits) while keeping `commits.txt` separate from `cursors.json` so a damaged `cursors.json` never double-counts commits, with zero collector-visible difference on accepted exports.
-4. **Chosen: update `internal/closing/telemetry.go` for `round.closed` only and leave `--stop`, `--final`, and `internal/agents/telemetry.go` `--daemon` to item E.** Matches Queue rows 5 and 9 (`PLAN.md`): L has not merged `factory telemetry daemon`/`stop` yet, so switching `--stop`/`--final`/`--daemon` belongs cleanly to item E once L is integrated.
+4. **Chosen (revision `stale-telemetry-text`): keep all existing Go code and tests untouched and align only the specification text with the 0.7.0 stand-in `bin/factory` implementation.** `TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled`, `TestHooks_R2_AC1_AllSixExportThroughTelemetryExport`, `TestHooks_R9_AC1_CloseEmitsRoundClosedInProcess`, `TestHooks_R9_AC5_CloseExportsPendingAndRoundClosed`, and `TestHooks_EndToEnd_Binary` already verify every revised criterion with zero `bin/telemetry.py` dependencies. Rejected: rewriting passing tests or changing runtime code when behaviour is unchanged.
 
 ## Simplicity And Elegance Review
 
@@ -153,30 +154,30 @@ Zero files of item X (`internal/telemetry/*.go`, `internal/cli/telemetry.go`, `i
 - **`commits.txt` deleted manually:** next export re-discovers unpushed commits on worktrees and counts them again; documented behavior matching 0.6.0.
 - **Broken or timing-out git worktree (`R11.AC13`):** each git invocation is bounded by `gitTimeout` (30s) and failures on one worktree skip only that worktree without failing healthy worktrees or the export cycle.
 - **Multi-holder legacy state (`R11.AC10`):** `board/events.jsonl` enforces at most one open step holder per item; checking `len(strings.Fields(strings.ReplaceAll(holder, ",", " "))) == 1` also guards against any malformed multi-holder string.
-- **`factory-close` R6 AC1 interim alignment before item E:** H updates `internal/closing/r6_test.go` and `internal/cli/close_test.go` so `go test ./...` passes when H switches `round.closed` from `--emit` to `spool.EmitLog` (keeping `// clock-bound` on any `time.(Second|Minute|Hour)` constants in those files as required by `factory-close`), and item E revises `factory-close/requirements.md` (R6 AC1 and AC3 to AC9) together when switching `--stop` and `--final`.
+- **`factory-close` alignment:** completed in 0.7.0 (`internal/closing/telemetry.go`, `internal/closing/r6_test.go`, and `internal/cli/close_test.go` invoke `bin/factory telemetry stop` and `bin/factory telemetry export --final` directly, keeping `// clock-bound` on `time.(Second|Minute|Hour)` constants).
 - **`R13` and `R15` (`internal/lock`):** already implemented and proven in Go under `factory-lock` (`internal/lock` + `internal/cli/lock_test.go`); H preserves all existing Go proofs without duplicating them.
 
 ## Verification Plan
 
-All 121 acceptance criteria (`R1.AC1` to `R15.AC7`) are proven by fast, deterministic, offline Go tests (zero `scripts/telemetry.py` dependency, surviving item E):
-- **Existing Go unit/integration tests reused directly (already on branch):**
+All 121 acceptance criteria (`R1.AC1` to `R15.AC7`) are proven by fast, deterministic, offline Go tests with zero Python dependency:
+- **Existing Go unit/integration tests reused directly:**
   - `internal/lock` (`TestLock_R1_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`) covering `R13.AC1` to `R13.AC16`, `R15.AC1` to `R15.AC7`, and lock-level `R3`/`R4` spool emission.
   - `internal/checks` (`TestChecks_R8_*`), `internal/cli` (`TestChecks_R8_AC1_ApproveDisabled`, `TestChecks_R8_AC2_ApproveTelemetrySpans`, `TestChecks_R8_AC3_ApproveRejectedNoSpan`, `TestChecks_R8_AC6_ApproveUnwritable`), `internal/notify` (`TestNotify_R6_*`), `internal/agents` (`TestAgents_R6_*`), and `internal/closing` (`TestClose_R6_*`) covering command-level hook behavior and `R9.AC4` and `R9.AC6` to `R9.AC8`.
-- **New Go tests added by item H:**
-  - `internal/telemetry/commits/commits_test.go` (`TestHooks_R11_AC1_` to `TestHooks_R11_AC13_`, `TestHooks_R12_AC1_` to `TestHooks_R12_AC4_`, `TestHooks_R14_AC2_`, `TestHooks_CommitsNoOpAndTimeout`): tests real isolated git worktrees (bare `origin` in `t.TempDir()`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, explicit `GIT_COMMITTER_DATE`) through `telemetry.ExportPass` against `telemetrytest.Collector`.
-  - `internal/cli/hooks_telemetry_test.go` (`TestHooks_R1_AC*`, `R2_AC*`, `R3_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`, `R8_AC*`, `R9_AC1_` to `R9_AC3_`, `R9_AC5_`, `R10_AC*`, `R14_AC1_`, `R14_AC3_`): exercises all six hooked Go commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) exported through `bin/factory telemetry export` (`internal/telemetry`) against `telemetrytest.Collector`, proving full round-trip OTLP parity, zero `--emit`/`--now` subprocesses, derived `R10` lock histograms, and `R14` `factory.item.id`. Every test isolates `HOME` and `CLAUDE_CONFIG_DIR` to `t.TempDir()` and filters collector assertions to the hooked record and metric names (`lock.run`, `lock.incident`, `walden.approve`, `delivery.preflight`, `operator.notify`, `agent.lifecycle`, `round.closed`, `factory.lock.*`) so post-integration runs with L (`Order=10`) and S (`Order=20`) blank-imported into `internal/cli/` remain isolated. `TestHooks_R9_AC5_` writes pending `lock`/`notify` records, installs a stand-in `bin/telemetry.py` that delegates `--final` to the compiled `bin/factory telemetry export --final` (no `scripts/telemetry.py` dependency, surviving item E when `closing` switches directly to `bin/factory telemetry`), runs `bin/factory close`, and asserts `telemetrytest.Collector` received both the pending records and `round.closed` before `close` returned. `TestHooks_R3_AC5_`, `TestHooks_R3_AC6_`, and `TestHooks_R10_AC4_` drive `internal/lock.Execute` with an injected `clocktest.Clock` (`lock.Options.Now`/`After`, zero real sleeps), and `TestHooks_R10_AC4_` also checks exact bucket boundaries (`wait_ms=1000`, `hold_ms=5000`) and multi-cycle series continuity (`b.start == a.time`).
-- **Repository gates:** `gofmt -l .`, `go vet ./...`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, stdlib-only `go.mod`, zero `time.Sleep` in new `*_test.go`, `bash tests/lint.sh`, and `bash tests/hooks.test.sh` (checked before close; omitted from post-item-E Walden proofs so `walden verify script-event-hooks` survives item E's deletion of `tests/hooks.test.sh`).
+- **Feature Go tests (`internal/telemetry/commits` and `internal/cli`):**
+  - `internal/telemetry/commits/commits_test.go` (`TestHooks_R11_AC1_` to `TestHooks_R11_AC13_`, `TestHooks_R12_AC1_` to `TestHooks_R12_AC4_`, `TestHooks_R14_AC2_`, `TestHooks_CommitsNoOpAndSymlinkGuard`, `TestHooks_CommitsBatchAndEdgeGuards`): tests real isolated git worktrees (bare `origin` in `t.TempDir()`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, explicit `GIT_COMMITTER_DATE`) through `telemetry.ExportPass` against `telemetrytest.Collector`.
+  - `internal/cli/hooks_telemetry_test.go` (`TestHooks_R1_AC*`, `R2_AC*`, `R3_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`, `R8_AC*`, `R9_AC1_` to `R9_AC3_`, `R9_AC5_`, `R10_AC*`, `R14_AC1_`, `R14_AC3_`, `TestHooks_EndToEnd_Binary`): exercises all six hooked Go commands (`lock`, `approve`, `preflight`, `notify`, `agents`, `close`) exported through `bin/factory telemetry export` (`internal/telemetry`) against `telemetrytest.Collector`, proving full round-trip OTLP parity, zero `--emit`/`--now` subprocesses via stand-in `bin/factory` (`installStandinTelemetry`), derived `R10` lock histograms, and `R14` `factory.item.id`. Every test isolates `HOME` and `CLAUDE_CONFIG_DIR` to `t.TempDir()` and filters collector assertions to the hooked record and metric names (`lock.run`, `lock.incident`, `walden.approve`, `delivery.preflight`, `operator.notify`, `agent.lifecycle`, `round.closed`, `factory.lock.*`) so runs with `lifecycle` (`Order=10`) and `sessions` (`Order=20`) blank-imported into `internal/cli/` remain isolated. `TestHooks_R9_AC5_CloseExportsPendingAndRoundClosed` compiles `./cmd/factory` into `<scratch>/bin/factory`, writes pending `lock.run` and `operator.notify` records, runs compiled `<scratch>/bin/factory close` directly (which invokes `<scratch>/bin/factory telemetry export --final`), and asserts `telemetrytest.Collector` received `lock.run`, `operator.notify`, and `round.closed` before `close` returns. `TestHooks_R3_AC5_`, `TestHooks_R3_AC6_`, and `TestHooks_R10_AC4_` drive `internal/lock.Execute` with an injected `clocktest.Clock` (`lock.Options.Now`/`After`, zero real sleeps), and `TestHooks_R10_AC4_` also checks exact bucket boundaries (`wait_ms=1000`, `hold_ms=5000`) and multi-cycle series continuity (`b.start == a.time`).
+- **Repository gates:** `gofmt -l .`, `go vet ./...`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, stdlib-only `go.mod`, zero `time.Sleep` in `commits_test.go`, `hooks_telemetry_test.go`, `r6_test.go`, and `close_test.go`, and `bash tests/lint.sh`.
 
 ### Testability Matrix
 
-Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/closing/telemetry.go` (modified), `internal/closing/r6_test.go` (modified), `internal/cli/close_test.go` (modified), `tests/hooks.test.sh` (modified, `c_R1_AC2`), `internal/telemetry/commits/commits.go` (new), `internal/cli/telemetry_commits.go` (new), `internal/spool/spool.go` (existing, read), `internal/lock/*` (existing, read), `internal/checks/*` (existing, read), `internal/notify/*` (existing, read), `internal/agents/*` (existing, read), `internal/round/round.go` (existing, read), `internal/telemetry/*` (item X, read).
+Mode: **review of the drafted design** (revision `stale-telemetry-text`). Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/closing/telemetry.go#closeTelemetry` (read), `internal/closing/r6_test.go` (read), `internal/cli/close_test.go` (read), `internal/telemetry/commits/commits.go` (read), `internal/cli/telemetry_commits.go` (read), `internal/cli/hooks_telemetry_test.go` (read), `internal/spool/spool.go` (read), `internal/lock/*` (read), `internal/checks/*` (read), `internal/notify/*` (read), `internal/agents/*` (read), `internal/round/round.go` (read), `internal/telemetry/*` (read).
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
 | `R1.AC1` | unset, empty-env-over-`factory.env`, `OTEL_SDK_DISABLED=true` (both absent and pre-existing `state/telemetry/`); run all 6 hooked commands + enabled contrast | `state/telemetry/` snapshot before/after | absent stays absent and existing stays identical while disabled; enabled contrast writes spool | example | inner loop | none |
-| `R1.AC2` | stand-in `bin/telemetry.py` recording calls; run all 6 disabled, then all 6 enabled | stand-in call log | 0 calls disabled; 0 `--emit`/`--now` calls enabled | example | inner loop | none |
+| `R1.AC2` | stand-in `bin/factory` recording calls (`hooks_telemetry_test.go#installStandinTelemetry`); run all 6 hooked commands disabled, then all 6 enabled (`TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled`) | stand-in call log + spool counts | 0 calls disabled; 0 `--emit`/`--now` calls and only `telemetry export --final` enabled, with all 6 spool records written | example | inner loop | none |
 | `R1.AC3` | run Go test suites of all 6 hooked commands with `OTEL_*` unset | `go test` exit status | all pass with exit 0 | example | inner loop | none |
-| `R2.AC1` | run all 6 hooked commands enabled, then `factory telemetry export` | collector requests; stand-in call log | every span/log received; 0 `--emit`/`--now` calls | example | inner loop | none |
+| `R2.AC1` | stand-in `bin/factory`; run all 6 hooked commands enabled, then `factory telemetry export` (`TestHooks_R2_AC1_AllSixExportThroughTelemetryExport`) | collector requests; stand-in call log | every span/log received; 0 `--emit`/`--now` calls | example | inner loop | none |
 | `R2.AC2` | factory without `state/telemetry/`; run `factory lock` enabled + `export` | `state/telemetry/` + collector spans | directory created; 1 `lock.run` span received | example | inner loop | none |
 | `R2.AC3` | 8x25 concurrent `factory lock` calls (3 KB cmd, `full`) + `export` (`-race`) | spool line count; collector spans | 200 whole lines; 200 `lock.run` spans | example | inner loop | none |
 | `R2.AC4` | collector listening; run 5 non-close hooked commands enabled | `collector.Requests()` | `0` requests | example | inner loop | none |
@@ -237,11 +238,11 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R8.AC3` | `agents remove` + `export` | `agent.lifecycle` log | `agent.action="remove"`, `agent.name` | example | inner loop | none |
 | `R8.AC4` | failing fake Herdr `agent start` + `export` | `agent.lifecycle` log | `action="start-failed"`, `severity="ERROR"`, `agent.name` | example | inner loop | none |
 | `R8.AC5` | `agents list`, `kinds`, `up --dry-run`, `add --dry-run` + `export` | collector logs | `0` logs | example | inner loop | none |
-| `R9.AC1` | `factory close` exit 0 with fixed `Options.Now` + `export` | stand-in calls; collector logs | 0 `--emit` calls; 1 `round.closed` log (`body="round closed"`, round `traceId`, no item) | example | inner loop | controllability (clock): closed by existing `closing.Options.Now` |
+| `R9.AC1` | `factory close` exit 0 with fixed `Options.Now` and stand-in `bin/factory` + `export` (`TestHooks_R9_AC1_CloseEmitsRoundClosedInProcess`) | stand-in call log; collector logs | 0 `--emit`/`--now` calls (only `telemetry export --final`); 1 `round.closed` log (`body="round closed"`, round `traceId`, no item) | example | inner loop | controllability (clock): closed by existing `closing.Options.Now` |
 | `R9.AC2` | `factory close` with 1 needed, 2 unneeded, 0 removed + `export` | `close.worktrees.*` attrs | `intValue` `1`, `2`, `0` | example | inner loop | none |
 | `R9.AC3` | `close` exit 1 (no product) and exit 2 (`--bogus`) + `export` | collector logs | `0` `round.closed` logs | example | inner loop | none |
-| `R9.AC4` | `close` with held `daemon.lock` (enabled and disabled) | stand-in `--stop` call | `--stop` invoked in both (`internal/closing/r6_test.go`) | example | inner loop | none |
-| `R9.AC5` | pending `lock`/`notify` records + `factory close` with stand-in `bin/telemetry.py` delegating `--final` to compiled `bin/factory telemetry export --final` (`TestHooks_R9_AC5_`) | `telemetrytest.Collector` logs and spans when `close` returns | both pending records and `round.closed` received before `close` returns | example | inner loop | none |
+| `R9.AC4` | `close` with held `daemon.lock` (enabled and disabled) and stand-in `bin/factory` (`internal/closing/r6_test.go#TestClose_R6_AC3_DaemonStopEnabledAndDisabled`) | stand-in call log | `telemetry stop` invoked in both enabled and disabled runs | example | inner loop | none |
+| `R9.AC5` | pending `lock`/`notify` records + compiled `bin/factory close` directly invoking `bin/factory telemetry export --final` (`TestHooks_R9_AC5_CloseExportsPendingAndRoundClosed`) | `telemetrytest.Collector` logs and spans when `close` returns | `lock.run`, `operator.notify`, and `round.closed` all received before `close` returns | example | inner loop | none |
 | `R9.AC6` | `close` with failing, timed-out, missing exporter | exit status | `0` (`internal/closing/r6_test.go`) | example | inner loop | none |
 | `R9.AC7` | same 3 runs | stderr; stdout | 1 stderr line naming `not all exported`, no stack trace; identical stdout | example | inner loop | none |
 | `R9.AC8` | `OTEL_EXPORTER_OTLP_TIMEOUT=500`, blocked exporter, `clocktest.Clock` | elapsed bound; process group | terminated at `5.5s` on fake clock; child `ESRCH` (`internal/closing/r6_test.go`) | example | inner loop | none |
@@ -317,7 +318,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R6` | `internal/checks` `delivery.preflight` span exported via `internal/telemetry`; `TestHooks_R6_AC*` + `internal/checks` tests |
 | `R7` | `internal/notify` `operator.notify` log exported via `internal/telemetry`; `TestHooks_R7_AC*` + `internal/notify` tests |
 | `R8` | `internal/agents` `agent.lifecycle` log exported via `internal/telemetry`; `TestHooks_R8_AC*` + `internal/agents` tests |
-| `R9` | `internal/closing/telemetry.go` (`spool.EmitLog` `round.closed`, `--stop`, bounded `--final`); `TestHooks_R9_AC1_` to `R9_AC3_`, `R9_AC5_` + `internal/closing/r6_test.go` |
+| `R9` | `internal/closing/telemetry.go` (`spool.EmitLog` `round.closed`, `bin/factory telemetry stop`, bounded `bin/factory telemetry export --final`); `TestHooks_R9_AC1_` to `R9_AC3_`, `R9_AC5_` + `internal/closing/r6_test.go` |
 | `R10` | `internal/telemetry#DerivedMetrics` (`factory.lock.wait.duration`, `factory.lock.held.duration`); `TestHooks_R10_AC*` |
 | `R11` | `internal/telemetry/commits` (`Source` `Order=15`, `commits.txt`, `board/events.jsonl` item/holder, first-parent ownership, `0x1e`-safe parser); `TestHooks_R11_AC*` |
 | `R12` | `internal/telemetry/commits` -> `pass.PostDerivedMetrics` (`factory.code.lines_added`, `_deleted`, `files_changed`); `TestHooks_R12_AC*` |
@@ -334,25 +335,19 @@ No proposed change was rejected. No criterion is unverifiable.
 | `NFR8` | Low-cardinality attributes on lock histograms and code counters (`TestHooks_R10_AC3_`, `R12_AC2_`) |
 | `NFR9` | Lock timeout, process-group kill before post hook, orphan group guard (`internal/lock` `R13` proofs) |
 | `NFR10` | FIFO wait queue across factories (`internal/lock` `R15` proofs) |
-| `C1` | Built on merged `otel-core-and-exporter` (item X @ `a95ce86`); zero edits to X's files |
-| `C2` | Option H1 chosen (`internal/spool` + in-process `round.closed` + `internal/telemetry/commits`); zero `--emit`/`--now` calls |
+| `C1` | Depends on `otel-core-and-exporter` (`internal/telemetry`, `telemetrytest.Collector`) |
+| `C2` | Option H1 (`internal/spool` + in-process `round.closed` + `internal/telemetry/commits`); zero emit subprocesses |
 | `C3` | No new environment variable added |
 | `C4` | Offline tests in `t.TempDir()` with fake Herdr/Walden, `FACTORY_NOTIFY_SILENT=1`, and loopback `telemetrytest.Collector` |
-| `C5` | `gofmt`, `go vet`, `go test ./...`, `tests/lint.sh`, and updated `tests/hooks.test.sh` pass; full `tests/run.sh` at integration |
+| `C5` | `gofmt`, `go vet`, Go tests of this feature, and `tests/lint.sh` pass; full `tests/run.sh` runs at integration |
 | `C6` | No vendor, host, user path, LAN IP, private name, or local factory script path in any tracked file |
-| `C7` | Leaves `--daemon`/`--stop`/`--final` switch, Python removal, and `factory-close`/`factory-agents` spec revisions to item E |
+| `C7` | All Python telemetry scripts and `tests/hooks.test.sh` were removed in 0.7.0; `internal/agents/telemetry.go` and `internal/closing/telemetry.go` invoke `bin/factory telemetry` directly; zero proofs depend on `scripts/` or `tests/hooks.test.sh` |
 | `C8` | Commit tests use isolated bare `origin` repos in `t.TempDir()` |
-| `C9` | `references/running.md` section 11 keeps `factory.git.commit`, lock histograms, and code counters (untouched by H) |
+| `C9` | `references/running.md` section 11 keeps `factory.git.commit`, lock histograms, and code counters |
 | `C10` | `R13` limits preserved in `internal/lock` |
 | `C11` | `factory.item.id` resolved from `board/events.jsonl` on all item-scoped records |
 | `C12` | `R15` FIFO queue preserved in `internal/lock` |
 
 ### Shared files
 
-Queue integration order: `M -> X -> S, L, H, C, V -> D -> E -> R` (`A` already merged).
-
-- **`internal/closing/telemetry.go`, `internal/closing/r6_test.go`, `internal/cli/close_test.go`**: edited by H first (replacing only `bin/telemetry.py --emit` for `round.closed` with `spool.EmitLog`), and later by E (`telemetry-out`, switching `--stop` and `--final` to `bin/factory telemetry` and revising `factory-close`). H merges before E.
-- **`internal/agents/telemetry.go`**: untouched by H; E switches `--daemon` from `bin/telemetry.py` to `bin/factory telemetry daemon`.
-- **`tests/hooks.test.sh`**: minimal update in H (`c_R1_AC2` enabled `close` contrast) so `tests/run.sh` stays green until E deletes `tests/hooks.test.sh` and the 17 Python files. H merges before E.
-- **`internal/cli/`**: H adds two new files only (`internal/cli/telemetry_commits.go` and `internal/cli/hooks_telemetry_test.go`), touching zero files of X (`telemetry.go`), L (`telemetry_daemon.go`), S (`telemetry_sessions.go`), C, or V.
-- **`internal/telemetry/`**: X merges first (already merged into H at `a95ce86`); H adds only subpackage `internal/telemetry/commits/` with zero edits to X's files and zero overlap with S (`internal/telemetry/sessions/`) or L (`internal/telemetry/lifecycle/`).
+Revision `stale-telemetry-text` modifies only `.walden/specs/script-event-hooks/{requirements,design,tasks}.md` for this feature. No other item of the round (`W`, `F`, `S`, `T`, `R`) edits those files. Item `O` has no dependencies and no item depends on it, so it merges out of order as soon as it is ready.
