@@ -42,6 +42,18 @@ func TestCommands_R2_AC2_IntegrationHolder(t *testing.T) {
 	f.refused(pImpl, args("done --step integration"))
 }
 
+func TestCommands_R2_AC2_VerifyHolder(t *testing.T) {
+	f := newFixture(t)
+	f.worktree("walden-factory", "_integration")
+	f.assigned("", "wf-implementer", "verify", "")
+
+	f.refused(pSpec, args("done --step verify"), "wf-spec", "next: factory show --step verify")
+	f.refused(noPane, args("done --step verify"))
+	f.ok(pImpl, args("done --step verify")...)
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "", `{"step":"verify"}`)
+	f.refused(pImpl, args("done --step verify"))
+}
+
 func TestCommands_R2_AC7_ReviewStepNeedsARound(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
@@ -70,6 +82,29 @@ func TestCommands_R2_AC7_DoneIntegration(t *testing.T) {
 	f.assigned("", "wf-reviewer", "integration", "")
 	f.ok(pRev, args("done --step integration")...)
 	wantEvent(t, f.last(), "step.done", "wf-reviewer", "", `{"step":"integration"}`)
+}
+
+func TestCommands_R2_AC7_DoneVerify(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	f.worktree("walden-factory", "_integration")
+
+	for _, c := range []struct{ step, on string }{
+		{"round0", "design"},
+		{"review", ""},
+		{"delta", ""},
+	} {
+		f.assigned("A", "wf-reviewer", c.step, c.on)
+		f.refused(pRev, []string{"done", "A", "--step", c.step}, "factory review submit", "next: factory review submit")
+	}
+
+	f.assigned("", "wf-implementer", "verify", "")
+	f.ok(pImpl, args("done --step verify")...)
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "", `{"step":"verify"}`)
+
+	f.assigned("", "wf-reviewer", "verify", "")
+	f.ok(pRev, args("done --step verify")...)
+	wantEvent(t, f.last(), "step.done", "wf-reviewer", "", `{"step":"verify"}`)
 }
 
 func TestCommands_R2_AC8_AnotherStep(t *testing.T) {
@@ -141,6 +176,64 @@ func TestCommands_R3_AC1_DoneIntegrationCommits(t *testing.T) {
 	f.ok(pImpl, "done", "--step", "integration", "--commit", older[:7])
 	wantEvent(t, f.last(), "step.done", "wf-implementer", "",
 		`{"step":"integration","commits":{"walden-factory":"`+older+`"}}`)
+}
+
+func TestCommands_R3_AC1_VerifyCommits(t *testing.T) {
+	f := newFixture(t)
+	dir := f.itemA()
+	integration := f.worktree("walden-factory", "_integration")
+	older := f.head(integration)
+	head := f.commit(integration, "merged.txt", "merged\n")
+	unmerged := f.commit(dir, "item.txt", "not merged\n")
+	f.gitIn(integration, "cat-file", "-e", unmerged)
+
+	relDir := f.at("wt", "walden-factory", "release-wf-r9")
+	f.gitIn(integration, "worktree", "add", "-q", "-b", "release-wf-r9", relDir, head)
+	release := f.commit(relDir, "release.txt", "release\n")
+	f.gitIn(integration, "cat-file", "-e", release)
+
+	// assign on verify accepts _integration HEAD and release-branch descendants,
+	// and refuses unknown, unmerged, and older commits.
+	for _, bad := range []string{"0123abc", unmerged, older} {
+		f.refused(pOrch, []string{"assign", "--to", "wf-implementer", "--step", "verify", "--commit", bad},
+			bad, "next: factory show --step verify")
+	}
+	for _, good := range []string{head, release} {
+		f.ok(pOrch, "assign", "--to", "wf-implementer", "--step", "verify", "--commit", good[:7])
+		wantEvent(t, f.last(), "item.assigned", "wf-orchestrator", "",
+			`{"to":"wf-implementer","step":"verify","commits":{"walden-factory":"`+good+`"}}`)
+	}
+
+	// paused on verify enforces the same ancestry rule.
+	for _, bad := range []string{"0123abc", unmerged, older} {
+		f.refused(pImpl, []string{"paused", "--step", "verify", "--text", "hold", "--commit", bad},
+			bad, "next: factory show --step verify")
+	}
+	for _, good := range []string{head, release} {
+		f.ok(pImpl, "paused", "--step", "verify", "--text", "hold", "--commit", good[:7])
+		wantEvent(t, f.last(), "step.paused", "wf-implementer", "",
+			`{"step":"verify","commits":{"walden-factory":"`+good+`"}}`)
+	}
+
+	// done on verify enforces the same ancestry rule.
+	for _, bad := range []string{"0123abc", unmerged, older} {
+		f.refused(pImpl, []string{"done", "--step", "verify", "--commit", bad},
+			bad, "next: factory show --step verify")
+	}
+	f.ok(pImpl, "done", "--step", "verify", "--commit", head[:7])
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "",
+		`{"step":"verify","commits":{"walden-factory":"`+head+`"}}`)
+
+	f.assigned("", "wf-implementer", "verify", "")
+	f.ok(pImpl, "done", "--step", "verify", "--commit", release[:7])
+	wantEvent(t, f.last(), "step.done", "wf-implementer", "",
+		`{"step":"verify","commits":{"walden-factory":"`+release+`"}}`)
+
+	// review submit with no item targets integration and still refuses release commits.
+	f.assigned("", "wf-reviewer", "integration", "")
+	whole := round(1, release)
+	whole["on"] = "code"
+	f.refused(pRev, submit(f.roundFile(whole)), release, "next: factory show --step integration")
 }
 
 func TestCommands_R3_AC3_WorktreeThatIsNotOne(t *testing.T) {
@@ -413,12 +506,65 @@ func TestCommands_R4_AC15_IntegrationDoneAndReview(t *testing.T) {
 	f.refused(pOrch, args("assign A --to wf-implementer --step integration"), "step of the round")
 }
 
+func TestCommands_R4_AC15_VerifyRoundStep(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	integration := f.worktree("walden-factory", "_integration")
+	head := f.head(integration)
+	relDir := f.at("wt", "walden-factory", "release-wf-r9")
+	f.gitIn(integration, "worktree", "add", "-q", "-b", "release-wf-r9", relDir, head)
+	release := f.commit(relDir, "release.txt", "release\n")
+
+	f.ok(pOrch, args("assign --to wf-reviewer --step integration")...)
+	f.ok(pOrch, args("assign --to wf-implementer --step verify")...)
+	wantEvent(t, f.last(), "item.assigned", "wf-orchestrator", "", `{"to":"wf-implementer","step":"verify"}`)
+
+	f.ok(pImpl, "blocked", "--step", "verify", "--reason", "lock dirty")
+	wantEvent(t, f.last(), "step.blocked", "wf-implementer", "", `{"step":"verify","reason":"lock dirty"}`)
+
+	f.ok(pImpl, "paused", "--step", "verify", "--commit", release[:7], "--text", "halfway through verify")
+	wantEvent(t, f.last(), "step.paused", "wf-implementer", "",
+		`{"step":"verify","commits":{"walden-factory":"`+release+`"}}`)
+
+	sentBefore := len(f.herdr.Sent())
+	f.ok(pImpl, "done", "--step", "verify", "--commit", release[:7], "--text", "all 19 features green")
+	e := f.last()
+	wantEvent(t, e, "step.done", "wf-implementer", "",
+		`{"step":"verify","commits":{"walden-factory":"`+release+`"}}`)
+	if e.Text != "all 19 features green" {
+		t.Fatalf("text = %q, want %q", e.Text, "all 19 features green")
+	}
+	if sentAfter := len(f.herdr.Sent()); sentAfter != sentBefore {
+		t.Fatalf("done sent %d Herdr prompt(s), want 0", sentAfter-sentBefore)
+	}
+
+	st := f.state()
+	if st.RoundSteps["integration"] == nil || st.RoundSteps["integration"].Step == nil ||
+		st.RoundSteps["integration"].Step.Holder != "wf-reviewer" {
+		t.Fatalf("integration step did not stay open: %+v", st.RoundSteps["integration"])
+	}
+	if st.RoundSteps["verify"].Step != nil {
+		t.Fatalf("verify step = %+v, want nil", st.RoundSteps["verify"].Step)
+	}
+
+	f.refused(pOrch, args("assign A --to wf-implementer --step verify"), "step of the round")
+}
+
 func TestCommands_R4_AC16_NoItemNoRoundStep(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
 	for _, call := range []string{"done --step design", "blocked --reason x", "paused --text x",
 		"assign --to wf-spec --step design", "assign --to wf-spec", "done"} {
 		f.wrong(pSpec, args(call), "integration", "test", "usage: factory "+args(call)[0])
+	}
+}
+
+func TestCommands_R4_AC16_NoItemNamesVerify(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	for _, call := range []string{"done --step design", "blocked --reason x", "paused --text x",
+		"assign --to wf-spec --step design", "assign --to wf-spec", "done"} {
+		f.wrong(pSpec, args(call), "integration", "test", "verify", "usage: factory "+args(call)[0])
 	}
 }
 

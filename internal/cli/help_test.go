@@ -229,6 +229,19 @@ func TestCommands_R11_AC8_ShowArguments(t *testing.T) {
 	}
 }
 
+func TestCommands_R11_AC8_ShowNamesVerify(t *testing.T) {
+	f := newFixture(t)
+	f.itemA()
+	for _, call := range []string{"show A --step verify", "show --step design", "show"} {
+		f.wrong(noPane, args(call), "integration", "test", "verify", "usage: factory show")
+	}
+	out := f.ok(noPane, "show", "--help").stdout
+	want := "usage: factory show (<item> | --step <integration|test|verify>)"
+	if !strings.Contains(out, want) {
+		t.Errorf("show --help:\n%s\nwant substring %q", out, want)
+	}
+}
+
 func TestCommands_R12_AC2_TheCommandToRunInstead(t *testing.T) {
 	f := newFixture(t)
 	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p9"}}

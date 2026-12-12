@@ -18,7 +18,10 @@ import (
 
 // integrationName is the folder of the worktree of the integration of a
 // repository.
-const integrationName = "_integration"
+const (
+	integrationName = "_integration"
+	verifyStep      = "verify"
+)
 
 // scope is what a call acts on: an item, or a round step.
 type scope struct {
@@ -213,8 +216,9 @@ func (c *Context) commits(s scope, values []commitValue) (map[string]string, err
 }
 
 // commitOf is the full name of a commit of the scope in a worktree. For a round
-// step the commit must be integrated: the worktrees of a repository share their
-// objects, so only the history of the integration head tells.
+// step the worktrees of a repository share their objects, so only the history
+// against the integration head tells: integration and test require an ancestor
+// of HEAD, while verify requires HEAD or a descendant (e.g. a release branch).
 func (c *Context) commitOf(s scope, w worktree, sha string) (string, error) {
 	full, err := git.Resolve(w.dir, sha)
 	if errors.Is(err, git.ErrNotFound) {
@@ -222,6 +226,16 @@ func (c *Context) commitOf(s scope, w worktree, sha string) (string, error) {
 	}
 	if err != nil || s.item != nil {
 		return full, err
+	}
+	if s.step == verifyStep {
+		descends, err := git.IsAncestor(w.dir, "HEAD", full)
+		if err != nil {
+			return "", err
+		}
+		if !descends {
+			return "", Refuse("factory: commit %s does not descend from %s", sha, w.path)
+		}
+		return full, nil
 	}
 	integrated, err := git.IsAncestor(w.dir, full, "HEAD")
 	if err != nil {

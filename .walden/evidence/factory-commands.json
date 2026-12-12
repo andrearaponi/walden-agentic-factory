@@ -972,6 +972,206 @@
       "result": "passed",
       "verified_at": "2026-12-12T07:36:50Z"
     },
+    "16": {
+      "task_fingerprint": "sha256:62280fe4dc062d952c1c21753b9803fa9e53f89afa6babf38b10dc92faa5a5f3",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:5ed779504a69311d9a7b5449399ff2f9beb1e8c568b962ee32c6191d50bb6758"
+      },
+      "requirements_fingerprint": "sha256:322eca65a31edf9c4f064a3d6c5208f460a0d96716bb8aadda8ba349b509ecab",
+      "design_fingerprint": "sha256:770970925d823ea39e31937cf289b4a77a408e18ecc0da9b86474eb01df1fa79",
+      "tasks_fingerprint": "sha256:3ec0bfe2b28635e996f12593c43f017e1a14c40600015db285033a3ae535e68c",
+      "code_identity": "sha256:5ed779504a69311d9a7b5449399ff2f9beb1e8c568b962ee32c6191d50bb6758",
+      "tree": {
+        "commit": "54a21517335fa3a71e3501b4c351863711e04836",
+        "paths": {
+          "assets/factory/roles/orchestrator.md": "100644:5df8e88ec7c294bbc300ef2a3b7b548fb7e7fae9",
+          "internal/cli/help_test.go": "100644:aaa1618f8fd81caaee25a2c09dd934f0bfbb834f",
+          "internal/cli/items.go": "100644:7fd996874fb6214e2f03cefcc44d11af31902941",
+          "internal/cli/items_test.go": "100644:ef6bf4e21ba7da31c65d97c2f0dde62d1aec4638",
+          "internal/cli/prompt_test.go": "100644:62b7b412d13246207607205ebbe842e322d3aa72",
+          "internal/cli/scope.go": "100644:5c93ec34c851666018f7493344f9984ec4804a49",
+          "internal/cli/show.go": "100644:505ac3038c0c0fd8383c412bc31952f09074322d",
+          "internal/cli/testdata/0.6.0/command-help.txt": "100644:89e8ae2c3601fe806dddebf382ebbc39182ec457",
+          "internal/cli/testdata/0.6.0/help-assistant.txt": "100644:2df0579ececaf7272dbd337d020bf4e3505a73c1",
+          "internal/cli/testdata/0.6.0/help-implementer.txt": "100644:2cd85f860ca7a755ea6e2206b2b9f0a158e9cfb9",
+          "internal/cli/testdata/0.6.0/help-orchestrator.txt": "100644:34606aa37937527c92b3bd76da4a92b5cf91755d",
+          "internal/cli/testdata/0.6.0/help-reviewer.txt": "100644:ff0f7f0132a9f6b3ce403d2f1ef403c06fd40b1f",
+          "internal/cli/testdata/0.6.0/help-spec.txt": "100644:2ed7d023872a5ee8794d0466651c1372caed4ef1",
+          "internal/cli/testdata/0.6.0/help-tester.txt": "100644:9762708d75ffd7293d9ac180f46fac1003a8a01b",
+          "internal/cli/views_test.go": "100644:d1fdb1f5d0a9ea64e8bcc61463135b0366084719"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:d7a566d83da5d5a14b4bffb99034183b68d684f4552dd1085bb9fcaef7c9e2e6",
+          "NFR3": "sha256:90217fdcc8d86a5c9e954ab6c77a7ce9cda80ddb404cb990b95b60712546401b",
+          "R10.AC1": "sha256:550d97c2052f0f7fe1d4d910ac9d4fd90bad1640a16fc4890c784ad3b3c715cf",
+          "R11.AC7": "sha256:6ca1de1c060652a0f05e1f1b4c70ada052fa88e982bf6dd3354bf058b3d7bb47",
+          "R11.AC8": "sha256:cc4fce94836f23f14c436e66423785e69e2b9be3bb92babe40d093828b01b6fb",
+          "R2.AC2": "sha256:54fff99d31a27cf134648e71f77d3f7dc1fb594241a7cf3c6c9aa6c77bd76e95",
+          "R2.AC7": "sha256:6b26d9cbafaba92e502b1a7c96d9b2dc13e3258f306597363ca6947a24df58a6",
+          "R3.AC1": "sha256:ebecf21086ca3931bc3b6967160f39ef0e121616ec8d73963f5d1464ca77ef23",
+          "R4.AC15": "sha256:d74f97a5db4ac492dab366019884cfcb8e5c7afac68597bee45797b93d5ec2fa",
+          "R4.AC16": "sha256:52f317f887cc8f3d6a4c84ab4284d03d503470d64b11980c152aec9a18347dde"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R2_AC2_VerifyHolder$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1684c4dc41f31d245acaa1ea384142ea44e30789b1122a0f6183a69521ee7a29",
+          "duration_ms": 437
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R2_AC7_DoneVerify$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:91b3dd204ead52bf3265b83e75e66d254de831e32723ab05351f022c5f7a915f",
+          "duration_ms": 460
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R3_AC1_VerifyCommits$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9294c31f4802b3fc793abc44ad0cd89bb046b8e524caebbe506f43296d52b3a6",
+          "duration_ms": 527
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R4_AC15_VerifyRoundStep$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:6858e784afa4ea5693009219ba7898a0f2bee7092206ff15e748ebbddd6137e6",
+          "duration_ms": 537
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R4_AC16_NoItemNamesVerify$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:76d22a64da1f781a701ce7085e4b265a18271993a4c9cbf74eea07848df9e571",
+          "duration_ms": 553
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R10_AC1_VerifyPrompt$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ab5e73c9dc68eca38aec156ddcc8f869ec5e7731f560c8bb3d10d2e3efb5410c",
+          "duration_ms": 568
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC7_ShowVerify$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:219ed6a14ab1e007793b57854123a1739382b0f5dfd8c0de1476f5456be4b73b",
+          "duration_ms": 725
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestCommands_R11_AC8_ShowNamesVerify$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:94051ace8737d49f184f7ea256552bb85fdedf60f0eacadb23d482f0f8eb48bd",
+          "duration_ms": 534
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -Fq '`integration`, `test` and `verify` take no item.' assets/factory/roles/orchestrator.md \u0026\u0026 grep -Fq -- '--step verify' assets/factory/roles/orchestrator.md || { echo 'orchestrator.md missing verify round step'; exit 1; }; bash tests/lint.sh \u0026\u0026 bash tests/formats.test.sh \u0026\u0026 echo 'orchestrator.md verify, lint and formats clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e40c161ccc6232188ce47ca017a0f4cfc4ac10f4bb334e872dfd2c87c185fff5",
+          "duration_ms": 4455
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -Fq '\u003cintegration|test|verify\u003e' internal/cli/testdata/0.6.0/command-help.txt || { echo 'testdata/0.6.0/command-help.txt missing verify'; exit 1; }; go test -count=1 -v -run '^TestCommandRegistration_060Contract$' ./internal/cli || exit 1; out=$(gofmt -l internal/cli) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/cli || { printf '%s\\n' \"$out\"; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/cli); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; echo 'factory-commands verify: 0.6.0 contract, gofmt, go vet and clock-bound clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:39515c619c503b7a72713e428c3e314bc862dd2647a70ce7ef4ce871273e3558",
+          "duration_ms": 513
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T13:02:29Z"
+    },
     "2": {
       "task_fingerprint": "sha256:cc61e9a62cfd8f2c61f0c06d370f93ebcb4c68aa2c7551019449be392124041b",
       "task_fingerprint_scheme": "walden/task-definition/v2",
