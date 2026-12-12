@@ -6,6 +6,18 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Changed
+
+- `bin/factory serve` now supports `--detach` and `--stop`. `bin/factory agents up` starts `bin/factory serve --detach` instead of `bin/factory telemetry daemon`, whether telemetry is enabled or disabled. `bin/factory close` stops `serve` in both modes, and `bin/factory status` reports whether `serve` is running in plain text output while keeping `--json` format 1 unchanged. Updated `SKILL.md`, `references/running.md`, `README.md`, and `assets/factory/PLAN.md` to document the `serve` lifecycle.
+- Removed the retired `scripts/telemetry_*.py` exemption from `tests/lint.sh` and `tests/lint.test.sh`, and aligned the `script-event-hooks` and `otel-docs-and-integration-tests` specifications with the 0.7.0 Go runtime.
+- Documented three operational lessons in `references/integration-and-delivery.md`, `assets/factory/PLAN.md`, `references/running.md`, and `references/lessons.md`: run a dry verify of every feature on a full-history clone before the release branch, measure the final verify duration from that run instead of copying older estimates, and ask the operator for overnight defaults on foreseeable reserved decisions before leaving. Logged the repository-wide guard lesson for `event-log` in `.walden/lessons.md`.
+
+### Fixed
+
+- `bin/factory wait` now synchronizes agent status-change handling with a per-answer handshake and arms stall deadlines before the next tick (`internal/wait/run.go`). The synchronization prevents a spurious extra `herdr agent wait` call after terminal status changes (`blocked` or moved-pane `gone`) and fixes the cold-process race in the wait tests.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added
