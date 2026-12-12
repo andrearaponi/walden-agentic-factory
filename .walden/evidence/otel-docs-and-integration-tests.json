@@ -995,6 +995,70 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-12T07:55:50Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:87b8b05959d83efde1ed5498fbfa376f21ea17004c37f128e8bc4bd426109bf8",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:0ed6c1e5762ca05d85f15b4a5e12111ede5720983f36585590168f5caa9bab30"
+      },
+      "requirements_fingerprint": "sha256:8f51fabb06d4eb27f2ba171ab1b279b6cbf79969316ac573c8284b9320b7dab9",
+      "design_fingerprint": "sha256:313eabbab8cd14a0a01b291a54afa19efdd03a73f3033511a5239be83cb61d72",
+      "tasks_fingerprint": "sha256:b9efc080a3adacbb1a95a38f74c4d3784c9cf7d307407c888c474f1204dc8069",
+      "code_identity": "sha256:0ed6c1e5762ca05d85f15b4a5e12111ede5720983f36585590168f5caa9bab30",
+      "tree": {
+        "commit": "b91f1eb8bbb57434b60bf19f752ff5feda424a2a",
+        "paths": {
+          "tests/lint.sh": "100755:cec83ab9714cd1609b3b3de96b4b1c3f55604488",
+          "tests/lint.test.sh": "100755:05dfcca5a76a6aec83a4a138d8e7d046bc7a5f66"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:1bc6c68cb75ef08b73fa8138068bbeefb39f855d144394df77a6e7b2895e2b39",
+          "C5": "sha256:fa98abd4d14bcbc46ada9b1471fadf1af32c51520ccbc604af2b951e5ca696ae",
+          "C7": "sha256:352dbe6c26b62250e5a0cf753718d6b7bd7cced50a78579f32357b38d1357728",
+          "C9": "sha256:6777c82b02ce20ae9eef94ef1d3922802eadf57c829eac4e3c77101278cba9a7",
+          "NFR1": "sha256:a5aeb2bb8110b14b3952cdb3b12998fe8d96cd55a43d34a32bd7b2f26a0a0d8c",
+          "R4.AC5": "sha256:d418b198e07de8ee60396407b5556304e9a3b9884fee2fb4314164814d783ace",
+          "R4.AC6": "sha256:1e900c486d169a52869b564cfbd57a60f2aaf401e3e422b2a560db37fa9d71dd"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -nE 'telemetry_\\[a-z0-9_\\]\\+' tests/lint.sh; then echo 'stale exemption in tests/lint.sh'; exit 1; fi; if grep -nE 'LEGACY_TEL|exactly the modules' tests/lint.test.sh; then echo 'stale exemption test in tests/lint.test.sh'; exit 1; fi; bash tests/lint.sh || exit 1; echo 'R4.AC5 exemption removed and lint.sh passes'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f4f000658e5fc7b0c43a01836a38b8d995f87eca0b7c6b06d3bc89261dc33cee",
+          "duration_ms": 1456
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "out=$(bash tests/lint.test.sh 2\u003e\u00261) || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq 'ok    an unlisted telemetry_*.py file in scripts/ is caught (otel-docs-and-integration-tests R4.AC5)' || { echo 'missing caught assertion for telemetry_extra.py'; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq 'ok    the lint names telemetry_extra.py (otel-docs-and-integration-tests R4.AC5)' || { echo 'missing naming assertion for telemetry_extra.py'; exit 1; }; echo 'R4.AC5 telemetry_extra.py caught and named'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d071d9732edc46ddb5c4462ecd005d3e5a3a160fd309051f2c00a0e42f6e68f5",
+          "duration_ms": 44416
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T11:52:14Z"
     }
   }
 }

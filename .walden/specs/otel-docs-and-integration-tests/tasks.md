@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T11:48:10Z
-last_modified: 2026-12-12T11:48:10Z
+last_modified: 2026-12-12T11:52:14Z
 approved_fingerprint: sha256:b9efc080a3adacbb1a95a38f74c4d3784c9cf7d307407c888c474f1204dc8069
 source_design_approved_at: 2026-12-12T11:05:42Z
 source_design_fingerprint: sha256:313eabbab8cd14a0a01b291a54afa19efdd03a73f3033511a5239be83cb61d72
@@ -261,7 +261,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "parity-fixtures-and-tree-clean"
       covers: ["NFR1", "C5", "C6"]
 
-- [ ] 8. Remove the retired `scripts/telemetry_*.py` exemption from `tests/lint.sh` and `tests/lint.test.sh` (revision `stale-telemetry-text`)
+- [x] 8. Remove the retired `scripts/telemetry_*.py` exemption from `tests/lint.sh` and `tests/lint.test.sh` (revision `stale-telemetry-text`)
   - Requirements: `R4.AC5`, `R4.AC6`, `NFR1`, `C2`, `C5`, `C7`, `C9`
   - Design: Architecture ("Lint checks (`tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`)"), Verification Plan, Testability Matrix (`R4.AC5`, `R4.AC6`), Shared files and merge order
   - Notes:
