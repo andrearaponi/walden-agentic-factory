@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T10:43:49Z
-last_modified: 2026-12-12T10:43:49Z
-approved_fingerprint: sha256:c7dffea9e1835b11f71d7c284b01d317cf947f40e0b6b82081398ab57da20ba5
+approved_at: 2026-12-12T11:23:53Z
+last_modified: 2026-12-12T11:23:53Z
+approved_fingerprint: sha256:bac9f8b3bb055ab9c27af252f152cb938acadb3048ffd42502e4fda0ed90a110
 ---
 
 # Requirements Document
@@ -24,7 +24,7 @@ This feature adds the `factory serve` command to `bin/factory`:
 
 `factory telemetry daemon` and `factory telemetry stop` remain standalone commands so this feature stays separable from the rest of the runtime.
 
-**Revision `agents-up-serve` (2026-12-12).** Trial of 0.7.0 showed that nothing started `factory serve` automatically and that, with telemetry disabled, neither `factory close` stopped it nor `factory status` reported whether it ran. The operator decided (2026-12-12) that `bin/factory agents up` starts `bin/factory serve` detached in place of the telemetry daemon, whether telemetry is enabled or disabled, while keeping what a collector receives unchanged. This revision adds detached startup (`--detach`) and clean stop (`--stop`) to `factory serve` (`R1.AC8` to `R1.AC13`, exposing `ProbeServe`, `ReadServePID`, `StartDetached`, and `Stop` in `internal/serve/` for `factory-agents`, `factory-close`, and `factory-status`) and updates the skill documents (`SKILL.md`, `references/running.md`, `assets/factory/PLAN.md`, and `README.md`) to state who starts `factory serve` and when (`R6`). All existing foreground, telemetry-loop, watch, and persistence criteria (`R1.AC1` to `R5.AC5`) remain intact.
+**Revision `agents-up-serve` (2026-12-12).** Trial of 0.7.0 showed that nothing started `factory serve` automatically and that, with telemetry disabled, neither `factory close` stopped it nor `factory status` reported whether it ran. The operator decided (2026-12-12) that `bin/factory agents up` starts `bin/factory serve` detached in place of the telemetry daemon, whether telemetry is enabled or disabled, while keeping what a collector receives unchanged. This revision adds detached startup (`--detach`) and clean stop (`--stop`) to `factory serve` (`R1.AC8` to `R1.AC13`, exposing `ProbeServe`, `ReadServePID`, `StartDetached`, and `Stop` in `internal/serve/` for `internal/cli/serve.go` and `internal/closing`, while `factory-agents` invokes `bin/factory serve --detach` as a subprocess and `internal/status` probes `state/serve.lock` and `state/serve.pid` read-only directly) and updates the skill documents (`SKILL.md`, `references/running.md`, `assets/factory/PLAN.md`, and `README.md`) to state who starts `factory serve` and when (`R6`). All existing foreground, telemetry-loop, watch, and persistence criteria (`R1.AC1` to `R5.AC5`) remain intact.
 
 In this document:
 
@@ -190,12 +190,12 @@ In this document:
 - `NFR4` **Independent of any agent turn:** the event-log watch (`R4`) never blocks on Herdr or on any agent's turn or `factory wait`. Bridged by `R4.AC8` and `R3.AC10`.
 - `NFR5` **Bounded notifications:** each stalled step per free spell, each open blocking question, and each open merge request notifies at most once, even across restarts and re-checked merge requests. Bridged by `R3.AC4`, `R4.AC3`, `R4.AC6`, `R5.AC1`, and `R5.AC5`.
 - `NFR6` **No polling of agent statuses:** Herdr is called once per watched agent to read initial status and then only via `herdr agent wait` on status changes, never polled in a loop. Bridged by `R3.AC7`.
-- `NFR7` **Separability of standalone commands:** `factory telemetry daemon`, `factory wait`, and `factory notify` remain intact and self-contained; `internal/serve` exposes small read-only probe (`ProbeServe`, `ReadServePID`) and lifecycle (`StartDetached`, `Stop`) functions for `factory-agents`, `factory-close`, and `factory-status`. Bridged by `R1.AC8`, `R1.AC11`, `R2.AC1`, `R2.AC3`, `R5.AC4`, and `C2`.
+- `NFR7` **Separability of standalone commands:** `factory telemetry daemon`, `factory wait`, and `factory notify` remain intact and self-contained; `internal/serve` exposes small read-only probe (`ProbeServe`, `ReadServePID`) and lifecycle (`StartDetached`, `Stop`) functions for `internal/cli/serve.go` and `internal/closing`, while `factory-agents` launches `bin/factory serve --detach` as a subprocess and `internal/status` probes `state/serve.lock` and `state/serve.pid` read-only directly (avoiding an import cycle with `internal/serve/run.go`). Bridged by `R1.AC8`, `R1.AC11`, `R2.AC1`, `R2.AC3`, `R5.AC4`, and `C2`.
 
 ## Constraints And Dependencies
 
 - `C1` **Depends on `command-registration` and `factory-metrics-and-lifecycle`:** `factory serve` registers itself in its own CLI file via `command-registration` (`register(...)` in `init()`) and reuses `factory-metrics-and-lifecycle`'s exported `lifecycle.RunLoop` in-process (sharing `state/telemetry/daemon.lock` and `state/telemetry/daemon.pid`).
-- `C2` **Shared lifecycle helpers and standalone daemon preserved:** `internal/serve/` exposes `ProbeServe`, `ReadServePID`, `StartDetached`, and `Stop` for reuse by `internal/cli/serve.go`, `internal/closing`, and `internal/status`, while leaving `factory telemetry daemon`, `factory wait`, and `factory notify` intact. `factory telemetry daemon` remains a standalone command.
+- `C2` **Shared lifecycle helpers and standalone daemon preserved:** `internal/serve/` exposes `ProbeServe`, `ReadServePID`, `StartDetached`, and `Stop` for reuse by `internal/cli/serve.go` and `internal/closing` (while `factory-agents` invokes `bin/factory serve --detach` as a subprocess and `internal/status` probes `state/serve.lock` and `state/serve.pid` read-only directly so no Go import cycle forms with `internal/serve/run.go`), leaving `factory telemetry daemon`, `factory wait`, and `factory notify` intact. `factory telemetry daemon` remains a standalone command.
 - `C3` **Existing internal contracts:** `factory serve` reads `board/events.jsonl` via `internal/eventlog` and `internal/board`, reads `state/panes.tsv` as `internal/agents` writes it, talks to Herdr only through `internal/herdr`, and delivers notifications only through `internal/notify`.
 - `C4` **Public OTel contract unchanged:** `factory serve` introduces no new OpenTelemetry settings, no new OTel signals beyond `factory-metrics-and-lifecycle` and `internal/notify`'s existing `operator.notify` log, and no vendor or machine-specific references. What a collector receives does not change.
 - `C5` **Test hygiene:** no test touches the machine's shared lock directory, a real Herdr session, real desktop notifiers, or any address other than `127.0.0.1`. `tests/lint.sh` passes; the full `tests/run.sh` suite runs at integration on the merged tree.
