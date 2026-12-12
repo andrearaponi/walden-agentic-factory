@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-12T10:42:55Z
+last_modified: 2026-12-12T11:45:49Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -210,4 +210,82 @@ Conventions for all tasks below:
       covers: ["NFR2", "NFR7"]
     - command: ["sh", "-c", "test -f internal/serve/run.go && test -f internal/cli/serve.go && test -f internal/cli/serve_test.go && test -z \"$(gofmt -l ./internal/serve ./internal/cli)\" && go vet ./internal/serve/... ./internal/cli/... && GOOS=darwin go build -o /dev/null ./cmd/factory && ! grep -q '^require' go.mod && bash tests/lint.sh"]
       expect_output: ", 0 failed"
+      covers: ["NFR1", "NFR7"]
+
+- [ ] 6. Implement detached startup (`StartDetached`) and bounded stop (`Stop`) in `internal/serve` (`revision agents-up-serve`)
+  - Requirements: `R1.AC8`, `R1.AC9`, `R1.AC10`, `R1.AC11`, `R1.AC12`, `R1.AC13`, `NFR1`, `NFR2`, `NFR3`, `NFR7`, `C2`, `C4`
+  - Design: Architecture ("Package layout", "Detached startup and clean stop", "Testability seams"), Options Considered (5), Verification Plan
+  - Notes: Extend `internal/serve/lock.go` with `ErrServeAlreadyRunning`, strictly read-only `ProbeServe(stateDir string) bool` (`os.O_RDONLY` + `Flock(LOCK_EX|LOCK_NB)` retrying `EINTR`, never creating `state/` or `state/serve.lock`), `RemoveServePID(stateDir string, expectedPID int)`, and `tryLockServe(stateDir string, create bool)`. Create `internal/serve/lifecycle.go` defining `StartOptions` (with `ReapGrace`, default `2s`), `StartDetached`, `StopOptions`, and `Stop`:
+    - `StartDetached`: validate `state/` exists as a directory without creating it (`R1.AC5`); probe `tryLockServe(stateDir, false)` — on `ErrServeAlreadyRunning` return `serve: already running (pid <N|unknown>)\n`, `nil` (`R1.AC9`); on `err == nil` immediately unlock (`LOCK_UN`) and close the fd BEFORE spawning; ignore `fs.ErrNotExist`; return any other error (e.g. `EACCES`). When telemetry is enabled, probe `telemetry.ProbeDaemon` read-only and return `*DaemonRunningError` if held; when disabled, never touch `state/telemetry/`. Open `state/serve.log` (`O_WRONLY|O_APPEND|O_CREATE`, `0o644`), build foreground child argv (`serve --factory <absFactory>` plus valid positive `--interval`/`--sample-interval` and `>= time.Minute` `--stall`/`--question-age`/`--merge-age`, omitting `<= 0` or sub-minute values), set `cmd.Stdin = nil`, `cmd.Stdout = logFile`, `cmd.Stderr = logFile`, `cmd.Env` = `os.Environ()` with `HERDR_PANE_ID` stripped (preserving `HERDR_ENV` and all other vars), `cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}`, and close parent's `logFile`. Poll checking `ReadServePID(stateDir) == childPID && ProbeServe(stateDir)` (and `telemetry.ReadPID == childPID && telemetry.ProbeDaemon` when enabled) so parent never contends with child lock acquisition; check `Wait4(childPID, &ws, syscall.WNOHANG, nil)` for early exit; on timeout/cancel send `SIGTERM` to `-childPID`, wait up to `ReapGrace`, escalate to `SIGKILL` on `-childPID` + blocking `Wait4`, call `RemoveServePID(stateDir, childPID)`, and return error naming `state/serve.log`.
+    - `Stop`: probe `tryLockServe(stateDir, false)` read-only (never creating `state/` or `state/telemetry/`); on `ENOENT` or unlocked call `RemoveServePID(stateDir, 0)` and return `serve: not running\n`, `nil` (`R1.AC12`). When locked, read `pid := ReadServePID(stateDir)` (error without removing `serve.pid` if `pid <= 0`, `R1.AC13`), send `SIGTERM` to `pid`, wait up to `OTEL_EXPORTER_OTLP_TIMEOUT + Grace` then escalate to `SIGKILL` + `KillGrace` (error without removing `serve.pid` if still held, `R1.AC13`), then `RemoveServePID(stateDir, 0)` and return `serve: stopped (pid <pid>)\n`, `nil` (`R1.AC11`).
+    - Create `internal/serve/lifecycle_test.go` proving `R1.AC10` (failing script + hanging child spawning a sleeping grandchild killed via `-childPID` with short real-clock `StartTimeout: 100ms`, `ReapGrace: 50ms`, `PollInterval: 5ms`; both child and grandchild `ESRCH`; plus `EACCES` and missing `state/`), `R1.AC11` (`SIGTERM`-ignoring child killed via `SIGKILL` with `OTEL_EXPORTER_OTLP_TIMEOUT=50`, `Grace: 50ms`, `KillGrace: 500ms`, `PollInterval: 5ms`), `R1.AC12` (missing `state/`, unlocked lock, stale `serve.pid`, telemetry enabled & disabled), and `R1.AC13` (missing/malformed `serve.pid`; reaped dead PID with held lock driven past `termWait + killGrace` on `clocktest.Clock`). Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Verification:
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R1_AC10_", "./internal/serve"]
+      expect_output: "--- PASS: TestServe_R1_AC10_"
+      covers: ["R1.AC10"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R1_AC11_", "./internal/serve"]
+      expect_output: "--- PASS: TestServe_R1_AC11_"
+      covers: ["R1.AC11"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R1_AC12_", "./internal/serve"]
+      expect_output: "--- PASS: TestServe_R1_AC12_"
+      covers: ["R1.AC12", "NFR3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R1_AC13_", "./internal/serve"]
+      expect_output: "--- PASS: TestServe_R1_AC13_"
+      covers: ["R1.AC13"]
+
+- [ ] 7. Wire `--detach` and `--stop` in `internal/cli/serve.go` and prove real-process detached lifecycle (`internal/cli/serve_test.go`, `revision agents-up-serve`)
+  - Requirements: `R1.AC5`, `R1.AC7`, `R1.AC8`, `R1.AC9`, `R1.AC10`, `R1.AC11`, `R1.AC12`, `R1.AC13`, `NFR1`, `NFR2`, `NFR3`, `NFR7`, `C5`
+  - Design: Architecture ("Command line", "Detached startup and clean stop"), Verification Plan, Testability Matrix (`R1.AC5`, `R1.AC7`–`R1.AC13`)
+  - Notes: Update `internal/cli/serve.go` adding `--detach` and `--stop` flags, updating `Usage` and `Help`, rejecting `--stop` combined with `--detach` or any given loop/watch option (`--interval`, `--sample-interval`, `--stall`, `--question-age`, `--merge-age`) with exit 2 (`R1.AC7`), enforcing `c.caller("serve")` across foreground, `--detach`, and `--stop` (`R1.AC5`), passing `c.Env.Exe` only when it is an existing non-directory file (matching `internal/cli/telemetry_daemon.go`), and dispatching to `serve.StartDetached` / `serve.Stop` / `serve.Run`. Extend `internal/cli/serve_test.go` (scrubbing ambient env, with fake `herdr` on `PATH` and isolated `HOME`/`XDG_STATE_HOME`/`LOCK_DIR`/`NO_PROXY=127.0.0.1`) with:
+    - `TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes` (agent pane & foreign pane refused for foreground, `--detach`, and `--stop`; missing `state/` refused for foreground and `--detach`).
+    - `TestServeCLI_R1_AC7_StopFlagConflicts` (all 6 incompatible flag combinations with `--stop` exit 2 with usage and 0 files touched).
+    - `TestServeCLI_R1_AC8_DetachAndStopRealProcess` (compiled `./cmd/factory`: (a) telemetry disabled -> `serve --detach` exits 0 printing `serve: started (pid <N>)`, child alive in own session `syscall.Getpgid(pid) == pid`, `serve.lock` held, `serve.pid == <N>`, `serve.log` written, `state/telemetry/` absent, `serve --stop` exits 0 printing `serve: stopped (pid <N>)`, second `serve --detach` restarts cleanly proving `tryLockServe` unlocks before spawn; (b) telemetry enabled against `telemetrytest.Collector` `Started`/`Release` -> `serve --detach` holds `serve.lock` + `daemon.lock` with `daemon.pid == <N>`, `serve --stop` waits until `Release` closed, exits 0 with `serve: stopped (pid <N>)`, 0 final roots, both PIDs absent and locks unlocked; (c) assistant pane `HERDR_PANE_ID` stripped from child env so child makes 0 `herdr agent list` calls).
+    - `TestServeCLI_R1_AC9_DetachIdempotent` (compiled `serve --detach` twice -> second exits 0 printing `serve: already running (pid <N>)` leaving `serve.pid` unchanged; third with `serve.pid` removed -> exits 0 printing `serve: already running (pid unknown)`).
+    - `TestServeCLI_R1_AC10_DetachDaemonConflict` (standalone `telemetry daemon` holds `daemon.lock` -> `serve --detach` exits 1, empty stdout, stderr names daemon PID and `factory telemetry stop`, `serve.pid` absent, `serve.lock` unlocked, daemon undisturbed).
+    - `TestServeCLI_R1_AC12_StopNotRunningCLI` (compiled `serve --stop` with no `state/` and with stale `serve.pid` -> exit 0, `serve: not running`, stale PID removed, zero dirs/files created).
+    - `TestServeCLI_R1_AC13_StopUnreadablePIDCLI` (`cli.Main("serve", "--stop")` with held `serve.lock` and missing `serve.pid` -> exit 1, empty stdout, stderr names cause).
+    - Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes"
+      covers: ["R1.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC7_StopFlagConflicts$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC7_StopFlagConflicts"
+      covers: ["R1.AC7"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC8_DetachAndStopRealProcess$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC8_DetachAndStopRealProcess"
+      covers: ["R1.AC8", "R1.AC11", "NFR2", "NFR3"]
+      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC9_DetachIdempotent$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC9_DetachIdempotent"
+      covers: ["R1.AC9"]
+      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC10_DetachDaemonConflict$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC10_DetachDaemonConflict"
+      covers: ["R1.AC10"]
+      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC12_StopNotRunningCLI$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC12_StopNotRunningCLI"
+      covers: ["R1.AC12"]
+      timeout: 5m
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServeCLI_R1_AC13_StopUnreadablePIDCLI$", "./internal/cli"]
+      expect_output: "--- PASS: TestServeCLI_R1_AC13_StopUnreadablePIDCLI"
+      covers: ["R1.AC13"]
+
+- [ ] 8. Update skill documents for `bin/factory serve` lifecycle and verify lint, formats, and Go gates (`R6`, `revision agents-up-serve`)
+  - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `NFR1`, `C5`, `C6`
+  - Design: Architecture ("Skill documentation updates", "Boundaries and shared files with other Queue items"), Verification Plan
+  - Notes: Update `SKILL.md` (Steps 3, 4, 7; leave front matter `version` and "What holds a factory together" untouched), `references/running.md` (section 10 "Stopping and resuming" and section 11 "Telemetry" with separate backticked spans `` `bin/factory serve --detach` `` and `` `bin/factory serve --stop` ``, keeping all `tests/lint.sh` tokens and leaving section 3 untouched for item T), `README.md` (Telemetry section), and `assets/factory/PLAN.md` (one concise paragraph under `## Team`, leaving `## Goal` telemetry line, `## Decisions reserved to the operator`, and `## Integration and delivery` Final verify line untouched for item T). Do not edit `CHANGELOG.md` or `tests/lint.sh`. Follow `assets/factory/skills/technical-writing/SKILL.md` and `unslop/SKILL.md` (zero em/en dashes, curly quotes, or unslop words in telemetry sections).
+  - Verification:
+    - command: ["sh", "-c", "grep -q 'bin/factory serve --detach' SKILL.md && grep -q 'bin/factory serve' SKILL.md && bash tests/lint.sh"]
+      expect_output: ", 0 failed"
+      covers: ["R6.AC1"]
+    - command: ["sh", "-c", "grep -Fq '`bin/factory serve --detach`' references/running.md && grep -Fq '`bin/factory serve --stop`' references/running.md && grep -q 'bin/factory serve' README.md && bash tests/lint.sh && bash tests/formats.test.sh"]
+      expect_output: ", 0 failed"
+      covers: ["R6.AC2"]
+    - command: ["sh", "-c", "grep -q 'bin/factory serve --detach' assets/factory/PLAN.md && grep -q 'bin/factory serve' assets/factory/PLAN.md && bash tests/lint.sh"]
+      expect_output: ", 0 failed"
+      covers: ["R6.AC3"]
+    - command: ["sh", "-c", "test -f internal/serve/lifecycle.go || exit 1; test -f internal/serve/lifecycle_test.go || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/serve/lifecycle_test.go internal/cli/serve_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l ./internal/serve ./internal/cli)\" && go vet ./internal/serve/... ./internal/cli/... && GOOS=darwin go build -o /dev/null ./cmd/factory && ! grep -q '^require' go.mod && echo 'factory-serve agents-up-serve gates: clean'"]
+      expect_output: "factory-serve agents-up-serve gates: clean"
       covers: ["NFR1", "NFR7"]
