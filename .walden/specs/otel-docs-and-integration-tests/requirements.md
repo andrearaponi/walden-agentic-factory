@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T06:16:12Z
-last_modified: 2026-12-12T06:16:12Z
-approved_fingerprint: sha256:bae6c3848737e17e2946a240c4158127b7149d5cbf873d35987cd0093fe4b7f1
+approved_at: 2026-12-12T10:38:06Z
+last_modified: 2026-12-12T10:38:06Z
+approved_fingerprint: sha256:8f51fabb06d4eb27f2ba171ab1b279b6cbf79969316ac573c8284b9320b7dab9
 ---
 
 # Requirements Document
@@ -12,6 +12,7 @@ approved_fingerprint: sha256:bae6c3848737e17e2946a240c4158127b7149d5cbf873d35987
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-telemetry-docs-and-parity -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for the revision stale-telemetry-text -->
 
 ## Introduction
 
@@ -42,13 +43,14 @@ None of them documents what it added, and each one checks its own source alone. 
 
 Removing the 17 legacy Python scripts (`scripts/telemetry*.py`, `scripts/session-costs.py`) and their Bash tests (`tests/telemetry-round.test.sh`, `tests/mock-collector.py`, and the other legacy Python test files), switching `internal/agents/telemetry.go` and `internal/closing/telemetry.go` from `bin/telemetry.py` to `bin/factory telemetry`, removing the legacy `bin/telemetry.py` and `bin/session-costs.py` rows from `SKILL.md` and remaining `bin/session-costs.py` or `python3` references across docs and templates belong to the telemetry-removal maintenance work. Updating `CHANGELOG.md` and bumping the skill version belong to the release step.
 
+**Revision `stale-telemetry-text` (2026-12-12).** Release 0.7.0 (`telemetry-out`) removed all 17 legacy Python scripts (`scripts/telemetry*.py` and `scripts/session-costs.py`) and legacy Bash telemetry tests, leaving `scripts/` with no tracked files, and switched `internal/agents/telemetry.go` and `internal/closing/telemetry.go` directly to `bin/factory telemetry`. This revision removes the obsolete `scripts/telemetry_*.py` module exemption from `R4.AC5`, removes the obsolete glossary entry for a module of the removed Python exporter, updates `tests/lint.sh` and `tests/lint.test.sh` to drop that exemption, and updates the pre-removal transitional notes in `C2`, `C7`, `C9`, and Out Of Scope. Runtime behaviour of `bin/factory` and what a collector receives do not change.
+
 In this document:
 
 - *telemetry is enabled* and *telemetry is disabled*, *a setting*, *the spool*, *a record*, *the content* of a record, *the daemon*, *a sample*, *the mock collector*, *the trace of an item* and *the trace of the round* have the meanings that `otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing` and `factory-metrics-and-lifecycle` give them. In short: telemetry is enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not empty and `OTEL_SDK_DISABLED` is not `true`; a setting is read from the environment, or else from `factory.env`, and the environment wins; the content is exported only when `FACTORY_OTEL_CAPTURE` is `full`;
 - *the settings of telemetry* are the eight variables that `internal/telemetry` reads to configure itself: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` and `FACTORY_OTEL_CAPTURE`;
 - *the documents* are `SKILL.md`, the files of `references/`, the Markdown files of `assets/factory/`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md` when they exist, as `tests/lint.sh` reads them; *the templates* are the files of `assets/factory/`;
 - *the telemetry section* is section 11 of `references/running.md`, whose heading names telemetry;
-- *a module of `bin/telemetry.py`* is a file of `scripts/` whose name is `telemetry_`, then one or more lowercase letters, digits or `_`, then `.py`, such as `scripts/telemetry_core.py`;
 - *a loopback address* is `127.0.0.1`, `localhost` or `[::1]`;
 - *the round of the end-to-end check* is one isolated scratch factory with item `A` (worktree `wt/app/feat`), item `B`, a fake Herdr, a fake Walden, a scratch `HOME` and `CLAUDE_CONFIG_DIR`, and `internal/telemetry/telemetrytest.Collector` on `127.0.0.1`, in which these happen in order:
   1. `bin/factory agents up` starts a team of agents and `bin/factory telemetry daemon` starts the Go telemetry daemon;
@@ -73,6 +75,7 @@ In this document:
 <!-- assumed (revision go-telemetry-docs-and-parity): this revision leaves `bin/telemetry.py` and `bin/session-costs.py` rows in SKILL.md Scripts table intact until the telemetry-removal maintenance work deletes those scripts, so `tests/lint.sh` R4.AC5 stays green both before and after removal. -->
 <!-- assumed (revision go-telemetry-docs-and-parity): `factory serve` is optional for this round (PLAN.md notes it leaves the round first if the time box is at risk), so this revision documents and checks the five core `bin/factory telemetry` subcommands (`export`, `status`, `daemon`, `stop`, `sample`) and does not depend on `factory-serve`. -->
 <!-- assumed (revision go-telemetry-docs-and-parity): in `R6` and `R7`, starting and stopping the Go telemetry daemon explicitly via `bin/factory telemetry daemon`, `bin/factory telemetry stop`, and `bin/factory telemetry export --final` alongside `bin/factory agents up` and `bin/factory close` keeps the Go end-to-end tests passing both before and after the telemetry-removal maintenance work switches `internal/agents/telemetry.go` and `internal/closing/telemetry.go` from Python to Go. -->
+<!-- assumed (revision stale-telemetry-text): 0.7.0 removed `scripts/telemetry.py` and all `scripts/telemetry_*.py` modules, leaving `scripts/` with no tracked files. `R4.AC5` remains active without any `telemetry_*.py` exemption so that any unlisted file placed under `scripts/` (including a `scripts/telemetry_*.py` file) is caught by `tests/lint.sh`, while `scripts/factory` in an installed copy or lint test tree matches the `bin/factory` row of `SKILL.md`. -->
 
 ## Requirements
 
@@ -155,8 +158,8 @@ In this document:
    - Acceptance check: a copy of the tree in which `references/running.md` writes `bin/factory telemetry export --flush` makes `tests/lint.sh` fail with a line naming `--flush`, and a copy writing `bin/factory telemetry bogus` makes it fail naming `bogus`; an option of another command on the same line (such as `bin/factory status --json`) is not flagged.
 4. `R4.AC4` IF a document or a template gives `OTEL_EXPORTER_OTLP_ENDPOINT` a value that is not empty, not a placeholder between `<` and `>`, and not a URL whose host is a loopback address, THEN `tests/lint.sh` SHALL fail with a line that names the file.
    - Acceptance check: a copy of the tree in which `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range, makes `tests/lint.sh` fail with a line naming `README.md`; values `http://127.0.0.1:4318`, `http://localhost:4318` and `<collector>` pass.
-5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` and that is not a module of `bin/telemetry.py` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
-   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes `tests/lint.sh` fail with a line naming `extra.sh`, and a copy with an extra executable `scripts/telemetry_extra.sh` makes it fail with a line naming `telemetry_extra.sh`; a copy with an extra `scripts/telemetry_extra.py` that no row names passes that check; the tree as it is passes.
+5. `R4.AC5` IF a file of `scripts/` whose name does not start with `factory-` is not named in the table under "Scripts" of `SKILL.md`, THEN `tests/lint.sh` SHALL fail with a line that names it.
+   - Acceptance check: a copy of the tree with an extra executable `scripts/extra.sh` makes `tests/lint.sh` fail with a line naming `extra.sh`, and a copy with an extra executable `scripts/telemetry_extra.py` makes `tests/lint.sh` fail with a line naming `telemetry_extra.py` (no `telemetry_*.py` exemption exists); the tree as it is passes.
 6. `R4.AC6` The system SHALL show each failure of `R4.AC1` to `R4.AC5` in `tests/lint.test.sh`, on a copy of the tree broken in that one way.
    - Acceptance check: `tests/lint.test.sh` has one case per criterion, and each passes only when `tests/lint.sh` fails on the check that the criterion names.
 
@@ -257,20 +260,20 @@ In this document:
 ## Constraints And Dependencies
 
 - `C1` This feature depends on `otel-core-and-exporter`, `agent-session-tracing`, `factory-metrics-and-lifecycle`, and `script-event-hooks`: their Go packages under `internal/telemetry/`, their `bin/factory telemetry` subcommands, and `internal/telemetry/telemetrytest.Collector`. All four are merged into this worktree before the design of this revision is written. This feature does not depend on `factory-serve`.
-- `C2` The files changed by this revision are: telemetry documentation (`references/running.md` section 11, the `bin/factory` row of `SKILL.md`'s Scripts table, `README.md`'s telemetry section, and the telemetry bullets of `references/agent-clis.md`), `tests/lint.sh` and `tests/lint.test.sh` (reading settings from Go source and checking `bin/factory telemetry` options), `tests/formats.test.sh` (adding `| telemetry` to the backticked `bin/factory` command group `case` so `C5` passes), the `agent-session-tracing` and `factory-metrics-and-lifecycle` wiring file in `internal/cli/`, the Go tests proving `R1.AC1`, `R1.AC3`, `R2`, `R5`, `R6`, `R7`, and `R8`, and the committed recorded round and 0.6.0 Python parity capture files. No file of `scripts/` changes: any defect found in `internal/telemetry` goes back to the item that owns it.
+- `C2` The files owned by this feature are: telemetry documentation (`references/running.md` section 11, the `bin/factory` row of `SKILL.md`'s Scripts table, `README.md`'s telemetry section, and the telemetry bullets of `references/agent-clis.md`), `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`, the `agent-session-tracing` and `factory-metrics-and-lifecycle` wiring file in `internal/cli/`, the Go tests proving `R1.AC1`, `R1.AC3`, `R2`, `R5`, `R6`, `R7`, and `R8`, and the committed recorded round and 0.6.0 Python parity capture files. In revision `stale-telemetry-text`, only `tests/lint.sh` and `tests/lint.test.sh` change outside `.walden/specs/`, with zero changes to Go runtime code or `scripts/`.
 - `C3` The roles of `assets/factory/roles/` do not change, so their limits of lines in `tests/lint.sh` hold as they are. The rules under "What holds a factory together" of `SKILL.md` do not change, so `references/lessons.md` needs no new row.
 - `C4` No environment variable is added, and the meaning of none changes. The public contract (`OTEL_EXPORTER_OTLP_*`, `FACTORY_OTEL_CAPTURE`, format 1 of `bin/factory status --json`) is the operator's.
 - `C5` `gofmt -l .` prints nothing, `go vet ./...`, the Go tests of this feature, `tests/lint.sh`, `tests/lint.test.sh`, and `tests/formats.test.sh` pass; the full `tests/run.sh` suite runs at integration on the merged tree, not in a task of this revision.
 - `C6` No observability vendor, host name, LAN address, user path, real token, or private name appears in any tracked file (including the committed parity fixture and 0.6.0 capture files), and no compiled binary is committed.
-- `C7` The telemetry settings checked by `tests/lint.sh` (`R4.AC1`, `R4.AC2`, `R1.AC2`) are read from the Go source (`internal/telemetry`) without requiring `scripts/telemetry.py` to exist, so the checks stay active after the Python telemetry scripts leave the repository.
+- `C7` The telemetry settings checked by `tests/lint.sh` (`R4.AC1`, `R4.AC2`, `R1.AC2`) are read from the Go source (`internal/telemetry`) without requiring any Python telemetry script to exist.
 - `C8` Preserved from revision `changelog-release`: this revision does not edit `CHANGELOG.md` (only the release step writes `CHANGELOG.md`). `R3.AC13` accepts telemetry described with `OTEL_EXPORTER_OTLP_ENDPOINT` and either `bin/factory telemetry` or `bin/telemetry.py`; `R3.AC14` checks that `SKILL.md` and `CHANGELOG.md` agree on the version without pinning a number.
-- `C9` Removing the 17 legacy Python files (`scripts/telemetry*.py`, `scripts/session-costs.py`) and legacy Bash telemetry tests (`tests/telemetry-round.test.sh`, `tests/mock-collector.py`, and the other legacy Python test files), switching `internal/agents/telemetry.go` and `internal/closing/telemetry.go` to `bin/factory telemetry`, removing the `bin/telemetry.py` and `bin/session-costs.py` rows from `SKILL.md` and remaining `bin/session-costs.py` or `python3` references from docs, templates, `CONTRIBUTING.md`, `install.sh`, and `tests/lint.sh`, and revising other specifications belong to the telemetry-removal maintenance work.
+- `C9` All 17 legacy Python files (`scripts/telemetry*.py`, `scripts/session-costs.py`) and legacy Bash telemetry tests were removed in 0.7.0, leaving `scripts/` with no tracked files; this feature adds or restores no file under `scripts/` and does not depend on any Python telemetry script.
 
 ## Out Of Scope
 
 - Any change to the collector-visible telemetry contract outside the three decided differences (`telemetry.sdk.language` = `go`, event-log timestamps on event-derived gauges, `item.phase` spans, and board logs, and structured event text for `operator.question.text` and `operator.decision.text` in `full` capture per Question 3, operator, 2026-12-12).
 - Documenting or depending on `bin/factory serve` (`factory-serve`, which may leave the round if the time box is at risk).
-- Removing the 17 legacy Python scripts and legacy Bash telemetry tests, switching `internal/agents/telemetry.go` and `internal/closing/telemetry.go`, or removing `bin/session-costs.py` and `python3` references outside section 11 and the two telemetry bullets of `references/agent-clis.md` (the telemetry-removal maintenance work).
+- Changes to `bin/factory` Go runtime code, `SKILL.md`, `README.md`, `references/`, `assets/factory/`, or `tests/formats.test.sh` in revision `stale-telemetry-text` (already updated for Go telemetry in 0.7.0).
 - Editing `CHANGELOG.md` or bumping the release version in `SKILL.md` and Go code (the release step).
 - A check against a real collector or backend, dashboards, queries or alerts of any backend, and the manual test of the round (`board/checklist.md` of the factory).
 - Changes to the roles, to the rules of `SKILL.md`, and to `references/lessons.md`.
