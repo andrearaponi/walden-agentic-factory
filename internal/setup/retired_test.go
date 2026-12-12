@@ -60,45 +60,36 @@ func TestSetup_R4_AC2_RefuseRemovedScriptsInProduct(t *testing.T) {
 		}
 	}
 
-	// 2. Against a synthetic post-E skill tree (all 15 retired scripts absent):
-	// every single stage-2 and stage-3 script under bin/ and scripts/ is refused.
-	postESkill := makeTestSkill(t, "telemetry.py", "session-costs.py")
-	postEProd := makeProductFromSkill(t, postESkill)
-	if err := os.MkdirAll(filepath.Join(postEProd, "factory", "docs"), 0o755); err != nil {
+	// 2. Against a synthetic post-stage-4 skill tree (all 32 retired scripts absent):
+	// every single stage-2, stage-3, and stage-4 script under bin/ and scripts/ is refused.
+	postStage4Skill := makeTestSkill(t)
+	postStage4Prod := makeProductFromSkill(t, postStage4Skill)
+	if err := os.MkdirAll(filepath.Join(postStage4Prod, "factory", "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	allRefs := []string{
-		"bin/status.py",
-		"bin/view.py",
-		"bin/metrics.py",
-		"bin/approve.sh",
-		"bin/preflight-delivery.sh",
-		"bin/validate-ci-walden.sh",
-		"bin/close.py",
-		"bin/with-lock.sh",
-		"bin/worktree.sh",
-		"bin/notify.sh",
-		"bin/agents.py",
-		"scripts/factory-init.sh",
-		"scripts/factory-adopt.py",
-		"bin/wait.py",
-		"bin/telemetry-hook.sh",
+	var allRefs []string
+	for _, r := range RetiredCatalog {
+		prefix := "bin/"
+		if r.Stem == "factory-init" || r.Stem == "factory-adopt" {
+			prefix = "scripts/"
+		}
+		allRefs = append(allRefs, prefix+r.Name())
 	}
-	if err := os.WriteFile(filepath.Join(postEProd, "factory", "docs", "old.md"), []byte(strings.Join(allRefs, "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(postStage4Prod, "factory", "docs", "old.md"), []byte(strings.Join(allRefs, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, asItIs := range []bool{false, true} {
-		dst := filepath.Join(t.TempDir(), "r-postE-removed")
+		dst := filepath.Join(t.TempDir(), "r-post-stage4-removed")
 		err := Run(Options{
 			Mode:       ModeRound,
 			Dir:        dst,
-			Product:    postEProd,
+			Product:    postStage4Prod,
 			AsItIs:     asItIs,
-			Skill:      postESkill,
+			Skill:      postStage4Skill,
 			Executable: exe,
 		})
 		if err == nil {
-			t.Fatalf("expected refusal for all 15 removed scripts (asItIs=%v)", asItIs)
+			t.Fatalf("expected refusal for all %d removed scripts (asItIs=%v)", len(RetiredCatalog), asItIs)
 		}
 		msg := err.Error()
 		for i := range allRefs {
@@ -138,7 +129,7 @@ func itoa(n int) string {
 
 func TestSetup_R4_AC3_IgnorePartialBinaryAndPresentScripts(t *testing.T) {
 	// Synthetic skill where with-lock.sh IS present in scripts/, while status.py is absent.
-	skill := makeTestSkill(t, "with-lock.sh", "telemetry.py")
+	skill := makeTestSkill(t, "with-lock.sh", "tool.sh")
 	prod := makeProductFromSkill(t, skill)
 	exe := fakeExe(t, "bin")
 

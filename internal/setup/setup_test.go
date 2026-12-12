@@ -109,61 +109,143 @@ func TestSetup_ResolveSkill(t *testing.T) {
 }
 
 func TestSetup_R4_AC1_RetiredCatalogActiveSubset(t *testing.T) {
-	stage3Names := []string{
-		"with-lock.sh",
-		"worktree.sh",
-		"notify.sh",
-		"agents.py",
-		"factory-init.sh",
-		"factory-adopt.py",
-		"wait.py",
-		"telemetry-hook.sh",
+	stage2Names := make([]string, 0, 7)
+	stage3Names := make([]string, 0, 8)
+	stage4Names := make([]string, 0, 17)
+	for i, r := range RetiredCatalog {
+		switch {
+		case i < 7:
+			stage2Names = append(stage2Names, r.Name())
+		case i < 15:
+			stage3Names = append(stage3Names, r.Name())
+		default:
+			stage4Names = append(stage4Names, r.Name())
+		}
 	}
-	stage2Names := []string{
-		"status.py",
-		"view.py",
-		"metrics.py",
-		"approve.sh",
-		"preflight-delivery.sh",
-		"validate-ci-walden.sh",
-		"close.py",
+	if len(RetiredCatalog) != 32 || len(stage4Names) != 17 {
+		t.Fatalf("RetiredCatalog count = %d (stage4=%d), want 32 (17)", len(RetiredCatalog), len(stage4Names))
 	}
 
-	// Synthetic skill folder with stage-3 scripts present: exactly the 7 stage-2 scripts are active.
-	preE := makeMinimalSkill(t, stage3Names...)
-	activePreE := ActiveRemovedScripts(preE)
-	if len(activePreE) != 7 {
-		t.Fatalf("pre-E active count = %d, want 7 (%v)", len(activePreE), activePreE)
+	// Synthetic skill folder with stage-3 and stage-4 scripts present: exactly the 7 stage-2 scripts are active.
+	preStage3 := makeMinimalSkill(t, append(append([]string{}, stage3Names...), stage4Names...)...)
+	active7 := ActiveRemovedScripts(preStage3)
+	if len(active7) != 7 {
+		t.Fatalf("stage-2 active count = %d, want 7 (%v)", len(active7), active7)
 	}
-	preEMap := map[string]string{}
-	for _, r := range activePreE {
-		preEMap[r.Name()] = r.Replacement
+	map7 := map[string]string{}
+	for _, r := range active7 {
+		map7[r.Name()] = r.Replacement
 	}
 	for _, name := range stage2Names {
-		if preEMap[name] == "" {
+		if map7[name] == "" {
 			t.Fatalf("expected stage-2 script %q to be active with replacement", name)
 		}
 	}
-	for _, name := range stage3Names {
-		if _, found := preEMap[name]; found {
-			t.Fatalf("stage-3 script %q should not be active when present in scripts/", name)
+	for _, name := range append(append([]string{}, stage3Names...), stage4Names...) {
+		if _, found := map7[name]; found {
+			t.Fatalf("present script %q should not be active when present in scripts/", name)
 		}
 	}
 
-	// Synthetic skill folder lacking all 15 scripts: all 15 are active.
-	postE := makeMinimalSkill(t, "telemetry.py", "session-costs.py")
-	activePostE := ActiveRemovedScripts(postE)
-	if len(activePostE) != 15 {
-		t.Fatalf("post-E active count = %d, want 15 (%v)", len(activePostE), activePostE)
+	// Synthetic skill folder with stage-4 scripts present and stage-2+3 absent: exactly 15 are active.
+	preStage4 := makeMinimalSkill(t, stage4Names...)
+	active15 := ActiveRemovedScripts(preStage4)
+	if len(active15) != 15 {
+		t.Fatalf("stage-2+3 active count = %d, want 15 (%v)", len(active15), active15)
 	}
-	postEMap := map[string]string{}
-	for _, r := range activePostE {
-		postEMap[r.Name()] = r.Replacement
+
+	// Synthetic skill folder lacking all 32 scripts: all 32 are active.
+	postStage4 := makeMinimalSkill(t)
+	active32 := ActiveRemovedScripts(postStage4)
+	if len(active32) != 32 {
+		t.Fatalf("stage-2+3+4 active count = %d, want 32 (%v)", len(active32), active32)
 	}
-	for _, name := range append(stage2Names, stage3Names...) {
-		if postEMap[name] == "" {
-			t.Fatalf("expected retired script %q to be active with non-empty replacement", name)
+	map32 := map[string]string{}
+	for _, r := range active32 {
+		map32[r.Name()] = r.Replacement
+	}
+	for _, r := range RetiredCatalog {
+		if map32[r.Name()] == "" {
+			t.Fatalf("expected retired script %q to be active with non-empty replacement", r.Name())
 		}
+	}
+}
+
+func TestSetup_R4_AC1_Stage4RetiredCatalog(t *testing.T) {
+	if len(RetiredCatalog) != 32 {
+		t.Fatalf("RetiredCatalog length = %d, want 32", len(RetiredCatalog))
+	}
+	var stage3And4 []string
+	var stage4Only []string
+	for i, r := range RetiredCatalog {
+		if i >= 7 {
+			stage3And4 = append(stage3And4, r.Name())
+		}
+		if i >= 15 {
+			stage4Only = append(stage4Only, r.Name())
+		}
+	}
+	if len(stage4Only) != 17 {
+		t.Fatalf("stage-4 entry count = %d, want 17", len(stage4Only))
+	}
+
+	// 7 stage-2 active when stage-3 + stage-4 present.
+	if got := len(ActiveRemovedScripts(makeMinimalSkill(t, stage3And4...))); got != 7 {
+		t.Fatalf("active with stage-3+4 present = %d, want 7", got)
+	}
+	// 15 stage-2+3 active when stage-4 present.
+	if got := len(ActiveRemovedScripts(makeMinimalSkill(t, stage4Only...))); got != 15 {
+		t.Fatalf("active with stage-4 present = %d, want 15", got)
+	}
+	// All 32 active when scripts/ has none of them.
+	skillEmpty := makeMinimalSkill(t)
+	activeAll := ActiveRemovedScripts(skillEmpty)
+	if len(activeAll) != 32 {
+		t.Fatalf("active with empty scripts/ = %d, want 32", len(activeAll))
+	}
+
+	// Verify stage-4 replacements and R4.AC2 refusal on stage-4 scripts.
+	byStem := map[string]RetiredScript{}
+	for _, r := range activeAll {
+		byStem[r.Stem] = r
+	}
+	if byStem["telemetry"].Replacement != "bin/factory telemetry" {
+		t.Fatalf("telemetry replacement = %q", byStem["telemetry"].Replacement)
+	}
+	if byStem["session-costs"].Replacement != "bin/factory costs" {
+		t.Fatalf("session-costs replacement = %q", byStem["session-costs"].Replacement)
+	}
+	if byStem["telemetry_core"].Replacement != "removed (telemetry runs inside bin/factory telemetry)" {
+		t.Fatalf("telemetry_core replacement = %q", byStem["telemetry_core"].Replacement)
+	}
+
+	prod := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(prod, "factory", "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := strings.Join([]string{
+		"run " + "bin/" + byStem["telemetry"].Name(),
+		"costs via " + "bin/" + byStem["session-costs"].Name(),
+		"mod " + "scripts/" + byStem["telemetry_core"].Name(),
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(prod, "factory", "docs", "notes.md"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := ScanRemovedScripts(prod, skillEmpty)
+	if err != nil {
+		t.Fatalf("ScanRemovedScripts: %v", err)
+	}
+	if len(hits) != 3 {
+		t.Fatalf("stage-4 ScanRemovedScripts hits = %d, want 3: %+v", len(hits), hits)
+	}
+	// R4.AC3: when telemetry script is present in scripts/, ScanRemovedScripts skips it.
+	skillWithTel := makeMinimalSkill(t, byStem["telemetry"].Name())
+	hitsFiltered, err := ScanRemovedScripts(prod, skillWithTel)
+	if err != nil {
+		t.Fatalf("ScanRemovedScripts filtered: %v", err)
+	}
+	if len(hitsFiltered) != 2 {
+		t.Fatalf("filtered hits = %d, want 2: %+v", len(hitsFiltered), hitsFiltered)
 	}
 }
 

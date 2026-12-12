@@ -1268,6 +1268,115 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-11T10:37:27Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:8daaa1503a51ec10e05a5f0b365fb6eeba7adcfbc4823dc443f428a3075541e2",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:899f8e129cdb1a3d6010bb992eeed38b3638088a261a569879387dce748566f8"
+      },
+      "requirements_fingerprint": "sha256:adc732ea9082e711cfcd04a23ca228f91f9ea4df7175a1d8899161b7eae77890",
+      "design_fingerprint": "sha256:361d45a2ef4642442beea9fd10660c2936fc81d60c9e0be0e9c15527d27a3214",
+      "tasks_fingerprint": "sha256:eb6c205ee22d02f14d8c3af8aabfa2cfdfa26082c1c7aac1274256dfe8905af3",
+      "code_identity": "sha256:899f8e129cdb1a3d6010bb992eeed38b3638088a261a569879387dce748566f8",
+      "tree": {
+        "commit": "3fe4dca1e95bf5e659e7086ca76212f5d2785ef2",
+        "paths": {
+          "install.sh": "100755:cd96c511f3d0238d6a8e011d1caad700dfbdacb7",
+          "internal/setup/adopt_test.go": "100644:ce1e8d1e8eb531855d8aaf57f6ac460ce8758745",
+          "internal/setup/install_test.go": "100644:6498ab8f6d7d44fd1b0c23876eb6539372831578",
+          "internal/setup/product_round_test.go": "100644:48f1266d1192032c36a7a502283f16c9aa6c2f79",
+          "internal/setup/retired.go": "100644:45bc78be2df929aede5f28aea7766ffb42ac1bca",
+          "internal/setup/retired_test.go": "100644:76ae821654287146e867df12dac643741378ee3b",
+          "internal/setup/round_test.go": "100644:82a78f7f267b2af2025ed7729a6065f82e99f378",
+          "internal/setup/setup_test.go": "100644:8cf3b64df62ac0ce95af0677ab31b5590ff9cba3",
+          "internal/telemetry/sessions/commands.go": "100644:8ba53bba12ccca771bfd4cef8b976f1c2f0d6cfe",
+          "tests/install.test.sh": "100755:b211072c95bd4c3c0bc086acd9f16221a8d96d62"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:24482b0ecf9b7d851f39221a7933ef5c18b84b702a9c25a82bef5f51381b7c98",
+          "C4": "sha256:87b117941e7481a918a402999dd75d00b02eb00f1ac9b903d191d4f8ff60db25",
+          "R2.AC5": "sha256:e495be095c21a3f0b87711dda42f226b785b06300d1a6e20907f31fd0bdda67f",
+          "R2.AC6": "sha256:bcd101b010ad59cc12e35a9506602f2d22f47b49a5c5dc23f1f2ab3b7d623315",
+          "R2.AC7": "sha256:439b628bbade719a1a5e0ebbb0069925bce7993b7875f32d8116f06ec5fd8931",
+          "R3.AC1": "sha256:e8c66a327807eef2b294954b02cd4ee96a03bd9e66158c9db1ce4498d1c7cd1c",
+          "R3.AC12": "sha256:6f488a23dd7e34622dface1c99b15c7192927a0f43501508b9ff15d08dd230ce",
+          "R3.AC3": "sha256:7e73df6f1f25be22e21ef0c27ac85675881e228e855a12ae96277c113887b2cc",
+          "R4.AC1": "sha256:b26197ebe190aabc65d63c4789168dca1e151067e03df11ae8e7623e97a8ce89",
+          "R4.AC2": "sha256:1fa1a6b065caedce6b9c866f650cad5452bcb7646a1c8a3245b6d3dff4885778",
+          "R4.AC3": "sha256:2f57b304761bb32de3b634262c59579cb1a0d86b47c3185f969f1129329a86b0",
+          "R7.AC11": "sha256:e894f536e1aa3761fdeb8ffb47256c122847dc423707f2c3386aa4ec7a028749",
+          "R7.AC5": "sha256:618aaccdde36e3a88e6e9a84a68faf84125316ba7a7e241379a55145efe85af4",
+          "R7.AC6": "sha256:af75fd6612c6419bbd36eb2b3c3d9eb10006e7afad96e721bdb6e2c72a5db1a6",
+          "R7.AC8": "sha256:4510b92212d5a4bdabbd05f69fe35462499c9a0a98d88c53ba7d93fd31d2c7ec",
+          "R8.AC1": "sha256:f7f7009ad302312c8e97bc76ea08b08f7b71aa591f98d7008b7ac3c1e0977c7a",
+          "R8.AC2": "sha256:6194e0c9c3088d72950da07d2eaace524c45c68613acdff3a2fdd27a7735321a",
+          "R8.AC3": "sha256:133f361804d2261a2672ec6baa87dc0242c02e28ff71df7107168151f08eeb6a"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'python3|telemetry_config|TestSetup_OtelDocs' internal/setup; then exit 1; fi; if grep -rnEi 'bin/(telemetry|session-costs)[._]' internal/setup; then exit 1; fi; grep -q 'neither scripts nor cmd/factory' install.sh || exit 1; grep -q 'mkdir -p \"\\$work/new/scripts\"' install.sh || exit 1; grep -q 'os\\.Stat.*scripts' internal/setup/install_test.go || exit 1; hits=$(grep -rlE 'wait-state\\.json|wait\\.py' --include='*.go' internal cmd); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go$' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; echo 'factory-setup telemetry-out static guards: clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:fb64e763ebdeb5fde8039cea3edea838467268cd0f3927641c9fdca6b7d2f7b3",
+          "duration_ms": 16
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestSetup_R4_AC1_Stage4RetiredCatalog$",
+            "./internal/setup"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e69cbdf4484b6507e4f87dea0da9142f0394a16a03ba9dd1fae7c48d7a3a27ec",
+          "duration_ms": 479
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -qE 'python3|TestSetup_OtelDocs' internal/setup/*_test.go || exit 1; go test -count=1 -v -run '^(TestSetup_R2_AC[567]_|TestSetup_R3_AC1_|TestSetup_R3_AC3_|TestSetup_R3_AC12_|TestSetup_R4_AC[123]_|TestSetup_R7_AC[568]_|TestSetup_R7_AC11_|TestSetup_R8_AC[23]_)' ./internal/setup \u0026\u0026 out=$(gofmt -l internal/setup) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/setup \u0026\u0026 echo 'factory-setup Go telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b360cff97684bdccef8988144bd8b2f5628f2ebc57c18fc90e1ad42f971c0628",
+          "duration_ms": 1989
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -q 'neither scripts nor cmd/factory' install.sh || { echo 'install.sh not updated for optional scripts/'; exit 1; }; bash tests/install.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:eee2fd6421f1a153dd4edaab81ae6d63bdb10f5cf58e73a9cee2699f66286a5a",
+          "duration_ms": 2497
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:36:53Z"
     }
   }
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 func repoRoot(t *testing.T) string {
@@ -377,11 +378,11 @@ func TestSetup_R2_AC4_SelfCopyNoGoAndRunningProcess(t *testing.T) {
 }
 
 func TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash(t *testing.T) {
-	skill := makeMinimalSkill(t, "telemetry.py", "session-costs.py", "factory-init.sh", "factory-adopt.py", "factory")
+	skill := makeMinimalSkill(t, "helper.sh", "tool.sh", "factory-init.sh", "factory-adopt.py", "factory")
 	if err := os.MkdirAll(filepath.Join(skill, "scripts", "__pycache__"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(skill, "scripts", "__pycache__", "telemetry.cpython-312.pyc"), []byte("pyc"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(skill, "scripts", "__pycache__", "helper.cpython-312.pyc"), []byte("pyc"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	exe := fakeExe(t, "self-binary")
@@ -396,7 +397,7 @@ func TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	for _, mustExist := range []string{"telemetry.py", "session-costs.py", "factory"} {
+	for _, mustExist := range []string{"helper.sh", "tool.sh", "factory"} {
 		info, err := os.Stat(filepath.Join(dir, "bin", mustExist))
 		if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
 			t.Fatalf("bin/%s missing or not executable: err=%v", mustExist, err)
@@ -429,8 +430,8 @@ func TestSetup_R2_AC5_BinCopySkipsNonRegularAndFactoryDash(t *testing.T) {
 	}
 }
 
-func TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry(t *testing.T) {
-	skill := repoRoot(t)
+func TestSetup_R2_AC6_UpdateScriptsRestoresBinariesAndHelpers(t *testing.T) {
+	skill := makeMinimalSkill(t, "helper.sh", "extra.sh")
 	exe1 := fakeExe(t, "factory-v1")
 	exe2 := fakeExe(t, "factory-v2")
 	dir := filepath.Join(t.TempDir(), "r-restore")
@@ -442,7 +443,7 @@ func TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "PLAN.md"), editedPlan, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"telemetry.py", "telemetry_core.py"} {
+	for _, name := range []string{"helper.sh", "extra.sh"} {
 		if err := os.Remove(filepath.Join(dir, "bin", name)); err != nil {
 			t.Fatalf("remove bin/%s: %v", name, err)
 		}
@@ -458,7 +459,7 @@ func TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dir, "bin", "factory")); string(got) != "factory-v2" {
 		t.Fatalf("bin/factory not refreshed: %q", string(got))
 	}
-	for _, name := range []string{"telemetry.py", "telemetry_core.py"} {
+	for _, name := range []string{"helper.sh", "extra.sh"} {
 		dst := filepath.Join(dir, "bin", name)
 		info, err := os.Stat(dst)
 		if err != nil || info.Mode()&0o111 == 0 {
@@ -476,63 +477,6 @@ func TestSetup_R2_AC6_UpdateScriptsRestoresTelemetry(t *testing.T) {
 			t.Fatalf("bin/%s bytes differ from scripts/%s", name, name)
 		}
 	}
-}
-
-func TestSetup_OtelDocs_R2_AllTelemetryModules(t *testing.T) {
-	skill := repoRoot(t)
-	exe1 := fakeExe(t, "factory-v1")
-	exe2 := fakeExe(t, "factory-v2")
-	dir := filepath.Join(t.TempDir(), "r-all-telemetry")
-
-	mods, err := filepath.Glob(filepath.Join(skill, "scripts", "telemetry_*.py"))
-	if err != nil {
-		t.Fatalf("glob telemetry modules: %v", err)
-	}
-	allFiles := append([]string{filepath.Join(skill, "scripts", "telemetry.py")}, mods...)
-	if len(allFiles) < 16 {
-		t.Fatalf("expected at least 16 scripts/telemetry*.py files, found %d", len(allFiles))
-	}
-
-	if err := Run(Options{Mode: ModeRound, Dir: dir, Skill: skill, Executable: exe1}); err != nil {
-		t.Fatalf("initial Run: %v", err)
-	}
-	checkAll := func(stage string) {
-		t.Helper()
-		for _, src := range allFiles {
-			name := filepath.Base(src)
-			dst := filepath.Join(dir, "bin", name)
-			info, err := os.Stat(dst)
-			if err != nil || info.Mode()&0o111 == 0 {
-				t.Fatalf("%s: bin/%s not executable: err=%v mode=%v", stage, name, err, info)
-			}
-			want, err := os.ReadFile(src)
-			if err != nil {
-				t.Fatalf("read %s: %v", src, err)
-			}
-			got, err := os.ReadFile(dst)
-			if err != nil {
-				t.Fatalf("%s: read bin/%s: %v", stage, name, err)
-			}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("%s: bin/%s differs from scripts/%s", stage, name, name)
-			}
-		}
-	}
-
-	// R2.AC1: immediately after initial factory init, every telemetry script and module exists executable and byte-equal.
-	checkAll("initial init")
-
-	// R2.AC2: remove bin/telemetry.py and one telemetry_*.py module; --update-scripts restores both.
-	removedMod := filepath.Base(mods[0])
-	for _, name := range []string{"telemetry.py", removedMod} {
-		if err := os.Remove(filepath.Join(dir, "bin", name)); err != nil {
-			t.Fatalf("remove bin/%s: %v", name, err)
-		}
-	}
-	if err := Run(Options{Mode: ModeRound, Dir: dir, UpdateScripts: true, Skill: skill, Executable: exe2}); err != nil {
-		t.Fatalf("Run --update-scripts: %v", err)
-	}
-	checkAll("after --update-scripts")
 }
 
 func unsetEnvForTest(t *testing.T, keys ...string) {
@@ -581,13 +525,12 @@ func TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable(t *testing.T) {
 		t.Fatal("expected telemetry disabled by default")
 	}
 
-	pyCmd := exec.Command("python3", "-B", filepath.Join(dir, "bin", "telemetry.py"), "--status")
-	pyOut, err := pyCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("telemetry.py --status (disabled): %v\n%s", err, pyOut)
+	var statusOut bytes.Buffer
+	if err := telemetry.FormatStatus(&statusOut, dir, telemetry.Options{}); err != nil {
+		t.Fatalf("telemetry.FormatStatus (disabled): %v", err)
 	}
-	if !strings.Contains(string(pyOut), "disabled") || !strings.Contains(string(pyOut), "OTEL_EXPORTER_OTLP_ENDPOINT") {
-		t.Fatalf("unexpected disabled status output:\n%s", pyOut)
+	if !strings.Contains(statusOut.String(), "disabled") || !strings.Contains(statusOut.String(), "OTEL_EXPORTER_OTLP_ENDPOINT") {
+		t.Fatalf("unexpected disabled status output:\n%s", statusOut.String())
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "state", "telemetry")); !os.IsNotExist(statErr) {
 		t.Fatalf("state/telemetry should not be created when disabled")
@@ -622,12 +565,11 @@ func TestSetup_R2_AC7_TelemetryEnvDefaultAndEnable(t *testing.T) {
 		t.Fatalf("OTEL_EXPORTER_OTLP_ENDPOINT = %q, want http://127.0.0.1:4318", got)
 	}
 
-	pyCmd2 := exec.Command("python3", "-B", filepath.Join(dir, "bin", "telemetry.py"), "--status")
-	pyOut2, err := pyCmd2.CombinedOutput()
-	if err != nil {
-		t.Fatalf("telemetry.py --status (enabled): %v\n%s", err, pyOut2)
+	var statusOut2 bytes.Buffer
+	if err := telemetry.FormatStatus(&statusOut2, dir, telemetry.Options{}); err != nil {
+		t.Fatalf("telemetry.FormatStatus (enabled): %v", err)
 	}
-	if !strings.Contains(string(pyOut2), "enabled") || !strings.Contains(string(pyOut2), "http://127.0.0.1:4318") {
-		t.Fatalf("unexpected enabled status output:\n%s", pyOut2)
+	if !strings.Contains(statusOut2.String(), "enabled") || !strings.Contains(statusOut2.String(), "http://127.0.0.1:4318") {
+		t.Fatalf("unexpected enabled status output:\n%s", statusOut2.String())
 	}
 }

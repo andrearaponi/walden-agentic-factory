@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 func runGitTest(t *testing.T, dir string, args ...string) string {
@@ -102,7 +104,7 @@ func makeProductFromSkill(t *testing.T, skill string) string {
 }
 
 func TestSetup_R3_AC1_ProductOverlayAndCleanRepo(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	prod := makeProductFromSkill(t, skill)
 
 	if err := os.WriteFile(filepath.Join(prod, "factory", "PLAN.md"), []byte("# Product Plan {{NAME}}\nFolder: {{FACTORY}}\nPrefix: {{PREFIX}}orch\n"), 0o644); err != nil {
@@ -174,7 +176,7 @@ func TestSetup_R3_AC1_ProductOverlayAndCleanRepo(t *testing.T) {
 		t.Fatal("docs/data.bin altered")
 	}
 	// Product own script and skill scripts both present in bin/.
-	for _, b := range []string{"own.sh", "telemetry.py", "factory"} {
+	for _, b := range []string{"own.sh", "tool.sh", "factory"} {
 		if info, statErr := os.Stat(filepath.Join(roundDir, "bin", b)); statErr != nil || info.Mode()&0o111 == 0 {
 			t.Fatalf("bin/%s missing or not executable: %v", b, statErr)
 		}
@@ -252,18 +254,21 @@ func TestSetup_R3_AC2_ProductFactoryMissingOrSymlink(t *testing.T) {
 }
 
 func TestSetup_R3_AC3_ProductSkillScriptShadowing(t *testing.T) {
-	skill := makeTestSkill(t, "telemetry.py")
+	skill := makeTestSkill(t, "tool.sh")
 	exe := fakeExe(t, "bin")
 
+	stage4Entry := RetiredCatalog[15] // dynamically joined stage-4 retired script
 	cases := []struct {
 		name string
 		rel  string
 	}{
 		{"factory", "bin/factory"},
-		{"current-script", "bin/telemetry.py"},
+		{"current-script", "bin/tool.sh"},
 		{"retired-script", "bin/status.py"},
-		{"dir-shadow", "bin/telemetry.py/inside"},
-		{"mixed-case", "Bin/Telemetry.py"},
+		{"stage4-retired-script", "bin/" + stage4Entry.Name()},
+		{"dir-shadow", "bin/tool.sh/inside"},
+		{"mixed-case", "Bin/Tool.sh"},
+		{"mixed-case-retired", "Bin/Status.py"},
 	}
 
 	for _, tc := range cases {
@@ -707,16 +712,9 @@ func TestSetup_R3_AC12_StateOriginFormatsAndSymlinkedParent(t *testing.T) {
 		t.Fatalf("parent-repo subdir origin =\n%q", got5)
 	}
 
-	// 6. Compatibility with scripts/telemetry_config.py base_commit().
-	repo := repoRoot(t)
-	pyCode := `import sys; sys.path.insert(0, sys.argv[1]); import telemetry_core, telemetry_config; telemetry_config.ROOT = sys.argv[2]; print(telemetry_config.base_commit())`
-	cmd := exec.Command("python3", "-B", "-c", pyCode, filepath.Join(repo, "scripts"), r3)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("telemetry_config.base_commit: %v\n%s", err, out)
-	}
-	if strings.TrimSpace(string(out)) != shortHash {
-		t.Fatalf("telemetry_config.base_commit() = %q, want %q", strings.TrimSpace(string(out)), shortHash)
+	// 6. Compatibility with internal/telemetry.BaseCommit.
+	if got := telemetry.BaseCommit(r3); got != shortHash {
+		t.Fatalf("telemetry.BaseCommit(r3) = %q, want %q", got, shortHash)
 	}
 }
 
