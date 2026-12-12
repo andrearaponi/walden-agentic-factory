@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:35Z
-last_modified: 2026-12-12T00:05:35Z
+last_modified: 2026-12-12T01:30:16Z
 approved_fingerprint: sha256:14de3ec32daddf5aa95c58c9c96593a9e559397b7672a778b657acea77f5519b
 source_design_approved_at: 2026-12-11T23:10:57Z
 source_design_fingerprint: sha256:9a13468e8c69bbd8a3662e73466b61119b2c5647469b5dddab29bc902ee3de01
@@ -265,7 +265,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/spool internal/lock internal/cli/lock.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: ", 0 failed"
 
-- [ ] 10. Switch `internal/spool` and `internal/lock` telemetry contract tests to `internal/telemetry` (revision `telemetry-out`)
+- [x] 10. Switch `internal/spool` and `internal/lock` telemetry contract tests to `internal/telemetry` (revision `telemetry-out`)
   - Requirements: `R7.AC2`, `R7.AC3`, `R7.AC6`, `R7.AC7`, `C4`
   - Design: Architecture (revision `telemetry-out`), Verification Plan, Testability Matrix (`R7.AC2`, `R7.AC3`, `R7.AC6`, `R7.AC7`, Gap 7)
   - Notes: Update `internal/spool/spool_test.go` to replace the `python3 -B` spool parser invocation with `internal/telemetry.ParseLine`. Update `internal/lock/telemetry_test.go` to replace `python3 -B` spool parser and Python exporter subprocess calls with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` (`Options.Sources: []telemetry.Source{}`) against `internal/telemetry/telemetrytest.NewCollector(t)`, verifying `lock.run` traces, `lock.incident` logs, and derived `factory.lock.wait.duration` and `factory.lock.held.duration` histograms purely in Go. Keep frozen `internal/lock/testdata/with-lock-0.5.0.sh` verbatim (`R4.AC10`). Preserve `// clock-bound` on all `time.(Second|Minute|Hour)` literals.

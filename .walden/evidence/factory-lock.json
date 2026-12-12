@@ -113,6 +113,68 @@
       "result": "passed",
       "verified_at": "2026-12-11T09:56:13Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:622098e7fee6282136a520c97ca7324448c3cc16e5e32c408daf7247e593c418",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:82e2ed30f1bf31fe14f2bdbc92e365f4a9d4bb7edddb5150e7f083a806086764"
+      },
+      "requirements_fingerprint": "sha256:37a2c9963f6b5d25621fbc5516b594ab0f0ec70b1412a74ea2af298925ca79ad",
+      "design_fingerprint": "sha256:9a13468e8c69bbd8a3662e73466b61119b2c5647469b5dddab29bc902ee3de01",
+      "tasks_fingerprint": "sha256:14de3ec32daddf5aa95c58c9c96593a9e559397b7672a778b657acea77f5519b",
+      "code_identity": "sha256:82e2ed30f1bf31fe14f2bdbc92e365f4a9d4bb7edddb5150e7f083a806086764",
+      "tree": {
+        "commit": "bb9c6742aef1e4127aa9bcc6ea198bb359f7ed8d",
+        "paths": {
+          "internal/lock/telemetry_test.go": "100644:baeca0da8074dabeee8672794151ea98309570cd",
+          "internal/spool/spool_test.go": "100644:ecb7e50989657002ca71f6aa4a2ddb602e4298a8"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:7952478e423d02cef209aaabe752a409bf31f980fee9ca4ae2cdae896509543b",
+          "R7.AC2": "sha256:7c8186d015c0a15948fb966d3ffc66566c1df16178f21345300d63896206347a",
+          "R7.AC3": "sha256:f235fe9bf248c002d4396d866d38a92782b4e4df79f0fd546a375cad2701903c",
+          "R7.AC6": "sha256:86d5996c7c2d8ed5e72e61a29d657d65ee28ad98e5f6fefbe3f9e11523574f8f",
+          "R7.AC7": "sha256:0a4d43f8c1f7d8fcd987719a1db502e96bd565d391bdc5cc02b4ec1ec52ce7d2"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'python3|telemetry_record|telemetry[.]py' internal/spool/spool_test.go internal/lock/telemetry_test.go; then exit 1; fi; grep -q 'telemetry\\.ParseLine' internal/spool/spool_test.go \u0026\u0026 grep -q 'telemetry\\.ExportPass' internal/lock/telemetry_test.go \u0026\u0026 grep -q 'Sources:' internal/lock/telemetry_test.go \u0026\u0026 echo 'internal/spool and internal/lock tests switched to internal/telemetry'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4bff6847a8738ae6816e28d5f6f05183deaa491c471250d5b470efed867f78a1",
+          "duration_ms": 6
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -qE 'python3|telemetry_record|telemetry[.]py' internal/spool/spool_test.go internal/lock/telemetry_test.go || exit 1; go test -count=1 -v -run '^TestSpool_' ./internal/spool \u0026\u0026 go test -race -count=1 -v -run '^TestLock_R7_AC[2367]_' ./internal/lock \u0026\u0026 out=$(gofmt -l internal/spool internal/lock) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/spool ./internal/lock \u0026\u0026 echo 'factory-lock telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b91f22ad24bd99b9d0204e501aa7dd027c2523247b1a26edda960147c1e189f1",
+          "duration_ms": 3031
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:30:16Z"
+    },
     "2": {
       "task_fingerprint": "sha256:e1f0e0eae41acfdb628812ff3496064c987a56b2a50f5a081ecb8fec743651be",
       "task_fingerprint_scheme": "walden/task-definition/v2",
