@@ -335,7 +335,7 @@ while IFS= read -r line; do
   read -r -a words <<< "$line"
   is_group=0
   case ${words[0]} in
-    item | review | finding | merge | log | worktree | agents | delivery)
+    item | review | finding | merge | log | worktree | agents | delivery | telemetry)
       case ${words[1]:-} in
         '' | *'|'* | '<'* | '['* | -*)
           command=${words[0]}

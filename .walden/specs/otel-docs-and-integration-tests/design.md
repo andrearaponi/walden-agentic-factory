@@ -1,447 +1,412 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T01:27:31Z
-last_modified: 2026-12-11T01:27:31Z
-approved_fingerprint: sha256:4d77d2876757e4a633ebb5d24704876492d42f3095f19e2451607e647b50ef55
-source_requirements_approved_at: 2026-12-11T01:24:16Z
-source_requirements_fingerprint: sha256:e400929c0fbd5e67527e9dc0e4cee72c39de3939f967d03835b92ba10cbcb9e1
+approved_at: 2026-12-12T00:01:25Z
+last_modified: 2026-12-12T00:01:25Z
+approved_fingerprint: sha256:51e717a790aff970e82b3f6075f1ce119214d3e30b5c8820c10457e93d78f571
+source_requirements_approved_at: 2026-12-11T23:32:06Z
+source_requirements_fingerprint: sha256:ff0f7c82cd4e232c705695c2d77c8b7c1e229651fb20d5aa3946245ff9d00928
 ---
 
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-12, for the stage-4 revision go-telemetry-docs-and-parity -->
 
 ## Architecture
 
-**Revision `readers-out` (stage 2, 2026-12-09).** Stage 2 removes `scripts/status.py`, `scripts/view.py`, `scripts/metrics.py`, `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh` and `scripts/close.py`, replacing them with commands of `bin/factory` (`factory-status`, `factory-metrics`, `factory-checks`, `factory-close`):
-- `references/running.md`, `SKILL.md`, `references/lessons.md`, `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`, and `tests/telemetry-round.test.sh` update to `bin/factory status`, `bin/factory approve`, `bin/factory preflight`, and `bin/factory close`.
+**Revision `go-telemetry-docs-and-parity` (stage 4, 2026-12-12).** Stage 4 moves all OpenTelemetry export, agent session tracing, lifecycle metrics, git commit discovery, and daemon management into `bin/factory` (`bin/factory telemetry export [--final]`, `bin/factory telemetry status`, `bin/factory telemetry daemon`, `bin/factory telemetry stop`, and `bin/factory telemetry sample`), built from four integrated packages under `internal/telemetry/`:
 
-**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/with-lock.sh`, `scripts/worktree.sh`, `scripts/agents.py`, `scripts/factory-init.sh`, `scripts/factory-adopt.py`, `scripts/notify.sh`, `scripts/wait.py`, and `scripts/telemetry-hook.sh`, along with their six Bash test files (`tests/with-lock.test.sh`, `tests/agents.test.sh`, `tests/init.test.sh`, `tests/adopt.test.sh`, `tests/product.test.sh`, `tests/wait.test.sh`), replacing them with commands of `bin/factory` (`factory-lock` item F, `factory-worktree` item G, `factory-agents` item H, `factory-setup` item I):
-- **`R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` (formerly `tests/init.test.sh`):** now proven directly in Go under `internal/setup` (`factory-setup`, approved tasks at `3b6c811`, extended by E): `TestSetup_R2_AC7_` proves that a round created by `factory init` starts with telemetry disabled (`bin/telemetry.py --status` reports disabled without creating `state/telemetry/`) and that uncommenting the `OTEL_EXPORTER_OTLP_ENDPOINT` line from `assets/factory/factory.env` enables telemetry (`R1.AC1`, `R1.AC3`); a dedicated test `TestSetup_OtelDocs_R2_AllTelemetryModules` added in `internal/setup` (alongside `TestSetup_R2_AC6_`) globs `scripts/telemetry_*.py` plus `scripts/telemetry.py`, asserts every file exists executable and byte-equal immediately after initial `factory init` (`R2.AC1`), and removes `bin/telemetry.py` plus a module to assert `--update-scripts` restores them (`R2.AC2`), without `telemetry-hook.sh`.
-- **Documents (`SKILL.md`, `references/running.md`, `references/lessons.md`, `README.md`, `assets/factory/`):** `SKILL.md` Scripts table removes the 7 removed script rows (leaving `bin/factory`, `bin/session-costs.py`, and `bin/telemetry.py`), expands `bin/factory` to cover `init`, `lock`, `worktree`, `agents`, and `notify`, and updates `bin/telemetry.py` to name `bin/factory agents up`. `references/running.md` section 11 updates `R3.AC6` to `bin/factory agents up` and updates the catalog table rows (`lock.run`/`lock.incident` -> `bin/factory lock`, `operator.notify` -> `bin/factory notify`, `agent.lifecycle` -> `bin/factory agents`). `references/lessons.md`, `README.md`, `references/agent-clis.md`, `references/interview.md`, `references/integration-and-delivery.md`, roles, and templates update all remaining `bin/<removed>` occurrences so `tests/lint.sh`'s `bin/[a-z-]+\.(py|sh)` check stays green and role line limits hold (`implementer <= 53`, `orchestrator <= 80`, `reviewer <= 68`, `spec <= 53`, `tester <= 61`).
-- **`tests/lint.sh` and `tests/lint.test.sh`:**
-  - `tests/lint.sh` updates its `R3.AC6` check from `agents.py up` to `"bin/factory agents up"`.
-  - `tests/lint.sh` replaces its `importlib` import of `scripts/agents.py#KINDS` (`:460-488`) with `factory agents kinds --json` (`factory-agents#R5.AC5`, `internal/agents/kinds.go#KnownKinds`, JSON `{kind: {"label", "role_option", "file_options"}}`): whenever `[ -d cmd/factory ]` (a source checkout), it builds `./cmd/factory` into `"$SCRATCH/factory"` (`GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$SCRATCH/factory" ./cmd/factory`) so a stale untracked `scripts/factory` can never override current source and the worktree stays untouched, falling back to `./scripts/factory` only when `cmd/factory` is absent (installed copies and `tests/lint.test.sh`'s `$TREE`), and validates every kind and `role_option` against `assets/factory/team.tsv` and `references/agent-clis.md`.
-  - `tests/lint.test.sh` builds `./cmd/factory` (or copies `$SKILL/scripts/factory` when `cmd/factory` is absent) once into `"$SCRATCH/factory-bin"` at startup and copies it into `"$TREE/scripts/factory"` inside `copy()` (passing `R4.AC5` because `SKILL.md` lists `bin/factory`, mirroring an installed copy, and avoiding ~30 redundant Go builds across test cases); updates its shell/Python syntax-error break targets (`scripts/notify.sh` -> `install.sh`, `scripts/wait.py` -> `scripts/telemetry.py`).
-- **`tests/lib.sh`:** caches `FACTORY_BIN` once in its own temporary directory outside `$SCRATCH` (`FACTORY_BIN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/factory-bin.XXXXXX")`, removed by `cleanup()` on `EXIT`) so per-criterion `begin()` resets of `$SCRATCH` in `tests/hooks.test.sh`, `tests/lifecycle.test.sh`, `tests/sessions.test.sh`, and `tests/telemetry.test.sh` never delete the cached binary; builds from `$SKILL/cmd/factory` whenever `[ -d "$SKILL/cmd/factory" ]` (`GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0 go build -trimpath -buildvcs=false`), falling back to `$SKILL/scripts/factory` only when `cmd/factory` is absent; updates `new_factory` to run `"$FACTORY_BIN" init "$F" --skill "$SKILL" --name "test round" --prefix t`, exports `FACTORY_NOTIFY_SILENT=1` (suppressing external notification delivery from `bin/factory notify` and `bin/factory lock` without writing a stub in `bin/`), and updates `new_repo` to call `"$F/bin/factory" worktree add` (and `tests/telemetry.test.sh#mkfactory` uses `"$FACTORY_BIN" init "$F2" --skill "$SKILL" --name "$2" --prefix t`).
-- **`tests/formats.test.sh`:** retires the `wait.py` closing-line check, updates `R5.AC8` to `bin/factory lock fmt -- true`, updates factory/worktree creation to `factory init` and `bin/factory worktree`, extends the backticked `bin/factory <cmd>` `case` statement to include `worktree | agents | delivery` (when `words[1]` is empty or an alternation token such as bare `` `bin/factory agents` `` in `references/running.md` or `` `bin/factory worktree` ``, verifies `^usage: factory <group> <command>` instead of rejecting `^commands:$`; for concrete two-word subcommands, verifies `^usage: factory <group> <subcmd>` with no `^commands:$`), and strips tokens from bare `--` onward before checking `--<option>` flags against `--help` (so wrapped command arguments after `bin/factory lock <res> --` are not checked as `factory lock` options).
-- **`tests/telemetry-round.test.sh`:** updates all steps to `"$FACTORY_BIN" init --skill "$SKILL"`, `bin/factory worktree add`, `bin/factory agents up`, `bin/factory lock`, `env -u FACTORY_NOTIFY_SILENT bin/factory notify`, and `bin/factory agents remove` (unsetting `FACTORY_NOTIFY_SILENT` only on the step-4 `notify` call so the live notification cascade runs against `write_standins` without notifying the operator).
-- **Stage-3 preflight gate (Question 4, default Option B while open with the operator):** after E deletes `scripts/factory-init.sh`, `factory-checks` `R3.AC4` (revised by E) recognizes the skill repository via `SKILL.md` + `cmd/factory/`, so the primary gate runs 0.6.0's `factory preflight --factory <0.6.0 factory folder>` (0 findings), and the companion check (Q4 default Option B) runs 0.5.0's compiled `bin/factory preflight` on a throwaway clone with an empty `scripts/factory-init.sh` committed so the 0.5.0 binary independently checks the tree and refuses only the known intentional historical/synthetic `bin/<removed>` lines.
+- `otel-core-and-exporter` (`internal/telemetry`, `internal/cli/telemetry.go`, `internal/telemetry/telemetrytest.Collector`)
+- `agent-session-tracing` (`internal/telemetry/sessions`, `internal/cli/telemetry_sessions.go`)
+- `factory-metrics-and-lifecycle` (`internal/telemetry/lifecycle`, `internal/cli/telemetry_daemon.go`)
+- `script-event-hooks` (`internal/telemetry/commits`, `internal/cli/telemetry_commits.go`, `internal/spool`)
 
-This feature changes no script, except the constant `VERSION` of `scripts/telemetry_core.py` at the release of revision `changelog-release` (`C2`, `C8`). It writes what the four telemetry features added into the documents and the templates, adds checks that hold those documents to the code, and adds one end-to-end check of a whole round.
+This revision updates the documentation, lint checks, integration bridge, Go end-to-end round proofs, and 0.6.0-Python-vs-Go parity proof without touching any legacy Python script under `scripts/` (`C2`) and without depending on `factory-serve` (`C1`).
+
+### File map
 
 | File | Change |
 | --- | --- |
-| `assets/factory/factory.env` | a block of comment lines: the eight settings of telemetry, off (`R1.AC1` to `R1.AC3`) |
-| `assets/factory/PLAN.md` | a Telemetry line under "Goal" and one reserved decision (`R1.AC4`, `R1.AC5`) |
-| `references/interview.md` | question 20 of Round C (`R1.AC6`) |
-| `SKILL.md` | Scripts table row for `bin/telemetry.py` (and `bin/factory`), plus one paragraph under it (`R3.AC1`, `R3.AC2`, `R4.AC5`) |
-| `README.md` | a section `## Telemetry` (`R3.AC3`) |
-| `references/running.md` | a section `## 11. Telemetry` (`R3.AC4` to `R3.AC10`, `R6.AC9`) |
-| `references/agent-clis.md` | one sentence in the section of pi, one in the section of Claude Code (`R3.AC11`, `R3.AC12`) |
-| `CHANGELOG.md` | telemetry description under `## [Unreleased]` or a numbered entry (`R3.AC13`, `R3.AC14`) |
-| `tests/lint.sh` | two blocks: the settings, options, endpoints and scripts that the documents name (`R4.AC1` to `R4.AC5`, `R1.AC2`); what the documents say (`R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`); agent CLI check via `factory agents kinds --json` |
-| `tests/lint.test.sh` | one case per criterion of `R4`, and one for the second block (`R4.AC6`); revision `changelog-release`: two cases of `R3.AC13`; prebuilt `factory` in `copy()` |
-| `internal/setup` (`factory-setup`, item I + E) | Go tests `TestSetup_R2_AC7_` and `TestSetup_OtelDocs_R2_AllTelemetryModules` (alongside `TestSetup_R2_AC6_`) replacing `tests/init.test.sh` for `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` |
-| `tests/formats.test.sh` | a section on the lines that the telemetry reads (`R5`), updated to `bin/factory lock`/`worktree`/`init` |
-| `tests/telemetry-round.test.sh` | the round of the end-to-end check, three times (`R6`, `R7`), updated to `bin/factory agents`/`lock`/`notify`/`init`/`worktree` |
+| `SKILL.md` | update the `bin/factory` row of the Scripts table to name `telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, and `telemetry sample` (`R3.AC1`, `R3.AC2`); keep the legacy `scripts/telemetry.py` and `scripts/session-costs.py` rows intact until telemetry removal deletes those scripts (`C9`) |
+| `README.md` | update `## Telemetry` to describe `bin/factory telemetry` and the Go standard library while keeping `OTEL_EXPORTER_OTLP_ENDPOINT`, `FACTORY_OTEL_CAPTURE`, `metadata`, `full`, and the relative link to `references/running.md` (`R3.AC3`) |
+| `references/running.md` | update `## 11. Telemetry` to document the five Go commands, `telemetry.sdk.language` = `go`, event-log timestamps from `board/events.jsonl` (without `phases.jsonl` or `phases.lock`), the 38-row catalog table written by Go commands/sources, and the Go `state/telemetry/` files table (`R3.AC4` to `R3.AC10`, `R6.AC9`) |
+| `references/agent-clis.md` | update only the two `Telemetry.` bullets (section 2 pi and section 3 Claude Code) from the Python exporter of 0.6.0 (`scripts/telemetry.py`) to `bin/factory telemetry` (`R3.AC11`, `R3.AC12`) |
+| `tests/lint.sh` | resolve `LINT_FACTORY` before the telemetry block; read the eight settings from `internal/telemetry/config.go` without requiring `scripts/telemetry.py` (`C7`); check `bin/factory telemetry` subcommands and options against `LINT_FACTORY telemetry --help` and subcommand `--help` (`R4.AC3`); update Block 2 checks to match `R3.AC1`, `R3.AC6`, `R3.AC9` to `R3.AC13` |
+| `tests/lint.test.sh` | copy `internal/telemetry/config.go` into `$TREE` in `copy()`; update `R4.AC3` cases to `bin/factory telemetry export --flush`, `bin/factory telemetry bogus`, and contrast; add a `C7` case proving `R4.AC1` still catches a foreign `OTEL_` variable when `scripts/telemetry*.py` are absent (`R4.AC6`) |
+| `tests/formats.test.sh` | add `telemetry` to the two-word subcommand group `case` list so backticked `bin/factory telemetry <subcmd>` commands in the updated docs pass `tests/formats.test.sh` (`C5`) |
+| `internal/cli/telemetry_bridge.go` | new file registering `lifecycle.PhaseResolver` on `sessions.RegisterPhaseResolver` and `lifecycle.EmitResponseMetrics` on `sessions.RegisterResponseMetricsHook` |
+| `internal/setup/otel_docs_test.go` | Go tests proving `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` using a compiled `./cmd/factory` binary (`bin/factory telemetry status` and `bin/factory telemetry --help`) with zero Python execution |
+| `internal/cli/telemetry_formats_test.go` | Go tests proving `R5.AC1` to `R5.AC8` against `telemetrytest.Collector` with zero Python execution |
+| `internal/cli/telemetry_round_test.go` | Go tests proving `R6.AC1` to `R6.AC10` and `R7.AC1` to `R7.AC6` against `telemetrytest.Collector` in three isolated modes (`full`, `metadata` with 503 retry, `off`) with zero Python execution |
+| `internal/cli/telemetry_parity_test.go` | Go parity comparator and tests proving `R8.AC1` to `R8.AC5` offline against committed 0.6.0 Python capture files with zero Python execution |
+| `internal/cli/testdata/telemetry-parity/` | committed synthetic recorded round (`round/`), 0.6.0 Python captures (`python-0.6.0/metadata.json`, `python-0.6.0/full.json`), and named allowlist (`allowed-diffs.json`) |
 
-### Built on
+### Shared files and merge order
 
-The four telemetry features (`otel-core-and-exporter`, `script-event-hooks`, `agent-session-tracing`, `factory-metrics-and-lifecycle`), stage 2 (`factory-status`, `factory-metrics`, `factory-checks`, `factory-close`), and stage 3 (`factory-lock` F, `factory-worktree` G, `factory-agents` H, `factory-setup` I).
+- **Merge order:** this item merges **after** command registration (`M`), `otel-core-and-exporter` (`X`), `agent-session-tracing` (`S`), `factory-metrics-and-lifecycle` (`L`), `script-event-hooks` (`H`), skill text (`T`), and CI actions (`A`) (already merged into this worktree from `integration-wf-r8` at `84109f5`, merge commit `b1e4732`), and **before** telemetry removal (`E`) and the `0.7.0` release (`R`).
+- **Boundary with telemetry removal (`E`, merged after this item):** `E` also edits `SKILL.md`, `README.md`, `references/`, `tests/lint.sh`, `tests/lint.test.sh`, and `tests/formats.test.sh`. This item owns updating `references/running.md` section 11, the `bin/factory` row of `SKILL.md`, `README.md` `## Telemetry`, the two `Telemetry.` bullets of `references/agent-clis.md`, reading the eight telemetry settings from Go in `tests/lint.sh`, checking `bin/factory telemetry` options in `tests/lint.sh`/`tests/lint.test.sh`, adding `| telemetry` to `tests/formats.test.sh`, wiring `internal/cli/telemetry_bridge.go`, and adding the Go proofs and committed parity fixtures. `E` owns deleting the 17 Python scripts (`scripts/telemetry*.py`, `scripts/session-costs.py`) and legacy Bash tests (`tests/telemetry-round.test.sh`, `tests/mock-collector.py`, `tests/telemetry.test.sh`, `tests/sessions.test.sh`, `tests/lifecycle.test.sh`, `tests/hooks.test.sh`, `tests/session-costs.test.sh`, and the legacy Python R5 block in `tests/formats.test.sh`), switching `internal/agents/telemetry.go` and `internal/closing/telemetry.go` to `bin/factory telemetry`, removing the legacy `scripts/telemetry.py` and `scripts/session-costs.py` rows/mentions from `SKILL.md`, `README.md`, `references/`, `assets/factory/factory.env`, `CONTRIBUTING.md`, `install.sh`, and `tests/lint.sh`, retiring those scripts in `internal/setup`, and revising other specifications that name them (`C9`).
+- **Boundary with `factory-costs` (`C`) and optional `factory-serve` (`V`):** `C` and `V` register their commands in their own files under `internal/cli/` (command registration `M`), so they do not conflict with `internal/cli/telemetry_bridge.go`. This item does not depend on `C` or `V` (`C1`, Out of Scope) and documents only the five core `bin/factory telemetry` subcommands (`export`, `status`, `daemon`, `stop`, `sample`); `E` integrates any `factory costs` or `factory serve` doc lines when retiring `scripts/session-costs.py` and `scripts/telemetry.py`.
+- **Boundary with the release item (`R`, merged last):** only `R` edits `CHANGELOG.md` and bumps the version in `SKILL.md` and Go code (`C8`). This item does not edit `CHANGELOG.md`, `assets/factory/factory.env`, `assets/factory/PLAN.md`, `references/interview.md`, or any role in `assets/factory/roles/` (`C2`, `C3`, `C8`).
 
-### The templates (`R1`)
+### Integration bridge (`internal/cli/telemetry_bridge.go`)
 
-**`assets/factory/factory.env`** gets, after `LOCK_DIR`, one block. Every line of it starts with `#`, so the shell, `bin/telemetry.py` (`read_env_file`: `^\s*NAME=`), and `internal/round` (`Setting`) read none of it, and a factory just made is disabled (`R1.AC1`):
+The four telemetry packages already register their `telemetry.Source` implementations via `internal/cli/` imports:
+- `internal/telemetry/lifecycle` (`Order=10`, imported by `internal/cli/telemetry_daemon.go`)
+- `internal/telemetry/commits` (`Order=15`, blank-imported by `internal/cli/telemetry_commits.go`)
+- `internal/telemetry/sessions` (`Order=20`, blank-imported by `internal/cli/telemetry_sessions.go`)
 
+`internal/cli/telemetry_bridge.go` adds one `init()` function that wires the two cross-package hooks without coupling `sessions` and `lifecycle` directly:
+
+```go
+package cli
+
+import (
+	"context"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/sessions"
+)
+
+func init() {
+	sessions.RegisterPhaseResolver(lifecycle.PhaseResolver)
+	sessions.RegisterResponseMetricsHook(func(
+		ctx context.Context,
+		pass *telemetry.ExportContext,
+		records []telemetry.Record,
+		endedClaude *sessions.ClaudeCostSnapshot,
+	) (bool, error) {
+		var snap *lifecycle.ClaudeCostSnapshot
+		if endedClaude != nil {
+			snap = &lifecycle.ClaudeCostSnapshot{
+				Agent:    endedClaude.Agent,
+				Item:     endedClaude.Item,
+				WhenNano: endedClaude.WhenNano,
+				Amount:   endedClaude.Amount,
+			}
+		}
+		return lifecycle.EmitResponseMetrics(ctx, pass, records, snap)
+	})
+}
 ```
-# Telemetry: OpenTelemetry traces, logs and metrics of the round, which bin/telemetry.py
-# sends to an OTLP/HTTP collector. Off while OTEL_EXPORTER_OTLP_ENDPOINT is empty. A variable
-# of the environment wins over its line here. A collector that is not on this machine, and
-# full capture, are decisions of the operator.
-# The collector. Remove the "#" and write its address to turn telemetry on.
-# OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
-# Headers of every request: key=value,key=value. Keep a token in the environment.
-# OTEL_EXPORTER_OTLP_HEADERS=""
-# gzip, or none.
-# OTEL_EXPORTER_OTLP_COMPRESSION="gzip"
-# Milliseconds before a request gives up.
-# OTEL_EXPORTER_OTLP_TIMEOUT="10000"
-# The service.name of every record.
-# OTEL_SERVICE_NAME="walden-agentic-factory"
-# More attributes of every record: key=value,key=value.
-# OTEL_RESOURCE_ATTRIBUTES=""
-# true turns telemetry off, whatever the endpoint.
-# OTEL_SDK_DISABLED="false"
-# metadata: names, times, numbers. full: also prompts, completions, tool calls and board texts.
-# FACTORY_OTEL_CAPTURE="metadata"
-```
 
-Each setting has exactly one line of the form `# NAME="value"`. Taken out of the template, without its `#` and its blank, the line of the endpoint is a line that every reader of `factory.env` reads (`R1.AC3`). Its example value is a loopback address, the default port of OTLP/HTTP.
+With this bridge registered:
+- Every session span (`agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call`, `agent.compaction`) belonging to an item receives `factory.item.phase` from `lifecycle.ReadPhaseTimeline` at `rec.StartNano` (`R6.AC1`, `R8.AC2`).
+- Every session export batch and closing pass emits `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`, and `factory.cost.usd` via `pass.PostResponseMetrics` (`R6.AC7`, `R8.AC2`), advancing `Cursors.Series` only after HTTP 2xx.
 
-<!-- assumed: the example value of the endpoint is http://127.0.0.1:4318, a collector on this machine, not a placeholder: a placeholder made enabled by mistake would make every export fail on its scheme, and a loopback address is what R4.AC4 allows (source: otel-core-and-exporter design, "Settings"; requirements R4.AC4). -->
+### Documents (`R1`, `R3`)
 
-**`assets/factory/PLAN.md`**, under "Goal", after the line of the operator:
+The templates (`assets/factory/factory.env`, `assets/factory/PLAN.md`) and `references/interview.md` already satisfy `R1.AC2` and `R1.AC4` to `R1.AC6` and are untouched by this revision. `CHANGELOG.md` already satisfies `R3.AC13` and `R3.AC14` and is untouched (`C8`). The four documents updated are:
 
-```
-- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>. They are written in factory.env.
-```
-
-and under "Decisions reserved to the operator", before the item of the operator's own decisions:
-
-```
-- sending the telemetry of the round to a collector that is not on this machine, and choosing `full` capture: prompts, completions, tool calls and board texts then leave the machine;
-```
-
-**`references/interview.md`**, Round C, a question 20 after "Languages": whether the round sends telemetry, to which collector, and with which capture. Recommend off, or a collector on this machine with `metadata`. Say that `full` sends prompts, completions and tool calls, cleaned of secrets but not of what the code itself says. The answer fills the Telemetry line of the plan and the lines of `factory.env`. No question is renumbered.
-
-### The documents (`R3`)
-
-- **`SKILL.md`**, table under "Scripts": a row `bin/telemetry.py` (used by `bin/factory agents up`, `bin/factory close`, and by you) that names `--once`, `--daemon`, `--stop`, `--status` and `--sample` and what each does (in stage 3 `telemetry-hook.sh` is removed along with its row, leaving `bin/factory`, `bin/session-costs.py`, and `bin/telemetry.py`). Under the table, one paragraph: telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`; a collector off the machine and `full` capture are the operator's decision, as rule 8 says; a link to `references/running.md` (its telemetry section). No rule of "What holds a factory together" changes (`C3`).
-- **`README.md`**: a section `## Telemetry`, before `## Documentation`: off by default; turned on by `OTEL_EXPORTER_OTLP_ENDPOINT`, in the environment or in `factory.env`; `metadata` sends names, times, numbers and identifiers, `full` adds prompts, completions, tool calls and the texts of the boards, cleaned of secrets and cut at 64 KB; any OTLP/HTTP collector, no vendor; a link to `references/running.md`. The row of `references/running.md` in the Documentation table names telemetry too.
-- **`references/running.md`**: a section `## 11. Telemetry`, and its line in the contents. Its parts:
-  - *Turning it on.* A table with the header `| Setting | Default | What it changes |` and one row per setting of telemetry, each cell filled (`R3.AC4`). A sentence that a setting of the environment wins over `factory.env`, even an empty one, so an endpoint exported in the operator's shell turns telemetry on, and `OTEL_EXPORTER_OTLP_ENDPOINT= <command>` turns it off for one command (`R3.AC5`). A collector off the machine and `full` capture are the operator's decisions.
-  - *The daemon.* `bin/factory agents up` starts it when telemetry is enabled; `bin/telemetry.py --status` and the `telemetry:` line of `bin/factory status` show it, with the bytes not exported yet and the last export; `bin/telemetry.py --stop` stops it; `bin/factory close` stops it and sends what is left; `bin/telemetry.py --daemon` starts it again, with `--interval` and `--sample-interval`; `--once` sends once; `--sample` reads the boards and `bin/factory status --json` once (`R3.AC6`).
-  - *What it sends.* `metadata` and `full`; in both, the folder of the factory becomes `<factory>` and the home `~`; secrets become `[REDACTED]`; each text is cut at 64 KB and its record gets `truncated` = `true` (`R3.AC7`).
-  - *Traces.* Each item of `## Items` has a trace of its own; a record that belongs to no item is in the trace of the round; each response span of an item has a link to the trace of the round; every record carries `factory.round.id`, which tells two rounds apart (`R3.AC8`).
-  - *What is exported.* A table with the header `| Name | Kind | Written by | Trace |`, one row per name (`R3.AC9`, `R6.AC9`):
+- **`SKILL.md` (`R3.AC1`, `R3.AC2`):** in `## Scripts`, the row starting `` | `bin/factory` | `` adds telemetry (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`). The existing paragraph under `## Scripts` (`OTEL_EXPORTER_OTLP_ENDPOINT`, operator decision, relative link to `references/running.md`) stays intact. The legacy `scripts/telemetry.py` and `scripts/session-costs.py` rows remain until `E` removes those scripts so `R4.AC5` stays green before and after `E`. No rule under "What holds a factory together" changes (`C3`).
+- **`README.md` (`R3.AC3`):** `## Telemetry` describes `bin/factory telemetry` (Go standard library, zero external packages), off by default, enabled by `OTEL_EXPORTER_OTLP_ENDPOINT` in the environment or `factory.env`, `FACTORY_OTEL_CAPTURE` (`metadata` default vs `full`), redaction and truncation rules, operator decision for off-machine collectors and `full`, and the relative link to `references/running.md` section 11.
+- **`references/running.md`, `## 11. Telemetry` (`R3.AC4` to `R3.AC10`, `R6.AC9`):**
+  - *Turning it on (`R3.AC4`, `R3.AC5`):* settings read by `bin/factory telemetry` and the factory commands; `| Setting | Default | What it changes |` table with all eight settings; environment wins over `factory.env`, verified with `bin/factory telemetry status`.
+  - *The daemon and commands (`R3.AC6`):* `bin/factory agents up` starts the daemon when telemetry is enabled; `bin/factory telemetry daemon` starts it manually (`--interval` default 5 s, `--sample-interval` default 60 s, `--foreground`); `bin/factory telemetry export` exports once (spool, `board/events.jsonl` lifecycle records, worktree commits, and sessions); `bin/factory telemetry export --final` closes open sessions and emits root spans (`factory.item`, `factory.round`) once; `bin/factory telemetry sample` takes one live machine status sample; `bin/factory telemetry status` and the `telemetry:` line of `bin/factory status` report state and pending spool bytes; `bin/factory telemetry stop` stops the daemon; `bin/factory close` stops the daemon and flushes remaining records.
+  - *What it sends (`R3.AC7`, `internal/telemetry/docs_test.go`):* preserves every documented rule tested by `internal/telemetry/docs_test.go`: `<factory>`, `~`, `<user>`, `/home/`, `/Users/`, session folder names, `[REDACTED]`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` capped at `4 KB`, `factory.thinking` capped at `2 KB`, every other text capped at `64 KB`, `truncated` = `true`, `factory.attr.truncated_fields`, and `factory.attr.<name>.original_bytes`.
+  - *Traces (`R3.AC8`):* one trace per item (`factory.item` root), non-item records in the trace of the round (`factory.round` root), each `agent.turn` of an item links to the trace of the round, `agent.session` links to the `herdr agent prompt` tool call that dispatched it, every span carries `factory.scope` (`item`, `round`, `integration`), every record carries `factory.round.id`, and every item record carries `factory.item.id`.
+  - *The phase of an item (`R3.AC6`, `R3.AC10`):* folded directly from `board/events.jsonl` at exact event-log timestamps (no `phases.jsonl` or `phases.lock`). `item.phase` spans carry `factory.item.phase`, `factory.item.next_phase`, and `factory.item.phase.entry_seen` = `true`. Session spans carry `factory.item.phase` at span start time; board logs naming an item carry `factory.item.id`, `factory.item.phase`, and the `spanId` of that `item.phase` span.
+  - *What every record carries (`R3.AC6`, `internal/telemetry/docs_test.go`):* `service.version`, `telemetry.sdk.name` (`walden-agentic-factory`), `telemetry.sdk.language` (`go`), `telemetry.sdk.version`, `deployment.environment.name` (`local`), `os.type`, `host.arch`, `factory.base_commit`. Preserves input token accounting (`gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` are parts of `gen_ai.usage.input_tokens`) and `gen_ai.agent.name` as an alias of `agent.name`.
+  - *What is exported (`R3.AC9`, `R6.AC9`):* table `| Name | Kind | Written by | Trace |` listing all 38 exported records (11 spans, 11 logs, 16 metrics), each `Written by` naming only Go commands/sources (`bin/factory lock`, `bin/factory approve`, `bin/factory preflight`, `bin/factory notify`, `bin/factory agents`, `bin/factory close`, `bin/factory telemetry export`, `bin/factory telemetry export --final`, `bin/factory telemetry sample`) and zero mentions of the legacy Python exporter (`scripts/telemetry.py`):
 
     | Name | Kind | Written by | Trace |
     | --- | --- | --- | --- |
     | `lock.run` | span | `bin/factory lock` | the item of its worktree, else the round |
     | `walden.approve` | span | `bin/factory approve` | the item of its worktree, else the round |
     | `delivery.preflight` | span | `bin/factory preflight` | the item of its worktree, else the round |
-    | `item.phase` | span | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item |
-    | `agent.turn` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
-    | `agent.tool_call` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
-    | `agent.compaction` | span | `bin/telemetry.py`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+    | `item.phase` | span | `bin/factory telemetry export`, from `board/events.jsonl` | the item |
+    | `agent.session` | span | `bin/factory telemetry export`, when a session file has ended, and in `--final` | the item of its turns, else the round |
+    | `agent.turn` | span | `bin/factory telemetry export`, from the sessions of pi and Claude Code | the item of the prompt, of a path or of the holder, else the round |
+    | `gen_ai.chat` | span | `bin/factory telemetry export`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
+    | `agent.tool_call` | span | `bin/factory telemetry export`, from the sessions of pi and Claude Code | the trace of its `agent.turn` |
+    | `agent.compaction` | span | `bin/factory telemetry export`, from the sessions of pi and Claude Code | the item of the prompt or of the holder, else the round |
+    | `factory.item` | span | `bin/factory telemetry export --final`; the root of the trace of an item | the item |
+    | `factory.round` | span | `bin/factory telemetry export --final`; the root of the trace of the round | the round |
     | `lock.incident` | log | `bin/factory lock` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
     | `operator.notify` | log | `bin/factory notify` | the round |
     | `agent.lifecycle` | log | `bin/factory agents` | the round |
     | `round.closed` | log | `bin/factory close` | the round |
-    | `operator.question` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | its item when it is an item of `## Items`, else the round |
-    | `operator.decision` | log | a sample of `bin/telemetry.py`, from `board/STATUS.md` | the item of its question, else the round |
-    | `review.finding.opened` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
-    | `review.finding.closed` | log | a sample of `bin/telemetry.py`, from the board of an item | the item |
-    | `retro.signal` | log | a sample of `bin/telemetry.py`, from `RETRO.md` | the round |
-    | `factory.attention` | log | a sample of `bin/telemetry.py`, from `bin/factory status --json` | the round |
-    | `factory.items` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.agents` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.questions.blocking` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.questions.non_blocking` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.lock.held_seconds` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.disk.free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.disk.min_free_gb` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
-    | `factory.attention.count` | metric | a sample of `bin/telemetry.py`, from `bin/factory status --json` | none: a metric has no trace |
+    | `operator.question` | log | `bin/factory telemetry export`, from `board/events.jsonl` | its item when present, else the round |
+    | `operator.decision` | log | `bin/factory telemetry export`, from `board/events.jsonl` | the item of its question, else the round |
+    | `review.finding.opened` | log | `bin/factory telemetry export`, from `board/events.jsonl` | the item |
+    | `review.finding.closed` | log | `bin/factory telemetry export`, from `board/events.jsonl` | the item |
+    | `retro.signal` | log | `bin/factory telemetry export`, from `board/events.jsonl` | the round |
+    | `factory.attention` | log | `bin/factory telemetry sample`, from live status | the round |
+    | `factory.git.commit` | log | `bin/factory telemetry export`, from the worktrees of the factory | the item of its worktree, else the round |
+    | `factory.items` | metric | `bin/factory telemetry export`, from `board/events.jsonl` | none: a metric has no trace |
+    | `factory.agents` | metric | `bin/factory telemetry sample`, from live status | none: a metric has no trace |
+    | `factory.questions.blocking` | metric | `bin/factory telemetry export`, from `board/events.jsonl` | none: a metric has no trace |
+    | `factory.questions.non_blocking` | metric | `bin/factory telemetry export`, from `board/events.jsonl` | none: a metric has no trace |
+    | `factory.lock.held_seconds` | metric | `bin/factory telemetry sample`, from live status | none: a metric has no trace |
+    | `factory.disk.free_gb` | metric | `bin/factory telemetry sample`, from live status | none: a metric has no trace |
+    | `factory.disk.min_free_gb` | metric | `bin/factory telemetry sample`, from live status | none: a metric has no trace |
+    | `factory.attention.count` | metric | `bin/factory telemetry sample`, from live status | none: a metric has no trace |
+    | `factory.lock.wait.duration` | metric | `bin/factory telemetry export`, from `lock.run` spans | none: a metric has no trace |
+    | `factory.lock.held.duration` | metric | `bin/factory telemetry export`, from `lock.run` spans | none: a metric has no trace |
+    | `factory.code.lines_added` | metric | `bin/factory telemetry export`, from `factory.git.commit` logs | none: a metric has no trace |
+    | `factory.code.lines_deleted` | metric | `bin/factory telemetry export`, from `factory.git.commit` logs | none: a metric has no trace |
+    | `factory.code.files_changed` | metric | `bin/factory telemetry export`, from `factory.git.commit` logs | none: a metric has no trace |
+    | `gen_ai.client.token.usage` | metric | `bin/factory telemetry export`, from session files | none: a metric has no trace |
+    | `gen_ai.client.operation.duration` | metric | `bin/factory telemetry export`, from session files | none: a metric has no trace |
+    | `factory.cost.usd` | metric | `bin/factory telemetry export`, from session files | none: a metric has no trace |
 
-    A log's name is its attribute `event.name`. Each row holds one name. A sample is taken by `bin/telemetry.py --sample`, and by the daemon when it starts and at each sample interval.
-  - *Files on the machine.* A table with the header `| File | What it is for |`, one row per file of `state/telemetry/`: `events.jsonl`, `cursors.json`, `cursors.json.bad`, `lifecycle.json`, `lifecycle.json.bad`, `last.json`, `daemon.pid`, `daemon.log`, `daemon.lock`, `export.lock`, `sample.lock`. That `events.jsonl` grows for the life of the factory, and that nothing in that folder is sent but what the records hold (`R3.AC10`).
-- **`references/agent-clis.md`**: in section 2, after the line on sessions, that `bin/telemetry.py` reads the folder of the factory under `~/.pi/agent/sessions/` while telemetry is enabled, and only reads it (`R3.AC11`); in section 3, that it reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set (`R3.AC12`).
-- **`CHANGELOG.md`**: describes `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT` under `## [Unreleased]` or under a numbered entry (`R3.AC13`, `R3.AC14`).
+  - *Files on the machine (`R3.AC10`):* table `| File | What it is for |` naming the 13 files kept by `bin/factory telemetry` under `state/telemetry/`: `events.jsonl`, `cursors.json`, `cursors.json.bad`, `commits.txt`, `lifecycle.json`, `lifecycle.json.bad`, `lifecycle.lock`, `last.json`, `daemon.pid`, `daemon.log`, `daemon.lock`, `export.lock`, and `sample.lock`. `phases.jsonl` and `phases.lock` are removed from both prose and table.
+- **`references/agent-clis.md` (`R3.AC11`, `R3.AC12`):** updates only the two `Telemetry.` bullets (pi: `bin/factory telemetry` reading `~/.pi/agent/sessions/`; Claude Code: `bin/factory telemetry` reading `~/.claude/projects/` or `$CLAUDE_CONFIG_DIR/projects/`).
 
-Every text follows `assets/factory/skills/technical-writing/SKILL.md` and `assets/factory/skills/unslop/SKILL.md` (`NFR5`), names no vendor and no address but a loopback address or a placeholder (`NFR4`).
+Every edited text follows `assets/factory/skills/technical-writing/SKILL.md` and `assets/factory/skills/unslop/SKILL.md` (`NFR5`) and contains no vendor name, real token, user path, or non-loopback address (`NFR4`, `C6`).
 
-### The checks of `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`, `R3`, `R4`)
+### Lint checks (`tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`)
 
-Two Python blocks, run like the others of the file (`python3 -`, a heredoc, output in `$SCRATCH`), after the check of the `bin/` names. Each prints one line per check, `ok<TAB><name>` or `FAIL<TAB><name><TAB><detail>`; `lint.sh` turns each line into `pass` or `fail` of `tests/lib.sh`, detail under the name. Each name ends with `(otel-docs-and-integration-tests <criterion>)`.
+**`tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`, `R3`, `R4`, `C7`):**
 
-*The documents* are the files of the `documents` array that `lint.sh` already builds (`SKILL.md`, `references/`, all of `assets/`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` when they exist), every regular file below a folder of it, read as UTF-8 with `errors="replace"`. That array holds the templates too: the files of `assets/factory/`.
+1. **Shared `LINT_FACTORY` build:** move the `LINT_FACTORY` resolution block (building `./cmd/factory` into `"$SCRATCH/factory"` with `GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0` when `[ -d cmd/factory ]`, else falling back to `./scripts/factory` when executable) above the telemetry block so both telemetry checks and the agent CLI kinds check reuse one binary without rebuilding.
+2. **No dependency on `scripts/telemetry.py` (`C7`):** replace `if [ -f scripts/telemetry.py ]; then` with `if [ -f internal/telemetry/config.go ] || [ -f scripts/telemetry.py ]; then`. Pass `"$LINT_FACTORY"` as `sys.argv[1]` to the Python check block.
+3. **Reading settings from Go source (`R4.AC1`, `R4.AC2`, `R1.AC2`, `C7`):** `settings_of_source()` checks `internal/telemetry/config.go` first, locating `func ReadSettings(` and extracting unique `values["((?:FACTORY_)?OTEL_[A-Z0-9_]+)"]` string literals in source order (zero execution, zero bytecode). Only when `internal/telemetry/config.go` is absent (older trees) does it fall back to AST-parsing `SETTINGS` from `scripts/telemetry*.py`.
+4. **Checking `bin/factory telemetry` subcommands and options (`R4.AC3`):**
+   - `telemetry_usage(factory_bin)` runs `[factory_bin, "telemetry", "--help"]` (with all eight OTel settings unset by `tests/lib.sh`) and parses subcommand names from lines matching `^\s+telemetry\s+([a-z][a-z0-9-]*)\b` (`daemon`, `export`, `sample`, `status`, `stop`).
+   - For each subcommand `sub`, it runs `[factory_bin, "telemetry", sub, "--help"]` and collects `set(re.findall(r"--[a-z][a-z-]*", out)) | {"--help", "-h"}` into `SUBCMD_OPTIONS[sub]`. Top-level options permitted immediately after `bin/factory telemetry` without a subcommand are `{"--help", "-h"}`.
+   - For every occurrence of `bin/factory telemetry` in every file of `DOCS`, slice `rest` up to the first of `` ` ``, `bin/`, `;`, `,`, `.` followed by space or EOL, `)`, or EOL. Strip optional brackets `[` and `]` around tokens (such as `[--final]`).
+     - Empty `rest` (bare `` `bin/factory telemetry` `` or `bin/factory telemetry, then bin/factory status --json`) passes.
+     - If the first token does not start with `-` and is not a `<...>` placeholder, verify it is in `SUBCMD_OPTIONS`; if not, fail with `<file>: <token>` (catching `bin/factory telemetry bogus`). Then verify every `--?[A-Za-z][A-Za-z0-9-]*` flag in the remaining tokens is in `SUBCMD_OPTIONS[subcmd]`; if not, fail with `<file>: <option>` (catching `bin/factory telemetry export --flush` or a valid flag on the wrong subcommand).
+     - If the first token starts with `-`, verify every flag in `rest` is in `{"--help", "-h"}`.
+5. **Unchanged Block 1 rules:** `R4.AC1` (`(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])`), `R4.AC2`, `R1.AC2`, `R4.AC4` (loopback `127.0.0.1`, `localhost`, `::1` or `<...>` placeholder), and `R4.AC5` (`not name.startswith("factory-") and not re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name) and name not in named`).
+6. **Updated Block 2 checks:**
+   - `R3.AC1`: row starting `` | `bin/factory` | `` in `SKILL.md` Scripts table holds `telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, and `telemetry sample`.
+   - `R3.AC6`: `references/running.md` section 11 holds `bin/factory agents up`, `bin/factory telemetry daemon`, `bin/factory telemetry export`, `--final`, `bin/factory telemetry sample`, `bin/factory telemetry status`, `bin/factory status`, `bin/factory telemetry stop`, `bin/factory close`, and `board/events.jsonl`, and matches `re.search(r"`telemetry\.sdk\.language`[^.\n]*`go`", RUNNING)` (tying `telemetry.sdk.language` directly to `` `go` `` rather than a bare substring `"go"`, which matches prose such as "records go to" even when `telemetry.sdk.language` is still `python`).
+   - `R3.AC9`: catalog table `| Name | Kind | Written by | Trace |` has unique backticked names, kinds in `("span", "log", "metric")`, non-empty `Written by`, and no legacy Python telemetry script name in `Written by` (constructed in `tests/lint.sh` as `"bin/" + "telemetry.py"` so `tests/lint.sh` carries no literal retired `bin/` path after `E` removes `scripts/telemetry.py`).
+   - `R3.AC10`: files table `| File | What it is for |` has non-empty rows for `events.jsonl`, `cursors.json`, `lifecycle.json`, `lifecycle.lock`, `commits.txt`, `last.json`, `daemon.pid`, `daemon.log`, `daemon.lock`, `export.lock`, and `sample.lock`, and neither `phases.jsonl` nor `phases.lock` appears in the table.
+   - `R3.AC11`: `## 2. pi` of `references/agent-clis.md` holds `bin/factory telemetry` and `~/.pi/agent/sessions/`.
+   - `R3.AC12`: `## 3. Claude Code` of `references/agent-clis.md` holds `bin/factory telemetry`, `~/.claude/projects/`, and `CLAUDE_CONFIG_DIR`.
+   - `R3.AC13`: an entry of `CHANGELOG.md` (split on `^## \[`) holds `OTEL_EXPORTER_OTLP_ENDPOINT` and either `bin/factory telemetry` or the historical 0.3.0 script name (constructed in `tests/lint.sh` as `"bin/" + "telemetry.py"` so `tests/lint.sh` stays preflight-clean after `E`) (`C8`).
+   - `R3.AC14` and `NFR5`: preserved unchanged.
 
-**Block 1: what the documents name.**
+**`tests/lint.test.sh` (`R4.AC6`, `C7`):**
+- `copy()` copies `internal/telemetry/config.go` into `"$TREE/internal/telemetry/config.go"` (when present in `$SKILL`), without copying `cmd/factory` so `lint.sh` keeps using the prebuilt `"$TREE/scripts/factory"` binary.
+- `R4.AC1`: preserves foreign variable (`**OTEL_EXPORTER_OTLP_TRACES_ENDPOINT**`) and star-family contrast (`OTEL_EXPORTER_OTLP_*`), and adds a `C7` case that removes `"$TREE"/scripts/telemetry*.py`, adds `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to `README.md`, and verifies `tests/lint.sh` still fails on `R4.AC1` naming the variable without `scripts/telemetry.py`.
+- `R4.AC3`: tests `bin/factory telemetry export --flush` (caught, names `--flush`), `bin/factory telemetry bogus` (caught, names `bogus`), and contrast `Run bin/factory telemetry, then bin/factory status --json.` (passes `R4.AC3`).
+- `R4.AC2`, `R4.AC4`, `R4.AC5`, Block 2 (`R3.AC4`), `R3.AC13`, and `NFR5` cases remain intact.
 
-- *The settings* are read from `scripts/telemetry.py` and its modules without running them: `ast.parse` of `scripts/telemetry.py`, then of each `scripts/telemetry_*.py` in sorted order, the first top-level assignment `SETTINGS = (...)`, `ast.literal_eval` of its value. No import, so no bytecode. When none holds that assignment, the block fails with a line that says so (`R4.AC1`, `R4.AC2`, `R1.AC2`; revision `telemetry-modules`, `C7`).
-- *The usage* is the output of `python3 -B scripts/telemetry.py --help`, with the eight settings unset (`tests/lib.sh` unsets them). Its options are the words `--[a-z][a-z-]*` it holds, plus `--help` and `-h`. `--help` writes nothing (`otel-core-and-exporter`, "Command line"). A run that fails fails the block.
+**`tests/formats.test.sh` (`C5`):**
+- Adds `| telemetry` to the group-command `case ${words[0]} in` (`item | review | finding | merge | log | worktree | agents | delivery | telemetry`) so backticked `bin/factory telemetry <subcmd>` references in the updated docs are validated as two-word subcommands against `bin/factory telemetry <subcmd> --help`.
 
-| Check | Rule | Fails with |
+### Go setup tests (`internal/setup/otel_docs_test.go`: `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2`)
+
+A new test file `internal/setup/otel_docs_test.go` compiles `./cmd/factory` into `t.TempDir()` once per test helper and runs `setup.Run` with `Executable: binPath` (zero Python execution; existing `round_test.go` tests stay untouched until `E` revises `factory-setup`):
+
+- `TestOtelDocs_R1_AC1_DefaultDisabled`: unsets all eight OTel env vars (via `unsetEnvForTest` / scrubbed `cmd.Env`), creates a round via `setup.Run(ModeRound)`, runs `<dir>/bin/factory telemetry status`, asserts exit 0, output contains `disabled` and `OTEL_EXPORTER_OTLP_ENDPOINT`, and `<dir>/state/telemetry` does not exist.
+- `TestOtelDocs_R1_AC3_TemplateUncommentEnables`: unsets all eight OTel env vars (via `unsetEnvForTest` / scrubbed `cmd.Env`, so caller shell env never shadows `factory.env`), starts `telemetrytest.NewCollector(t)`, reads the `# OTEL_EXPORTER_OTLP_ENDPOINT=...` line from `assets/factory/factory.env`, strips the leading `#` and replaces its value with `col.URL`, appends it to `<dir>/factory.env`, runs `<dir>/bin/factory telemetry status`, asserts exit 0, output contains `enabled` and `col.URL`.
+- `TestOtelDocs_R2_AC1_InitCopiesExecutableFactoryWithTelemetry`: creates a round via `setup.Run(ModeRound)`, asserts `<dir>/bin/factory` exists with execute bit (`mode&0o111 != 0`), and runs `<dir>/bin/factory telemetry --help`, asserting exit 0 and stdout lists `export`, `status`, `daemon`, `stop`, and `sample`.
+- `TestOtelDocs_R2_AC2_UpdateScriptsRestoresFactory`: removes `<dir>/bin/factory`, runs `setup.Run(ModeRound, UpdateScripts: true)`, asserts `<dir>/bin/factory` is restored executable and `<dir>/bin/factory telemetry --help` lists all five subcommands.
+
+### Go template-contract tests (`internal/cli/telemetry_formats_test.go`: `R5.AC1` to `R5.AC8`)
+
+All eight `R5` criteria run in Go against `telemetrytest.NewCollector(t)` in isolated scratch factories with zero Python execution (`NFR1`, `NFR2`). Expected trace IDs are computed independently inside the test file with `crypto/sha256` from the published formulas (`sha256("walden-agentic-factory/round\x00" + realFactory + "\x00" + roundName)[:16]`, `sha256("trace\x00" + rid + "\x00" + item)[:32]`), never calling `internal/telemetry` ID functions (`NFR3`).
+
+| Test | Stimulus | Observation in `telemetrytest.Collector` |
 | --- | --- | --- |
-| `R4.AC1` | each match of `(?<![A-Za-z0-9_])(?:FACTORY_)?OTEL_[A-Z0-9_]*[A-Z0-9](?![A-Za-z0-9_])` in a document is a setting. A family such as `OTEL_EXPORTER_OTLP_*` or `OTEL_*` matches nothing: the match must end with a capital or a digit that no `_` follows. A name in bold, `**OTEL_…**`, matches | `<file>: <name>` for each |
-| `R4.AC2` | each setting is named in `assets/factory/factory.env` | `<name>` for each missing |
-| `R1.AC2` | in that template, each line that names a setting starts with `#`, and each setting has exactly one line `^#\s*NAME=` | `<line number>: <line>` |
-| `R4.AC3` | for each `bin/telemetry.py` in a document, the text after it up to the first of: a `` ` ``, another `bin/`, a `;`, a `,`, a `.` followed by a blank or the end of the line, the end of the line. Each match of `(?<![A-Za-z0-9_-])--?[A-Za-z][A-Za-z0-9-]*` there is an option of the usage. So `bin/telemetry.py, then bin/factory status --json` checks no option of `bin/factory status` | `<file>: <option>` for each |
-| `R4.AC4` | each `OTEL_EXPORTER_OTLP_ENDPOINT` followed by `=` gives a value: the text between quotes when one follows, the text up to the matching `>` when `<` follows, otherwise the text up to a blank, a `` ` `` or the end of the line, without the `.`, `,`, `;`, `:` and `)` that end it, so `http://localhost:4318.` at the end of a sentence is `http://localhost:4318`. It is empty, or a placeholder `<…>`, or a URL whose `urlsplit(...).hostname` is `127.0.0.1`, `localhost` or `::1` | `<file>: <value>` for each |
-| `R4.AC5` | each file of `scripts/` whose name does not start with `factory-` and does not match `^telemetry_[a-z0-9_]+\.py$` (a module of `bin/telemetry.py`) is the first cell of a row of the table under `## Scripts` of `SKILL.md`, written `` `bin/<name>` `` | `<name>` for each |
+| `TestOtelDocs_R5_AC1_RolePromptAttribution` | extract the spec prompt from `assets/factory/roles/orchestrator.md`, substitute `<id>`=`A1` and `<feature>`=`feat-a`, write a pi session under scratch `HOME/.pi/agent/sessions/--<slug>--/`, run `bin/factory telemetry export` | `agent.turn` and `gen_ai.chat` spans have computed `traceId(A1)` and `factory.item.source` = `prompt` |
+| `TestOtelDocs_R5_AC2_AskQuestionLog` | `bin/factory ask --item A1` (question 1) and export | one `operator.question` log with `operator.question.number` = `"1"` and `traceId(A1)` |
+| `TestOtelDocs_R5_AC3_DefaultQuestionLog` | `bin/factory ask --item A1` non-blocking with `default` set and export | `operator.question` log with `operator.question.by_default` = `true` |
+| `TestOtelDocs_R5_AC4_DecisionWaitSeconds` | `cli.Run` `ask` with injected clock `2026-11-20T10:00:00Z` and `answer` with injected clock `2026-11-20T16:00:00Z` (no `--changed`), then export | `operator.decision` log with `wait_seconds` = `21600` and `operator.decision.outcome` = `as recommended` |
+| `TestOtelDocs_R5_AC5_ReviewFindingLog` | `bin/factory review submit A1` with finding `0.1`, severity `minor`, owner `t-implementer`, then export | `review.finding.opened` log with `review.finding.id`=`0.1`, `.severity`=`minor`, `.owner`=`t-implementer`, `.state`=`open` |
+| `TestOtelDocs_R5_AC6_SignalLog` | `bin/factory signal` as `t-spec` with `--source board/A1`, then export | `retro.signal` log with `retro.who`=`t-spec` and `retro.source`=`board/A1` |
+| `TestOtelDocs_R5_AC7_AllStatusTemplatePhases` | parse `Phases:` from `assets/factory/board/STATUS.md`, build a canonical `board/events.jsonl` placing one item in each phase (verified by `bin/factory log verify`), export | `factory.items` points include every phase from the template with `_` for space and none `other` |
+| `TestOtelDocs_R5_AC8_LockWorktreeTrace` | `bin/factory lock fmt -- true` run in `wt/app/feat-a` owned by `A1`, then export | `lock.run` span has computed `traceId(A1)` |
 
-**Revision `telemetry-modules` (round `wf-r3`).** The code of `bin/telemetry.py` is in fifteen modules, `scripts/telemetry_*.py`, which the row of `bin/telemetry.py` names together. Today the check of `R4.AC5` leaves out every name that starts with `telemetry_` (`tests/lint.sh`, `not name.startswith("telemetry_")`), so an unlisted `scripts/telemetry_extra.sh` passes. The revision replaces that test with the pattern of the table above, `re.fullmatch(r"telemetry_[a-z0-9_]+\.py", name)`, the definition of a module in the requirements. The comment after the check says the same. `tests/lint.test.sh` gains the two cases of the table below, closed by one line printed only when both held, `ok    exactly the modules of bin/telemetry.py are exempt (otel-docs-and-integration-tests R4.AC5)`, so that one proof step reads them (round 0, findings 3.2 and 3.4). `tests/lint.sh` and `tests/lint.test.sh` are the only files changed (`C7`).
+### Go end-to-end round tests (`internal/cli/telemetry_round_test.go`: `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6`)
 
-**Block 2: what the documents say.** One check per criterion. A word is matched without regard to case, a name in backticks exactly. *The telemetry section* is the text of `references/running.md` from the `## ` heading that holds `telemetry` to the next `## ` heading. A check of `README.md` or `CHANGELOG.md` is not run when the file does not exist, as the other checks of those pages.
+Compiles `./cmd/factory` once into a scratch directory and drives the exact 10-step round of the requirements across three isolated modes against `telemetrytest.NewCollector(t)` (zero Python execution, loopback `127.0.0.1` only, scratch `HOME`, `CLAUDE_CONFIG_DIR`, `LOCK_DIR`, `TZ=UTC`, proxy vars cleared, `NO_PROXY=127.0.0.1`, fake `herdr`, fake `walden`, fake `osascript`/`notify-send`):
 
-| Check | What is checked |
-| --- | --- |
-| `R1.AC4` | `assets/factory/PLAN.md` has one line with `OTEL_EXPORTER_OTLP_ENDPOINT`, `FACTORY_OTEL_CAPTURE` and a placeholder `<…>` |
-| `R1.AC5` | a list item under `## Decisions reserved to the operator` of that template holds `telemetry`, `full`, `collector` and `machine` |
-| `R1.AC6` | the text under `### Round C` of `references/interview.md` holds `telemetry`, `collector` and `FACTORY_OTEL_CAPTURE` |
-| `R3.AC1` | a row of the Scripts table starts with `` | `bin/telemetry.py` | `` and holds `--once`, `--daemon`, `--stop`, `--status`, `--sample` |
-| `R3.AC2` | a paragraph of `SKILL.md` holds `OTEL_EXPORTER_OTLP_ENDPOINT`, `operator` and a link `](references/running.md` |
-| `R3.AC3` | `README.md` has a `## ` heading that holds `telemetry`; its section holds `OTEL_EXPORTER_OTLP_ENDPOINT`, `FACTORY_OTEL_CAPTURE`, `metadata`, `full` and a link `](references/running.md` |
-| `R3.AC4` | the settings table of the telemetry section has a row for each setting, each cell not empty |
-| `R3.AC5` | a sentence of the section holds `factory.env` and `environment` |
-| `R3.AC6` | the section holds `bin/factory agents up`, `--status`, `bin/factory status`, `--stop` and `bin/factory close` |
-| `R3.AC7` | the section holds `full`, `[REDACTED]`, `64 KB` and `truncated` |
-| `R3.AC8` | the section holds `factory.round.id`, `trace of the round` and `link` |
-| `R3.AC9` | the catalog table has at least one row; each row has one name in backticks, a kind of `span`, `log` or `metric`, and a Written by cell not empty; no name is in two rows |
-| `R3.AC10` | the files table has rows for `events.jsonl`, `cursors.json` and `lifecycle.json`, each with its second cell not empty |
-| `R3.AC11` | the text of `## 2. pi` of `references/agent-clis.md` holds `bin/telemetry.py` and `~/.pi/agent/sessions/` |
-| `R3.AC12` | the text of `## 3. Claude Code` holds `bin/telemetry.py`, `~/.claude/projects/` and `CLAUDE_CONFIG_DIR` |
-| `R3.AC13` | an entry of `CHANGELOG.md`, the text from one `## [` heading to the next, holds `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`; the entries are read in the order of the file, `## [Unreleased]` first (revision `changelog-release`) |
-
-These checks see words, not meaning. Whether a row says what a setting changes, or a sentence says that the environment wins, is read by the reviewer at code review (`NFR5`). `R3.AC14` is the check of the version that `lint.sh` already has (`tests/lint.sh`, the block after "The version of the skill is written twice"): it compares the `version:` of `SKILL.md` with the first `## [<number>]` heading of `CHANGELOG.md` and prints the number it found, so it names no fixed number. It stays as it is.
-
-**Revision `changelog-release` (round `wf-r3`).** Today the check of `R3.AC13` reads only the text under `## [Unreleased]` (`tests/lint.sh`, the block that sets `CHANGES`), so the release of the round, which leaves that entry empty, fails it. The revision splits `CHANGELOG.md` at each line that starts with `## [`, and `CHANGES` becomes the text of the first entry, in the order of the file, that holds both `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`. When no entry holds both, `CHANGES` is empty and the check fails with the line `no entry of CHANGELOG.md names bin/telemetry.py and OTEL_EXPORTER_OTLP_ENDPOINT`. Its descriptive line becomes `CHANGELOG.md describes the telemetry under Unreleased or a numbered entry`, so that a proof can tell the revised check from the old one; the closing line `criterion holds (otel-docs-and-integration-tests R3.AC13)` does not change. The check of `NFR5` already reads `CHANGES` as "the `CHANGELOG.md` entry" of the telemetry texts, so after the revision it reads the entry that describes the telemetry, wherever that entry is, and not an empty `## [Unreleased]`. That part has its own case in `tests/lint.test.sh` (round 0, finding 0.1): a lint that kept giving `NFR5` the text under `## [Unreleased]` would, after a release, read no changelog text and still pass, because the check of `NFR5` leaves out a text that is empty (`if CHANGES:`). `tests/lint.sh` and `tests/lint.test.sh` are the only files of the checks that change (`C8`).
-
-### The release of the round (revision `changelog-release`)
-
-The round releases the skill as `0.3.0` (decision 44 of round `wf-r3`). The section "A release" of `CONTRIBUTING.md` lists the places of a version: three files, and the tag. The release changes those three files, and the example of `README.md` that names a tag (round 0, finding 0.4):
-
-- `SKILL.md`: `version: "0.3.0"` in the front matter;
-- `CHANGELOG.md`: a heading `## [0.3.0] - <the day of the release>` right under `## [Unreleased]`, so that every entry of `## [Unreleased]` is under it and `## [Unreleased]` stays, empty. The day is that of the commit of the release, as each earlier entry carries the day of its tag; if the tag falls on a later day, the heading gets that day, in one edit (round 0, finding 0.3);
-- `scripts/telemetry_core.py`: `VERSION = "0.3.0"`, which `otel-core-and-exporter#R2.AC12` holds equal to `SKILL.md` (`tests/telemetry.test.sh`);
-- `README.md`, not a place that "A release" lists: the example tag of "install one version" becomes `v0.3.0`, the version that the tag of the release will name.
-
-The tag and the GitHub release are not files of the repository: the operator's assistant makes them after the merge (PLAN.md, Goal). The release is the last change before the final verify of the round, after the change of the checks above, so that `tests/lint.sh` passes on every commit.
-
-### The cases of `tests/lint.test.sh` (`R4.AC6`)
-
-Each case uses the file's own `copy` and `caught`, and names its criterion with the same marker:
-
-| Case | Break | Lint fails on | And names |
+| Mode | `factory.env` | Collector behavior | Criteria |
 | --- | --- | --- | --- |
-| `R4.AC1` | `README.md` names `**OTEL_EXPORTER_OTLP_TRACES_ENDPOINT**`, in bold | block 1, `R4.AC1` | the variable |
-| `R4.AC1`, contrast | `README.md` names `OTEL_EXPORTER_OTLP_*` | no line of `R4.AC1` | — |
-| `R4.AC2` | the template loses its line of `OTEL_EXPORTER_OTLP_TIMEOUT` | `R4.AC2` | the variable |
-| `R4.AC3` | `references/running.md` writes `bin/telemetry.py --flush` | `R4.AC3` | `--flush` |
-| `R4.AC3`, contrast | `references/running.md` writes `Run bin/telemetry.py, then bin/factory status --json.` | no line of `R4.AC3` | — |
-| `R4.AC4` | `README.md` writes `OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.20:4318`, an address of a documentation range (RFC 5737): no LAN address is written in a tracked file (`C6`) | `R4.AC4` | `README.md` |
-| `R4.AC4`, contrast | `README.md` writes the endpoint as `http://127.0.0.1:4318`, `http://localhost:4318`, `http://[::1]:4318` and `<collector>`, and in a sentence that ends `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318.` | no line of `R4.AC4` | — |
-| `R4.AC5` | an executable `scripts/extra.sh` | `R4.AC5` | `extra.sh` |
-| `R4.AC5`, revision `telemetry-modules` | two executable files that no row names, `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh`: only an anchored pattern catches the second (`re.match` and `str.startswith` let it pass) | `R4.AC5` | `telemetry_extra.sh` and `telemetry_extra.py.sh` |
-| `R4.AC5`, revision `telemetry-modules`, contrast | an executable `scripts/telemetry_extra.py`, which no row names | no line of `R4.AC5` | — |
-| block 2 | `references/running.md` without its telemetry section | the lines of block 2 | — |
-| `R3.AC13`, revision `changelog-release` | `CHANGELOG.md` without its lines that name `OTEL_EXPORTER_OTLP_ENDPOINT`, so that no entry names both words | `R3.AC13` | — |
-| `R3.AC13`, revision `changelog-release`, contrast | two later releases: right under the line `## [Unreleased]`, the lines `## [9.9.9] - 2026-12-07`, `### Fixed`, `- A later fix.` and `## [9.9.8] - 2026-12-06`, and `version: "9.9.9"` in `SKILL.md`; whether the tree is before or after the release of the round, the telemetry is then under a numbered entry that is not the newest | none: the lint passes, with the lines of `R3.AC13` and `NFR5` | — |
-| `NFR5`, revision `changelog-release` | the copy of two later releases, with an em dash written at the end of the first line that names `OTEL_EXPORTER_OTLP_ENDPOINT`: the dash is in the entry of the telemetry, under a numbered entry that is not the newest | `NFR5` | `CHANGELOG.md: an em dash` |
+| `full` | `OTEL_EXPORTER_OTLP_ENDPOINT=<col.URL>`, `FACTORY_OTEL_CAPTURE="full"` | answers 200 | `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4` |
+| `metadata` | `OTEL_EXPORTER_OTLP_ENDPOINT=<col.URL>`, capture unset | pre-queued 500 x HTTP 503 until `bin/factory telemetry export --final` returns; then cleared to 200 and one `bin/factory telemetry export` runs | `R6.AC10`, `R7.AC1` |
+| `off` | no endpoint | listening, answers 200 | `R7.AC5`, `R7.AC6` |
 
-The three cases are closed by one line printed only when all three held, `ok    the telemetry stays described in CHANGELOG.md after a release (otel-docs-and-integration-tests R3.AC13)`, as the cases of `R4.AC5` are. They come after the closing line of `R4.AC6` (`crit R4.AC6 "$all"`) and before `finish`, so that a failure of theirs does not fail the closing line of `R4.AC6` (round 0, finding 0.5). The copy is edited with `awk` into a new file, then moved: no `sed -i` (`NFR1`). The em dash is written by `printf '\342\200\224'`, so no dash is in the source of the test.
+**Pre-E / post-E compatibility:** right after `factory init` creates the scratch factory, the test harness removes any `telemetry*.py` files inside `<scratch>/factory/bin/` if present (globbing `filepath.Join(factoryDir, "bin", "telemetry*.py")`). Before `E` switches `internal/agents/telemetry.go` and `internal/closing/telemetry.go`, this guarantees `bin/factory agents up` and `bin/factory close` never spawn Python; step 1 starts the Go daemon via `bin/factory telemetry daemon --interval 0.2 --sample-interval 60` in `full` mode and `--interval 5 --sample-interval 60` in `metadata` mode (`R6.AC10`), step 10 emits `round.closed` via `bin/factory close`, stops the Go daemon via `bin/factory telemetry stop`, and flushes via `bin/factory telemetry export --final` (expecting exit 0 in `full` mode, and exit 1 `Refuse` in `metadata` mode against HTTP 503 while persisting `cursors.Tree.Final = true` in `state/telemetry/cursors.json`, followed by exit 0 on the post-flip `bin/factory telemetry export`). After `E` switches `agents` and `close` to Go, removing `telemetry*.py` is a no-op and all three telemetry commands are idempotent (`StartDaemon` returns exit 0 if already running, `StopDaemon` returns exit 0 if already stopped, `ExportRoots` checks `RootsSent`).
 
-### `factory-setup` Go tests (`R1.AC1`, `R1.AC3`, `R2`)
+**Decoded payload scanning (`R7.AC1` to `R7.AC4`):** `telemetrytest.Collector` automatically gunzips gzip-encoded request bodies into `req.Body`; all marker, secret, and path assertions marshal and scan `req.Body` (decoded JSON), never raw gzip bytes (`req.RawBody`). Nine markers (`zqcmd71` to `zqresult79`) cover lock command line, notify body, question text, decision text, finding text, signal text, pi prompt, Claude Code tool arguments, and Claude Code tool result. Three secrets (`Bearer`, `ghp_`, `sk-`) are assembled at runtime from split literals so no secret-shaped pattern appears in source code (`C6`).
 
-In stage 3, `tests/init.test.sh` is removed and replaced by Go tests under `internal/setup` (`factory-setup`, approved tasks `3b6c811`, extended by E):
+**Process and timing discipline (`NFR1`, `NFR2`):**
+- `t.Cleanup` records the daemon pid from `bin/factory telemetry daemon` output (and `state/telemetry/daemon.pid`) and kills any lingering process if a step fails early.
+- Step 2's timeout test uses `bin/factory lock r-timeout --run-timeout 1 -- sleep 30` (with stdout redirected so no pipe stays open).
+- Step 7 writes each session file to a sibling temp name and renames it atomically into place, with timestamps strictly after step 6's `item.assigned` (`round0`) so `lifecycle.PhaseResolver` attaches `factory.item.phase = "round_0"`, and includes a trailing user prompt in the Claude Code session so the response completes immediately without waiting for the 60-second idle hold.
+- Step 8 synchronizes on file creation (`$R/held` and `$R/release`), never fixed sleeps.
+- `R6.AC8` checks the daemon pid is dead (`syscall.Kill(pid, 0)` returns `ESRCH`), `telemetry.ProbeDaemon` is false, and `bin/factory telemetry status` reports `daemon: not running` and `pending: events.jsonl 0 bytes`.
+- `R6.AC9` extracts all backticked names from the `| Name | Kind | Written by | Trace |` catalog table of `references/running.md`, verifies every received span name, log `event.name`, and metric name is present, and verifies in a negative contrast check that removing `agent.compaction` from an in-memory copy fails and names `agent.compaction`.
+- `R6.AC10` snapshots `n503 := len(col.Requests())` right after `export --final` fails against 503, asserts `n503 > 0 && n503 < 500`, resets `col.SetStatuses()` to 200, runs `bin/factory telemetry export`, and asserts every `spanId` observed across all requests appears in exactly one request in `col.Requests()[n503:]` and that the 200-answered spans cover all 10 span names of `R6.AC1` plus `factory.round`.
+- `R7.AC5` and `R7.AC6` verify zero requests and no `state/telemetry/` directory (and no daemon lock/pid) when disabled, plus a positive contrast call with the endpoint set that reaches the collector and creates `state/telemetry/events.jsonl`.
 
-- `R1.AC1` and `R1.AC3`: `TestSetup_R2_AC7_` (`./internal/setup`) creates a round via `setup.Run` with every OTel env var unset, verifies `round.Folder.TelemetryEnabled()` is false and `python3 -B bin/telemetry.py --status` reports disabled naming `OTEL_EXPORTER_OTLP_ENDPOINT` without creating `state/telemetry/`, then uncomments the `OTEL_EXPORTER_OTLP_ENDPOINT` line from `factory.env` with a loopback URL and verifies `TelemetryEnabled()` is true and `bin/telemetry.py --status` reports enabled naming that URL.
-- `R2.AC1` and `R2.AC2`: `TestSetup_OtelDocs_R2_AllTelemetryModules` (added by E in `internal/setup` alongside `TestSetup_R2_AC6_`, which checks `telemetry.py` and `telemetry_core.py` after `--update-scripts`) globs `scripts/telemetry_*.py` plus `scripts/telemetry.py`, asserts every file exists executable and byte-equal immediately after initial `factory init` (`R2.AC1`), and removes `bin/telemetry.py` plus a module and verifies `factory init --update-scripts` restores them executable and byte-equal (`R2.AC2`), without `telemetry-hook.sh`.
+### 0.6.0-Python-vs-Go parity proof (`internal/cli/telemetry_parity_test.go` and `internal/cli/testdata/telemetry-parity/`: `R8.AC1` to `R8.AC5`)
 
-### `tests/formats.test.sh` (`R5`)
+**Committed fixture layout (`internal/cli/testdata/telemetry-parity/`):**
 
-A section "The lines that the telemetry reads", before the section of the Repositories table. It turns telemetry on only on its own command lines (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>` of a mock collector of its own), so the sections before and after it run with telemetry disabled. `HERDR_ENV`, `CLAUDE_CONFIG_DIR` and the proxy variables (`http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `all_proxy`) are unset on those lines, `no_proxy` and `NO_PROXY` are `127.0.0.1`, `HOME` is `$SCRATCH/home`, and `TZ=UTC`: a proxy of the person who runs the tests never sees the request to the mock.
+- `round/`: portable recorded round inputs containing zero real paths, zero real secrets, and zero vendor names (`NFR4`, `C6`), and avoiding common host and CI usernames (`runner`, `root`, `admin`, `ubuntu`, `user`, `test`, etc. as whole words of 3 or more characters) in all committed strings because `internal/telemetry/config.go` and `clean.go` redact `user.Current().Username` even when `USER`/`LOGNAME` are scrubbed:
+  - `factory.env` (`ROUND="parity-round"`, `AGENT_PREFIX="t-"`, `REMOTE="origin"`)
+  - `state/origin` (`product-commit: deadbeef1234`)
+  - `state/panes.tsv` and `team.tsv` (mixed pi + Claude Code team)
+  - `board/events.jsonl`: canonical event log (`bin/factory log verify` clean) covering `log.opened`, `item.added` (`A`, `wt/app/feat`), phase transitions (`queued` -> `spec` -> `round_0` -> `implementation`), blocking question 1 + answer (as recommended, whole-minute UTC timestamps), non-blocking default question 2, bare `decision`, `review.round` opening and closing finding `0.1`, and `signal`
+  - `state/telemetry/events.jsonl.tmpl`: spool records (`lock.run` with `wait_ms`/`hold_ms` and `{{SECRET_BEARER}}` + `{{FACTORY}}` placeholders, `lock.incident` carrying the `span_id` of its `lock.run`, `walden.approve`, `delivery.preflight`, `operator.notify`, `agent.lifecycle`, `round.closed`, plus deterministic live machine sample gauges `factory.agents`, `factory.lock.held_seconds`, `factory.disk.free_gb`, `factory.disk.min_free_gb`, `factory.attention.count` and `factory.attention` log)
+  - `sessions/pi/s1.jsonl.tmpl`: pi session with `session`, `session_info`, `Item A:` prompt, thinking (`> 2 KB` for truncation), bash tool call (`> 4 KB` arg and `> 4 KB` error result with exit code 2), skill `read` (`factory.skills.loaded`), `herdr agent prompt t-reviewer` dispatch tool call, `compaction`, and closing prompt (`{{FACTORY}}` and `{{HOME}}` expanded at materialization time)
+  - `sessions/claude/c1.jsonl.tmpl`: Claude Code session carrying `"agentName": "t-reviewer"` on its JSONL records (matching `scripts/telemetry_reader.py` and `internal/telemetry/sessions/reader.go`, so `t-reviewer`'s `agent.session` carries `agent.name`, `agent.role`, `agent.pane`, the dispatch link to the `herdr agent prompt` `agent.tool_call`, and `agent.name` = `"t-reviewer"` on `factory.cost.usd`), an initial prompt without item name whose timestamp falls inside `[start, end]` of the `herdr agent prompt t-reviewer` `agent.tool_call` in `s1.jsonl.tmpl` (satisfying `d.StartNano <= ask.TimeNano && ask.TimeNano <= d.EndNano` so both 0.6.0 Python and Go emit the dispatch link), a `Read` tool call referencing `{{FACTORY}}/wt/app/feat/README.md` (path attribution), a `Bash` tool call (`bin/factory lock ...`, error exit code 1) with `{{SECRET_KEY}}` in result, a follow-up prompt, and `cost-state` (`totalCostUSD: 0.05`)
+  - `git-commit.json`: deterministic commit definition (fixed author/committer name, email, and RFC3339 timestamps, using non-username-colliding author name such as `Parity Bot`) materialized into a scratch bare remote + `wt/app/feat` worktree so the commit SHA, `lines_added`, `lines_deleted`, `files_changed`, and `subject` are identical on Linux and macOS
+- `python-0.6.0/metadata.json` and `python-0.6.0/full.json`: OTLP JSON request arrays captured once during implementation (before `E` removes `scripts/telemetry.py`) on the materialized recorded round in `metadata` and `full` capture using this capture protocol (with `TZ=UTC` set for the entire capture so `scripts/telemetry_board.py#board_time` parses board timestamps in UTC rather than host local time):
+  1. Step Python's clock (`time.time`) to each board checkpoint's event timestamp + 30 s across the matching 0.6.0 generated boards (`board/STATUS.md`, `board/A-feat.md`, `RETRO.md`), including sampling `review.finding.closed` before item `A` leaves `round_0` (so `review.finding.closed` carries `factory.item.phase` = `"round_0"` and its `item.phase` `spanId`) and sampling `implementation` before the session timestamps (so all session spans carry `factory.item.phase`). Right before the final `implementation` checkpoint's `--sample` call (and not before earlier checkpoints where item `A`'s holder differs, nor after `--sample` finishes), materialize `wt/app/feat` from `git-commit.json` so 0.6.0 Python's `_commit_records()` inside `--sample` emits `factory.git.commit` (with `agent.name` = `"t-implementer"`) and derived `factory.code.*` counters matching Go.
+  2. During those `--sample` calls, provide a board-only `bin/factory status --json` shim that emits board-only JSON directly (only `items` and `waiting`, omitting `agents`, `resources`, `disk`, and `attention`, without forwarding `FACTORY_LOW_DISK_GB=bad` to Go's `bin/factory status`), while `scripts/telemetry.py --sample` runs with `FACTORY_LOW_DISK_GB=bad` (so Python omits `factory.disk.min_free_gb`) so live host gauges never collide with the deterministic live-sample records committed in `state/telemetry/events.jsonl.tmpl`.
+  3. After the final `implementation` checkpoint's `--sample` finishes, append the materialized `state/telemetry/events.jsonl.tmpl` spool records and materialize `sessions/pi/s1.jsonl.tmpl` and `sessions/claude/c1.jsonl.tmpl`, then run `scripts/telemetry.py --once` and `--final` against a local collector in `metadata` and `full` capture (with `TZ=UTC`). Because placeholders (`{{SECRET_BEARER}}`, `{{SECRET_KEY}}`, `{{FACTORY}}`, `{{HOME}}`) are expanded before running 0.6.0 Python, the captured JSON holds only `[REDACTED]`, `<factory>`, and `~`, never real secrets or paths (`C6`).
+- `allowed-diffs.json`: data-driven allowlist read by the parity comparator. Each entry holds `id`, `decision`, and `scope`:
+  1. `sdk-language` (decision: `PLAN.md` Goal, operator 2026-12-11): resource attribute `telemetry.sdk.language` (`go` vs `python`).
+  2. `event-log-timestamps` (decision: `PLAN.md` Goal / `design-go-runtime.md` section 12): event-log timestamps vs 1-minute sampling, with mandatory Go-side invariants asserted against `round/board/events.jsonl` on every waived field:
+     - `item.phase` spans (`startTimeUnixNano`, `endTimeUnixNano`, timestamp-derived `spanId`, and `factory.item.phase.entry_seen` = `true` in Go vs `false` on Python's first sampled phase): `compareParity` asserts each Go `item.phase` span has `startTimeUnixNano` and `endTimeUnixNano` equal to the exact `board/events.jsonl` entry/exit event timestamps, `spanId` equal to the independent `PhaseSpanID(roundID, item, entryNano, phase)` formula, and `factory.item.phase.entry_seen` = `true`;
+     - `factory.item` and `factory.round` root spans (`startTimeUnixNano`, `endTimeUnixNano`, because `WidenTree` widens root extents from `item.phase` spans whose timestamps come from `board/events.jsonl` in Go vs sample times in 0.6.0 Python): `compareParity` asserts Go's `factory.item` root extents equal the exact `[min(startTimeUnixNano), max(endTimeUnixNano)]` of Go's non-root spans for item `A`, and Go's `factory.round` root extents equal the exact `[min(startTimeUnixNano), max(endTimeUnixNano)]` of Go's non-root spans across the round;
+     - event-derived gauges (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`: `timeUnixNano` and consecutive-duplicate suppression): `compareParity` asserts every Go data point's `timeUnixNano` equals its exact `board/events.jsonl` event timestamp, and that consecutive-deduplicated value sequences and final values per `(metric, attributes)` match 0.6.0 Python identically;
+     - board logs (`operator.question`, `operator.decision`, `review.finding.opened`, `review.finding.closed`, `retro.signal`: `timeUnixNano`, `observedTimeUnixNano`, timestamp-derived `spanId`, `wait_seconds`, and `review.finding.resolution_seconds`): `compareParity` asserts every Go board log has `timeUnixNano == observedTimeUnixNano` equal to its exact `board/events.jsonl` event timestamp, `spanId` equal to its Go `item.phase` `spanId` when item-scoped, `operator.decision` `wait_seconds` equal to the exact `answered - asked` whole seconds from `board/events.jsonl` (matching 0.6.0 Python on whole-minute UTC timestamps), and `review.finding.closed` `review.finding.resolution_seconds` equal to the exact `closed - opened` whole seconds from `board/events.jsonl` (matching 0.6.0 Python under uniform +30 s stepping).
 
-1. `board/events.jsonl` is written first as a valid canonical event log covering all 10 phases of the `Phases:` line of `assets/factory/board/STATUS.md` (`A1` in `spec`, and `P1`..`P9` in `queued`, `preparation`, `reproduction`, `round 0`, `implementation`, `review`, `ready`, `integrated`, `delivered` — using a canonical `delivery.merged` JSONL event for `delivered`, with the `delivered` item's `merge.done` before `delivery.merged` and the `integrated` item's `merge.done` after `delivery.merged`), and verified read-only with `bin/factory log verify`. Then `board/STATUS.md` is written from the template (so `bin/factory` does not overwrite the template lines of `R5.AC2`–`R5.AC4`, while `bin/factory status --json` reads `board/events.jsonl` and `scripts/telemetry_board.py` reads the template-filled `board/STATUS.md`): under `## Items`, one item per phase of the template's `Phases:` line, item `A1` in `spec` with the Feature cell taken from the template (`<name> (Walden: <feature>, revision)` filled with `feat-a`, as the section on the Feature cell does), the other items `P1`, `P2`, … in the other phases; under Decisions, Blocking and Non-blocking, the decision, question and default lines taken from the template with the `given` helper, filled as that section fills them (question 8 of `A1`, choice 9 of `A1`, decision of question 7 asked `2026-11-20 10:00` and decided `2026-11-20 16:00`).
-2. `board/A1-feat-a.md` from `board/_ITEM.md`, with the finding row taken from the template and filled `1.2`, `minor`, `t-implementer`, `open` (the `row` and `put` helpers). `RETRO.md` gets, under `## Signals`, the line given by the template, filled with `2026-11-20 18:00`, `t-spec`, a fact and `board/A1`.
-3. A pi session under `$SCRATCH/home/.pi/agent/sessions/--<the factory path, "/" as "-">--/`: a `session` line, a prompt that is the spec agent's prompt of `$F/roles/orchestrator.md` (the text between the quotes after `herdr agent prompt t-spec "`), with `<id>` as `A1` and `<feature>` as `feat-a`, and an assistant response after it.
-4. `bin/factory lock fmt -- true` in `$WT`.
-5. `bin/telemetry.py --sample`, then `bin/telemetry.py --once`; the checks read the requests of the mock.
+**Open Question 3 (`operator.question.text` and `operator.decision.text` in `full` capture):**
+Premise verification of 0.6.0 `scripts/telemetry.py` against integrated Stage-4 Go found one difference not decided by the Goal, in `full` capture only (`metadata` capture matches 100%): 0.6.0 Python parsed rendered Markdown bullets from `board/STATUS.md` into `operator.question.text` (`"for operator: Which format? Options: ..."` / `"for assistant: Which name? Decided by default: foo."`) and `operator.decision.text` (`"question 1 (asked YYYY-MM-DD HH:MM): A (as recommended)"`), whereas Go (`internal/telemetry/lifecycle/events.go`, implementing `factory-metrics-and-lifecycle` R5.AC6 and R5.AC12) reads `board/events.jsonl` directly and sends `data.question` (`"Which format?"`) and `data.answer` (`"A"`). Question 3 asks the operator whether to keep Go's structured event text (Option A) or restore the 0.6.0 Markdown strings in `factory-metrics-and-lifecycle` (Option B). Because the parity comparator reads `allowed-diffs.json` as data, this design does not choose between Option A and Option B and does not change when Question 3 is answered:
+- Under **Option A**, one entry naming `operator.question.text` and `operator.decision.text` (and citing the operator's decision on Question 3) is added to `allowed-diffs.json` alongside a small requirements revision to `R8.AC3`.
+- Under **Option B**, `internal/telemetry/lifecycle/events.go` is updated in `factory-metrics-and-lifecycle` so Go matches 0.6.0 byte-for-byte, `allowed-diffs.json` stays at the two entries above, and `R8.AC3` stays unchanged.
 
-The `bin/factory` command-checking loop in `tests/formats.test.sh` also adds `worktree | agents | delivery` to its two-word subcommand `case` statement, accepts bare group commands (when `words[1]` is empty or an alternation token such as `bin/factory agents` in `references/running.md`) by verifying `^usage: factory <group> <command>` instead of rejecting `^commands:$` (while still verifying concrete two-word subcommands have no `^commands:$`), and stops extracting `--<option>` tokens at bare `--` so arguments of a wrapped command in `bin/factory lock <res> -- <cmd>` are not checked against `factory lock --help`.
-
-| Criterion | Observed in what the mock received |
-| --- | --- |
-| `R5.AC1` | the `agent.turn` span has the `traceId` of `A1` and `factory.item.source` = `prompt` |
-| `R5.AC2` | one `operator.question` log with `operator.question.number` = `8` and the `traceId` of `A1` |
-| `R5.AC3` | the `operator.question` log of number `9` has `operator.question.by_default` = `true` |
-| `R5.AC4` | one `operator.decision` log with `wait_seconds` = `21600` and `operator.decision.outcome` = `as recommended` |
-| `R5.AC5` | one `review.finding.opened` log with `review.finding.id` `1.2`, `.severity` `minor`, `.owner` `t-implementer`, `.state` `open` |
-| `R5.AC6` | one `retro.signal` log with `retro.who` = `t-spec` and `retro.source` = `board/A1` |
-| `R5.AC7` | for each phase of the template's list, a `factory.items` point whose `factory.item.phase` is that phase with `_` for a space |
-| `R5.AC8` | the `lock.run` span has the `traceId` of `A1` |
-
-The trace identifiers are computed by the test with `hashlib`, from the formulas of `otel-core-and-exporter` ("Identifiers"): the round from the real path of `$F` and its `ROUND`, the item from the round. Each check ends its name with the marker of its criterion. The section reads the requests with a short inline Python, as `tests/telemetry.test.sh` does.
-
-### `tests/telemetry-round.test.sh` (`R6`, `R7`)
-
-A new file in the frame of `tests/telemetry.test.sh`: `bash tests/telemetry-round.test.sh <criterion> …` runs only the named criteria and fails on an unknown name; one function per criterion; each check ends its name with `(otel-docs-and-integration-tests <criterion>)`; a criterion ends with `ok    criterion holds (otel-docs-and-integration-tests <criterion>)` only when at least one check ran and none failed; run whole, the file ends with `every criterion of otel-docs-and-integration-tests holds (16)`. It unsets every `OTEL_*`, `FACTORY_OTEL_CAPTURE`, `CLAUDE_CONFIG_DIR`, `HERDR_ENV` and proxy variable, sets `no_proxy=127.0.0.1` and `PYTHONDONTWRITEBYTECODE=1`, and runs every Python with `-B`.
-
-**Three runs of the round.** The round of the requirements runs in three modes. Each mode runs at most once per run of the file, the first time a criterion asks for it, in a folder of its own under the file's scratch folder; the criteria read what it left there.
-
-| Mode | `factory.env` | The mock collector | Criteria |
-| --- | --- | --- | --- |
-| `full` | endpoint of the mock, `FACTORY_OTEL_CAPTURE="full"` | answers 200 | `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4` |
-| `metadata` | endpoint of the mock, no capture line | answers 503 until `bin/factory close` has returned; then 200, and the round ends with one `bin/telemetry.py --once` | `R6.AC10`, `R7.AC1` |
-| `off` | no endpoint | listens, answers 200 | `R7.AC5`, `R7.AC6` |
-
-**The round**, the same in each mode. Its folder `R` holds the factory, the home, the product, the mock and the outputs. The environment of every step: `HOME=$R/home`, `CLAUDE_CONFIG_DIR=$R/home/claude`, `PATH` with the stand-ins first, `FAKE_HERDR=$R/herdr.json`, `HERDR_WORKSPACE_ID=w1`.
-
-0. *Setup.* The factory `$R/factory`, made by `"$FACTORY_BIN" init "$R/factory" --skill "$SKILL" --name "e2e round" --prefix t` (reusing `tests/lib.sh`'s built `FACTORY_BIN`), with `LOCK_DIR` in `$R/locks`. Stand-ins: `herdr`, the one of `tests/hooks.test.sh#agents_setup` (tabs, panes and agents in `$FAKE_HERDR`), copied; `osascript` and `notify-send`, which exit 0; a subcommand-aware JSON stand-in `walden` that prints `{"ok":true,"result":{"documents":[{"name":"requirements.md","status":"in-review","fresh":true},{"name":"design.md","status":"in-review","fresh":true},{"name":"tasks.md","status":"in-review","fresh":true}]}}` with exit 0 on `walden status <feat> --json`, and exits 0 on `review approve` and `release check`. `team.tsv`: `t-orch` (`orchestrator`, `pi`), `t-spec` (`spec`, `pi`), and `t-reviewer` (`reviewer`, `claude`). The repository `app` and its worktree `wt/app/feat`, made by `bin/factory worktree add`, with `.walden/specs/feat/requirements.md` committed in it (`tgit`), so the worktree is clean when `bin/factory preflight` reads it. `hooks/r-dirty.post.sh` holds `false`. Using a temporary `state/panes.tsv` row for `t-orch` and `HERDR_PANE_ID` set to that pane, `bin/factory item add A` (worktree `app=wt/app/feat`, feature `feat`), `bin/factory assign A --to t-spec --step spec`, and `bin/factory item add B` (worktree `app=wt/app/other`, left in `queued` so no unused second worktree is required) populate `board/events.jsonl` and its generated `board/STATUS.md` and `board/A-feat.md`; the temporary `state/panes.tsv` is then removed before step 1 so `bin/factory agents up` writes the live panes of `t-orch`, `t-spec`, and `t-reviewer`. The product `$R/product`, made by `"$FACTORY_BIN" init --new-product "$R/product" --skill "$SKILL"`. The mock collector in `$R/mock`, its answer set, its port in `factory.env` as the mode says.
-1. `HERDR_ENV=1 bin/factory agents up` (starts `t-orch`, `t-spec`, and `t-reviewer`, recording their live panes in `state/panes.tsv`). Its standard output is kept: in `full` and `metadata` it holds `telemetry: daemon started (pid N)`; `N` goes into the list of pids that the file kills at its end.
-2. In `wt/app/feat`: `bin/factory lock r-ok -- true <command marker> "Bearer <token>"`; `bin/factory lock r-timeout --run-timeout 1 -- sleep 30 > /dev/null`, its standard output to `/dev/null` so that no pipe of the caller stays open while the stopped command ends; `bin/factory lock r-dirty -- true`, whose post hook fails, so `r-dirty` is left dirty (silenced by `FACTORY_NOTIFY_SILENT=1` from `tests/lib.sh`).
-3. `bin/factory approve A requirements` (run with `HERDR_PANE_ID` unset as assistant against the JSON stand-in `walden`); `bin/factory preflight $R/factory/wt/app/feat feat`.
-4. `env -u FACTORY_NOTIFY_SILENT HERDR_ENV=1 bin/factory notify "a decision waits" "<notify marker>"` (against stand-in `herdr`/`osascript`/`notify-send` first on `PATH`).
-5. Blocking question 1 of item `A` (holding the question marker and a `ghp_` token) and non-blocking question 2 of item `B` are recorded through `bin/factory ask --item A --file <q1.json>` and `bin/factory ask --item B --file <q2.json>` with `HERDR_PANE_ID` set to `t-orch`'s pane from `state/panes.tsv` (updating both `board/events.jsonl` and `board/STATUS.md`). `HERDR_ENV=1 bin/telemetry.py --sample`.
-6. Item `A` moves to `round 0` (`bin/factory assign A --to t-reviewer --step round0 --on design`, run with `t-orch`'s pane), question 1 is answered (`bin/factory answer 1 --by operator --text "A <decision marker>"`, omitting `--changed` so the decision is recorded as recommended, run with `HERDR_PANE_ID` unset as assistant), item `A` gets a finding (`bin/factory review submit A --file <round.json>`, run with `t-reviewer`'s pane from `state/panes.tsv`, with `round: 0`, `on: "design"`, `commits: {"app": "<HEAD of wt/app/feat>"}`, and one `major` finding owned by `t-spec` holding `<finding marker>`), and `RETRO.md` gets a signal (`bin/factory signal "<fact holding signal marker>" --source "board/A"`, run with `t-spec`'s pane or unset).
-7. The sessions, each written whole under another name and renamed into its folder, so a reader never meets half a file:
-   - pi, under `$R/home/.pi/agent/sessions/--<the factory path, "/" as "-">--/`: `session`; `session_info` named `t-spec`; the prompt `Item A: <pi marker> …`; a response with a `toolCall`; its `toolResult`; a `compaction`.
-   - Claude Code, under `$R/home/claude/projects/<the factory path, each character not a letter, digit or "-" as "-">/`: a prompt that names no item; a response whose `tool_use` reads `<factory>/wt/app/feat/README` with an argument that holds the arguments marker; its `tool_result`, whose text holds the result marker and an `sk-` key; a prompt after it, which completes the response.
-8. In the background, from the factory folder, `bin/factory lock r-held -- sh -c '<touch $R/held; wait for $R/release>'`; once `$R/held` exists, `HERDR_ENV=1 bin/telemetry.py --sample`; then `$R/release`, and the call is waited for.
-9. `HERDR_ENV=1 bin/factory agents remove t-reviewer`.
-10. `bin/factory close --product $R/product`, with `HERDR_ENV` unset, as the tests of that command run it.
-11. In `metadata` only: the answer of the mock becomes 200, and `bin/telemetry.py --once` runs.
-
-The exit status of each step is written in `$R/steps`, one line `<step> <status>`. Expected: 0 for every step but `r-timeout` (124) and `factory preflight` (0 or 1: it may refuse the head, and its span is written either way). Each criterion checks this list first, with the expected statuses written in the test, so a round whose stand-in broke fails every criterion instead of passing one on nothing.
-
-The markers (nine) are words of letters and digits, starting with `zq`, such as `zqcommand71`: no `-` or `_`, and none of the words that `otel-core-and-exporter` treats as a secret key, so that no rule of redaction meets them. The secrets (a `Bearer` token, a `ghp_` token, an `sk-` key) are built at run time from parts, as `tests/telemetry.test.sh` builds its token, so that no secret-shaped text is in a tracked file.
-
-**The oracles.** The expected identifiers are computed by the test with `hashlib` from the formulas of `otel-core-and-exporter`: `round_id` from the real path of `$R/factory` and `e2e round`, the traces of the round, of `A` and of `B` from it. What the mock received is read with a short inline Python over `requests.jsonl`: the spans, the logs (by `event.name`), the metrics, the resources, the text of each body, the status each request was answered. Nothing imports `scripts/telemetry.py`.
-
-| Criterion | Mode | Check |
-| --- | --- | --- |
-| `R6.AC1` | full | at least one record of each of the eleven names; each received record of those names has the trace of `A`, except the two the round made for others: the `lock.run` whose `lock.resource` is `r-held` (from the factory folder: the round) and the `operator.question` of number `2` (item `B`) |
-| `R6.AC2` | full | the `agent.turn` span whose `agent.kind` is `claude` has the trace of `A` and `factory.item.source` = `path` |
-| `R6.AC3` | full | the `operator.question` log of number `2` has the trace of `B`, which differs from that of `A` |
-| `R6.AC4` | full | at least one log of each of the five names, and each has the trace of the round |
-| `R6.AC5` | full | each `agent.turn` span with the trace of `A` has exactly one link, whose `traceId` is that of the round |
-| `R6.AC6` | full | every resource of every request has `factory.round.id` equal to the computed `round_id` |
-| `R6.AC7` | full | at least one point of each of the seven metrics |
-| `R6.AC8` | full | after step 10, the pid printed at step 1 is not a running process (`kill -0`), no process's command line holds the factory's `bin/telemetry.py` (`ps -Aww -o pid=,command=`), and `bin/telemetry.py --status` prints `pending: events.jsonl 0 bytes` |
-| `R6.AC9` | full | the names received (span names, values of `event.name`, metric names) are a subset of the first cells of the catalog table of `$SKILL/references/running.md`; and the same comparison, on a copy of that file without the row of `agent.compaction`, fails and names it |
-| `R6.AC10` | metadata | at least one request was answered 503; each `spanId` of a span received in any request is in exactly one request answered 200; the span names in requests answered 200 include the seven span names of `R6.AC1` |
-| `R7.AC1` | metadata | the round sent requests, and no body holds any of the nine markers |
-| `R7.AC2` | full | each of the nine markers is in a body |
-| `R7.AC3` | full | no body holds any of the three secrets; the `command` of the `lock.run` of `r-ok`, the `operator.question.text` of question 1 and the `gen_ai.tool.call.result` of the Claude Code call each hold `[REDACTED]` |
-| `R7.AC4` | full | no body holds the real path of `$R/factory` or the value of `HOME` |
-| `R7.AC5` | off | the mock received no request |
-| `R7.AC6` | off | `$R/factory/state/telemetry` does not exist, and no process's command line holds the factory's `bin/telemetry.py` |
-
-In `full` the daemon and `bin/factory close` can both send a record: a daemon stopped between a 2xx and its cursor sends it again later, with the same identifiers (`otel-core-and-exporter`, at least once). So the checks of `full` count names and traces, never requests. The one check that counts deliveries, `R6.AC10`, runs in `metadata`, where no request is answered 200 before the daemon is stopped.
-
-No process is left: the file kills, at its end, every pid it listed (the mocks, the daemons that `up` printed, a background call), as `BG_PIDS` of `tests/lib.sh` does; the round's own steps stop what they start (`bin/factory close` stops the daemon; `--run-timeout` stops `sleep 30`; `r-held` is released). No step reaches an address other than `127.0.0.1`, and none reaches a real Herdr, a session of the person who runs the tests, or the lock folder of the machine (`NFR2`).
-
-### Shared files
-
-- **Stage-3 revision `setup-out` (item E) merge order:** E merges **after F (`factory-lock`), G (`factory-worktree`), H (`factory-agents`), and I (`factory-setup`) are integrated** (and after K1/K2). F–I provide `bin/factory lock`, `bin/factory worktree`, `bin/factory notify`, `bin/factory agents` (including `agents kinds --json`), and `bin/factory init` without touching `SKILL.md`, `references/running.md`, `README.md`, `tests/lib.sh`, `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`, or `tests/telemetry-round.test.sh`; E updates those documents and tests and removes the 8 replaced scripts and 6 Bash test files.
+**Parity comparator (`compareParity`):**
+1. **Run-bound normalization & verification (`R8.AC1`):** computes expected `round_id`, `traceId(round)`, `traceId(A)`, `os.type`, `host.arch`, and `SKILL.md` version independently in Go. Verifies every Go resource has the exact same resource attribute key set as the 0.6.0 Python capture, carries those exact run-bound values and `telemetry.sdk.language` = `go`, and matches every other resource attribute value identically. Verifies every `scopeSpans`, `scopeLogs`, and `scopeMetrics` envelope carries `scope.name` = `"walden-agentic-factory"`.
+2. **Name, trace, parent-child, spanId, and link topology (`R8.AC2`):** verifies exact equality of the span name multiset, log `event.name` multiset, and metric name set; verifies every span's logical trace (`round` vs `item:A`), logical parent node, and logical link target (`factory.round` for `agent.turn` of `A` and `factory.item`, `herdr agent prompt` `agent.tool_call` for `t-reviewer`'s `agent.session`); verifies Go's `factory.round` and `factory.item` root `spanId` values equal the independent `RoundSpanID(roundID)` and `ItemSpanID(roundID, "A")` formulas; verifies every log's logical trace, that `lock.incident` carries `spanId` equal to its `lock.run` `spanId`, that item-scoped board logs carry `spanId` equal to their Go `item.phase` `spanId`, and that non-span-bound logs (`operator.notify`, `agent.lifecycle`, `round.closed`, `factory.attention`, `factory.git.commit`, `retro.signal`, and bare `decision`) carry an empty/absent `spanId`; verifies exact `spanId` string equality between Go and 0.6.0 Python on all deterministic session spans (`agent.session`, `agent.turn`, `gen_ai.chat`, `agent.tool_call`, `agent.compaction`, whose IDs depend only on session/entry IDs and not `round_id`).
+3. **Deep record parity (`R8.AC3`):** pairs spans, logs, and metric points by deterministic logical keys and compares:
+   - exact nanosecond timestamps (`startTimeUnixNano`, `endTimeUnixNano`, `timeUnixNano`, `observedTimeUnixNano`) on all deterministic records outside `event-log-timestamps` (all spool spans/logs/gauges, all session spans, `factory.git.commit` logs, derived lock/code metrics, and response metrics);
+   - span `kind` (`1`), `status.code`, and `status.message`;
+   - log `body`, `severityText`, and `severityNumber`;
+   - every attribute key, OTLP value type (`stringValue`, `intValue`, `doubleValue`, `boolValue`, `arrayValue`), and value (exact numeric equality for JSON `doubleValue` numbers so `5` and `5.0` agree, exact string equality for `stringValue`/`intValue`), including redaction (`[REDACTED]`) and truncation (`truncated`, `factory.attr.truncated_fields`, `original_bytes`);
+   - every metric `unit`, kind (`gauge`/`sum`/`histogram`), `aggregationTemporality`, `isMonotonic`, `explicitBounds`, `bucketCounts`, `count`, `sum`, `min`, `max`, point attribute sets, and strict separation of `asInt` (string) vs `asDouble` (number) data point keys (never conflating `asInt` with `asDouble`).
+   Only waives Python-vs-Go equality on fields explicitly authorized by `allowed-diffs.json`, and enforces all Go-side `board/events.jsonl` and root-extent invariants listed under `event-log-timestamps` above on every waived field.
+4. **Negative mutation checks (`R8.AC4`):** `TestOtelDocs_R8_AC4_UnlistedDifferenceFails` mutates a passing Go snapshot in eight subcases: (a) changing span attribute `lock.outcome`, (b) dropping `agent.compaction`, (c) changing resource `telemetry.sdk.name`, (d) shifting `lock.run` `startTimeUnixNano`, (e) changing an `asInt` gauge data point to `asDouble`, (f) corrupting `item.phase` `startTimeUnixNano` and `factory.item.phase.entry_seen=false`, (g) corrupting `operator.decision` `wait_seconds=0`, and (h) corrupting `review.finding.closed` `review.finding.resolution_seconds=999999`; asserts `compareParity` fails on each and reports the exact mutated field, missing span, or violated invariant.
+5. **Offline execution (`R8.AC5`):** `TestOtelDocs_R8_*` reads only `internal/cli/testdata/telemetry-parity/` and runs `bin/factory telemetry export` and `--final` against `telemetrytest.Collector`, with zero `python3` invocation and zero reads of `scripts/telemetry*.py`.
 
 ## Options Considered
 
-1. **Where the checks of the documents live. Chosen: `tests/lint.sh`.** The facts of `R1.AC4` to `R1.AC6` and `R3` must keep holding at every change, need no factory, and fit what `lint.sh` already holds (the names, links and prompt sections of the documents). Rejected: the new test file, which `C2` keeps for the end-to-end check; a second new file, which `C2` does not allow.
-2. **The round. Chosen: three modes, each run once per run of the file and read by several criteria.** One round per criterion would run it sixteen times. One round for everything cannot hold `full` and `metadata` at once, nor enabled and disabled. Joining the 503 run to `metadata` costs nothing to `R7.AC1`: every body counts, those answered 503 included.
-3. **The settings that the lint knows. Chosen: `SETTINGS` of `scripts/telemetry.py`, read with `ast`.** The lint then holds the documents to the code, as `R4` asks; a list written in the lint would be a third copy of the eight names. The cases of `lint.test.sh` use literal names, so the oracle of `R4` does not come from the code.
-4. **The usage. Chosen: the output of `bin/telemetry.py --help`.** It is what a user reads. Parsing `USAGE` in the source would read a constant that the script could stop printing.
-5. **The catalog. Chosen: a table with a fixed header in the telemetry section.** The requirements place it there; the header lets the lint and the round find it among the three tables of the section.
-7. **Revision `changelog-release`: where the telemetry may be described. Chosen: any entry of `CHANGELOG.md`.** Rejected: the newest numbered entry, as decision 45 first named it, which holds at the release of `0.3.0` and fails at the next one, when `## [0.3.0]` becomes the second numbered entry; and `## [Unreleased]` only, the old check, which no release can pass. Rejected also: a version written in the proof, the old step of `R3.AC14`, which every release would break.
-8. **Revision `changelog-release`: how the release is proven. Chosen: a task with a delivery proof.** The version `0.3.0` in the three files that "A release" lists, and in the example of `README.md`, is a fact about what this release shipped, and a proof that names it would fail at the next release. A delivery proof is proven once on the committed tree, then reads `delivered`. The checks that must keep holding (`R3.AC13`, `R3.AC14`, `otel-core-and-exporter#R2.AC12`) are proven by their own regression steps, which name no number.
-6. **The Herdr stand-in. Chosen: a copy in the new file.** A shared stand-in would be a new file and changes to `tests/agents.test.sh` and `tests/hooks.test.sh`, outside `C2`.
+1. **Where to wire the `sessions` + `lifecycle` integration bridge. Chosen: dedicated `internal/cli/telemetry_bridge.go`.** Keeps `internal/telemetry/sessions` and `internal/telemetry/lifecycle` decoupled (zero circular imports, zero edits to `internal/telemetry/`), mirrors `telemetry_sessions.go` and `telemetry_commits.go`, and activates automatically for every `bin/factory telemetry` command. Rejected: modifying `internal/telemetry/sessions` to import `lifecycle` (violates `C2` and package layering).
+2. **How `tests/lint.sh` reads the eight telemetry settings without `scripts/telemetry.py`. Chosen: parse `values["((?:FACTORY_)?OTEL_[A-Z0-9_]+)"]` from `func ReadSettings` in `internal/telemetry/config.go` (falling back to `scripts/telemetry*.py` AST only on older trees).** Satisfies `C7` and `R4.AC1` directly ("read from the Go source (`internal/telemetry`)"), requires no Go compilation in `lint.test.sh` `$TREE` copies, and keeps working after `E` deletes Python. Rejected: hardcoding the eight names in `tests/lint.sh` (violates `R4`'s contract of holding docs to code); adding a hidden CLI flag to print settings (adds undocumented surface outside `C4`).
+3. **How `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` are proven in Go without breaking `factory-setup` before `E`. Chosen: dedicated `internal/setup/otel_docs_test.go` running compiled `./cmd/factory`.** Keeps existing `internal/setup/round_test.go` tests green until `E` revises `factory-setup`, while proving `bin/factory telemetry status` and `bin/factory telemetry --help` with zero Python. Rejected: editing `TestSetup_R2_AC7_` and `TestSetup_OtelDocs_R2_AllTelemetryModules` in place (would break `factory-setup`'s current tasks before `E`).
+4. **How `R6`/`R7` Go round tests coexist with pre-E `internal/agents/telemetry.go` and `internal/closing/telemetry.go`. Chosen: remove any `telemetry*.py` files inside `<scratch>/factory/bin/` right after `factory init` in the test harness, and explicitly run `bin/factory telemetry daemon`, `stop`, and `export --final` alongside `agents up` and `close`.** Guarantees zero Python processes ever start during Go tests before `E`, and remains 100% idempotent after `E` switches `agents` and `close` to Go. Rejected: modifying `internal/agents/telemetry.go` or `internal/closing/telemetry.go` in this item (owned by `E`, `C9`).
+5. **How `R8` encodes allowed differences while Question 3 is open. Chosen: a committed `allowed-diffs.json` data file read by `compareParity`, with each entry naming its authorizing decision.** Decouples the comparator design from the operator's answer to Question 3: Option A adds one JSON entry (and a small `R8.AC3` text revision), Option B fixes `lifecycle` and keeps two entries. Rejected: hardcoding allowlist rules in Go code (requires rewriting comparator code on any decision) or pre-choosing Option A before the operator answers (violates `PLAN.md` Goal).
+6. **How `R8` handles live machine gauges (`factory.disk.free_gb`, `factory.agents`, etc.) and run-bound paths/secrets in committed fixtures. Chosen: commit deterministic live-sample records in `state/telemetry/events.jsonl.tmpl`, materialize `{{FACTORY}}`, `{{HOME}}`, `{{SECRET_BEARER}}`, and `{{SECRET_KEY}}` into `t.TempDir()`, and build the git commit from `git-commit.json` with fixed git timestamps.** Eliminates host disk-space flakiness across machines/OSes and keeps committed fixtures 100% free of paths and secrets (`C6`, `NFR4`). Rejected: running live `telemetry sample` inside `R8` (host disk free GB differs between capture time and CI runners).
+7. **How `R6.AC10` tracks 503 vs 200 responses without editing `internal/telemetry/telemetrytest/collector.go`. Chosen: pre-queue 500 x 503 via `col.SetStatuses`, snapshot `n503 := len(col.Requests())` after `export --final` returns (asserting `0 < n503 < 500`), clear `col.SetStatuses()` to 200, and inspect `col.Requests()[n503:]`.** Race-free, exact, and avoids touching `internal/telemetry/` (`C2`).
 
 ## Simplicity And Elegance Review
 
-- No script changes, no new helper file, no environment variable. The checks use the public commands (`--status`, `--help`, `--sample`, `--once`, `bin/factory agents`, `bin/factory lock`, `bin/factory notify`, `bin/factory init`, `bin/factory worktree`, `bin/factory status`, `bin/factory approve`, `bin/factory preflight`, `bin/factory close`) and what a backend receives.
-- The lint blocks reuse the `documents` array, the output pattern and the `pass` and `fail` of `tests/lib.sh`; the new cases reuse `copy` and `caught`; the agent CLI check queries `factory agents kinds --json`.
-- The end-to-end file has one function that runs a round, parametrised by its mode, and sixteen short functions that read what the mock received.
-- Not added: a check that each catalog name appears in `scripts/` (the round already proves each name it receives is in the catalog), a documentation-only test file, a stand-in for `bin/factory status` (the real one runs, with the Herdr stand-in).
+- One 25-line bridge file (`internal/cli/telemetry_bridge.go`) connects `sessions` and `lifecycle` with zero changes to any `internal/telemetry/` package.
+- One shared `LINT_FACTORY` build in `tests/lint.sh` serves both the telemetry option checks and the agent CLI kinds check.
+- `R5`, `R6`/`R7`, and `R8` each live in one focused Go test file under `internal/cli/` (`telemetry_formats_test.go`, `telemetry_round_test.go`, `telemetry_parity_test.go`), and `R1`/`R2` live in `internal/setup/otel_docs_test.go`, all using `telemetrytest.Collector` and Go's standard library only.
+- `R8`'s `compareParity` is a pure function over decoded OTLP JSON slices and `allowed-diffs.json`, making negative mutation testing (`R8.AC4`) instant and deterministic with no network or process startup.
+- Not added: any new CLI flag, any new environment variable, any edit to `scripts/` or `internal/telemetry/`, or any helper package outside existing test files.
 
 ## Failure Modes And Tradeoffs
 
-- **A dependency changes after this design.** Each stage-3 feature (F–I) merges into integration before E's tasks run.
-- **The lint checks words, not meaning.** A section that holds the names and says something wrong passes. The reviewer reads the text at code review (`NFR5`). Accepted: a check of meaning would need a model.
-- **The lint refuses some honest texts.** A document that names an `OTEL_` variable to say that the factory does not read it fails `R4.AC1`; it must write the family with `*`. An endpoint given in prose, without `=`, is not checked by `R4.AC4`; the rule of `C6` and the reviewer cover it.
-- **The lint runs `scripts/telemetry.py --help` and `factory agents kinds --json`.** A script or binary that cannot run fails the lint, where before only syntax was checked. Accepted: the usage and CLI kinds are what the documents must agree with.
-- **Two copies of the Herdr stand-in** (`tests/hooks.test.sh`, `tests/telemetry-round.test.sh`; `tests/agents.test.sh` is removed in stage 3). A change of the Herdr calls of `bin/factory agents` must be made in both. Accepted within `C2`; a shared helper is a later maintenance item.
-- **Duplicates in `full`.** The daemon and `bin/factory close` may both deliver a record (at least once). The checks of `full` are on names and traces; only `R6.AC10`, in `metadata`, counts deliveries.
-- **The 503 run.** The daemon retries every 5 seconds during the round: a few more requests, all answered 503. `bin/factory close` reports that the export failed and exits 0, as `script-event-hooks` specifies; the `--once` that follows sends everything once.
-- **A Claude Code response held for 60 seconds** would make the round wait. The session holds a prompt after the response, so the response is complete when it is read, and no step waits for the clock.
-- **Timing.** The round waits for files (`$R/held`, the port of the mock), never for a fixed time. `--run-timeout 1` bounds `sleep 30`. The checks read the mock after `bin/factory close` returned, so every request is in `requests.jsonl`.
-- **Revision `telemetry-modules`: a file named like a module that a user runs**, such as an executable `scripts/telemetry_cleanup.py` written as a tool, passes the check of `R4.AC5` unlisted. Accepted (requirements, assumed note): the review of a change that adds a file to `scripts/` sees it, and the row of `bin/telemetry.py` says that its modules are imported and never run.
-- **Revision `changelog-release`: an entry that names both words in passing**, such as a later Fixed line about `bin/telemetry.py` and `OTEL_EXPORTER_OTLP_ENDPOINT`, makes the check pass even if the Added entry of the telemetry were deleted. Accepted: the words are the check's view of the description, as for every check of Block 2, and the reviewer reads the text (`NFR5`).
-- **Revision `changelog-release`: a release that forgets one place of the version.** `tests/lint.sh` catches `SKILL.md` against `CHANGELOG.md`, and `tests/telemetry.test.sh` (`otel-core-and-exporter#R2.AC12`) catches `VERSION` against `SKILL.md`. The example of `README.md` and the tag are not checked: the delivery proof of the release reads the example once, and the tag is the assistant's.
-- **Cost.** A round takes about 10 to 20 seconds; the whole file, three rounds, about a minute; one criterion alone, one round. `lint.test.sh` takes about 80 seconds today, and its seven new cases add about 20.
+- **Open Question 3 (operator decision pending):** until the operator answers Question 3, the `R8` parity test in `full` capture cannot be finalized as ready because `operator.question.text` and `operator.decision.text` differ between 0.6.0 Python (Markdown bullets) and integrated Stage-4 Go (`data.question` / `data.answer`). Design and round 0 proceed cleanly via `allowed-diffs.json`; readiness waits on the operator's answer.
+- **Pre-existing `tests/formats.test.sh` legacy Python R5 block:** `tests/formats.test.sh` still contains the 0.6.0 Bash R5 block calling the Python exporter of 0.6.0 (`scripts/telemetry.py`) until `E` removes it (`C9`). This item adds only `| telemetry` to `tests/formats.test.sh`'s `bin/factory` command-checking `case` so `C5` passes today; `E` removes the legacy Python R5 block when deleting `scripts/telemetry.py` and `tests/mock-collector.py`.
+- **`tests/lint.sh` word checks vs prose meaning:** `R3.AC4`, `R3.AC5`, `R3.AC6`, and `R3.AC8` check structural presence (tables, filled cells, required command/attribute names), not prose accuracy. Meaning is checked by human/reviewer reading (`NFR5`). Accepted: automated checks cannot verify natural-language meaning.
+- **`tests/lint.sh` requires `internal/telemetry/config.go` (or `scripts/telemetry.py`) to extract settings:** `tests/lint.test.sh` copies `internal/telemetry/config.go` into `$TREE` (without `cmd/factory`, keeping `$TREE` fast by reusing prebuilt `scripts/factory`). Accepted: keeps lint tied to Go source without compiling Go 30 times in `lint.test.sh`.
+- **Unquoted prose after `bin/factory telemetry` in docs:** `R4.AC3` parses tokens after `bin/factory telemetry` up to backtick, punctuation, or EOL; writing `bin/factory telemetry` inside backticks (the repository convention) prevents prose verbs after it from being mistaken for subcommands. Accepted and documented.
+- **At-least-once duplicates in `full` mode (`R6`):** because the background Go daemon exports concurrently during the round before `telemetry stop` and `export --final`, a record can be delivered more than once. `full`-mode assertions check sets/properties rather than delivery counts; exact-once delivery on 200 after 503 is asserted in `metadata` mode (`R6.AC10`) where no request succeeds before the final export.
+- **503 queue size in `R6.AC10`:** pre-queuing 500 x 503 with daemon `--interval 5` (default) during a ~2-second Go round is >10x larger than the requests emitted, and asserting `n503 < 500` fails loudly if the queue were ever exhausted.
+- **Gzipped `RawBody` trap (`R7`):** scanning raw HTTP bytes for leaked markers or secrets passes vacuously when OTLP compression is `gzip`. All `R7` checks scan decoded `req.Body` JSON.
+- **0.6.0 Python capture provenance (`R8`):** `python-0.6.0/metadata.json` and `python-0.6.0/full.json` are generated by executing the committed 0.6.0 `scripts/telemetry.py` before `E` deletes it, and committed as frozen reference fixtures. After `E`, the Go parity test stays self-contained forever (`R8.AC5`).
+- **Rejected testability tradeoff (fourth round mode for `R6.AC10`):** adding a fourth round run solely for 503 retry would duplicate setup cost without giving any observation that `metadata` mode lacks; combining 503 retry with `metadata` mode (`R7.AC1` scans all received bodies, 503 and 200 alike) is cheaper and preserves full coverage.
 
 ## Verification Plan
 
-Every criterion is proven by a check whose name ends with `(otel-docs-and-integration-tests <criterion>)`, in the file below, through the command a user or a contributor runs:
+Every criterion is proven by a dedicated check or Go test whose name identifies the feature and criterion, running without external dependencies or network access beyond `127.0.0.1`:
 
-| Criteria | File | What the check observes |
+| Criteria | File | Command / Observation |
 | --- | --- | --- |
-| `R1.AC2`, `R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC13`, `R4.AC1` to `R4.AC5` (the tree as it is) | `tests/lint.sh` | the documents and templates of the tree |
-| `R3.AC14` | `tests/lint.sh` | its existing line `SKILL.md and CHANGELOG.md give the same version, <number>`, matched without its number |
-| `R3.AC13`, `R3.AC14`, `NFR5`, revision `changelog-release` | `tests/lint.test.sh` | the lint on a copy with no entry of the telemetry (its `FAIL` line), on a copy with two later releases (exit 0), and on that copy with an em dash in the entry of the telemetry (the `FAIL` line of `NFR5`), and the closing line of the three; the existing case of a `SKILL.md` with another version (the `FAIL` line of the version) runs in the same file |
-| the release of the round (`R3.AC13`, `R3.AC14`, as delivered) | `tests/lint.sh`, `tests/telemetry.test.sh` (`otel-core-and-exporter#R2.AC12`), and a read of the heading, the constant and the example of `README.md` | once, on the committed tree: a delivery proof |
-| `R4.AC1` to `R4.AC6` | `tests/lint.test.sh` | the lint on a copy of the tree broken in one way: its `FAIL` line and the name in it |
-| `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` | `./internal/setup` (`TestSetup_R2_AC7_`, `TestSetup_OtelDocs_R2_AllTelemetryModules`, `TestSetup_R2_AC6_`) | a factory that `factory init` made: `TelemetryEnabled()`, `--status`, all `scripts/telemetry*.py` files immediately after init (`R2.AC1`) and after `--update-scripts` restore (`R2.AC2`) |
-| `R5.AC1` to `R5.AC8` | `tests/formats.test.sh` | lines taken from the templates and roles, read by the telemetry; what a mock collector received |
-| `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6` | `tests/telemetry-round.test.sh` | the round of the end-to-end check; what a mock collector received, processes, files |
-
-The expected values come from the test: literals of the requirements (names, numbers, the version), markers and secrets it wrote, and identifiers it computed with `hashlib` from the formulas of `otel-core-and-exporter` (`NFR3`). Each file runs under the default `PATH` and under `PATH=/usr/bin:/bin:/usr/sbin:/sbin` (`NFR1`), and leaves no bytecode in `scripts/` or `tests/`. The end-to-end proof of the feature is the repository's own command, `tests/run.sh`, at integration, with `tests/lint.sh` among its files.
+| `R1.AC1`, `R1.AC3`, `R2.AC1`, `R2.AC2` | `internal/setup/otel_docs_test.go` | `go test -v -count=1 -run ^TestOtelDocs_R[12]_ ./internal/setup`: compiled `bin/factory` in created/updated rounds (`telemetry status`, `telemetry --help`, no `state/telemetry` when disabled) |
+| `R1.AC2`, `R1.AC4` to `R1.AC6`, `R3.AC1` to `R3.AC14`, `R4.AC1` to `R4.AC5` | `tests/lint.sh` | `bash tests/lint.sh`: documents, templates, Go settings from `internal/telemetry/config.go`, `bin/factory telemetry` usage, version match without fixed number |
+| `R4.AC6` (plus `R4.AC1` to `R4.AC5`, `C7`, `R3.AC13`, `NFR5` negative checks) | `tests/lint.test.sh` | `bash tests/lint.test.sh`: broken tree copies fail on the named check (including `R4.AC1` with `scripts/telemetry*.py` removed and `R4.AC3` on `--flush`/`bogus`) |
+| `C5` (backticked `bin/factory telemetry` doc commands) | `tests/formats.test.sh` | `bash tests/formats.test.sh`: every backticked `bin/factory` command in docs matches `--help` |
+| `R5.AC1` to `R5.AC8` | `internal/cli/telemetry_formats_test.go` | `go test -v -count=1 -run ^TestOtelDocs_R5_ ./internal/cli`: templates, roles, and `bin/factory` commands exported to `telemetrytest.Collector` |
+| `R6.AC1` to `R6.AC10`, `R7.AC1` to `R7.AC6` | `internal/cli/telemetry_round_test.go` | `go test -v -count=1 -run ^TestOtelDocs_R[67]_ ./internal/cli`: three isolated round modes (`full`, `metadata`+503, `off`) against `telemetrytest.Collector` |
+| `R8.AC1` to `R8.AC5` | `internal/cli/telemetry_parity_test.go` | `go test -v -count=1 -run ^TestOtelDocs_R8_ ./internal/cli`: offline Go-vs-committed-0.6.0-Python parity comparator across `metadata` and `full` captures plus negative mutation checks |
+| `NFR1`, `C5` | repository checks | `gofmt -l .` empty, `go vet ./...`, `internal/telemetry/docs_test.go` (`go test ./internal/telemetry`), and the feature's Go and lint suites; full `tests/run.sh` runs at integration |
 
 ### Testability Matrix
 
-Mode: review of the drafted design (updated for stage-3 revision `setup-out`: `bin/factory init`, `bin/factory lock`, `bin/factory notify`, `bin/factory worktree`, and `bin/factory agents` replace the 8 removed stage-3 scripts, and `internal/setup` Go tests `TestSetup_R2_AC7_` and `TestSetup_OtelDocs_R2_AllTelemetryModules` / `TestSetup_R2_AC6_` replace `tests/init.test.sh`). Language: Bash 3.2, Python 3.9 standard library, and Go 1.22 (`bin/factory` built from `./cmd/factory`, `./internal/setup`). Footprint: `scripts/telemetry.py` (`SETTINGS`, `--help`, `--status`, `--sample`, `--once`), `cmd/factory` (`factory-lock`, `factory-worktree`, `factory-agents`, `factory-setup`, `factory-status`, `factory-checks`, `factory-close`), `internal/setup` (`TestSetup_R2_AC7_`, `TestSetup_OtelDocs_R2_AllTelemetryModules`, `TestSetup_R2_AC6_`), `tests/lib.sh` (`FACTORY_BIN_DIR`, `new_factory`, `new_repo`, `wait_for`, `BG_PIDS`, `FACTORY_NOTIFY_SILENT`), `tests/mock-collector.py`, `tests/hooks.test.sh#agents_setup`, `tests/lint.sh`, `tests/lint.test.sh#copy`, `tests/lint.test.sh#caught`, `tests/formats.test.sh#given`, `tests/formats.test.sh#row`, `assets/factory/roles/orchestrator.md`, the templates of `assets/factory/`.
+Mode: review of the drafted design (stage-4 revision `go-telemetry-docs-and-parity`). Language and versions: Go 1.22 (`go.mod`, Go 1.26 on machine; standard library only), Bash 3.2, Python 3.9+ standard library (for `tests/lint.sh` and `tests/lint.test.sh` only; zero Python in Go tests). Footprint: `SKILL.md`, `README.md`, `references/running.md` (section 11), `references/agent-clis.md` (sections 2 and 3), `references/interview.md`, `assets/factory/factory.env`, `assets/factory/PLAN.md`, `assets/factory/board/STATUS.md`, `assets/factory/roles/orchestrator.md`, `CHANGELOG.md`, `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh`, `internal/telemetry/config.go#ReadSettings`, `internal/telemetry/docs_test.go`, `internal/telemetry/telemetrytest/collector.go#Collector`, `internal/telemetry/sessions/reader.go#RegisterPhaseResolver`, `internal/telemetry/sessions/reader.go#RegisterResponseMetricsHook`, `internal/telemetry/lifecycle/sample.go#PhaseResolver`, `internal/telemetry/lifecycle/sample.go#EmitResponseMetrics`, `internal/telemetry/lifecycle/daemon.go#StartDaemon`, `internal/telemetry/lifecycle/daemon.go#StopDaemon`, `internal/cli/telemetry.go`, `internal/cli/telemetry_daemon.go`, `internal/cli/telemetry_bridge.go`, `internal/setup/otel_docs_test.go`, `internal/cli/telemetry_formats_test.go`, `internal/cli/telemetry_round_test.go`, `internal/cli/telemetry_parity_test.go`, `internal/cli/testdata/telemetry-parity/`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| `R1.AC1` | `factory init` (`TestSetup_R2_AC7_`), settings unset | `TelemetryEnabled()`, `--status` output; no `state/telemetry` | stated words | example | inner loop | none |
-| `R1.AC2` | the template as it is | lint line, Block 1 | stated rule | example | inner loop | none |
-| `R1.AC3` | template line uncommented with loopback address (`TestSetup_R2_AC7_`) | `TelemetryEnabled()`, `--status` output | the address the test wrote | example | inner loop | none |
-| `R1.AC4` | the template as it is | lint line, Block 2 | stated names | example | inner loop | none |
-| `R1.AC5` | the template as it is | lint line, Block 2 | stated words | example | inner loop | none |
-| `R1.AC6` | `interview.md` as it is | lint line, Block 2 | stated words | example | inner loop | none |
-| `R2.AC1` | initial `factory init` (`TestSetup_OtelDocs_R2_AllTelemetryModules`) | `bin/telemetry.py` and every globbed `scripts/telemetry_*.py` module in `bin/` | all 16 files executable and byte-equal to `scripts/` | example | inner loop | none |
-| `R2.AC2` | `bin/telemetry.py` and a module removed, `factory init --update-scripts` (`TestSetup_OtelDocs_R2_AllTelemetryModules` + `TestSetup_R2_AC6_`) | restored files in `bin/` | executable and byte-equal to `scripts/` | example | inner loop | none |
-| `R3.AC1` | `SKILL.md` as it is | lint line, Block 2 | five stated modes | example | inner loop | none |
-| `R3.AC2` | `SKILL.md` as it is | lint line, Block 2 | stated name, word, link | example | inner loop | none |
-| `R3.AC3` | `README.md` as it is | lint line, Block 2 | stated names, link | example | inner loop | none |
-| `R3.AC4` | running.md as it is | lint line, settings table | eight names, cells filled | example | inner loop | oracle (meaning): settings table; reviewer |
-| `R3.AC5` | running.md as it is | lint line, Block 2 | two stated words in one sentence | example | inner loop | oracle (meaning): reviewer |
-| `R3.AC6` | running.md as it is | lint line, Block 2 | five stated names | example | inner loop | oracle (meaning): reviewer |
-| `R3.AC7` | running.md as it is | lint line, Block 2 | four stated words | example | inner loop | none |
-| `R3.AC8` | running.md as it is | lint line, Block 2 | stated name and words | example | inner loop | oracle (meaning): reviewer |
-| `R3.AC9` | running.md as it is | lint line, catalog table | three columns per row | example | inner loop | observability: catalog header |
-| `R3.AC10` | running.md as it is | lint line, files table | three stated files | example | inner loop | none |
-| `R3.AC11` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
-| `R3.AC12` | agent-clis.md as it is | lint line, Block 2 | stated names | example | inner loop | none |
-| `R3.AC13` | CHANGELOG.md as it is; copy with no entry of the telemetry; copy with two later releases above it | lint line, Block 2; lint `FAIL` line; lint exit 0 | stated names; versions written by the test | example | checkpoint | controllability (the tree holds one branch at a time): copies in `lint.test.sh` |
-| `R3.AC14` | the tree as it is, before and after the release; copy with `9.9.9` in `SKILL.md` (existing case) | lint version line, without its number; lint `FAIL` line | equality of the two numbers; the literal the test wrote | example | inner loop | none |
-| `R4.AC1` | copy naming a foreign `OTEL_` name; a family | lint `FAIL` line and detail | literal name | example | checkpoint | none |
-| `R4.AC2` | copy without one template line | lint `FAIL` line and detail | literal name | example | checkpoint | none |
-| `R4.AC3` | copy writing `--flush` | lint `FAIL` line and detail | literal option | example | checkpoint | none |
-| `R4.AC4` | copy with a non-loopback endpoint; loopback contrast | lint `FAIL` line and detail | literal file name | example | checkpoint | none |
-| `R4.AC5` | copy with `scripts/extra.sh`; copy with `scripts/telemetry_extra.sh` and `scripts/telemetry_extra.py.sh`; contrast `scripts/telemetry_extra.py` | lint `FAIL` line and detail; no `FAIL` line of `R4.AC5` for the contrast | literal name, written by the test | example | checkpoint | none |
-| `R4.AC6` | the five cases | `lint.test.sh` lines | `caught` on the named check | example | checkpoint | none |
-| `R5.AC1` | role prompt in a pi session; `--once` | mock: `agent.turn` | `hashlib` trace of `A1`; `prompt` | contract | inner loop | none |
-| `R5.AC2` | template question line; `--sample`, `--once` | mock: `operator.question` | number 8; trace of `A1` | contract | inner loop | none |
-| `R5.AC3` | template default line | mock: `operator.question` | `true` | contract | inner loop | none |
-| `R5.AC4` | template decision line, 10:00/16:00 | mock: `operator.decision` | 21600; `as recommended` | contract | inner loop | controllability (time zone): `TZ=UTC` |
-| `R5.AC5` | template finding row | mock: `review.finding.opened` | four literals | contract | inner loop | none |
-| `R5.AC6` | template signal line | mock: `retro.signal` | two literals | contract | inner loop | none |
-| `R5.AC7` | valid `board/events.jsonl` covering all 10 phases of `assets/factory/board/STATUS.md` (with canonical `delivery.merged` verified by `bin/factory log verify`, `delivered` merged before `delivery.merged` and `integrated` merged after), written before the template-filled `board/STATUS.md` | mock: `factory.items` points | the template's list, `_` for space | contract | inner loop | none |
-| `R5.AC8` | template Feature cell; `bin/factory lock` in `wt/app/feat-a` | mock: `lock.run` | `hashlib` trace of `A1` | contract | inner loop | none |
-| `R6.AC1` | round, `full` | mock: spans and logs | names; `hashlib` trace of `A` | end-to-end | checkpoint | controllability (daemon, delivery): set-based checks |
-| `R6.AC2` | round, `full` | mock: Claude `agent.turn` | trace of `A`; `path` | end-to-end | checkpoint | controllability (60 s hold): prompt after the response |
-| `R6.AC3` | round, `full` | mock: question 2 | `hashlib` trace of `B` | end-to-end | checkpoint | none |
-| `R6.AC4` | round, `full` | mock: five logs | `hashlib` trace of the round | end-to-end | checkpoint | none |
-| `R6.AC5` | round, `full` | mock: links of `agent.turn` | trace of the round | end-to-end | checkpoint | none |
-| `R6.AC6` | round, `full` | mock: resources | `hashlib` `round_id` | end-to-end | checkpoint | none |
-| `R6.AC7` | round, `full`, a held lock at a sample | mock: metrics | seven stated names | end-to-end | checkpoint | none |
-| `R6.AC8` | round, `full`, `bin/factory close` | pid, `ps`, `--status` | pid printed by `up`; 0 bytes | end-to-end | checkpoint | none |
-| `R6.AC9` | round, `full` | mock: names; running.md table | catalog rows; contrast copy | end-to-end | checkpoint | observability: catalog header |
-| `R6.AC10` | round, `metadata`, 503 then 200 | mock: statuses and span ids | exactly one 200 per span | end-to-end | checkpoint | oracle (at least once): count in `metadata` only |
-| `R7.AC1` | round, `metadata`, nine markers | mock: bodies | markers the test wrote | end-to-end | checkpoint | none |
-| `R7.AC2` | round, `full`, nine markers | mock: bodies | markers the test wrote | end-to-end | checkpoint | none |
-| `R7.AC3` | round, `full`, three secrets | mock: bodies, three attributes | secrets the test built; `[REDACTED]` | end-to-end | checkpoint | none |
-| `R7.AC4` | round, `full` | mock: bodies | real path of the factory; `HOME` | end-to-end | checkpoint | none |
-| `R7.AC5` | round, `off` | mock: no request | zero | end-to-end | checkpoint | none |
-| `R7.AC6` | round, `off` | files; `ps` | no folder; no process | end-to-end | checkpoint | none |
+| `R1.AC1` | `setup.Run(ModeRound)` with all 8 OTel env vars unset (`otel_docs_test.go`) | `bin/factory telemetry status` output; `state/telemetry/` absence | stated words (`disabled`, `OTEL_EXPORTER_OTLP_ENDPOINT`) | example | inner loop | none |
+| `R1.AC2` | `assets/factory/factory.env` as committed | `tests/lint.sh` Block 1 line | stated comment rule and 8 Go settings | example | inner loop | none |
+| `R1.AC3` | all 8 OTel env vars unset; template `# OTEL_EXPORTER_OTLP_ENDPOINT` uncommented with `col.URL` (`otel_docs_test.go`) | `bin/factory telemetry status` output | `enabled` and `col.URL` | example | inner loop | none |
+| `R1.AC4` | `assets/factory/PLAN.md` as committed | `tests/lint.sh` Block 2 line | stated names and `<...>` placeholder | example | inner loop | none |
+| `R1.AC5` | `assets/factory/PLAN.md` as committed | `tests/lint.sh` Block 2 line | stated words under reserved decisions | example | inner loop | none |
+| `R1.AC6` | `references/interview.md` as committed | `tests/lint.sh` Block 2 line | stated words under Round D | example | inner loop | none |
+| `R2.AC1` | `setup.Run(ModeRound)` with compiled `factory` (`otel_docs_test.go`) | `bin/factory` file mode; `bin/factory telemetry --help` output | execute bit and five subcommand names | example | inner loop | none |
+| `R2.AC2` | delete `bin/factory`, run `setup.Run(UpdateScripts: true)` (`otel_docs_test.go`) | restored `bin/factory` mode; `bin/factory telemetry --help` output | execute bit and five subcommand names | example | inner loop | none |
+| `R3.AC1` | `SKILL.md` as committed | `tests/lint.sh` Block 2 line | five subcommand names in `bin/factory` row | example | inner loop | none |
+| `R3.AC2` | `SKILL.md` as committed | `tests/lint.sh` Block 2 line | stated name, word, relative link | example | inner loop | none |
+| `R3.AC3` | `README.md` as committed | `tests/lint.sh` Block 2 line | stated heading, names, relative link | example | inner loop | none |
+| `R3.AC4` | `references/running.md` section 11 | `tests/lint.sh` settings table check | 8 setting rows with filled cells | example | inner loop | oracle (meaning): settings table; reviewer |
+| `R3.AC5` | `references/running.md` section 11 | `tests/lint.sh` Block 2 line | `factory.env` and `environment` in one sentence | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC6` | `references/running.md` section 11 | `tests/lint.sh` Block 2 line + regex | stated Go commands, `telemetry.sdk.language` tied to `` `go` ``, `board/events.jsonl` | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC7` | `references/running.md` section 11 | `tests/lint.sh` Block 2 + `docs_test.go` | stated words (`full`, `[REDACTED]`, `64 KB`, `truncated`) | example | inner loop | none |
+| `R3.AC8` | `references/running.md` section 11 | `tests/lint.sh` Block 2 line | `factory.round.id`, `trace of the round`, `link` | example | inner loop | oracle (meaning): reviewer |
+| `R3.AC9` | `references/running.md` section 11 | `tests/lint.sh` catalog table check | 4-column header, valid kinds, non-empty Go source, no legacy Python script (`"bin/" + "telemetry.py"`) | example | inner loop | observability: catalog header |
+| `R3.AC10` | `references/running.md` section 11 | `tests/lint.sh` files table check | 11 required Go files (`lifecycle.lock` included); `phases.jsonl` and `phases.lock` absent | example | inner loop | none |
+| `R3.AC11` | `references/agent-clis.md` section 2 | `tests/lint.sh` Block 2 line | `bin/factory telemetry` and `~/.pi/agent/sessions/` | example | inner loop | none |
+| `R3.AC12` | `references/agent-clis.md` section 3 | `tests/lint.sh` Block 2 line | `bin/factory telemetry`, `~/.claude/projects/`, `CLAUDE_CONFIG_DIR` | example | inner loop | none |
+| `R3.AC13` | `CHANGELOG.md` as committed; broken/shifted copies in `lint.test.sh` | `tests/lint.sh` Block 2 + `lint.test.sh` cases | `OTEL_EXPORTER_OTLP_ENDPOINT` and (`bin/factory telemetry` or historical 0.3.0 script name) | example | checkpoint | controllability (single tree state): copies in `lint.test.sh` |
+| `R3.AC14` | `SKILL.md` + `CHANGELOG.md` as committed; mismatched copy in `lint.test.sh` | `tests/lint.sh` version line (no fixed number) + `lint.test.sh` | equality of the two numbers | example | inner loop | none |
+| `R4.AC1` | copy naming foreign `OTEL_` var; star family contrast; `scripts/telemetry*.py` removed (`lint.test.sh`) | `tests/lint.sh` `FAIL` line and detail | literal variable name; Go settings from `internal/telemetry/config.go` | example | checkpoint | controllability (no `scripts/telemetry.py`): copy `config.go` in `lint.test.sh` |
+| `R4.AC2` | copy missing `OTEL_EXPORTER_OTLP_TIMEOUT` in `factory.env` (`lint.test.sh`) | `tests/lint.sh` `FAIL` line and detail | literal setting name | example | checkpoint | none |
+| `R4.AC3` | copy with `bin/factory telemetry export --flush`, `bin/factory telemetry bogus`, and contrast (`lint.test.sh`) | `tests/lint.sh` `FAIL` line and detail | `--flush`, `bogus`; no failure on contrast | example | checkpoint | none |
+| `R4.AC4` | copy with RFC 5737 endpoint; loopback/placeholder contrast (`lint.test.sh`) | `tests/lint.sh` `FAIL` line and detail | `README.md` | example | checkpoint | none |
+| `R4.AC5` | copies with `extra.sh`, `telemetry_extra.sh`, `telemetry_extra.py.sh`, contrast `telemetry_extra.py` (`lint.test.sh`) | `tests/lint.sh` `FAIL` line and detail | literal script names | example | checkpoint | none |
+| `R4.AC6` | all five broken-tree cases (`lint.test.sh`) | `tests/lint.test.sh` closing lines | `caught` on each named check | example | checkpoint | none |
+| `R5.AC1` | `orchestrator.md` spec prompt in pi session; `telemetry export` (`telemetry_formats_test.go`) | `Collector.Spans()` (`agent.turn`, `gen_ai.chat`) | independent `sha256` `traceId(A1)`; `prompt` | contract | inner loop | none |
+| `R5.AC2` | `bin/factory ask --item A1`; `telemetry export` | `Collector.Logs()` (`operator.question`) | number `"1"`; `sha256` `traceId(A1)` | contract | inner loop | none |
+| `R5.AC3` | `bin/factory ask` non-blocking with `default`; `telemetry export` | `Collector.Logs()` (`operator.question`) | `by_default` = `true` | contract | inner loop | none |
+| `R5.AC4` | `cli.Run` `ask` at 10:00Z and `answer` at 16:00Z via injected clock; `telemetry export` | `Collector.Logs()` (`operator.decision`) | `wait_seconds` = `21600`; `as recommended` | contract | inner loop | controllability (clock): injected `Env.Now` |
+| `R5.AC5` | `bin/factory review submit A1` with finding `0.1`; `telemetry export` | `Collector.Logs()` (`review.finding.opened`) | four literal attribute values | contract | inner loop | none |
+| `R5.AC6` | `bin/factory signal` as `t-spec` `--source board/A1`; `telemetry export` | `Collector.Logs()` (`retro.signal`) | `t-spec`, `board/A1` | contract | inner loop | none |
+| `R5.AC7` | canonical `board/events.jsonl` covering all phases of `assets/factory/board/STATUS.md`; `telemetry export` | `Collector.Metrics()` (`factory.items`) | template phases with `_` for space | contract | inner loop | none |
+| `R5.AC8` | `bin/factory lock fmt -- true` in `wt/app/feat-a`; `telemetry export` | `Collector.Spans()` (`lock.run`) | independent `sha256` `traceId(A1)` | contract | inner loop | none |
+| `R6.AC1` | full round (`telemetry_round_test.go`) | `Collector.Spans()`, `Collector.Logs()` | 10 span names, 4 log names, `sha256` `traceId(A)`, `factory.item.phase` | end-to-end | checkpoint | controllability (pre-E Python daemon, async delivery): strip `telemetry*.py` from scratch `bin/`, set-based checks |
+| `R6.AC2` | full round, Claude Code session reading `wt/app/feat` | `Collector.Spans()` (`agent.turn`, `gen_ai.chat`) | `sha256` `traceId(A)`; `path` | end-to-end | checkpoint | controllability (60 s Claude hold): trailing user prompt |
+| `R6.AC3` | full round, question of item `B` | `Collector.Logs()` (`operator.question`) | `sha256` `traceId(B)` != `traceId(A)` | end-to-end | checkpoint | none |
+| `R6.AC4` | full round, round-level events | `Collector.Logs()` (5 event names) | `sha256` `traceId(round)` | end-to-end | checkpoint | none |
+| `R6.AC5` | full round, `agent.turn` of item `A` | `Collector.Spans()` `links` | 1 link with `traceId(round)` | end-to-end | checkpoint | none |
+| `R6.AC6` | full round, all requests | `telemetrytest.ResourceAttrs(req)` | `sha256` `round_id`, `telemetry.sdk.language` = `go` | end-to-end | checkpoint | none |
+| `R6.AC7` | full round with held lock at sample | `Collector.Metrics()` | all 10 stated metric names | end-to-end | checkpoint | none |
+| `R6.AC8` | full round ending with `close`, `telemetry stop`, `telemetry export --final` | `syscall.Kill(pid, 0)`, `ProbeDaemon`, `telemetry status` | pid dead; `daemon: not running`; `pending: events.jsonl 0 bytes` | end-to-end | checkpoint | none |
+| `R6.AC9` | full round + `references/running.md` catalog + contrast copy without `agent.compaction` | received names vs catalog table | subset match; negative contrast names `agent.compaction` | end-to-end | checkpoint | observability: catalog table header |
+| `R6.AC10` | metadata round with 500 x 503 until `export --final`, then 200 + `telemetry export` | `Collector.Requests()` before/after flip | each `spanId` delivered once in 200 requests; all 11 span names | end-to-end | checkpoint | controllability/oracle (503 queue + at-least-once): pre-queued 503s in `metadata` mode |
+| `R7.AC1` | metadata round with 9 markers | decoded `req.Body` JSON | zero markers present | end-to-end | checkpoint | observability (gzip): scan decoded `req.Body` |
+| `R7.AC2` | full round with 9 markers | decoded `req.Body` JSON | all 9 markers present | end-to-end | checkpoint | none |
+| `R7.AC3` | full round with 3 runtime-built secrets | decoded `req.Body` JSON and cleaned attributes | zero secrets present; `[REDACTED]` in all 3 attributes | end-to-end | checkpoint | observability (gzip): scan decoded `req.Body` |
+| `R7.AC4` | full round | decoded `req.Body` JSON | zero scratch factory/HOME paths; `<factory>` present | end-to-end | checkpoint | observability (gzip): scan decoded `req.Body` |
+| `R7.AC5` | off round (endpoint unset) + enabled contrast | `Collector.Requests()` | 0 requests when off; >0 on contrast | end-to-end | checkpoint | none |
+| `R7.AC6` | off round (endpoint unset) + enabled contrast | `state/telemetry/` existence; daemon lock/pid | absent when off; `events.jsonl` created on contrast | end-to-end | checkpoint | none |
+| `R8.AC1` | Go `telemetry export` + `--final` on materialized `testdata/telemetry-parity/round/` (`telemetry_parity_test.go`) | `compareParity` on resource attributes vs `python-0.6.0/*.json` | committed 0.6.0 capture + independent formulas + `allowed-diffs.json` | differential | inner loop | controllability (temp path `round_id`, host OS/arch): formula check + normalization |
+| `R8.AC2` | Go `telemetry export` + `--final` on recorded round | `compareParity` on names, parent-child tree, root/`lock.incident`/session `spanId`s, and links | committed 0.6.0 capture + independent root `spanId` formulas | differential | inner loop | none |
+| `R8.AC3` | Go `telemetry export` + `--final` in `metadata` and `full` capture | `compareParity` on every span, log, and metric point plus Go `board/events.jsonl` invariants on every waived field | committed 0.6.0 capture + `allowed-diffs.json` + `round/board/events.jsonl` (Question 3 open for `full` board text) | differential | inner loop | controllability (capture clock/TZ/git-sample timing/live-status isolation, root extents, CI usernames, secrets/paths): capture protocol, `allowed-diffs.json`, Go invariants, template expansion |
+| `R8.AC4` | mutate passing Go snapshot (attribute, dropped span, `telemetry.sdk.name`, `lock.run` timestamp, `asInt`->`asDouble`, `item.phase` time/`entry_seen`, `wait_seconds`, `resolution_seconds`) | `compareParity` error list | non-empty failure naming exact mutated field/record | example | inner loop | none |
+| `R8.AC5` | run `TestOtelDocs_R8_*` with zero `python3` calls and zero reads of `scripts/telemetry*.py` | test execution + static check (no `python3` / `scripts/telemetry` in `telemetry_parity_test.go`) | passes offline in Go alone | example | inner loop | none |
 
-Why end-to-end for `R6` and `R7`: what they state is the correlation of records written by several processes (six scripts, the daemon, two kinds of session files, the boards) in one backend. Each source alone is proven by the example proofs of its own feature; only a round with every source at once shows that their traces, links and round identifier agree. Why checkpoint: each round starts a daemon, a mock collector and about thirty processes, for 10 to 20 seconds. `R4` is checkpoint because `tests/lint.test.sh` runs the whole lint on a copy of the tree once per case, about 80 seconds for the file.
+Why end-to-end for `R6` and `R7`: they verify correlation across all four telemetry packages, the `sessions`+`lifecycle` bridge, real `bin/factory` commands (`agents`, `lock`, `approve`, `preflight`, `notify`, `ask`, `answer`, `review submit`, `signal`, `close`), the background Go daemon, and both agent CLIs in one backend. Why checkpoint for `R4`, `R6`, and `R7`: `tests/lint.test.sh` runs the full lint on ~30 broken tree copies, and `telemetry_round_test.go` spawns the compiled binary, background daemon, and git/lock subprocesses across three round modes. Why differential and inner loop for `R8`: comparing a Go rewrite against a trusted 0.6.0 predecessor capture is a differential proof, and running offline against committed JSON files takes ~1 second with no daemon.
 
 Gap lines:
 
-- `R3.AC4`, oracle: "a reader finds for each one what it changes" is meaning. Change: the settings of the telemetry section are a table `| Setting | Default | What it changes |`, so the lint checks one row per setting with each cell filled; the meaning is read at code review (Architecture, "The documents"; "The checks of `tests/lint.sh`"). Accepted.
-- `R3.AC5`, `R3.AC6`, `R3.AC8`, oracle: the lint sees the names and words of each fact, not the fact. Change: none beyond the word checks; the reviewer reads the section at code review (`NFR5`). Accepted as a limit (Failure Modes, "The lint checks words").
-- `R3.AC9`, `R6.AC9`, observability: the section has three tables, and a parser must find the catalog among them. Change: the catalog has the header `| Name | Kind | Written by | Trace |`, one name per row (Architecture, "The documents"). Accepted.
-- `R5.AC4`, controllability: board times are local, so a run across a change of summer time could shift `wait_seconds`. Change: the sample of the section runs with `TZ=UTC` (platform control; Architecture, "`tests/formats.test.sh`"). Accepted.
-- `R6.AC1` to `R6.AC9`, `R7.AC2` to `R7.AC4`, controllability: the daemon that `up` starts exports during the round, at its own times, and a record can be delivered twice. Change: the checks of `full` are on names and traces, never on counts of requests; every check reads the mock after `bin/factory close` has returned (Architecture, "`tests/telemetry-round.test.sh`"). Accepted.
-- `R6.AC2`, controllability: a Claude Code response with nothing after it is held 60 seconds. Change: the session holds a prompt after the response, and each session file is renamed into place whole (Architecture, the round, step 7). Accepted.
-- `R6.AC10`, oracle: "exactly once" cannot be checked where a daemon may deliver before `bin/factory close`. Change: the count runs in `metadata`, where every request before the final `--once` is answered 503 (Architecture, "Three runs of the round"). Accepted.
-- `R3.AC13`, controllability (revision `changelog-release`): the tree holds the telemetry under `## [Unreleased]` before the release and under a numbered entry after it, so a run on the tree proves one branch only, and nothing on the tree shows the check failing. Change: two cases in `tests/lint.test.sh`, on copies of the tree (platform control: the file's own `copy` and `caught`; Architecture, "The cases of `tests/lint.test.sh`"). The case of two later releases holds on the tree before and after the release of the round. Accepted. Its loop is checkpoint because `tests/lint.test.sh` runs the whole lint once per case, about 9 minutes for the file on this machine; the step on the tree itself stays inner loop.
-- `NFR5`, observability (revision `changelog-release`, round 0, finding 0.1): the check of `NFR5` drops a text that is empty, so on the tree after a release its closing line holds whether it read the entry of the telemetry or an empty `## [Unreleased]`. Change: a case in `tests/lint.test.sh` with an em dash in the entry of the telemetry, under a numbered entry (Architecture, "The cases of `tests/lint.test.sh`"); it fails a lint that reads `## [Unreleased]` only. Accepted.
-- Cost of `R6` and `R7`: sixteen criteria over one round each would run sixteen rounds. Change: each mode runs once per run of the file and is read by several criteria; a criterion run alone runs one round. Accepted. Rejected: a fourth mode only for `R6.AC10`, which would add a round for no observation that `metadata` lacks.
+- `R3.AC4`, oracle: "a reader finds for each one what it changes" is prose meaning. Change: keep `| Setting | Default | What it changes |` table so `tests/lint.sh` checks every setting row is filled; reviewer checks meaning (`Architecture`, "Documents"). Accepted.
+- `R3.AC5`, `R3.AC6`, `R3.AC8`, oracle: `tests/lint.sh` checks required names/words, not prose meaning. Change: none beyond word checks; reviewer reads the text at code review (`Failure Modes And Tradeoffs`). Accepted.
+- `R3.AC9`, `R6.AC9`, observability: section 11 has three tables, so automated checks need an unambiguous catalog table anchor. Change: fixed header `| Name | Kind | Written by | Trace |`, one backticked name per row (`Architecture`, "Documents"). Accepted.
+- `R3.AC13`, controllability: one git tree holds only one changelog branch (pre- or post-release). Change: broken and two-later-releases copies in `tests/lint.test.sh` (`Architecture`, "Lint checks"). Accepted.
+- `R4.AC1`, controllability (`C7`): `tests/lint.test.sh`'s `$TREE` did not copy `internal/telemetry/config.go`. Change: `copy()` in `tests/lint.test.sh` copies `internal/telemetry/config.go` without `cmd/factory`, plus a test case deleting `scripts/telemetry*.py` (`Architecture`, "Lint checks"). Accepted.
+- `R5.AC4`, controllability (clock): waiting 6 hours in real time is impossible in tests. Change: inject `Env.Now` in `cli.Run` for `ask` (10:00Z) and `answer` (16:00Z) (`Architecture`, "Go template-contract tests"). Accepted.
+- `R6.AC1` to `R6.AC9`, controllability (pre-E Python daemon and concurrent daemon delivery): before `E`, `bin/factory agents up` spawns the 0.6.0 Python daemon if `telemetry.py` is present in `bin/`, and concurrent daemon exports can send duplicates. Change: remove any `telemetry*.py` files inside `<scratch>/factory/bin/` right after `factory init`, run explicit Go `telemetry daemon`/`stop`/`export --final`, and use set-based assertions in `full` mode (`Architecture`, "Go end-to-end round tests"). Accepted.
+- `R6.AC2`, controllability (60-second Claude Code idle hold): an unclosed Claude Code response waits 60 s. Change: include a trailing user prompt in the Claude Code session and rename each session file atomically (`Architecture`, "Go end-to-end round tests"). Accepted.
+- `R6.AC10`, controllability/oracle (503 queue + at-least-once delivery): `telemetrytest.Collector` does not expose per-request reply status and concurrent daemon exports can duplicate in `full` mode. Change: pre-queue 500 x 503 in `metadata` mode, snapshot `n503 := len(col.Requests())` after `export --final` (asserting `0 < n503 < 500`), flip to 200, and assert exact-once `spanId` delivery on `col.Requests()[n503:]` (`Architecture`, "Go end-to-end round tests"). Accepted. Rejected: adding a fourth round mode solely for `R6.AC10` (recorded in `Failure Modes And Tradeoffs`).
+- `R7.AC1`, `R7.AC3`, `R7.AC4`, observability (gzip): scanning raw `req.RawBody` bytes passes vacuously when compressed. Change: scan decoded `req.Body` JSON (`Architecture`, "Go end-to-end round tests"). Accepted.
+- `R8.AC1`, `R8.AC3`, controllability (run-bound IDs, host OS/arch, capture clock/TZ/git-sample timing/live-status isolation, root extents, CI usernames, secrets/paths, git SHA): temp directory paths change `round_id`/trace IDs, 0.6.0 `--sample` emits live host gauges, parses board times in local TZ, runs `_commit_records()` only inside `--sample`, and stamps wall-clock `phases.jsonl` times; `WidenTree` widens root spans from `item.phase`; `user.Current().Username` is redacted on CI; and committed fixtures cannot hold real paths or secrets (`C6`). Change: capture 0.6.0 Python under `TZ=UTC` with stepped clock (event time + 30 s, sampling `review.finding.closed` before leaving `round_0`, materializing `wt/app/feat` right before the final `implementation` `--sample`) and a direct board-only `status --json` shim (`FACTORY_LOW_DISK_GB=bad` on Python only), commit deterministic live-sample spool records and CI-safe strings, expand `{{FACTORY}}`/`{{HOME}}`/`{{SECRET_*}}` templates at materialization, build git commits from fixed-timestamp `git-commit.json`, assert exact Go `board/events.jsonl` and root-extent invariants on every waived field, and drive allowed differences from `allowed-diffs.json` (`Architecture`, "0.6.0-Python-vs-Go parity proof"). Accepted.
 
 No criterion is unverifiable. The next step is the reviewer's critical reading (round 0) of this design.
 
@@ -449,17 +414,25 @@ No criterion is unverifiable. The next step is the reviewer's critical reading (
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | `assets/factory/factory.env` block, `assets/factory/PLAN.md` lines, `references/interview.md` question 20; checked by `./internal/setup` (`TestSetup_R2_AC7_`, `R1.AC1`, `R1.AC3`) and `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`) |
-| `R2` | `internal/setup` (`factory init`, `--update-scripts`); checked by `./internal/setup` (`TestSetup_OtelDocs_R2_AllTelemetryModules` and `TestSetup_R2_AC6_`, `R2.AC1`, `R2.AC2`) |
-| `R3` | `SKILL.md`, `README.md`, `references/running.md` section 11, `references/agent-clis.md`, `CHANGELOG.md`; checked by `tests/lint.sh`, Block 2 and the version check; revision `changelog-release`: the check of `R3.AC13` reads every entry, two cases in `tests/lint.test.sh`, the release of `0.3.0` |
-| `R4` | `tests/lint.sh`, Block 1; its failures shown by `tests/lint.test.sh`; revision `telemetry-modules`: the modules of `bin/telemetry.py` exempt from `R4.AC5` by their name, two cases in `tests/lint.test.sh` |
-| `R5` | the templates and roles as they are, read by the four features; checked by the telemetry section of `tests/formats.test.sh` |
-| `R6` | `tests/telemetry-round.test.sh`, modes `full` and `metadata`; the catalog of `references/running.md` (`R6.AC9`) |
-| `R7` | `tests/telemetry-round.test.sh`, modes `metadata`, `full` and `off` |
-| `NFR1` | Bash 3.2 and Python 3.9 standard library in every check, `python3 -B`, no GNU-only option; `tests/run.sh` on both `PATH`s |
-| `NFR2` | scratch `HOME`, `CLAUDE_CONFIG_DIR`, `LOCK_DIR`; stand-ins for Herdr, notifiers and Walden; mock on `127.0.0.1`; every pid killed at the end |
-| `NFR3` | identifiers from `hashlib` and the formulas of `otel-core-and-exporter`; markers, secrets, times and counts written by the test; nothing imports `scripts/telemetry.py` |
-| `NFR4` | `tests/lint.sh`, Block 1 (`R4.AC1`, `R4.AC2`, `R4.AC4`) |
-| `NFR5` | the reviewer's reading of the documents and templates at code review |
-| `C8` | revision `changelog-release`: `tests/lint.sh` (the entry that `CHANGES` holds, the line of `R3.AC13`) and `tests/lint.test.sh` only; the version check unchanged. No proof sees which files a change touches: the reviewer reads the diff at code review (round 0, finding 0.2) |
-| `C7` | revision `telemetry-modules`: `tests/lint.sh` (the settings read from `scripts/telemetry.py` or its modules; the check of `R4.AC5`) and `tests/lint.test.sh` only |
+| `R1` | `assets/factory/factory.env`, `assets/factory/PLAN.md`, `references/interview.md`; proven by `internal/setup/otel_docs_test.go` (`R1.AC1`, `R1.AC3`) and `tests/lint.sh` (`R1.AC2`, `R1.AC4` to `R1.AC6`) |
+| `R2` | `internal/setup` (`factory init`, `--update-scripts`); proven by `internal/setup/otel_docs_test.go` (`R2.AC1`, `R2.AC2`) |
+| `R3` | `SKILL.md` (`bin/factory` row), `README.md` (`## Telemetry`), `references/running.md` (`## 11. Telemetry`), `references/agent-clis.md` (two `Telemetry.` bullets), `CHANGELOG.md`; proven by `tests/lint.sh` Block 2, version check, `tests/lint.test.sh`, and `internal/telemetry/docs_test.go` |
+| `R4` | `tests/lint.sh` Block 1 (settings from `internal/telemetry/config.go`, `bin/factory telemetry` usage from `LINT_FACTORY`, loopback endpoints, Scripts table); proven by `tests/lint.test.sh` (`R4.AC6`) |
+| `R5` | `internal/cli/telemetry_bridge.go` and `internal/cli/telemetry_formats_test.go` (`R5.AC1` to `R5.AC8`) against `telemetrytest.Collector` |
+| `R6` | `internal/cli/telemetry_bridge.go`, `references/running.md` catalog (`R6.AC9`), and `internal/cli/telemetry_round_test.go` (`full` and `metadata`+503 modes, `R6.AC1` to `R6.AC10`) |
+| `R7` | `internal/cli/telemetry_round_test.go` (`metadata`, `full`, and `off` modes, decoded JSON scanning, `R7.AC1` to `R7.AC6`) |
+| `R8` | `internal/cli/telemetry_bridge.go`, `internal/cli/telemetry_parity_test.go`, and `internal/cli/testdata/telemetry-parity/` (`round/`, `python-0.6.0/`, `allowed-diffs.json`, `R8.AC1` to `R8.AC5`) |
+| `NFR1` | Go standard library only (`go.mod` no `require`), `gofmt`/`go vet`/`go test`, injected clocks, Bash 3.2 portable `tests/lint.sh`/`tests/lint.test.sh`, zero `__pycache__` |
+| `NFR2` | `telemetrytest.Collector` on `127.0.0.1`, scratch `HOME`/`CLAUDE_CONFIG_DIR`/`LOCK_DIR`, fake Herdr/Walden/notifiers, `t.Cleanup` daemon reaping |
+| `NFR3` | Independent `crypto/sha256` trace/round ID formulas in Go tests, test-authored markers/secrets/times/counts, committed 0.6.0 Python capture baseline |
+| `NFR4` | `tests/lint.sh` Block 1 (`R4.AC1`, `R4.AC2`, `R4.AC4`), placeholder expansion in `testdata/telemetry-parity/` (`{{FACTORY}}`, `{{HOME}}`, `{{SECRET_*}}`) |
+| `NFR5` | `tests/lint.sh` `NFR5` text check and reviewer reading of edited docs |
+| `C1` | Depends on merged `otel-core-and-exporter`, `agent-session-tracing`, `factory-metrics-and-lifecycle`, and `script-event-hooks` (`84109f5`); no dependency on `factory-serve` |
+| `C2` | Edits scoped to the four telemetry docs, `tests/lint.sh`, `tests/lint.test.sh`, `tests/formats.test.sh` (`| telemetry`), `internal/cli/telemetry_bridge.go`, Go tests, and `testdata/telemetry-parity/`; zero edits to `scripts/` or `internal/telemetry/` |
+| `C3` | `assets/factory/roles/` and `SKILL.md` rules untouched; role line limits and `references/lessons.md` unchanged |
+| `C4` | No new env var and no change to public OTel or `status --json` format 1 contracts |
+| `C5` | `gofmt -l .`, `go vet ./...`, feature Go tests, `tests/lint.sh`, `tests/lint.test.sh`, and `tests/formats.test.sh` pass; full `tests/run.sh` runs at integration |
+| `C6` | No vendor, LAN IP, user path, real token, or compiled binary in tracked files (templates expand placeholders at runtime) |
+| `C7` | `tests/lint.sh` reads the eight telemetry settings from `internal/telemetry/config.go` without requiring `scripts/telemetry.py`; verified by `tests/lint.test.sh` with `scripts/telemetry*.py` deleted |
+| `C8` | `CHANGELOG.md` untouched; `R3.AC13` accepts `bin/factory telemetry` or historical 0.3.0 script name (split in `tests/lint.sh`); `R3.AC14` pins no version number |
+| `C9` | Leaves deleting the 17 legacy Python scripts and legacy Bash tests, switching `internal/agents/telemetry.go` and `internal/closing/telemetry.go`, and removing legacy `scripts/telemetry.py`/`scripts/session-costs.py` rows/mentions to `E` |

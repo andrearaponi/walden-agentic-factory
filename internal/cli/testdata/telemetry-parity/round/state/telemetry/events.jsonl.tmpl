@@ -1,0 +1,13 @@
+{"v":1,"kind":"span","name":"lock.run","item":"A","start":1795170060.0,"end":1795170062.0,"span_id":"1111111111111111","status":"ok","attrs":{"lock.resource":"suite","lock.outcome":"ok","wait_ms":500,"hold_ms":1500,"agent.name":"t-implementer"},"content":{"command":"check --dir {{FACTORY}}/wt/app/feat --auth {{SECRET_BEARER}}"}}
+{"v":1,"kind":"log","item":"A","time":1795170062.5,"span_id":"1111111111111111","severity":"WARN","body":"lock incident on suite","attrs":{"event.name":"lock.incident","lock.resource":"suite","lock.incident.kind":"dirty"},"content":{"lock.incident.detail":"post script failed"}}
+{"v":1,"kind":"span","name":"walden.approve","item":"A","start":1795170063.0,"end":1795170064.0,"span_id":"2222222222222222","status":"ok","attrs":{"walden.phase":"design","walden.feature":"feat","walden.outcome":"approved"}}
+{"v":1,"kind":"span","name":"delivery.preflight","item":"A","start":1795170065.0,"end":1795170066.0,"span_id":"3333333333333333","status":"ok","attrs":{"preflight.outcome":"ok"}}
+{"v":1,"kind":"log","time":1795170067.0,"severity":"INFO","body":"operator notify","attrs":{"event.name":"operator.notify","notify.title":"Decision needed"},"content":{"notify.body":"Check option A"}}
+{"v":1,"kind":"log","time":1795170068.0,"severity":"INFO","body":"agent started","attrs":{"event.name":"agent.lifecycle","agent.name":"t-implementer","agent.role":"implementer","agent.lifecycle.event":"started"}}
+{"v":1,"kind":"log","time":1795170069.0,"severity":"INFO","body":"round closed","attrs":{"event.name":"round.closed","round.outcome":"closed"}}
+{"v":1,"kind":"metric","name":"factory.agents","time":1795170070.0,"value":1,"unit":"{agent}","attrs":{"agent.role":"implementer","agent.status":"idle"}}
+{"v":1,"kind":"metric","name":"factory.lock.held_seconds","time":1795170070.0,"value":1.5,"unit":"s","attrs":{"lock.resource":"suite"}}
+{"v":1,"kind":"metric","name":"factory.disk.free_gb","time":1795170070.0,"value":42.5,"unit":"GiBy","attrs":{}}
+{"v":1,"kind":"metric","name":"factory.disk.min_free_gb","time":1795170070.0,"value":5.0,"unit":"GiBy","attrs":{}}
+{"v":1,"kind":"metric","name":"factory.attention.count","time":1795170070.0,"value":1,"unit":"{item}","attrs":{}}
+{"v":1,"kind":"log","time":1795170070.0,"severity":"WARN","body":"suite is dirty","attrs":{"event.name":"factory.attention","attention.kind":"dirty_lock"},"content":{"attention.text":"suite is dirty"}}
