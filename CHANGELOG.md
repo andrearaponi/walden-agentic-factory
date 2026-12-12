@@ -20,6 +20,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
+- Telemetry sent to an OpenTelemetry collector keeps the 0.6.0 catalog and contract with three decided changes. First, `telemetry.sdk.language` is now `go` instead of `python`. Second, event-derived gauges (`factory.items`, `factory.questions.blocking`, `factory.questions.non_blocking`), `item.phase` spans, and board logs take the exact timestamps of `board/events.jsonl` instead of 1-minute sampling. Third, in `full` capture, `operator.question.text` carries the question alone and `operator.decision.text` on answered questions carries the answer alone from `board/events.jsonl`, instead of the rendered Markdown lines of `board/STATUS.md` (bare decisions remain unchanged).
 - Switched `bin/factory agents up`, `bin/factory close`, `SKILL.md`, `README.md`, `references/`, and `assets/factory/` to `bin/factory telemetry` and `bin/factory costs`. The runtime no longer requires Python.
 - `install.sh` now supports commits with no tracked files under `scripts/`, creating `scripts/` when building `cmd/factory` and refusing only when both `scripts` and `cmd/factory` are absent.
 - `bin/factory` reads its telemetry and CLI version directly from embedded `SKILL.md` via `skill.go`. `CONTRIBUTING.md` drops Python 3.9 from runtime portability and documents that embedded `SKILL.md` and `internal/telemetry` hold the release version.
