@@ -351,6 +351,70 @@ exec sleep 60
 			t.Fatalf("serve.lock/serve.pid must be clean after hanging start")
 		}
 	})
+
+	t.Run("telemetry_enabled_unready_daemon_timeout_and_cleanup", func(t *testing.T) {
+		dir := t.TempDir()
+		stateDir := filepath.Join(dir, "state")
+		if err := os.MkdirAll(stateDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		readyFile := filepath.Join(t.TempDir(), "ready")
+		t.Setenv("GO_WANT_SERVE_LOCK_HELPER", "1")
+		t.Setenv("SERVE_HELPER_STATE_DIR", stateDir)
+		t.Setenv("SERVE_HELPER_WRITE_PID", "1")
+		t.Setenv("SERVE_HELPER_MODE", "normal")
+		t.Setenv("SERVE_HELPER_READY_FILE", readyFile)
+
+		wrapper := filepath.Join(dir, "serve-only-helper.sh")
+		body := fmt.Sprintf("#!/bin/sh\nexec %q -test.run='^TestServeLifecycleHelperProcess$'\n", os.Args[0])
+		if err := os.WriteFile(wrapper, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if raw, rerr := os.ReadFile(readyFile); rerr == nil {
+				if pid, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil && pid > 0 {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		})
+		lookup := func(k string) (string, bool) {
+			if k == "OTEL_EXPORTER_OTLP_ENDPOINT" {
+				return "http://127.0.0.1:4318", true
+			}
+			return "", false
+		}
+
+		out, err := StartDetached(context.Background(), StartOptions{
+			Config:       Config{Factory: dir},
+			LookupEnv:    lookup,
+			Executable:   wrapper,
+			StartTimeout: 500 * time.Millisecond,
+			ReapGrace:    100 * time.Millisecond,
+			PollInterval: 5 * time.Millisecond,
+		})
+		if err == nil || !strings.Contains(err.Error(), "state/serve.log") {
+			t.Fatalf("expected state/serve.log error when daemon.lock is never acquired, got out=%q err=%v", out, err)
+		}
+		if out != "" {
+			t.Fatalf("expected empty stdout, got %q", out)
+		}
+		rawPID, rerr := os.ReadFile(readyFile)
+		if rerr != nil {
+			t.Fatalf("helper did not acquire serve.lock before StartTimeout: %v", rerr)
+		}
+		childPID, perr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+		if perr != nil || childPID <= 0 {
+			t.Fatalf("invalid helper pid in %s: %q (%v)", readyFile, string(rawPID), perr)
+		}
+
+		waitForPIDGone(t, childPID, 2*time.Second) // clock-bound
+		if ProbeServe(stateDir) {
+			t.Fatalf("serve.lock must be unlocked after unready telemetry timeout")
+		}
+		if _, serr := os.Stat(filepath.Join(stateDir, servePIDFile)); !errors.Is(serr, os.ErrNotExist) {
+			t.Fatalf("serve.pid must be removed after unready telemetry timeout: %v", serr)
+		}
+	})
 }
 
 func TestServe_R1_AC11_StopSIGTERMAndSIGKILLEscalation(t *testing.T) {
@@ -425,6 +489,27 @@ func TestServe_R1_AC11_StopSIGTERMAndSIGKILLEscalation(t *testing.T) {
 }
 
 func TestServe_R1_AC12_StopNotRunningNoCreate(t *testing.T) {
+	t.Run("probe_serve_read_only_no_create", func(t *testing.T) {
+		dir := t.TempDir()
+		stateDir := filepath.Join(dir, "state")
+		if ProbeServe(stateDir) {
+			t.Fatalf("ProbeServe must return false when state/ is missing")
+		}
+		if _, err := os.Stat(stateDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("ProbeServe must not create state/: %v", err)
+		}
+
+		if err := os.MkdirAll(stateDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if ProbeServe(stateDir) {
+			t.Fatalf("ProbeServe must return false when state/serve.lock is absent")
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, serveLockFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("ProbeServe must not create state/serve.lock: %v", err)
+		}
+	})
+
 	t.Run("missing_state_dir", func(t *testing.T) {
 		dir := t.TempDir()
 		out, err := Stop(context.Background(), dir, StopOptions{LookupEnv: emptyLookup})
@@ -449,6 +534,9 @@ func TestServe_R1_AC12_StopNotRunningNoCreate(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(stateDir, serveLockFile), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(filepath.Join(stateDir, servePIDFile), []byte("999999\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			lookup := emptyLookup
 			if enabled {
 				lookup = func(k string) (string, bool) {
@@ -464,6 +552,9 @@ func TestServe_R1_AC12_StopNotRunningNoCreate(t *testing.T) {
 			}
 			if out != "serve: not running\n" {
 				t.Fatalf("enabled=%v got %q", enabled, out)
+			}
+			if _, err := os.Stat(filepath.Join(stateDir, servePIDFile)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("enabled=%v stale serve.pid must be removed when serve.lock is unlocked: %v", enabled, err)
 			}
 			if _, err := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("enabled=%v state/telemetry must not be created: %v", enabled, err)

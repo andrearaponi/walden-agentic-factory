@@ -3,6 +3,7 @@ package status
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -703,12 +704,28 @@ func TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes(t *testing.T) {
 				t.Fatalf("Read modified directory when state/ was missing")
 			}
 
-			// 2. Unlocked state/serve.lock -> serve: not running.
+			// 2. Existing state/ without state/serve.lock -> serve: not running, strictly read-only.
 			stateDir := filepath.Join(f.dir, "state")
 			if err := os.MkdirAll(stateDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
 			lockPath := filepath.Join(stateDir, "serve.lock")
+			before = snapshotStatusDir(t, f.dir)
+			res, err = Read(context.Background(), f.dir, opts)
+			if err != nil {
+				t.Fatalf("Read state/ without serve.lock: %v", err)
+			}
+			if res.Serve != "serve: not running" {
+				t.Fatalf("state/ without serve.lock Serve=%q, want %q", res.Serve, "serve: not running")
+			}
+			if _, serr := os.Stat(lockPath); !errors.Is(serr, os.ErrNotExist) {
+				t.Fatalf("Read must not create state/serve.lock: %v", serr)
+			}
+			if after := snapshotStatusDir(t, f.dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Read modified directory when state/ existed without serve.lock")
+			}
+
+			// 3. Unlocked state/serve.lock -> serve: not running.
 			if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
 				t.Fatal(err)
 			}

@@ -1298,10 +1298,11 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		if got := serve.ReadServePID(stateDir); got != pid1 {
 			t.Fatalf("state/serve.pid=%d, want %d", got, pid1)
 		}
-		logRaw, lerr := os.ReadFile(filepath.Join(stateDir, "serve.log"))
-		if lerr != nil || !strings.Contains(string(logRaw), fmt.Sprintf("serve: running (pid %d)", pid1)) {
-			t.Fatalf("state/serve.log missing startup line: %q err=%v", string(logRaw), lerr)
-		}
+		wantLog := fmt.Sprintf("serve: running (pid %d)", pid1)
+		serveWaitUntil(t, func() bool {
+			logRaw, lerr := os.ReadFile(filepath.Join(stateDir, "serve.log"))
+			return lerr == nil && strings.Contains(string(logRaw), wantLog)
+		}, "state/serve.log startup line")
 		if _, terr := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(terr, os.ErrNotExist) {
 			t.Fatalf("state/telemetry must remain absent when disabled: %v", terr)
 		}

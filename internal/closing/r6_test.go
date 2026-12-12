@@ -733,6 +733,32 @@ func TestClose_R6_AC10_StopsServeBothTelemetryModes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Run("no_running_serve_leaves_lock_absent", func(t *testing.T) {
+		isolateCloseServeEnv(t)
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+
+		f := newTestFixture(t, "wf-r6-ac10-absent")
+		stateDir := filepath.Join(f.dir, "state")
+		if _, err := os.Stat(stateDir); err != nil {
+			t.Fatalf("expected state/ directory: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "serve.lock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected state/serve.lock absent before Run: %v", err)
+		}
+
+		var stdout, stderr bytes.Buffer
+		if _, err := Run(context.Background(), f.dir, f.defaultOpts(&stdout, &stderr)); err != nil {
+			t.Fatalf("Run: %v (stderr=%q)", err, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("unexpected stderr: %q", stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "serve.lock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("closing.Run must not create state/serve.lock when serve is not running: %v", err)
+		}
+	})
+
 	t.Run("telemetry_disabled", func(t *testing.T) {
 		isolateCloseServeEnv(t)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
@@ -791,17 +817,23 @@ func TestClose_R6_AC10_StopsServeBothTelemetryModes(t *testing.T) {
 
 		f := newTestFixture(t, "wf-r6-ac10-on")
 		binPath := filepath.Join(f.dir, "bin", "factory")
+		realBin := filepath.Join(f.dir, "bin", "factory-real")
 		if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(binPath, binBytes, 0o755); err != nil {
+		if err := os.WriteFile(realBin, binBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		callLog := filepath.Join(t.TempDir(), "factory.calls")
+		wrapper := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %q\nexec %q \"$@\"\n", callLog, realBin)
+		if err := os.WriteFile(binPath, []byte(wrapper), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			_, _ = exec.Command(binPath, "serve", "--stop", "--factory", f.dir).CombinedOutput()
+			_, _ = exec.Command(realBin, "serve", "--stop", "--factory", f.dir).CombinedOutput()
 		})
 
-		startCmd := exec.Command(binPath, "serve", "--detach", "--factory", f.dir)
+		startCmd := exec.Command(realBin, "serve", "--detach", "--factory", f.dir)
 		if out, err := startCmd.CombinedOutput(); err != nil {
 			t.Fatalf("serve --detach (enabled) failed: %v\n%s", err, out)
 		}
@@ -831,6 +863,23 @@ func TestClose_R6_AC10_StopsServeBothTelemetryModes(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(telDir, "daemon.pid")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("daemon.pid still exists: %v", err)
+		}
+		callsRaw, cerr := os.ReadFile(callLog)
+		if cerr != nil {
+			t.Fatalf("read factory call log: %v", cerr)
+		}
+		calls := strings.Split(strings.TrimSpace(string(callsRaw)), "\n")
+		sawFinalExport := false
+		for _, line := range calls {
+			if line == "telemetry export --final" {
+				sawFinalExport = true
+			}
+			if strings.HasPrefix(line, "telemetry stop") {
+				t.Fatalf("closeTelemetry must stop serve before checking standalone daemon; unexpected call %q (all calls: %q)", line, calls)
+			}
+		}
+		if !sawFinalExport {
+			t.Fatalf("expected telemetry export --final in call log, got %q", calls)
 		}
 		foundRoundClosed := false
 		for _, lg := range col.Logs() {
