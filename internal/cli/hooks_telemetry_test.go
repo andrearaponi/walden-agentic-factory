@@ -220,7 +220,7 @@ func (hf *hooksFactory) installStandinTelemetry(t *testing.T, scriptBody string)
 	t.Helper()
 	callsFile := filepath.Join(t.TempDir(), "telemetry.calls")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + callsFile + "'\n" + scriptBody
-	p := filepath.Join(hf.dir, "bin", "telemetry.py")
+	p := filepath.Join(hf.dir, "bin", "factory")
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,10 @@ func TestHooks_R9_AC1_CloseEmitsRoundClosedInProcess(t *testing.T) {
 	}
 	callsRaw, _ := os.ReadFile(callsFile)
 	if strings.Contains(string(callsRaw), "--emit") || strings.Contains(string(callsRaw), "--now") {
-		t.Fatalf("close called bin/telemetry.py --emit/--now:\n%s", callsRaw)
+		t.Fatalf("close called bin/factory with --emit/--now:\n%s", callsRaw)
+	}
+	if strings.TrimSpace(string(callsRaw)) != "telemetry export --final" {
+		t.Fatalf("close telemetry calls = %q, want %q", strings.TrimSpace(string(callsRaw)), "telemetry export --final")
 	}
 
 	// Do not reset col between close and telemetry export (post-item-E compatible).
@@ -509,18 +512,11 @@ func TestHooks_R9_AC5_CloseExportsPendingAndRoundClosed(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 
-	// Compile ./cmd/factory into <scratch>/bin/factory.
+	// Compile ./cmd/factory into <scratch>/bin/factory; close invokes it directly for telemetry export --final.
 	binPath := filepath.Join(hf.dir, "bin", "factory")
 	build := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build ../../cmd/factory: %v\n%s", err, out)
-	}
-
-	// Stand-in bin/telemetry.py delegates --final to compiled bin/factory telemetry export --final
-	// (zero scripts/telemetry.py dependency; survives item E when closing calls bin/factory directly).
-	standin := "#!/bin/sh\nif [ \"$1\" = \"--final\" ]; then\n  exec \"" + binPath + "\" telemetry export --final --factory \"" + hf.dir + "\"\nfi\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(hf.dir, "bin", "telemetry.py"), []byte(standin), 0o755); err != nil {
-		t.Fatal(err)
 	}
 
 	// Produce pending lock.run and operator.notify records first (no daemon running).
@@ -768,7 +764,7 @@ func TestHooks_R1_AC1_DisabledWritesNothingWithEnabledContrast(t *testing.T) {
 func TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 
-	// Disabled: zero calls to bin/telemetry.py across all 6 commands.
+	// Disabled: zero calls to bin/factory across all 6 commands.
 	sfOff := newSixRunFixture(t, "r1ac2-off")
 	callsOff := sfOff.hf.installStandinTelemetry(t, "")
 	for _, cmd := range []string{"lock", "preflight", "approve", "notify", "agents", "close"} {
@@ -776,10 +772,11 @@ func TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled(t *testing.T) {
 	}
 	if _, err := os.Stat(callsOff); !os.IsNotExist(err) {
 		raw, _ := os.ReadFile(callsOff)
-		t.Fatalf("disabled commands invoked bin/telemetry.py:\n%s", raw)
+		t.Fatalf("disabled commands invoked bin/factory:\n%s", raw)
 	}
 
-	// Enabled: all 6 write their spool records directly in Go, zero --emit/--now calls.
+	// Enabled: all 6 write their spool records directly in Go, zero --emit/--now calls;
+	// only close invokes bin/factory telemetry export --final.
 	sfOn := newSixRunFixture(t, "r1ac2-on")
 	callsOn := sfOn.hf.installStandinTelemetry(t, "")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
@@ -788,7 +785,10 @@ func TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled(t *testing.T) {
 	}
 	callsRaw, _ := os.ReadFile(callsOn)
 	if strings.Contains(string(callsRaw), "--emit") || strings.Contains(string(callsRaw), "--now") {
-		t.Fatalf("enabled commands invoked bin/telemetry.py --emit/--now:\n%s", callsRaw)
+		t.Fatalf("enabled commands invoked bin/factory with --emit/--now:\n%s", callsRaw)
+	}
+	if strings.TrimSpace(string(callsRaw)) != "telemetry export --final" {
+		t.Fatalf("enabled commands bin/factory calls = %q, want only %q", strings.TrimSpace(string(callsRaw)), "telemetry export --final")
 	}
 	for _, ev := range []string{"lock.run", "walden.approve", "delivery.preflight", "operator.notify", "agent.lifecycle", "round.closed"} {
 		if n := countSpoolEvent(t, sfOn.hf.dir, ev); n != 1 {
@@ -2986,10 +2986,10 @@ esac
 		t.Fatal(err)
 	}
 
-	// Stand-in bin/telemetry.py records calls (never --emit/--now) and delegates --final to compiled bin/factory.
+	// Wrapper at <factory>/bin/factory records every subprocess invocation and delegates to compiled binPath.
 	callsFile := filepath.Join(t.TempDir(), "e2e-tel.calls")
-	standin := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + callsFile + "'\nif [ \"$1\" = \"--final\" ]; then\n  exec \"" + binPath + "\" telemetry export --final --factory \"" + sf.hf.dir + "\"\nfi\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(sf.hf.dir, "bin", "telemetry.py"), []byte(standin), 0o755); err != nil {
+	wrapper := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + callsFile + "'\nexec \"" + binPath + "\" \"$@\" --factory \"" + sf.hf.dir + "\"\n"
+	if err := os.WriteFile(filepath.Join(sf.hf.dir, "bin", "factory"), []byte(wrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3027,11 +3027,16 @@ esac
 	runBin(sf.hf.dir, "agents", "add", "wf-impl", "--factory", sf.hf.dir)
 	runBin(sf.hf.dir, "close", "--factory", sf.hf.dir)
 
-	// Confirm zero --emit/--now calls on bin/telemetry.py.
-	if callsRaw, err := os.ReadFile(callsFile); err == nil {
-		if strings.Contains(string(callsRaw), "--emit") || strings.Contains(string(callsRaw), "--now") {
-			t.Fatalf("compiled binary called bin/telemetry.py --emit/--now:\n%s", callsRaw)
-		}
+	// Confirm only close invoked <factory>/bin/factory (for telemetry export --final) with zero --emit/--now calls.
+	callsRaw, err := os.ReadFile(callsFile)
+	if err != nil {
+		t.Fatalf("read wrapper calls file: %v", err)
+	}
+	if strings.Contains(string(callsRaw), "--emit") || strings.Contains(string(callsRaw), "--now") {
+		t.Fatalf("compiled binary called bin/factory with --emit/--now:\n%s", callsRaw)
+	}
+	if strings.TrimSpace(string(callsRaw)) != "telemetry export --final" {
+		t.Fatalf("compiled binary calls to bin/factory = %q, want %q", strings.TrimSpace(string(callsRaw)), "telemetry export --final")
 	}
 
 	// Do not reset col between close and telemetry export (post-item-E compatible).
