@@ -466,6 +466,151 @@
       "result": "passed",
       "verified_at": "2026-12-12T07:33:42Z"
     },
+    "12": {
+      "task_fingerprint": "sha256:c2604d7c8f92fc83c0903833d9cc0da7bc4ff26884dd58ef29283292656689e8",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:477cfe9345505c1ad1189f446ab8cb5eec2a0cf8587a9c4af4ff54bf003f3064"
+      },
+      "requirements_fingerprint": "sha256:f2619582454222ae44f5140854c94530ce97907d9eac22640a425afb60e17e37",
+      "design_fingerprint": "sha256:ce760f655ecc36ce1070701ce709834e74953411dbc6030e55186731b9abae58",
+      "tasks_fingerprint": "sha256:97e55c4d3a59a100ac645fadeaf9c0787807614ad429c5b8a6ca7ff7927e150f",
+      "code_identity": "sha256:477cfe9345505c1ad1189f446ab8cb5eec2a0cf8587a9c4af4ff54bf003f3064",
+      "tree": {
+        "commit": "6c87cd28add862996475dca346a7db3c14f6a952"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:5a2ad27c12b5f32897e3ff7866869b09075d6ad4329af3a1653a30e062861bbe",
+          "C3": "sha256:392b0a488369d02412bcba3b075572b80268a80176dfc8e04ab9366350535f8f",
+          "C4": "sha256:bb2be93db1ce0e521183a0f80dae6b95e630f5663f1faab708a47e1d4848dde3",
+          "NFR1": "sha256:7e097469824cb337feb1ac0f414af4bf29caf9f553e69a9723adbc9e8f49b95a",
+          "NFR5": "sha256:4a81d084bc81970d7a4cfd2739e87c75a83a4f3c42547471e37648b5d0dd447f",
+          "R1.AC5": "sha256:1f0e770632583bae252e907bd4e58bddeb5e0c76460a76fe79ce9786b32c27fc",
+          "R11.AC1": "sha256:5cb65ea3236b4f11300e09d37317b02ee47b7d0f6e71d8f3d9e6fb3c30be8528",
+          "R4.AC1": "sha256:396a519a1c0c1926a3dc52c81236d47278e11647cb0ac46795d5462f45d1bc93",
+          "R4.AC2": "sha256:3391c742f8079eaecff9431805b570ee0c821b7dda65d6364dcf44571c01cad9",
+          "R4.AC3": "sha256:ab8fa3e3fa52597608cd91aa7be416da4bfe917f5b9af6d1ff7951a94a93f2fa",
+          "R5.AC2": "sha256:173d012d8e3d300af36da18542ca3c73de19e31cd57d575de2884dcb14dd16f5",
+          "R9.AC2": "sha256:50340149bfd50ccc47c35c7879c90daefffb83d6b9d34a311d5ab50a991f547e",
+          "R9.AC4": "sha256:ebc6e7b9be703fb0d1faeebf120e32d76263ba333e641d5d7f849ba46b5e3256"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R1_AC5_VerifyBoard$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:dd11a9c08fa66817fb72be1fbea147264a6c6d2c5748d9012b5728d4a7fc433d",
+          "duration_ms": 155
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R4_AC1_VerifyBoard$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:372661a8be636cf15eb683488f11b61b51f8c467f45b7d07b283bb0b348f7e5d",
+          "duration_ms": 151
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R4_AC2_VerifyNoItemBoard$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:92be4d0d4ad8374e93fef7cc26d5be6253073874c6c7a776c250a3d69918ad44",
+          "duration_ms": 150
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R4_AC3_VerifyPath$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3c130f85ca3ba0fa5d279bf44674ae86aa2996ca2c0ea85e4aa050c8cc2b98f",
+          "duration_ms": 148
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R5_AC2_VerifyClosingLine$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:162c30fac1a88e73fd801261474700f13aeae1e76df9060966fc6c5c4756522c",
+          "duration_ms": 171
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R9_AC2_VerifyText$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:130326c73ea55ae7c9f6ca987daec3c9d6fb17138cc3edcbc795e086a3d8ad38",
+          "duration_ms": 481
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -Fq 'board.RoundStepNames()' internal/view/render.go || { echo 'render.go does not iterate board.RoundStepNames()'; exit 1; }; go test -count=1 -v -run '^(TestBoardViews_R11_AC1_KeptViews|TestBoardViews_NFR1_Imports)$' ./internal/view || exit 1; out=$(gofmt -l internal/view) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/view || { printf '%s\\n' \"$out\"; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || exit 2; [ -z \"$bad$hard\" ] || { printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || exit 2; [ -n \"$commits\" ] || exit 1; badc=''; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || exit 2; other=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$other\" ] || badc=\"$badc$c: $other \"; done; [ -z \"$badc\" ] || { printf '%s\\n' \"$badc\"; exit 1; }; echo 'board-views verify: RoundStepNames, kept views, NFR1, NFR5, gofmt, go vet and C4/C1 guard clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f17beac829e3d95976b79772b6eec94ab34f221c9bf4e86cecc3beabc52104c4",
+          "duration_ms": 1676
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T12:59:36Z"
+    },
     "2": {
       "task_fingerprint": "sha256:15d13ac6a4d15e99d38f0b1ce26f8d25e87f4fd56ab3aa0286ebcddff1fff2f2",
       "task_fingerprint_scheme": "walden/task-definition/v2",

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T11:59:03Z
-last_modified: 2026-12-12T11:59:03Z
+last_modified: 2026-12-12T12:59:36Z
 approved_fingerprint: sha256:97e55c4d3a59a100ac645fadeaf9c0787807614ad429c5b8a6ca7ff7927e150f
 source_design_approved_at: 2026-12-12T11:37:52Z
 source_design_fingerprint: sha256:ce760f655ecc36ce1070701ce709834e74953411dbc6030e55186731b9abae58
@@ -377,7 +377,7 @@ Conventions of every task below:
       expect_output: "--- PASS: TestSpool_TelemetryEnabledAndGuards"
       covers: ["R11.AC7"]
       timeout: 5m
-- [ ] 12. Render `board/step@verify.md` via `board.RoundStepNames()` while keeping golden views intact (revision `final-verify-step`)
+- [x] 12. Render `board/step@verify.md` via `board.RoundStepNames()` while keeping golden views intact (revision `final-verify-step`)
   - Requirements: `R1.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC2`, `R9.AC2`, `R9.AC4`, `R11.AC1`, `NFR1`, `NFR5`, `C1`, `C3`, `C4`
   - Design: Architecture ("Render", revision `final-verify-step`), Verification Plan, Testability Matrix (`R1.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC2`, `R9.AC2`, `R9.AC4`), Shared files
   - Notes: Complete `event-log` task 12 (`internal/board/types.go`) first, and commit all edits under `internal/view/` in a dedicated commit touching ONLY `internal/view/` (and `.walden/` if needed) so task 7's `C4`/`C1` commit-history guard stays green. Keep `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` completely untouched (`R11.AC1`). Runtime edits: (a) in `internal/view/render.go#Render`, replace `for _, step := range roundSteps` with `for _, step := range board.RoundStepNames()`; (b) in `internal/view/walk.go`, replace `var roundSteps = []string{"integration", "test"}` with `const reviewScope = "integration"` used at `newEntry` for `review.round`, `finding.closed`, and `finding.left` without an item. Add six exact-anchored tests (hand-written literals, zero sleeps, zero `t.Skip`, `// clock-bound` on any whole-second duration): (1) `TestBoardViews_R1_AC5_VerifyBoard` in `internal/view/write_test.go` (after `test` assignment, `step@test.md` exists and neither `step@integration.md` nor `step@verify.md` does; after `verify` assignment, `step@verify.md` exists with mode `0444` and generated line); (2) `TestBoardViews_R4_AC1_VerifyBoard` in `internal/view/boards_test.go` (open `verify` shows `- Holds: wf-implementer`; after `step.done` with commits and text, `board/step@verify.md` shows generated line, `# verify — wf-fixture`, `- Holds: —`, `## Review`, `### Findings`, `## Handover`, `## Log`, `DONE verify verify @ walden-factory=66fed9d`, and quoted text); (3) `TestBoardViews_R4_AC2_VerifyNoItemBoard` in `internal/view/boards_test.go` (`step.done` of `verify` appears in `board/step@verify.md` and `board/STATUS.md`, and in no item board); (4) `TestBoardViews_R4_AC3_VerifyPath` in `internal/view/boards_test.go` (item `step` of feature `integration` + `verify` assignment -> `board/step@verify.md` exists and `step-`/`step.` prefix returns `step-integration.md` only); (5) `TestBoardViews_R5_AC2_VerifyClosingLine` in `internal/view/boards_test.go` (`ClosingLine` and `board/step@verify.md` give `DONE verify verify @ walden-factory=66fed9d`); (6) `TestBoardViews_R9_AC2_VerifyText` in `internal/view/text_board_test.go` (`Text("", "verify")` returns `*NoBoardError{RoundStep: "verify"}` before any `verify` event and equals `board/step@verify.md` after its first line once events exist).
