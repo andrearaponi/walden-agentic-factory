@@ -2,9 +2,9 @@ package checks
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
 func TestChecks_InputValidators(t *testing.T) {
@@ -215,20 +217,30 @@ func TestChecks_Telemetry_EmitAndSpoolContract(t *testing.T) {
 		t.Fatalf("empty-string attribute should be omitted: %+v", attrs)
 	}
 
-	// Contract check against scripts/telemetry_record.py#parse_line using python3 -B when present on disk.
-	repoRoot := filepath.Join("..", "..")
-	recPy := filepath.Join(repoRoot, "scripts", "telemetry_record.py")
-	if _, err := os.Stat(recPy); err == nil {
-		pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-			"raw = open(sys.argv[2], 'rb').read().strip()\n" +
-			"rec = telemetry_record.parse_line(raw)\n" +
-			"assert rec is not None and rec['kind'] == 'span' and rec['name'] == 'delivery.preflight' and rec['item'] == 'C', rec\n" +
-			"print('PARSED', rec['name'], rec['item'])\n"
-		cmd := exec.Command("python3", "-B", "-c", pyCode, filepath.Join(repoRoot, "scripts"), spoolPath)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("telemetry_record.py#parse_line rejected spool line: %v\n%s", err, out)
-		}
+	// Contract check via internal/telemetry.ParseLine and ExportPass against telemetrytest.Collector.
+	rec, ok := telemetry.ParseLine(bytes.TrimSpace(raw))
+	if !ok || rec.Kind != "span" || rec.Name != "delivery.preflight" || rec.Item != "C" {
+		t.Fatalf("telemetry.ParseLine rejected spool line: ok=%v rec=%+v", ok, rec)
+	}
+	col := telemetrytest.NewCollector(t)
+	env := map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    col.URL,
+		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
+		"OTEL_SDK_DISABLED":              "",
+		"FACTORY_OTEL_CAPTURE":           "full",
+	}
+	if err := telemetry.ExportPass(context.Background(), dir, false, telemetry.Options{
+		LookupEnv: func(k string) (string, bool) {
+			v, ok := env[k]
+			return v, ok
+		},
+		Sources: []telemetry.Source{},
+	}); err != nil {
+		t.Fatalf("telemetry.ExportPass failed: %v", err)
+	}
+	spans := col.Spans()
+	if len(spans) == 0 || spans[0]["name"] != "delivery.preflight" {
+		t.Fatalf("exported spans missing delivery.preflight: %+v", spans)
 	}
 }
 

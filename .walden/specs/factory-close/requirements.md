@@ -1,25 +1,28 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:17:54Z
-last_modified: 2026-12-10T20:17:54Z
-approved_fingerprint: sha256:5a9ddcd80c71ebd5837cf9e2a47b7094f8c790dc3691f9ce9c3b078c0de4d11a
+approved_at: 2026-12-11T21:29:12Z
+last_modified: 2026-12-11T21:29:12Z
+approved_fingerprint: sha256:9a6f9079ca4de4ca3be0cfc23eed93fd08419045a2a8660936a602c99d06cd67
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
 Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) moved round state into `board/events.jsonl` and generated Markdown views so the 0.3.1 Python and Bash readers could keep running. Stage 2 replaces those Markdown readers with Go commands of `bin/factory` that read `board/events.jsonl` directly through the state function of `event-log`.
 
-This feature adds `factory close [--product <product-dir>] [--remove-merged]`, replacing the behavior of `scripts/close.py`. It keeps the round's retrospective, plan, and metrics report in the product's factory folder with local machine paths removed, lists every worktree under `wt/` as either still needed or no longer needed by reading item status from `board/events.jsonl` rather than `board/STATUS.md`, removes unneeded worktrees only across a two-run operator confirmation when no factory agent is running and the log is readable, records close state and clears the round from the product's `.open-rounds`, and preserves the OpenTelemetry close hooks while `scripts/telemetry.py` remains in the repository until stage 4.
+This feature adds `factory close [--product <product-dir>] [--remove-merged]`, replacing the behavior of `scripts/close.py`. It keeps the round's retrospective, plan, and metrics report in the product's factory folder with local machine paths removed, lists every worktree under `wt/` as either still needed or no longer needed by reading item status from `board/events.jsonl` rather than `board/STATUS.md`, removes unneeded worktrees only across a two-run operator confirmation when no factory agent is running and the log is readable, records close state and clears the round from the product's `.open-rounds`, and preserves the OpenTelemetry close hooks using in-process spool emission and the Go telemetry commands of `bin/factory`.
 
-The existing specifications `script-event-hooks` (R9), `agent-session-tracing` (R11.AC5), and `factory-metrics-and-lifecycle` (R19) govern how closing a round interacts with `bin/telemetry.py` and open Claude Code sessions. Those behaviors stay active in `factory close` (`R6`) while those specifications stay unchanged here. Removing `scripts/close.py`, its Bash tests, and its callers belongs to a later maintenance item.
+The existing specifications `script-event-hooks` (R9), `agent-session-tracing` (R11.AC5), and `factory-metrics-and-lifecycle` (R19) govern how closing a round interacts with telemetry and open Claude Code sessions. Those behaviors stay active in `factory close` (`R6`).
 
-**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` and `scripts/worktree.sh`, replacing them with `bin/factory agents` (`factory-agents`) and `bin/factory worktree` (`factory-worktree`). `R4.AC5` and `R6.AC6` now print `bin/factory agents remove <name>` in place of `agents.py remove <name>`, and the user-facing branch-retention notice under `R4.AC10` names `bin/factory worktree` in place of `worktree.sh`. All other requirements of `factory-close` stay unchanged.
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/agents.py` and `scripts/worktree.sh`, replacing them with `bin/factory agents` (`factory-agents`) and `bin/factory worktree` (`factory-worktree`). `R4.AC5` and `R6.AC6` now print `bin/factory agents remove <name>` in place of `agents.py remove <name>`, and the user-facing branch-retention notice under `R4.AC10` names `bin/factory worktree` in place of `worktree.sh`.
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the telemetry exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`, `script-event-hooks`). `factory close` now appends the `round.closed` log record directly in-process via `internal/spool` (`R6.AC1`), stops any running daemon via `<factory>/bin/factory telemetry stop` (`R6.AC3`, `R6.AC4`), and runs the bounded final export via `<factory>/bin/factory telemetry export --final` (`R6.AC8`, `R6.AC9`, with failure guidance naming `bin/factory telemetry export`). All other requirements of `factory-close` stay unchanged.
 
 In this document:
 
@@ -39,7 +42,7 @@ In this document:
 
 <!-- assumed: factory close is a reader of board/events.jsonl and does not append a round.closed event to board/events.jsonl. That preserves re-closing a round multiple times (first list, second --remove-merged, later after retrospective), closing when board/events.jsonl is absent or damaged, and resuming a round after deleting state/closed. The round.closed log is still emitted to the OpenTelemetry spool when telemetry is enabled (R6.AC1). -->
 <!-- assumed: factory close generates numbers.txt through factory metrics rather than scripts/metrics.py so that numbers.txt reads board/events.jsonl and keeps working and passing delivery preflight after item E removes scripts/metrics.py. -->
-<!-- assumed: user-facing messages and help text of factory close name factory close, factory metrics, bin/factory agents, and bin/factory worktree instead of legacy scripts removed in stages 2 and 3, while keeping bin/telemetry.py (which remains in scripts/ until stage 4). -->
+<!-- assumed: user-facing messages and help text of factory close name factory close, factory metrics, bin/factory agents, bin/factory worktree, and bin/factory telemetry instead of legacy scripts removed across stages 2 to 4. -->
 <!-- assumed: factory close is listed under factory help assistant and runs for any caller without rejecting foreign panes, because the operator or assistant runs it from a shell inside or outside Herdr. -->
 <!-- assumed: when a not-over item declares a worktree in board/events.jsonl, matching compares the cleaned relative path wt/<repo>/<name> (and repo plus base name). A worktree declared by an over item is owned by that item and is not treated as an unowned worktree even if another not-over item has a missing worktree. -->
 
@@ -51,7 +54,7 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R1.AC1` IF the target factory folder lacks a regular file `team.tsv` or a directory `board`, THEN `factory close` SHALL refuse the call (exit 1) naming the folder without creating or modifying any file and without invoking `bin/telemetry.py`.
+1. `R1.AC1` IF the target factory folder lacks a regular file `team.tsv` or a directory `board`, THEN `factory close` SHALL refuse the call (exit 1) naming the folder without creating or modifying any file and without invoking any telemetry command or writing any telemetry record.
    - Acceptance check: running `factory close --factory <dir> --product <product>` on a directory missing `team.tsv`, on one where `team.tsv` is a directory, and on one missing `board/` each exit 1 with empty stdout, stderr naming `<dir>`, no files written in `<dir>` or `<product>`, and zero telemetry calls.
 2. `R1.AC2` WHEN `factory close` resolves the product folder, the system SHALL use the path given to `--product`, falling back to the `product: <dir>` line of `state/origin` when `--product` is omitted.
    - Acceptance check: a round initialized with `state/origin` closes into its recorded product without `--product`; passing `--product <other>` closes into `<other>` instead.
@@ -164,28 +167,28 @@ In this document:
 
 ### R6 Telemetry close lifecycle
 
-**User Story:** As an operator using OpenTelemetry with `bin/telemetry.py`, I want `factory close` to emit the `round.closed` log, stop any running telemetry daemon, name running Claude Code agents whose sessions are still open, and run a bounded final export without ever failing the close.
+**User Story:** As an operator using OpenTelemetry, I want `factory close` to emit the `round.closed` log, stop any running telemetry daemon, name running Claude Code agents whose sessions are still open, and run a bounded final export without ever failing the close.
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHILE telemetry is enabled, WHEN `factory close` closes the round (exit 0), the system SHALL invoke `<factory>/bin/telemetry.py --emit log round.closed "body=round closed" i:close.worktrees.needed=<N> i:close.worktrees.unneeded=<U> i:close.worktrees.removed=<R>` with the three summary counts (stdin and stdout to `/dev/null`, stderr inherited).
-   - Acceptance check: a successful close with 1 needed, 2 unneeded, and 0 removed invokes `bin/telemetry.py --emit` with `1`, `2`, `0` and no item attribute.
-2. `R6.AC2` IF `factory close` exits 1 or 2, THEN the system SHALL invoke no `bin/telemetry.py` command and write no `round.closed` telemetry record.
-   - Acceptance check: a close failing with exit 1 (no product) or exit 2 (unknown flag) invokes `bin/telemetry.py` zero times and writes no spool line.
-3. `R6.AC3` WHEN `factory close` closes the round and a process holds a lock on `state/telemetry/daemon.lock` (checked read-only without creating the file), the system SHALL invoke `<factory>/bin/telemetry.py --stop` with a timeout of `otlpTimeout + 15` seconds whether telemetry is enabled or disabled.
-   - Acceptance check: with a process holding `flock` on `state/telemetry/daemon.lock`, both telemetry-enabled and telemetry-disabled closes invoke `bin/telemetry.py --stop`.
-4. `R6.AC4` IF `<factory>/bin/telemetry.py --stop` fails, times out, or cannot be executed while a daemon holds `daemon.lock`, THEN `factory close` SHALL print one warning line on standard error and still exit 0.
-   - Acceptance check: a failing, hanging, or missing `bin/telemetry.py --stop` while `daemon.lock` is held prints one warning on stderr and exits 0.
-5. `R6.AC5` WHILE telemetry is disabled and no process holds `state/telemetry/daemon.lock`, WHEN `factory close` closes the round, the system SHALL invoke no `bin/telemetry.py` command and leave `state/telemetry/` untouched.
-   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset (or `OTEL_SDK_DISABLED=true`) and no daemon lock held, a stand-in `bin/telemetry.py` records zero calls and a missing `state/telemetry/` stays missing.
+1. `R6.AC1` WHILE telemetry is enabled, WHEN `factory close` closes the round (exit 0), the system SHALL append in-process (starting zero telemetry emission subprocesses and making zero network requests for emission) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to `"round closed"`, `severity` equal to `"INFO"`, `attrs` containing `event.name: "round.closed"` and integer `close.worktrees.needed`, `close.worktrees.unneeded`, and `close.worktrees.removed` matching the three summary counts, and neither `item` nor `factory.item.id` (printing one warning line naming `state/telemetry` on standard error without changing exit status 0 or standard output if writing fails).
+   - Acceptance check: a successful close with 1 needed, 2 unneeded, and 0 removed appends one valid spool record version 1 `round.closed` line with counts `1`, `2`, `0`, body `"round closed"`, severity `"INFO"`, and no item attribute (parsed by `internal/telemetry.ParseLine`), invoking zero emission subprocesses; replacing `state/telemetry` with a regular file prints one warning naming `state/telemetry` on stderr while keeping exit 0 and stdout unchanged.
+2. `R6.AC2` IF `factory close` exits 1 or 2, THEN the system SHALL invoke no telemetry command and write no `round.closed` telemetry record.
+   - Acceptance check: a close failing with exit 1 (no product) or exit 2 (unknown flag) invokes zero telemetry commands and writes no spool line.
+3. `R6.AC3` WHEN `factory close` closes the round and a process holds a lock on `state/telemetry/daemon.lock` (checked read-only without creating the file), the system SHALL invoke `<factory>/bin/factory telemetry stop` with a timeout of `otlpTimeout + 15` seconds whether telemetry is enabled or disabled.
+   - Acceptance check: with a process holding `flock` on `state/telemetry/daemon.lock`, both telemetry-enabled and telemetry-disabled closes invoke `<factory>/bin/factory telemetry stop`.
+4. `R6.AC4` IF `<factory>/bin/factory telemetry stop` fails, times out, or cannot be executed while a daemon holds `daemon.lock`, THEN `factory close` SHALL print one warning line on standard error and still exit 0.
+   - Acceptance check: a failing, hanging, or missing `<factory>/bin/factory` for `telemetry stop` while `daemon.lock` is held prints one warning on stderr and exits 0.
+5. `R6.AC5` WHILE telemetry is disabled and no process holds `state/telemetry/daemon.lock`, WHEN `factory close` closes the round, the system SHALL invoke no telemetry command and leave `state/telemetry/` untouched.
+   - Acceptance check: with `OTEL_EXPORTER_OTLP_ENDPOINT` unset (or `OTEL_SDK_DISABLED=true`) and no daemon lock held, a stand-in `<factory>/bin/factory` records zero telemetry calls and a missing `state/telemetry/` stays missing.
 6. `R6.AC6` WHILE telemetry is enabled, after stopping any daemon and before the final export, `factory close` SHALL reuse its single Herdr check (making no second Herdr call and sending zero `herdr agent prompt` calls) and print on standard error one line for each running Claude Code agent of this factory whose open Claude Code session has no `"type": "cost-state"` line, naming the agent and stating that its cost reaches the export after stopping it (`bin/factory agents remove <name>`) and running `factory close --remove-merged` again, printing no line for stopped agents, non-`claude` agents, agents whose newest session file has a `cost-state` line, or while telemetry is disabled.
    - Acceptance check: with `t-impl` (`claude`, running, newest file open), `t-spec` (`claude`, running, newest file open), `t-rev` (`claude`, running, newest file ends with `cost-state` even though an older file is open), and `t-pi` (`pi`, running), stderr has one line each for `t-impl` and `t-spec`, none for `t-rev` or `t-pi`, fake Herdr receives at most one `agent list` call and zero `agent prompt` calls, and disabling telemetry suppresses all such lines.
 7. `R6.AC7` WHILE telemetry is enabled, IF `state/panes.tsv` records at least one Claude Code agent of this factory and Herdr could not be queried (`HERDR_ENV` not `1` or Herdr failed), THEN `factory close` SHALL print on standard error one line stating that Herdr could not be asked which agents run and the cost of sessions still running may be missing from the export, printing no such line when no recorded agent is a Claude Code agent.
    - Acceptance check: outside Herdr and with a failing fake Herdr, a factory with a recorded `claude` agent prints that line once and no per-agent session line; a factory with only a recorded `pi` agent prints neither.
-8. `R6.AC8` WHILE telemetry is enabled, after naming open sessions, `factory close` SHALL invoke `<factory>/bin/telemetry.py --final` with a timeout of `otlpTimeout + 5` seconds, terminating its process group if the timeout expires so no child process remains running.
-   - Acceptance check: a successful close runs `bin/telemetry.py --final`; with `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a stand-in `bin/telemetry.py --final` that sleeps, the stand-in is terminated within the bound on the clock and is no longer running when `factory close` returns.
-9. `R6.AC9` IF `bin/telemetry.py --final` fails, times out, or cannot be executed, THEN `factory close` SHALL print one line on standard error stating that the telemetry of the round was not all exported (with no stack trace), keep standard output identical to a telemetry-disabled run, and exit 0.
-   - Acceptance check: with `bin/telemetry.py --final` exiting 1, timing out, or absent, `factory close` exits 0, prints one line naming `not all exported` on stderr with no stack trace, and emits stdout byte-identical to the same close with telemetry disabled.
+8. `R6.AC8` WHILE telemetry is enabled, after naming open sessions, `factory close` SHALL invoke `<factory>/bin/factory telemetry export --final` with a timeout of `otlpTimeout + 5` seconds, terminating its process group if the timeout expires so no child process remains running.
+   - Acceptance check: a successful close runs `<factory>/bin/factory telemetry export --final`; with `OTEL_EXPORTER_OTLP_TIMEOUT=500` and a stand-in `<factory>/bin/factory` that sleeps on `telemetry export --final`, the stand-in is terminated within the bound on the clock and is no longer running when `factory close` returns.
+9. `R6.AC9` IF `<factory>/bin/factory telemetry export --final` fails, times out, or cannot be executed, THEN `factory close` SHALL print one line on standard error stating that the telemetry of the round was not all exported (naming `bin/factory telemetry export` to send the rest, with no stack trace), keep standard output identical to a telemetry-disabled run, and exit 0.
+   - Acceptance check: with `<factory>/bin/factory telemetry export --final` exiting 1, timing out, or `<factory>/bin/factory` absent, `factory close` exits 0, prints one line naming `not all exported` and `bin/factory telemetry export` on stderr with no stack trace, and emits stdout byte-identical to the same close with telemetry disabled.
 
 ### R7 Command-line interface, help, and caller access
 
@@ -221,7 +224,7 @@ In this document:
 ## Out Of Scope
 
 - Removing `scripts/close.py` and `tests/close.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, and `references/` to call `bin/factory close` (item E).
-- Rewriting `scripts/telemetry.py` in Go (stage 4); `agents.py`, `worktree.sh`, and `factory-init.sh` moved to `bin/factory` in stage 3.
+- Implementing the OpenTelemetry exporter or daemon commands themselves (governed by `otel-core-and-exporter` and `factory-metrics-and-lifecycle`).
 - Appending a `round.closed` event to `board/events.jsonl` during `factory close`.
 - Stopping running agents or sending `/clear` or prompts to agents from `factory close`.
 - Committing changes inside `<product>` automatically.

@@ -17,7 +17,15 @@ fi
 # A clone of the tree under test, with one commit, and an empty home.
 REPO="$SCRATCH/clone"; ROOM="$SCRATCH/home"
 mkdir -p "$REPO" "$ROOM"
-cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/install.sh" "$REPO/"
+cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/install.sh" "$REPO/"
+if [ -d "$SKILL/scripts" ] && [ -n "$(find "$SKILL/scripts" -mindepth 1 -maxdepth 1 ! -name factory 2> /dev/null)" ]; then
+  cp -R "$SKILL/scripts" "$REPO/"
+  rm -f "$REPO/scripts/factory"
+else
+  mkdir -p "$REPO/scripts"
+  printf '#!/bin/sh\necho ok\n' > "$REPO/scripts/placeholder.sh"
+  chmod +x "$REPO/scripts/placeholder.sh"
+fi
 git init -q -b main "$REPO"
 tgit -C "$REPO" add -A; tgit -C "$REPO" commit -q -m "the skill"
 DEST="$ROOM/.agents/skills/walden-agentic-factory"
@@ -26,11 +34,17 @@ FOUR="SKILL.md assets references scripts "
 install() { HOME="$ROOM" "$REPO/install.sh" "$@" > "$SCRATCH/install.out" 2>&1; }
 # entries <folder>: the names in a folder, the hidden ones too, on one line.
 entries() { find "$1" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' '; }
-# committed: the four parts of the commit the clone is on, in $SCRATCH/committed.
+# committed: the committed parts of the commit the clone is on, in $SCRATCH/committed.
 committed() {
   rm -rf "$SCRATCH/committed" "$SCRATCH/committed.tar"; mkdir "$SCRATCH/committed"
-  git -C "$REPO" archive --format=tar -o "$SCRATCH/committed.tar" HEAD SKILL.md assets references scripts
-  tar -xf "$SCRATCH/committed.tar" -C "$SCRATCH/committed"
+  if git -C "$REPO" cat-file -e HEAD:scripts 2> /dev/null; then
+    git -C "$REPO" archive --format=tar -o "$SCRATCH/committed.tar" HEAD SKILL.md assets references scripts
+    tar -xf "$SCRATCH/committed.tar" -C "$SCRATCH/committed"
+  else
+    git -C "$REPO" archive --format=tar -o "$SCRATCH/committed.tar" HEAD SKILL.md assets references
+    tar -xf "$SCRATCH/committed.tar" -C "$SCRATCH/committed"
+    mkdir -p "$SCRATCH/committed/scripts"
+  fi
 }
 # mark: a file inside the installed copy, which the next install that succeeds removes.
 MARK="$DEST/references/mark"
@@ -225,7 +239,8 @@ mkdir -p "$REPO" "$ROOM"
 git init -q "$ROOM"
 tgit -C "$ROOM" commit -q --allow-empty -m "a home under git"
 printf 'go 1.21\n' > "$ROOM/go.work"
-cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/install.sh" "$REPO/"
+cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/install.sh" "$REPO/"
+if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$REPO/"; fi
 rm -f "$REPO/scripts/factory"
 stand_in_command "$REPO" "first build"
 git init -q -b main "$REPO"
@@ -268,7 +283,19 @@ expect_eq "without go, a commit that has the command is refused" "$?" "1"
 expect_grep "with what is missing" 'no go in PATH' "$SCRATCH/install.out"
 expect_exists "and the copy is left as it is" "$MARK"
 
-tgit -C "$REPO" rm -q -r cmd go.mod; tgit -C "$REPO" commit -q -m "a commit from before the command"
+tgit -C "$REPO" rm -q -r --ignore-unmatch cmd go.mod scripts
+tgit -C "$REPO" commit -q -m "a commit with neither scripts nor cmd/factory"
+mark
+HOME="$ROOM" PATH="$NOGO" "$REPO/install.sh" > "$SCRATCH/install.out" 2>&1
+expect_eq "a commit with neither scripts nor cmd/factory is refused" "$?" "1"
+expect_grep "with what is missing" 'neither scripts nor cmd/factory' "$SCRATCH/install.out"
+expect_exists "and the copy is left as it is" "$MARK"
+
+mkdir -p "$REPO/scripts"
+printf '#!/bin/sh\necho legacy\n' > "$REPO/scripts/example.sh"
+chmod +x "$REPO/scripts/example.sh"
+tgit -C "$REPO" add scripts/example.sh
+tgit -C "$REPO" commit -q -m "a commit from before the command"
 HOME="$ROOM" PATH="$NOGO" "$REPO/install.sh" > "$SCRATCH/install.out" 2>&1
 expect_eq "a commit from before the command installs without go" "$?" "0"
 expect_gone "and the copy has no command of a newer one" "$DEST/scripts/factory"
@@ -276,8 +303,9 @@ expect_gone "and the copy has no command of a newer one" "$DEST/scripts/factory"
 # The command of this tree, when it has one: install.sh builds it, and it runs.
 if [ -d "$SKILL/cmd/factory" ]; then
   REPO="$SCRATCH/clone-own"; mkdir -p "$REPO"
-  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/scripts" "$SKILL/install.sh" \
+  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/install.sh" \
     "$SKILL/go.mod" "$SKILL/cmd" "$REPO/"
+  if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$REPO/"; fi
   if [ -d "$SKILL/internal" ]; then cp -R "$SKILL/internal" "$REPO/"; fi
   for part in "$SKILL"/*.go; do if [ -e "$part" ]; then cp "$part" "$REPO/"; fi; done
   rm -f "$REPO/scripts/factory"

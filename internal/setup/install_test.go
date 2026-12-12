@@ -99,7 +99,9 @@ func stageWorkingTreeRepo(t *testing.T) string {
 	for _, dir := range []string{"assets", "references", "cmd", "internal"} {
 		copyTreeForInstallTest(t, filepath.Join(srcRoot, dir), filepath.Join(dstRoot, dir), false)
 	}
-	copyTreeForInstallTest(t, filepath.Join(srcRoot, "scripts"), filepath.Join(dstRoot, "scripts"), true)
+	if _, err := os.Stat(filepath.Join(srcRoot, "scripts")); err == nil {
+		copyTreeForInstallTest(t, filepath.Join(srcRoot, "scripts"), filepath.Join(dstRoot, "scripts"), true)
+	}
 
 	runGitTest(t, dstRoot, "init", "-q")
 	runGitTest(t, dstRoot, "config", "commit.gpgsign", "false")

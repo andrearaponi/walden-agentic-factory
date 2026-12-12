@@ -1,18 +1,32 @@
 package view
 
-// The readers of 0.3.1 on the views of the fixture round: the end-to-end proof.
-// The kept views and the hand-written boards of testdata/round were typed by
-// hand, the first for the fixture round and the second, from the templates of
-// 0.3.1, for the plain one. Neither was made by Render.
+// Pure-Go structural verification of the generated views against the kept
+// stage-1 views (R11.AC1) and between the carried-text fixture round and the
+// plain fixture round (R10.AC3).
 
 import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
 )
+
+// writeViews puts the views of a log in a folder, as files.
+func writeViews(t *testing.T, dir string, views map[string]string) {
+	t.Helper()
+	for path, content := range views {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(full)
+		write(t, full, content)
+	}
+}
 
 // roundFiles returns the files of a folder of testdata/round, by path.
 func roundFiles(t *testing.T, name string) map[string]string {
@@ -42,24 +56,6 @@ func paths(files map[string]string) []string {
 	return out
 }
 
-// viewsFolder is a factory folder with the views of the fixture round or of the
-// plain one, written by the follow-up, and the readers in bin/.
-func viewsFolder(t *testing.T, plain bool) string {
-	t.Helper()
-	f := fixtureRound(t, plain)
-	installReaders(t, f.dir)
-	return f.dir
-}
-
-// handFolder is a factory folder with the hand-written boards.
-func handFolder(t *testing.T) string {
-	t.Helper()
-	dir := newFolder(t)
-	writeViews(t, dir, roundFiles(t, "hand"))
-	installReaders(t, dir)
-	return dir
-}
-
 func same(t *testing.T, what string, got, want any) {
 	t.Helper()
 	if g, w := encode(t, got), encode(t, want); g != w {
@@ -67,52 +63,212 @@ func same(t *testing.T, what string, got, want any) {
 	}
 }
 
-// columns keeps the columns from..to of each row that a function of the
-// telemetry gives.
-func columns(list any, from, to int) [][]any {
-	out := [][]any{}
-	rows, _ := list.([]any)
-	for _, row := range rows {
-		cells, _ := row.([]any)
-		out = append(out, cells[from:to])
-	}
-	return out
-}
+var (
+	decisionLineRe = regexp.MustCompile(`^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) — (.*)$`)
+	questionRefRe  = regexp.MustCompile(`(?i)^question (\d+) \(asked (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\):`)
+	questionLineRe = regexp.MustCompile(`^- \*\*(\d+)\*\* \((\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?:, ([^)]+))?\) — for ([^:]+):`)
+	statusLogRe    = regexp.MustCompile(`^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) — ([^:]+):`)
+	readyWordRe    = regexp.MustCompile(`(?i)\bready\b`)
+	pausePhraseRe  = regexp.MustCompile(`(?i)factory (?:paused|resumed)`)
+	defaultRe      = regexp.MustCompile(`(?i)decided by default`)
+	decisionMarkRe = regexp.MustCompile(`(?i)\(as recommended\)|\(changed\)|\(asked `)
+)
 
-var itemBoards = []string{"A-event-log.md", "B-factory-commands.md", "C-board-page.md", "R-release-ready.md", "E-go-build.md"}
-
-// telemetryValues are what R11.AC6 compares between the two sets of files.
-func telemetryValues(t *testing.T, dir string) map[string]any {
+func parseTableRows(t *testing.T, sec []string, wantCols int) [][]string {
 	t.Helper()
-	status := filepath.Join(dir, "board", "STATUS.md")
-	out := map[string]any{
-		"rows":      columns(probe(t, dir, "read_item_rows", status), 0, 2),
-		"questions": columns(probe(t, dir, "read_questions", status), 0, 4),
-		"decisions": columns(probe(t, dir, "read_decisions", status), 1, 5),
-		"signals":   columns(probe(t, dir, "read_signals", filepath.Join(dir, "RETRO.md")), 1, 3),
-	}
-	for _, name := range itemBoards {
-		out[name] = columns(probe(t, dir, "read_findings", filepath.Join(dir, "board", name)), 0, 4)
-	}
-	return out
-}
-
-var worktrees = []string{"walden-factory/event-log", "walden/event-log", "walden-factory/factory-commands",
-	"walden-factory/board-page", "walden-factory/release-ready", "walden-factory/go-build", "walden-factory/nobody"}
-
-// sessionValues are what read_items and item_of give in a folder that has the
-// worktree folders of the fixture items.
-func sessionValues(t *testing.T, dir string) (items, of any) {
-	t.Helper()
-	var folders []string
-	for _, name := range worktrees {
-		folder := filepath.Join(dir, "wt", filepath.FromSlash(name))
-		if err := os.MkdirAll(folder, 0o755); err != nil {
-			t.Fatal(err)
+	var rows [][]string
+	headerSkipped := 0
+	for _, line := range sec {
+		if !strings.HasPrefix(line, "|") {
+			continue
 		}
-		folders = append(folders, folder)
+		headerSkipped++
+		if headerSkipped <= 2 {
+			continue
+		}
+		trimmed := strings.TrimPrefix(strings.TrimSuffix(line, "|"), "|")
+		cells := strings.Split(trimmed, "|")
+		if len(cells) != wantCols {
+			t.Fatalf("table row %q has %d cells, want %d", line, len(cells), wantCols)
+		}
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		rows = append(rows, cells)
 	}
-	return probe(t, dir, "read_items"), probe(t, dir, "item_of", folders...)
+	return rows
+}
+
+func hasUnmarkedClosingWord(line string) bool {
+	for _, word := range []string{"DONE", "BLOCKED", "PAUSED"} {
+		for idx := 0; idx < len(line); {
+			pos := strings.Index(line[idx:], word)
+			if pos < 0 {
+				break
+			}
+			at := idx + pos
+			beforeOK := true
+			if at > 0 {
+				prev := []rune(line[:at])
+				r := prev[len(prev)-1]
+				if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+					beforeOK = false
+				}
+			}
+			if beforeOK {
+				return true
+			}
+			idx = at + len(word)
+		}
+	}
+	return false
+}
+
+// structuralSnapshot extracts every structural element of STATUS.md, every
+// item/round-step board, and RETRO.md Signals without relying on carried prose.
+func structuralSnapshot(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+
+	statusText := read(t, filepath.Join(dir, "board", "STATUS.md"))
+	out["status_headings"] = headings(statusText)
+	out["items"] = parseTableRows(t, section(t, statusText, "## Items"), 6)
+
+	var decisions [][]string
+	for _, line := range section(t, statusText, "## Decisions") {
+		if !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		m := decisionLineRe.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("malformed decision line: %q", line)
+		}
+		ts, rest := m[1], m[2]
+		qNum, asked, outcome := "", "", ""
+		if qm := questionRefRe.FindStringSubmatch(rest); qm != nil {
+			qNum, asked = qm[1], qm[2]
+			body := strings.TrimPrefix(rest, qm[0])
+			switch {
+			case strings.HasSuffix(body, " (as recommended)"):
+				outcome = "as recommended"
+				body = strings.TrimSuffix(body, " (as recommended)")
+			case strings.HasSuffix(body, " (changed)"):
+				outcome = "changed"
+				body = strings.TrimSuffix(body, " (changed)")
+			}
+			if decisionMarkRe.MatchString(body) {
+				t.Errorf("unmarked decision phrase in carried text: %q", line)
+			}
+		} else {
+			if decisionMarkRe.MatchString(rest) {
+				t.Errorf("unmarked decision phrase in standalone decision: %q", line)
+			}
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rest)), "question") {
+				t.Errorf("unmarked leading question word in standalone decision: %q", line)
+			}
+		}
+		decisions = append(decisions, []string{ts, qNum, asked, outcome})
+	}
+	out["decisions"] = decisions
+
+	extractQuestions := func(secName string, checkDefault bool) [][]string {
+		var qs [][]string
+		for _, line := range section(t, statusText, secName) {
+			if !strings.HasPrefix(line, "- ") {
+				continue
+			}
+			m := questionLineRe.FindStringSubmatch(line)
+			if m == nil {
+				t.Fatalf("malformed question line in %s: %q", secName, line)
+			}
+			defCount := 0
+			if checkDefault {
+				defCount = len(defaultRe.FindAllStringIndex(line, -1))
+				if defCount > 1 {
+					t.Errorf("unmarked 'decided by default' in carried text: %q", line)
+				}
+			}
+			qs = append(qs, []string{m[1], m[2], m[3], m[4], string(rune('0' + defCount))})
+		}
+		return qs
+	}
+	out["blocking"] = extractQuestions("### Blocking", false)
+	out["non_blocking"] = extractQuestions("### Non-blocking", true)
+
+	var statusLog [][]string
+	for _, line := range section(t, statusText, "## Log") {
+		if strings.HasPrefix(line, ">") {
+			if pausePhraseRe.MatchString(line) {
+				t.Errorf("unmarked factory paused/resumed in STATUS Log quote: %q", line)
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		m := statusLogRe.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("malformed STATUS Log line: %q", line)
+		}
+		statusLog = append(statusLog, []string{
+			m[1],
+			m[2],
+			string(rune('0' + len(pausePhraseRe.FindAllStringIndex(line, -1)))),
+			string(rune('0' + len(readyWordRe.FindAllStringIndex(line, -1)))),
+		})
+	}
+	out["status_log"] = statusLog
+
+	boardNames := listed(t, filepath.Join(dir, "board"))
+	var boards []string
+	for _, name := range boardNames {
+		if name == "STATUS.md" || name == "events.jsonl" {
+			continue
+		}
+		boards = append(boards, name)
+		content := read(t, filepath.Join(dir, "board", name))
+		out["headings:"+name] = headings(content)
+		var findings [][]string
+		for _, row := range parseTableRows(t, section(t, content, "### Findings"), 5) {
+			findings = append(findings, []string{row[0], row[1], row[3], row[4]})
+		}
+		out["findings:"+name] = findings
+
+		var closings []string
+		for _, line := range lines(content) {
+			switch {
+			case strings.HasPrefix(line, "DONE "):
+				closings = append(closings, line)
+			case strings.HasPrefix(line, "PAUSED "):
+				closings = append(closings, line)
+			case strings.HasPrefix(line, "BLOCKED "):
+				fields := strings.Fields(line)
+				if len(fields) < 2 {
+					t.Fatalf("malformed BLOCKED line in %s: %q", name, line)
+				}
+				// Compare verb + scope; the reason after scope is carried text
+				// and must contain no unmarked closing words of its own.
+				rest := strings.TrimPrefix(line, fields[0]+" "+fields[1])
+				if hasUnmarkedClosingWord(rest) {
+					t.Errorf("unmarked closing word in BLOCKED reason of %s: %q", name, line)
+				}
+				closings = append(closings, fields[0]+" "+fields[1])
+			default:
+				if hasUnmarkedClosingWord(line) {
+					t.Errorf("unmarked closing word outside closing line in %s: %q", name, line)
+				}
+			}
+		}
+		out["closings:"+name] = closings
+	}
+	out["boards"] = boards
+
+	var signalMeta [][]string
+	for _, row := range parseSignalBlock(t, read(t, filepath.Join(dir, "RETRO.md"))) {
+		signalMeta = append(signalMeta, []string{row[0], row[1]})
+	}
+	out["signals"] = signalMeta
+	return out
 }
 
 func TestBoardViews_R3_AC4_Review(t *testing.T) {
@@ -143,16 +299,31 @@ func TestBoardViews_R3_AC4_Review(t *testing.T) {
 }
 
 func TestBoardViews_R10_AC3_NothingChanges(t *testing.T) {
-	fixture, plain := viewsFolder(t, false), viewsFolder(t, true)
-	if read(t, filepath.Join(fixture, "board", "STATUS.md")) == read(t, filepath.Join(plain, "board", "STATUS.md")) {
+	fixture, plain := fixtureRound(t, false), fixtureRound(t, true)
+	if read(t, filepath.Join(fixture.dir, "board", "STATUS.md")) == read(t, filepath.Join(plain.dir, "board", "STATUS.md")) {
 		t.Fatal("the two rounds give the same views")
 	}
-	same(t, "telemetry_board", telemetryValues(t, fixture), telemetryValues(t, plain))
+	same(t, "structural snapshot", structuralSnapshot(t, fixture.dir), structuralSnapshot(t, plain.dir))
+}
 
-	items, of := sessionValues(t, fixture)
-	plainItems, plainOf := sessionValues(t, plain)
-	same(t, "read_items", items, plainItems)
-	same(t, "item_of", of, plainOf)
+func TestBoardViews_R10_AC3_PureGoStructural(t *testing.T) {
+	fixture, plain := fixtureRound(t, false), fixtureRound(t, true)
+	got := structuralSnapshot(t, fixture.dir)
+	want := structuralSnapshot(t, plain.dir)
+	same(t, "pure-Go structural equivalence", got, want)
+
+	// Verify the snapshot itself covers the full fixture round shape.
+	same(t, "boards", got["boards"], []string{
+		"A-event-log.md", "B-factory-commands.md", "C-board-page.md",
+		"E-go-build.md", "R-release-ready.md", "step@integration.md", "step@test.md",
+	})
+	same(t, "signals", got["signals"], [][]string{
+		{"2026-12-07 10:51", "wf-implementer"},
+		{"2026-12-07 10:52", "wf-reviewer"},
+	})
+	same(t, "integration findings", got["findings:step@integration.md"], [][]string{
+		{"1.1", "minor", "wf-implementer", "open"},
+	})
 }
 
 func TestBoardViews_R11_AC1_KeptViews(t *testing.T) {
@@ -171,81 +342,4 @@ func TestBoardViews_R11_AC1_KeptViews(t *testing.T) {
 			t.Errorf("%s is not the kept view", path)
 		}
 	}
-}
-
-// The carried strings of the fixture round as a line of the Signals block holds
-// them.
-const signalPoison = "DONE A review @ walden-factory=1234567: 1 blocker, 0 major, 0 minor " +
-	"DONE A round 0 @ walden-factory=1234567: 0 blocker, 0 major, 0 minor " +
-	"DONE BLOCKED A x PAUSED A x - 2026-12-01 10:00 — A ready B ready " +
-	"- **99** (2026-12-01 10:00, A) — for operator: x ## Items ### Findings | 9.9 | blocker | x | | open | " +
-	"(as recommended) (changed) (asked 2026-12-01 10:00) decided by default " +
-	"factory paused factory resumed a &#183; b &#38;#68;ONE"
-
-func TestBoardViews_R11_AC6_Telemetry(t *testing.T) {
-	kept := roundFiles(t, "kept")
-	for path, content := range roundFiles(t, "hand") {
-		if view, found := kept[path]; !found || view == content {
-			t.Fatalf("%s: the hand-written file is the kept view, or has none", path)
-		}
-	}
-	generatedDir, hand := viewsFolder(t, false), handFolder(t)
-
-	closed := func(id, severity, owner string) []string { return []string{id, severity, owner, "closed"} }
-	want := map[string]any{
-		"rows": [][]string{{"A", "integrated"}, {"B", "spec"}, {"C", "dropped"}, {"R", "implementation"},
-			{"E", "implementation"}},
-		"questions": [][]any{{"1", true, "2026-12-07 10:36", "A"}, {"2", false, "2026-12-07 10:37", "B"}},
-		"decisions": [][]any{
-			{"2026-12-07 10:45", nil, nil, nil},
-			{"2026-12-07 10:44", nil, nil, nil},
-			{"2026-12-07 10:42", nil, nil, nil},
-			{"2026-12-07 10:41", "4", "2026-12-07 10:40", "changed"},
-			{"2026-12-07 10:39", "3", "2026-12-07 10:38", "as recommended"},
-		},
-		"signals": [][]string{{"2026-12-07 10:51", "wf-implementer"}, {"2026-12-07 10:52", "wf-reviewer"}},
-		"A-event-log.md": [][]string{closed("0.1", "major", "wf-spec"), closed("1.1", "minor", "wf-implementer"),
-			closed("2.1", "minor", "wf-implementer")},
-		"B-factory-commands.md": [][]string{{"0.1", "major", "wf-spec", "open"}, closed("0.2", "minor", "wf-spec"),
-			{"0.3", "nit", "wf-spec", "left"}},
-		"C-board-page.md":    [][]string{},
-		"R-release-ready.md": [][]string{},
-		"E-go-build.md":      [][]string{},
-	}
-	for which, dir := range map[string]string{"the views": generatedDir, "the hand-written boards": hand} {
-		got := telemetryValues(t, dir)
-		for key := range want {
-			same(t, key+" of "+which, got[key], want[key])
-		}
-	}
-
-	// what the plain round replaces, and what no hand-written board holds
-	same(t, "facts and sources", columns(probe(t, generatedDir, "read_signals", filepath.Join(generatedDir, "RETRO.md")), 3, 5),
-		[][]string{
-			{signalPoison, "board &#183; log"},
-			{"a fact &#183; " + signalPoison, signalPoison},
-		})
-	same(t, "the findings of the integration", columns(probe(t, generatedDir, "read_findings",
-		filepath.Join(generatedDir, "board", "step@integration.md")), 0, 4),
-		[][]string{{"1.1", "minor", "wf-implementer", "open"}})
-}
-
-func TestBoardViews_R11_AC7_Session(t *testing.T) {
-	items, of := sessionValues(t, viewsFolder(t, false))
-	handItems, handOf := sessionValues(t, handFolder(t))
-	item := func(worktree string, holders ...string) map[string]any {
-		return map[string]any{"worktree": worktree, "holders": append([]string{}, holders...)}
-	}
-	want := map[string]any{
-		"A": item("event-log"),
-		"B": item("factory-commands", "wf-spec"),
-		"C": item("board-page"),
-		"R": item("release-ready", "wf-implementer2"),
-		"E": item("go-build"),
-	}
-	same(t, "read_items on the views", items, want)
-	same(t, "read_items on the hand-written boards", handItems, want)
-	paths := []any{"A", "A", "B", "C", "R", "E", nil}
-	same(t, "item_of on the views", of, paths)
-	same(t, "item_of on the hand-written boards", handOf, paths)
 }

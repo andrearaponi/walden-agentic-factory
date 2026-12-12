@@ -1,14 +1,15 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T19:47:07Z
-last_modified: 2026-12-10T19:47:07Z
-approved_fingerprint: sha256:2568026cbfd2440e50afcce98bbead748e60fd15e07c37fdf47e405bd0e7444c
+approved_at: 2026-12-11T21:29:14Z
+last_modified: 2026-12-11T21:29:14Z
+approved_fingerprint: sha256:914b562e67ca234f2145692d80b568e717adc699862ef7a48d0362bd85767943
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
@@ -17,7 +18,7 @@ Stage 3 of the Go runtime replaces the remaining setup, lock, agent, worktree, a
 1. `factory worktree main|add|integration|list`, replacing `scripts/worktree.sh` (creating and updating detached `_main` worktrees, creating item and `_integration` worktrees on unattached local branches with `--no-track`, refusing branch names that already exist locally or on the remote, and listing all worktrees under `wt/`).
 2. `factory notify <title> [<body>]`, replacing `scripts/notify.sh` (prefixing the title with the round name when configured, recording every notification in `state/notifications.log`, delivering through Herdr, desktop notification, or terminal bell, and writing the `operator.notify` OpenTelemetry spool version 1 log record when telemetry is enabled).
 
-Removing `scripts/worktree.sh`, `scripts/notify.sh`, `scripts/telemetry-hook.sh`, and their Bash tests, repointing roles and documentation, and revising existing specifications (`script-event-hooks`, `otel-docs-and-integration-tests`, `event-log`, and `factory-close`) belong to a later maintenance item (item E). The design of this feature waits for the design of `factory-lock` (item F) so both features share one spool writer and consistent notification wiring.
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the OpenTelemetry exporter into `bin/factory telemetry export` (`otel-core-and-exporter`). `R6.AC1` verifies the emitted `operator.notify` spool record through `internal/telemetry` (`ParseLine` and `bin/factory telemetry export`) rather than the removed Python parser. All other requirements of `factory-worktree` stay unchanged.
 
 In this document:
 
@@ -38,7 +39,7 @@ In this document:
 <!-- assumed: factory worktree and factory notify require only that the target factory folder exists as a directory and do not require board/events.jsonl or team.tsv, because factory worktree main and add run right after factory init before any board events exist and scripts/worktree.sh and scripts/notify.sh read only factory.env when present. -->
 <!-- assumed: factory worktree integration refuses when --branch is omitted and ROUND from factory.env produces an empty round slug (such as non-ASCII punctuation only), naming ROUND in factory.env and --branch, rather than creating a branch named "integration-". When ROUND is unset or empty in factory.env, it defaults to "round" as in scripts/worktree.sh. -->
 <!-- assumed: factory notify reads ROUND solely from factory.env and adds no prefix when ROUND is absent or empty, matching scripts/notify.sh and script-event-hooks R7.AC2 (rather than falling back to the folder base name). -->
-<!-- assumed: factory notify writes the operator.notify spool version 1 log record directly in-process to state/telemetry/events.jsonl without starting bin/telemetry.py, matching internal/checks/telemetry.go and preserving script-event-hooks R1, R2, R7, and R14. -->
+<!-- assumed: factory notify writes the operator.notify spool version 1 log record directly in-process to state/telemetry/events.jsonl without starting any telemetry subprocess, matching internal/checks/telemetry.go and preserving script-event-hooks R1, R2, R7, and R14. -->
 <!-- assumed: setting FACTORY_NOTIFY_SILENT=1 in the process environment (never read from factory.env) suppresses external notification delivery (Herdr, osascript, notify-send, and the terminal bell) while still writing state/notifications.log, standard output, and (when telemetry is enabled) the operator.notify spool record with notify.channel "bell", so subprocess test harnesses isolate notifications after scripts/notify.sh is removed. -->
 <!-- assumed: factory worktree subcommands and factory notify are listed in factory help orchestrator and factory help assistant (matching SKILL.md) and omitted from other roles' help, while executing for any caller without rejecting by HERDR_PANE_ID so factory lock (item F) can notify from any worker pane and operators or scripts can run worktree list from any shell. -->
 
@@ -141,8 +142,8 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R6.AC1` WHILE telemetry is enabled, WHEN `factory notify <title> [<body>]` runs on a valid factory folder, the system SHALL append in-process (starting zero `bin/telemetry.py` subprocesses and making zero network requests) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to the displayed title, `severity` equal to `"INFO"`, `attrs` containing `event.name: "operator.notify"` and `notify.channel` (`"herdr"`, `"desktop"`, or `"bell"`), and neither `item` nor `factory.item.id`.
-   - Acceptance check: enabling telemetry (including via `factory.env` with an inline `#` comment and no trailing newline), even when invoked from inside an item worktree, produces one JSON line in `state/telemetry/events.jsonl` with those exact fields, zero HTTP requests, zero subprocess invocations of `bin/telemetry.py`, and clean parsing by `scripts/telemetry_record.py` (`parse_line`).
+1. `R6.AC1` WHILE telemetry is enabled, WHEN `factory notify <title> [<body>]` runs on a valid factory folder, the system SHALL append in-process (starting zero telemetry subprocesses and making zero network requests) one spool record version 1 JSON line to `<factory>/state/telemetry/events.jsonl` with `v` equal to `1`, `kind` equal to `"log"`, `time` equal to Unix epoch seconds rounded to 6 decimal places from the injected clock, `body` equal to the displayed title, `severity` equal to `"INFO"`, `attrs` containing `event.name: "operator.notify"` and `notify.channel` (`"herdr"`, `"desktop"`, or `"bell"`), and neither `item` nor `factory.item.id`.
+   - Acceptance check: enabling telemetry (including via `factory.env` with an inline `#` comment and no trailing newline), even when invoked from inside an item worktree, produces one JSON line in `state/telemetry/events.jsonl` with those exact fields, zero HTTP requests, zero telemetry subprocess invocations, and clean parsing by `internal/telemetry` (`ParseLine` and `bin/factory telemetry export`).
 2. `R6.AC2` WHEN `factory notify` appends an `operator.notify` spool record with a non-empty `<body>`, the system SHALL place `<body>` solely under `content["notify.body"]` and not in `body` or `attrs`.
    - Acceptance check: a call with body `marker-123` writes `"content":{"notify.body":"marker-123"}` and does not place `marker-123` in `body` or `attrs`.
 3. `R6.AC3` WHEN `factory notify` appends an `operator.notify` spool record with an omitted or empty `<body>`, the system SHALL omit the `content` key from the JSON line.
@@ -187,8 +188,7 @@ In this document:
 
 ## Out Of Scope
 
-- Removing `scripts/worktree.sh`, `scripts/notify.sh`, `scripts/telemetry-hook.sh`, `tests/init.test.sh`, or repointing `tests/lib.sh`, `tests/hooks.test.sh`, `tests/telemetry-round.test.sh`, roles, `assets/factory/`, `SKILL.md`, `README.md`, and `references/` to `bin/factory worktree` and `bin/factory notify` (item E).
-- Revising existing specifications (`script-event-hooks`, `otel-docs-and-integration-tests`, `event-log`, `factory-close`) to reference `bin/factory worktree` and `bin/factory notify` (item E).
+- Removing retired stage-3 and stage-4 scripts and updating repository docs, tests, or other specifications (handled in dedicated maintenance work).
 - Changing `factory ask`'s built-in Herdr notification to add round prefixes, `state/notifications.log`, desktop fallbacks, or `operator.notify` telemetry.
 - Adding `--needs-answer` or any other unscheduled option from `references/lessons.md` section 12 backlog.
 - Removing worktrees or deleting branches (owned by `factory close`).

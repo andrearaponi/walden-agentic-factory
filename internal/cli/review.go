@@ -15,11 +15,18 @@ import (
 // reviewScope is the round step of a review or a finding with no item.
 const reviewScope = "integration"
 
+func init() {
+	register(reviewSubmitCommand, findingLeaveCommand)
+}
+
 var reviewSubmitCommand = Command{
-	Path:  []string{"review", "submit"},
-	Usage: "review submit [<item>] --file <round.json> [--factory <folder>]",
-	Help:  "Record a review round: its findings and the findings that it closes.",
-	Args:  [2]int{0, 1},
+	Path:    []string{"review", "submit"},
+	Usage:   "review submit [<item>] --file <round.json> [--factory <folder>]",
+	Help:    "Record a review round: its findings and the findings that it closes.",
+	Args:    [2]int{0, 1},
+	Roles:   []string{reviewer},
+	Example: `factory review submit A --file round.json`,
+	Order:   120,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "file", "a JSON file with round, on, commits, findings and, optionally, delta, closes and text; or -")
 	},
@@ -155,10 +162,13 @@ func keys(m map[string]any) []string {
 }
 
 var findingLeaveCommand = Command{
-	Path:  []string{"finding", "leave"},
-	Usage: "finding leave [<item>] <finding> --reason <reason> [--question <n>] [--factory <folder>]",
-	Help:  "Leave a finding open on purpose, with the reason.",
-	Args:  [2]int{1, 2},
+	Path:    []string{"finding", "leave"},
+	Usage:   "finding leave [<item>] <finding> --reason <reason> [--question <n>] [--factory <folder>]",
+	Help:    "Leave a finding open on purpose, with the reason.",
+	Args:    [2]int{1, 2},
+	Roles:   []string{reviewer, orchestrator},
+	Example: `factory finding leave A 0.2 --reason "accepted risk" --question 6`,
+	Order:   130,
 	Flags: func(fs *flag.FlagSet) {
 		options(fs, "reason", "why it is left", "question", "the number of the question that decided it")
 	},

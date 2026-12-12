@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden/waldentest"
 )
 
@@ -417,7 +418,7 @@ func TestChecks_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("binary validate-ci missing dir: code=%d want 2", code)
 	}
 
-	// 6. Verify both spool spans via python3 -B scripts/telemetry_record.py#parse_line when present.
+	// 6. Verify both spool spans via internal/telemetry.ParseLine.
 	spoolPath := f.at("state", "telemetry", "events.jsonl")
 	spoolRaw, err := os.ReadFile(spoolPath)
 	if err != nil {
@@ -427,17 +428,15 @@ func TestChecks_EndToEnd_Binary(t *testing.T) {
 	if len(spoolLines) != 2 {
 		t.Fatalf("got %d spool lines, want 2:\n%s", len(spoolLines), spoolRaw)
 	}
-	repoRoot := filepath.Join("..", "..")
-	if _, err := os.Stat(filepath.Join(repoRoot, "scripts", "telemetry_record.py")); err == nil {
-		pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-			"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l]\n" +
-			"parsed = [telemetry_record.parse_line(l) for l in lines]\n" +
-			"assert all(p is not None for p in parsed), parsed\n" +
-			"names = [p['name'] for p in parsed]\n" +
-			"assert names == ['walden.approve', 'delivery.preflight'], names\n"
-		cmd := exec.Command("python3", "-B", "-c", pyCode, filepath.Join(repoRoot, "scripts"), spoolPath)
-		if pyOut, pyErr := cmd.CombinedOutput(); pyErr != nil {
-			t.Fatalf("telemetry_record.py rejected E2E spool: %v\n%s", pyErr, pyOut)
+	var names []string
+	for i, line := range spoolLines {
+		rec, ok := telemetry.ParseLine([]byte(line))
+		if !ok {
+			t.Fatalf("telemetry.ParseLine rejected E2E spool line %d: %q", i+1, line)
 		}
+		names = append(names, rec.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"walden.approve", "delivery.preflight"}) {
+		t.Fatalf("E2E spool span names = %v, want [walden.approve delivery.preflight]", names)
 	}
 }
