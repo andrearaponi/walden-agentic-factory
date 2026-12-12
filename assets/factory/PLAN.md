@@ -73,6 +73,8 @@ The agents and their command lines are in `team.tsv`. The assistant adds and rem
 - a second spec writer when two implementers are free and features still wait for their specification;
 - one less when its queue is empty.
 
+`bin/factory agents up` also starts `bin/factory serve` detached (with telemetry enabled or disabled) to run the stalled-holder, waiting-question, and waiting-merge-request watches, plus telemetry export when enabled. `bin/factory status` shows whether it is running, `bin/factory close` stops it when the round ends, and `bin/factory serve --detach` starts it again after a stop or a machine restart.
+
 ### On Claude Code
 
 For the agents that the table gives to Claude Code. <Delete this part when no agent runs on it.>
@@ -211,7 +213,7 @@ Whoever approves, a design and a task plan are approved after the reviewer's rou
 - **Checks on the whole,** in the integration worktree: <lint, types, unit tests>, then the build and the end-to-end suite in one call of the lock: `bin/factory lock <resource> -- sh -c '<build> && <end-to-end>'`.
 - **Manual test:** <a disposable environment | the operator's environment, after a backup and only with the operator's go>. The `tester` follows `board/checklist.md`.
 - **Release branch:** made from the integration branch, in a worktree of its own ("Worktrees"). The documentation of the delivery, the fixes of its text and the final evidence are committed there.
-- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured in this round, or the time of the round before until then>. Then `bin/factory preflight <worktree> --all` passes on that head, and nothing more is committed.
+- **The final verify** is the last commit of the head that is delivered: `walden verify` of every stale feature, through the lock. **Last repository change before the verify** (docs, screenshots): <what it is, and who commits it>. The reviewer reads these changes, and what it finds is fixed, before the verify. **One verify run takes:** <the time measured by the dry verify of every feature on the merged tree in this round, not copied from an older round>. Then `bin/factory preflight <worktree> --all` passes on that head, and nothing more is committed.
 - **Pull requests:** <one per repository, from the integration branch | one per item and repository>. <Merge commit | squash>. Issues are referenced with "Refs". The operator sees the descriptions before the push, and merges.
 - **After the merge:** <what proves that the base branch is what was tested: for example the end-to-end suite on the base, when CI does not run it>.
 - **Then:** <the release procedure this round hands over to, or nothing>.

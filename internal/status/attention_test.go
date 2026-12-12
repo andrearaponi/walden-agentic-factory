@@ -3,6 +3,7 @@ package status
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -628,5 +629,207 @@ func TestStatus_R6_AC6_StalledFactory(t *testing.T) {
 	wantBlock := "nobody is working and 1 blocking question(s) wait on the operator"
 	if !containsStr(res.Data.Attention, wantBlock) {
 		t.Fatalf("Attention = %v, want %q", res.Data.Attention, wantBlock)
+	}
+}
+
+func snapshotStatusDir(t *testing.T, root string) map[string]string {
+	t.Helper()
+	snap := map[string]string{}
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, path)
+		if info.IsDir() {
+			snap[rel] = "dir"
+		} else {
+			raw, _ := os.ReadFile(path)
+			snap[rel] = string(raw)
+		}
+		return nil
+	})
+	return snap
+}
+
+func TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+
+	for _, telEnabled := range []bool{false, true} {
+		mode := "disabled"
+		if telEnabled {
+			mode = "enabled"
+		}
+		t.Run("telemetry_"+mode, func(t *testing.T) {
+			if telEnabled {
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+				t.Setenv("OTEL_SDK_DISABLED", "")
+			} else {
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+				t.Setenv("OTEL_SDK_DISABLED", "")
+			}
+
+			// 1. Missing state/ directory -> serve: not running, strictly read-only.
+			f := newFactory(t, "t-orch\torchestrator\tpi\n")
+			f.openLog("2026-12-12T11:00:00.000Z", "wf-r9")
+			_ = os.RemoveAll(filepath.Join(f.dir, "state"))
+			before := snapshotStatusDir(t, f.dir)
+
+			opts := testOpts(now)
+			opts.WithTelemetry = true
+			res, err := Read(context.Background(), f.dir, opts)
+			if err != nil {
+				t.Fatalf("Read missing state/: %v", err)
+			}
+			if res.Serve != "serve: not running" {
+				t.Fatalf("missing state/ Serve=%q, want %q", res.Serve, "serve: not running")
+			}
+			var buf bytes.Buffer
+			if err := FormatText(&buf, res); err != nil {
+				t.Fatal(err)
+			}
+			text := buf.String()
+			if !strings.Contains(text, "\nserve: not running\n") {
+				t.Fatalf("FormatText missing serve line:\n%s", text)
+			}
+			if telEnabled {
+				serveIdx := strings.Index(text, "serve: not running")
+				telIdx := strings.Index(text, "telemetry: ")
+				if telIdx < 0 || serveIdx > telIdx {
+					t.Fatalf("expected serve: before telemetry: when enabled:\n%s", text)
+				}
+			} else if strings.Contains(text, "telemetry:") {
+				t.Fatalf("unexpected telemetry: line when disabled:\n%s", text)
+			}
+			if after := snapshotStatusDir(t, f.dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Read modified directory when state/ was missing")
+			}
+
+			// 2. Existing state/ without state/serve.lock -> serve: not running, strictly read-only.
+			stateDir := filepath.Join(f.dir, "state")
+			if err := os.MkdirAll(stateDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			lockPath := filepath.Join(stateDir, "serve.lock")
+			before = snapshotStatusDir(t, f.dir)
+			res, err = Read(context.Background(), f.dir, opts)
+			if err != nil {
+				t.Fatalf("Read state/ without serve.lock: %v", err)
+			}
+			if res.Serve != "serve: not running" {
+				t.Fatalf("state/ without serve.lock Serve=%q, want %q", res.Serve, "serve: not running")
+			}
+			if _, serr := os.Stat(lockPath); !errors.Is(serr, os.ErrNotExist) {
+				t.Fatalf("Read must not create state/serve.lock: %v", serr)
+			}
+			if after := snapshotStatusDir(t, f.dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Read modified directory when state/ existed without serve.lock")
+			}
+
+			// 3. Unlocked state/serve.lock -> serve: not running.
+			if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before = snapshotStatusDir(t, f.dir)
+			res, err = Read(context.Background(), f.dir, opts)
+			if err != nil {
+				t.Fatalf("Read unlocked lock: %v", err)
+			}
+			if res.Serve != "serve: not running" {
+				t.Fatalf("unlocked Serve=%q, want %q", res.Serve, "serve: not running")
+			}
+			if after := snapshotStatusDir(t, f.dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Read modified directory on unlocked serve.lock")
+			}
+
+			// 3. Held state/serve.lock with valid PID, missing PID, and malformed PIDs.
+			lk, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Flock(int(lk.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				_ = lk.Close()
+				t.Fatalf("flock serve.lock: %v", err)
+			}
+			t.Cleanup(func() {
+				_ = syscall.Flock(int(lk.Fd()), syscall.LOCK_UN)
+				_ = lk.Close()
+			})
+
+			pidPath := filepath.Join(stateDir, "serve.pid")
+			if err := os.WriteFile(pidPath, []byte("54321\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before = snapshotStatusDir(t, f.dir)
+			res, err = Read(context.Background(), f.dir, opts)
+			if err != nil {
+				t.Fatalf("Read held valid pid: %v", err)
+			}
+			if res.Serve != "serve: running (pid 54321)" {
+				t.Fatalf("held valid pid Serve=%q, want %q", res.Serve, "serve: running (pid 54321)")
+			}
+			if after := snapshotStatusDir(t, f.dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Read modified directory on held serve.lock")
+			}
+
+			// Missing and malformed PIDs -> serve: running (pid unknown).
+			_ = os.Remove(pidPath)
+			res, err = Read(context.Background(), f.dir, opts)
+			if err != nil || res.Serve != "serve: running (pid unknown)" {
+				t.Fatalf("missing pid: Serve=%q err=%v", res.Serve, err)
+			}
+			for _, bad := range []string{"", "0\n", "abc\n"} {
+				if err := os.WriteFile(pidPath, []byte(bad), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				res, err = Read(context.Background(), f.dir, opts)
+				if err != nil || res.Serve != "serve: running (pid unknown)" {
+					t.Fatalf("malformed pid %q: Serve=%q err=%v", bad, res.Serve, err)
+				}
+			}
+
+			// WithTelemetry: false -> no serve: line and no blank line.
+			optsNoTel := testOpts(now)
+			optsNoTel.WithTelemetry = false
+			resNoTel, err := Read(context.Background(), f.dir, optsNoTel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resNoTel.Serve != "" {
+				t.Fatalf("WithTelemetry=false Serve=%q, want empty", resNoTel.Serve)
+			}
+			var bufNoTel bytes.Buffer
+			if err := FormatText(&bufNoTel, resNoTel); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(bufNoTel.String(), "serve:") || strings.Contains(bufNoTel.String(), "\n\n") {
+				t.Fatalf("WithTelemetry=false must emit no serve: or blank line:\n%q", bufNoTel.String())
+			}
+
+			// Unlock before testing chmod 0000 on a separate factory.
+			_ = syscall.Flock(int(lk.Fd()), syscall.LOCK_UN)
+			_ = lk.Close()
+
+			if os.Geteuid() != 0 {
+				fBad := newFactory(t, "t-orch\torchestrator\tpi\n")
+				fBad.openLog("2026-12-12T11:00:00.000Z", "wf-r9")
+				badState := filepath.Join(fBad.dir, "state")
+				if err := os.MkdirAll(badState, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				badLock := filepath.Join(badState, "serve.lock")
+				if err := os.WriteFile(badLock, nil, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(badLock, 0o644) })
+
+				resBad, err := Read(context.Background(), fBad.dir, opts)
+				if err != nil {
+					t.Fatalf("Read chmod 0000: %v", err)
+				}
+				if resBad.Serve != "serve: state cannot be read" {
+					t.Fatalf("unreadable Serve=%q, want %q", resBad.Serve, "serve: state cannot be read")
+				}
+			}
+		})
 	}
 }

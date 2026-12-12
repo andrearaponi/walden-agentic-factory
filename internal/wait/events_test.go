@@ -98,6 +98,54 @@ func TestWait_R2_AC2_OwnEvents(t *testing.T) {
 	}
 }
 
+func TestWait_R2_AC1_VerifyStepDone(t *testing.T) {
+	events := []board.Event{
+		event(1, "factory", "log.opened", "", `{}`),
+		event(2, "wf-implementer", "step.done", "", `{"step":"integration"}`),
+		event(3, "wf-tester", "step.done", "", `{"step":"test"}`),
+		event(4, "wf-implementer", "step.blocked", "", `{"step":"verify","reason":"lock dirty"}`),
+		event(5, "wf-implementer", "step.paused", "", `{"step":"verify"}`),
+		event(6, "wf-implementer", "step.done", "", `{"step":"verify"}`),
+		event(7, "wf-orchestrator", "question.asked", "A", `{"number":1}`),
+		event(8, "wf-orchestrator", "merge.requested", "A", `{}`),
+	}
+	for _, c := range []struct {
+		actor, role string
+		want        []int64
+	}{
+		{"wf-orchestrator", "orchestrator", []int64{2, 3, 4, 5, 6}},
+		{"assistant", "assistant", []int64{6, 7, 8}},
+		{"wf-spec", "spec", []int64{}},
+		{"wf-reviewer", "reviewer", []int64{}},
+	} {
+		if got := seqs(For(events, c.actor, c.role)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("events for %s = %v, want %v", c.actor, got, c.want)
+		}
+	}
+}
+
+func TestWait_R2_AC2_AssistantOwnVerifyDone(t *testing.T) {
+	events := []board.Event{
+		event(1, "assistant", "step.done", "", `{"step":"verify"}`),
+	}
+	if got := seqs(For(events, "assistant", "assistant")); len(got) != 0 {
+		t.Errorf("assistant got its own verify step.done: %v", got)
+	}
+	if got := seqs(For(events, "wf-orchestrator", "orchestrator")); !reflect.DeepEqual(got, []int64{1}) {
+		t.Errorf("orchestrator got %v, want [1]", got)
+	}
+}
+
+func TestWait_R9_AC1_VerifyLine(t *testing.T) {
+	loc := time.FixedZone("test", 3600)
+	hash := "66fed9d0123456789012345678901234567890ab"
+	e := event(21, "wf-implementer", "step.done", "", `{"step":"verify","commits":{"walden-factory":"`+hash+`"}}`)
+	want := []string{"#21 20:41 wf-implementer step.done verify verify walden-factory=66fed9d"}
+	if got := Lines(e, loc, func(board.Event) string { return "" }); !reflect.DeepEqual(got, want) {
+		t.Errorf("Lines = %q, want %q", got, want)
+	}
+}
+
 func TestWait_R9_AC1_Lines(t *testing.T) {
 	loc := time.FixedZone("test", 3600)
 	closing := func(e board.Event) string { return "DONE A round 0 @ walden-factory=66fed9d: 0 blocker" }

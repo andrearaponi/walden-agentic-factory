@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T00:05:34Z
-last_modified: 2026-12-12T01:21:43Z
-approved_fingerprint: sha256:f6e35396937f2d5cedb1a0a844c4df1b64d9e3bf19fed8a92fa18575140ab208
-source_design_approved_at: 2026-12-11T23:10:56Z
-source_design_fingerprint: sha256:116ffca9f5189df1abe9cad2e012c9449cefbeb3f27b5e6fc1d0dc9898ede1c0
+approved_at: 2026-12-12T11:59:03Z
+last_modified: 2026-12-12T12:59:36Z
+approved_fingerprint: sha256:97e55c4d3a59a100ac645fadeaf9c0787807614ad429c5b8a6ca7ff7927e150f
+source_design_approved_at: 2026-12-12T11:37:52Z
+source_design_fingerprint: sha256:ce760f655ecc36ce1070701ce709834e74953411dbc6030e55186731b9abae58
 ---
 
 # Implementation Plan
@@ -377,3 +377,30 @@ Conventions of every task below:
       expect_output: "--- PASS: TestSpool_TelemetryEnabledAndGuards"
       covers: ["R11.AC7"]
       timeout: 5m
+- [x] 12. Render `board/step@verify.md` via `board.RoundStepNames()` while keeping golden views intact (revision `final-verify-step`)
+  - Requirements: `R1.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC2`, `R9.AC2`, `R9.AC4`, `R11.AC1`, `NFR1`, `NFR5`, `C1`, `C3`, `C4`
+  - Design: Architecture ("Render", revision `final-verify-step`), Verification Plan, Testability Matrix (`R1.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC2`, `R9.AC2`, `R9.AC4`), Shared files
+  - Notes: Complete `event-log` task 12 (`internal/board/types.go`) first, and commit all edits under `internal/view/` in a dedicated commit touching ONLY `internal/view/` (and `.walden/` if needed) so task 7's `C4`/`C1` commit-history guard stays green. Keep `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` completely untouched (`R11.AC1`). Runtime edits: (a) in `internal/view/render.go#Render`, replace `for _, step := range roundSteps` with `for _, step := range board.RoundStepNames()`; (b) in `internal/view/walk.go`, replace `var roundSteps = []string{"integration", "test"}` with `const reviewScope = "integration"` used at `newEntry` for `review.round`, `finding.closed`, and `finding.left` without an item. Add six exact-anchored tests (hand-written literals, zero sleeps, zero `t.Skip`, `// clock-bound` on any whole-second duration): (1) `TestBoardViews_R1_AC5_VerifyBoard` in `internal/view/write_test.go` (after `test` assignment, `step@test.md` exists and neither `step@integration.md` nor `step@verify.md` does; after `verify` assignment, `step@verify.md` exists with mode `0444` and generated line); (2) `TestBoardViews_R4_AC1_VerifyBoard` in `internal/view/boards_test.go` (open `verify` shows `- Holds: wf-implementer`; after `step.done` with commits and text, `board/step@verify.md` shows generated line, `# verify — wf-fixture`, `- Holds: —`, `## Review`, `### Findings`, `## Handover`, `## Log`, `DONE verify verify @ walden-factory=66fed9d`, and quoted text); (3) `TestBoardViews_R4_AC2_VerifyNoItemBoard` in `internal/view/boards_test.go` (`step.done` of `verify` appears in `board/step@verify.md` and `board/STATUS.md`, and in no item board); (4) `TestBoardViews_R4_AC3_VerifyPath` in `internal/view/boards_test.go` (item `step` of feature `integration` + `verify` assignment -> `board/step@verify.md` exists and `step-`/`step.` prefix returns `step-integration.md` only); (5) `TestBoardViews_R5_AC2_VerifyClosingLine` in `internal/view/boards_test.go` (`ClosingLine` and `board/step@verify.md` give `DONE verify verify @ walden-factory=66fed9d`); (6) `TestBoardViews_R9_AC2_VerifyText` in `internal/view/text_board_test.go` (`Text("", "verify")` returns `*NoBoardError{RoundStep: "verify"}` before any `verify` event and equals `board/step@verify.md` after its first line once events exist).
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R1_AC5_VerifyBoard$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R1_AC5_VerifyBoard"
+      covers: ["R1.AC5"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R4_AC1_VerifyBoard$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R4_AC1_VerifyBoard"
+      covers: ["R4.AC1"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R4_AC2_VerifyNoItemBoard$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R4_AC2_VerifyNoItemBoard"
+      covers: ["R4.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R4_AC3_VerifyPath$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R4_AC3_VerifyPath"
+      covers: ["R4.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R5_AC2_VerifyClosingLine$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R5_AC2_VerifyClosingLine"
+      covers: ["R5.AC2"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestBoardViews_R9_AC2_VerifyText$", "./internal/view"]
+      expect_output: "--- PASS: TestBoardViews_R9_AC2_VerifyText"
+      covers: ["R9.AC2", "R9.AC4"]
+    - command: ["sh", "-c", "grep -Fq 'board.RoundStepNames()' internal/view/render.go || { echo 'render.go does not iterate board.RoundStepNames()'; exit 1; }; go test -count=1 -v -run '^(TestBoardViews_R11_AC1_KeptViews|TestBoardViews_NFR1_Imports)$' ./internal/view || exit 1; out=$(gofmt -l internal/view) && [ -z \"$out\" ] && go vet ./internal/view || { printf '%s\\n' \"$out\"; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || exit 2; [ -z \"$bad$hard\" ] || { printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || exit 2; [ -n \"$commits\" ] || exit 1; badc=''; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || exit 2; other=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$other\" ] || badc=\"$badc$c: $other \"; done; [ -z \"$badc\" ] || { printf '%s\\n' \"$badc\"; exit 1; }; echo 'board-views verify: RoundStepNames, kept views, NFR1, NFR5, gofmt, go vet and C4/C1 guard clean'"]
+      expect_output: "board-views verify: RoundStepNames, kept views, NFR1, NFR5, gofmt, go vet and C4/C1 guard clean"
+      covers: ["R11.AC1", "NFR1", "NFR5", "C1", "C3", "C4"]
+      timeout: 10m

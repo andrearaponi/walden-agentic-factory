@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T01:47:03Z
-last_modified: 2026-12-11T02:14:11Z
-approved_fingerprint: sha256:8e41911bd39390fc221fc70de12a4c6292caaecd95d9d09e6999192a3349f432
-source_design_approved_at: 2026-12-10T20:41:19Z
-source_design_fingerprint: sha256:08dd36e21e5b8f6bbb6f0fa40e288ec9b6ba2b09cc7be512a592535a75db8d29
+approved_at: 2026-12-12T11:59:02Z
+last_modified: 2026-12-12T12:56:51Z
+approved_fingerprint: sha256:1a643317c0f026127991970311e7a4900bd4d88938fc8dcc432bf9aa2d5726e3
+source_design_approved_at: 2026-12-12T11:37:52Z
+source_design_fingerprint: sha256:9f339c64b0bf845bafca5597fb8a8720587a373b4d6ee2a5cc3871cbe9001062
 ---
 
 # Implementation Plan
@@ -385,3 +385,23 @@ Conventions of every task below:
       expect_output: "ok    install.sh builds the command of this tree"
       covers: ["C1"]
       timeout: 15m
+- [x] 12. Add the round step `verify` alongside `integration` and `test` (revision `final-verify-step`)
+  - Requirements: `R4.AC10`, `R5.AC13`, `R5.AC14`, `R7.AC11`, `NFR1`, `C4`, `C6`
+  - Design: Architecture ("The table of types", "The state", revision `final-verify-step`), Verification Plan, Testability Matrix (`R4.AC10`, `R5.AC13`, `R5.AC14`, `R7.AC11`), Shared files
+  - Notes: In `internal/board/types.go#steps`, append `{name: "verify", round: true}` after `{name: "test", round: true}` (with `review: false`, empty `phase`) and update the `itemRequiredOrRound` doc comment to name `integration`, `test` and `verify`. Update the `State.RoundSteps` doc comment in `internal/board/state.go` to name `integration`, `test` and `verify`. Leave `internal/board/check.go`, `internal/board/apply.go`, format 1 (`C6`), event types (`R4`), and item phases (`R8`) unchanged, and add no imports to `internal/board` (`NFR1`). Add four exact-anchored tests with hand-written expected literals and no whole-second waits: (1) `TestEventLog_R4_AC10_VerifyRoundStep` in `internal/board/types_test.go` asserting `RoundStep("verify") == true`, `ReviewStep("verify") == false`, `RoundStepNames()` equals `[]string{"integration", "test", "verify"}`, `item.assigned`/`step.done`/`step.blocked`/`step.paused` with item `A` and step `verify` refused on `item`, and with no item and step `verify` accepted; (2) `TestEventLog_R5_AC13_DoneVerify` in `internal/board/check_test.go` asserting after `item.assigned` of `verify` with no item, `step.done` of `verify` is accepted and clears `RoundSteps["verify"].Step`, and a second `step.done` of `verify` is refused on `data.step`; (3) `TestEventLog_R5_AC14_ReviewRefusedOnVerify` in `internal/board/check_test.go` asserting `review.round` with no item is refused on `item` (`"has no open review step"`) while `verify` is open (and after `integration` is closed by `step.done` while `verify` stays open), while still accepted when `integration` is open; (4) `TestEventLog_R7_AC11_VerifyIndependentOfIntegration` in `internal/board/state_test.go` asserting concurrent `item.assigned` of `integration` to `wf-reviewer` and `verify` to `wf-implementer` followed by `step.done` of `verify` with commits `{"walden-factory": "8e20abf"}` clears `RoundSteps["verify"].Step`, records `verify`, `wf-implementer`, those commits, `seq` and `at` in `RoundSteps["verify"].LastDone`, leaves `RoundSteps["integration"].Step` open and held by `wf-reviewer`, and keeps `len(Items) == 0`.
+  - Verification:
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R4_AC10_VerifyRoundStep$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R4_AC10_VerifyRoundStep"
+      covers: ["R4.AC10"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC13_DoneVerify$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC13_DoneVerify"
+      covers: ["R5.AC13"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R5_AC14_ReviewRefusedOnVerify$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R5_AC14_ReviewRefusedOnVerify"
+      covers: ["R5.AC14"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestEventLog_R7_AC11_VerifyIndependentOfIntegration$", "./internal/board"]
+      expect_output: "--- PASS: TestEventLog_R7_AC11_VerifyIndependentOfIntegration"
+      covers: ["R7.AC11"]
+    - command: ["sh", "-c", "grep -Fq '{name: \"verify\", round: true}' internal/board/types.go || { echo 'verify missing from internal/board/types.go'; exit 1; }; go test -count=1 -v -run '^TestEventLog_NFR1_BoardImports$' ./internal/board && out=$(gofmt -l internal/board) && [ -z \"$out\" ] && go vet ./internal/board && echo 'event-log verify: imports, gofmt and go vet clean'"]
+      expect_output: "event-log verify: imports, gofmt and go vet clean"
+      covers: ["NFR1", "C4", "C6"]

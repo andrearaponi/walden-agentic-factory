@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:16:30Z
-last_modified: 2026-12-10T20:16:30Z
-approved_fingerprint: sha256:50b2b32e2b8e59286477cb0f6d5a530456869cab158df9303d5b844cb0a20b51
+approved_at: 2026-12-12T10:50:48Z
+last_modified: 2026-12-12T10:50:48Z
+approved_fingerprint: sha256:102c00c553deef77003a0368885445c9481ade1ea98ea0b162529e87181eb94d
 ---
 
 # Requirements Document
@@ -12,6 +12,7 @@ approved_fingerprint: sha256:50b2b32e2b8e59286477cb0f6d5a530456869cab158df9303d5
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for revision delivery-merged -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for revision done-integration -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for revision final-verify-step -->
 
 ## Introduction
 
@@ -25,6 +26,8 @@ This feature is the first piece of stage 1. It adds the Go module of the reposit
 
 **Revision `done-integration` (2026-12-10).** The round step `integration` is no longer a review-only step: any holder assigned `integration` (for example an implementer running the final verify or integration checks) can close it with `step.done`, while a reviewer holding `integration` can still close it with `review.round` (no item, `round` other than 0). Only the item review steps (`round0`, `review`, `delta`) remain review-only steps that refuse `step.done` (`R5.AC13`). Format 1 (`C6`), the event types (`R4`), and the item phases (`R8`) stay unchanged.
 
+**Revision `final-verify-step` (2026-12-12).** Adds a third round step, `verify`, for the final verify of a round, alongside `integration` and `test`. In round `wf-r8` the integration review held `integration` while the final verify ran, so the final verify had no step of its own and closed with a note. With `verify` as its own round step (`R4`, `R4.AC10`, `R5.AC13`, `R5.AC14`, `R7.AC11`), the final verify is assigned, blocked, paused, and closed with `step.done` independently of `integration` and `test`, while `review.round` without an item stays bound to `integration` only. Format 1 (`C6`), the event types (`R4`), and the item phases (`R8`) stay unchanged.
+
 In this document:
 
 - *the factory folder* is the folder of a round: it holds `board/`, `state/`, `bin/` and `factory.env`;
@@ -34,7 +37,7 @@ In this document:
 - *a caller* is the Go code that asks for an append: a command of the binary, or a test;
 - *an append* is one request of a caller to add one event to the log; it is *refused* when it adds nothing, and the caller gets the reason;
 - *the state* is the value that the state function of R7 returns for the events of the log;
-- *a round step* is `integration` or `test` (R4): work on the integration (reviews, checks or final verifies) and the manual test of the round, which belong to no item;
+- *a round step* is `integration`, `test` or `verify` (R4): work on the integration (reviews or checks), the manual test, and the final verify of the round, which belong to no item;
 - *a review step* is `round0`, `review` or `delta`: a step of an item that a reviewer closes with a `review.round`, never with a `step.done`;
 - *the scope* of an `item.assigned`, `step.done`, `step.blocked` or `step.paused` is its item, or, when it has no item, the round step that its `step` names; the scope of a `review.round`, `finding.closed` or `finding.left` is its item, or `integration` when it has none;
 - *the open step* of a scope is the step of its last `item.assigned`, from that event until a `step.done` of that step, a `review.round` of the scope when the step is a review step or `integration`, a new `item.assigned` of the scope, or the end of the item (`item.dropped`);
@@ -53,6 +56,7 @@ In this document:
 <!-- assumed: the version of the binary is the `metadata.version` of the SKILL.md of the tree it is built from, embedded by a package at the root of the module, since `go:embed` cannot reach a parent folder. A release then changes no Go file, and CONTRIBUTING.md keeps one list of places that hold the version. -->
 <!-- assumed (decision 6 of the round, 2026-12-07): the review of the integration and the manual test are round steps, written with the same step events as an item's steps and no item, so that their closing lines become events too. The review of the integration closes with a `review.round` with no item; its findings belong to the scope `integration`. -->
 <!-- assumed (revision done-integration, 2026-12-10): the round step `integration` carries both integration reviews (closed with `review.round`, no item) and non-review integration work such as final verifies or integration checks (closed with `step.done`, no item). Because `event-log` checks events without knowing agent roles, `step.done` of `integration` is accepted for any well-formed actor while `integration` is open; `review.round` without an item remains accepted while `integration` is open (with `round` other than 0) and refused otherwise. -->
+<!-- assumed (revision final-verify-step, 2026-12-12): the final verify gets its own round step `verify` (a single lowercase word matching `integration` and `test`), closed with `step.done` and never with `review.round` (which remains bound to `integration` only). -->
 <!-- assumed: a review step closes with its `review.round` (review finding 0.1 of round 0), so the reviewer runs one command per round and the item's open step never outlives the round. A `review.round` of a scope whose open step is not a review step is refused: a round always answers an assignment. -->
 <!-- assumed: `ROUND` is read as the template `assets/factory/factory.env` writes it, `KEY="value"`, with no expansion, and, for the forms the template writes, as `factory status` and the shell read it: spaces or tabs before the key and a `# …` after the value are ignored (review finding 0.15); a missing or empty value gives the name of the factory folder, as `factory status` does, so the binary's own first event always has a round. -->
 <!-- assumed: a line that no check accepts is repaired by a person: the assistant corrects each named line, or replaces it with a `note` by `assistant` that keeps its `seq`, takes the `at` of the line before it and says in its text what the line held, and never removes a line; line 1 is always corrected into a `log.opened` with format 1, the round and the version, never replaced by a note, since removing one would shift the `seq` of every later line and break every `ref` that names them (review finding 0.12). It is the one edit of the log by hand. Which event a broken line meant is a judgment that no program can make, so the binary names the remedy and does not apply one. -->
@@ -164,7 +168,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 | `commit`, `against`, `head` | a commit hash |
 | `tree` | a hash of 40 lowercase hexadecimal characters |
 | `kind` | `feature`, `revision`, `reproduce-first` or `maintenance` |
-| `step` | `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0`, `fixes`, `implementation`, `review`, `delta`, `integration` or `test` |
+| `step` | `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0`, `fixes`, `implementation`, `review`, `delta`, `integration`, `test` or `verify` |
 | `on` | `requirements`, `design`, `tasks` or `code` |
 | `phase` | `requirements`, `design` or `tasks` |
 | `audience` | `operator` or `assistant` |
@@ -198,7 +202,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 9. `R4.AC9` IF a caller appends an event of type `log.opened` or `log.repaired`, THEN the system SHALL refuse it.
    - Acceptance check: an append of `log.repaired` or of `log.opened` by a caller is refused, and the log is unchanged.
 10. `R4.AC10` IF an `item.assigned`, `step.done`, `step.blocked` or `step.paused` names a round step together with an item, or names no item and a step that is not a round step, THEN the system SHALL refuse it.
-    - Acceptance check: an `item.assigned` of step `test` with item `A` is refused, one of step `design` with no item is refused, and one of step `test` with no item is accepted.
+    - Acceptance check: an `item.assigned` of step `test` or `verify` with item `A` is refused, one of step `design` with no item is refused, and one of step `test` or `verify` with no item is accepted.
 
 ### R5 Checks against the state
 
@@ -231,9 +235,9 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 12. `R5.AC12` IF an `approval` of phase `design` or `tasks` has no `ref`, THEN the system SHALL refuse it.
     - Acceptance check: an `approval` of `design` without `ref` is refused; an `approval` of `requirements` without `ref` is accepted.
 13. `R5.AC13` IF a `step.done` names a review step, THEN the system SHALL refuse it and name `review.round`.
-    - Acceptance check: after `item.assigned` of `round0`, `review` or `delta` to item `A`, a `step.done` of that step is refused with an error that names `review.round`; after `item.assigned` of `integration` or `test` with no item, a `step.done` of that round step is accepted and closes it, and a second `step.done` of the same round step is refused.
+    - Acceptance check: after `item.assigned` of `round0`, `review` or `delta` to item `A`, a `step.done` of that step is refused with an error that names `review.round`; after `item.assigned` of `integration`, `test` or `verify` with no item, a `step.done` of that round step is accepted and closes it, and a second `step.done` of the same round step is refused.
 14. `R5.AC14` IF a `review.round` comes for a scope that has no open step, or whose open step is neither a review step nor `integration`, THEN the system SHALL refuse it.
-    - Acceptance check: a `review.round` of item `A` while `A` holds `implementation` is refused, and accepted after `item.assigned` of `review` or `delta`; a `review.round` with no item and no open `integration` step (including when `test` is open, or after `integration` was closed by `step.done`) is refused, and accepted while `integration` is open.
+    - Acceptance check: a `review.round` of item `A` while `A` holds `implementation` is refused, and accepted after `item.assigned` of `review` or `delta`; a `review.round` with no item and no open `integration` step (including when `test` or `verify` is open, or after `integration` was closed by `step.done`) is refused, and accepted while `integration` is open.
 15. `R5.AC15` IF a `review.round` has `round` 0 while the open step of its scope is not `round0`, or a `round` other than 0 while it is `round0`, THEN the system SHALL refuse it.
     - Acceptance check: with `round0` open, a round 1 is refused and a round 0 accepted; with `review` open, a round 0 is refused; with `integration` open, a round 0 is refused and a round 1 accepted.
 16. `R5.AC16` IF an event other than `note`, `signal`, `agent.stopped`, `lock.run`, `lock.incident` or `log.repaired` comes after a `round.closed`, THEN the system SHALL refuse it.
@@ -283,7 +287,7 @@ The types and the fields of their `data`. A name followed by `?` may be left out
 10. `R7.AC10` IF the events given to the function hold an event that the checks of R4 or R5 refuse against the state of the events before it, THEN the function SHALL return an error that names its `seq` and the check, and no state.
     - Acceptance check: a log whose third event is a `step.done` for an item that does not exist gives an error naming `seq` 3.
 11. `R7.AC11` The system SHALL give in the state, for each round step, its open step, its last closed step, its review rounds and its findings, with the fields that `R7.AC3` to `R7.AC5` give for an item.
-    - Acceptance check: after `item.assigned` of `integration` with no item, a `review.round` with no item, `round` 1 and one finding, and `item.assigned` of `test` with no item, the scope `integration` has no open step, one round and the finding `1.1` open, and the scope `test` has an open step held by its `to`; after a subsequent `item.assigned` of `integration` to an implementer and a `step.done` of `integration` with commits, `integration` has no open step, its last closed step records `integration`, that actor and those commits, and its earlier round and finding `1.1` stay intact.
+    - Acceptance check: after `item.assigned` of `integration` with no item, a `review.round` with no item, `round` 1 and one finding, and `item.assigned` of `test` with no item, the scope `integration` has no open step, one round and the finding `1.1` open, and the scope `test` has an open step held by its `to`; after a subsequent `item.assigned` of `integration` to an implementer and a `step.done` of `integration` with commits, `integration` has no open step, its last closed step records `integration`, that actor and those commits, and its earlier round and finding `1.1` stay intact; after `item.assigned` of `integration` to a reviewer and concurrent `item.assigned` of `verify` to an implementer followed by `step.done` of `verify` with commits, `verify` has no open step, its last closed step records `verify`, that actor and those commits, and `integration` keeps its open step intact.
 
 ### R8 The phase of an item
 

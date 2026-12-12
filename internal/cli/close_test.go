@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -15,6 +17,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
@@ -577,5 +580,53 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 	// board/ untouched across both runs.
 	if !reflect.DeepEqual(boardBefore, snapshotTree(t, filepath.Join(dir, "board"))) {
 		t.Fatal("board/ files changed during factory close E2E")
+	}
+}
+
+func TestClose_R6_AC2_Exit1And2LeaveServeRunning(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	stateDir := filepath.Join(dir, "state")
+	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	env := isolatedServeChildEnv(t, fakeBin, "FACTORY_NOTIFY_SILENT=1")
+
+	startCmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
+	startCmd.Env = env
+	if out, err := startCmd.CombinedOutput(); err != nil {
+		t.Fatalf("serve --detach failed: %v\n%s", err, out)
+	}
+	pid := serve.ReadServePID(stateDir)
+	if pid <= 0 || !serve.ProbeServe(stateDir) {
+		t.Fatalf("serve not running after detach: pid=%d held=%v", pid, serve.ProbeServe(stateDir))
+	}
+	t.Cleanup(func() {
+		stopCmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
+		stopCmd.Env = env
+		_, _ = stopCmd.CombinedOutput()
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	})
+
+	// Exit 1: factory close with no product configured.
+	c1 := exec.Command(bin, "close", "--factory", dir)
+	c1.Env = env
+	err1 := c1.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err1, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("close without product: expected exit 1, got %v", err1)
+	}
+	if err := syscall.Kill(pid, 0); err != nil || !serve.ProbeServe(stateDir) {
+		t.Fatalf("close exit 1 stopped serve: kill=%v held=%v", err, serve.ProbeServe(stateDir))
+	}
+
+	// Exit 2: factory close with unknown flag --everything.
+	c2 := exec.Command(bin, "close", "--everything", "--factory", dir)
+	c2.Env = env
+	err2 := c2.Run()
+	if !errors.As(err2, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("close --everything: expected exit 2, got %v", err2)
+	}
+	if err := syscall.Kill(pid, 0); err != nil || !serve.ProbeServe(stateDir) {
+		t.Fatalf("close exit 2 stopped serve: kill=%v held=%v", err, serve.ProbeServe(stateDir))
 	}
 }

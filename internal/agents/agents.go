@@ -28,10 +28,10 @@ type Options struct {
 	Stderr  io.Writer
 
 	// Optional seams (nil defaults to production implementations).
-	Now         func() time.Time
-	After       func(time.Duration) <-chan time.Time
-	Herdr       herdr.Client
-	StartDaemon func(ctx context.Context, factoryDir string) (stdout, why string)
+	Now        func() time.Time
+	After      func(time.Duration) <-chan time.Time
+	Herdr      herdr.Client
+	StartServe func(ctx context.Context, factoryDir string) (stdout, why string)
 }
 
 func (o Options) stdout() io.Writer {
@@ -323,7 +323,7 @@ func Up(ctx context.Context, opts Options, dryRun bool) error {
 	if err := List(ctx, opts); err != nil {
 		return err
 	}
-	launchTelemetryDaemon(ctx, absFactory, opts)
+	launchServe(ctx, absFactory, opts)
 	return nil
 }
 
