@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:34Z
-last_modified: 2026-12-12T00:05:34Z
+last_modified: 2026-12-12T01:21:43Z
 approved_fingerprint: sha256:f6e35396937f2d5cedb1a0a844c4df1b64d9e3bf19fed8a92fa18575140ab208
 source_design_approved_at: 2026-12-11T23:10:56Z
 source_design_fingerprint: sha256:116ffca9f5189df1abe9cad2e012c9449cefbeb3f27b5e6fc1d0dc9898ede1c0
@@ -349,7 +349,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "[ -d internal/view ] || { echo 'no internal/view'; exit 1; }; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); hard=$(grep -rnE 'time\\.Sleep|\\.Skip(f|Now)?\\(' --include='*_test.go' internal/view); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$bad$hard\" ]; then printf '%s\\n' \"$bad\" \"$hard\" | grep -v '^$'; exit 1; fi; echo 'no test of internal/view sleeps, skips or waits whole seconds'"]
       expect_output: "no test of internal/view sleeps, skips or waits whole seconds"
       covers: ["NFR5"]
-- [ ] 11. Retire `R11.AC6`–`R11.AC7` and remove Python reader dependencies from `internal/view` tests (revision `telemetry-out`)
+- [x] 11. Retire `R11.AC6`–`R11.AC7` and remove Python reader dependencies from `internal/view` tests (revision `telemetry-out`)
   - Requirements: `R4.AC3`, `R7.AC1`, `R7.AC4`, `R10.AC3`, `R10.AC4`, `R11.AC1`, `R11.AC6`, `R11.AC7`, `C4`, `NFR5`
   - Design: Architecture (revision `telemetry-out`), Verification Plan, Testability Matrix (`R4.AC3`, `R7.AC1`, `R7.AC4`, `R10.AC3`, `R10.AC4`, `R11.AC1`), Shared files
   - Notes: Delete `internal/view/testdata/probe.py`, `internal/view/testdata/round/hand/`, and `internal/view/readers_test.go` (moving `writeViews` into `internal/view/scripts_test.go`). Update `internal/view/boards_test.go` (`TestBoardViews_R4_AC3_` checking `os.ReadDir` prefix `step-`/`step.` returns `step-integration.md` only), `internal/view/signals_test.go` (`TestBoardViews_R7_AC1_` and `TestBoardViews_R7_AC4_` checking Signals block lines directly), `internal/view/text_test.go` (`TestBoardViews_R10_AC4_` checking the five-cell row directly), and `internal/view/scripts_test.go` (remove `TestBoardViews_R11_AC6_Telemetry`, `TestBoardViews_R11_AC7_Session`, `telemetryValues`, `sessionValues`, `viewsFolder`, and `handFolder`; keep `TestBoardViews_R3_AC4_Review` and `TestBoardViews_R11_AC1_KeptViews`; rewrite `TestBoardViews_R10_AC3_NothingChanges` in pure Go and add `TestBoardViews_R10_AC3_PureGoStructural` proving structural equivalence between fixture and plain views with zero unmarked carried phrases). Because `board-views/requirements.md` reserves retired IDs `R11.AC6` and `R11.AC7` in prose, the replacement Go tests in `./internal/telemetry/lifecycle`, `./internal/telemetry/sessions`, and `./internal/spool` carry their `covers` links here (matching tasks 9 and 10). Commit all `internal/view/` edits and deletions in a dedicated commit touching ONLY `internal/view/` (and `.walden/` if needed) to keep the `C4`/`C1` commit-history guard green, preserving `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/`.

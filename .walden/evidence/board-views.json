@@ -388,6 +388,115 @@
       "result": "passed",
       "verified_at": "2026-12-11T10:21:49Z"
     },
+    "11": {
+      "task_fingerprint": "sha256:6f9dd4543575621551105a50fdcf512fe497226b1c836d3f50b8b6c173fbaf92",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:5112e1b24772a0766e2b331f2c0174736b2779c5b86f45f33580aa27aa2333eb"
+      },
+      "requirements_fingerprint": "sha256:055019327a4a845d048c628d8be208a2d21e367979af2447adaca446e289e779",
+      "design_fingerprint": "sha256:116ffca9f5189df1abe9cad2e012c9449cefbeb3f27b5e6fc1d0dc9898ede1c0",
+      "tasks_fingerprint": "sha256:f6e35396937f2d5cedb1a0a844c4df1b64d9e3bf19fed8a92fa18575140ab208",
+      "code_identity": "sha256:5112e1b24772a0766e2b331f2c0174736b2779c5b86f45f33580aa27aa2333eb",
+      "tree": {
+        "commit": "94b9768d01ede3c41051c68315c0e621081594d6"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:bb2be93db1ce0e521183a0f80dae6b95e630f5663f1faab708a47e1d4848dde3",
+          "NFR5": "sha256:4a81d084bc81970d7a4cfd2739e87c75a83a4f3c42547471e37648b5d0dd447f",
+          "R10.AC3": "sha256:7de8e854aa9e6d573ed2411f58e1dabc206bd1426be85c87eaf2e17d3e723fb6",
+          "R10.AC4": "sha256:f2f76270b1bc1672a84ade1b236cdc4d32100f1fc30a322c60b3976a9120193f",
+          "R11.AC1": "sha256:5cb65ea3236b4f11300e09d37317b02ee47b7d0f6e71d8f3d9e6fb3c30be8528",
+          "R4.AC3": "sha256:ab8fa3e3fa52597608cd91aa7be416da4bfe917f5b9af6d1ff7951a94a93f2fa",
+          "R7.AC1": "sha256:d71a221ca4fd3043546ed128ef3ce8a27089adfb294bffae263b65f9f385a347",
+          "R7.AC4": "sha256:9c092f5ed1f62dc6741575da7297fab31ace53cfa0b51774a92316f929db9e19"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "for gone in internal/view/testdata/probe.py internal/view/testdata/round/hand internal/view/readers_test.go; do if [ -e \"$gone\" ]; then echo \"still exists: $gone\"; exit 1; fi; done; if grep -rnE 'python3|installReaders|telemetry_board|TestBoardViews_R11_AC[67]' internal/view; then exit 1; fi; echo 'internal/view tests are pure Go with zero Python reader dependencies'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bb3e56ddc51844044c9e720b162ec73ab5df79af7ae79e095702d49ffe4560b7",
+          "duration_ms": 6
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestBoardViews_R10_AC3_PureGoStructural$",
+            "./internal/view"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e5bf129d99e5280667c3479f0c10e9266c3df8c7513f667e54cf1c51d025d1eb",
+          "duration_ms": 540
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^(TestBoardViews_R4_AC3_|TestBoardViews_R7_AC1_|TestBoardViews_R7_AC4_|TestBoardViews_R10_AC3_|TestBoardViews_R10_AC4_|TestBoardViews_R11_AC1_)' ./internal/view || exit 1; [ -d internal/view/testdata/round/kept ] \u0026\u0026 [ -d internal/view/testdata/templates ] || { echo 'kept or templates missing'; exit 1; }; commits=$(git log --no-merges --format=%H 04af5aa..HEAD -- internal/view) || exit 2; [ -n \"$commits\" ] || exit 1; bad=''; for c in $commits; do case $c in 0f8fb652810e7d64831e9328f96922fe74ba08bb|3631b527496a9bdcea641c282971555ff562fb5b) continue;; esac; files=$(git show --no-renames --name-only --format= \"$c\") || exit 2; out=$(printf '%s\\n' \"$files\" | grep -vE '^(internal/view/|\\.walden/|$)'); [ -z \"$out\" ] || bad=\"$bad$c: $out \"; done; [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; echo 'board-views telemetry-out proofs and C4 guard: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5326ec4e13e62e536c3ac13cd7552b1e8ec36fffa5d21c5caf1dc3adc6c5ce84",
+          "duration_ms": 1240
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestLifecycle_R12_AC5_IgnoresStatusMarkdown$' ./internal/telemetry/lifecycle"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e550f4b8507d235ffbe8723153fbeacd974d656f7861edbefaa8fcb66cfd0776",
+          "duration_ms": 285
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestSessions_R5_AC1_ItemTurnLinksToRound$' ./internal/telemetry/sessions"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5aa79e598b1e90534df67db1394b2ae38066bd6d5fe1ebc1745ed917dc0178de",
+          "duration_ms": 316
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "[ ! -e internal/view/readers_test.go ] || { echo 'readers_test.go still present'; exit 1; }; go test -count=1 -v -run '^TestSpool_TelemetryEnabledAndGuards$' ./internal/spool"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:1702b9dade29e995b5f6e4393515b1d114b5300eeb38873dfc6bb8f7701056fb",
+          "duration_ms": 167
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:21:43Z"
+    },
     "2": {
       "task_fingerprint": "sha256:15d13ac6a4d15e99d38f0b1ce26f8d25e87f4fd56ab3aa0286ebcddff1fff2f2",
       "task_fingerprint_scheme": "walden/task-definition/v2",
