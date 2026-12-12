@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
 
@@ -337,6 +338,15 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 				"close.worktrees.removed":  res.Removed,
 			},
 		}, opts.Stderr)
+	}
+
+	if serve.ProbeServe(filepath.Join(f.Dir, "state")) {
+		if _, err := serve.Stop(ctx, f.Dir, serve.StopOptions{
+			Now:   opts.Now,
+			After: afterFn,
+		}); err != nil {
+			fmt.Fprintf(opts.Stderr, "close: factory serve did not stop (%s)\n", err)
+		}
 	}
 
 	if daemonHoldsLock(f.Dir) {

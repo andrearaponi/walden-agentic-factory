@@ -1024,3 +1024,699 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		}
 	})
 }
+
+func snapshotDirEntries(t *testing.T, root string) map[string]string {
+	t.Helper()
+	snap := map[string]string{}
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, path)
+		if info.IsDir() {
+			snap[rel] = "dir"
+		} else {
+			raw, _ := os.ReadFile(path)
+			snap[rel] = fmt.Sprintf("file:%d:%s", len(raw), string(raw))
+		}
+		return nil
+	})
+	return snap
+}
+
+func isolatedServeChildEnv(t *testing.T, fakeBin string, extra ...string) []string {
+	t.Helper()
+	scratch := t.TempDir()
+	home := filepath.Join(scratch, "home")
+	claude := filepath.Join(scratch, "claude")
+	xdg := filepath.Join(scratch, "xdg")
+	lockDir := filepath.Join(scratch, "locks")
+	for _, d := range []string{home, claude, xdg, lockDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := []string{
+		"HOME=" + home,
+		"CLAUDE_CONFIG_DIR=" + claude,
+		"XDG_STATE_HOME=" + xdg,
+		"LOCK_DIR=" + lockDir,
+		"PATH=" + fakeBin + ":" + os.Getenv("PATH"),
+	}
+	base = append(base, extra...)
+	return serveChildEnv(base...)
+}
+
+func writeFakeHerdrForDetach(t *testing.T, logPath, waitPIDFile string) string {
+	t.Helper()
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "herdr")
+	body := fmt.Sprintf(`#!/bin/sh
+if [ -n %q ]; then
+  printf '%%s\n' "$*" >> %q
+fi
+if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
+  printf '{"result":{"agents":[]}}\n'
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
+  printf '{"result":{"agent":{"name":"%%s","pane_id":"w1:p1","agent_status":"working","state_change_seq":1}}}\n' "$3"
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
+  if [ -n %q ]; then
+    printf '%%d\n' "$$" > %q.tmp && mv %q.tmp %q
+  fi
+  exec sleep 60
+fi
+printf '{"result":{"agents":[]}}\n'
+exit 0
+`, logPath, logPath, waitPIDFile, waitPIDFile, waitPIDFile, waitPIDFile)
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return binDir
+}
+
+func parseServeLinePID(t *testing.T, line, prefix string) int {
+	t.Helper()
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, ")") {
+		t.Fatalf("unexpected line %q, want prefix %q and trailing ')'", line, prefix)
+	}
+	numStr := strings.TrimSuffix(strings.TrimPrefix(trimmed, prefix), ")")
+	pid, err := strconv.Atoi(numStr)
+	if err != nil || pid <= 0 {
+		t.Fatalf("invalid pid in %q: %v", line, err)
+	}
+	return pid
+}
+
+func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
+	serveScrubEnv(t)
+
+	t.Run("agent_pane_refused_all_modes", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p2\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshotDirEntries(t, dir)
+		t.Setenv("HERDR_PANE_ID", "w1:p2")
+
+		for _, args := range [][]string{
+			{"serve", "--factory", dir},
+			{"serve", "--detach", "--factory", dir},
+			{"serve", "--stop", "--factory", dir},
+		} {
+			var out, errOut bytes.Buffer
+			code := Main(Env{
+				Args:   args,
+				Stdout: &out,
+				Stderr: &errOut,
+				Exe:    filepath.Join(dir, "bin", "factory"),
+				Herdr:  &herdrtest.Fake{},
+			})
+			if code != 1 {
+				t.Fatalf("args=%v exit=%d, want 1 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
+			}
+			if out.Len() != 0 {
+				t.Fatalf("args=%v expected empty stdout, got %q", args, out.String())
+			}
+			if !strings.Contains(errOut.String(), "wf-spec") {
+				t.Fatalf("args=%v stderr=%q, want mention of wf-spec", args, errOut.String())
+			}
+			if after := snapshotDirEntries(t, dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("args=%v modified factory files", args)
+			}
+		}
+	})
+
+	t.Run("foreign_pane_refused_all_modes", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p2\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshotDirEntries(t, dir)
+		t.Setenv("HERDR_PANE_ID", "w9:p9")
+		fk := &herdrtest.Fake{
+			List: []herdr.Agent{{Name: "other-agent", PaneID: "w9:p9", Status: "working"}},
+		}
+
+		for _, args := range [][]string{
+			{"serve", "--factory", dir},
+			{"serve", "--detach", "--factory", dir},
+			{"serve", "--stop", "--factory", dir},
+		} {
+			var out, errOut bytes.Buffer
+			code := Main(Env{
+				Args:   args,
+				Stdout: &out,
+				Stderr: &errOut,
+				Exe:    filepath.Join(dir, "bin", "factory"),
+				Herdr:  fk,
+			})
+			if code != 1 {
+				t.Fatalf("args=%v exit=%d, want 1 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
+			}
+			if out.Len() != 0 {
+				t.Fatalf("args=%v expected empty stdout, got %q", args, out.String())
+			}
+			if !strings.Contains(errOut.String(), "state/panes.tsv") {
+				t.Fatalf("args=%v stderr=%q, want mention of state/panes.tsv", args, errOut.String())
+			}
+			if after := snapshotDirEntries(t, dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("args=%v modified factory files", args)
+			}
+		}
+	})
+
+	t.Run("missing_state_dir_refused_foreground_and_detach", func(t *testing.T) {
+		dir := t.TempDir()
+		before := snapshotDirEntries(t, dir)
+
+		for _, args := range [][]string{
+			{"serve", "--factory", dir},
+			{"serve", "--detach", "--factory", dir},
+		} {
+			var out, errOut bytes.Buffer
+			code := Main(Env{
+				Args:   args,
+				Stdout: &out,
+				Stderr: &errOut,
+				Exe:    filepath.Join(dir, "bin", "factory"),
+				Herdr:  &herdrtest.Fake{},
+			})
+			if code != 1 {
+				t.Fatalf("args=%v exit=%d, want 1 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
+			}
+			if out.Len() != 0 {
+				t.Fatalf("args=%v expected empty stdout, got %q", args, out.String())
+			}
+			if !strings.Contains(errOut.String(), "state/") {
+				t.Fatalf("args=%v stderr=%q, want mention of state/", args, errOut.String())
+			}
+			if after := snapshotDirEntries(t, dir); !reflect.DeepEqual(before, after) {
+				t.Fatalf("args=%v modified factory files", args)
+			}
+		}
+	})
+}
+
+func TestServeCLI_R1_AC7_StopFlagConflicts(t *testing.T) {
+	serveScrubEnv(t)
+	dir := newServeCLIFactory(t)
+	before := snapshotDirEntries(t, dir)
+
+	cases := [][]string{
+		{"serve", "--stop", "--detach", "--factory", dir},
+		{"serve", "--stop", "--interval", "1", "--factory", dir},
+		{"serve", "--stop", "--sample-interval", "10", "--factory", dir},
+		{"serve", "--stop", "--stall", "10", "--factory", dir},
+		{"serve", "--stop", "--question-age", "10", "--factory", dir},
+		{"serve", "--stop", "--merge-age", "10", "--factory", dir},
+	}
+	for _, args := range cases {
+		var out, errOut bytes.Buffer
+		code := Main(Env{
+			Args:   args,
+			Stdout: &out,
+			Stderr: &errOut,
+			Exe:    filepath.Join(dir, "bin", "factory"),
+			Herdr:  &herdrtest.Fake{},
+		})
+		if code != 2 {
+			t.Fatalf("args=%v exit=%d, want 2 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
+		}
+		if out.Len() != 0 {
+			t.Fatalf("args=%v expected empty stdout, got %q", args, out.String())
+		}
+		if !strings.Contains(errOut.String(), "usage: factory serve") {
+			t.Fatalf("args=%v stderr=%q, want usage", args, errOut.String())
+		}
+		if after := snapshotDirEntries(t, dir); !reflect.DeepEqual(before, after) {
+			t.Fatalf("args=%v touched factory files", args)
+		}
+	}
+}
+
+func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+
+	t.Run("telemetry_disabled_detach_stop_and_restart", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		stateDir := filepath.Join(dir, "state")
+		fakeBin := writeFakeHerdrForDetach(t, "", "")
+		env := isolatedServeChildEnv(t, fakeBin)
+
+		runCmd := func(args ...string) (string, string, error) {
+			cmd := exec.Command(bin, args...)
+			cmd.Env = env
+			var out, errOut bytes.Buffer
+			cmd.Stdout = &out
+			cmd.Stderr = &errOut
+			err := cmd.Run()
+			return out.String(), errOut.String(), err
+		}
+
+		stdout, stderr, err := runCmd("serve", "--detach", "--factory", dir)
+		if err != nil {
+			t.Fatalf("serve --detach failed: %v (stdout=%q stderr=%q)", err, stdout, stderr)
+		}
+		pid1 := parseServeLinePID(t, stdout, "serve: started (pid ")
+		t.Cleanup(func() {
+			_ = syscall.Kill(pid1, syscall.SIGKILL)
+		})
+
+		pgid, gerr := syscall.Getpgid(pid1)
+		if gerr != nil || pgid != pid1 {
+			t.Fatalf("detached pid %d not in own session/pgid: pgid=%d err=%v", pid1, pgid, gerr)
+		}
+		if !serve.ProbeServe(stateDir) {
+			t.Fatalf("state/serve.lock not held by pid %d", pid1)
+		}
+		if got := serve.ReadServePID(stateDir); got != pid1 {
+			t.Fatalf("state/serve.pid=%d, want %d", got, pid1)
+		}
+		logRaw, lerr := os.ReadFile(filepath.Join(stateDir, "serve.log"))
+		if lerr != nil || !strings.Contains(string(logRaw), fmt.Sprintf("serve: running (pid %d)", pid1)) {
+			t.Fatalf("state/serve.log missing startup line: %q err=%v", string(logRaw), lerr)
+		}
+		if _, terr := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(terr, os.ErrNotExist) {
+			t.Fatalf("state/telemetry must remain absent when disabled: %v", terr)
+		}
+
+		stopOut, stopErr, err := runCmd("serve", "--stop", "--factory", dir)
+		if err != nil {
+			t.Fatalf("serve --stop failed: %v (stdout=%q stderr=%q)", err, stopOut, stopErr)
+		}
+		wantStop := fmt.Sprintf("serve: stopped (pid %d)\n", pid1)
+		if stopOut != wantStop {
+			t.Fatalf("stop stdout=%q, want %q", stopOut, wantStop)
+		}
+		if serve.ProbeServe(stateDir) {
+			t.Fatalf("serve.lock still held after --stop")
+		}
+		if _, perr := os.Stat(filepath.Join(stateDir, "serve.pid")); !errors.Is(perr, os.ErrNotExist) {
+			t.Fatalf("serve.pid still exists after --stop: %v", perr)
+		}
+		if _, terr := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(terr, os.ErrNotExist) {
+			t.Fatalf("state/telemetry must remain absent after --stop: %v", terr)
+		}
+
+		// Restart after clean stop proves tryLockServe unlocks before spawning child.
+		stdout2, stderr2, err := runCmd("serve", "--detach", "--factory", dir)
+		if err != nil {
+			t.Fatalf("second serve --detach failed: %v (stdout=%q stderr=%q)", err, stdout2, stderr2)
+		}
+		pid2 := parseServeLinePID(t, stdout2, "serve: started (pid ")
+		t.Cleanup(func() {
+			_ = syscall.Kill(pid2, syscall.SIGKILL)
+		})
+		if pid2 == pid1 {
+			t.Fatalf("expected new pid on restart, got same pid %d", pid2)
+		}
+		if !serve.ProbeServe(stateDir) {
+			t.Fatalf("serve.lock not held after restart")
+		}
+		if out2, err2, sErr := runCmd("serve", "--stop", "--factory", dir); sErr != nil {
+			t.Fatalf("second serve --stop failed: %v (stdout=%q stderr=%q)", sErr, out2, err2)
+		}
+	})
+
+	t.Run("telemetry_enabled_inflight_export_stop", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		stateDir := filepath.Join(dir, "state")
+		telDir := filepath.Join(stateDir, "telemetry")
+		if err := os.MkdirAll(telDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sigEv := `{"seq":2,"at":"2026-12-11T20:01:00.000Z","actor":"wf-orchestrator","type":"signal","item":null,"ref":null,"data":{"fact":"detach stop test","source":"test"},"text":""}` + "\n"
+		ef, err := os.OpenFile(filepath.Join(dir, "board", "events.jsonl"), os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = ef.WriteString(sigEv)
+		_ = ef.Close()
+
+		spoolLine := `{"v":1,"kind":"log","time":1765483260.0,"body":"hello","severity":"INFO","attrs":{"event.name":"operator.notify","notify.channel":"bell"}}` + "\n"
+		if err := os.WriteFile(filepath.Join(telDir, "events.jsonl"), []byte(spoolLine), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		col := telemetrytest.NewCollector(t)
+		logStarted := make(chan struct{}, 1)
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		unblock := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		col.SetOnRequest(func(rec telemetrytest.RecordedRequest) {
+			if strings.HasSuffix(rec.Path, "/v1/logs") {
+				select {
+				case logStarted <- struct{}{}:
+				default:
+				}
+				<-release
+			}
+		})
+
+		waitPIDFile := filepath.Join(t.TempDir(), "herdr-wait.pid")
+		fakeBin := writeFakeHerdrForDetach(t, "", waitPIDFile)
+		env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
+
+		startCmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
+		startCmd.Env = env
+		var startOut, startErr bytes.Buffer
+		startCmd.Stdout = &startOut
+		startCmd.Stderr = &startErr
+		if err := startCmd.Run(); err != nil {
+			t.Fatalf("serve --detach (enabled) failed: %v (stdout=%q stderr=%q)", err, startOut.String(), startErr.String())
+		}
+		pid := parseServeLinePID(t, startOut.String(), "serve: started (pid ")
+		t.Cleanup(func() {
+			unblock()
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			if p := readPIDFile(waitPIDFile); p > 0 {
+				_ = syscall.Kill(p, syscall.SIGKILL)
+			}
+		})
+
+		if !serve.ProbeServe(stateDir) || serve.ReadServePID(stateDir) != pid {
+			t.Fatalf("serve.lock/pid mismatch for pid %d", pid)
+		}
+		if !telemetry.ProbeDaemon(telDir) || telemetry.ReadPID(telDir) != pid {
+			t.Fatalf("daemon.lock/pid mismatch for pid %d (got pid=%d)", pid, telemetry.ReadPID(telDir))
+		}
+
+		select {
+		case <-logStarted:
+		case <-time.After(10 * time.Second): // clock-bound
+			t.Fatalf("timed out waiting for in-flight /v1/logs request")
+		}
+		var herdrPID int
+		serveWaitUntil(t, func() bool {
+			herdrPID = readPIDFile(waitPIDFile)
+			return herdrPID > 0
+		}, "fake herdr wait pid")
+
+		stopDone := make(chan struct{})
+		var (
+			stopOut, stopErr bytes.Buffer
+			stopRunErr       error
+		)
+		go func() {
+			defer close(stopDone)
+			cmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
+			cmd.Env = env
+			cmd.Stdout = &stopOut
+			cmd.Stderr = &stopErr
+			stopRunErr = cmd.Run()
+		}()
+
+		// SIGTERM from serve --stop kills fake herdr child while /v1/logs is still held.
+		serveWaitUntil(t, func() bool {
+			return errors.Is(syscall.Kill(herdrPID, 0), syscall.ESRCH)
+		}, "fake herdr child exit while /v1/logs held")
+
+		// serve --stop must still be waiting for the in-flight export to finish.
+		select {
+		case <-stopDone:
+			t.Fatalf("serve --stop returned while in-flight /v1/logs was still blocked (out=%q err=%q)", stopOut.String(), stopErr.String())
+		default:
+		}
+
+		unblock()
+		select {
+		case <-stopDone:
+		case <-time.After(10 * time.Second): // clock-bound
+			t.Fatalf("serve --stop did not finish after unblocking collector")
+		}
+		if stopRunErr != nil {
+			t.Fatalf("serve --stop failed: %v (stdout=%q stderr=%q)", stopRunErr, stopOut.String(), stopErr.String())
+		}
+		wantStop := fmt.Sprintf("serve: stopped (pid %d)\n", pid)
+		if stopOut.String() != wantStop {
+			t.Fatalf("stop stdout=%q, want %q", stopOut.String(), wantStop)
+		}
+		if serve.ProbeServe(stateDir) || telemetry.ProbeDaemon(telDir) {
+			t.Fatalf("locks still held after --stop")
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "serve.pid")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("serve.pid still exists: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(telDir, "daemon.pid")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("daemon.pid still exists: %v", err)
+		}
+		for _, sp := range col.Spans() {
+			name, _ := sp["name"].(string)
+			if name == "factory.round" || name == "factory.item" {
+				t.Fatalf("unexpected premature root span %q on --stop", name)
+			}
+		}
+	})
+
+	t.Run("assistant_pane_herdr_pane_id_stripped", func(t *testing.T) {
+		dir := newServeCLIFactory(t)
+		herdrLog := filepath.Join(t.TempDir(), "herdr.log")
+		fakeBin := writeFakeHerdrForDetach(t, herdrLog, "")
+		env := isolatedServeChildEnv(t, fakeBin, "HERDR_PANE_ID=w1:p0")
+
+		cmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
+		cmd.Env = env
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("serve --detach from assistant pane failed: %v (stdout=%q stderr=%q)", err, out.String(), errOut.String())
+		}
+		pid := parseServeLinePID(t, out.String(), "serve: started (pid ")
+		t.Cleanup(func() {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		})
+
+		rawLog, err := os.ReadFile(herdrLog)
+		if err != nil {
+			t.Fatalf("read herdr log: %v", err)
+		}
+		listCalls := 0
+		for _, line := range strings.Split(strings.TrimSpace(string(rawLog)), "\n") {
+			if strings.HasPrefix(line, "agent list") {
+				listCalls++
+			}
+		}
+		if listCalls != 1 {
+			t.Fatalf("expected exactly 1 'agent list' call (parent caller check only), got %d:\n%s", listCalls, string(rawLog))
+		}
+
+		stopCmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
+		stopCmd.Env = isolatedServeChildEnv(t, fakeBin)
+		if sout, serr := stopCmd.CombinedOutput(); serr != nil {
+			t.Fatalf("serve --stop failed: %v\n%s", serr, sout)
+		}
+	})
+}
+
+func TestServeCLI_R1_AC9_DetachIdempotent(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	stateDir := filepath.Join(dir, "state")
+	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	env := isolatedServeChildEnv(t, fakeBin)
+
+	runCmd := func(args ...string) (string, string, error) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		return out.String(), errOut.String(), err
+	}
+
+	out1, err1, err := runCmd("serve", "--detach", "--factory", dir)
+	if err != nil {
+		t.Fatalf("first serve --detach failed: %v (stdout=%q stderr=%q)", err, out1, err1)
+	}
+	pid := parseServeLinePID(t, out1, "serve: started (pid ")
+	t.Cleanup(func() {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	})
+
+	out2, err2, err := runCmd("serve", "--detach", "--factory", dir)
+	if err != nil {
+		t.Fatalf("second serve --detach failed: %v (stdout=%q stderr=%q)", err, out2, err2)
+	}
+	want2 := fmt.Sprintf("serve: already running (pid %d)\n", pid)
+	if out2 != want2 {
+		t.Fatalf("second stdout=%q, want %q", out2, want2)
+	}
+	if serve.ReadServePID(stateDir) != pid {
+		t.Fatalf("serve.pid changed: got %d, want %d", serve.ReadServePID(stateDir), pid)
+	}
+
+	if err := os.Remove(filepath.Join(stateDir, "serve.pid")); err != nil {
+		t.Fatal(err)
+	}
+	out3, err3, err := runCmd("serve", "--detach", "--factory", dir)
+	if err != nil {
+		t.Fatalf("third serve --detach (missing pid) failed: %v (stdout=%q stderr=%q)", err, out3, err3)
+	}
+	if out3 != "serve: already running (pid unknown)\n" {
+		t.Fatalf("third stdout=%q, want %q", out3, "serve: already running (pid unknown)\n")
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("original serve pid %d not alive: %v", pid, err)
+	}
+
+	// Restore serve.pid and stop cleanly.
+	if err := serve.WriteAtomic(stateDir, "serve.pid", []byte(fmt.Sprintf("%d\n", pid))); err != nil {
+		t.Fatal(err)
+	}
+	if sout, serr, err := runCmd("serve", "--stop", "--factory", dir); err != nil {
+		t.Fatalf("serve --stop failed: %v (stdout=%q stderr=%q)", err, sout, serr)
+	}
+}
+
+func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	dir := newServeCLIFactory(t)
+	stateDir := filepath.Join(dir, "state")
+	telDir := filepath.Join(stateDir, "telemetry")
+	col := telemetrytest.NewCollector(t)
+	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
+
+	runCmd := func(args ...string) (string, string, error) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		return out.String(), errOut.String(), err
+	}
+
+	dOut, dErr, err := runCmd("telemetry", "daemon", "--factory", dir)
+	if err != nil {
+		t.Fatalf("telemetry daemon start failed: %v (stdout=%q stderr=%q)", err, dOut, dErr)
+	}
+	daemonPID := telemetry.ReadPID(telDir)
+	if daemonPID <= 0 {
+		t.Fatalf("expected positive daemon pid, got %d", daemonPID)
+	}
+	t.Cleanup(func() {
+		_, _, _ = runCmd("telemetry", "stop", "--factory", dir)
+		_ = syscall.Kill(daemonPID, syscall.SIGKILL)
+	})
+
+	sOut, sErr, err := runCmd("serve", "--detach", "--factory", dir)
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("expected exit 1 on daemon conflict, got err=%v stdout=%q stderr=%q", err, sOut, sErr)
+	}
+	if sOut != "" {
+		t.Fatalf("expected empty stdout, got %q", sOut)
+	}
+	if !strings.Contains(sErr, strconv.Itoa(daemonPID)) || !strings.Contains(sErr, "factory telemetry stop") {
+		t.Fatalf("stderr=%q, want daemon pid %d and 'factory telemetry stop'", sErr, daemonPID)
+	}
+	if serve.ProbeServe(stateDir) || serve.ReadServePID(stateDir) != 0 {
+		t.Fatalf("serve.lock/pid must remain clean after conflict")
+	}
+	if !telemetry.ProbeDaemon(telDir) {
+		t.Fatalf("standalone daemon was disturbed")
+	}
+}
+
+func TestServeCLI_R1_AC12_StopNotRunningCLI(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	env := isolatedServeChildEnv(t, fakeBin)
+
+	runStop := func(dir string) (string, string, error) {
+		cmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
+		cmd.Env = env
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		return out.String(), errOut.String(), err
+	}
+
+	// Folder without state/
+	noStateDir := t.TempDir()
+	out, errOut, err := runStop(noStateDir)
+	if err != nil {
+		t.Fatalf("serve --stop without state/ failed: %v (stderr=%q)", err, errOut)
+	}
+	if out != "serve: not running\n" {
+		t.Fatalf("stdout=%q, want %q", out, "serve: not running\n")
+	}
+	if _, serr := os.Stat(filepath.Join(noStateDir, "state")); !errors.Is(serr, os.ErrNotExist) {
+		t.Fatalf("state/ must not be created: %v", serr)
+	}
+
+	// Folder with state/ and stale serve.pid
+	staleDir := newServeCLIFactory(t)
+	stateDir := filepath.Join(staleDir, "state")
+	if err := os.WriteFile(filepath.Join(stateDir, "serve.pid"), []byte("999999\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out2, errOut2, err := runStop(staleDir)
+	if err != nil {
+		t.Fatalf("serve --stop with stale pid failed: %v (stderr=%q)", err, errOut2)
+	}
+	if out2 != "serve: not running\n" {
+		t.Fatalf("stdout=%q, want %q", out2, "serve: not running\n")
+	}
+	if _, perr := os.Stat(filepath.Join(stateDir, "serve.pid")); !errors.Is(perr, os.ErrNotExist) {
+		t.Fatalf("stale serve.pid must be removed: %v", perr)
+	}
+	if _, lerr := os.Stat(filepath.Join(stateDir, "serve.lock")); !errors.Is(lerr, os.ErrNotExist) {
+		t.Fatalf("serve.lock must not be created: %v", lerr)
+	}
+	if _, terr := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(terr, os.ErrNotExist) {
+		t.Fatalf("state/telemetry must not be created: %v", terr)
+	}
+}
+
+func TestServeCLI_R1_AC13_StopUnreadablePIDCLI(t *testing.T) {
+	serveScrubEnv(t)
+	dir := newServeCLIFactory(t)
+	stateDir := filepath.Join(dir, "state")
+
+	lk, err := serve.AcquireLock(dir)
+	if err != nil {
+		t.Fatalf("AcquireLock: %v", err)
+	}
+	defer lk.Release()
+
+	if err := os.Remove(filepath.Join(stateDir, "serve.pid")); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	code := Main(Env{
+		Args:   []string{"serve", "--stop", "--factory", dir},
+		Stdout: &out,
+		Stderr: &errOut,
+		Exe:    filepath.Join(dir, "bin", "factory"),
+		Herdr:  &herdrtest.Fake{},
+	})
+	if code != 1 {
+		t.Fatalf("exit=%d, want 1 (stdout=%q stderr=%q)", code, out.String(), errOut.String())
+	}
+	if out.Len() != 0 {
+		t.Fatalf("expected empty stdout, got %q", out.String())
+	}
+	if !strings.Contains(errOut.String(), "unknown") {
+		t.Fatalf("stderr=%q, want mention of unknown pid", errOut.String())
+	}
+}

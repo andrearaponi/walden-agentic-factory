@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T12:09:01Z
-last_modified: 2026-12-12T12:09:01Z
+last_modified: 2026-12-12T12:35:57Z
 approved_fingerprint: sha256:e3494981f0deb999a28beb5310d710d34850273acef6cc64e96b9a19ce892985
 source_design_approved_at: 2026-12-12T11:39:31Z
 source_design_fingerprint: sha256:246a9cd6b340d4cb1982d48f72710a9f036ea69fb74b3df2d505a1d9248dbba3
@@ -285,7 +285,7 @@ Conventions of every task below:
       covers: ["R6.AC2", "R6.AC1", "R6.AC8"]
       timeout: 5m
 
-- [ ] 10. Stop running `factory serve` in `factory close` with telemetry enabled or disabled (revision `agents-up-serve`)
+- [x] 10. Stop running `factory serve` in `factory close` with telemetry enabled or disabled (revision `agents-up-serve`)
   - Requirements: `R6.AC2`, `R6.AC5`, `R6.AC10`, `R6.AC11`, `NFR1`, `NFR2`, `NFR4`, `C5`
   - Design: Architecture (revision `agents-up-serve`, "Close engine (`internal/closing`)" step 10), Testability Matrix (`R6.AC2`, `R6.AC5`, `R6.AC10`, `R6.AC11`)
   - Notes: Depends on `factory-serve` tasks 6 and 7. Update `internal/closing/telemetry.go` to import `internal/serve`; in `closeTelemetry`, right after optional `round.closed` emission and BEFORE checking `daemonHoldsLock(f.Dir)`, probe `serve.ProbeServe(filepath.Join(f.Dir, "state"))` strictly read-only (never creating `state/` or `state/serve.lock`) and when held call `serve.Stop(ctx, f.Dir, serve.StopOptions{Now: opts.Now, After: afterFn})`; on error print `close: factory serve did not stop (%s)\n` on `opts.Stderr` and continue without changing stdout or exit 0. Add tests in `internal/closing/r6_test.go` and `internal/cli/close_test.go`:

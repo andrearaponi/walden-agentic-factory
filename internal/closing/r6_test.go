@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -17,6 +19,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -678,4 +681,274 @@ func TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero(t *testing.T) 
 	if !strings.Contains(err3.String(), "not all exported") || !strings.Contains(err3.String(), "no bin/factory") || !strings.Contains(err3.String(), "bin/factory telemetry export") || strings.Contains(err3.String(), "Traceback") {
 		t.Fatalf("missing bin/factory stderr:\n%s", err3.String())
 	}
+}
+
+func isolateCloseServeEnv(t *testing.T) {
+	t.Helper()
+	scratch := t.TempDir()
+	home := filepath.Join(scratch, "home")
+	claude := filepath.Join(scratch, "claude")
+	xdg := filepath.Join(scratch, "xdg")
+	lockDir := filepath.Join(scratch, "locks")
+	for _, d := range []string{home, claude, xdg, lockDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("XDG_STATE_HOME", xdg)
+	t.Setenv("LOCK_DIR", lockDir)
+	t.Setenv("HERDR_ENV", "")
+	t.Setenv("HERDR_PANE_ID", "")
+	t.Setenv("FACTORY_NOTIFY_SILENT", "1")
+	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
+	t.Setenv("no_proxy", "127.0.0.1,localhost")
+}
+
+func waitForServeDead(t *testing.T, pid int) {
+	t.Helper()
+	deadline := time.After(5 * time.Second) // clock-bound
+	for {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		select {
+		case <-deadline:
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("serve pid %d still alive", pid)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestClose_R6_AC10_StopsServeBothTelemetryModes(t *testing.T) {
+	builtBin := filepath.Join(t.TempDir(), "factory")
+	build := exec.Command("go", "build", "-o", builtBin, "../../cmd/factory")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build cmd/factory: %v\n%s", err, out)
+	}
+	binBytes, err := os.ReadFile(builtBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("telemetry_disabled", func(t *testing.T) {
+		isolateCloseServeEnv(t)
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+
+		f := newTestFixture(t, "wf-r6-ac10-off")
+		binPath := filepath.Join(f.dir, "bin", "factory")
+		if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(binPath, binBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = exec.Command(binPath, "serve", "--stop", "--factory", f.dir).CombinedOutput()
+		})
+
+		startCmd := exec.Command(binPath, "serve", "--detach", "--factory", f.dir)
+		if out, err := startCmd.CombinedOutput(); err != nil {
+			t.Fatalf("serve --detach failed: %v\n%s", err, out)
+		}
+		stateDir := filepath.Join(f.dir, "state")
+		pid := serve.ReadServePID(stateDir)
+		if pid <= 0 || !serve.ProbeServe(stateDir) {
+			t.Fatalf("serve not running after detach: pid=%d held=%v", pid, serve.ProbeServe(stateDir))
+		}
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+
+		var stdout, stderr bytes.Buffer
+		opts := f.defaultOpts(&stdout, &stderr)
+		opts.Now = nil // real-process serve.Stop uses real wall clock
+		if _, err := Run(context.Background(), f.dir, opts); err != nil {
+			t.Fatalf("Run: %v (stderr=%q)", err, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("unexpected stderr: %q", stderr.String())
+		}
+		waitForServeDead(t, pid)
+		if serve.ProbeServe(stateDir) {
+			t.Fatal("state/serve.lock still held after close")
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "serve.pid")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("state/serve.pid still exists: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "telemetry")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("state/telemetry must stay absent when disabled: %v", err)
+		}
+	})
+
+	t.Run("telemetry_enabled", func(t *testing.T) {
+		isolateCloseServeEnv(t)
+		col := telemetrytest.NewCollector(t)
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+		t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+
+		f := newTestFixture(t, "wf-r6-ac10-on")
+		binPath := filepath.Join(f.dir, "bin", "factory")
+		if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(binPath, binBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = exec.Command(binPath, "serve", "--stop", "--factory", f.dir).CombinedOutput()
+		})
+
+		startCmd := exec.Command(binPath, "serve", "--detach", "--factory", f.dir)
+		if out, err := startCmd.CombinedOutput(); err != nil {
+			t.Fatalf("serve --detach (enabled) failed: %v\n%s", err, out)
+		}
+		stateDir := filepath.Join(f.dir, "state")
+		telDir := filepath.Join(stateDir, "telemetry")
+		pid := serve.ReadServePID(stateDir)
+		if pid <= 0 || !serve.ProbeServe(stateDir) || !telemetry.ProbeDaemon(telDir) {
+			t.Fatalf("serve/daemon not running after detach: pid=%d serve=%v daemon=%v", pid, serve.ProbeServe(stateDir), telemetry.ProbeDaemon(telDir))
+		}
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+
+		var stdout, stderr bytes.Buffer
+		opts := f.defaultOpts(&stdout, &stderr)
+		opts.Now = nil // real-process serve.Stop uses real wall clock
+		if _, err := Run(context.Background(), f.dir, opts); err != nil {
+			t.Fatalf("Run (enabled): %v (stderr=%q)", err, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("unexpected stderr: %q", stderr.String())
+		}
+		waitForServeDead(t, pid)
+		if serve.ProbeServe(stateDir) || telemetry.ProbeDaemon(telDir) {
+			t.Fatalf("locks still held after close: serve=%v daemon=%v", serve.ProbeServe(stateDir), telemetry.ProbeDaemon(telDir))
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "serve.pid")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("serve.pid still exists: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(telDir, "daemon.pid")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("daemon.pid still exists: %v", err)
+		}
+		foundRoundClosed := false
+		for _, lg := range col.Logs() {
+			if body, _ := lg["body"].(map[string]any); body != nil {
+				if sv, _ := body["stringValue"].(string); sv == "round closed" {
+					foundRoundClosed = true
+				}
+			}
+		}
+		if !foundRoundClosed {
+			t.Fatalf("collector did not receive round.closed log from telemetry export --final")
+		}
+		foundRoot := false
+		for _, sp := range col.Spans() {
+			if name, _ := sp["name"].(string); name == "factory.round" {
+				foundRoot = true
+			}
+		}
+		if !foundRoot {
+			t.Fatalf("collector did not receive factory.round root span from telemetry export --final")
+		}
+	})
+}
+
+func TestClose_R6_AC11_ServeStopFailureWarningAndExitZero(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+
+	t.Run("missing_serve_pid", func(t *testing.T) {
+		f := newTestFixture(t, "wf-r6-ac11")
+		var baseOut, baseErr bytes.Buffer
+		if _, err := Run(context.Background(), f.dir, f.defaultOpts(&baseOut, &baseErr)); err != nil {
+			t.Fatalf("baseline Run: %v", err)
+		}
+		if baseErr.Len() != 0 {
+			t.Fatalf("baseline stderr not empty: %q", baseErr.String())
+		}
+
+		lk, err := serve.AcquireLock(f.dir)
+		if err != nil {
+			t.Fatalf("AcquireLock: %v", err)
+		}
+		defer lk.Release()
+		if err := os.Remove(filepath.Join(f.dir, "state", "serve.pid")); err != nil {
+			t.Fatal(err)
+		}
+
+		var out, errBuf bytes.Buffer
+		if _, err := Run(context.Background(), f.dir, f.defaultOpts(&out, &errBuf)); err != nil {
+			t.Fatalf("Run must exit 0 on serve stop failure: %v", err)
+		}
+		if out.String() != baseOut.String() {
+			t.Fatalf("stdout changed:\ngot:\n%s\nwant:\n%s", out.String(), baseOut.String())
+		}
+		lines := strings.Split(strings.TrimSuffix(errBuf.String(), "\n"), "\n")
+		if len(lines) != 1 || !strings.Contains(lines[0], "factory serve") {
+			t.Fatalf("expected 1 warning line naming factory serve, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("stuck_lock_timeout_on_injected_clock", func(t *testing.T) {
+		t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "500")
+		f := newTestFixture(t, "wf-r6-ac11")
+		var baseOut, baseErr bytes.Buffer
+		if _, err := Run(context.Background(), f.dir, f.defaultOpts(&baseOut, &baseErr)); err != nil {
+			t.Fatalf("baseline Run: %v", err)
+		}
+		if baseErr.Len() != 0 {
+			t.Fatalf("baseline stderr not empty: %q", baseErr.String())
+		}
+
+		lk, err := serve.AcquireLock(f.dir)
+		if err != nil {
+			t.Fatalf("AcquireLock: %v", err)
+		}
+		defer lk.Release()
+
+		deadCmd := exec.Command("sh", "-c", "exit 0")
+		if err := deadCmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		deadPID := deadCmd.Process.Pid
+		if err := os.WriteFile(filepath.Join(f.dir, "state", "serve.pid"), []byte(fmt.Sprintf("%d\n", deadPID)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
+		var out, errBuf bytes.Buffer
+		opts := f.defaultOpts(&out, &errBuf)
+		opts.Now = clk.Now
+		opts.After = clk.After
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := Run(context.Background(), f.dir, opts)
+			done <- err
+		}()
+
+		// Advance past termWait (500ms + 5s = 5.5s) then killGrace (5s).
+		clk.BlockUntil(1)
+		clk.Advance(6 * time.Second) // clock-bound
+		clk.BlockUntil(1)
+		clk.Advance(6 * time.Second) // clock-bound
+
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("Run must exit 0 on stuck serve lock: %v", err)
+			}
+		case <-time.After(5 * time.Second): // clock-bound
+			t.Fatal("Run did not finish after injected clock advance")
+		}
+		if out.String() != baseOut.String() {
+			t.Fatalf("stdout changed:\ngot:\n%s\nwant:\n%s", out.String(), baseOut.String())
+		}
+		lines := strings.Split(strings.TrimSuffix(errBuf.String(), "\n"), "\n")
+		if len(lines) != 1 || !strings.Contains(lines[0], "factory serve") {
+			t.Fatalf("expected 1 warning line naming factory serve, got %q", errBuf.String())
+		}
+	})
 }

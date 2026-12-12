@@ -1236,6 +1236,165 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-12T07:34:38Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:c138e16f77d24d6d89d3870b6fb93c964d00af06542fae6fd3a6727fad4ca1e3",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:74072d7616569990e8dfff529039c07d3ccef0425842f598fe3c759554a39d6d"
+      },
+      "requirements_fingerprint": "sha256:caf288ff2a89ff6ab80f720746e077aedf5d5ffb5eafb2702c2cb1aadbf15487",
+      "design_fingerprint": "sha256:0cd766d71de3d585ad8ef189fda1419fccba3d41908cd4cf05bcbc565d831f2e",
+      "tasks_fingerprint": "sha256:15099b06a94fa097e67d66ae48c8a3e309bb4a8f581f148b368022ae62ce30b1",
+      "code_identity": "sha256:74072d7616569990e8dfff529039c07d3ccef0425842f598fe3c759554a39d6d",
+      "tree": {
+        "commit": "4ec924e4632f1c6981a8a16d477b87e14e0f75cb",
+        "paths": {
+          "internal/agents/agents.go": "100644:f428ad6a07dfc29fb88381ef88919783a7b5b497",
+          "internal/agents/telemetry.go": "100644:56090547826aedb471d68a607f2954afc01e59cc",
+          "internal/agents/telemetry_test.go": "100644:37d4d9d6d00283f22c11db257cc685bf67575267",
+          "internal/cli/agents_test.go": "100644:401a435b5af530fef7ec82159f3bada005606f26",
+          "internal/cli/serve.go": "100644:8c5bf1bca7bdf9babeabdfd03e4b2be30e71b571",
+          "internal/cli/serve_test.go": "100644:8e5d6f394f403e5f718ed9b7245cf09036d1c7fc",
+          "internal/cli/status_test.go": "100644:89719f61aaa9c199fae9821885afa193e04e3707",
+          "internal/serve/lifecycle.go": "100644:6a315863614f9d23d6c8d9dfd15747def178629d",
+          "internal/serve/lifecycle_test.go": "100644:9fd008b7aa6e5206a8ff6cd286a8d336d35806e2",
+          "internal/serve/lock.go": "100644:f30ec63cb59538fa169b3f82e175b8a6e0ef6ce8",
+          "internal/status/attention_test.go": "100644:7093e97b372b67eb7d9edd9b21714b25abc26c6c",
+          "internal/status/format.go": "100644:ed11c9d68c90da5c587dc0f1de0c4ea6db61a976",
+          "internal/status/serve.go": "100644:c68e2bdb3f7774993c617d44ae0283c101c61aee",
+          "internal/status/status.go": "100644:3f05897d217b61fe5f6f6ee7059e7c519bb1800e"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:e613c5df1bf94855c36ae814de1a107f1026ff6cba4657861e84d1510fae5e22",
+          "NFR1": "sha256:85c4e5a1682f41b96d958d3e92caf6ccfb85413969822fc418da47ca08187923",
+          "NFR2": "sha256:75df33db23ad535772b6b7fc2521a313de314f3c9d54061c935f7e8d2401ee7d",
+          "NFR4": "sha256:b6f1a6a97162e21c43a9552930f64638cf3677eda9ce3479c1fcb73b9eb9af1d",
+          "R3.AC2": "sha256:3360acd7de04c262b9d4fc50297c8fe73f6efc15d680128f2a418985fee17109",
+          "R6.AC1": "sha256:4173f7057faa64fc7573c28fbc8e9e52b219a701a1564fb44316f376d40ea2f3",
+          "R6.AC7": "sha256:a26926b8e58be0987a855c382e520e85af146a54bd656a90d6882a3c158c9389",
+          "R6.AC8": "sha256:94d26837753c99cef4f41de11b5b602a2f9ba9457c8f86c6e76951a5aeda9690",
+          "R6.AC9": "sha256:0ad5288688b651045e6e63e8b26aa07c25ccf74a8b3adafbff0226b226f039ac",
+          "R7.AC3": "sha256:26d66ca09a06be916c8f4c20d2df2ab97dd89d9183da6e1503f80d01968cda1e"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'StartDaemon|osStartDaemon|launchTelemetryDaemon|bin/factory telemetry daemon starts it|\"telemetry\", \"daemon\"' internal/agents/agents.go internal/agents/telemetry.go; then exit 1; fi; grep -q 'StartServe' internal/agents/agents.go \u0026\u0026 grep -q '\"serve\", \"--detach\", \"--factory\"' internal/agents/telemetry.go \u0026\u0026 grep -q 'bin/factory serve --detach starts it' internal/agents/telemetry.go \u0026\u0026 echo 'internal/agents switched to bin/factory serve --detach'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e66109ef194d99b319eea9ef2bfe6cbc279a25732f2cdeb15e2faef48d286da5",
+          "duration_ms": 6
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:69cddbe96f982a00d33e15648cdca0324e190b8e875a84a631f06f7e2a0d12bf",
+          "duration_ms": 7320
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC7_UpStartsServeBothModes$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:adca5b5aa3541480bf5279fd8ff5780f22d031ff4e20fa600d143891dd0d7663",
+          "duration_ms": 1364
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC7_RealBinaryGoServe$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3211200a09f1c04cd16a26163901069efce98599dfd1b6a54d1570c881f24022",
+          "duration_ms": 1931
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC8_OnlyLiveUpStartsServe$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b2ff0362132755d1f03f314de674e61ee4ccc044dfcfec4b56114730a8ff1ee5",
+          "duration_ms": 1353
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill$",
+            "./internal/agents"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2d2904d6155e189a2d3f827ddcd773203a52ed7dc5315dab346c3752c3aedc80",
+          "duration_ms": 1412
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -q 'serve: started' internal/cli/agents_test.go || exit 1; go test -count=1 -v -run '^(TestAgents_R7_AC3_FactoryFlagOverridesExeParent$|TestAgents_EndToEndBinary$)' ./internal/cli || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/agents/*_test.go internal/cli/agents_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/agents internal/cli/agents_test.go)\" \u0026\u0026 go vet ./internal/agents ./internal/cli \u0026\u0026 echo 'factory-agents agents-up-serve proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3ffe3b0230d26c44bd4c0a7b0b30e843c189eb95215aac6e7436c641b4df9e1",
+          "duration_ms": 6907
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T12:33:01Z"
     }
   }
 }

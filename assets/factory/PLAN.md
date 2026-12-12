@@ -73,6 +73,8 @@ The agents and their command lines are in `team.tsv`. The assistant adds and rem
 - a second spec writer when two implementers are free and features still wait for their specification;
 - one less when its queue is empty.
 
+`bin/factory agents up` also starts `bin/factory serve` detached (with telemetry enabled or disabled) to run the stalled-holder, waiting-question, and waiting-merge-request watches, plus telemetry export when enabled. `bin/factory status` shows whether it is running, `bin/factory close` stops it when the round ends, and `bin/factory serve --detach` starts it again after a stop or a machine restart.
+
 ### On Claude Code
 
 For the agents that the table gives to Claude Code. <Delete this part when no agent runs on it.>

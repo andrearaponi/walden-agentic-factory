@@ -1660,6 +1660,97 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-12T07:47:34Z"
+    },
+    "9": {
+      "task_fingerprint": "sha256:fcc78cd2b67977a020d98fb7153afdcb803749e0bfffc10c848fa501f536c663",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:1b8129367c77334eba29a90015679da547569a05d0f33af9fcba424b6e84c007"
+      },
+      "requirements_fingerprint": "sha256:397064e3b821e6a1b227682234eb80242f5d7362bdab9242ba88c531ba7241e7",
+      "design_fingerprint": "sha256:f44a8ad16dc5a9f087e2b17ecda7404b269e0908f8d777bf37687f54b73baf18",
+      "tasks_fingerprint": "sha256:386fb65c2cefc382b8f057b325d9d29228e23e90dd2db59d2ca6971fb434a533",
+      "code_identity": "sha256:1b8129367c77334eba29a90015679da547569a05d0f33af9fcba424b6e84c007",
+      "tree": {
+        "commit": "4ec924e4632f1c6981a8a16d477b87e14e0f75cb",
+        "paths": {
+          "internal/cli/serve.go": "100644:8c5bf1bca7bdf9babeabdfd03e4b2be30e71b571",
+          "internal/cli/serve_test.go": "100644:8e5d6f394f403e5f718ed9b7245cf09036d1c7fc",
+          "internal/cli/status_test.go": "100644:89719f61aaa9c199fae9821885afa193e04e3707",
+          "internal/serve/lifecycle.go": "100644:6a315863614f9d23d6c8d9dfd15747def178629d",
+          "internal/serve/lifecycle_test.go": "100644:9fd008b7aa6e5206a8ff6cd286a8d336d35806e2",
+          "internal/serve/lock.go": "100644:f30ec63cb59538fa169b3f82e175b8a6e0ef6ce8",
+          "internal/status/attention_test.go": "100644:7093e97b372b67eb7d9edd9b21714b25abc26c6c",
+          "internal/status/format.go": "100644:ed11c9d68c90da5c587dc0f1de0c4ea6db61a976",
+          "internal/status/serve.go": "100644:c68e2bdb3f7774993c617d44ae0283c101c61aee",
+          "internal/status/status.go": "100644:3f05897d217b61fe5f6f6ee7059e7c519bb1800e"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:2eaf1e5e578c766bae55521a4eeb442784ef073eb8084958a667dd5ef346deca",
+          "C5": "sha256:f486d69f835fc20717f54348f2d09260cd9e60d65390b6cc927b86865f29fea9",
+          "NFR1": "sha256:19566032943cc1119e0484c97d6a729ff37a85f8a89e0537e1eaeec7cfcf28dc",
+          "NFR3": "sha256:014af4ad3fe72f3bd61513fa370c27dbd424cb55c4a01367c6824ddca4972afd",
+          "R4.AC7": "sha256:ebc4e02854dd924ccc786e7e4a417bf76fb7f4624fd304e43bd69c1b253501ee",
+          "R4.AC8": "sha256:781a4133512b6143570bc871d17013d76ac4111b08410b7a27832d5776974e78"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes$",
+            "./internal/status"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:bbf49bcce83975d748b3ae4f7ce78fb8176154880353e591bb202854836880d6",
+          "duration_ms": 1233
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestStatus_R4_AC7_JSONFormat1UnchangedWithServe$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:27d9a4e3788a4af4e9a2444005e13f8efc6711a1773bd963e48c9fc2c8e1f505",
+          "duration_ms": 342
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "test -f internal/status/serve.go || exit 1; ! go list -f '{{range .Imports}}{{.}}{{\"\\n\"}}{{end}}' ./internal/status | grep -q 'internal/serve' || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/status/attention_test.go internal/cli/status_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/status internal/cli/status_test.go)\" \u0026\u0026 go vet ./internal/status ./internal/cli \u0026\u0026 echo 'factory-status agents-up-serve proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:818bd94199b555855cdf9fbc8d7d0199e2448e9da717315314960b0b7dda3113",
+          "duration_ms": 468
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T12:28:25Z"
     }
   }
 }

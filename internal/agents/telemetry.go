@@ -40,15 +40,12 @@ func emitLifecycle(absFactory string, opts Options, action, severity, name strin
 	}, opts.stderr())
 }
 
-func launchTelemetryDaemon(ctx context.Context, absFactory string, opts Options) {
-	if !spool.TelemetryEnabled(absFactory) {
-		return
-	}
-	runner := opts.StartDaemon
+func launchServe(ctx context.Context, absFactory string, opts Options) {
+	runner := opts.StartServe
 	if runner == nil {
 		afterFn := opts.after()
 		runner = func(ctx context.Context, factoryDir string) (string, string) {
-			return osStartDaemon(ctx, factoryDir, afterFn)
+			return osStartServe(ctx, factoryDir, afterFn)
 		}
 	}
 	stdout, why := runner(ctx, absFactory)
@@ -65,10 +62,10 @@ func launchTelemetryDaemon(ctx context.Context, absFactory string, opts Options)
 	if collapsed == "" {
 		collapsed = "error"
 	}
-	fmt.Fprintf(opts.stderr(), "agents: the telemetry daemon did not start (%s): bin/factory telemetry daemon starts it\n", collapsed)
+	fmt.Fprintf(opts.stderr(), "agents: factory serve did not start (%s): bin/factory serve --detach starts it\n", collapsed)
 }
 
-func osStartDaemon(ctx context.Context, absFactory string, afterFn func(time.Duration) <-chan time.Time) (stdout, why string) {
+func osStartServe(ctx context.Context, absFactory string, afterFn func(time.Duration) <-chan time.Time) (stdout, why string) {
 	program := filepath.Join(absFactory, "bin", "factory")
 	if _, err := os.Stat(program); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -77,7 +74,7 @@ func osStartDaemon(ctx context.Context, absFactory string, afterFn func(time.Dur
 		return "", osErrReason(err)
 	}
 
-	cmd := exec.Command(program, "telemetry", "daemon")
+	cmd := exec.Command(program, "serve", "--detach", "--factory", absFactory)
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 

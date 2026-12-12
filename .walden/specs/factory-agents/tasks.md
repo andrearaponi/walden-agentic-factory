@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T12:09:01Z
-last_modified: 2026-12-12T12:09:01Z
+last_modified: 2026-12-12T12:33:01Z
 approved_fingerprint: sha256:15099b06a94fa097e67d66ae48c8a3e309bb4a8f581f148b368022ae62ce30b1
 source_design_approved_at: 2026-12-12T11:39:30Z
 source_design_fingerprint: sha256:0cd766d71de3d585ad8ef189fda1419fccba3d41908cd4cf05bcbc565d831f2e
@@ -239,7 +239,7 @@ Conventions of every task below:
       covers: ["R6.AC2", "R6.AC3", "R6.AC4"]
       timeout: 5m
 
-- [ ] 8. Switch live `factory agents up` to launch `bin/factory serve --detach` unconditionally (revision `agents-up-serve`)
+- [x] 8. Switch live `factory agents up` to launch `bin/factory serve --detach` unconditionally (revision `agents-up-serve`)
   - Requirements: `R3.AC2`, `R6.AC1`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R7.AC3`, `NFR1`, `NFR2`, `NFR4`, `C5`
   - Design: Architecture (revision `agents-up-serve`, "Subcommand engine and `factory serve` startup"), Verification Plan, Testability Matrix (`R3.AC2`, `R6.AC1`, `R6.AC7`–`R6.AC9`)
   - Notes: Depends on `factory-serve` tasks 6 and 7. Update `internal/agents/agents.go`: rename `Options.StartDaemon` to `Options.StartServe` and call `launchServe(ctx, absFactory, opts)` after `List(ctx, opts)` in live `Up`. Update `internal/agents/telemetry.go`: replace `launchTelemetryDaemon`/`osStartDaemon` with `launchServe`/`osStartServe` without the `if !spool.TelemetryEnabled(absFactory)` early return, executing `<absFactory>/bin/factory serve --detach --factory <absFactory>` with `Stdin = nil`, inherited env (`HERDR_ENV=1`), `SysProcAttr{Setpgid: true}`, separate pipes, and 30-second timeout kill on `opts.After(DaemonTimeout)`; print stdout verbatim on success and `agents: factory serve did not start (%s): bin/factory serve --detach starts it\n` on stderr on failure/missing/timeout while still returning `nil` (exit 0). Update `internal/agents/telemetry_test.go` (remembering to update `opts.StartDaemon` -> `opts.StartServe` in `TestAgents_R6_AC2_StartLifecycleSpoolRecords` and to use a POSIX `sh` fake `herdr`, never `python3`, so completed Task 7 step 1 stays green):

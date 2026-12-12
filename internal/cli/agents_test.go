@@ -261,6 +261,20 @@ func TestAgents_R7_AC3_FactoryFlagOverridesExeParent(t *testing.T) {
 	unrelated := t.TempDir()
 	fakeExe := filepath.Join(unrelated, "bin", "factory")
 
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveArgsFile := filepath.Join(other, "serve-args.txt")
+	otherBin := filepath.Join(other, "bin", "factory")
+	if err := os.MkdirAll(filepath.Dir(otherBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubBody := "#!" + sh + "\nprintf '%s\\n' \"$*\" > '" + serveArgsFile + "'\nprintf 'serve: started (pid 7777)\\n'\n"
+	if err := os.WriteFile(otherBin, []byte(stubBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	origWD, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -274,8 +288,16 @@ func TestAgents_R7_AC3_FactoryFlagOverridesExeParent(t *testing.T) {
 
 	// up
 	code, stdout, stderr := runCLIAgents(fakeExe, fake, "agents", "up", "--factory", other)
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "t-orch") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "t-orch") || !strings.Contains(stdout, "serve: started (pid 7777)") {
 		t.Fatalf("up --factory: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	absOther, _ := filepath.Abs(other)
+	gotArgs, err := os.ReadFile(serveArgsFile)
+	if err != nil {
+		t.Fatalf("read serve-args.txt: %v", err)
+	}
+	if wantArgs := "serve --detach --factory " + absOther + "\n"; string(gotArgs) != wantArgs {
+		t.Fatalf("serve args = %q, want %q", string(gotArgs), wantArgs)
 	}
 	// list
 	code, stdout, stderr = runCLIAgents(fakeExe, fake, "agents", "list", "--factory", other)
@@ -377,9 +399,12 @@ func TestAgents_R7_AC4_HelpListingCallerAccessAndLockFree(t *testing.T) {
 func TestAgents_EndToEndBinary(t *testing.T) {
 	dir := setupCLIAgentsFactory(t)
 
-	// Compile ./cmd/factory into a temp directory.
+	// Compile ./cmd/factory into <dir>/bin/factory so `agents up` spawns it directly.
 	binDir := t.TempDir()
-	binPath := filepath.Join(binDir, "factory")
+	binPath := filepath.Join(dir, "bin", "factory")
+	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +428,7 @@ func TestAgents_EndToEndBinary(t *testing.T) {
 	stateFile := filepath.Join(t.TempDir(), "herdr-state.json")
 	herdrPath := filepath.Join(binDir, "herdr")
 	herdrScript := "#!" + sh + "\nexec '" + python3 + "' -B - \"$@\" <<'PY'\n" + `
-import json, os, sys
+import json, os, sys, time
 state_path = ` + `"` + stateFile + `"` + `
 def load():
     if os.path.exists(state_path):
@@ -418,6 +443,17 @@ s = load()
 cmd = tuple(args[:2])
 if cmd == ("agent", "list"):
     print(json.dumps({"result": {"agents": s["agents"]}}))
+elif cmd == ("agent", "get"):
+    name = args[2]
+    found = next((a for a in s["agents"] if a["name"] == name), None)
+    if found is None:
+        sys.stderr.write('{"error":{"code":"not_found","message":"not found"}}\n')
+        sys.exit(1)
+    out = dict(found)
+    out.setdefault("state_change_seq", 1)
+    print(json.dumps({"result": {"agent": out}}))
+elif cmd == ("agent", "wait"):
+    time.sleep(60)
 elif cmd == ("tab", "create"):
     s["seq"] += 1
     tid, pid = f"t{s['seq']}", f"p{s['seq']}"
@@ -463,16 +499,45 @@ PY
 		t.Fatal(err)
 	}
 
-	run := func(argv ...string) (string, string) {
-		t.Helper()
-		cmd := exec.Command(binPath, argv...)
-		cmd.Env = append(os.Environ(),
+	xdgDir := filepath.Join(t.TempDir(), "xdg")
+	lockDir := filepath.Join(t.TempDir(), "locks")
+	if err := os.MkdirAll(xdgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	childEnv := func() []string {
+		var env []string
+		for _, kv := range os.Environ() {
+			k, _, _ := strings.Cut(kv, "=")
+			if k == "HERDR_PANE_ID" {
+				continue
+			}
+			env = append(env, kv)
+		}
+		return append(env,
 			"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"HERDR_ENV=1",
+			"XDG_STATE_HOME="+xdgDir,
+			"LOCK_DIR="+lockDir,
 			"OTEL_EXPORTER_OTLP_ENDPOINT=",
 			"OTEL_SDK_DISABLED=",
 			"PYTHONDONTWRITEBYTECODE=1",
 		)
+	}
+
+	t.Cleanup(func() {
+		stop := exec.Command(binPath, "serve", "--stop", "--factory", dir)
+		stop.Env = childEnv()
+		_, _ = stop.CombinedOutput()
+	})
+
+	run := func(argv ...string) (string, string) {
+		t.Helper()
+		cmd := exec.Command(binPath, argv...)
+		cmd.Env = childEnv()
 		var out, errBuf bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &errBuf
@@ -494,25 +559,31 @@ PY
 		t.Fatalf("up --dry-run: out=%q stderr=%q", out, stderr)
 	}
 
-	// 3. agents up
+	// 3. agents up (starts detached factory serve)
 	out, stderr = run("agents", "up", "--factory", dir)
-	if stderr != "" || !strings.Contains(out, "started  t-orch") || !strings.Contains(out, "started  t-impl") {
+	if stderr != "" || !strings.Contains(out, "started  t-orch") || !strings.Contains(out, "started  t-impl") || !strings.Contains(out, "serve: started (pid ") {
 		t.Fatalf("up: out=%q stderr=%q", out, stderr)
 	}
 
-	// 4. agents list
+	// 4. factory status reports serve: running (pid ...)
+	out, stderr = run("status", "--factory", dir)
+	if stderr != "" || !strings.Contains(out, "serve: running (pid ") {
+		t.Fatalf("status: out=%q stderr=%q", out, stderr)
+	}
+
+	// 5. agents list
 	out, stderr = run("agents", "list", "--factory", dir)
 	if stderr != "" || !strings.Contains(out, "t-orch") || !strings.Contains(out, "idle") {
 		t.Fatalf("list: out=%q stderr=%q", out, stderr)
 	}
 
-	// 5. agents add impl2 --like impl
+	// 6. agents add impl2 --like impl
 	out, stderr = run("agents", "add", "impl2", "--like", "impl", "--factory", dir)
 	if stderr != "" || !strings.Contains(out, "started  t-impl2") {
 		t.Fatalf("add: out=%q stderr=%q", out, stderr)
 	}
 
-	// 6. agents remove impl2
+	// 7. agents remove impl2
 	out, stderr = run("agents", "remove", "impl2", "--factory", dir)
 	if stderr != "" || !strings.Contains(out, "removed  t-impl2") {
 		t.Fatalf("remove: out=%q stderr=%q", out, stderr)

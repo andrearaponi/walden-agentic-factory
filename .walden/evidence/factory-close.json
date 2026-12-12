@@ -120,6 +120,122 @@
       "result": "passed",
       "verified_at": "2026-12-12T07:36:06Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:aa9eac424201c71bbb8e0ea439afc05b579ad1ceecfbc3059cd973c5f51247ce",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b01732e407b8a8d45738ba40b9dc66fa3751fe0402b9364740200cf925e5e3cd"
+      },
+      "requirements_fingerprint": "sha256:1b5eb4da0a525e62271ced40e1932cfd5185b1db13c93c223061f8576f7f649b",
+      "design_fingerprint": "sha256:246a9cd6b340d4cb1982d48f72710a9f036ea69fb74b3df2d505a1d9248dbba3",
+      "tasks_fingerprint": "sha256:e3494981f0deb999a28beb5310d710d34850273acef6cc64e96b9a19ce892985",
+      "code_identity": "sha256:b01732e407b8a8d45738ba40b9dc66fa3751fe0402b9364740200cf925e5e3cd",
+      "tree": {
+        "commit": "4ec924e4632f1c6981a8a16d477b87e14e0f75cb",
+        "paths": {
+          "internal/agents/agents.go": "100644:f428ad6a07dfc29fb88381ef88919783a7b5b497",
+          "internal/agents/telemetry.go": "100644:56090547826aedb471d68a607f2954afc01e59cc",
+          "internal/agents/telemetry_test.go": "100644:37d4d9d6d00283f22c11db257cc685bf67575267",
+          "internal/cli/agents_test.go": "100644:401a435b5af530fef7ec82159f3bada005606f26",
+          "internal/cli/close_test.go": "100644:eb243f29fd65bfe558a884cce48372a337b8321b",
+          "internal/cli/serve.go": "100644:8c5bf1bca7bdf9babeabdfd03e4b2be30e71b571",
+          "internal/cli/serve_test.go": "100644:8e5d6f394f403e5f718ed9b7245cf09036d1c7fc",
+          "internal/cli/status_test.go": "100644:89719f61aaa9c199fae9821885afa193e04e3707",
+          "internal/closing/r6_test.go": "100644:a66bf428cc81624472c652981c8c64fe3720c78f",
+          "internal/closing/telemetry.go": "100644:95271797ca669f268864c3b256582e2f9d835cc6",
+          "internal/serve/lifecycle.go": "100644:6a315863614f9d23d6c8d9dfd15747def178629d",
+          "internal/serve/lifecycle_test.go": "100644:9fd008b7aa6e5206a8ff6cd286a8d336d35806e2",
+          "internal/serve/lock.go": "100644:f30ec63cb59538fa169b3f82e175b8a6e0ef6ce8",
+          "internal/status/attention_test.go": "100644:7093e97b372b67eb7d9edd9b21714b25abc26c6c",
+          "internal/status/format.go": "100644:ed11c9d68c90da5c587dc0f1de0c4ea6db61a976",
+          "internal/status/serve.go": "100644:c68e2bdb3f7774993c617d44ae0283c101c61aee",
+          "internal/status/status.go": "100644:3f05897d217b61fe5f6f6ee7059e7c519bb1800e"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:997f307142dc0df93d42eaeb0cc03b66e3a8c4fdf08e7d51afc0d1bcf1f7619d",
+          "NFR1": "sha256:85c4e5a1682f41b96d958d3e92caf6ccfb85413969822fc418da47ca08187923",
+          "NFR2": "sha256:b78ded8091e2fbc23c09eb8268f7abc23504c63e731a855b78c90b11d7d52fea",
+          "NFR4": "sha256:89829bb2e3ee7190981b109abfd6901a2a14c73e13d21530e7cd9415f1f1c3a5",
+          "R6.AC10": "sha256:05d626c20bf578394e1d03880989b96ce3c9a81100ae727c3093a39edf263483",
+          "R6.AC11": "sha256:82e6129339c81aba3b57457f1b07bfc90cc3f225d3345a39013d99966a20ecc3",
+          "R6.AC2": "sha256:478c8512b28fd29c93d1751916414dd4be0f0266edd376d43b7bb7704ce3de36",
+          "R6.AC5": "sha256:581f7949c87183cf52bf869d6870438109abfb0fdc93d191af325da6be1987f8"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC10_StopsServeBothTelemetryModes$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c75d830e3a1835ca1bea83c887d42a47a2bf6065346aaddbd8ccdb13b5934f71",
+          "duration_ms": 1973
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC11_ServeStopFailureWarningAndExitZero$",
+            "./internal/closing"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e6cfe156918a246be74c365f8f33fd8c62296a57aafeaa4c16e1da95933231ce",
+          "duration_ms": 1387
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestClose_R6_AC2_Exit1And2LeaveServeRunning$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7502c8ca52d4508d0efd99ad808e7c85d41c00db03e1af7e0b5b336bd682d126",
+          "duration_ms": 782
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -q 'serve\\.ProbeServe' internal/closing/telemetry.go || exit 1; grep -q 'serve\\.Stop' internal/closing/telemetry.go || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/closing/r6_test.go internal/cli/close_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/closing internal/cli/close_test.go)\" \u0026\u0026 go vet ./internal/closing ./internal/cli \u0026\u0026 echo 'factory-close agents-up-serve proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c9f0e459b47f3dce5d491c42d170661c9fb46f935a473391153b0b3abc8f38c3",
+          "duration_ms": 463
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T12:35:57Z"
+    },
     "2": {
       "task_fingerprint": "sha256:86320ec7f9b8e8caa1572822e69e4fbb92135b19d394b3e32cd7c23a75c65d86",
       "task_fingerprint_scheme": "walden/task-definition/v2",

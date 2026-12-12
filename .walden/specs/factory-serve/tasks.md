@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T12:09:01Z
-last_modified: 2026-12-12T12:09:01Z
+last_modified: 2026-12-12T12:37:33Z
 approved_fingerprint: sha256:50ead9d63b7c46af45bc1d29c24cc8902b4b94cd828f88c2ca5c6fd8aca08b45
 source_design_approved_at: 2026-12-12T11:39:30Z
 source_design_fingerprint: sha256:91d134a6dbb1d827e93a5aea8b0eae2c9654b2ecdd6951d7121a6ad649591033
@@ -212,7 +212,7 @@ Conventions for all tasks below:
       expect_output: ", 0 failed"
       covers: ["NFR1", "NFR7"]
 
-- [ ] 6. Implement detached startup (`StartDetached`) and bounded stop (`Stop`) in `internal/serve` (`revision agents-up-serve`)
+- [x] 6. Implement detached startup (`StartDetached`) and bounded stop (`Stop`) in `internal/serve` (`revision agents-up-serve`)
   - Requirements: `R1.AC8`, `R1.AC9`, `R1.AC10`, `R1.AC11`, `R1.AC12`, `R1.AC13`, `NFR1`, `NFR2`, `NFR3`, `NFR7`, `C2`, `C4`
   - Design: Architecture ("Package layout", "Detached startup and clean stop", "Testability seams"), Options Considered (5), Verification Plan
   - Notes: Extend `internal/serve/lock.go` with `ErrServeAlreadyRunning`, strictly read-only `ProbeServe(stateDir string) bool` (`os.O_RDONLY` + `Flock(LOCK_EX|LOCK_NB)` retrying `EINTR`, never creating `state/` or `state/serve.lock`), `RemoveServePID(stateDir string, expectedPID int)`, and `tryLockServe(stateDir string, create bool)`. Create `internal/serve/lifecycle.go` defining `StartOptions` (with `ReapGrace`, default `2s`), `StartDetached`, `StopOptions`, and `Stop`:
@@ -233,7 +233,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServe_R1_AC13_"
       covers: ["R1.AC13"]
 
-- [ ] 7. Wire `--detach` and `--stop` in `internal/cli/serve.go` and prove real-process detached lifecycle (`internal/cli/serve_test.go`, `revision agents-up-serve`)
+- [x] 7. Wire `--detach` and `--stop` in `internal/cli/serve.go` and prove real-process detached lifecycle (`internal/cli/serve_test.go`, `revision agents-up-serve`)
   - Requirements: `R1.AC5`, `R1.AC7`, `R1.AC8`, `R1.AC9`, `R1.AC10`, `R1.AC11`, `R1.AC12`, `R1.AC13`, `NFR1`, `NFR2`, `NFR3`, `NFR7`, `C5`
   - Design: Architecture ("Command line", "Detached startup and clean stop"), Verification Plan, Testability Matrix (`R1.AC5`, `R1.AC7`–`R1.AC13`)
   - Notes: Update `internal/cli/serve.go` adding `--detach` and `--stop` flags, updating `Usage` and `Help`, rejecting `--stop` combined with `--detach` or any given loop/watch option (`--interval`, `--sample-interval`, `--stall`, `--question-age`, `--merge-age`) with exit 2 (`R1.AC7`), enforcing `c.caller("serve")` across foreground, `--detach`, and `--stop` (`R1.AC5`), passing `c.Env.Exe` only when it is an existing non-directory file (matching `internal/cli/telemetry_daemon.go`), and dispatching to `serve.StartDetached` / `serve.Stop` / `serve.Run`. Extend `internal/cli/serve_test.go` (scrubbing ambient env, with fake `herdr` on `PATH` and isolated `HOME`/`XDG_STATE_HOME`/`LOCK_DIR`/`NO_PROXY=127.0.0.1`) with:
@@ -272,7 +272,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestServeCLI_R1_AC13_StopUnreadablePIDCLI"
       covers: ["R1.AC13"]
 
-- [ ] 8. Update skill documents for `bin/factory serve` lifecycle and verify lint, formats, and Go gates (`R6`, `revision agents-up-serve`)
+- [x] 8. Update skill documents for `bin/factory serve` lifecycle and verify lint, formats, and Go gates (`R6`, `revision agents-up-serve`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `NFR1`, `C5`, `C6`
   - Design: Architecture ("Skill documentation updates", "Boundaries and shared files with other Queue items"), Verification Plan
   - Notes: Update `SKILL.md` (Steps 3, 4, 7; leave front matter `version` and "What holds a factory together" untouched), `references/running.md` (section 10 "Stopping and resuming" and section 11 "Telemetry" with separate backticked spans `` `bin/factory serve --detach` `` and `` `bin/factory serve --stop` ``, keeping all `tests/lint.sh` tokens and leaving section 3 untouched for item T), `README.md` (Telemetry section), and `assets/factory/PLAN.md` (one concise paragraph under `## Team`, leaving `## Goal` telemetry line, `## Decisions reserved to the operator`, and `## Integration and delivery` Final verify line untouched for item T). Do not edit `CHANGELOG.md` or `tests/lint.sh`. Follow `assets/factory/skills/technical-writing/SKILL.md` and `unslop/SKILL.md` (zero em/en dashes, curly quotes, or unslop words in telemetry sections).

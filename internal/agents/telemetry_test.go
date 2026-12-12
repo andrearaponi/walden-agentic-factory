@@ -110,7 +110,66 @@ func validateSpoolWithGo(t *testing.T, factoryDir string, exportOnce bool) (logs
 	return logs
 }
 
-func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
+func writeFakeHerdrSH(t *testing.T) string {
+	t.Helper()
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "herdr")
+	body := `#!/bin/sh
+if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
+  printf '{"result":{"agents":[]}}\n'
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
+  printf '{"result":{"agent":{"name":"%s","pane_id":"p1","agent_status":"working","state_change_seq":1}}}\n' "$3"
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
+  exec sleep 60
+fi
+printf '{"result":{"agents":[]}}\n'
+exit 0
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return binDir
+}
+
+func isServeLockHeld(stateDir string) bool {
+	f, err := os.OpenFile(filepath.Join(stateDir, "serve.lock"), os.O_RDONLY, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		return false
+	}
+	return errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN)
+}
+
+func isolateServeEnv(t *testing.T, fakeHerdrDir string) {
+	t.Helper()
+	scratch := t.TempDir()
+	home := filepath.Join(scratch, "home")
+	claude := filepath.Join(scratch, "claude")
+	xdg := filepath.Join(scratch, "xdg")
+	lockDir := filepath.Join(scratch, "locks")
+	for _, d := range []string{home, claude, xdg, lockDir} {
+		mustMkdirAll(t, d)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("XDG_STATE_HOME", xdg)
+	t.Setenv("LOCK_DIR", lockDir)
+	t.Setenv("HERDR_PANE_ID", "")
+	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
+	t.Setenv("no_proxy", "127.0.0.1,localhost")
+	t.Setenv("PATH", fakeHerdrDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +198,6 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 			if tc.setEP {
 				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tc.epVal)
 			} else {
-				// Ensure unset (not just empty) when testing factory.env fallback with SDK disabled or unset.
 				prev, had := os.LookupEnv("OTEL_EXPORTER_OTLP_ENDPOINT")
 				_ = os.Unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 				t.Cleanup(func() {
@@ -152,13 +210,24 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 			}
 			t.Setenv("OTEL_SDK_DISABLED", tc.disabled)
 
-			marker := writeSentinelFactoryBinary(t, fx.dir, sh)
+			marker := filepath.Join(fx.dir, "serve-invoked.log")
+			binPath := filepath.Join(fx.dir, "bin", "factory")
+			mustMkdirAll(t, filepath.Dir(binPath))
+			body := "#!" + sh + "\nprintf '%s\\n' \"$*\" >> '" + marker + "'\nprintf 'serve: started (pid 1111)\\n'\n"
+			if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
 			fx.writeTeam(t,
 				"t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"+
 					"#off t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
 
-			if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
+			var upOut, upErr bytes.Buffer
+			if err := Up(context.Background(), fx.opts(&upOut, &upErr), false); err != nil {
 				t.Fatalf("Up: %v", err)
+			}
+			if upErr.Len() != 0 {
+				t.Fatalf("unexpected Up stderr: %q", upErr.String())
 			}
 			if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-spec", "", false); err != nil {
 				t.Fatalf("Add: %v", err)
@@ -176,12 +245,55 @@ func TestAgents_R6_AC1_DisabledTelemetryIsNoOp(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(fx.dir, "state", "telemetry")); err == nil {
 				t.Fatal("disabled telemetry must not create state/telemetry/")
 			}
-			if _, err := os.Stat(marker); err == nil {
-				data, _ := os.ReadFile(marker)
-				t.Fatalf("disabled telemetry invoked bin/factory: %s", string(data))
+			data, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatalf("expected bin/factory serve --detach to be invoked: %v", err)
+			}
+			absDir, _ := filepath.Abs(fx.dir)
+			want := "serve --detach --factory " + absDir + "\n"
+			if string(data) != want {
+				t.Fatalf("invocations = %q, want %q", string(data), want)
 			}
 		})
 	}
+
+	t.Run("real_binary_serve_disabled", func(t *testing.T) {
+		fx := newTestFixture(t)
+		t.Setenv("HERDR_ENV", "1")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+		fakeHerdr := writeFakeHerdrSH(t)
+		isolateServeEnv(t, fakeHerdr)
+
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
+		build := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build cmd/factory: %v\n%s", err, out)
+		}
+		t.Cleanup(func() {
+			stop := exec.Command(binPath, "serve", "--stop", "--factory", fx.dir)
+			_, _ = stop.CombinedOutput()
+		})
+
+		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+		var out, errBuf bytes.Buffer
+		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+			t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
+		}
+		if errBuf.Len() != 0 {
+			t.Fatalf("unexpected stderr: %q", errBuf.String())
+		}
+		if !strings.Contains(out.String(), "serve: started (pid ") {
+			t.Fatalf("expected serve: started line on stdout, got:\n%s", out.String())
+		}
+		if !isServeLockHeld(filepath.Join(fx.dir, "state")) {
+			t.Fatal("state/serve.lock not held after real binary Up")
+		}
+		if _, err := os.Stat(filepath.Join(fx.dir, "state", "telemetry")); err == nil {
+			t.Fatal("disabled telemetry must not create state/telemetry/ with real serve")
+		}
+	})
 }
 
 func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
@@ -212,8 +324,8 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 	opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
 	opts.Now = clk.Now
 	opts.After = clk.After
-	opts.StartDaemon = func(ctx context.Context, factoryDir string) (string, string) {
-		return "telemetry: daemon started (pid 99999)\n", ""
+	opts.StartServe = func(ctx context.Context, factoryDir string) (string, string) {
+		return "serve: started (pid 99999)\n", ""
 	}
 
 	if err := Up(context.Background(), opts, false); err != nil {
@@ -438,296 +550,380 @@ func TestAgents_R6_AC6_SpoolWriteFailurePreservesStdoutAndExit(t *testing.T) {
 	}
 }
 
-func TestAgents_R6_AC7_UpStartsTelemetryDaemon(t *testing.T) {
-	fx := newTestFixture(t)
-	t.Setenv("HERDR_ENV", "1")
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-
+func TestAgents_R6_AC7_UpStartsServeBothModes(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	envCheckFile := filepath.Join(fx.dir, "daemon-env.txt")
-	binPath := filepath.Join(fx.dir, "bin", "factory")
-	mustMkdirAll(t, filepath.Dir(binPath))
-	body := "#!" + sh + "\n" +
-		"printf 'args=%s HERDR_ENV=%s\\n' \"$*\" \"$HERDR_ENV\" > '" + envCheckFile + "'\n" +
-		"printf 'telemetry: daemon started (pid 4242)\\n'\n"
-	if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
 
-	var out, errBuf bytes.Buffer
-	if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-		t.Fatalf("Up: %v", err)
-	}
-	if errBuf.Len() != 0 {
-		t.Fatalf("unexpected stderr: %q", errBuf.String())
-	}
-	if !strings.HasSuffix(out.String(), "telemetry: daemon started (pid 4242)\n") {
-		t.Fatalf("Up stdout missing daemon output:\n%s", out.String())
-	}
-	envGot, err := os.ReadFile(envCheckFile)
-	if err != nil {
-		t.Fatalf("read daemon env check: %v", err)
-	}
-	if string(envGot) != "args=telemetry daemon HERDR_ENV=1\n" {
-		t.Fatalf("daemon env = %q, want 'args=telemetry daemon HERDR_ENV=1\\n'", string(envGot))
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		stubOut  string
+	}{
+		{"disabled_started", "", "serve: started (pid 4242)"},
+		{"disabled_already_running", "", "serve: already running (pid 4242)"},
+		{"enabled_started", "http://127.0.0.1:1", "serve: started (pid 4242)"},
+		{"enabled_already_running", "http://127.0.0.1:1", "serve: already running (pid 4242)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newTestFixture(t)
+			t.Setenv("HERDR_ENV", "1")
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tc.endpoint)
+			t.Setenv("OTEL_SDK_DISABLED", "")
+			fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+
+			envCheckFile := filepath.Join(fx.dir, "serve-env.txt")
+			binPath := filepath.Join(fx.dir, "bin", "factory")
+			mustMkdirAll(t, filepath.Dir(binPath))
+			body := "#!" + sh + "\n" +
+				"printf 'args=%s HERDR_ENV=%s\\n' \"$*\" \"$HERDR_ENV\" > '" + envCheckFile + "'\n" +
+				"printf '" + tc.stubOut + "\\n'\n"
+			if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errBuf bytes.Buffer
+			if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+				t.Fatalf("Up: %v", err)
+			}
+			if errBuf.Len() != 0 {
+				t.Fatalf("unexpected stderr: %q", errBuf.String())
+			}
+			if !strings.HasSuffix(out.String(), tc.stubOut+"\n") {
+				t.Fatalf("Up stdout missing serve output:\n%s", out.String())
+			}
+			envGot, err := os.ReadFile(envCheckFile)
+			if err != nil {
+				t.Fatalf("read serve env check: %v", err)
+			}
+			absDir, _ := filepath.Abs(fx.dir)
+			wantEnv := fmt.Sprintf("args=serve --detach --factory %s HERDR_ENV=1\n", absDir)
+			if string(envGot) != wantEnv {
+				t.Fatalf("serve env = %q, want %q", string(envGot), wantEnv)
+			}
+		})
 	}
 }
 
-func TestAgents_R6_AC7_RealBinaryGoDaemon(t *testing.T) {
-	fx := newTestFixture(t)
-	t.Setenv("HERDR_ENV", "1")
-
-	isoHome := t.TempDir()
-	t.Setenv("HOME", isoHome)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(isoHome, ".claude"))
-	t.Setenv("NO_PROXY", "127.0.0.1")
-	t.Setenv("no_proxy", "127.0.0.1")
-
-	col := telemetrytest.NewCollector(t)
-	receivedLog := make(chan string, 4)
-	col.SetOnRequest(func(req telemetrytest.RecordedRequest) {
-		if req.Path == "/v1/logs" && strings.Contains(string(req.RawBody), "agent.lifecycle") {
-			select {
-			case receivedLog <- string(req.RawBody):
-			default:
-			}
-		}
-	})
-
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
-	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
-	t.Setenv("OTEL_SDK_DISABLED", "")
-	t.Setenv("FACTORY_OTEL_CAPTURE", "full")
-
-	binPath := filepath.Join(fx.dir, "bin", "factory")
-	mustMkdirAll(t, filepath.Dir(binPath))
-	build := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+func TestAgents_R6_AC7_RealBinaryGoServe(t *testing.T) {
+	builtBin := filepath.Join(t.TempDir(), "factory")
+	build := exec.Command("go", "build", "-o", builtBin, "../../cmd/factory")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build cmd/factory: %v\n%s", err, out)
 	}
-	t.Cleanup(func() {
-		stop := exec.Command(binPath, "telemetry", "stop")
-		_, _ = stop.CombinedOutput()
-	})
-
-	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-	var out, errBuf bytes.Buffer
-	if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-		t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
-	}
-	if !strings.Contains(out.String(), "telemetry: daemon started (pid ") {
-		t.Fatalf("expected real daemon started line on stdout, got:\nstdout=%s\nstderr=%s", out.String(), errBuf.String())
-	}
-
-	select {
-	case payload := <-receivedLog:
-		if !strings.Contains(payload, "t-orch") {
-			t.Fatalf("exported log missing agent name t-orch: %s", payload)
-		}
-	case <-time.After(15 * time.Second): // clock-bound
-		t.Fatal("timed out waiting for real Go telemetry daemon to export /v1/logs")
-	}
-}
-
-func TestAgents_R6_AC8_OnlyLiveUpStartsDaemon(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fx := newTestFixture(t)
-	t.Setenv("HERDR_ENV", "1")
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-	marker := writeSentinelFactoryBinary(t, fx.dir, sh)
-	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-
-	// up --dry-run, list, kinds, add --dry-run, live add, remove, refused up, failed up.
-	_ = Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
-	_ = List(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}))
-	_ = Kinds(&bytes.Buffer{}, true)
-	_ = Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", "", true)
-	if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", "", false); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	// Refused up (already running).
-	_ = Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false)
-	if err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-
-	// Failed up (4 failed start attempts).
-	fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-	clk := clocktest.New(time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC))
-	fx.fake.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
-		return errors.New("fail")
-	}
-	opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
-	opts.Now = clk.Now
-	opts.After = clk.After
-	done := make(chan error, 1)
-	go func() { done <- Up(context.Background(), opts, false) }()
-	for i := 0; i < 3; i++ {
-		clk.BlockUntil(1)
-		clk.Advance(3 * time.Second) // clock-bound
-	}
-	if err := <-done; err == nil {
-		t.Fatal("expected failed Up")
-	}
-
-	if _, err := os.Stat(marker); err == nil {
-		data, _ := os.ReadFile(marker)
-		t.Fatalf("daemon must not be invoked by non-Up or failed Up calls: %s", string(data))
-	}
-}
-
-func TestAgents_R6_AC9_DaemonFailureIsolationAndTimeoutKill(t *testing.T) {
-	sh, err := exec.LookPath("sh")
+	binBytes, err := os.ReadFile(builtBin)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Run("missing bin/factory", func(t *testing.T) {
+	t.Run("telemetry_disabled", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+		fakeHerdr := writeFakeHerdrSH(t)
+		isolateServeEnv(t, fakeHerdr)
 
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
+		if err := os.WriteFile(binPath, binBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			stop := exec.Command(binPath, "serve", "--stop", "--factory", fx.dir)
+			_, _ = stop.CombinedOutput()
+		})
+
+		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
 		var out, errBuf bytes.Buffer
 		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-			t.Fatalf("Up must exit 0: %v", err)
+			t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
 		}
-		want := "agents: the telemetry daemon did not start (no bin/factory): bin/factory telemetry daemon starts it\n"
-		if errBuf.String() != want {
-			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+		if !strings.Contains(out.String(), "serve: started (pid ") {
+			t.Fatalf("expected serve: started line on stdout, got:\nstdout=%s\nstderr=%s", out.String(), errBuf.String())
 		}
-		if len(fx.fake.List) != 1 {
-			t.Fatalf("team should still be started: %+v", fx.fake.List)
+		if !isServeLockHeld(filepath.Join(fx.dir, "state")) {
+			t.Fatal("state/serve.lock not held in disabled mode")
+		}
+		if _, err := os.Stat(filepath.Join(fx.dir, "state", "telemetry")); err == nil {
+			t.Fatal("state/telemetry/ must stay absent in disabled mode")
 		}
 	})
 
-	t.Run("failing binary with stderr message", func(t *testing.T) {
+	t.Run("telemetry_enabled", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		binPath := filepath.Join(fx.dir, "bin", "factory")
-		mustMkdirAll(t, filepath.Dir(binPath))
-		if err := os.WriteFile(binPath, []byte("#!"+sh+"\necho 'first line' >&2\necho '  bad   config  ' >&2\nexit 3\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fakeHerdr := writeFakeHerdrSH(t)
+		isolateServeEnv(t, fakeHerdr)
 
-		var out, errBuf bytes.Buffer
-		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-			t.Fatalf("Up must exit 0: %v", err)
-		}
-		want := "agents: the telemetry daemon did not start (bad config): bin/factory telemetry daemon starts it\n"
-		if errBuf.String() != want {
-			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
-		}
-	})
-
-	t.Run("failing binary with empty stderr", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		binPath := filepath.Join(fx.dir, "bin", "factory")
-		mustMkdirAll(t, filepath.Dir(binPath))
-		if err := os.WriteFile(binPath, []byte("#!"+sh+"\nexit 7\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		var out, errBuf bytes.Buffer
-		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
-			t.Fatalf("Up must exit 0: %v", err)
-		}
-		want := "agents: the telemetry daemon did not start (exit 7): bin/factory telemetry daemon starts it\n"
-		if errBuf.String() != want {
-			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
-		}
-	})
-
-	t.Run("hanging child-spawning binary killed at 30s on fake clock", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-
-		fifoPath := filepath.Join(fx.dir, "child.fifo")
-		if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
-			t.Fatalf("Mkfifo: %v", err)
-		}
-		binPath := filepath.Join(fx.dir, "bin", "factory")
-		mustMkdirAll(t, filepath.Dir(binPath))
-		// Spawn a background child in the same process group, send its PID over the FIFO, then wait forever.
-		body := "#!" + sh + "\n" +
-			"sleep 300 &\n" +
-			"child=$!\n" +
-			"printf '%s\\n' \"$child\" > '" + fifoPath + "'\n" +
-			"wait\n"
-		if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		clk := clocktest.New(time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC))
-		var out, errBuf bytes.Buffer
-		opts := fx.opts(&out, &errBuf)
-		opts.Now = clk.Now
-		opts.After = clk.After
-
-		// Open FIFO reader goroutine so the script never blocks on open.
-		pidCh := make(chan int, 1)
-		go func() {
-			f, err := os.Open(fifoPath)
-			if err != nil {
-				return
-			}
-			defer f.Close()
-			sc := bufio.NewScanner(f)
-			if sc.Scan() {
-				if pid, err := strconv.Atoi(strings.TrimSpace(sc.Text())); err == nil {
-					pidCh <- pid
+		col := telemetrytest.NewCollector(t)
+		receivedLog := make(chan string, 4)
+		col.SetOnRequest(func(req telemetrytest.RecordedRequest) {
+			if req.Path == "/v1/logs" && strings.Contains(string(req.RawBody), "agent.lifecycle") {
+				select {
+				case receivedLog <- string(req.RawBody):
+				default:
 				}
 			}
-		}()
+		})
 
-		done := make(chan error, 1)
-		go func() { done <- Up(context.Background(), opts, false) }()
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+		t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+		t.Setenv("OTEL_SDK_DISABLED", "")
+		t.Setenv("FACTORY_OTEL_CAPTURE", "full")
 
-		var childPID int
+		binPath := filepath.Join(fx.dir, "bin", "factory")
+		mustMkdirAll(t, filepath.Dir(binPath))
+		if err := os.WriteFile(binPath, binBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			stop := exec.Command(binPath, "serve", "--stop", "--factory", fx.dir)
+			_, _ = stop.CombinedOutput()
+		})
+
+		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+		var out, errBuf bytes.Buffer
+		if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+			t.Fatalf("Up: %v (stderr=%s)", err, errBuf.String())
+		}
+		if !strings.Contains(out.String(), "serve: started (pid ") {
+			t.Fatalf("expected real serve started line on stdout, got:\nstdout=%s\nstderr=%s", out.String(), errBuf.String())
+		}
+		if !isServeLockHeld(filepath.Join(fx.dir, "state")) {
+			t.Fatal("state/serve.lock not held in enabled mode")
+		}
+
 		select {
-		case childPID = <-pidCh:
-		case <-time.After(10 * time.Second): // clock-bound
-			t.Fatal("timed out waiting for hanging binary to spawn child")
-		}
-
-		clk.BlockUntil(1)
-		clk.Advance(30 * time.Second) // clock-bound
-
-		if err := <-done; err != nil {
-			t.Fatalf("Up must exit 0 after daemon timeout: %v", err)
-		}
-		want := "agents: the telemetry daemon did not start (no answer in 30 s): bin/factory telemetry daemon starts it\n"
-		if errBuf.String() != want {
-			t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
-		}
-
-		// Confirm child process group was killed (ESRCH).
-		deadline := time.After(5 * time.Second) // clock-bound
-		for {
-			err := syscall.Kill(childPID, 0)
-			if errors.Is(err, syscall.ESRCH) {
-				break
+		case payload := <-receivedLog:
+			if !strings.Contains(payload, "t-orch") {
+				t.Fatalf("exported log missing agent name t-orch: %s", payload)
 			}
-			select {
-			case <-deadline:
-				_ = syscall.Kill(childPID, syscall.SIGKILL)
-				t.Fatalf("child pid %d still alive after process-group SIGKILL (err=%v)", childPID, err)
-			case <-time.After(10 * time.Millisecond):
-			}
+		case <-time.After(15 * time.Second): // clock-bound
+			t.Fatal("timed out waiting for real Go factory serve to export /v1/logs")
 		}
 	})
+}
+
+func TestAgents_R6_AC8_OnlyLiveUpStartsServe(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+	}{
+		{"telemetry_disabled", ""},
+		{"telemetry_enabled", "http://127.0.0.1:1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newTestFixture(t)
+			t.Setenv("HERDR_ENV", "1")
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tc.endpoint)
+			t.Setenv("OTEL_SDK_DISABLED", "")
+			marker := writeSentinelFactoryBinary(t, fx.dir, sh)
+			fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+
+			// up --dry-run (R3.AC2), list, kinds, add --dry-run, live add, refused up, remove, failed up.
+			_ = Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), true)
+			_ = List(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}))
+			_ = Kinds(&bytes.Buffer{}, true)
+			_ = Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", "", true)
+			if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", "", false); err != nil {
+				t.Fatalf("Add: %v", err)
+			}
+			// Refused up (already running).
+			_ = Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false)
+			if err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false); err != nil {
+				t.Fatalf("Remove: %v", err)
+			}
+
+			// Failed up (4 failed start attempts).
+			fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+			clk := clocktest.New(time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC))
+			fx.fake.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
+				return errors.New("fail")
+			}
+			opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
+			opts.Now = clk.Now
+			opts.After = clk.After
+			done := make(chan error, 1)
+			go func() { done <- Up(context.Background(), opts, false) }()
+			for i := 0; i < 3; i++ {
+				clk.BlockUntil(1)
+				clk.Advance(3 * time.Second) // clock-bound
+			}
+			if err := <-done; err == nil {
+				t.Fatal("expected failed Up")
+			}
+
+			if _, err := os.Stat(marker); err == nil {
+				data, _ := os.ReadFile(marker)
+				t.Fatalf("serve must not be invoked by non-Up or failed Up calls: %s", string(data))
+			}
+		})
+	}
+}
+
+func TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mode := range []struct {
+		name     string
+		endpoint string
+	}{
+		{"telemetry_disabled", ""},
+		{"telemetry_enabled", "http://127.0.0.1:1"},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Run("missing bin/factory", func(t *testing.T) {
+				fx := newTestFixture(t)
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", mode.endpoint)
+				t.Setenv("OTEL_SDK_DISABLED", "")
+				fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+
+				var out, errBuf bytes.Buffer
+				if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+					t.Fatalf("Up must exit 0: %v", err)
+				}
+				want := "agents: factory serve did not start (no bin/factory): bin/factory serve --detach starts it\n"
+				if errBuf.String() != want {
+					t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+				}
+				if len(fx.fake.List) != 1 {
+					t.Fatalf("team should still be started: %+v", fx.fake.List)
+				}
+			})
+
+			t.Run("failing binary with stderr message", func(t *testing.T) {
+				fx := newTestFixture(t)
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", mode.endpoint)
+				t.Setenv("OTEL_SDK_DISABLED", "")
+				fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+				binPath := filepath.Join(fx.dir, "bin", "factory")
+				mustMkdirAll(t, filepath.Dir(binPath))
+				if err := os.WriteFile(binPath, []byte("#!"+sh+"\necho 'first line' >&2\necho '  bad   config  ' >&2\nexit 3\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				var out, errBuf bytes.Buffer
+				if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+					t.Fatalf("Up must exit 0: %v", err)
+				}
+				want := "agents: factory serve did not start (bad config): bin/factory serve --detach starts it\n"
+				if errBuf.String() != want {
+					t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+				}
+			})
+
+			t.Run("failing binary with empty stderr", func(t *testing.T) {
+				fx := newTestFixture(t)
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", mode.endpoint)
+				t.Setenv("OTEL_SDK_DISABLED", "")
+				fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+				binPath := filepath.Join(fx.dir, "bin", "factory")
+				mustMkdirAll(t, filepath.Dir(binPath))
+				if err := os.WriteFile(binPath, []byte("#!"+sh+"\nexit 7\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				var out, errBuf bytes.Buffer
+				if err := Up(context.Background(), fx.opts(&out, &errBuf), false); err != nil {
+					t.Fatalf("Up must exit 0: %v", err)
+				}
+				want := "agents: factory serve did not start (exit 7): bin/factory serve --detach starts it\n"
+				if errBuf.String() != want {
+					t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+				}
+			})
+
+			t.Run("hanging child-spawning binary killed at 30s on fake clock", func(t *testing.T) {
+				fx := newTestFixture(t)
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", mode.endpoint)
+				t.Setenv("OTEL_SDK_DISABLED", "")
+				fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
+
+				fifoPath := filepath.Join(fx.dir, "child.fifo")
+				if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
+					t.Fatalf("Mkfifo: %v", err)
+				}
+				binPath := filepath.Join(fx.dir, "bin", "factory")
+				mustMkdirAll(t, filepath.Dir(binPath))
+				body := "#!" + sh + "\n" +
+					"sleep 300 &\n" +
+					"child=$!\n" +
+					"printf '%s\\n' \"$child\" > '" + fifoPath + "'\n" +
+					"wait\n"
+				if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				clk := clocktest.New(time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC))
+				var out, errBuf bytes.Buffer
+				opts := fx.opts(&out, &errBuf)
+				opts.Now = clk.Now
+				opts.After = clk.After
+
+				pidCh := make(chan int, 1)
+				go func() {
+					f, err := os.Open(fifoPath)
+					if err != nil {
+						return
+					}
+					defer f.Close()
+					sc := bufio.NewScanner(f)
+					if sc.Scan() {
+						if pid, err := strconv.Atoi(strings.TrimSpace(sc.Text())); err == nil {
+							pidCh <- pid
+						}
+					}
+				}()
+
+				done := make(chan error, 1)
+				go func() { done <- Up(context.Background(), opts, false) }()
+
+				var childPID int
+				select {
+				case childPID = <-pidCh:
+				case <-time.After(10 * time.Second): // clock-bound
+					t.Fatal("timed out waiting for hanging binary to spawn child")
+				}
+
+				clk.BlockUntil(1)
+				clk.Advance(30 * time.Second) // clock-bound
+
+				if err := <-done; err != nil {
+					t.Fatalf("Up must exit 0 after serve timeout: %v", err)
+				}
+				want := "agents: factory serve did not start (no answer in 30 s): bin/factory serve --detach starts it\n"
+				if errBuf.String() != want {
+					t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+				}
+
+				deadline := time.After(5 * time.Second) // clock-bound
+				for {
+					err := syscall.Kill(childPID, 0)
+					if errors.Is(err, syscall.ESRCH) {
+						break
+					}
+					select {
+					case <-deadline:
+						_ = syscall.Kill(childPID, syscall.SIGKILL)
+						t.Fatalf("child pid %d still alive after process-group SIGKILL (err=%v)", childPID, err)
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			})
+		})
+	}
 }
