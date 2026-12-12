@@ -134,6 +134,7 @@ func Run(ctx context.Context, c Config, d Deps) error {
 		tick, deadline <-chan time.Time
 		armed          time.Time // what deadline waits for
 		following      bool
+		ack            chan struct{}
 	)
 	for {
 		now := d.Now()
@@ -154,11 +155,15 @@ func Run(ctx context.Context, c Config, d Deps) error {
 			following = true
 			w.follow(ctx)
 		}
+		if !next.IsZero() && !next.Equal(armed) {
+			armed, deadline = next, d.After(next.Sub(now))
+		}
 		if tick == nil {
 			tick = d.After(logEvery)
 		}
-		if !next.IsZero() && !next.Equal(armed) {
-			armed, deadline = next, d.After(next.Sub(now))
+		if ack != nil {
+			close(ack)
+			ack = nil
 		}
 		select {
 		case <-tick:
@@ -170,6 +175,7 @@ func Run(ctx context.Context, c Config, d Deps) error {
 		case a := <-w.answers:
 			// Without a first reading, this is the first answer about it.
 			w.take(a, w.herdrSaw[a.name] != "")
+			ack = a.done
 		case signal := <-d.Signals:
 			return w.end(stoppedBy(signal))
 		case <-ctx.Done():
@@ -419,6 +425,7 @@ type answer struct {
 	agent herdr.Agent
 	err   error
 	at    time.Time
+	done  chan struct{} // closed by Run after handling this answer and arming deadlines
 }
 
 // notInstalled says that there is no herdr to run.
@@ -461,7 +468,7 @@ func (w *waiter) readAgents(ctx context.Context) error {
 	for _, name := range w.c.Watched {
 		go func(name string) {
 			agent, err := w.d.Herdr.AgentGet(ctx, name)
-			results <- answer{name, agent, err, w.d.Now()}
+			results <- answer{name: name, agent: agent, err: err, at: w.d.Now()}
 		}(name)
 	}
 	late := w.d.After(readLimit)
@@ -545,12 +552,24 @@ func (w *waiter) changes(ctx context.Context, name, pane, last string) {
 				return
 			}
 		}
+		var done chan struct{}
+		if err == nil {
+			done = make(chan struct{})
+		}
 		select {
-		case w.answers <- answer{name, agent, err, w.d.Now()}:
+		case w.answers <- answer{name: name, agent: agent, err: err, at: w.d.Now(), done: done}:
 		case <-ctx.Done():
 			return
 		}
 		if err != nil {
+			return
+		}
+		select {
+		case <-done:
+			if ctx.Err() != nil {
+				return
+			}
+		case <-ctx.Done():
 			return
 		}
 		last = agent.Status
