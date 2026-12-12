@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T06:20:28Z
-last_modified: 2026-12-12T06:20:28Z
+last_modified: 2026-12-12T06:23:49Z
 approved_fingerprint: sha256:a139e91a32051ad91e21508f1ecfe0f833521ddd368bd7becc6ba7a41b547ca2
 source_design_approved_at: 2026-12-12T06:16:12Z
 source_design_fingerprint: sha256:e23b0517b242a6e5898de21f20c976cf174be7fde6cd7e594e2ef6f689b7e5a1
@@ -226,7 +226,7 @@ Conventions for all tasks below (stage-4 revision `go-telemetry-docs-and-parity`
       expect_output: "--- PASS: TestOtelDocs_R7_AC6_"
       covers: ["R7.AC6", "NFR2"]
 
-- [ ] 7. Capture the 0.6.0 Python parity baseline (`internal/cli/testdata/telemetry-parity/`) and implement offline Go parity proofs (`internal/cli/telemetry_parity_test.go`: `R8.AC1` to `R8.AC5`)
+- [x] 7. Capture the 0.6.0 Python parity baseline (`internal/cli/testdata/telemetry-parity/`) and implement offline Go parity proofs (`internal/cli/telemetry_parity_test.go`: `R8.AC1` to `R8.AC5`)
   - Requirements: `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R8.AC5`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C5`, `C6`
   - Design: Architecture ("0.6.0-Python-vs-Go parity proof (`internal/cli/telemetry_parity_test.go` and `internal/cli/testdata/telemetry-parity/`: `R8.AC1` to `R8.AC5`)"), Verification Plan
   - Notes:
