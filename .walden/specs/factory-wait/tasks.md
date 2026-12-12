@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-09T20:45:01Z
-last_modified: 2026-12-09T20:45:01Z
-approved_fingerprint: sha256:d9c23833b1d84790f0180da9b8245c0da93c5188ad6a67c4b4e1f836cc52da8a
-source_design_approved_at: 2026-12-08T07:04:19Z
-source_design_fingerprint: sha256:637347f7df86af177a8070503d9af742df4b54b4716c4398726e5189da30b333
+approved_at: 2026-12-12T12:10:56Z
+last_modified: 2026-12-12T12:18:11Z
+approved_fingerprint: sha256:b0c0d84c842e47821b12087db1b19edce2bb18846f2e2070e3c35a882f1eb09f
+source_design_approved_at: 2026-12-12T11:59:10Z
+source_design_fingerprint: sha256:38f6ffe1bec7c2bbceb018dc527418c43078b0c97f9ae578c63e3fb5b0e807a6
 ---
 
 # Implementation Plan
@@ -376,3 +376,27 @@ Conventions of every task below:
       expect_output: "factory: standard library only"
     - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
+- [x] 12. Add per-answer handshake and deadline-before-tick ordering in `internal/wait/run.go`, prove deterministically in `internal/wait/run_test.go`, and verify 100 cold-process runs each of the four vulnerable wait tests (revision `wait-handshake`)
+  - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC5`, `R4.AC11`, `R4.AC14`, `R4.AC15`, `R6.AC1`, `NFR2`, `NFR5`, `C5`
+  - Design: Architecture ("`factory wait`" steps 3 and 4, revision `wait-handshake`), Options Considered, Verification Plan, Testability Matrix (`R4.AC1`, `R4.AC2`, `R4.AC5`, `R4.AC11`, `R4.AC14`, `R4.AC15`, `R6.AC1`), Shared files
+  - Notes: Edit only `internal/wait/run.go` and create `internal/wait/run_test.go` (leaving `internal/wait/events.go` and `internal/cli/wait_test.go` untouched for clean merging with item F). In `internal/wait/run.go`: (1) add `done chan struct{}` to `answer`; (2) in `changes()`, when `err == nil`, allocate `done := make(chan struct{})`, send `answer{name, agent, err, w.d.Now(), done}` on `w.answers`, and wait on `select { case <-done: if ctx.Err() != nil { return }; case <-ctx.Done(): return }` before updating `last = agent.Status` and looping to the next `AgentWait` (when `err != nil`, send with `done == nil` and return at once); (3) in `Run()`, record `ack = a.done` on `case a := <-w.answers:`, arm `deadline = d.After(next.Sub(now))` before `tick = d.After(logEvery)`, and close `ack` (setting `ack = nil`) immediately before `select`. Create `internal/wait/run_test.go` (zero `time.Sleep`, marking every `time.(Second|Minute|Hour)` literal with `// clock-bound`) containing:
+    - `TestWait_R4_AC1_NoSpuriousWaitAfterBlocked`: two subtests (`blocked` for `R4.AC1` and `moved_pane_gone` for `R4.AC2`) asserting `wait.Run` ends with the report and records exactly 1 `agent wait` call for `wf-spec` (zero spurious extra `AgentWait`).
+    - `TestWait_R4_AC15_HandshakeBeforeNextAgentWait`: five subtests using wrapped `herdr.Client` and wrapped `Deps.After` / `clock.Asked()` proving (a) `deadline_before_tick_at_startup`: `Deps.After(20 * time.Minute)` is called strictly before `Deps.After(200 * time.Millisecond)` (`[1h0m0s 10s 20m0s 200ms]`); (b) `R4_AC15_idle_to_done` (starts `idle` at 20:50, advances 10 min to 21:00, then `idle -> done`, asserting second `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at 21:20); (c) `R4_AC5_working_to_idle` (starts `working`, transitions `working -> idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m); (d) `R4_AC11_unknown_to_idle` (starts `unknown`, transitions `unknown -> idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m); (e) `R4_AC14_no_first_answer` (`AgentGet` hangs past 10 s timeout, first `AgentWait` returns `idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m).
+    - `TestWait_R6_AC1_HandshakeCancelNoDeadlock`: three subtests under `-race` proving clean exit and zero leaked goroutines while `changes()` awaits `<-done` / `<-ctx.Done()`: (a) `log_error_before_ack` (corrupt `board/events.jsonl` before a non-terminal status change so `w.look()` returns `*LogError` before `close(ack)`); (b) `sigterm_in_print_lock_before_ack` (hold `<a>.lock` with `Store.BeforeLock` and trigger a due `blocked` report before sending `SIGTERM` so `w.lock()` exits with `Stopped(143)` before `close(ack)`); (c) `ctx_cancel_in_after20m_before_ack` (cancel `ctx` inside wrapped `Deps.After(20 * time.Minute)` before `close(ack)`, asserting `context.Canceled`, zero leaked goroutines, and exactly 1 `AgentWait` call).
+  - Verification:
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R4_AC1_NoSpuriousWaitAfterBlocked$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R4_AC1_NoSpuriousWaitAfterBlocked"
+      covers: ["R4.AC1", "R4.AC2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R4_AC15_HandshakeBeforeNextAgentWait$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R4_AC15_HandshakeBeforeNextAgentWait"
+      covers: ["R4.AC5", "R4.AC11", "R4.AC14", "R4.AC15", "NFR2", "NFR5"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R6_AC1_HandshakeCancelNoDeadlock$", "./internal/wait"]
+      expect_output: "--- PASS: TestWait_R6_AC1_HandshakeCancelNoDeadlock"
+      covers: ["R6.AC1"]
+    - command: ["sh", "-c", "tmp=$(mktemp -d) || exit 1; trap 'rm -rf \"$tmp\"' EXIT; go test -c -o \"$tmp/cli.test\" ./internal/cli || exit 1; for name in TestWait_R4_AC15_IdleToDone TestWait_R4_AC5_Wait TestWait_R4_AC11_Unknown TestWait_R4_AC14_NoFirstAnswer; do i=0; while [ \"$i\" -lt 100 ]; do i=$((i + 1)); out=$(\"$tmp/cli.test\" -test.count=1 -test.v -test.run \"^${name}$\" 2>&1); rc=$?; if [ \"$rc\" -ne 0 ] || ! printf '%s\\n' \"$out\" | grep -Fq -- \"--- PASS: $name\"; then printf 'FAIL %s run %d/100 (rc=%d)\\n%s\\n' \"$name\" \"$i\" \"$rc\" \"$out\"; exit 1; fi; done; printf 'PASS %s 100/100\\n' \"$name\"; done; echo 'cold-process wait tests: 400/400 passed'"]
+      expect_output: "cold-process wait tests: 400/400 passed"
+      covers: ["R4.AC5", "R4.AC11", "R4.AC14", "R4.AC15"]
+      timeout: 5m
+    - command: ["sh", "-c", "test -f internal/wait/run_test.go || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/wait/*_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/wait)\" && go vet ./internal/wait ./internal/cli && echo 'factory-wait handshake gates: clean'"]
+      expect_output: "factory-wait handshake gates: clean"
+      covers: ["NFR5", "C5"]
