@@ -707,12 +707,12 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	}
 
 	// Step 7: write pi and Claude Code sessions atomically with timestamps strictly after step 6's item.assigned.
-	sessionBase := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second)
+	sessionBase := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second) // clock-bound
 	iso := func(sec int) string {
-		return sessionBase.Add(time.Duration(sec) * time.Second).Format("2006-01-02T15:04:05.000Z")
+		return sessionBase.Add(time.Duration(sec) * time.Second).Format("2006-01-02T15:04:05.000Z") // clock-bound
 	}
 	ms := func(sec int) int64 {
-		return sessionBase.Add(time.Duration(sec) * time.Second).UnixMilli()
+		return sessionBase.Add(time.Duration(sec) * time.Second).UnixMilli() // clock-bound
 	}
 
 	piDir := piSessionDir(t, homeDir, factoryDir)
@@ -834,7 +834,7 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		_ = os.WriteFile(releaseFile, nil, 0o644)
 		_ = holderCmd.Wait()
 	}()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(10 * time.Second) // clock-bound
 	for {
 		if _, err := os.Stat(heldFile); err == nil {
 			break
