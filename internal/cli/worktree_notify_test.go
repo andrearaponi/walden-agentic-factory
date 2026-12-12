@@ -14,6 +14,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 type cliFakeDesktop struct {
@@ -950,27 +951,32 @@ func TestWorktreeNotify_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("notifications.log = %q, %v", string(logBytes), err)
 	}
 	spoolPath := filepath.Join(fac, "state", "telemetry", "events.jsonl")
-	wd, err := os.Getwd()
+	spoolRaw, err := os.ReadFile(spoolPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scriptsDir := filepath.Clean(filepath.Join(wd, "..", "..", "scripts"))
-	pyCode := "import json, sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-		"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l.strip()]\n" +
-		"assert len(lines) == 2, lines\n" +
-		"r0 = telemetry_record.parse_line(lines[0])\n" +
-		"assert r0['kind'] == 'log' and r0['body'] == '[E2E Round 7] Decision waits', r0\n" +
-		"assert r0['attrs']['event.name'] == 'operator.notify' and r0['attrs']['notify.channel'] == 'bell', r0\n" +
-		"assert r0['content'] == {'notify.body': 'Pick A or B'}, r0\n" +
-		"raw1 = json.loads(lines[1])\n" +
-		"assert 'content' not in raw1, raw1\n" +
-		"r1 = telemetry_record.parse_line(lines[1])\n" +
-		"assert r1['kind'] == 'log' and r1['body'] == '[E2E Round 7] Ping only', r1\n" +
-		"assert r1['attrs']['event.name'] == 'operator.notify' and r1['attrs']['notify.channel'] == 'bell', r1\n" +
-		"assert r1['content'] == {}, r1\n"
-	pyCmd := exec.Command("python3", "-B", "-c", pyCode, scriptsDir, spoolPath)
-	if pyOut, err := pyCmd.CombinedOutput(); err != nil {
-		t.Fatalf("telemetry_record.py#parse_line failed: %v\n%s", err, pyOut)
+	spoolLines := strings.Split(strings.TrimSpace(string(spoolRaw)), "\n")
+	if len(spoolLines) != 2 {
+		t.Fatalf("spool lines = %d, want 2:\n%s", len(spoolLines), string(spoolRaw))
+	}
+	r0, ok := telemetry.ParseLine([]byte(spoolLines[0]))
+	if !ok || r0.Kind != "log" || r0.Body != "[E2E Round 7] Decision waits" ||
+		r0.Attrs["event.name"] != "operator.notify" || r0.Attrs["notify.channel"] != "bell" ||
+		len(r0.Content) != 1 || r0.Content["notify.body"] != "Pick A or B" {
+		t.Fatalf("r0 mismatch: ok=%v rec=%+v", ok, r0)
+	}
+	var raw1 map[string]any
+	if err := json.Unmarshal([]byte(spoolLines[1]), &raw1); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasContent := raw1["content"]; hasContent {
+		t.Fatalf("r1 must omit content key: %+v", raw1)
+	}
+	r1, ok := telemetry.ParseLine([]byte(spoolLines[1]))
+	if !ok || r1.Kind != "log" || r1.Body != "[E2E Round 7] Ping only" ||
+		r1.Attrs["event.name"] != "operator.notify" || r1.Attrs["notify.channel"] != "bell" ||
+		len(r1.Content) != 0 {
+		t.Fatalf("r1 mismatch: ok=%v rec=%+v", ok, r1)
 	}
 
 	// 6. Group help with missing --factory exits 0 cleanly.

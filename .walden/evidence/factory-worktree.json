@@ -1106,6 +1106,67 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-11T10:38:49Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:707225196eea306a3bec28b14537b9e5ebabf89acdf5ef1214d9d9c339a6e03f",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:f0fdf146db6fb474f82a24114189825c6a691edba7c44ade33b3a485384818c6"
+      },
+      "requirements_fingerprint": "sha256:914b562e67ca234f2145692d80b568e717adc699862ef7a48d0362bd85767943",
+      "design_fingerprint": "sha256:320d26df154525dbb6216df20f27202d4fa1c397f339441e6d9643ccc98e0dd4",
+      "tasks_fingerprint": "sha256:88818047f0ad4661b1c505a03b7b18d627180b38b409e6973e558dc840f477c6",
+      "code_identity": "sha256:f0fdf146db6fb474f82a24114189825c6a691edba7c44ade33b3a485384818c6",
+      "tree": {
+        "commit": "160f9e117742931944886becf9dd730eeed8d4f2",
+        "paths": {
+          "internal/cli/worktree_notify_test.go": "100644:c6ca9dd27facc0e6c7325c519ba9e3bd6ebf4faa",
+          "internal/notify/telemetry_test.go": "100644:543edae0ebc6b4aa4ecde0432dfbbf169785d564"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R6.AC1": "sha256:255257a2471ec0b1f0eec2ae244b41cb58fe6759fb687d13556dbb251be04e92",
+          "R6.AC2": "sha256:fcfbd14e1a1e60ddbf83649a22052b1d3acd0ffaa1cd739470e0ee6afb07aeb6",
+          "R6.AC3": "sha256:e9fd1d7a72634f7b4ca32026ca27bc7f42f52c4ecc832f84114b7d40b9dcefb4",
+          "R6.AC4": "sha256:65e937715dfd7da68bd4a57c1c4f829e6279b854148f78613a93ae6516087617"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'python3|telemetry_record|telemetry[.]py' internal/notify/telemetry_test.go internal/cli/worktree_notify_test.go; then exit 1; fi; grep -q 'telemetry\\.ExportPass' internal/notify/telemetry_test.go \u0026\u0026 grep -q 'Sources:' internal/notify/telemetry_test.go \u0026\u0026 grep -q 't\\.Setenv(\"PATH\", \"\")' internal/notify/telemetry_test.go \u0026\u0026 ! grep -q 'touch ' internal/notify/telemetry_test.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/cli/worktree_notify_test.go \u0026\u0026 echo 'internal/notify and worktree_notify_test switched to internal/telemetry'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0b20573c07e7d9b148f0f86fc2bd60503bd197a33bebaaf0ac0e4b723f52e8a0",
+          "duration_ms": 8
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -qE 'python3|telemetry_record|telemetry[.]py' internal/notify/telemetry_test.go internal/cli/worktree_notify_test.go || exit 1; go test -count=1 -v -run '^TestNotify_R6_AC[1234]_' ./internal/notify \u0026\u0026 go test -count=1 -v -run '^TestWorktreeNotify_EndToEnd_Binary$' ./internal/cli \u0026\u0026 out=$(gofmt -l internal/notify internal/cli/worktree_notify_test.go) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/notify ./internal/cli \u0026\u0026 echo 'factory-worktree telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ed7e6c08f632285426a84438afbcf1998641212ae4e32b38e67eae5d55822b0e",
+          "duration_ms": 2660
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:31:26Z"
     }
   }
 }

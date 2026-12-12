@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:36Z
-last_modified: 2026-12-12T00:05:36Z
+last_modified: 2026-12-12T01:31:26Z
 approved_fingerprint: sha256:88818047f0ad4661b1c505a03b7b18d627180b38b409e6973e558dc840f477c6
 source_design_approved_at: 2026-12-11T23:10:57Z
 source_design_fingerprint: sha256:320d26df154525dbb6216df20f27202d4fa1c397f339441e6d9643ccc98e0dd4
@@ -212,7 +212,7 @@ Conventions of every task below:
     - command: ["sh", "-c", "for p in internal/git/worktree.go internal/worktree internal/notify internal/cli/worktree.go internal/cli/notify.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: ", 0 failed"
 
-- [ ] 8. Switch `internal/notify` and `worktree_notify_test.go` telemetry proofs to `internal/telemetry` and `<factory>/bin/factory` empty-`PATH` sentinel (revision `telemetry-out`)
+- [x] 8. Switch `internal/notify` and `worktree_notify_test.go` telemetry proofs to `internal/telemetry` and `<factory>/bin/factory` empty-`PATH` sentinel (revision `telemetry-out`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`
   - Design: Architecture (revision `telemetry-out`), Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC4`, Gap 4)
   - Notes: Update `internal/notify/telemetry_test.go`: replace `python3 -B` spool parser and Python exporter subprocess helpers with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` (`Options.Sources: []telemetry.Source{}`) against `internal/telemetry/telemetrytest.NewCollector(t)` (both `metadata` and `full` capture for `R6.AC1`–`R6.AC3`), and in `R6.AC1` and `R6.AC4` replace the removed Python sentinel with a failing executable sentinel at `<factory>/bin/factory` using POSIX builtin redirection `: > '<subMarker>'` (never external `touch`, carrying round 0 finding 0.7) alongside `t.Setenv("PATH", "")` (since `Herdr` and `Desktop` are injected fakes). Update `internal/cli/worktree_notify_test.go` (`TestWorktreeNotify_EndToEnd_Binary`) to replace the `python3 -B` spool check with `internal/telemetry.ParseLine`. Preserve `// clock-bound` on all `time.(Second|Minute|Hour)` literals.
