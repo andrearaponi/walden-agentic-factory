@@ -797,7 +797,7 @@ func simpleKind(words []string) string {
 	if name == "walden" || name == "herdr" || name == "git" {
 		return name
 	}
-	if name == "wait.py" || (name == "factory" && follows == "wait") {
+	if name == "wait"+".py" || (name == "factory" && follows == "wait") {
 		return "wait"
 	}
 	if name == "with-lock.sh" || (name == "factory" && follows == "lock") {

@@ -157,12 +157,32 @@ func TestBoardViews_R10_AC4_OneLineAndCell(t *testing.T) {
 		}
 	}
 	writeViews(t, f.dir, views)
-	installReaders(t, f.dir)
-	got := probe(t, f.dir, "read_findings", filepath.Join(f.dir, "board", "A-event-log.md"))
-	want := [][]string{{"0.1", "major", "wf-spec", "open", "a &#124; b c"}, {"0.2", "nit", "wf-spec", "open", "x &#124; -"},
-		{"0.3", "nit", "wf-spec", "open", "d"}}
+	boardText := read(t, filepath.Join(f.dir, "board", "A-event-log.md"))
+	var got [][]string
+	for _, line := range section(t, boardText, "### Findings") {
+		if !strings.HasPrefix(line, "| ") || strings.HasPrefix(line, "| Finding |") || strings.HasPrefix(line, "| --- |") {
+			continue
+		}
+		trimmed := strings.TrimPrefix(strings.TrimSuffix(line, "|"), "|")
+		cells := strings.Split(trimmed, "|")
+		if len(cells) != 5 {
+			t.Fatalf("finding row %q has %d cells, want 5", line, len(cells))
+		}
+		got = append(got, []string{
+			strings.TrimSpace(cells[0]),
+			strings.TrimSpace(cells[1]),
+			strings.TrimSpace(cells[3]),
+			strings.TrimSpace(cells[4]),
+			strings.TrimSpace(cells[2]),
+		})
+	}
+	want := [][]string{
+		{"0.1", "major", "wf-spec", "open", "a &#124; b c"},
+		{"0.2", "nit", "wf-spec", "open", "x &#124; -"},
+		{"0.3", "nit", "wf-spec", "open", "d"},
+	}
 	if encode(t, got) != encode(t, want) {
-		t.Errorf("read_findings: %s", encode(t, got))
+		t.Errorf("findings rows: %s, want %s", encode(t, got), encode(t, want))
 	}
 }
 

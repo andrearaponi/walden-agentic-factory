@@ -338,7 +338,7 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 18. A dry run of the manual checklist by the reviewer against the designs, before the tester's first session: 4 steps were corrected after use.
 19. A fixed format for `board/integration.md`, written by a script from the merge. The format drifted after the third integration, when the checks passed to an implementer.
 20. `bin/factory metrics` counted 12 clean delta passes where the boards had 14: its pattern misses two wordings.
-21. `bin/session-costs.py` has no cost for a session that is still open: 7 of 35 in one round, the orchestrator's among them. A second source, or the tokens priced by the script.
+21. `bin/factory costs` has no cost for a session that is still open: 7 of 35 in one round, the orchestrator's among them. A second source, or the tokens priced by the command.
 22. `bin/factory status`: the line about a log that goes back in time stays for the whole round after one inversion of a minute between two writers. In one round it was under Attention for 14 hours. A line that never clears teaches to skip the section: say it only for the last lines of the log, or allow a minute.
 23. `bin/factory status`: a line when an item is ready, or a direction waits for the operator, and the assistant was not told. In one round the orchestrator ended its turn there, and the operator's own question found it 7 minutes later.
 24. `bin/factory preflight --all`: print how long the last verify took, so that the cost of a late commit is seen before the commit is made.

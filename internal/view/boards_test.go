@@ -1,6 +1,8 @@
 package view
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -315,10 +317,24 @@ func TestBoardViews_R4_AC3_Paths(t *testing.T) {
 	equalLines(t, "the round step", headings(views["board/step@integration.md"]),
 		[]string{"# integration — wf-fixture", "## Review", "### Findings", "## Handover", "## Log"})
 	writeViews(t, f.dir, views)
-	installReaders(t, f.dir)
-	got := probe(t, f.dir, "board_files", "step")
-	if list, _ := got.([]any); len(list) != 1 || list[0] != "step-integration.md" {
-		t.Errorf("board_files: %v", got)
+	entries, err := os.ReadDir(filepath.Join(f.dir, "board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stepItems []string
+	var sawRoundStep bool
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, "step-") || strings.HasPrefix(name, "step.") {
+			stepItems = append(stepItems, name)
+		}
+		if name == "step@integration.md" {
+			sawRoundStep = true
+		}
+	}
+	equalLines(t, "item boards for step", stepItems, []string{"step-integration.md"})
+	if !sawRoundStep {
+		t.Errorf("step@integration.md missing from board directory")
 	}
 }
 

@@ -24,7 +24,7 @@ func TestClose_R1_AC1_InvalidFactoryRefused(t *testing.T) {
 		binDir := filepath.Join(dir, "bin")
 		_ = os.MkdirAll(binDir, 0o755)
 		script := "#!/bin/sh\necho \"$*\" >> '" + telCalls + "'\n"
-		_ = os.WriteFile(filepath.Join(binDir, "telemetry.py"), []byte(script), 0o755)
+		_ = os.WriteFile(filepath.Join(binDir, "factory"), []byte(script), 0o755)
 	}
 
 	cases := []struct {
@@ -101,7 +101,10 @@ func TestClose_R1_AC1_InvalidFactoryRefused(t *testing.T) {
 				t.Fatal("product folder was modified on refusal")
 			}
 			if _, statErr := os.Stat(telCalls); !os.IsNotExist(statErr) {
-				t.Fatal("bin/telemetry.py was invoked on refusal")
+				t.Fatal("bin/factory was invoked on refusal")
+			}
+			if _, statErr := os.Stat(filepath.Join(d, "state", "telemetry")); !os.IsNotExist(statErr) {
+				t.Fatal("state/telemetry was created on refusal")
 			}
 		})
 	}

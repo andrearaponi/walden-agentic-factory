@@ -1,21 +1,29 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:40:04Z
-last_modified: 2026-12-10T20:40:04Z
-approved_fingerprint: sha256:f022365748bdc26404e16127465739c75cd62b66f908a1bf4152adc93d9b992b
-source_requirements_approved_at: 2026-12-10T20:35:52Z
-source_requirements_fingerprint: sha256:7264c1c9cdfef82b0a54203fb0f3edd020176f68654d93016413a4590b294437
+approved_at: 2026-12-11T23:10:57Z
+last_modified: 2026-12-11T23:10:57Z
+approved_fingerprint: sha256:9a13468e8c69bbd8a3662e73466b61119b2c5647469b5dddab29bc902ee3de01
+source_requirements_approved_at: 2026-12-11T21:29:12Z
+source_requirements_fingerprint: sha256:37a2c9963f6b5d25621fbc5516b594ab0f0ec70b1412a74ea2af298925ca79ad
 ---
 
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: question 3 default A (frozen 0.5.0 fixture at internal/lock/testdata/with-lock-0.5.0.sh) is used for R4.AC10; a different operator decision changes only that fixture source in the R4.AC10 test -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Architecture
 
 This feature adds two new internal packages (`internal/spool` and `internal/lock`), adds two shared helpers to `internal/round`, delegates `internal/checks/telemetry.go` to `internal/spool`, and extends `internal/cli` with `factory lock`, `Env.Notify`, and pre-`--` option splitting. Everything uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts and replaces them with `internal/telemetry` (`bin/factory telemetry export`, `otel-core-and-exporter`):
+- No production code in `internal/spool`, `internal/lock`, `internal/round`, or `internal/cli` changes.
+- Files changed by item E:
+  - `internal/spool/spool_test.go`: replace the `python3 -B` spool parser invocation with `internal/telemetry.ParseLine`.
+  - `internal/lock/telemetry_test.go`: replace the `python3 -B` spool parser and Python exporter subprocess helper with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` against `internal/telemetry/telemetrytest.NewCollector(t)` (verifying `lock.run` traces, `lock.incident` logs, and derived `factory.lock.wait.duration` / `factory.lock.held.duration` histograms purely in Go with zero Python dependency).
+- Note on `internal/lock/testdata/with-lock-0.5.0.sh`: this frozen 0.5.0 interoperability fixture (`R4.AC10`) is kept verbatim; its two historical comment lines naming the removed Python script are listed on item E's board as intentional fixture refusals under the 0.6.0 preflight gate.
 
 ### Package layout and reusable APIs for G, H, and I
 
@@ -70,7 +78,7 @@ Key behaviors of `internal/spool`:
 2. `ItemOfWorktree` resolves `wt/<repo>/<name>` (excluding `_`-prefixed names) exclusively from `<factory>/board/events.jsonl` after checking `os.Stat` and `info.Mode().IsRegular()` on `<factory>/board/events.jsonl` (matching `internal/checks/telemetry.go`) before calling `Folder.ReadLog()`.
 3. `PaneAgent` reads `<factory>/state/panes.tsv` via `Folder.Panes()` and returns the sorted-first agent name whose recorded pane equals `paneID` (empty when `paneID == ""`, file missing, or unmatched).
 4. `EmitSpan` and `EmitLog` return immediately when `!TelemetryEnabled(factoryDir)` without creating `state/telemetry/`. When enabled, both marshal one compact JSON object ending with `\n` and call one shared `appendLine` helper: first verify `info, err := os.Stat(absFactory)` and `info.IsDir()` (warning and returning without creating `absFactory` if missing or not a directory, preserving `internal/checks` `TestChecks_Telemetry_EmitAndSpoolContract`), then `os.MkdirAll(filepath.Join(absFactory, "state", "telemetry"), 0o755)`, `os.OpenFile(spoolPath, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)`, one `f.Write(line)` call (atomic on POSIX `O_APPEND` for concurrent writers, `R7.AC7`), and `f.Close()`. Any error writes one line `"factory telemetry: cannot write state/telemetry: %s\n"` to `stderr` and never returns an error (`R7.AC8`).
-5. `Span` clamps `endUs >= startUs` and formats `start` and `end` (and `Log.Time`) as `json.Number` with 6 decimal digits (`%d.%06d`). `Log` always emits `"body"` as a JSON string (`""` if empty) and omits `"content"` when empty, matching `scripts/telemetry_record.py#parse_line`.
+5. `Span` clamps `endUs >= startUs` and formats `start` and `end` (and `Log.Time`) as `json.Number` with 6 decimal digits (`%d.%06d`). `Log` always emits `"body"` as a JSON string (`""` if empty) and omits `"content"` when empty, matching `internal/telemetry.ParseLine`.
 
 ### Shared helpers in `internal/round`
 
@@ -207,7 +215,7 @@ Lock directory resolution uses `(&round.Folder{Dir: absFactory, RealDir: realFac
    - On first failed try: calls `queueJoin`, starts `watcher(locksDir, queueDir)`, and immediately runs one re-check iteration (checking `.dirty`, `queueAhead`, and `os.Mkdir`) before inspecting `$LOCK` or sleeping, closing the lost-wakeup window between failed `mkdir` and watch registration.
    - Stale dead holder (`pid > 0 && !holderRuns`): if `post-owed` exists, `markDirty` + `queueLeave` + exit 76 (`R6.AC1`); otherwise remove `<res>.lock`, log notice (`older with-lock` when `root` absent), and `continue` without setting `contended` (`R2.AC5`, `R7.AC4`).
    - Unsigned lock (`pid == 0`): if `now().Sub(stat.ModTime()) > 60*time.Second`, remove `<res>.lock`, log notice, and `continue` (`R2.AC6`); otherwise wait (`R2.AC7`).
-   - First live or unsigned `<= 60s` holder captured once for telemetry (`contended = true`, read `root`, `head`, `pane`, `R7.AC3`): only when `holderRoot != ""` evaluate holder factory attribution (`realpath(holderRoot) != realFactory` -> `lock.holder.other_factory=true`, else `lock.holder.agent`/`lock.holder.item`, matching `scripts/telemetry_emit.py:88`); unsigned or pre-journal locks with empty `holderRoot` omit all `lock.holder.*` attributes.
+   - First live or unsigned `<= 60s` holder captured once for telemetry (`contended = true`, read `root`, `head`, `pane`, `R7.AC3`): only when `holderRoot != ""` evaluate holder factory attribution (`realpath(holderRoot) != realFactory` -> `lock.holder.other_factory=true`, else `lock.holder.agent`/`lock.holder.item`); unsigned or pre-journal locks with empty `holderRoot` omit all `lock.holder.*` attributes.
    - Timeout check uses monotonic deadline `waitStart.Add(timeout)` (`R4.AC8`), printing `with-lock: <res> is still held after <waited>s (<freeFor-or-owner>)`, calling `queueLeave`, emitting `lock.run` (`outcome=wait_timeout`), and returning 75.
    - Stderr waiting lines are paced (`R4.AC7`): print on first failed try, on state transition (`stateKey` change across held/free/orphan-group and `ahead` count), or when `now().Sub(lastPrintedAt) >= poll`.
    - `select` waits on `watchCh`, `opts.After(nap)` (`nap = min(poll, deadline - now)`), and `sigCh` (`SIGHUP` -> 129, `SIGINT` -> 130, `SIGTERM` -> 143, leaving queue and emitting one `lock.run` with `outcome=interrupted`, `R5.AC3`, `R7.AC2`).
@@ -286,7 +294,7 @@ Lock directory resolution uses `(&round.Folder{Dir: absFactory, RealDir: realFac
    - *Chosen (`internal/spool`):* One canonical spool v1 writer for spans and logs (with `content`, `ItemOfWorktree`, `PaneAgent`), reused by `internal/checks`, `internal/lock`, item G (`factory notify`), and item H (`factory agents`).
    - *Alternative (extending `internal/checks/telemetry.go` and importing `internal/checks` from `internal/lock` and G/H):* Couples unrelated packages (`lock`, `notify`, `agents`) to delivery preflight and `walden` validation.
 4. **0.5.0 interoperability fixture (`R4.AC10`): frozen `internal/lock/testdata/with-lock-0.5.0.sh` (chosen, question 3 default A) vs `git show v0.5.0:scripts/with-lock.sh` at test time.**
-   - *Chosen (frozen `testdata/` fixture):* Works offline and on CI shallow clones (`actions/checkout` defaults to `fetch-depth: 1`), stays runnable after item E deletes `scripts/with-lock.sh`, mirrors `internal/view/testdata/probe.py`, and sits outside `scripts/`.
+   - *Chosen (frozen `testdata/` fixture):* Works offline and on CI shallow clones (`actions/checkout` defaults to `fetch-depth: 1`), stays runnable after stage-3 script removal, and sits outside `scripts/`.
    - *Alternative (`git show v0.5.0:...`):* Leaves zero Bash files in the tree, but fails on CI shallow clones unless `.github/workflows/tests.yml` changes to full fetch.
 
 ## Simplicity And Elegance Review
@@ -314,7 +322,7 @@ All Go proofs live under `internal/spool`, `internal/lock`, `internal/round`, `i
   - Pre/post hooks (`LOCK_STATE` hooks, legacy non-exported shell vars, `hooks/README.md` container-tag example, OTel env preservation across `factory.env`, `readonly` guard on `LOCK`, failing pre hook exit 70 with post hook still running, failing post hook dirty mark preserving exit code) (`R3.AC1` to `R3.AC6`).
   - Queue join/leave, FIFO order, no queue jumping, monotonic turns, dead and own-PID eviction, external turn deletion self-heal, fake-watcher and real-watcher prompt hand-over/dirty wake under `--poll 30`, paced stderr lines, fake-clock `--timeout` exactness, and signal-in-wait exit 129/130/143 (`R4.AC1` to `R4.AC9`, `R5.AC3`).
   - Atomic `markDirty` concurrency (one incident, one notification), `incidents.log` TSV format for all 5 kinds, `--recover` happy path and all refusal/failure branches, `--clear` free/dirty/live branches (`R6.AC1` to `R6.AC8`).
-  - Telemetry disabled no-op, `lock.run` span fields and all 6 `lock.outcome` values, `wait_ms + hold_ms` within 2 ms, contention and same-factory/other-factory holder attribution, no span on `--recover`/`--clear`/`--help`/exit 2, `lock.incident` log fields and `span_id` link, concurrent 3 KB spool appends, write-error isolation, and mid-emit `SIGTERM` single-span test via `BeforeEmit` (`R7.AC1` to `R7.AC9`), cross-checked with `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once` against a local `httptest.NewServer` mock collector.
+  - Telemetry disabled no-op, `lock.run` span fields and all 6 `lock.outcome` values, `wait_ms + hold_ms` within 2 ms, contention and same-factory/other-factory holder attribution, no span on `--recover`/`--clear`/`--help`/exit 2, `lock.incident` log fields and `span_id` link, concurrent 3 KB spool appends, write-error isolation, and mid-emit `SIGTERM` single-span test via `BeforeEmit` (`R7.AC1` to `R7.AC9`), cross-checked with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` against `internal/telemetry/telemetrytest.NewCollector(t)`.
   - `--run-timeout` empty stdin, fast exit leaving background child for `--recover`, timeout killing child-spawning command, `SIGSTOP`-stopped command, and `SIGTERM`-ignoring child, and `SIGTERM`/`SIGHUP` during hold (both `--run-timeout == 0` and `> 0`, during `$PRE`, and during the post-timeout kill window) — all tested in-process via `lock.Execute` with `clocktest.Clock` (`Options.After = clk.After`) plus real child processes and real `bash` post hooks, advancing `clk` through timeout and 5x1s grace in milliseconds with zero whole-second wall sleeps (`R5.AC1`, `R5.AC2`, `R5.AC4`).
   - Real-filesystem folder-watch prompt hand-over and dirty wakeup (`R4.AC6`): run in-process via `lock.Execute` with the real OS `Watch` and real `time.After` (`--poll 30`), waiting until `<res>.queue/1` exists and stderr prints `"waiting 30s"` (ensuring the waiter is parked in the watcher) before removing `<res>.lock` or linking `<res>.dirty`, asserting elapsed `< 1s` (`// clock-bound`, free of binary startup jitter), verifying turn-2 does not steal turn 1, and confirming a no-op watcher does not wake early.
 - **Subprocess real-OS tests (short, bounded with `// clock-bound`, still inside `go test ./internal/lock`):**
@@ -374,11 +382,11 @@ All Go proofs live under `internal/spool`, `internal/lock`, `internal/round`, `i
 | `R6.AC7` | Run `--clear` on free resource, on dirty resource, and on dead lock | Exit 0; free logs no incident; dirty/dead removes `.dirty`/`.lock` and logs `cleared` | Value stated by criterion | example | inner loop | none |
 | `R6.AC8` | Run `--clear` against live holder PID and live orphaned PGID | Exit 1, stderr names owner or process group, `.lock` intact, 0 new incidents | Value stated by criterion | example | inner loop | Gap 5 (accepted) |
 | `R7.AC1` | Run all modes with endpoint unset, empty env over `factory.env`, and `OTEL_SDK_DISABLED=true` | `state/telemetry/` untouched or absent, zero subprocesses, zero HTTP | Value stated by criterion | example | inner loop | none |
-| `R7.AC2` | Run enabled calls for exits 0, 7, 70, 75 (timeout & cmd), 76 (dirty & cmd), 124, signals (wait & hold), in/out of item worktree with `HERDR_PANE_ID` | Spool JSON lines parsed by Go + `telemetry_record.py#parse_line` + `telemetry.py --once` mock collector | Contract (`telemetry_record.py` + `script-event-hooks`) | contract | inner loop | Gap 1, Gap 2, Gap 7 (accepted) |
+| `R7.AC2` | Run enabled calls for exits 0, 7, 70, 75 (timeout & cmd), 76 (dirty & cmd), 124, signals (wait & hold), in/out of item worktree with `HERDR_PANE_ID` | Spool JSON lines parsed by Go + `internal/telemetry.ParseLine` + `ExportPass` against `telemetrytest.Collector` | Contract (`internal/telemetry` + `script-event-hooks`) | contract | inner loop | Gap 1, Gap 2, Gap 7 (accepted) |
 | `R7.AC3` | Run enabled waiter behind same-factory holder (with pane + item worktree) and behind other-factory holder | `lock.contended=true`, `lock.holder.agent`/`item` vs `lock.holder.other_factory=true` | Value stated by criterion | example | inner loop | Gap 1, Gap 7 (accepted) |
 | `R7.AC4` | Run enabled calls on free lock, dirty lock, dead stale lock, and free lock behind queue | `lock.contended=false` and all `lock.holder.*` absent | Value stated by criterion | example | inner loop | Gap 5 (accepted) |
 | `R7.AC5` | Run enabled `--recover`, `--clear`, `--help`, `-h`, and invalid-arg calls | Zero `lock.run` lines in `state/telemetry/events.jsonl` | Value stated by criterion | example | inner loop | none |
-| `R7.AC6` | Trigger all 5 incident kinds with telemetry enabled (run mode and `--recover`/`--clear`) | `lock.incident` count equals `incidents.log` count, exact severities, `content.lock.incident.detail`, matching `span_id`/`item` in run mode, parsed by `telemetry_record.py` | Contract (`telemetry_record.py`) | contract | inner loop | Gap 7 (accepted) |
+| `R7.AC6` | Trigger all 5 incident kinds with telemetry enabled (run mode and `--recover`/`--clear`) | `lock.incident` count equals `incidents.log` count, exact severities, `content.lock.incident.detail`, matching `span_id`/`item` in run mode, parsed by `internal/telemetry.ParseLine` and exported via `ExportPass` | Contract (`internal/telemetry`) | contract | inner loop | Gap 7 (accepted) |
 | `R7.AC7` | Launch 8 concurrent goroutines (distinct per-worker resources `r0`..`r7`) running 25 calls each with 3 KB command against listening mock collector | 200 whole valid JSON lines, 0 requests to mock collector | Invariant (200 whole lines, 0 HTTP) | property | inner loop | Gap 7 (accepted) |
 | `R7.AC8` | Replace `state/telemetry` with a regular file and run `sh -c 'echo cmd-out; exit 7'` enabled | Exit 7, stdout `cmd-out\n`, stderr warns naming `state/telemetry` | Value stated by criterion | example | inner loop | none |
 | `R7.AC9` | Run enabled `--timeout 1` with `Options.BeforeEmit` injecting `SIGTERM` into `Options.Signals` | Exit 75 and exactly 1 `lock.run` line with `exit_code=75` | Value stated by criterion | example | inner loop | Gap 2 (accepted) |
@@ -391,7 +399,7 @@ All Go proofs live under `internal/spool`, `internal/lock`, `internal/round`, `i
 - **Gap 4** (`R4.AC3`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC9`): controllability gap on directory watch wakeups. Proposed change: inject `Watch func(dirs ...string) (DirWatcher, error)` in `internal/lock#Options`, paired with one real-filesystem watcher test. State: **accepted**.
 - **Gap 5** (`R2.AC2`, `R2.AC5`, `R4.AC3`, `R4.AC4`, `R4.AC7`, `R5.AC6`, `R5.AC7`, `R6.AC2`, `R6.AC5`, `R6.AC8`, `R7.AC4`): controllability gap on arbitrary dead/live PIDs, PGIDs, recycled own PID, and distinct concurrent in-process callers. Proposed change: inject `PID int`, `PIDAlive func(int) bool`, and `PGIDAlive func(int) bool` in `internal/lock#Options` (defaulting to `os.Getpid()`, `round.ProcessAlive`, `round.ProcessGroupAlive`), paired with real-process tests for `R5.AC6` and `R5.AC7`. State: **accepted**.
 - **Gap 6** (`R4.AC10`): controllability gap after item E deletes `scripts/with-lock.sh` on shallow CI clones. Proposed change: keep a frozen 0.5.0 fixture at `internal/lock/testdata/with-lock-0.5.0.sh` (question 3 default A) executed by `TestLock_R4_AC10_Interop050`. State: **accepted**.
-- **Gap 7** (`R7.AC2`, `R7.AC3`, `R7.AC6`, `R7.AC7`): oracle gap for Python telemetry exporter compatibility. Proposed change: validate Go-emitted spool records against `scripts/telemetry_record.py#parse_line` and `scripts/telemetry.py --once` with an offline `httptest.NewServer` mock collector in `internal/spool` and `internal/lock` tests. State: **accepted**.
+- **Gap 7** (`R7.AC2`, `R7.AC3`, `R7.AC6`, `R7.AC7`): oracle gap for telemetry exporter compatibility. Proposed change: validate Go-emitted spool records against `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` with `internal/telemetry/telemetrytest.NewCollector(t)` in `internal/spool/spool_test.go` and `internal/lock/telemetry_test.go` (isolating `Options.Sources: []telemetry.Source{}` so spool export checks do not depend on ambient sessions). State: **accepted**.
 
 ## Requirement Coverage
 
@@ -403,7 +411,7 @@ All Go proofs live under `internal/spool`, `internal/lock`, `internal/round`, `i
 | `R4` | `internal/lock/queue.go`, `internal/lock/watcher_{linux,darwin,other}.go`, `internal/lock/acquire.go` (FIFO turns, watch + `--poll` fallback, paced stderr, monotonic `--timeout`, 0.5.0 interop); verified by `R4.AC1` to `R4.AC10` queue, watcher, and `testdata/with-lock-0.5.0.sh` differential tests. |
 | `R5` | `internal/lock/exec.go` and `hooks.go` (`Setpgid`, `<lock>/group` before `exec`, `endGroup`, signal handling in wait/hold/release, `round.ProcessGroupAlive` for orphaned groups); verified by `R5.AC1` to `R5.AC7` unit and subprocess tests. |
 | `R6` | `internal/lock/dirty.go`, `incidents.go`, `recover.go` (atomic `os.Link` dirty mark, `Notify` seam, TSV `incidents.log`, `--recover`, `--clear`); verified by `R6.AC1` to `R6.AC8` recovery and concurrency tests. |
-| `R7` | `internal/spool` (`TelemetryEnabled`, `EmitSpan`, `EmitLog`, `ItemOfWorktree`, `PaneAgent`) and `internal/lock` (`lock.run`, `lock.incident`, `BeforeEmit` single-span signal guard); verified by `R7.AC1` to `R7.AC9` spool and Python exporter contract tests. |
+| `R7` | `internal/spool` (`TelemetryEnabled`, `EmitSpan`, `EmitLog`, `ItemOfWorktree`, `PaneAgent`) and `internal/lock` (`lock.run`, `lock.incident`, `BeforeEmit` single-span signal guard); verified by `R7.AC1` to `R7.AC9` spool and `internal/telemetry` exporter contract tests. |
 | `NFR1` | Stdlib-only Go 1.22 (`go.mod` zero `require`), POSIX/Bash 3.2 hook runner, `watcher_{linux,darwin,other}.go`; verified by `gofmt`, `go vet ./...`, `go test ./...`, and `GOOS=darwin go build ./cmd/factory`. |
 | `NFR2` | Injected seams (`Now`, `After`, `Signals`, `Notify`, `Watch`, `PID`, `PIDAlive`, `PGIDAlive`, `BeforeEmit`), `internal/clocktest`, offline loopback mock collector, `// clock-bound` tags on real-process deadlines. |
 | `NFR3` | Direct argv execution (`exec.Command` and bash `"$@"` positional parameters), strict `ValidResource` and `ParseSeconds` validation before any path or shell call. |

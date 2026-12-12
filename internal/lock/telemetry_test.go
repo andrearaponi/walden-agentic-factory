@@ -2,6 +2,7 @@ package lock
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,8 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
 func setupTelemetryFactory(t *testing.T, lockDir string, items ...struct{ id, repo, relPath string }) string {
@@ -86,81 +89,56 @@ func readSpoolRecords(t *testing.T, fac string) []map[string]any {
 	return out
 }
 
-func validateSpoolWithPython(t *testing.T, fac string, exportOnce bool) (traces, logs, metrics []string) {
+func validateSpoolWithGo(t *testing.T, fac string, exportOnce bool) (traces, logs, metrics []string) {
 	t.Helper()
-	repoRoot := filepath.Join("..", "..")
-	scriptsDir := filepath.Join(repoRoot, "scripts")
 	spoolPath := filepath.Join(fac, "state", "telemetry", "events.jsonl")
-
-	// 1. Validate every line with telemetry_record.py#parse_line.
-	if fileExists(filepath.Join(scriptsDir, "telemetry_record.py")) {
-		pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-			"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l]\n" +
-			"assert len(lines) > 0, 'empty spool'\n" +
-			"for i, l in enumerate(lines):\n" +
-			"    r = telemetry_record.parse_line(l)\n" +
-			"    assert r is not None, f'line {i+1} rejected: {l!r}'\n" +
-			"print('PARSED', len(lines))\n"
-		cmd := exec.Command("python3", "-B", "-c", pyCode, scriptsDir, spoolPath)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("telemetry_record.py#parse_line failed: %v\n%s", err, out)
-		}
+	raw, err := os.ReadFile(spoolPath)
+	if err != nil {
+		t.Fatalf("read spool %s: %v", spoolPath, err)
 	}
-
-	if !exportOnce || !fileExists(filepath.Join(scriptsDir, "telemetry.py")) {
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	parsed := 0
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if _, ok := telemetry.ParseLine([]byte(line)); !ok {
+			t.Fatalf("telemetry.ParseLine rejected line %d: %q", i+1, line)
+		}
+		parsed++
+	}
+	if parsed == 0 {
+		t.Fatalf("empty spool at %s", spoolPath)
+	}
+	if !exportOnce {
 		return nil, nil, nil
 	}
 
-	// 2. Copy telemetry*.py into fac/bin/ and run python3 -B fac/bin/telemetry.py --once
-	// against an offline httptest.NewServer mock OTLP collector.
-	binDir := filepath.Join(fac, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
+	col := telemetrytest.NewCollector(t)
+	env := map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    col.URL,
+		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
+		"OTEL_SDK_DISABLED":              "",
+		"FACTORY_OTEL_CAPTURE":           "full",
 	}
-	matches, err := filepath.Glob(filepath.Join(scriptsDir, "telemetry*.py"))
-	if err != nil {
-		t.Fatal(err)
+	if err := telemetry.ExportPass(context.Background(), fac, false, telemetry.Options{
+		LookupEnv: func(k string) (string, bool) {
+			v, ok := env[k]
+			return v, ok
+		},
+		Sources: []telemetry.Source{},
+	}); err != nil {
+		t.Fatalf("telemetry.ExportPass failed: %v", err)
 	}
-	for _, src := range matches {
-		data, err := os.ReadFile(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(binDir, filepath.Base(src)), data, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		switch r.URL.Path {
+	for _, req := range col.Requests() {
+		switch req.Path {
 		case "/v1/traces":
-			traces = append(traces, string(body))
+			traces = append(traces, string(req.RawBody))
 		case "/v1/logs":
-			logs = append(logs, string(body))
+			logs = append(logs, string(req.RawBody))
 		case "/v1/metrics":
-			metrics = append(metrics, string(body))
+			metrics = append(metrics, string(req.RawBody))
 		}
-		mu.Unlock()
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{}"))
-	}))
-	defer srv.Close()
-
-	cmd := exec.Command("python3", "-B", filepath.Join(binDir, "telemetry.py"), "--once")
-	cmd.Env = append(os.Environ(),
-		"PYTHONDONTWRITEBYTECODE=1",
-		"OTEL_EXPORTER_OTLP_ENDPOINT="+srv.URL,
-		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
-		"OTEL_SDK_DISABLED=",
-		"FACTORY_OTEL_CAPTURE=full",
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("telemetry.py --once failed: %v\n%s", err, out)
 	}
 	return traces, logs, metrics
 }
@@ -426,15 +404,15 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 		t.Errorf("outside-git span should omit worktree: %+v", pref70Attrs)
 	}
 
-	// Contract check: telemetry_record.py + telemetry.py --once -> derived histograms!
-	traces, _, metrics := validateSpoolWithPython(t, fac, true)
+	// Contract check: internal/telemetry.ParseLine + ExportPass -> derived histograms!
+	traces, _, metrics := validateSpoolWithGo(t, fac, true)
 	joinedTraces := strings.Join(traces, "\n")
 	joinedMetrics := strings.Join(metrics, "\n")
 	if !strings.Contains(joinedTraces, `"lock.run"`) {
-		t.Errorf("telemetry.py --once did not export lock.run trace")
+		t.Errorf("telemetry.ExportPass did not export lock.run trace")
 	}
 	if !strings.Contains(joinedMetrics, `"factory.lock.wait.duration"`) || !strings.Contains(joinedMetrics, `"factory.lock.held.duration"`) {
-		t.Errorf("telemetry.py --once did not derive lock histograms:\n%s", joinedMetrics)
+		t.Errorf("telemetry.ExportPass did not derive lock histograms:\n%s", joinedMetrics)
 	}
 }
 
@@ -715,10 +693,10 @@ func TestLock_R7_AC6_IncidentSpoolLogs(t *testing.T) {
 		}
 	}
 
-	// Validate with telemetry_record.py and telemetry.py --once.
-	_, exportedLogs, _ := validateSpoolWithPython(t, fac, true)
+	// Validate with internal/telemetry.ParseLine and ExportPass.
+	_, exportedLogs, _ := validateSpoolWithGo(t, fac, true)
 	if !strings.Contains(strings.Join(exportedLogs, "\n"), `"lock.incident"`) {
-		t.Errorf("telemetry.py --once did not export lock.incident logs")
+		t.Errorf("telemetry.ExportPass did not export lock.incident logs")
 	}
 }
 

@@ -1,15 +1,16 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-10T20:17:54Z
-last_modified: 2026-12-10T20:17:54Z
-approved_fingerprint: sha256:a1a1eb873388cf949f753650a3ef70091f65900eea6d11aaa998b47e79276f5f
+approved_at: 2026-12-11T21:29:11Z
+last_modified: 2026-12-11T21:29:11Z
+approved_fingerprint: sha256:e4852ed002269e1102c178c4c0cff9924c44bc2c42e83e4f3b9c00c65644e5eb
 ---
 
 # Requirements Document
 
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
 
 ## Introduction
 
@@ -17,7 +18,9 @@ Stage 1 (`event-log`, `factory-commands`, `board-views`, and `factory-wait`) mov
 
 This feature extends `factory approve` so the spec agent can run delegated approvals and revisions with explicit `--feature` selection, adds `factory preflight` (with the factory's `checks/*.delivery.sh` delivery checks), and adds `factory validate-ci`.
 
-**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/factory-init.sh` (replaced by `bin/factory init`, feature `factory-setup`) along with the other stage-3 scripts. `R3.AC4` previously recognized the skill repository solely by a tracked `scripts/factory-init.sh`, which stops matching once `scripts/factory-init.sh` is deleted. `R3.AC4` now recognizes the skill repository when `<worktree>` tracks both `SKILL.md` and at least one file under `cmd/factory` (while continuing to recognize older skill trees that track `scripts/factory-init.sh`). All other requirements of `factory-checks` stay unchanged.
+**Revision `setup-out` (stage 3, 2026-12-10).** Stage 3 removes `scripts/factory-init.sh` (replaced by `bin/factory init`, feature `factory-setup`) along with the other stage-3 scripts. `R3.AC4` previously recognized the skill repository solely by a tracked `scripts/factory-init.sh`, which stops matching once `scripts/factory-init.sh` is deleted. `R3.AC4` now recognizes the skill repository when `<worktree>` tracks both `SKILL.md` and at least one file under `cmd/factory` (while continuing to recognize older skill trees that track `scripts/factory-init.sh`).
+
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the Python telemetry scripts and moves the OpenTelemetry exporter into `bin/factory telemetry export` (`otel-core-and-exporter`). `R3.AC4`'s acceptance check uses generic helper script names and `bin/factory` rather than removed telemetry script names, and `C6` references `bin/factory telemetry export`. All other requirements of `factory-checks` stay unchanged.
 
 In this document:
 
@@ -104,7 +107,7 @@ In this document:
 3. `R3.AC3` IF any non-binary tracked file of `<worktree>` contains `$HOME` (when non-empty and not `/`), the factory folder path or its resolved real path (when not `/`), the factory folder's base name followed by `/` as a path token, or `/(Users|home)/<current-user>` as a path token, THEN `factory preflight` SHALL record a local-path finding showing the unique matching line count and up to 20 sorted `file:line:text` lines (truncated at 220 bytes, with `…` when more than 20 match) and exit 1.
    - Acceptance check: committed files containing `$HOME/dev/tool.sh`, `<factory>/tmp/e2e`, `../<factory-base>/tmp/logs`, or `/home/<current-user>/src` (or `/Users/<current-user>/src`) each exit 1 with `REFUSED local paths:` and the `file:line:` hit; a binary file containing NUL bytes and `$HOME`, or a file referencing another user `/home/other/src`, exits 0; 25 matching lines show 20 hits followed by `…`.
 4. `R3.AC4` IF any non-binary tracked file of `<worktree>` contains `bin/<name>` as a path token for a regular file `<name>` in `<factory>/bin/`, THEN `factory preflight` SHALL record a local-path finding and exit 1, EXCEPT when `<worktree>` tracks `bin/<name>`, or when `<worktree>` is the skill repository (tracking both `SKILL.md` and at least one file under `cmd/factory`, or tracking `scripts/factory-init.sh`) and either tracks `scripts/<name>` or `<name>` equals `factory` and `<worktree>` tracks at least one file under `cmd/factory`.
-   - Acceptance check: referencing `bin/telemetry.py` in an ordinary repository exits 1 (while `combined-telemetry.py` and `sbin/telemetry.py.old` exit 0); tracking `bin/telemetry.py` makes it exit 0; in a repository tracking `SKILL.md` and `cmd/factory/main.go` (without `scripts/factory-init.sh`), referencing `bin/telemetry.py` with `scripts/telemetry.py` tracked and referencing `bin/factory` exit 0, while referencing an untracked `bin/helper.sh` (present in `<factory>/bin/`) or an absolute `<factory>/bin/telemetry.py` exits 1; a repository tracking `SKILL.md` and `scripts/telemetry.py` without `cmd/factory/` still refuses `bin/telemetry.py`; a legacy skill repository tracking `scripts/factory-init.sh` continues to exempt tracked `scripts/<name>`.
+   - Acceptance check: referencing `bin/tool.sh` (present in `<factory>/bin/`) in an ordinary repository exits 1 (while `combined-tool.sh` and `sbin/tool.sh.old` exit 0); tracking `bin/tool.sh` makes it exit 0; in a repository tracking `SKILL.md` and `cmd/factory/main.go` (without `scripts/factory-init.sh`), referencing `bin/tool.sh` with `scripts/tool.sh` tracked and referencing `bin/factory` exit 0, while referencing an untracked `bin/helper.sh` (present in `<factory>/bin/`) or an absolute `<factory>/bin/tool.sh` exits 1; a repository tracking `SKILL.md` and `scripts/tool.sh` without `cmd/factory/` still refuses `bin/tool.sh`; a legacy skill repository tracking `scripts/factory-init.sh` continues to exempt tracked `scripts/<name>`.
 5. `R3.AC5` IF `<worktree>` does not exist, is not a directory, is not inside a git worktree, or has no commit (`HEAD`), THEN `factory preflight` SHALL exit 2 with an error message on standard error naming the problem.
    - Acceptance check: a missing path, a non-git folder, and a newly initialized git repository with zero commits each exit 2 with an informative message on standard error.
 6. `R3.AC6` WHEN `factory preflight` runs, the system SHALL take no log lock, create, modify, and remove no file in `<worktree>`, and while telemetry is disabled create, modify, and remove no file in the factory folder (while telemetry is enabled, touching only `state/telemetry/events.jsonl` in the factory folder).
@@ -216,12 +219,12 @@ In this document:
 - `C3` **Preserved product contract (`checks/*.delivery.sh`).** The `checks/*.delivery.sh` contract in `design-go-runtime.md` §10 and `assets/factory/checks/README.md` (`$ROOT`, worktree cwd, positional args, `/dev/null` stdin, exit 0, 1, or other, 300-byte reason, 11 detail lines, 20,000-byte output cap, control-byte stripping, no timeout, C-locale order, non-regular-file exit 2) stays unchanged.
 - `C4` **Legacy scripts stay until item E.** `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, templates, roles, and docs are not removed or repointed in this feature; `tests/lint.sh` and existing tests keep passing.
 - `C5` **One package per external CLI and public repository hygiene.** Herdr and Walden are reached exclusively through `internal/herdr` and `internal/walden`, each with a fake in tests. No private paths, host names, LAN addresses, vendor names, or local factory script paths appear in any tracked file.
-- `C6` **Preserved telemetry catalog (`script-event-hooks`).** Spool records written by `factory approve` (`walden.approve`) and `factory preflight` (`delivery.preflight`) conform to spool record version 1 (`otel-core-and-exporter` and `script-event-hooks`) so `scripts/telemetry.py --once` exports them unchanged; item lookup reads `board/events.jsonl` rather than `board/STATUS.md`, and no new environment variable is added.
+- `C6` **Preserved telemetry catalog (`script-event-hooks`).** Spool records written by `factory approve` (`walden.approve`) and `factory preflight` (`delivery.preflight`) conform to spool record version 1 (`otel-core-and-exporter` and `script-event-hooks`) so `bin/factory telemetry export` exports them unchanged; item lookup reads `board/events.jsonl` rather than `board/STATUS.md`, and no new environment variable is added.
 
 ## Out Of Scope
 
-- Removing `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, and `references/` (item E).
-- Exporting spans directly to an OTLP/HTTP collector from `bin/factory` or replacing `scripts/telemetry.py` (stage 4); `factory approve` and `factory preflight` only append spool record version 1 lines to `state/telemetry/events.jsonl` when telemetry is enabled.
+- Removing `scripts/approve.sh`, `scripts/preflight-delivery.sh`, `scripts/validate-ci-walden.sh`, `tests/approve.test.sh`, `tests/preflight.test.sh`, and updating `scripts/factory-init.sh`, `tests/lint.sh`, roles, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, and `references/` (handled in stage-2 and stage-3 maintenance work).
+- Exporting spans directly to an OTLP/HTTP collector from `factory approve` or `factory preflight` (governed by `otel-core-and-exporter`); `factory approve` and `factory preflight` only append spool record version 1 lines to `state/telemetry/events.jsonl` when telemetry is enabled.
 - Appending `delivery.preflight` events to `board/events.jsonl` during `factory preflight`.
 - `factory status` and `factory view` (item A), `factory metrics` (item B), and `factory close` (item D).
 - Scanning git commit messages for local paths in `factory preflight`.

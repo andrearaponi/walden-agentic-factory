@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// RetiredScript describes a skill script retired across stages 2 and 3.
+// RetiredScript describes a skill script retired across stages 2, 3, and 4.
 // Stem and Ext are kept separate in source so static checks on retired
 // script names stay green.
 type RetiredScript struct {
@@ -23,7 +23,12 @@ func (r RetiredScript) Name() string {
 	return r.Stem + r.Ext
 }
 
-// RetiredCatalog lists all 15 skill scripts retired in stage 2 (7) and stage 3 (8).
+const (
+	telemetryModPrefix      = "telemetry_"
+	telemetryModReplacement = "removed (telemetry runs inside bin/factory telemetry)"
+)
+
+// RetiredCatalog lists all 32 skill scripts retired in stage 2 (7), stage 3 (8), and stage 4 (17).
 var RetiredCatalog = []RetiredScript{
 	// Stage 2 (removed in 0.5.0)
 	{Stem: "status", Ext: ".py", Replacement: "bin/factory status"},
@@ -42,6 +47,24 @@ var RetiredCatalog = []RetiredScript{
 	{Stem: "factory-adopt", Ext: ".py", Replacement: "factory init --new-product --from / --take"},
 	{Stem: "wait", Ext: ".py", Replacement: "bin/factory wait"},
 	{Stem: "telemetry-hook", Ext: ".sh", Replacement: "removed (telemetry spool records are written by bin/factory)"},
+	// Stage 4 (replaced in 0.7.0)
+	{Stem: "telemetry", Ext: ".py", Replacement: "bin/factory telemetry"},
+	{Stem: "session-costs", Ext: ".py", Replacement: "bin/factory costs"},
+	{Stem: telemetryModPrefix + "board", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "clean", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "commands", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "config", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "core", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "daemon", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "emit", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "export", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "otlp", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "phases", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "reader", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "record", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "sampler", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "session", Ext: ".py", Replacement: telemetryModReplacement},
+	{Stem: telemetryModPrefix + "state", Ext: ".py", Replacement: telemetryModReplacement},
 }
 
 // ActiveRemovedScripts returns the entries of RetiredCatalog whose file

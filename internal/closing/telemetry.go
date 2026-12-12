@@ -260,7 +260,7 @@ func runBoundedCommand(ctx context.Context, afterFn func(time.Duration) <-chan t
 	if err := cmd.Start(); err != nil {
 		_ = rErr.Close()
 		_ = wErr.Close()
-		return "no bin/telemetry.py"
+		return "no bin/factory"
 	}
 	_ = wErr.Close()
 
@@ -313,7 +313,7 @@ func runBoundedCommand(ctx context.Context, afterFn func(time.Duration) <-chan t
 }
 
 func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState agentsState, opts Options) {
-	program := filepath.Join(f.Dir, "bin", "telemetry.py")
+	program := filepath.Join(f.Dir, "bin", "factory")
 	enabled := f.TelemetryEnabled()
 	otlpTimeout := parseOTLPTimeout(f.TelemetrySetting("OTEL_EXPORTER_OTLP_TIMEOUT"))
 	afterFn := opts.After
@@ -340,7 +340,7 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 	}
 
 	if daemonHoldsLock(f.Dir) {
-		if why := runBoundedCommand(ctx, afterFn, otlpTimeout+15*time.Second, program, "--stop"); why != "" {
+		if why := runBoundedCommand(ctx, afterFn, otlpTimeout+15*time.Second, program, "telemetry", "stop"); why != "" {
 			fmt.Fprintf(opts.Stderr, "close: the telemetry daemon did not stop (%s)\n", why)
 		}
 	}
@@ -351,7 +351,7 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 
 	nameOpenSessions(f, agState, opts.Stderr)
 
-	if why := runBoundedCommand(ctx, afterFn, otlpTimeout+5*time.Second, program, "--final"); why != "" {
-		fmt.Fprintf(opts.Stderr, "close: the telemetry of the round was not all exported (%s); bin/telemetry.py --once sends the rest\n", why)
+	if why := runBoundedCommand(ctx, afterFn, otlpTimeout+5*time.Second, program, "telemetry", "export", "--final"); why != "" {
+		fmt.Fprintf(opts.Stderr, "close: the telemetry of the round was not all exported (%s); bin/factory telemetry export sends the rest\n", why)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 func writeEventsLog(t *testing.T, factoryDir string, items ...struct {
@@ -319,27 +319,23 @@ func TestSpool_SpanAndLogContract(t *testing.T) {
 		t.Errorf("log2 should omit empty item: %+v", log2)
 	}
 
-	// Contract validation against scripts/telemetry_record.py#parse_line using python3 -B.
-	repoRoot := filepath.Join("..", "..")
-	recPy := filepath.Join(repoRoot, "scripts", "telemetry_record.py")
-	if _, err := os.Stat(recPy); err == nil {
-		pyCode := "import sys; sys.path.insert(0, sys.argv[1]); import telemetry_record\n" +
-			"lines = [l for l in open(sys.argv[2], 'rb').read().splitlines() if l]\n" +
-			"assert len(lines) == 3, len(lines)\n" +
-			"recs = [telemetry_record.parse_line(l) for l in lines]\n" +
-			"assert all(r is not None for r in recs), recs\n" +
-			"assert recs[0]['kind'] == 'span' and recs[0]['name'] == 'lock.run' and recs[0]['content']['command'] == 'go test ./...'\n" +
-			"assert recs[1]['kind'] == 'log' and recs[1]['severity'] == 'WARN' and recs[1]['span_id'] == recs[0]['span_id']\n" +
-			"assert recs[2]['kind'] == 'log' and recs[2]['severity'] == 'INFO' and recs[2]['span_id'] is None and recs[2]['item'] is None\n" +
-			"print('ALL_PARSED')\n"
-		cmd := exec.Command("python3", "-B", "-c", pyCode, filepath.Join(repoRoot, "scripts"), spoolPath)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("telemetry_record.py#parse_line rejected spool lines: %v\n%s", err, out)
+	// Contract validation via internal/telemetry.ParseLine.
+	recs := make([]*telemetry.Record, 0, len(lines))
+	for i, line := range lines {
+		rec, ok := telemetry.ParseLine([]byte(line))
+		if !ok {
+			t.Fatalf("telemetry.ParseLine rejected spool line %d: %q", i+1, line)
 		}
-		if !strings.Contains(string(out), "ALL_PARSED") {
-			t.Fatalf("unexpected python output: %s", out)
-		}
+		recs = append(recs, rec)
+	}
+	if recs[0].Kind != "span" || recs[0].Name != "lock.run" || recs[0].Content["command"] != "go test ./..." {
+		t.Fatalf("parsed span mismatch: %+v", recs[0])
+	}
+	if recs[1].Kind != "log" || recs[1].Severity != "WARN" || recs[1].SpanID != recs[0].SpanID {
+		t.Fatalf("parsed log1 mismatch: %+v", recs[1])
+	}
+	if recs[2].Kind != "log" || recs[2].Severity != "INFO" || recs[2].SpanID != "" || recs[2].Item != "" {
+		t.Fatalf("parsed log2 mismatch: %+v", recs[2])
 	}
 }
 
