@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T12:10:56Z
-last_modified: 2026-12-12T12:10:56Z
+last_modified: 2026-12-12T12:18:11Z
 approved_fingerprint: sha256:b0c0d84c842e47821b12087db1b19edce2bb18846f2e2070e3c35a882f1eb09f
 source_design_approved_at: 2026-12-12T11:59:10Z
 source_design_fingerprint: sha256:38f6ffe1bec7c2bbceb018dc527418c43078b0c97f9ae578c63e3fb5b0e807a6
@@ -376,7 +376,7 @@ Conventions of every task below:
       expect_output: "factory: standard library only"
     - command: ["sh", "-c", "out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && echo 'gofmt and go vet: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "gofmt and go vet: clean"
-- [ ] 12. Add per-answer handshake and deadline-before-tick ordering in `internal/wait/run.go`, prove deterministically in `internal/wait/run_test.go`, and verify 100 cold-process runs each of the four vulnerable wait tests (revision `wait-handshake`)
+- [x] 12. Add per-answer handshake and deadline-before-tick ordering in `internal/wait/run.go`, prove deterministically in `internal/wait/run_test.go`, and verify 100 cold-process runs each of the four vulnerable wait tests (revision `wait-handshake`)
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC5`, `R4.AC11`, `R4.AC14`, `R4.AC15`, `R6.AC1`, `NFR2`, `NFR5`, `C5`
   - Design: Architecture ("`factory wait`" steps 3 and 4, revision `wait-handshake`), Options Considered, Verification Plan, Testability Matrix (`R4.AC1`, `R4.AC2`, `R4.AC5`, `R4.AC11`, `R4.AC14`, `R4.AC15`, `R6.AC1`), Shared files
   - Notes: Edit only `internal/wait/run.go` and create `internal/wait/run_test.go` (leaving `internal/wait/events.go` and `internal/cli/wait_test.go` untouched for clean merging with item F). In `internal/wait/run.go`: (1) add `done chan struct{}` to `answer`; (2) in `changes()`, when `err == nil`, allocate `done := make(chan struct{})`, send `answer{name, agent, err, w.d.Now(), done}` on `w.answers`, and wait on `select { case <-done: if ctx.Err() != nil { return }; case <-ctx.Done(): return }` before updating `last = agent.Status` and looping to the next `AgentWait` (when `err != nil`, send with `done == nil` and return at once); (3) in `Run()`, record `ack = a.done` on `case a := <-w.answers:`, arm `deadline = d.After(next.Sub(now))` before `tick = d.After(logEvery)`, and close `ack` (setting `ack = nil`) immediately before `select`. Create `internal/wait/run_test.go` (zero `time.Sleep`, marking every `time.(Second|Minute|Hour)` literal with `// clock-bound`) containing:
