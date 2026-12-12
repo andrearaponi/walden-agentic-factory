@@ -37,6 +37,14 @@ func TestCommands_R10_AC1_PromptOfAnAssignment(t *testing.T) {
 		"factory: test test is assigned to you by wf-orchestrator. Read it with: factory show --step test"))
 }
 
+func TestCommands_R10_AC1_VerifyPrompt(t *testing.T) {
+	f := newFixture(t)
+	f.worktree("walden-factory", "_integration")
+	f.ok(pOrch, args("assign --to wf-implementer --step verify")...)
+	wantSent(t, f, sent("agent prompt", "wf-implementer",
+		"factory: verify verify is assigned to you by wf-orchestrator. Read it with: factory show --step verify"))
+}
+
 func TestCommands_R10_AC5_AfterTheLockIsReleased(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()

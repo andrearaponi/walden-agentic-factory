@@ -10,7 +10,7 @@ type State struct {
 	Status  string `json:"status"` // open, held, closed
 	// Items are in the order in which they were added.
 	Items []*Item `json:"items"`
-	// RoundSteps holds the scopes with no item: integration and test.
+	// RoundSteps holds the scopes with no item: integration, test and verify.
 	RoundSteps map[string]*Track `json:"round_steps"`
 	Questions  []*Question       `json:"questions"`
 	Decisions  []Decision        `json:"decisions"`

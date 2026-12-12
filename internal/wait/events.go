@@ -68,7 +68,12 @@ func concerns(e board.Event, actor, role string, asker map[int]string) bool {
 		return dataOf(e).To == actor
 	case "question.answered":
 		return role == Orchestrator || asker[dataOf(e).Number] == actor
-	case "step.done", "step.blocked", "step.paused", "review.round",
+	case "step.done":
+		if role == Orchestrator {
+			return true
+		}
+		return role == Assistant && e.Item == nil && dataOf(e).Step == "verify"
+	case "step.blocked", "step.paused", "review.round",
 		"decision", "approval", "merge.done", "round.hold", "round.resume", "round.closed":
 		return role == Orchestrator
 	case "question.asked", "merge.requested":

@@ -278,6 +278,92 @@ func TestBoardViews_R4_AC1_RoundStepBoards(t *testing.T) {
 	}
 }
 
+func TestBoardViews_R4_AC1_VerifyBoard(t *testing.T) {
+	f := newFactory(t)
+	f.assign("", "verify", "wf-implementer")
+	open := f.render(time.UTC)["board/step@verify.md"]
+	equalLines(t, "verify open headings", headings(open), []string{
+		"# verify — wf-fixture", "## Review", "### Findings", "## Handover", "## Log",
+	})
+	if !strings.HasPrefix(open, generated+"\n") || !has(head(open), "- Holds: wf-implementer") {
+		t.Errorf("verify open head: %q", head(open))
+	}
+
+	f.add("wf-implementer", "step.done", "", `{"step":"verify",`+commit(sha1)+`}`, "all 19 features green")
+	closed := f.render(time.UTC)["board/step@verify.md"]
+	equalLines(t, "verify closed headings", headings(closed), []string{
+		"# verify — wf-fixture", "## Review", "### Findings", "## Handover", "## Log",
+	})
+	if !strings.HasPrefix(closed, generated+"\n") || !has(head(closed), "- Holds: —") {
+		t.Errorf("verify closed head: %q", head(closed))
+	}
+	log := section(t, closed, "## Log")
+	equalLines(t, "verify log tail", log[len(log)-2:], []string{
+		"DONE verify verify @ walden-factory=66fed9d",
+		"> all 19 features green",
+	})
+}
+
+func TestBoardViews_R4_AC2_VerifyNoItemBoard(t *testing.T) {
+	f := newFactory(t)
+	f.item("A", "event-log", "event-log")
+	f.assign("", "verify", "wf-implementer")
+	f.add("wf-implementer", "step.done", "", `{"step":"verify",`+commit(sha1)+`}`, "final verify ok")
+	views := f.render(time.UTC)
+	for _, path := range []string{"board/step@verify.md", "board/STATUS.md"} {
+		var found int
+		for _, line := range lines(views[path]) {
+			if strings.HasSuffix(line, "wf-implementer: verify verify done @ walden-factory=66fed9d") {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Errorf("%s: %d lines of the done of verify", path, found)
+		}
+	}
+	for path, text := range views {
+		if strings.HasPrefix(path, "board/step@") || path == "board/STATUS.md" {
+			continue
+		}
+		for _, word := range []string{"verify verify", "final verify ok"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s names %q", path, word)
+			}
+		}
+	}
+}
+
+func TestBoardViews_R4_AC3_VerifyPath(t *testing.T) {
+	f := newFactory(t)
+	f.item("step", "integration", "integration")
+	f.assign("", "verify", "wf-implementer")
+	views := f.render(time.UTC)
+	equalLines(t, "the item", headings(views["board/step-integration.md"]),
+		append([]string{"# step — integration"}, itemSections...))
+	equalLines(t, "the verify round step", headings(views["board/step@verify.md"]),
+		[]string{"# verify — wf-fixture", "## Review", "### Findings", "## Handover", "## Log"})
+	writeViews(t, f.dir, views)
+	entries, err := os.ReadDir(filepath.Join(f.dir, "board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stepItems []string
+	var sawVerify bool
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, "step-") || strings.HasPrefix(name, "step.") {
+			stepItems = append(stepItems, name)
+		}
+		if name == "step@verify.md" {
+			sawVerify = true
+		}
+	}
+	equalLines(t, "item boards for step", stepItems, []string{"step-integration.md"})
+	if !sawVerify {
+		t.Errorf("step@verify.md missing from board directory")
+	}
+}
+
 func TestBoardViews_R4_AC2_NoItemBoard(t *testing.T) {
 	views := fixtureRound(t, false).render(time.UTC)
 	for _, path := range []string{"board/step@test.md", "board/STATUS.md"} {
@@ -399,6 +485,18 @@ func TestBoardViews_R5_AC2_Done(t *testing.T) {
 	}
 	log := section(t, f.render(time.UTC)["board/step@test.md"], "## Log")
 	equalLines(t, "test", log[len(log)-2:], []string{"DONE test test", "> 3/1/0"})
+}
+
+func TestBoardViews_R5_AC2_VerifyClosingLine(t *testing.T) {
+	f := newFactory(t)
+	f.assign("", "verify", "wf-implementer")
+	ev := f.add("wf-implementer", "step.done", "", `{"step":"verify",`+commit(sha1)+`}`, "all green")
+	want := "DONE verify verify @ walden-factory=66fed9d"
+	if got := ClosingLine(ev); got != want {
+		t.Errorf("ClosingLine = %q, want %q", got, want)
+	}
+	log := section(t, f.render(time.UTC)["board/step@verify.md"], "## Log")
+	equalLines(t, "verify", log[len(log)-2:], []string{want, "> all green"})
 }
 
 func TestBoardViews_R5_AC3_BlockedAndPaused(t *testing.T) {

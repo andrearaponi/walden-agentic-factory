@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T21:29:10Z
-last_modified: 2026-12-11T21:29:10Z
-approved_fingerprint: sha256:055019327a4a845d048c628d8be208a2d21e367979af2447adaca446e289e779
+approved_at: 2026-12-12T10:50:48Z
+last_modified: 2026-12-12T10:50:48Z
+approved_fingerprint: sha256:f2619582454222ae44f5140854c94530ce97907d9eac22640a425afb60e17e37
 ---
 
 # Requirements Document
@@ -11,6 +11,7 @@ approved_fingerprint: sha256:055019327a4a845d048c628d8be208a2d21e367979af2447ada
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
+<!-- assumed: phase approvals delegated by the operator to the spec agent on 2026-12-12, for revision final-verify-step -->
 
 ## Introduction
 
@@ -22,12 +23,14 @@ In round `wf-r5` the state of a round moves into a log of typed events, `board/e
 
 **Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes all 0.3.1 Python telemetry scripts and replaces them with Go commands of `bin/factory` (`otel-core-and-exporter`, `agent-session-tracing`, `factory-metrics-and-lifecycle`, `script-event-hooks`, `factory-costs`) that read `board/events.jsonl` directly. No 0.3.1 Markdown reader remains in the repository: `R11.AC6` and `R11.AC7` are retired (their IDs remain reserved alongside `R11.AC2`–`R11.AC5`). `R11.AC1` (kept views byte-for-byte) and all view-format and carried-text marks in `R1`–`R10` stay active and are verified directly in Go against the generated views and kept views without Python readers.
 
+**Revision `final-verify-step` (2026-12-12).** Aligns with `event-log` revision `final-verify-step`: adds `board/step@verify.md` as the third round-step board alongside `board/step@integration.md` and `board/step@test.md` (`R1.AC5`, `R4.AC1` to `R4.AC3`, `R5.AC2`, `R9.AC2`). Existing fixture views without `verify` events (`R11.AC1`) stay byte-identical.
+
 This feature writes that Markdown from the log. After every append, under the lock of the log, the binary writes `board/STATUS.md`, one board per item, one board per round step and the Signals section of `RETRO.md` again, in the shapes that the templates of 0.3.1 give. The boards become read-only views: nobody edits them, and their first line says so.
 
 In this document:
 
 - *the factory folder*, *the log*, *an event* and its fields (`seq`, `at`, `actor`, `type`, `item`, `ref`, `data`, `text`), *an append*, *a follow-up*, *the state*, *the state function*, *a round step*, *a review step*, *the scope*, *the open step*, *a commit map*, the types of event and their fields, and *the phase* of an item have the meanings that the requirements of `event-log` give them;
-- *a view* is one of the files that this feature writes whole: `board/STATUS.md`, *the board of an item* `board/<item>-<name>.md`, and *the board of a round step* `board/step@<step>.md`, that is `board/step@integration.md` or `board/step@test.md`;
+- *a view* is one of the files that this feature writes whole: `board/STATUS.md`, *the board of an item* `board/<item>-<name>.md`, and *the board of a round step* `board/step@<step>.md`, that is `board/step@integration.md`, `board/step@test.md` or `board/step@verify.md`;
 - *the documents of `board/`* are the files of `board/` that 0.3.1 asks people to write and that are no view: the integration notes `board/integration.md`, the manual checklist `board/checklist.md`, the tester's outcome `board/outcome.md` with its folder `board/outcome/`, and the pull request texts;
 - *the name of an item* is the Walden feature of its `item.added` when it has one, and otherwise the last folder of the `path` of its first worktree; *the worktree name of an item* is the last folder of the `path` of its first worktree;
 - *the Signals block* is the part of `RETRO.md` between the line `<!-- factory: signals, generated from board/events.jsonl; add one with factory signal -->` and the line `<!-- factory: end of signals -->`;
@@ -48,7 +51,7 @@ In this document:
 <!-- assumed: the views are written by the follow-up of each append that `event-log` R2.AC5 offers, so they are written under the lock of the log and see the event just written (design §7). The commands of factory-commands pass that follow-up; this feature gives it. -->
 <!-- assumed: a view is a function of the events of the log, the state that the state function of event-log gives for them, and the zone of the machine. It reads no clock, no git, no Herdr, no `TZ` of the caller and no other file, so the same log gives the same bytes, and the tests compare views with files kept in the repository (design §11). -->
 <!-- assumed: the views take the phase, the holder, the open and closed findings, the open and answered questions and the decisions from the state of event-log, and the events only for the lines that list them, one per event. They compute no state of their own (design §4, "One reader"). -->
-<!-- assumed: the round steps get a board each, board/step@integration.md and board/step@test.md. They take paths that no text of 0.3.1 uses: board/integration.md is the integration notes that references/integration-and-delivery.md asks the integrator to write, and the tester writes board/outcome.md; these stay documents (design §7), and the views never write them (R8.AC6). The `@` is not a character of an item id (event-log), and the board of an item has a `-` after its id: so no item board can have the path of a round step's board, and any path prefix match for `<item>-` or `<item>.` never matches `board/step@<step>.md` (R4.AC3). -->
+<!-- assumed: the round steps get a board each, board/step@integration.md, board/step@test.md and board/step@verify.md. They take paths that no text of 0.3.1 uses: board/integration.md is the integration notes that references/integration-and-delivery.md asks the integrator to write, and the tester writes board/outcome.md; these stay documents (design §7), and the views never write them (R8.AC6). The `@` is not a character of an item id (event-log), and the board of an item has a `-` after its id: so no item board can have the path of a round step's board, and any path prefix match for `<item>-` or `<item>.` never matches `board/step@<step>.md` (R4.AC3). -->
 <!-- assumed: the explanations that the templates of STATUS.md and of an item board give to the agent who types them ("Phases: …", "One line per question: …", the placeholder rows) are left out of the views: no reader of 0.3.1 reads them, and they tell a reader to edit a file that it may not edit. The headings, their order and the lines that the readers read keep the shapes of the templates. -->
 <!-- assumed: a STATUS.md that factory init (earlier factory-init.sh) made from the template has no item row and no line that starts with "- " under Decisions, Waiting on the operator and Log; it is replaced without a copy (R8.AC4), so a round does not start with a copy of its template. -->
 <!-- assumed: the closing line of a review round follows the 0.3.1 reviewer role: a delta that finds something ends as a review round (`DONE <item> review @ …` with the counts), and only a clean delta is `DONE <item> delta @ …: clean`; stage 2 `bin/factory metrics` keeps the same rule on `board/events.jsonl`. factory-commands R6.AC5 prints the same closing line as R5.AC4: its first approved text labelled a delta with findings `delta`, and its revision of 2026-12-07 takes the rule of R5.AC4 (C2). -->
@@ -76,7 +79,7 @@ In this document:
 4. `R1.AC4` The system SHALL write every view with the permissions `0444`, and with the generated line as its first line.
    - Acceptance check: after an append, `board/STATUS.md`, the board of each item and the board of each round step that has events have the mode `-r--r--r--` and start with the generated line; `RETRO.md` keeps the mode it had.
 5. `R1.AC5` WHEN an append writes an event that names an item or a round step for the first time, the system SHALL create the board of that item or that round step.
-   - Acceptance check: after `item.added` of item `A` with feature `event-log`, `board/A-event-log.md` exists; after `item.added` of item `E` without a feature and with the worktree `wt/walden-factory/go-build`, `board/E-go-build.md` exists; after the first `item.assigned` of the round step `test`, `board/step@test.md` exists, and `board/step@integration.md` does not.
+   - Acceptance check: after `item.added` of item `A` with feature `event-log`, `board/A-event-log.md` exists; after `item.added` of item `E` without a feature and with the worktree `wt/walden-factory/go-build`, `board/E-go-build.md` exists; after the first `item.assigned` of the round step `test`, `board/step@test.md` exists, and `board/step@integration.md` and `board/step@verify.md` do not; after the first `item.assigned` of the round step `verify`, `board/step@verify.md` exists.
 6. `R1.AC6` IF the system cannot write a view or `RETRO.md`, THEN it SHALL keep the event in the log, write the other files, and return an error that names the file and the cause, gives the `seq` of the event, says that the event is in the log and must not be written again, and is told apart from an error that appended nothing.
    - Acceptance check: with `board/A-event-log.md` replaced by a folder of the same name, an append of an `item.assigned` of A keeps the event in the log, returns an error that names `board/A-event-log.md`, the `seq` of the event and that the event was written, and that the test tells apart from a refusal of `event-log`; `board/STATUS.md` has the log line of the assignment; once the folder is removed, the next append writes the board of A, with the assignment.
 7. `R1.AC7` The system SHALL give, for the same events and the same zone of the machine, the same bytes in every view and in the Signals block, whatever the `TZ` of the caller.
@@ -181,9 +184,9 @@ The section of an event is fixed by the event itself and the events before it, s
 #### Acceptance Criteria
 
 1. `R4.AC1` The system SHALL write the board of a round step as the generated line, the heading `# <step> — <round>`, a line `- Holds: <holder of the open step, or —>`, and the sections `## Review` with the subsection `### Findings`, `## Handover` and `## Log`, with the content that R3 gives to these sections for an item.
-   - Acceptance check: after a review of the integration with one finding and a manual test that is paused and then done, `board/step@integration.md` has the finding `1.1` in its Findings table and the round under `## Review`, and `board/step@test.md` has the handover under `## Handover` and the closing lines of `test` under `## Log`.
+   - Acceptance check: after a review of the integration with one finding, a manual test that is paused and then done, and a final verify that is assigned and closed with a commit and text, `board/step@integration.md` has the finding `1.1` in its Findings table and the round under `## Review`, `board/step@test.md` has the handover under `## Handover` and the closing lines of `test` under `## Log`, and `board/step@verify.md` has `# verify — <round>`, `- Holds: —`, and the closing line and quoted text of `verify` under `## Log`.
 2. `R4.AC2` The system SHALL write the events of a round step in the board of that round step and in the log of `board/STATUS.md`, and in the board of no item.
-   - Acceptance check: the `step.done` of `test` in the fixture round has its log line in `board/step@test.md` and in `board/STATUS.md`, and no item board of the fixture names it.
+   - Acceptance check: the `step.done` of `test` in the fixture round has its log line in `board/step@test.md` and in `board/STATUS.md`, and no item board of the fixture names it; the same holds for a `step.done` of `verify` in `board/step@verify.md` and `board/STATUS.md`.
 3. `R4.AC3` The system SHALL write the board of a round step at the path `board/step@<step>.md`, which no board of an item can have and which never matches an item-board prefix `<item>-` or `<item>.`.
    - Acceptance check: in a log with an item `step` of feature `integration`, after the `step.done` of its `design` and a review of the integration with one finding, `board/step-integration.md` is the board of the item as R3 gives it, `board/step@integration.md` is the board of the round step as R4 gives it, and listing `board/` files starting with `step-` or `step.` returns `board/step-integration.md` only.
 
@@ -196,7 +199,7 @@ The section of an event is fixed by the event itself and the events before it, s
 1. `R5.AC1` WHEN the log has a closing event, the system SHALL write its closing line, alone on a line, directly below the log line of that event in the `## Log` of the board of its scope, and before any carried text that the table of R3 puts below that log line.
    - Acceptance check: in the board of item A of the fixture round, the line after the log line of each closing event is its closing line; for a `step.blocked` of `round0` with a text, the quoted text follows the closing line; and no other line of the board starts with `DONE`, `BLOCKED` or `PAUSED`.
 2. `R5.AC2` The system SHALL write the closing line of a `step.done` as `DONE <scope> <step>`, followed by ` @ <short commit list>` when it has commits.
-   - Acceptance check: a `step.done` of `design` of item A with commits `{"walden-factory": "66fed9d…"}` gives `DONE A design @ walden-factory=66fed9d`; a `step.done` of `test` without commits and with the text `3/1/0` gives `DONE test test`, followed by the quoted text `3/1/0`.
+   - Acceptance check: a `step.done` of `design` of item A with commits `{"walden-factory": "66fed9d…"}` gives `DONE A design @ walden-factory=66fed9d`; a `step.done` of `test` without commits and with the text `3/1/0` gives `DONE test test`, followed by the quoted text `3/1/0`; a `step.done` of `verify` with commits `{"walden-factory": "66fed9d…"}` gives `DONE verify verify @ walden-factory=66fed9d`.
 3. `R5.AC3` The system SHALL write the closing line of a `step.blocked` as `BLOCKED <scope> <reason>`, and of a `step.paused` as `PAUSED <scope> <step>`, followed by ` @ <short commit list>` when it has commits.
    - Acceptance check: a `step.blocked` of A with the reason `needs the design of B` gives `BLOCKED A needs the design of B`; a `step.paused` of `implementation` at `walden-factory=1a2b3c4…` gives `PAUSED A implementation @ walden-factory=1a2b3c4`; a `step.paused` of `test` without commits gives `PAUSED test test`, and its handover is quoted under `## Handover` of `board/step@test.md`.
 4. `R5.AC4` The system SHALL write the closing line of a `review.round` as `DONE <scope> delta @ <short commit list>: clean` when `delta` is true, `round` is not 0 and the round has no finding, and otherwise as `DONE <scope> <label> @ <short commit list>: <n> blocker, <n> major, <n> minor` with the counts of the round, where `<scope>` is the item or `integration`, and `<label>` is `round 0` when `round` is 0 and `review` otherwise, a delta with findings included.
@@ -262,7 +265,7 @@ The section of an event is fixed by the event itself and the events before it, s
 1. `R9.AC1` WHEN it is asked for the board of an item, the system SHALL give the text of that board as the view of `R3` gives it for the log as it is, without the generated line.
    - Acceptance check: for each item of the fixture round, the text given for the item equals the lines of `board/<item>-<name>.md` after its first line.
 2. `R9.AC2` WHEN it is asked for the board of a round step, the system SHALL give the text of that board as the view of `R4` gives it, without the generated line.
-   - Acceptance check: the text given for the round step `test` equals the lines of `board/step@test.md` after its first line.
+   - Acceptance check: the text given for each round step with events (`integration`, `test`, `verify`) equals the lines of `board/step@<step>.md` after its first line.
 3. `R9.AC3` The system SHALL compute the text of a board from the log alone, whatever the files of `board/` hold, and without writing a file.
    - Acceptance check: with `board/A-event-log.md` removed, the text given for A is the same as before the removal, and the folder `board/` and `RETRO.md` are as they were.
 4. `R9.AC4` IF the log has a line that is not a valid event, THEN the system SHALL give no text and return the error of `event-log` that names that line.
