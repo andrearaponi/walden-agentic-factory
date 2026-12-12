@@ -35,6 +35,7 @@ type parityAllowlist struct {
 	entries               []allowedDiffEntry
 	allowSDKLanguage      bool
 	allowEventLogTimes    bool
+	allowBoardLogText     bool
 	itemPhaseWaivedFields map[string]bool
 	rootSpanWaivedFields  map[string]bool
 	eventGaugeNames       map[string]bool
@@ -83,8 +84,11 @@ func loadParityAllowlist(t testing.TB, path string) *parityAllowlist {
 				al.boardLogEvents[b] = true
 			}
 		}
-		for _, attr := range e.Scope["board_log_attrs"] {
-			al.boardLogWaivedAttrs[attr] = true
+		if e.ID == "board-log-structured-text" {
+			al.allowBoardLogText = true
+			for _, attr := range e.Scope["board_log_attrs"] {
+				al.boardLogWaivedAttrs[attr] = true
+			}
 		}
 	}
 	return al
@@ -340,6 +344,7 @@ type parityBoardLogExpect struct {
 	SpanID            string
 	WaitSeconds       *int64
 	ResolutionSeconds *int64
+	ExpectedText      *string
 }
 
 type parityBoardOracle struct {
@@ -455,11 +460,13 @@ func buildParityBoardOracle(t testing.TB, eventsPath, goRoundID string) *parityB
 			if item != "" && ph != "" {
 				sid = otelOraclePhaseSpanID(goRoundID, item, curEnter[item], ph)
 			}
+			qText, _ := ev.Data["question"].(string)
 			oracle.Logs["operator.question#"+num] = parityBoardLogExpect{
-				Key:      "operator.question#" + num,
-				TimeNano: ns,
-				Phase:    ph,
-				SpanID:   sid,
+				Key:          "operator.question#" + num,
+				TimeNano:     ns,
+				Phase:        ph,
+				SpanID:       sid,
+				ExpectedText: &qText,
 			}
 		case "question.answered":
 			num := fmt.Sprint(ev.Data["number"])
@@ -472,19 +479,23 @@ func buildParityBoardOracle(t testing.TB, eventsPath, goRoundID string) *parityB
 				sid = otelOraclePhaseSpanID(goRoundID, qIt, curEnter[qIt], ph)
 			}
 			ws := int64((ns - qAskedNano[num]) / 1_000_000_000)
+			aText, _ := ev.Data["answer"].(string)
 			oracle.Logs["operator.decision#"+num] = parityBoardLogExpect{
-				Key:         "operator.decision#" + num,
-				TimeNano:    ns,
-				Phase:       ph,
-				SpanID:      sid,
-				WaitSeconds: &ws,
+				Key:          "operator.decision#" + num,
+				TimeNano:     ns,
+				Phase:        ph,
+				SpanID:       sid,
+				WaitSeconds:  &ws,
+				ExpectedText: &aText,
 			}
 		case "decision":
+			dText, _ := ev.Data["decision"].(string)
 			oracle.Logs["operator.decision#bare"] = parityBoardLogExpect{
-				Key:      "operator.decision#bare",
-				TimeNano: ns,
-				Phase:    "",
-				SpanID:   "",
+				Key:          "operator.decision#bare",
+				TimeNano:     ns,
+				Phase:        "",
+				SpanID:       "",
+				ExpectedText: &dText,
 			}
 		case "review.round":
 			ph := curPhase[item]
@@ -554,6 +565,7 @@ func expectedHostArchForOracle() string {
 type parityOpts struct {
 	GoRoundID    string
 	SkillVersion string
+	CaptureMode  string // "metadata" or "full"
 	Allow        *parityAllowlist
 	BoardOracle  *parityBoardOracle
 	CheckSection string // "", "resources", "topology", "all"
@@ -1288,8 +1300,43 @@ func compareParity(pyReqs, goReqs []parityRequest, opts parityOpts) []string {
 		}
 
 		var waiveLogAttrs map[string]bool
-		if opts.Allow != nil && len(opts.Allow.boardLogWaivedAttrs) > 0 {
-			waiveLogAttrs = opts.Allow.boardLogWaivedAttrs
+		if opts.CaptureMode == "full" && opts.Allow != nil && opts.Allow.allowBoardLogText {
+			if evName == "operator.question" && opts.Allow.boardLogWaivedAttrs["operator.question.text"] {
+				waiveLogAttrs = map[string]bool{"operator.question.text": true}
+				if opts.BoardOracle != nil {
+					if exp, ok := opts.BoardOracle.Logs[k]; ok && exp.ExpectedText != nil {
+						gotText := otelAttrStr(gAttrs, "operator.question.text")
+						if _, hasAttr := gAttrs["operator.question.text"]; !hasAttr || gotText != *exp.ExpectedText {
+							diffs = append(diffs, fmt.Sprintf("go board log %q operator.question.text = %q (present=%v), want board/events.jsonl data.question %q", k, gotText, hasAttr, *exp.ExpectedText))
+						}
+					}
+				}
+			} else if evName == "operator.decision" && k != "operator.decision#bare" && opts.Allow.boardLogWaivedAttrs["operator.decision.text"] {
+				waiveLogAttrs = map[string]bool{"operator.decision.text": true}
+				if opts.BoardOracle != nil {
+					if exp, ok := opts.BoardOracle.Logs[k]; ok && exp.ExpectedText != nil {
+						gotText := otelAttrStr(gAttrs, "operator.decision.text")
+						if _, hasAttr := gAttrs["operator.decision.text"]; !hasAttr || gotText != *exp.ExpectedText {
+							diffs = append(diffs, fmt.Sprintf("go board log %q operator.decision.text = %q (present=%v), want board/events.jsonl data.answer %q", k, gotText, hasAttr, *exp.ExpectedText))
+						}
+					}
+				}
+			} else if k == "operator.decision#bare" && opts.BoardOracle != nil {
+				// Bare decision logs are never waived: verify against both 0.6.0 Python (via compareAttrMaps below) and data.decision.
+				if exp, ok := opts.BoardOracle.Logs[k]; ok && exp.ExpectedText != nil {
+					gotText := otelAttrStr(gAttrs, "operator.decision.text")
+					if _, hasAttr := gAttrs["operator.decision.text"]; !hasAttr || gotText != *exp.ExpectedText {
+						diffs = append(diffs, fmt.Sprintf("go bare decision log %q operator.decision.text = %q (present=%v), want board/events.jsonl data.decision %q", k, gotText, hasAttr, *exp.ExpectedText))
+					}
+				}
+			}
+		} else if opts.CaptureMode != "full" {
+			// In metadata capture, neither text attribute is ever waived and both must stay absent.
+			for _, attrKey := range []string{"operator.question.text", "operator.decision.text"} {
+				if v, leaked := gAttrs[attrKey]; leaked {
+					diffs = append(diffs, fmt.Sprintf("metadata capture leaked %s on log %q: %v", attrKey, k, v))
+				}
+			}
 		}
 		diffs = append(diffs, compareAttrMaps("log "+k, pAttrs, gAttrs, waiveLogAttrs)...)
 	}
@@ -1682,6 +1729,7 @@ func TestOtelDocs_R8_AC1_ResourceAndScopeParity(t *testing.T) {
 			diffs := compareParity(pyReqs, goReqs, parityOpts{
 				GoRoundID:    goRID,
 				SkillVersion: skillVer,
+				CaptureMode:  mode,
 				Allow:        allow,
 				BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
 				CheckSection: "resources",
@@ -1706,6 +1754,7 @@ func TestOtelDocs_R8_AC2_NamesTopologyAndSpanIDs(t *testing.T) {
 			diffs := compareParity(pyReqs, goReqs, parityOpts{
 				GoRoundID:    goRID,
 				SkillVersion: skillVer,
+				CaptureMode:  mode,
 				Allow:        allow,
 				BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
 				CheckSection: "topology",
@@ -1730,6 +1779,7 @@ func TestOtelDocs_R8_AC3_RecordParity(t *testing.T) {
 			diffs := compareParity(pyReqs, goReqs, parityOpts{
 				GoRoundID:    goRID,
 				SkillVersion: skillVer,
+				CaptureMode:  mode,
 				Allow:        allow,
 				BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
 				CheckSection: "all",
@@ -1747,18 +1797,32 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 	skillVer := readRepoSkillVersion(t)
 	eventsPath := filepath.Join(tdDir, "round", "board", "events.jsonl")
 
-	pyReqs := loadParityBaseline(t, filepath.Join(tdDir, "python-0.6.0", "metadata.json"))
-	goReqs, goRID := runGoParityRound(t, "metadata")
-	opts := parityOpts{
-		GoRoundID:    goRID,
+	pyMetaReqs := loadParityBaseline(t, filepath.Join(tdDir, "python-0.6.0", "metadata.json"))
+	goMetaReqs, goMetaRID := runGoParityRound(t, "metadata")
+	metaOpts := parityOpts{
+		GoRoundID:    goMetaRID,
 		SkillVersion: skillVer,
+		CaptureMode:  "metadata",
 		Allow:        allow,
-		BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
+		BoardOracle:  buildParityBoardOracle(t, eventsPath, goMetaRID),
 		CheckSection: "all",
 	}
-
-	if baseDiffs := compareParity(pyReqs, goReqs, opts); len(baseDiffs) > 0 {
+	if baseDiffs := compareParity(pyMetaReqs, goMetaReqs, metaOpts); len(baseDiffs) > 0 {
 		t.Fatalf("clean metadata baseline must pass before mutation checks, got:\n%s", strings.Join(baseDiffs, "\n"))
+	}
+
+	pyFullReqs := loadParityBaseline(t, filepath.Join(tdDir, "python-0.6.0", "full.json"))
+	goFullReqs, goFullRID := runGoParityRound(t, "full")
+	fullOpts := parityOpts{
+		GoRoundID:    goFullRID,
+		SkillVersion: skillVer,
+		CaptureMode:  "full",
+		Allow:        allow,
+		BoardOracle:  buildParityBoardOracle(t, eventsPath, goFullRID),
+		CheckSection: "all",
+	}
+	if baseDiffs := compareParity(pyFullReqs, goFullReqs, fullOpts); len(baseDiffs) > 0 {
+		t.Fatalf("clean full baseline must pass before mutation checks, got:\n%s", strings.Join(baseDiffs, "\n"))
 	}
 
 	setAttr := func(obj map[string]any, key string, val map[string]any) bool {
@@ -1772,14 +1836,21 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		}
 		return false
 	}
+	appendAttr := func(obj map[string]any, key string, val map[string]any) bool {
+		list, _ := obj["attributes"].([]any)
+		obj["attributes"] = append(list, map[string]any{"key": key, "value": val})
+		return true
+	}
 
 	cases := []struct {
 		name       string
+		mode       string // "metadata" or "full"
 		mutate     func([]parityRequest) bool
 		wantNeedle string
 	}{
 		{
 			name: "span-attr-lock-outcome",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, sp := range extractParitySignals(reqs).spans {
 					if strField(sp, "name") == "lock.run" {
@@ -1792,6 +1863,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "drop-agent-compaction",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, r := range reqs {
 					rss, _ := r.Body["resourceSpans"].([]any)
@@ -1824,6 +1896,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "resource-sdk-name",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, r := range reqs {
 					for _, top := range []string{"resourceSpans", "resourceLogs", "resourceMetrics"} {
@@ -1843,6 +1916,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "lock-run-start-timestamp",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, sp := range extractParitySignals(reqs).spans {
 					if strField(sp, "name") == "lock.run" {
@@ -1856,6 +1930,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "asInt-to-asDouble",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, m := range extractParitySignals(reqs).metrics {
 					if strField(m, "name") == "factory.agents" {
@@ -1875,6 +1950,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "item-phase-time-and-entry-seen",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, sp := range extractParitySignals(reqs).spans {
 					if strField(sp, "name") == "item.phase" {
@@ -1889,6 +1965,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "operator-decision-wait-seconds",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, lr := range extractParitySignals(reqs).logs {
 					am := telemetrytest.AttrMap(lr["attributes"])
@@ -1902,6 +1979,7 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 		},
 		{
 			name: "review-finding-resolution-seconds",
+			mode: "metadata",
 			mutate: func(reqs []parityRequest) bool {
 				for _, lr := range extractParitySignals(reqs).logs {
 					am := telemetrytest.AttrMap(lr["attributes"])
@@ -1913,15 +1991,89 @@ func TestOtelDocs_R8_AC4_UnlistedDifferenceFails(t *testing.T) {
 			},
 			wantNeedle: "review.finding.resolution_seconds",
 		},
+		{
+			name: "full-operator-question-text",
+			mode: "full",
+			mutate: func(reqs []parityRequest) bool {
+				for _, lr := range extractParitySignals(reqs).logs {
+					am := telemetrytest.AttrMap(lr["attributes"])
+					if otelAttrStr(am, "event.name") == "operator.question" && otelAttrStr(am, "operator.question.number") == "1" {
+						return setAttr(lr, "operator.question.text", map[string]any{"stringValue": "corrupted question"})
+					}
+				}
+				return false
+			},
+			wantNeedle: "operator.question.text",
+		},
+		{
+			name: "full-answered-operator-decision-text",
+			mode: "full",
+			mutate: func(reqs []parityRequest) bool {
+				for _, lr := range extractParitySignals(reqs).logs {
+					am := telemetrytest.AttrMap(lr["attributes"])
+					if otelAttrStr(am, "event.name") == "operator.decision" && otelAttrStr(am, "operator.question.number") == "1" {
+						return setAttr(lr, "operator.decision.text", map[string]any{"stringValue": "corrupted answer"})
+					}
+				}
+				return false
+			},
+			wantNeedle: "operator.decision.text",
+		},
+		{
+			name: "full-bare-decision-text",
+			mode: "full",
+			mutate: func(reqs []parityRequest) bool {
+				for _, lr := range extractParitySignals(reqs).logs {
+					am := telemetrytest.AttrMap(lr["attributes"])
+					if otelAttrStr(am, "event.name") == "operator.decision" && otelAttrStr(am, "operator.question.number") == "" {
+						return setAttr(lr, "operator.decision.text", map[string]any{"stringValue": "corrupted bare decision"})
+					}
+				}
+				return false
+			},
+			wantNeedle: "operator.decision.text",
+		},
+		{
+			name: "metadata-leak-operator-question-text",
+			mode: "metadata",
+			mutate: func(reqs []parityRequest) bool {
+				for _, lr := range extractParitySignals(reqs).logs {
+					am := telemetrytest.AttrMap(lr["attributes"])
+					if otelAttrStr(am, "event.name") == "operator.question" && otelAttrStr(am, "operator.question.number") == "1" {
+						return appendAttr(lr, "operator.question.text", map[string]any{"stringValue": "Which format?"})
+					}
+				}
+				return false
+			},
+			wantNeedle: "operator.question.text",
+		},
+		{
+			name: "metadata-leak-operator-decision-text",
+			mode: "metadata",
+			mutate: func(reqs []parityRequest) bool {
+				for _, lr := range extractParitySignals(reqs).logs {
+					am := telemetrytest.AttrMap(lr["attributes"])
+					if otelAttrStr(am, "event.name") == "operator.decision" && otelAttrStr(am, "operator.question.number") == "1" {
+						return appendAttr(lr, "operator.decision.text", map[string]any{"stringValue": "A"})
+					}
+				}
+				return false
+			},
+			wantNeedle: "operator.decision.text",
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cloned := deepCloneRequests(t, goReqs)
+			pyBase, goBase, opts := pyMetaReqs, goMetaReqs, metaOpts
+			if tc.mode == "full" {
+				pyBase, goBase, opts = pyFullReqs, goFullReqs, fullOpts
+			}
+			cloned := deepCloneRequests(t, goBase)
 			if !tc.mutate(cloned) {
 				t.Fatalf("mutation %s did not apply", tc.name)
 			}
-			diffs := compareParity(pyReqs, cloned, opts)
+			diffs := compareParity(pyBase, cloned, opts)
 			if len(diffs) == 0 {
 				t.Fatalf("mutation %s passed compareParity unexpectedly", tc.name)
 			}
@@ -1955,21 +2107,26 @@ func TestOtelDocs_R8_AC5_OfflineNoPython(t *testing.T) {
 		}
 	}
 
-	// Offline parity run scoped to metadata capture while Question 3 is open.
+	// Offline parity run across both metadata and full captures completely in Go.
 	tdDir := parityTestdataDir(t)
 	allow := loadParityAllowlist(t, filepath.Join(tdDir, "allowed-diffs.json"))
 	skillVer := readRepoSkillVersion(t)
 	eventsPath := filepath.Join(tdDir, "round", "board", "events.jsonl")
-	pyReqs := loadParityBaseline(t, filepath.Join(tdDir, "python-0.6.0", "metadata.json"))
-	goReqs, goRID := runGoParityRound(t, "metadata")
-	diffs := compareParity(pyReqs, goReqs, parityOpts{
-		GoRoundID:    goRID,
-		SkillVersion: skillVer,
-		Allow:        allow,
-		BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
-		CheckSection: "all",
-	})
-	if len(diffs) > 0 {
-		t.Errorf("offline metadata parity diffs (%d):\n%s", len(diffs), strings.Join(diffs, "\n"))
+	for _, mode := range []string{"metadata", "full"} {
+		t.Run(mode, func(t *testing.T) {
+			pyReqs := loadParityBaseline(t, filepath.Join(tdDir, "python-0.6.0", mode+".json"))
+			goReqs, goRID := runGoParityRound(t, mode)
+			diffs := compareParity(pyReqs, goReqs, parityOpts{
+				GoRoundID:    goRID,
+				SkillVersion: skillVer,
+				CaptureMode:  mode,
+				Allow:        allow,
+				BoardOracle:  buildParityBoardOracle(t, eventsPath, goRID),
+				CheckSection: "all",
+			})
+			if len(diffs) > 0 {
+				t.Errorf("offline %s parity diffs (%d):\n%s", mode, len(diffs), strings.Join(diffs, "\n"))
+			}
+		})
 	}
 }
