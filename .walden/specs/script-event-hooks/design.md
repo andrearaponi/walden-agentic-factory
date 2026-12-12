@@ -161,7 +161,7 @@ Revision `stale-telemetry-text` edits `.walden/specs/script-event-hooks/` only (
 
 All 121 acceptance criteria (`R1.AC1` to `R15.AC7`) are proven by fast, deterministic, offline Go tests with zero Python dependency:
 - **Existing Go unit/integration tests reused directly:**
-  - `internal/lock` (`TestLock_R1_AC*`, `R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`) covering `R13.AC1` to `R13.AC16`, `R15.AC1` to `R15.AC7`, and lock-level `R3`/`R4` spool emission.
+  - `internal/lock` (`TestLock_R4_AC*`, `R5_AC*`, `R6_AC*`, `R7_AC*`) and `internal/cli` (`TestLock_R1_AC3_` in `internal/cli/lock_test.go`) covering `R13.AC1` to `R13.AC16`, `R15.AC1` to `R15.AC7`, and lock-level `R3`/`R4` spool emission.
   - `internal/checks` (`TestChecks_R8_*`), `internal/cli` (`TestChecks_R8_AC1_ApproveDisabled`, `TestChecks_R8_AC2_ApproveTelemetrySpans`, `TestChecks_R8_AC3_ApproveRejectedNoSpan`, `TestChecks_R8_AC6_ApproveUnwritable`), `internal/notify` (`TestNotify_R6_*`), `internal/agents` (`TestAgents_R6_*`), and `internal/closing` (`TestClose_R6_*`) covering command-level hook behavior and `R9.AC4` and `R9.AC6` to `R9.AC8`.
 - **Feature Go tests (`internal/telemetry/commits` and `internal/cli`):**
   - `internal/telemetry/commits/commits_test.go` (`TestHooks_R11_AC1_` to `TestHooks_R11_AC13_`, `TestHooks_R12_AC1_` to `TestHooks_R12_AC4_`, `TestHooks_R14_AC2_`, `TestHooks_CommitsNoOpAndSymlinkGuard`, `TestHooks_CommitsBatchAndEdgeGuards`): tests real isolated git worktrees (bare `origin` in `t.TempDir()`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, explicit `GIT_COMMITTER_DATE`) through `telemetry.ExportPass` against `telemetrytest.Collector`.
@@ -175,7 +175,7 @@ Mode: **review of the drafted design** (revision `stale-telemetry-text`). Langua
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
 | `R1.AC1` | unset, empty-env-over-`factory.env`, `OTEL_SDK_DISABLED=true` (both absent and pre-existing `state/telemetry/`); run all 6 hooked commands + enabled contrast | `state/telemetry/` snapshot before/after | absent stays absent and existing stays identical while disabled; enabled contrast writes spool | example | inner loop | none |
-| `R1.AC2` | stand-in `bin/factory` recording calls (`hooks_telemetry_test.go#installStandinTelemetry`); run all 6 hooked commands disabled, then all 6 enabled (`TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled`) | stand-in call log + spool counts | 0 calls disabled; 0 `--emit`/`--now` calls and only `telemetry export --final` enabled, with all 6 spool records written | example | inner loop | none |
+| `R1.AC2` | stand-in `bin/factory` recording calls (`hooks_telemetry_test.go#installStandinTelemetry`); run all 6 hooked commands (using `agents add`, not `agents up`) disabled, then all 6 enabled (`TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled`) | stand-in call log + spool counts | 0 calls disabled; 0 `--emit`/`--now` calls and only `telemetry export --final` enabled, with all 6 spool records written | example | inner loop | none |
 | `R1.AC3` | run Go test suites of all 6 hooked commands with `OTEL_*` unset | `go test` exit status | all pass with exit 0 | example | inner loop | none |
 | `R2.AC1` | stand-in `bin/factory`; run all 6 hooked commands enabled, then `factory telemetry export` (`TestHooks_R2_AC1_AllSixExportThroughTelemetryExport`) | collector requests; stand-in call log | every span/log received; 0 `--emit`/`--now` calls | example | inner loop | none |
 | `R2.AC2` | factory without `state/telemetry/`; run `factory lock` enabled + `export` | `state/telemetry/` + collector spans | directory created; 1 `lock.run` span received | example | inner loop | none |
@@ -272,8 +272,8 @@ Mode: **review of the drafted design** (revision `stale-telemetry-text`). Langua
 | `R13.AC1` | `internal/lock#TestLock_R4_AC8_` (`--timeout 1 --poll 30`) | exit; elapsed | `75`; within 1s of limit | example | inner loop | none |
 | `R13.AC2` | `internal/lock#TestLock_R4_AC8_` (command marker absent) | marker file | absent | example | inner loop | none |
 | `R13.AC3` | `internal/lock#TestLock_R4_AC9_` (holder releases before timeout) | exit; marker | `0`; created | example | inner loop | none |
-| `R13.AC4` | `internal/lock#TestLock_R1_AC3_` (invalid `--timeout`/`--poll`) | exit; holder lock | `2`; untouched | example | inner loop | none |
-| `R13.AC5` | `internal/lock#TestLock_R1_AC3_` | stderr | `^with-lock: .*<option>` | example | inner loop | none |
+| `R13.AC4` | `internal/cli#TestLock_R1_AC3_` (invalid `--timeout`/`--poll`) | exit; holder lock | `2`; untouched | example | inner loop | none |
+| `R13.AC5` | `internal/cli#TestLock_R1_AC3_` | stderr | `^with-lock: .*<option>` | example | inner loop | none |
 | `R13.AC6` | `internal/lock#TestLock_R5_AC2_` (`--run-timeout` stops group) | exit; child pid | `124`; dead | example | inner loop | none |
 | `R13.AC7` | `internal/lock#TestLock_R5_AC2_` (post hook checks child pid) | post hook report | child dead before post hook | example | inner loop | none |
 | `R13.AC8` | `internal/lock#TestLock_R5_AC2_` (`SIGTERM`-ignoring child) | exit; child pid | `124`; `SIGKILL`ed after 5s | example | inner loop | none |
@@ -322,7 +322,7 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R10` | `internal/telemetry#DerivedMetrics` (`factory.lock.wait.duration`, `factory.lock.held.duration`); `TestHooks_R10_AC*` |
 | `R11` | `internal/telemetry/commits` (`Source` `Order=15`, `commits.txt`, `board/events.jsonl` item/holder, first-parent ownership, `0x1e`-safe parser); `TestHooks_R11_AC*` |
 | `R12` | `internal/telemetry/commits` -> `pass.PostDerivedMetrics` (`factory.code.lines_added`, `_deleted`, `files_changed`); `TestHooks_R12_AC*` |
-| `R13` | `internal/lock` (`factory-lock` limits and orphan process group guard); `internal/lock#TestLock_R1_AC3_`, `R4_AC8_`, `R4_AC9_`, `R5_AC*`, `R6_AC4_`, `R6_AC8_` |
+| `R13` | `internal/lock` and `internal/cli/lock.go` (`factory-lock` limits and orphan process group guard); `internal/cli#TestLock_R1_AC3_`, `internal/lock#TestLock_R4_AC8_`, `R4_AC9_`, `R5_AC*`, `R6_AC4_`, `R6_AC8_` |
 | `R14` | `factory.item.id` on `lock.run`, `lock.incident`, `walden.approve`, `delivery.preflight`, `factory.git.commit` (and omitted on round records); `TestHooks_R14_AC*` |
 | `R15` | `internal/lock` (`factory-lock` FIFO wait queue and 0.5.0 interop); `internal/lock#TestLock_R4_AC1_` to `R4_AC10_` |
 | `NFR1` | Go standard library only (`go.mod` zero `require`, Bash 3.2 only for product hooks), `gofmt`, `go vet`, `GOOS=darwin go build`, `tests/lint.sh` |
