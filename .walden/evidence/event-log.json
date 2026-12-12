@@ -477,6 +477,122 @@
       "result": "passed",
       "verified_at": "2026-12-12T07:34:10Z"
     },
+    "12": {
+      "task_fingerprint": "sha256:0b40a65e8839e67b9aafe6fb8fc94b1a9862a0d8b7ca698a414766a2d29afc9c",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:3a924b33db12c4e97a5955673339c5c0b94211dcfc82f167c772121c2c2ed793"
+      },
+      "requirements_fingerprint": "sha256:102c00c553deef77003a0368885445c9481ade1ea98ea0b162529e87181eb94d",
+      "design_fingerprint": "sha256:9f339c64b0bf845bafca5597fb8a8720587a373b4d6ee2a5cc3871cbe9001062",
+      "tasks_fingerprint": "sha256:1a643317c0f026127991970311e7a4900bd4d88938fc8dcc432bf9aa2d5726e3",
+      "code_identity": "sha256:3a924b33db12c4e97a5955673339c5c0b94211dcfc82f167c772121c2c2ed793",
+      "tree": {
+        "commit": "14d648be49909b2e0b488a2cb72e1d1a45a617d6",
+        "paths": {
+          "internal/board/check_test.go": "100644:69d185e739a0894aa4a2246c22b778b50d57ca57",
+          "internal/board/state.go": "100644:5caec84ba32f07464c40f3bf40df9db1e84c43ca",
+          "internal/board/state_test.go": "100644:32bd6922e76325bd8c19e9e20891bf6402b2e7c8",
+          "internal/board/types.go": "100644:fe9fcbf66795897613e573798f71d354dbedbbee",
+          "internal/board/types_test.go": "100644:e315ed0e9efb03120197c34f11d6f98ee6314b23"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:9a9bfe64bd17473563b392b9c3a912f50ef24dd3be476b592dc3db63de498878",
+          "C6": "sha256:a4034e961d8818f6316ec17c9a17b7dc772de20bb58ed5140a1f21d6768b2733",
+          "NFR1": "sha256:37535edc71ebdf5936af09926981bfe9886ea1b980bd9559fc1b9339b3bf9838",
+          "R4.AC10": "sha256:9f2e66116e10e4fa8acde119807f87841a42f98b6c69827254368e0224c0f164",
+          "R5.AC13": "sha256:3542430312c8df0ae77d5e14a7f502ec0d37fbae7c36b7d9d18f1be29772678b",
+          "R5.AC14": "sha256:4308ad01a63b8c614c53aeb3d516883dc657de3c62dd920e24b2f9101e9df435",
+          "R7.AC11": "sha256:d22603a6a11e1f39f0c52d19207c1d1071309664448073e52aad27972d010f28"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R4_AC10_VerifyRoundStep$",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9bc8f1c885e248b80b677561021b9d8017479b5ae41c0620591f88bf33613dfe",
+          "duration_ms": 471
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R5_AC13_DoneVerify$",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:cb378c1f798dd13a5f481cef2d66d27cddad80a58f1b0a342b4d8d84d938433b",
+          "duration_ms": 492
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R5_AC14_ReviewRefusedOnVerify$",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7c55842a9015b444ade7efd6deda73dd3a801021562394c50473a1030be9b544",
+          "duration_ms": 444
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-count=1",
+            "-v",
+            "-run",
+            "^TestEventLog_R7_AC11_VerifyIndependentOfIntegration$",
+            "./internal/board"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5c3e4c9e0d9fb8f3af724562ae84e83061cb8f5cd820fb017266ee078a1f5db7",
+          "duration_ms": 464
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -Fq '{name: \"verify\", round: true}' internal/board/types.go || { echo 'verify missing from internal/board/types.go'; exit 1; }; go test -count=1 -v -run '^TestEventLog_NFR1_BoardImports$' ./internal/board \u0026\u0026 out=$(gofmt -l internal/board) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/board \u0026\u0026 echo 'event-log verify: imports, gofmt and go vet clean'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:223b6ddb673491c4bca1402f43a10f0304fb35e0532e38e4716a2ec081aa9d11",
+          "duration_ms": 839
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T12:56:51Z"
+    },
     "2": {
       "task_fingerprint": "sha256:717c687e03d5cb076ae0a6ac5122facd00bed94205e920eaca79f861a36e632c",
       "task_fingerprint_scheme": "walden/task-definition/v2",
