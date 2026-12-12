@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-12T00:05:35Z
-last_modified: 2026-12-12T00:05:35Z
+last_modified: 2026-12-12T01:26:24Z
 approved_fingerprint: sha256:60b83b7d7194f19520c7b93f606cdc8c95bf608a01e5cc3833c1a7401a4336bb
 source_design_approved_at: 2026-12-11T23:10:56Z
 source_design_fingerprint: sha256:dfc36ecff4867ac140eb037c44ca6e72e985706b091f52fd6aaf9d5c12c54397
@@ -290,7 +290,7 @@ Conventions of every task below:
       expect_output: "internal/checks: gofmt and go vet clean"
       covers: ["C1"]
 
-- [ ] 10. Switch `factory-checks` telemetry and preflight tests to `internal/telemetry` and generic helper script names (revision `telemetry-out`)
+- [x] 10. Switch `factory-checks` telemetry and preflight tests to `internal/telemetry` and generic helper script names (revision `telemetry-out`)
   - Requirements: `R3.AC4`, `R8.AC2`, `R8.AC4`, `C6`
   - Design: Architecture (revision `telemetry-out`), Verification Plan, Testability Matrix (`R3.AC4`, `R8.AC2`, `R8.AC4`)
   - Notes: Update `internal/checks/preflight_test.go` (`TestChecks_R3_AC4_BinScriptTokenAndSkillExceptions` and `TestChecks_R3_AC4_SkillRepoWithoutFactoryInit`) replacing removed telemetry script example names with generic `tool.sh` (`bin/tool.sh`, `scripts/tool.sh`, `combined-tool.sh`, `sbin/tool.sh.old`, `<factory>/bin/tool.sh`) alongside `bin/factory` and `bin/helper.sh`. Update `internal/checks/telemetry_test.go` (`TestChecks_Telemetry_EmitAndSpoolContract`, `R8.AC4`) to validate spool lines with `internal/telemetry.ParseLine` and `internal/telemetry.ExportPass` (`Options.Sources: []telemetry.Source{}`) against `telemetrytest.NewCollector(t)`. Update `internal/cli/approve_checks_test.go` (`TestChecks_R8_AC2_ApproveTelemetrySpans`, carrying round 0 finding 0.4) to validate every emitted `walden.approve` spool line with `internal/telemetry.ParseLine`. Update `internal/cli/checks_test.go` (`TestChecks_EndToEnd_Binary`) to replace the `python3 -B` spool check with `internal/telemetry.ParseLine`. Mark any `time.(Second|Minute|Hour)` literal with `// clock-bound`.

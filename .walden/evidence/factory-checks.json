@@ -107,6 +107,80 @@
       "result": "passed",
       "verified_at": "2026-12-11T10:23:12Z"
     },
+    "10": {
+      "task_fingerprint": "sha256:c54b7e17d0ab6cce727e291351255926441dbcf0bca768ddeed09dce2c0d931d",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:32104ad63e402cfaaf828cecd50021b10dc5a700edb9fd4d28a8b52538afc57c"
+      },
+      "requirements_fingerprint": "sha256:e4852ed002269e1102c178c4c0cff9924c44bc2c42e83e4f3b9c00c65644e5eb",
+      "design_fingerprint": "sha256:dfc36ecff4867ac140eb037c44ca6e72e985706b091f52fd6aaf9d5c12c54397",
+      "tasks_fingerprint": "sha256:60b83b7d7194f19520c7b93f606cdc8c95bf608a01e5cc3833c1a7401a4336bb",
+      "code_identity": "sha256:32104ad63e402cfaaf828cecd50021b10dc5a700edb9fd4d28a8b52538afc57c",
+      "tree": {
+        "commit": "f07280f7aadb12213a26677c99c2821d8714a734",
+        "paths": {
+          "internal/checks/preflight_test.go": "100644:a07d6c912ee96f073c81e11a7d186fc2e7e66def",
+          "internal/checks/telemetry_test.go": "100644:7d52e728587a1cc85cf2df67300560c937de2e20",
+          "internal/cli/approve_checks_test.go": "100644:b55e9a473e990bfa4ab8888d5a6188994a7cd904",
+          "internal/cli/checks_test.go": "100644:9547250c025bc5de152890bcf229f63ab85da6ec"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C6": "sha256:45a55789f2c62ce47aa4a02b1d326b1dc910459379a071597bf2feb6b75540ec",
+          "R3.AC4": "sha256:c62958a20b530c21a104fdbe58a8fa51e1df31e004340fb61ecf8ccebfbc741a",
+          "R8.AC2": "sha256:9afbc7069e497179df935e5e73ce1d9fd9066c7f19aebb700f87f6aa49451eca",
+          "R8.AC4": "sha256:b92eadba502e4a67b74d884132218ab1275f27408b967ee80a6054719c6bc9d0"
+        }
+      },
+      "profile": {
+        "platform": "linux/amd64",
+        "walden": "v0.16.1"
+      },
+      "steps": [
+        {
+          "command": [
+            "sh",
+            "-c",
+            "if grep -rnE 'python3|telemetry_record|telemetry[.]py' internal/checks/preflight_test.go internal/checks/telemetry_test.go internal/cli/approve_checks_test.go internal/cli/checks_test.go; then exit 1; fi; grep -q 'telemetry\\.ParseLine' internal/checks/telemetry_test.go \u0026\u0026 grep -q 'Sources:' internal/checks/telemetry_test.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/cli/approve_checks_test.go \u0026\u0026 grep -q 'telemetry\\.ParseLine' internal/cli/checks_test.go \u0026\u0026 echo 'factory-checks tests switched to internal/telemetry'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:5a763edef9852ed8f353ba5f61eaae0b10675cc3450d79d854f1549d3f7000c3",
+          "duration_ms": 7
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "! grep -qE 'python3|telemetry_record|telemetry[.]py' internal/checks/preflight_test.go internal/checks/telemetry_test.go || exit 1; go test -count=1 -v -run '^(TestChecks_R3_AC4_|TestChecks_Telemetry_EmitAndSpoolContract$|TestChecks_R8_AC4_)' ./internal/checks \u0026\u0026 echo 'internal/checks telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:0c3b17f38489649bfe98c75f5415d4fe489e14a43cd967413c9252a33265267c",
+          "duration_ms": 676
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "grep -q 'telemetry\\.ParseLine' internal/cli/approve_checks_test.go \u0026\u0026 ! grep -q 'telemetry_record' internal/cli/checks_test.go || exit 1; go test -count=1 -v -run '^(TestChecks_R8_AC2_ApproveTelemetrySpans$|TestChecks_EndToEnd_Binary$)' ./internal/cli \u0026\u0026 out=$(gofmt -l internal/checks internal/cli) \u0026\u0026 [ -z \"$out\" ] \u0026\u0026 go vet ./internal/checks ./internal/cli \u0026\u0026 echo 'factory-checks CLI telemetry-out proofs: pass'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f228a2979bad0654c025e08570138accc860ff4f32e8638e2fe3b9c68e6cfba1",
+          "duration_ms": 2962
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-12T01:26:24Z"
+    },
     "2": {
       "task_fingerprint": "sha256:4b3aa45ff1bf5058083a2ee6ef37c60df4fe9dfd873b0424f8a4d0eddbd75233",
       "task_fingerprint_scheme": "walden/task-definition/v2",
