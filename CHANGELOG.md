@@ -8,6 +8,10 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [0.8.0] - 2026-12-12
 
+### Added
+
+- A round step `verify` for the final verify, alongside `integration` and `test`. It renders `board/step@verify.md` for `bin/factory show --step verify`, accepts release-branch commits descending from `_integration` `HEAD`, and wakes the assistant's `bin/factory wait` when `verify` closes. Updated `assets/factory/roles/orchestrator.md` for `--step verify`.
+
 ### Changed
 
 - `bin/factory serve` now supports `--detach` and `--stop`. `bin/factory agents up` starts `bin/factory serve --detach` instead of `bin/factory telemetry daemon`, whether telemetry is enabled or disabled. `bin/factory close` stops `serve` in both modes, and `bin/factory status` reports whether `serve` is running in plain text output while keeping `--json` format 1 unchanged. Updated `SKILL.md`, `references/running.md`, `README.md`, and `assets/factory/PLAN.md` to document the `serve` lifecycle.
