@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"math"
 	"os"
 	"os/signal"
@@ -17,12 +18,14 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"serve"},
-		Usage:   "serve [--interval <seconds>] [--sample-interval <seconds>] [--stall <minutes>] [--question-age <minutes>] [--merge-age <minutes>] [--factory <folder>]",
-		Help:    "Run the telemetry export loop and operator watches in the foreground.",
+		Usage:   "serve [--detach | --stop] [--interval <seconds>] [--sample-interval <seconds>] [--stall <minutes>] [--question-age <minutes>] [--merge-age <minutes>] [--factory <folder>]",
+		Help:    "Run the telemetry export loop and operator watches (foreground by default, --detach for background, --stop to stop).",
 		Roles:   []string{assistant},
 		Example: `factory serve`,
 		Args:    [2]int{0, 0},
 		Flags: func(fs *flag.FlagSet) {
+			fs.Bool("detach", false, "start factory serve detached in the background")
+			fs.Bool("stop", false, "stop the running factory serve process")
 			options(fs,
 				"interval", "seconds between telemetry export cycles (default 5)",
 				"sample-interval", "seconds between live telemetry samples (default 60)",
@@ -87,12 +90,70 @@ func parseServeConfig(c *Context) (serve.Config, error) {
 }
 
 func runServe(c *Context) error {
-	cfg, err := parseServeConfig(c)
-	if err != nil {
-		return err
+	stop := flagBoolVal(c.Flags, "stop")
+	detach := flagBoolVal(c.Flags, "detach")
+	if stop {
+		if detach {
+			return Wrong("--stop cannot be combined with --detach")
+		}
+		for _, opt := range []string{"interval", "sample-interval", "stall", "question-age", "merge-age"} {
+			if c.given(opt) {
+				return Wrong("--stop cannot be combined with --%s", opt)
+			}
+		}
 	}
+
+	var cfg serve.Config
+	if !stop {
+		var err error
+		cfg, err = parseServeConfig(c)
+		if err != nil {
+			return err
+		}
+	}
+
 	if err := c.caller("serve"); err != nil {
 		return err
+	}
+
+	if stop {
+		out, err := serve.Stop(context.Background(), c.Factory, serve.StopOptions{
+			Now:   c.Env.Now,
+			After: c.Env.After,
+		})
+		if err != nil {
+			return Refuse("factory serve: %v", err)
+		}
+		if out != "" {
+			_, _ = fmt.Fprint(c.Env.Stdout, out)
+		}
+		return nil
+	}
+
+	if detach {
+		exe := ""
+		if c.Env.Exe != "" {
+			if info, statErr := os.Stat(c.Env.Exe); statErr == nil && !info.IsDir() {
+				exe = c.Env.Exe
+			}
+		}
+		out, err := serve.StartDetached(context.Background(), serve.StartOptions{
+			Config:     cfg,
+			Now:        c.Env.Now,
+			After:      c.Env.After,
+			Executable: exe,
+		})
+		if err != nil {
+			var daemon *serve.DaemonRunningError
+			if errors.As(err, &daemon) {
+				return Refuse("%v", err)
+			}
+			return Refuse("factory serve: %v", err)
+		}
+		if out != "" {
+			_, _ = fmt.Fprint(c.Env.Stdout, out)
+		}
+		return nil
 	}
 
 	signals := c.Env.Signals
@@ -103,7 +164,7 @@ func runServe(c *Context) error {
 		signals = own
 	}
 
-	err = serve.Run(context.Background(), cfg, serve.Deps{
+	err := serve.Run(context.Background(), cfg, serve.Deps{
 		Now:     c.Env.Now,
 		After:   c.Env.After,
 		Zone:    c.zone(),

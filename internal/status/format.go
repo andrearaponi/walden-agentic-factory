@@ -108,6 +108,12 @@ func FormatText(w io.Writer, res *Result) error {
 		}
 	}
 
+	if res.Serve != "" {
+		if _, err := fmt.Fprintln(w, res.Serve); err != nil {
+			return err
+		}
+	}
+
 	if res.Telemetry != "" {
 		if _, err := fmt.Fprintln(w, res.Telemetry); err != nil {
 			return err

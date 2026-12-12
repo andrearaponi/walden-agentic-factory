@@ -1,23 +1,32 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T23:10:57Z
-last_modified: 2026-12-11T23:10:57Z
-approved_fingerprint: sha256:f09df4b152efa9b6a2947887a54ba3baf88d8784829de0a60b2022cd4a21be87
-source_requirements_approved_at: 2026-12-11T21:29:14Z
-source_requirements_fingerprint: sha256:fe8e11aff36b576422c53406b1e3c4690c91802f0ba93ee12102210677131523
+approved_at: 2026-12-12T11:39:31Z
+last_modified: 2026-12-12T11:39:31Z
+approved_fingerprint: sha256:f44a8ad16dc5a9f087e2b17ecda7404b269e0908f8d777bf37687f54b73baf18
+source_requirements_approved_at: 2026-12-12T10:43:49Z
+source_requirements_fingerprint: sha256:397064e3b821e6a1b227682234eb80242f5d7362bdab9242ba88c531ba7241e7
 ---
 
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-04 -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-12, for the revision agents-up-serve -->
 
 ## Architecture
 
 This feature adds three internal Go packages (`internal/round`, `internal/status`, and `internal/web`), wires `factory status` and `factory view` into `internal/cli`, fixes `internal/herdr.CLI.Agents` to preserve `Agent.Status`, and adds `git.HeadCommit` in `internal/git`. It uses only the Go standard library (`go.mod` stays at Go 1.22 with zero `require` directives).
 
-**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removes the 17 Python telemetry and session-cost scripts and moves the exporter and daemon into `bin/factory` (`otel-core-and-exporter`, `factory-metrics-and-lifecycle`), keeping the `state/telemetry/{events.jsonl,cursors.json,daemon.lock,daemon.pid,last.json}` file formats read by `internal/status/telemetry.go` (`R4.AC4`–`R4.AC6`) unchanged. No code or test files of `internal/round`, `internal/status`, `internal/web`, or `internal/cli/status*`/`view*` change; the existing architecture, testability matrix, and proofs stand unchanged.
+**Revision `telemetry-out` (stage 4, 2026-12-11).** Stage 4 removed the Python telemetry scripts and moved the exporter and daemon into `bin/factory`, keeping the `state/telemetry/` file formats read by `internal/status/telemetry.go` (`R4.AC4`–`R4.AC6`) unchanged.
+
+**Revision `agents-up-serve` (2026-12-12).** Adds a strictly read-only `serve:` status line to `factory status` plain-text output whether telemetry is enabled or disabled (`R4.AC8`), while keeping `factory status --json` format 1 unchanged at its exact 13 top-level keys (`R4.AC7`, `C2`):
+- Files changed by item S:
+  - `internal/status/serve.go` (new): defines `readServeLine(factoryDir string) string`, opening `filepath.Join(factoryDir, "state", "serve.lock")` with `syscall.Open(..., syscall.O_RDONLY, 0)` (never `O_CREATE`, never creating `state/` or `state/serve.lock`). Returns `"serve: not running"` on `ENOENT`/`ENOTDIR`; otherwise loops `syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)` retrying `syscall.EINTR`: returns `"serve: not running"` after unlocking on `nil`, returns `"serve: running (pid <pid|unknown>)"` on `EWOULDBLOCK`/`EAGAIN` (parsing `state/serve.pid` as a strictly positive decimal integer, `> 0`, falling back to `"unknown"`), and returns `"serve: state cannot be read"` on any other open or flock error (`R4.AC8`). Probing directly mirrors `internal/status/telemetry.go#probeTelemetryDaemon` and avoids a Go import cycle because `internal/serve/run.go` already imports `internal/status`.
+  - `internal/status/status.go`: adds `Serve string` field to `Result` (leaving format 1 `Data` byte-identical with its 13 JSON keys); in `Read`, when `opts.WithTelemetry` (text mode) is true, populates `res.Serve = readServeLine(f.Dir)` unconditionally (both when telemetry is enabled and when disabled), while keeping `res.Telemetry` populated only when `f.TelemetryEnabled()` is true (`R4.AC4`, `R4.AC5`, `R4.AC8`).
+  - `internal/status/format.go`: in `FormatText`, prints `res.Serve` only when `res.Serve != ""` (matching `if res.Telemetry != ""` so direct callers with `WithTelemetry: false`, such as `TestStatus_R4_AC1_TextParityWithJSON`, emit no blank line), right after `== Last events` and before `res.Telemetry` / `== Attention`.
+  - `internal/status/attention_test.go` and `internal/cli/status_test.go`: add tests for `R4.AC8` (telemetry disabled & enabled; missing `state/`, unlocked `serve.lock`, held `serve.lock` with valid/missing/malformed `serve.pid`, unreadable `serve.lock`; strictly read-only folder snapshot) and extend `R4.AC7` to assert `--json` still emits the exact 13 keys with `serve.lock` held and unlocked.
+- **No shared modified files with other Queue items:** no other item in round `wf-r9` edits `internal/status/*` or `internal/cli/status_test.go`. (Shared files of item S with F, T, O, and R are listed in `factory-serve/design.md`.)
 
 ### Package layout and boundaries
 
@@ -358,7 +367,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 
 ### Testability Matrix
 
-**Mode:** review of the drafted design. **Language and tooling:** Go 1.22 (stdlib only; `testing`, `net/http/httptest`, `net.Listen`, `t.TempDir()`, `t.Setenv()`, `internal/clocktest`, `internal/herdr/herdrtest`). **Footprint:** `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go`, `internal/git/git.go`, `internal/git/git_test.go`, `internal/cli/cli.go`, `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/help_test.go`, `internal/cli/harness_test.go`, plus new packages `internal/round`, `internal/status`, `internal/web`.
+**Mode:** review of the drafted design (updated for revision `agents-up-serve`). **Language and tooling:** Go 1.22 (stdlib only; `testing`, `net/http/httptest`, `net.Listen`, `t.TempDir()`, `t.Setenv()`, `internal/clocktest`, `internal/herdr/herdrtest`). **Footprint:** `internal/herdr/herdr.go`, `internal/herdr/herdr_test.go`, `internal/git/git.go`, `internal/git/git_test.go`, `internal/cli/cli.go`, `internal/cli/commands.go`, `internal/cli/perm.go`, `internal/cli/help.go`, `internal/cli/help_test.go`, `internal/cli/harness_test.go`, `internal/cli/status_test.go`, `internal/round`, `internal/status/{status,format,serve,telemetry,checks,attention_test}.go`, `internal/web`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -389,7 +398,8 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R4.AC4` | `factory status` with `OTEL_EXPORTER_OTLP_ENDPOINT` set and spool, `cursors.json`, locked `daemon.lock` + `daemon.pid`, `last.json` (ok, fail, missing) | `telemetry:` line in stdout | Literal unexported byte count, daemon status/PID, export timestamp and outcome | example | inner loop | none |
 | `R4.AC5` | `factory status` with endpoint unset and `OTEL_SDK_DISABLED=true` | Stdout text | No line starting with `telemetry:` | example | inner loop | none |
 | `R4.AC6` | `factory status` with telemetry enabled and missing `state/telemetry/` or malformed `cursors.json`/`last.json` | Exit code, `telemetry:` line, folder snapshot | Exit 0, fallback `telemetry:` line, `state/telemetry/` unchanged | example | inner loop | none |
-| `R4.AC7` | `factory status --json` with telemetry enabled vs disabled | Parsed JSON keys and `format` | Exact same 13 keys and `format == 1` | example | inner loop | none |
+| `R4.AC7` | `factory status --json` with telemetry enabled vs disabled and with `state/serve.lock` held vs unlocked | Parsed JSON keys and `format` | Exact same 13 keys and `format == 1` (no `telemetry` or `serve` key) | contract | inner loop | none |
+| `R4.AC8` | `factory status` text mode (telemetry disabled and enabled): missing `state/`, unlocked `serve.lock`, held `serve.lock` + valid `serve.pid`, held `serve.lock` + missing/malformed (`""`, `"0"`, `"abc"`) `serve.pid`, unreadable `serve.lock` (`chmod 000`) | `serve:` line in stdout and recursive folder snapshot | Exact `serve: not running`, `serve: running (pid <pid>)`, `serve: running (pid unknown)`, `serve: state cannot be read`; zero files created, modified, or removed | example | inner loop | none |
 | `R5.AC1` | `round.Folder.LockDir` and `status.Read` with `LOCK_DIR` (plain and `~/...`), `XDG_STATE_HOME`, and `HOME` fallback | Resolved path and reported lock | Lock found from each precedence level | example | inner loop | none |
 | `R5.AC2` | `status.Read` with held locks `e2e` (this factory), `db` (other factory), `unsigned` (no `owner` file) | JSON `resources` | Sorted order `db`, `e2e`, `unsigned` with exact `by` and `owner` | example | inner loop | none |
 | `R5.AC3` | `status.Read` with both `stack.lock` and `stack.dirty` | JSON `resources` and `attention` | Single `dirty` entry with `mark`, Attention names `stack`, `--recover`, `--clear` | example | inner loop | none |
@@ -455,7 +465,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R1` | `internal/round` (`Open`, `ReadLog`, `Round`, `Setting`), `internal/status` (`Read`), `internal/cli/status.go`; unit and end-to-end proofs (`R1.AC1`–`R1.AC8`) |
 | `R2` | `internal/herdr/herdr.go#CLI.Agents` (preserving `Status`), `internal/status` Herdr query with 10 s `After` timeout and `panes.tsv` matching (`R2.AC1`–`R2.AC5`) |
 | `R3` | `internal/status` format 1 `Data` structs, `FormatJSON` (`SetEscapeHTML(false)`), `internal/round` unescaped helpers (`R3.AC1`–`R3.AC8`) |
-| `R4` | `internal/status` `FormatText`, `--for` audience filter, read-only `telemetry.go` lag reader, `internal/cli/status.go` (`R4.AC1`–`R4.AC7`) |
+| `R4` | `internal/status` `FormatText`, `--for` audience filter, read-only `serve.go` (`serve:` line) and `telemetry.go` lag reader, `internal/cli/status.go` (`R4.AC1`–`R4.AC8`) |
 | `R5` | `internal/round` (`LockDir`, `ReadLocks`, `ReadLockHead`, `ProcessAlive`), `internal/status` (`ParseEnvLimits`, stale lock, moved-under-lock, `DiskFree`/`statfs`) (`R5.AC1`–`R5.AC7`) |
 | `R6` | `internal/round` (`LastVerdict`, `FailingStreak`, `LastItemEventTime`, `PausedSince`), `internal/git/git.go#HeadCommit`, `internal/status` Attention checks (`R6.AC1`–`R6.AC6`) |
 | `R7` | `internal/status` `checks.go` (`Setpgid`, byte-capped pipes, 50 ms post-exit drain, sanitizer, signal cancellation) (`R7.AC1`–`R7.AC9`) |
@@ -465,7 +475,7 @@ Verification runs at three levels, with zero whole-suite runs inside individual 
 | `R11` | `internal/cli/commands.go`, `perm.go`, `help.go`, `help_test.go`, `status.go`, `view.go` (`R11.AC1`, `R11.AC2`) |
 | `NFR1` | Go 1.22 stdlib only (`go.mod` no `require`), `gofmt`, `go vet`, `go list -deps`, Linux/macOS `statfs`/`flock` compatibility |
 | `NFR2` | Injected `clocktest.Clock`, `herdrtest.Fake`, `DiskFree`, `OpenURL`, `web.Reader`; timing guard with `// clock-bound` |
-| `NFR3` | Lock-free `round.ReadLog()`, read-only `telemetry.go`, read-only `web.Server`; tree snapshot and checksum checks (`R1.AC8`, `R4.AC6`, `R9.AC7`) |
+| `NFR3` | Lock-free `round.ReadLog()`, read-only `serve.go` and `telemetry.go`, read-only `web.Server`; tree snapshot and checksum checks (`R1.AC8`, `R4.AC6`, `R4.AC8`, `R9.AC7`) |
 | `NFR4` | 10 s Herdr timeout, `FACTORY_CHECK_SECONDS` + 65,536-byte cap + `SIGKILL` process group, `FACTORY_VIEW_SECONDS` per-folder timeout (`R2.AC4`, `R7.AC3`, `R7.AC5`, `R7.AC7`, `R8.AC8`) |
 | `NFR5` | `127.0.0.1` bind only, strict `Host`, `GET`/`HEAD` only, closed routes, SHA-256 CSP, `html.EscapeString` (`R8.AC1`, `R9.AC1`–`R9.AC6`) |
 | `C1` | Reuses `internal/board`, `internal/eventlog`, `internal/view.MachineZone`, `internal/herdr`, `internal/cli` command table and exit codes |

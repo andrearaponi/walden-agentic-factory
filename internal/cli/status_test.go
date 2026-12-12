@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -684,5 +685,92 @@ func TestStatus_EndToEnd_Binary(t *testing.T) {
 	after := treeChecksums(t, dir)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("factory folder modified during E2E:\nbefore=%v\nafter=%v", before, after)
+	}
+}
+
+func TestStatus_R4_AC7_JSONFormat1UnchangedWithServe(t *testing.T) {
+	wantKeys := []string{
+		"agents",
+		"at",
+		"attention",
+		"disk_free_gb",
+		"events",
+		"factory",
+		"format",
+		"herdr",
+		"items",
+		"paused_since",
+		"resources",
+		"round",
+		"waiting",
+	}
+
+	for _, telEnabled := range []bool{false, true} {
+		for _, lockHeld := range []bool{false, true} {
+			name := fmt.Sprintf("tel=%v_lock=%v", telEnabled, lockHeld)
+			t.Run(name, func(t *testing.T) {
+				dir := makeStatusFactory(t, "json-serve", "t-orch\torchestrator\tpi\n")
+				t.Setenv("HERDR_ENV", "")
+				t.Setenv("FACTORY_LOW_DISK_GB", "0")
+				if telEnabled {
+					t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+				} else {
+					t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+				}
+				t.Setenv("OTEL_SDK_DISABLED", "")
+
+				stateDir := filepath.Join(dir, "state")
+				if err := os.MkdirAll(stateDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if lockHeld {
+					lk, err := os.OpenFile(filepath.Join(stateDir, "serve.lock"), os.O_RDWR|os.O_CREATE, 0o644)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := syscall.Flock(int(lk.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+						_ = lk.Close()
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						_ = syscall.Flock(int(lk.Fd()), syscall.LOCK_UN)
+						_ = lk.Close()
+					})
+					if err := os.WriteFile(filepath.Join(stateDir, "serve.pid"), []byte("12345\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				code, stdout, stderr := runCLI(t, Env{
+					Args: []string{"status", "--json", "--factory", dir},
+					Exe:  filepath.Join(dir, "bin", "factory"),
+				})
+				if code != 0 || stderr != "" {
+					t.Fatalf("status --json: code=%d stderr=%q", code, stderr)
+				}
+
+				var doc map[string]any
+				if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+					t.Fatalf("invalid json: %v\n%s", err, stdout)
+				}
+				if doc["format"] != float64(1) {
+					t.Fatalf("format=%v, want 1", doc["format"])
+				}
+				if _, hasServe := doc["serve"]; hasServe {
+					t.Fatalf("unexpected top-level serve key in --json")
+				}
+				if _, hasTel := doc["telemetry"]; hasTel {
+					t.Fatalf("unexpected top-level telemetry key in --json")
+				}
+				keys := make([]string, 0, len(doc))
+				for k := range doc {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				if !reflect.DeepEqual(keys, wantKeys) {
+					t.Fatalf("top-level keys mismatch:\ngot:  %v\nwant: %v", keys, wantKeys)
+				}
+			})
+		}
 	}
 }

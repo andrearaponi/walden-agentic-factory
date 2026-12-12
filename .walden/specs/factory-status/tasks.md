@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T00:05:36Z
-last_modified: 2026-12-12T00:05:36Z
-approved_fingerprint: sha256:f70882c2abcdd869a8bd87d54a397df4cff530cc6ccb85a9d3439a5eca764001
-source_design_approved_at: 2026-12-11T23:10:57Z
-source_design_fingerprint: sha256:f09df4b152efa9b6a2947887a54ba3baf88d8784829de0a60b2022cd4a21be87
+approved_at: 2026-12-12T12:09:02Z
+last_modified: 2026-12-12T12:28:25Z
+approved_fingerprint: sha256:386fb65c2cefc382b8f057b325d9d29228e23e90dd2db59d2ca6971fb434a533
+source_design_approved_at: 2026-12-12T11:39:31Z
+source_design_fingerprint: sha256:f44a8ad16dc5a9f087e2b17ecda7404b269e0908f8d777bf37687f54b73baf18
 ---
 
 # Implementation Plan
@@ -297,3 +297,20 @@ Every new Go test file uses `// clock-bound` as the sole marker on any fail-safe
       expect_output: "hygiene: clean"
     - command: ["sh", "-c", "for d in internal/round internal/status internal/web; do [ -d \"$d\" ] || { echo \"missing $d\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
+- [x] 9. Report `serve:` status read-only in `factory status` text output while keeping format 1 `--json` unchanged (revision `agents-up-serve`)
+  - Requirements: `R4.AC7`, `R4.AC8`, `NFR1`, `NFR3`, `C2`, `C5`
+  - Design: Architecture (revision `agents-up-serve`), Testability Matrix (`R4.AC7`, `R4.AC8`)
+  - Notes: Create `internal/status/serve.go` defining `readServeLine(factoryDir string) string` (never importing `internal/serve` so no Go import cycle forms with `internal/serve/run.go`): open `filepath.Join(factoryDir, "state", "serve.lock")` strictly `syscall.O_RDONLY` (never creating `state/` or `state/serve.lock`), return `"serve: not running"` on `ENOENT`/`ENOTDIR`, retry `syscall.EINTR` on `syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)`, return `"serve: not running"` after unlocking on `nil`, return `"serve: running (pid <pid|unknown>)"` on `EWOULDBLOCK`/`EAGAIN` (parsing `state/serve.pid` as a strictly positive decimal integer `> 0`, else `"unknown"`), and return `"serve: state cannot be read"` on any other open/flock error. Update `internal/status/status.go`: add `Serve string` field to `Result` (leaving format 1 `Data` byte-identical with its 13 JSON keys), and populate `res.Serve = readServeLine(f.Dir)` whenever `opts.WithTelemetry` is true (whether telemetry is enabled or disabled). Update `internal/status/format.go`: print `res.Serve` only when `res.Serve != ""`, right after `== Last events` and before `res.Telemetry` / `== Attention`. Add tests:
+    - `TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes` in `internal/status/attention_test.go`: tests both telemetry disabled and telemetry enabled across missing `state/`, unlocked `state/serve.lock`, held `state/serve.lock` + valid `state/serve.pid`, held `state/serve.lock` + missing/malformed (`""`, `"0"`, `"abc"`) `state/serve.pid`, unreadable `state/serve.lock` (`chmod 000`), and `WithTelemetry: false` (no `serve:` line and no blank line), asserting exact output and identical recursive folder snapshot before/after.
+    - `TestStatus_R4_AC7_JSONFormat1UnchangedWithServe` in `internal/cli/status_test.go`: runs `factory status --json` with telemetry enabled/disabled and with `state/serve.lock` held/unlocked, asserting exact 13 sorted top-level keys, `format == 1`, and zero `serve` or `telemetry` keys.
+    - Mark every `time.(Second|Minute|Hour)` literal with `// clock-bound`.
+  - Verification:
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes$", "./internal/status"]
+      expect_output: "--- PASS: TestStatus_R4_AC8_ServeLineReadOnlyBothTelemetryModes"
+      covers: ["R4.AC8", "NFR3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestStatus_R4_AC7_JSONFormat1UnchangedWithServe$", "./internal/cli"]
+      expect_output: "--- PASS: TestStatus_R4_AC7_JSONFormat1UnchangedWithServe"
+      covers: ["R4.AC7", "C2"]
+    - command: ["sh", "-c", "test -f internal/status/serve.go || exit 1; ! go list -f '{{range .Imports}}{{.}}{{\"\\n\"}}{{end}}' ./internal/status | grep -q 'internal/serve' || exit 1; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' internal/status/attention_test.go internal/cli/status_test.go); rc=$?; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; test -z \"$(gofmt -l internal/status internal/cli/status_test.go)\" && go vet ./internal/status ./internal/cli && echo 'factory-status agents-up-serve proofs: pass'"]
+      expect_output: "factory-status agents-up-serve proofs: pass"
+      covers: ["NFR1", "C5"]
