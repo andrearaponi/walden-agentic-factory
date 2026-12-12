@@ -161,7 +161,7 @@ cd walden-agentic-factory
 ./install.sh
 ```
 
-The script copies only the four committed parts of the skill (`SKILL.md`, `assets/`, `references/`, and `scripts/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond the four parts (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
+The script copies the three committed parts of the skill (`SKILL.md`, `assets/`, and `references/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond those parts and `scripts/` (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
 `main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.6.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
@@ -343,7 +343,7 @@ Section 10 of the lessons has the whole list.
 | `assets/factory/` | the templates of a factory folder |
 | `assets/product/` | the pages of the factory of a product, which `scripts/factory init --new-product` makes |
 | `scripts/` | holds the built `scripts/factory` binary after `./install.sh` builds it (not committed); `scripts/factory init` copies it into the `bin/` of a factory |
-| `install.sh` | installs the skill for your user: the four parts above, as they are committed |
+| `install.sh` | installs the skill for your user: the three committed parts above and the built `scripts/factory` binary |
 | `tests/` | the checks of this repository |
 
 Run `tests/run.sh` before a commit. `tests/run.sh status` runs only the files whose name contains that word. The tests need bash, python3, git, and Go, and they use shellcheck when it is installed. They start no agent. For a change to the Go code, `gofmt -l .` prints nothing, and `go vet ./...` and `go test ./...` pass.
