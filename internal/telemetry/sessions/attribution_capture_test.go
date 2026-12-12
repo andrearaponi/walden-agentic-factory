@@ -329,7 +329,7 @@ func TestSessions_R4_AC10_QueuedPromptCrossCycleAndBashIgnored(t *testing.T) {
 		`{"type":"user","sessionId":"cs","timestamp":"2026-01-01T00:00:15Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","content":"ok2"}]}}`,
 	}, "\n")+"\n")
 	// Set mtime old enough to release m1 in pass 1.
-	old := e.now.Add(-65 * time.Second)
+	old := e.now.Add(-65 * time.Second) // clock-bound
 	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ func TestSessions_R6_AC3_FullCaptureToolCallContent(t *testing.T) {
 		`{"type":"message","id":"tr1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"c1","timestamp":1767225602000,"durationMs":10,"content":"RES_M5"}}`,
 	}, "\n")+"\n")
 	clCross := e.writeClaude("c.jsonl", `{"type":"assistant","sessionId":"sc","timestamp":"2026-01-01T00:00:01Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":5},"content":[{"type":"tool_use","id":"c-cl-cross","name":"Read","input":{"file_path":"ARG_CL_CROSS"}}]}}`+"\n")
-	old := e.now.Add(-65 * time.Second)
+	old := e.now.Add(-65 * time.Second) // clock-bound
 	if err := os.Chtimes(clCross, old, old); err != nil {
 		t.Fatal(err)
 	}

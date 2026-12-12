@@ -74,7 +74,7 @@ func TestLifecycle_R2_AC1_LiveSampleProducesLiveGaugesAndAttention(t *testing.T)
 	e := newLCTestEnv(t)
 	lockDir := filepath.Join(e.root, "locks")
 	e.setLockDir(lockDir)
-	ownerTime := e.now.Add(-45 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
+	ownerTime := e.now.Add(-45 * time.Second).UTC().Format("2006-01-02T15:04:05Z") // clock-bound
 	createHeldLock(t, lockDir, "db", e.realFactory, "t-impl "+ownerTime+" 12345")
 	createDirtyLock(t, lockDir, "cache")
 
@@ -176,7 +176,7 @@ func TestLifecycle_R2_AC6_StatusFailureAnd60sTimeoutNoLiveRecords(t *testing.T) 
 		fire := make(chan time.Time, 1)
 		opts := e.sampleOpts(nil, 50)
 		opts.After = func(d time.Duration) <-chan time.Time {
-			if d >= 60*time.Second {
+			if d >= 60*time.Second { // clock-bound
 				fire <- e.now.Add(d)
 			}
 			return fire
@@ -286,7 +286,7 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 		{Name: "t-spec", PaneID: "p-1", Status: "idle"},
 		{Name: "t-impl", PaneID: "p-2", Status: "idle"},
 	}
-	e.now = e.now.Add(time.Minute)
+	e.now = e.now.Add(time.Minute) // clock-bound
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 
 	// Finding 1.5: Sample 3 MUST NOT repeat the disappeared t-spec|working 0 point!
 	e.collector.Reset()
-	e.now = e.now.Add(time.Minute)
+	e.now = e.now.Add(time.Minute) // clock-bound
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestLifecycle_R3_AC5_LockHeldSecondsAsDouble(t *testing.T) {
 	e := newLCTestEnv(t)
 	lockDir := filepath.Join(e.root, "locks")
 	e.setLockDir(lockDir)
-	since := e.now.Add(-120 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
+	since := e.now.Add(-120 * time.Second).UTC().Format("2006-01-02T15:04:05Z") // clock-bound
 	createHeldLock(t, lockDir, "x", e.realFactory, "12345 "+since+" "+e.realFactory)
 	// Finding 1.5: second held lock owned by "another factory".
 	createHeldLock(t, lockDir, "y", "", "99999 "+since+" /other/factory")
@@ -435,7 +435,7 @@ func TestLifecycle_R3_AC9_AllEightGaugeUnits(t *testing.T) {
 	e := newLCTestEnv(t)
 	lockDir := filepath.Join(e.root, "locks")
 	e.setLockDir(lockDir)
-	since := e.now.Add(-30 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
+	since := e.now.Add(-30 * time.Second).UTC().Format("2006-01-02T15:04:05Z") // clock-bound
 	createHeldLock(t, lockDir, "db", e.realFactory, "t-impl "+since+" 123")
 	setupPhaseSequence(e)
 
@@ -511,7 +511,7 @@ func TestLifecycle_R3_AC11_ZeroClosingItemsCrossCycleAndLock(t *testing.T) {
 	e.openLog("2026-12-04T09:00:00.000Z")
 	e.addItem("2026-12-04T09:00:01.000Z", "A")
 	e.assignItem("2026-12-04T09:01:00.000Z", "A", "t-spec", "requirements")
-	since := e.now.Add(-60 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
+	since := e.now.Add(-60 * time.Second).UTC().Format("2006-01-02T15:04:05Z") // clock-bound
 	createHeldLock(t, lockDir, "x", e.realFactory, "t-impl "+since+" 123")
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50)); err != nil {
 		t.Fatal(err)
@@ -527,7 +527,7 @@ func TestLifecycle_R3_AC11_ZeroClosingItemsCrossCycleAndLock(t *testing.T) {
 	e.assignItem(t1, "A", "t-rev", "review")
 	e.appendEvent(t2, "t-rev", "note", strPtr("A"), nil, map[string]any{"section": "review"}, "ok")
 	_ = os.RemoveAll(filepath.Join(lockDir, "x.lock"))
-	e.now = e.now.Add(time.Minute)
+	e.now = e.now.Add(time.Minute) // clock-bound
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50)); err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestLifecycle_R3_AC11_ZeroClosingItemsCrossCycleAndLock(t *testing.T) {
 
 	// Cycle 3: another sample -> lock x zero-closing MUST NOT repeat.
 	e.collector.Reset()
-	e.now = e.now.Add(time.Minute)
+	e.now = e.now.Add(time.Minute) // clock-bound
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(nil, 50)); err != nil {
 		t.Fatal(err)
 	}

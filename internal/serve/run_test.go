@@ -239,7 +239,7 @@ func startHarness(t *testing.T, dir string, clk *clocktest.Clock, cfg serve.Conf
 	case <-h.readyCh:
 	case err := <-h.doneCh:
 		t.Fatalf("serve.Run exited before ready: %v (stderr=%q)", err, h.stderr.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatalf("timed out waiting for serve.Run ready")
 	}
 
@@ -253,7 +253,7 @@ func startHarness(t *testing.T, dir string, clk *clocktest.Clock, cfg serve.Conf
 
 func (h *serveHarness) waitLoops(min int64) {
 	h.t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(5 * time.Second) // clock-bound
 	done := make(chan struct{})
 	go func() {
 		h.mu.Lock()
@@ -278,7 +278,7 @@ func (h *serveHarness) loopCount() int64 {
 
 func (h *serveHarness) waitWatchParked() {
 	h.t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(5 * time.Second) // clock-bound
 	done := make(chan struct{})
 	go func() {
 		h.mu.Lock()
@@ -310,7 +310,7 @@ func (h *serveHarness) tick(d time.Duration) {
 	h.mu.Unlock()
 	h.clk.Advance(d)
 
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(5 * time.Second) // clock-bound
 	done := make(chan struct{})
 	go func() {
 		h.mu.Lock()
@@ -347,7 +347,7 @@ func (h *serveHarness) getAlerts() []recordedAlert {
 
 func (h *serveHarness) waitUntil(cond func() bool, desc string) {
 	h.t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(5 * time.Second) // clock-bound
 	for !cond() {
 		select {
 		case <-deadline:
@@ -368,7 +368,7 @@ func (h *serveHarness) stop() error {
 	case err := <-h.doneCh:
 		close(h.doneAll)
 		return err
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * time.Second): // clock-bound
 		close(h.doneAll)
 		h.t.Fatalf("timed out waiting for serve.Run shutdown")
 		return nil
@@ -430,13 +430,13 @@ func TestServe_R3_AC1_StalledAgentNotification(t *testing.T) {
 		h.waitForAgent("wf-tester")
 
 		// At 44m (already advanced 400ms during waitForAgent): still 0 alerts.
-		h.tick(43 * time.Minute)
+		h.tick(43 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 0 {
 			t.Fatalf("expected 0 alerts before 45m, got %+v", alerts)
 		}
 
 		// Cross 45m threshold.
-		h.tick(2 * time.Minute)
+		h.tick(2 * time.Minute) // clock-bound
 		alerts := h.getAlerts()
 		if len(alerts) != 2 {
 			t.Fatalf("expected 2 alerts (item A design + round step test), got %+v", alerts)
@@ -476,13 +476,13 @@ func TestServe_R3_AC1_StalledAgentNotification(t *testing.T) {
 		fk := &herdrtest.Fake{}
 		fk.Set("wf-spec", "idle", 10, "w1:p1")
 
-		h := startHarness(t, dir, clk, serve.Config{Stall: 2 * time.Minute}, serve.Deps{Herdr: fk}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 2 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 		h.waitForAgent("wf-spec")
-		h.tick(time.Minute)
+		h.tick(time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 0 {
 			t.Fatalf("expected 0 alerts at 1m, got %+v", alerts)
 		}
-		h.tick(time.Minute)
+		h.tick(time.Minute) // clock-bound
 		alerts := h.getAlerts()
 		if len(alerts) != 1 || !strings.Contains(alerts[0].body, "2 min") {
 			t.Fatalf("expected 1 alert at 2m, got %+v", alerts)
@@ -511,13 +511,13 @@ func TestServe_R3_AC4_AtMostOncePerFreeSpellAndAcrossRestart(t *testing.T) {
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
 	h.waitForAgent("wf-spec")
 
-	h.tick(45 * time.Minute)
+	h.tick(45 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected 1 alert at 45m, got %+v", h.getAlerts())
 	}
 
 	// +90m: no repeat.
-	h.tick(90 * time.Minute)
+	h.tick(90 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected no repeat after +90m, got %+v", h.getAlerts())
 	}
@@ -525,7 +525,7 @@ func TestServe_R3_AC4_AtMostOncePerFreeSpellAndAcrossRestart(t *testing.T) {
 	// done (300) -> idle (301) keeps the same free spell: no repeat.
 	fk.Set("wf-spec", "idle", 301, "w1:p1")
 	h.waitForAgent("wf-spec")
-	h.tick(90 * time.Minute)
+	h.tick(90 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("done->idle must keep free spell without repeat, got %+v", h.getAlerts())
 	}
@@ -536,7 +536,7 @@ func TestServe_R3_AC4_AtMostOncePerFreeSpellAndAcrossRestart(t *testing.T) {
 	// Restart with wf-spec still idle at 301: 0 additional notifications.
 	h2 := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
 	h2.waitForAgent("wf-spec")
-	h2.tick(90 * time.Minute)
+	h2.tick(90 * time.Minute) // clock-bound
 	if len(h2.getAlerts()) != 0 {
 		t.Fatalf("restart with same spell must not re-notify, got %+v", h2.getAlerts())
 	}
@@ -563,7 +563,7 @@ func TestServe_R3_AC5_NewFreeSpellAndReassignmentRenotify(t *testing.T) {
 
 		h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
 		h.waitForAgent("wf-spec")
-		h.tick(45 * time.Minute)
+		h.tick(45 * time.Minute) // clock-bound
 		if len(h.getAlerts()) != 1 {
 			t.Fatalf("expected 1st alert, got %+v", h.getAlerts())
 		}
@@ -574,7 +574,7 @@ func TestServe_R3_AC5_NewFreeSpellAndReassignmentRenotify(t *testing.T) {
 		fk.Set("wf-spec", "done", 302, "w1:p1")
 		h.waitForAgent("wf-spec")
 
-		h.tick(45 * time.Minute)
+		h.tick(45 * time.Minute) // clock-bound
 		if len(h.getAlerts()) != 2 {
 			t.Fatalf("idle->done must deliver 2nd alert after --stall, got %+v", h.getAlerts())
 		}
@@ -598,7 +598,7 @@ func TestServe_R3_AC5_NewFreeSpellAndReassignmentRenotify(t *testing.T) {
 
 		h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
 		h.waitForAgent("wf-spec")
-		h.tick(45 * time.Minute)
+		h.tick(45 * time.Minute) // clock-bound
 		if len(h.getAlerts()) != 1 {
 			t.Fatalf("expected 1st alert for design, got %+v", h.getAlerts())
 		}
@@ -607,9 +607,9 @@ func TestServe_R3_AC5_NewFreeSpellAndReassignmentRenotify(t *testing.T) {
 		eb.stepDone(clk.Now(), "wf-spec", "A", "design")
 		eb.assign(clk.Now(), "A", "wf-spec", "tasks")
 		eb.writeLog(dir)
-		h.tick(time.Second)
+		h.tick(time.Second) // clock-bound
 
-		h.tick(45 * time.Minute)
+		h.tick(45 * time.Minute) // clock-bound
 		alerts := h.getAlerts()
 		if len(alerts) != 2 || !strings.Contains(alerts[1].title+alerts[1].body, "tasks") {
 			t.Fatalf("expected 2nd alert naming tasks, got %+v", alerts)
@@ -641,7 +641,7 @@ func TestServe_R3_AC7_NoPollingExactTwoHerdrCallsPerAgent(t *testing.T) {
 	h.waitForAgent("wf-c")
 
 	for i := 0; i < 6; i++ {
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 	}
 
 	calls := fk.Calls()
@@ -680,7 +680,7 @@ func TestServe_R3_AC8_DynamicPanesAddStartsWatching(t *testing.T) {
 	fk.Set("wf-spec", "working", 1, "w1:p1")
 	fk.Set("wf-impl2", "idle", 5, "w1:p2")
 
-	h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true)
+	h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 	h.waitForAgent("wf-spec")
 	if len(fk.About("wf-impl2")) != 0 {
 		t.Fatalf("wf-impl2 should not be watched before panes.tsv append")
@@ -691,7 +691,7 @@ func TestServe_R3_AC8_DynamicPanesAddStartsWatching(t *testing.T) {
 	h.tick(200 * time.Millisecond)
 	h.waitForAgent("wf-impl2")
 
-	h.tick(10 * time.Minute)
+	h.tick(10 * time.Minute) // clock-bound
 	alerts := h.getAlerts()
 	if len(alerts) != 1 || !strings.Contains(alerts[0].title, "wf-impl2") {
 		t.Fatalf("expected stall alert for dynamically added wf-impl2, got %+v", alerts)
@@ -716,7 +716,7 @@ func TestServe_R3_AC9_DynamicPanesRemoveAndPaneChange(t *testing.T) {
 	fk := &herdrtest.Fake{}
 	fk.Set("wf-impl2", "idle", 5, "w1:p2")
 
-	h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true)
+	h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 	h.waitForAgent("wf-impl2")
 
 	// Remove wf-impl2 from panes.tsv: AgentWait must cancel cleanly and 0 alerts may fire.
@@ -725,7 +725,7 @@ func TestServe_R3_AC9_DynamicPanesRemoveAndPaneChange(t *testing.T) {
 	if fk.Blocked("wf-impl2") {
 		t.Fatalf("wf-impl2 AgentWait should be canceled after removal from panes.tsv")
 	}
-	h.tick(30 * time.Minute)
+	h.tick(30 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("removed agent must produce 0 alerts, got %+v", h.getAlerts())
 	}
@@ -741,7 +741,7 @@ func TestServe_R3_AC9_DynamicPanesRemoveAndPaneChange(t *testing.T) {
 	writePanesFile(t, dir, "wf-impl2\tw1:p9")
 	h.tick(200 * time.Millisecond)
 	h.waitForAgent("wf-impl2")
-	h.tick(10 * time.Minute)
+	h.tick(10 * time.Minute) // clock-bound
 	alerts := h.getAlerts()
 	if len(alerts) != 1 || !strings.Contains(alerts[0].title, "wf-impl2") {
 		t.Fatalf("expected alert after pane update to w1:p9, got %+v", alerts)
@@ -768,7 +768,7 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		clk := clocktest.New(t0)
 		fk := &herdrtest.Fake{Err: exec.ErrNotFound}
 
-		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute, QuestionAge: 10 * time.Minute, MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute, QuestionAge: 10 * time.Minute, MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 		h.waitUntil(func() bool {
 			return strings.Contains(strings.ToLower(h.stderr.String()), "herdr")
 		}, "herdr not-installed warning")
@@ -779,8 +779,8 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		}
 
 		// Advance past stall & R4 limits across multiple ticks.
-		h.tick(10 * time.Minute)
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
+		h.tick(10 * time.Minute) // clock-bound
 		if got := len(fk.Calls()); got != callsAfterFail {
 			t.Fatalf("expected no further Herdr calls after ErrNotFound (%d -> %d)", callsAfterFail, got)
 		}
@@ -815,7 +815,7 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		fk.Set("wf-spec", "idle", 1, "w1:p1")
 		fk.Set("wf-rev", "idle", 2, "w1:p2")
 
-		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute, QuestionAge: 10 * time.Minute, MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute, QuestionAge: 10 * time.Minute, MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 		h.waitForAgent("wf-spec")
 		h.waitForAgent("wf-rev")
 
@@ -827,8 +827,8 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		specCallsAfterFail := len(fk.About("wf-spec"))
 
 		// Advance past 10m across multiple ticks: wf-spec must produce 0 alerts and 0 further calls.
-		h.tick(10 * time.Minute)
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
+		h.tick(10 * time.Minute) // clock-bound
 
 		if got := len(fk.About("wf-spec")); got != specCallsAfterFail {
 			t.Fatalf("wf-spec received further Herdr calls after failure (%d -> %d)", specCallsAfterFail, got)
@@ -871,7 +871,7 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		h.tick(200 * time.Millisecond)
 		callsAfterMove := len(fk.About("wf-spec"))
 		for i := 0; i < 5; i++ {
-			h.tick(time.Minute)
+			h.tick(time.Minute) // clock-bound
 		}
 		if got := len(fk.About("wf-spec")); got != callsAfterMove {
 			t.Fatalf("moved pane busy-spun Herdr calls (%d -> %d)", callsAfterMove, got)
@@ -917,15 +917,15 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		}
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
 		select {
 		case <-idleReturned:
-		case <-time.After(5 * time.Second):
+		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for AgentWait retry after ErrTimeout")
 		}
 		h.waitUntil(func() bool { return waitCalls.Load() >= 3 }, "watchAgent parked on 3rd wait")
 		h.tick(200 * time.Millisecond)
-		h.tick(5 * time.Minute)
+		h.tick(5 * time.Minute) // clock-bound
 
 		if got := getCalls.Load(); got != 1 {
 			t.Fatalf("expected 1 AgentGet call total across ErrTimeout retry, got %d", got)
@@ -967,16 +967,16 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		}
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
 		select {
 		case <-waitDone:
-		case <-time.After(5 * time.Second):
+		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for AgentWait ErrNotFound")
 		}
 		h.tick(200 * time.Millisecond)
 		callsAfter := totalCalls.Load()
-		h.tick(10 * time.Minute)
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
+		h.tick(10 * time.Minute) // clock-bound
 
 		if h.stderr.String() != "" {
 			t.Fatalf("ErrNotFound must not warn on stderr: %q", h.stderr.String())
@@ -1023,15 +1023,15 @@ func TestServe_R3_AC10_HerdrMissingAndPerAgentFailureIsolation(t *testing.T) {
 		}
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
 		select {
 		case <-clarified:
-		case <-time.After(5 * time.Second):
+		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for clarifying AgentGet after AgentWait error")
 		}
 		h.tick(200 * time.Millisecond)
 		for i := 0; i < 4; i++ {
-			h.tick(2 * time.Minute)
+			h.tick(2 * time.Minute) // clock-bound
 		}
 
 		if h.stderr.String() != "" {
@@ -1067,14 +1067,14 @@ func TestServe_R3_AC12_RoundResumeRestartsStallInServeRun(t *testing.T) {
 	fk := &herdrtest.Fake{}
 	fk.Set("wf-spec", "idle", 1, "w1:p1")
 
-	h := startHarness(t, dir, clk, serve.Config{Stall: 45 * time.Minute}, serve.Deps{Herdr: fk}, true)
+	h := startHarness(t, dir, clk, serve.Config{Stall: 45 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 	h.waitForAgent("wf-spec")
 
 	// Hold round at +5m, wait 90m while held -> 0 alerts.
-	h.tick(5 * time.Minute)
+	h.tick(5 * time.Minute) // clock-bound
 	eb.hold(clk.Now())
 	eb.writeLog(dir)
-	h.tick(90 * time.Minute)
+	h.tick(90 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts while held, got %+v", h.getAlerts())
 	}
@@ -1082,13 +1082,13 @@ func TestServe_R3_AC12_RoundResumeRestartsStallInServeRun(t *testing.T) {
 	// Resume round -> serve.Run must call watch.Log(state, LastResumeSeq(events), now).
 	eb.resume(clk.Now())
 	eb.writeLog(dir)
-	h.tick(time.Second)
+	h.tick(time.Second) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts immediately on resume, got %+v", h.getAlerts())
 	}
 
 	// At resume+44m: still 0 alerts.
-	h.tick(44 * time.Minute)
+	h.tick(44 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at resume+44m, got %+v", h.getAlerts())
 	}
@@ -1097,11 +1097,11 @@ func TestServe_R3_AC12_RoundResumeRestartsStallInServeRun(t *testing.T) {
 	if err := h.stop(); err != nil {
 		t.Fatalf("stop 1: %v", err)
 	}
-	h2 := startHarness(t, dir, clk, serve.Config{Stall: 45 * time.Minute}, serve.Deps{Herdr: fk}, true)
+	h2 := startHarness(t, dir, clk, serve.Config{Stall: 45 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
 	h2.waitForAgent("wf-spec")
 
 	// Advance remaining 1m -> alert fires right at resume+45m.
-	h2.tick(time.Minute)
+	h2.tick(time.Minute) // clock-bound
 	alerts := h2.getAlerts()
 	if len(alerts) != 1 || !strings.Contains(alerts[0].title, "wf-spec") {
 		t.Fatalf("expected 1 stall alert at resume+45m, got %+v", alerts)
@@ -1124,11 +1124,11 @@ func TestServe_R4_AC1_BlockingQuestionNotification(t *testing.T) {
 
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h.tick(29 * time.Minute)
+	h.tick(29 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at 29m, got %+v", h.getAlerts())
 	}
-	h.tick(time.Minute)
+	h.tick(time.Minute) // clock-bound
 	alerts := h.getAlerts()
 	if len(alerts) != 2 {
 		t.Fatalf("expected 2 blocking question alerts at 30m, got %+v", alerts)
@@ -1151,12 +1151,12 @@ func TestServe_R4_AC1_BlockingQuestionNotification(t *testing.T) {
 	eb2.askQuestion(t0, 1, "", "operator", true)
 	eb2.writeLog(dir2)
 	clk2 := clocktest.New(t0)
-	h2 := startHarness(t, dir2, clk2, serve.Config{QuestionAge: 5 * time.Minute}, serve.Deps{}, true)
-	h2.tick(4 * time.Minute)
+	h2 := startHarness(t, dir2, clk2, serve.Config{QuestionAge: 5 * time.Minute}, serve.Deps{}, true) // clock-bound
+	h2.tick(4 * time.Minute)                                                                          // clock-bound
 	if len(h2.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at 4m, got %+v", h2.getAlerts())
 	}
-	h2.tick(time.Minute)
+	h2.tick(time.Minute) // clock-bound
 	if alerts2 := h2.getAlerts(); len(alerts2) != 1 || !strings.Contains(alerts2[0].body, "5 min") {
 		t.Fatalf("expected 1 alert at 5m, got %+v", alerts2)
 	}
@@ -1177,11 +1177,11 @@ func TestServe_R4_AC3_BlockingQuestionAtMostOnceAcrossRestart(t *testing.T) {
 
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h.tick(30 * time.Minute)
+	h.tick(30 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected 1 alert at 30m, got %+v", h.getAlerts())
 	}
-	h.tick(90 * time.Minute)
+	h.tick(90 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected no repeat after +90m, got %+v", h.getAlerts())
 	}
@@ -1190,7 +1190,7 @@ func TestServe_R4_AC3_BlockingQuestionAtMostOnceAcrossRestart(t *testing.T) {
 	}
 
 	h2 := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h2.tick(90 * time.Minute)
+	h2.tick(90 * time.Minute) // clock-bound
 	if len(h2.getAlerts()) != 0 {
 		t.Fatalf("restart must not re-notify same question, got %+v", h2.getAlerts())
 	}
@@ -1214,11 +1214,11 @@ func TestServe_R4_AC4_OpenMergeRequestNotification(t *testing.T) {
 
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h.tick(29 * time.Minute)
+	h.tick(29 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at 29m, got %+v", h.getAlerts())
 	}
-	h.tick(time.Minute)
+	h.tick(time.Minute) // clock-bound
 	alerts := h.getAlerts()
 	if len(alerts) != 3 {
 		t.Fatalf("expected 3 merge alerts (B/wf, M/wf, M/walden), got %+v", alerts)
@@ -1243,12 +1243,12 @@ func TestServe_R4_AC4_OpenMergeRequestNotification(t *testing.T) {
 	eb2.mergeRequested(t0, "B", "walden-factory", "1111111", "2222222")
 	eb2.writeLog(dir2)
 	clk2 := clocktest.New(t0)
-	h2 := startHarness(t, dir2, clk2, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true)
-	h2.tick(9 * time.Minute)
+	h2 := startHarness(t, dir2, clk2, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true) // clock-bound
+	h2.tick(9 * time.Minute)                                                                        // clock-bound
 	if len(h2.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at 9m, got %+v", h2.getAlerts())
 	}
-	h2.tick(time.Minute)
+	h2.tick(time.Minute) // clock-bound
 	if alerts2 := h2.getAlerts(); len(alerts2) != 1 || !strings.Contains(alerts2[0].body, "10 min") {
 		t.Fatalf("expected 1 alert at 10m, got %+v", alerts2)
 	}
@@ -1269,7 +1269,7 @@ func TestServe_R4_AC6_MergeRequestRecheckAndRestartAtMostOnce(t *testing.T) {
 
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h.tick(30 * time.Minute)
+	h.tick(30 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected 1 merge alert, got %+v", h.getAlerts())
 	}
@@ -1277,7 +1277,7 @@ func TestServe_R4_AC6_MergeRequestRecheckAndRestartAtMostOnce(t *testing.T) {
 	// Append re-checked merge.requested against newer integration head.
 	eb.mergeRequested(clk.Now(), "B", "walden-factory", "1111111", "9999999")
 	eb.writeLog(dir)
-	h.tick(45 * time.Minute)
+	h.tick(45 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("re-checked merge.requested must not re-notify, got %+v", h.getAlerts())
 	}
@@ -1286,7 +1286,7 @@ func TestServe_R4_AC6_MergeRequestRecheckAndRestartAtMostOnce(t *testing.T) {
 	}
 
 	h2 := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h2.tick(45 * time.Minute)
+	h2.tick(45 * time.Minute) // clock-bound
 	if len(h2.getAlerts()) != 0 {
 		t.Fatalf("restart must not re-notify same open merge request, got %+v", h2.getAlerts())
 	}
@@ -1310,7 +1310,7 @@ func TestServe_R4_AC8_EventLogWatchIndependentOfHerdrAndCursors(t *testing.T) {
 	clk := clocktest.New(t0)
 	fk := &herdrtest.Fake{}
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
-	h.tick(30 * time.Minute)
+	h.tick(30 * time.Minute) // clock-bound
 
 	if len(fk.Calls()) != 0 {
 		t.Fatalf("expected 0 Herdr calls, got %+v", fk.Calls())
@@ -1338,24 +1338,24 @@ func TestServe_R4_AC10_RoundResumeRestartsQuestionAndMergeInServeRun(t *testing.
 	eb.writeLog(dir)
 
 	clk := clocktest.New(t0)
-	h := startHarness(t, dir, clk, serve.Config{QuestionAge: 30 * time.Minute, MergeAge: 30 * time.Minute}, serve.Deps{}, true)
-	h.tick(5 * time.Minute)
+	h := startHarness(t, dir, clk, serve.Config{QuestionAge: 30 * time.Minute, MergeAge: 30 * time.Minute}, serve.Deps{}, true) // clock-bound
+	h.tick(5 * time.Minute)                                                                                                     // clock-bound
 
 	eb.hold(clk.Now())
 	eb.writeLog(dir)
-	h.tick(90 * time.Minute)
+	h.tick(90 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts during hold, got %+v", h.getAlerts())
 	}
 
 	eb.resume(clk.Now())
 	eb.writeLog(dir)
-	h.tick(time.Second)
+	h.tick(time.Second) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts immediately at resume, got %+v", h.getAlerts())
 	}
 
-	h.tick(29 * time.Minute)
+	h.tick(29 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 0 {
 		t.Fatalf("expected 0 alerts at resume+29m, got %+v", h.getAlerts())
 	}
@@ -1364,8 +1364,8 @@ func TestServe_R4_AC10_RoundResumeRestartsQuestionAndMergeInServeRun(t *testing.
 	if err := h.stop(); err != nil {
 		t.Fatalf("stop 1: %v", err)
 	}
-	h2 := startHarness(t, dir, clk, serve.Config{QuestionAge: 30 * time.Minute, MergeAge: 30 * time.Minute}, serve.Deps{}, true)
-	h2.tick(time.Minute)
+	h2 := startHarness(t, dir, clk, serve.Config{QuestionAge: 30 * time.Minute, MergeAge: 30 * time.Minute}, serve.Deps{}, true) // clock-bound
+	h2.tick(time.Minute)                                                                                                         // clock-bound
 	if alerts := h2.getAlerts(); len(alerts) != 2 {
 		t.Fatalf("expected both question and merge alerts at resume+30m, got %+v", alerts)
 	}
@@ -1386,7 +1386,7 @@ func TestServe_R5_AC1_AtomicWatchStatePersistence(t *testing.T) {
 
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{}, true)
-	h.tick(30 * time.Minute)
+	h.tick(30 * time.Minute) // clock-bound
 	if len(h.getAlerts()) != 1 {
 		t.Fatalf("expected 1 alert, got %+v", h.getAlerts())
 	}
@@ -1443,7 +1443,7 @@ func TestServe_R5_AC2_CorruptWatchStateRecovery(t *testing.T) {
 			if !strings.Contains(h.stderr.String(), "state/serve-watch.json") {
 				t.Fatalf("expected warning naming state/serve-watch.json, got %q", h.stderr.String())
 			}
-			h.tick(30 * time.Minute)
+			h.tick(30 * time.Minute) // clock-bound
 			if len(h.getAlerts()) != 1 {
 				t.Fatalf("expected due alert after recovery, got %+v", h.getAlerts())
 			}
@@ -1505,8 +1505,8 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		clk := clocktest.New(t0)
 
 		// Start before board/events.jsonl exists.
-		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true)
-		h.tick(time.Minute)
+		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true) // clock-bound
+		h.tick(time.Minute)                                                                          // clock-bound
 		if h.stderr.String() != "" {
 			t.Fatalf("missing log should not warn: %q", h.stderr.String())
 		}
@@ -1516,7 +1516,7 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		if err := os.WriteFile(logPath, []byte(`{"seq":1,"type":"log.opened"`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		h.tick(time.Minute)
+		h.tick(time.Minute) // clock-bound
 		if h.stderr.String() != "" {
 			t.Fatalf("cut trailing line should not warn: %q", h.stderr.String())
 		}
@@ -1526,7 +1526,7 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		eb.addItem(clk.Now(), "B", "walden-factory")
 		eb.mergeRequested(clk.Now(), "B", "walden-factory", "1111111", "2222222")
 		eb.writeLog(dir)
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "B") {
 			t.Fatalf("expected merge alert after valid log written, got %+v", alerts)
 		}
@@ -1544,10 +1544,10 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		}
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true)
-		h.tick(time.Minute)
-		h.tick(time.Minute)
-		h.tick(time.Minute)
+		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true) // clock-bound
+		h.tick(time.Minute)                                                                          // clock-bound
+		h.tick(time.Minute)                                                                          // clock-bound
+		h.tick(time.Minute)                                                                          // clock-bound
 
 		stderr := h.stderr.String()
 		warns := strings.Count(stderr, "factory serve: warning:")
@@ -1560,7 +1560,7 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		eb.addItem(clk.Now(), "B", "walden-factory")
 		eb.mergeRequested(clk.Now(), "B", "walden-factory", "1111111", "2222222")
 		eb.writeLog(dir)
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 1 {
 			t.Fatalf("expected 1 alert after repair, got %+v", alerts)
 		}
@@ -1589,8 +1589,8 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		}
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{QuestionAge: 10 * time.Minute}, serve.Deps{}, true)
-		h.tick(200 * time.Millisecond) // logLoaded is now true, logInfo caches (len(origBytes), fixedMtime)
+		h := startHarness(t, dir, clk, serve.Config{QuestionAge: 10 * time.Minute}, serve.Deps{}, true) // clock-bound
+		h.tick(200 * time.Millisecond)                                                                  // logLoaded is now true, logInfo caches (len(origBytes), fixedMtime)
 
 		// Corrupt with a different size so pollLog reads it, sets logFault=true, keeping logInfo=(len(origBytes), fixedMtime).
 		if err := os.WriteFile(logPath, []byte("not-json\n"), 0o644); err != nil {
@@ -1612,7 +1612,7 @@ func TestServe_R5_AC3_LogResilience(t *testing.T) {
 		if err := os.Chtimes(logPath, fixedMtime, fixedMtime); err != nil {
 			t.Fatal(err)
 		}
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "Blocking question 1") {
 			t.Fatalf("pollLog failed to bypass stat cache during logFault on same-size/same-mtime repair: %+v", alerts)
 		}
@@ -1680,8 +1680,8 @@ func TestServe_R5_AC4_NeverModifiesBoardOrCursors(t *testing.T) {
 			beforeCursor := snapFile(t, cursorPath)
 
 			clk := clocktest.New(t0)
-			h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true)
-			h.tick(10 * time.Minute)
+			h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, true) // clock-bound
+			h.tick(10 * time.Minute)                                                                     // clock-bound
 			if len(h.getAlerts()) != 1 {
 				t.Fatalf("expected 1 merge alert, got %+v", h.getAlerts())
 			}
@@ -1723,8 +1723,8 @@ func TestServe_R5_AC5_NotifierFailureAndSilentMode(t *testing.T) {
 		desk := &failingDesktop{}
 
 		// captureAlerts=false -> Deps.Notify == nil -> uses real notify.Send!
-		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk, Desktop: desk}, false)
-		h.tick(10 * time.Minute)
+		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk, Desktop: desk}, false) // clock-bound
+		h.tick(10 * time.Minute)                                                                                              // clock-bound
 
 		if got := desk.osaCalls.Load(); got != 1 {
 			t.Fatalf("expected OSAScript called once, got %d", got)
@@ -1753,7 +1753,7 @@ func TestServe_R5_AC5_NotifierFailureAndSilentMode(t *testing.T) {
 		}
 
 		// Advance another --merge-age: serve stays alive and adds 0 lines.
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		raw2, err := os.ReadFile(logPath)
 		if err != nil {
 			t.Fatal(err)
@@ -1783,8 +1783,8 @@ func TestServe_R5_AC5_NotifierFailureAndSilentMode(t *testing.T) {
 		fk := &herdrtest.Fake{Err: errors.New("herdr notify failed")}
 		desk := &failingDesktop{}
 
-		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk, Desktop: desk}, false)
-		h.tick(10 * time.Minute)
+		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{Herdr: fk, Desktop: desk}, false) // clock-bound
+		h.tick(10 * time.Minute)                                                                                              // clock-bound
 
 		if desk.osaCalls.Load() != 0 || desk.notifySendCalls.Load() != 0 || len(fk.Calls()) != 0 {
 			t.Fatalf("silent mode must make 0 external calls: osa=%d notify-send=%d herdr=%+v",
@@ -1800,7 +1800,7 @@ func TestServe_R5_AC5_NotifierFailureAndSilentMode(t *testing.T) {
 			t.Fatalf("unexpected notifications.log: %q", string(raw))
 		}
 
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		raw2, err := os.ReadFile(logPath)
 		if err != nil {
 			t.Fatal(err)
@@ -1848,8 +1848,8 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 	// Non-default intervals (7s export, 25s sample) to prove Config.Interval and Config.SampleInterval are wired (finding 1.2).
 	clk := clocktest.New(t0)
 	h := startHarness(t, dir, clk, serve.Config{
-		Interval:       7 * time.Second,
-		SampleInterval: 25 * time.Second,
+		Interval:       7 * time.Second,  // clock-bound
+		SampleInterval: 25 * time.Second, // clock-bound
 	}, serve.Deps{}, true)
 
 	telDir := filepath.Join(dir, "state", "telemetry")
@@ -1859,7 +1859,7 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 			countSignalReqs(col, "/v1/metrics") >= 1 &&
 			countSignalReqs(col, "/v1/logs") >= 1 &&
 			strings.Contains(readDaemonLog(dir), "export ok") &&
-			clk.Count(7*time.Second) >= 1
+			clk.Count(7*time.Second) >= 1 // clock-bound
 	}, "initial daemon pid, lock, sample, and export")
 
 	var statusBuf bytes.Buffer
@@ -1875,20 +1875,20 @@ func TestServe_R2_AC1_TelemetryLoopIntegration(t *testing.T) {
 	metricsBefore := countSignalReqs(col, "/v1/metrics")
 
 	// Append a new event: at +5s (default interval) it must NOT have exported yet; at +7s it exports.
-	eb.signal(clk.Now().Add(7*time.Second), "second signal")
+	eb.signal(clk.Now().Add(7*time.Second), "second signal") // clock-bound
 	eb.writeLog(dir)
-	clk.Advance(5 * time.Second)
+	clk.Advance(5 * time.Second) // clock-bound
 	h.tick(200 * time.Millisecond)
 	if len(col.Logs()) != logsBefore {
 		t.Fatalf("exported early at 5.2s instead of custom --interval 7s (logs %d -> %d)", logsBefore, len(col.Logs()))
 	}
-	clk.Advance(2 * time.Second)
+	clk.Advance(2 * time.Second) // clock-bound
 	h.waitUntil(func() bool {
-		return len(col.Logs()) > logsBefore && clk.Count(7*time.Second) >= 2
+		return len(col.Logs()) > logsBefore && clk.Count(7*time.Second) >= 2 // clock-bound
 	}, "periodic custom --interval 7s export of appended event")
 
 	// Advance remaining 18s (total ~25.2s, well below default 60s) -> custom --sample-interval 25s fires!
-	clk.Advance(18 * time.Second)
+	clk.Advance(18 * time.Second) // clock-bound
 	h.waitUntil(func() bool {
 		return countSignalReqs(col, "/v1/metrics") > metricsBefore
 	}, "periodic custom --sample-interval 25s live sample")
@@ -2040,7 +2040,7 @@ func TestServe_R2_AC2_DaemonExclusionAndRunLoopErrors(t *testing.T) {
 		eb.writeLog(dir)
 
 		clk := clocktest.New(t0)
-		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{
+		h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{ // clock-bound
 			RunTelemetry: func(context.Context, string, lifecycle.LoopOptions) error {
 				return errors.New("unwritable state/telemetry")
 			},
@@ -2051,7 +2051,7 @@ func TestServe_R2_AC2_DaemonExclusionAndRunLoopErrors(t *testing.T) {
 		}, "unexpected RunLoop error warning")
 
 		// Watches stay alive and deliver due alert, then shut down cleanly without deadlock.
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if len(h.getAlerts()) != 1 {
 			t.Fatalf("expected merge alert despite RunLoop error, got %+v", h.getAlerts())
 		}
@@ -2101,8 +2101,8 @@ func TestServe_R2_AC3_TelemetryDisabledNoTouch(t *testing.T) {
 
 			clk := clocktest.New(t0)
 			// captureAlerts=false -> real notify.Send (Deps.Notify == nil), exercising spool.EmitLog too!
-			h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, false)
-			h.tick(10 * time.Minute)
+			h := startHarness(t, dir, clk, serve.Config{MergeAge: 10 * time.Minute}, serve.Deps{}, false) // clock-bound
+			h.tick(10 * time.Minute)                                                                      // clock-bound
 			if err := h.stop(); err != nil {
 				t.Fatalf("stop: %v", err)
 			}
@@ -2139,25 +2139,25 @@ func TestServe_R2_AC4_TelemetryExportAndSampleFailureResilience(t *testing.T) {
 
 		clk := clocktest.New(t0)
 		h := startHarness(t, dir, clk, serve.Config{
-			Interval:       5 * time.Second,
-			SampleInterval: 60 * time.Second,
-			MergeAge:       10 * time.Minute,
+			Interval:       5 * time.Second,  // clock-bound
+			SampleInterval: 60 * time.Second, // clock-bound
+			MergeAge:       10 * time.Minute, // clock-bound
 		}, serve.Deps{}, true)
 
 		h.waitUntil(func() bool {
-			return strings.Contains(readDaemonLog(dir), "export failed:") && clk.Count(5*time.Second) >= 1
+			return strings.Contains(readDaemonLog(dir), "export failed:") && clk.Count(5*time.Second) >= 1 // clock-bound
 		}, "export failed in daemon.log during 503")
 
 		// While collector returns 503, watch notification STILL fires on time at 10m!
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "B") {
 			t.Fatalf("expected merge alert on time during 503, got %+v", alerts)
 		}
 
 		// Switch collector to 200 -> pending telemetry records delivered on next interval.
-		h.waitUntil(func() bool { return clk.Count(5*time.Second) >= 2 }, "RunLoop parked after 10m tick")
+		h.waitUntil(func() bool { return clk.Count(5*time.Second) >= 2 }, "RunLoop parked after 10m tick") // clock-bound
 		col.SetStatuses(200)
-		clk.Advance(5 * time.Second)
+		clk.Advance(5 * time.Second) // clock-bound
 		h.waitUntil(func() bool {
 			return strings.Contains(readDaemonLog(dir), "export ok") && len(col.Logs()) > 0
 		}, "export ok and pending logs delivered after 200")
@@ -2193,26 +2193,26 @@ func TestServe_R2_AC4_TelemetryExportAndSampleFailureResilience(t *testing.T) {
 
 		clk := clocktest.New(t0)
 		h := startHarness(t, dir, clk, serve.Config{
-			Interval:       5 * time.Second,
-			SampleInterval: 60 * time.Second,
-			MergeAge:       10 * time.Minute,
+			Interval:       5 * time.Second,  // clock-bound
+			SampleInterval: 60 * time.Second, // clock-bound
+			MergeAge:       10 * time.Minute, // clock-bound
 		}, serve.Deps{LookupEnv: lookup}, true)
 
 		h.waitUntil(func() bool {
-			return strings.Contains(readDaemonLog(dir), "sample failed:") && clk.Count(5*time.Second) >= 1
+			return strings.Contains(readDaemonLog(dir), "sample failed:") && clk.Count(5*time.Second) >= 1 // clock-bound
 		}, "sample failed in daemon.log")
 
 		// Watch alert fires on time even while live sampling fails.
-		h.tick(10 * time.Minute)
+		h.tick(10 * time.Minute) // clock-bound
 		if alerts := h.getAlerts(); len(alerts) != 1 || !strings.Contains(alerts[0].title, "B") {
 			t.Fatalf("expected merge alert on time during sample failure, got %+v", alerts)
 		}
 
 		// Recover FACTORY_LOW_DISK_GB -> next sample tick logs "sample ok" and delivers metrics.
-		h.waitUntil(func() bool { return clk.Count(5*time.Second) >= 2 }, "RunLoop parked after 10m tick")
+		h.waitUntil(func() bool { return clk.Count(5*time.Second) >= 2 }, "RunLoop parked after 10m tick") // clock-bound
 		lowDisk.Store("1")
 		metricsBefore := countSignalReqs(col, "/v1/metrics")
-		clk.Advance(60 * time.Second)
+		clk.Advance(60 * time.Second) // clock-bound
 		h.waitUntil(func() bool {
 			return strings.Contains(readDaemonLog(dir), "sample ok") &&
 				countSignalReqs(col, "/v1/metrics") > metricsBefore

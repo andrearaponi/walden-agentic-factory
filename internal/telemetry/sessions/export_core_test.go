@@ -425,7 +425,7 @@ func TestSessions_R2_AC5_ClaudeMultiPartCountedOnceAndLatePart(t *testing.T) {
 		`{"type":"assistant","sessionId":"cs","timestamp":"2026-01-01T00:00:03Z","message":{"id":"m1","model":"cm","usage":{"output_tokens":50},"content":[{"type":"text","text":"3"}]}}`,
 	}, "\n")+"\n")
 	// Set mtime 65s in the past so idle release triggers.
-	old := e.now.Add(-65 * time.Second)
+	old := e.now.Add(-65 * time.Second) // clock-bound
 	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -794,7 +794,7 @@ func TestSessions_R2_AC13_ClaudeHoldAndIdleRelease(t *testing.T) {
 	if got := len(spansByName(e.collector.Spans(), "gen_ai.chat")); got != 0 {
 		t.Fatalf("file 2 should hold at 0s, got %d", got)
 	}
-	e.now = mtime.Add(61 * time.Second)
+	e.now = mtime.Add(61 * time.Second) // clock-bound
 	if err := e.export(false); err != nil {
 		t.Fatal(err)
 	}

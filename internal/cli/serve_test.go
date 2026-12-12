@@ -134,7 +134,7 @@ func (b *serveSafeBuf) String() string {
 
 func serveWaitUntil(t *testing.T, cond func() bool, desc string) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(10 * time.Second) // clock-bound
 	for !cond() {
 		select {
 		case <-deadline:
@@ -162,7 +162,7 @@ func readFirstLine(t *testing.T, r io.Reader) string {
 	case err := <-errCh:
 		t.Fatalf("failed reading startup line: %v", err)
 		return ""
-	case <-time.After(10 * time.Second):
+	case <-time.After(10 * time.Second): // clock-bound
 		t.Fatalf("timed out reading startup line")
 		return ""
 	}
@@ -528,7 +528,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			// Wait for BOTH <-logStarted AND fake herdr PID file before signaling (finding 0.9).
 			select {
 			case <-logStarted:
-			case <-time.After(10 * time.Second):
+			case <-time.After(10 * time.Second): // clock-bound
 				t.Fatalf("timed out waiting for in-flight /v1/logs request (stderr=%q)", stderrBuf.String())
 			}
 			var herdrPID int
@@ -966,36 +966,36 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		}
 		// Prove custom --interval 7 (not default 5s) reached lifecycle.RunLoop!
 		serveWaitUntil(t, func() bool {
-			return clk.Count(7*time.Second) >= 1 && clk.Count(200*time.Millisecond) >= 1 && countMetrics() >= 1
+			return clk.Count(7*time.Second) >= 1 && clk.Count(200*time.Millisecond) >= 1 && countMetrics() >= 1 // clock-bound
 		}, "custom --interval 7s timer and initial live sample")
-		if got := clk.Count(5 * time.Second); got != 0 {
+		if got := clk.Count(5 * time.Second); got != 0 { // clock-bound
 			t.Fatalf("unexpected default 5s timer calls (%d); --interval 7 was ignored", got)
 		}
 
 		// Record initial idle observation + prove custom --sample-interval 25s (below default 60s) fires!
 		beforeWatch := clk.Count(200 * time.Millisecond)
 		metricsBefore := countMetrics()
-		clk.Advance(25 * time.Second)
+		clk.Advance(25 * time.Second) // clock-bound
 		serveWaitUntil(t, func() bool {
 			return countMetrics() > metricsBefore && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "custom --sample-interval 25s live sample")
 
 		// At +2m25s total: stall (2m) fires; question (5m) and merge (10m) have NOT fired.
 		beforeWatch = clk.Count(200 * time.Millisecond)
-		clk.Advance(2 * time.Minute)
+		clk.Advance(2 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool {
 			return len(snapshotAlerts()) == 1 && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "stall alert at 2m")
 
 		// At +5m25s total (+3m more): blocking question (5m) fires; merge (10m) has NOT fired.
 		beforeWatch = clk.Count(200 * time.Millisecond)
-		clk.Advance(3 * time.Minute)
+		clk.Advance(3 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool {
 			return len(snapshotAlerts()) == 2 && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "question alert at 5m")
 
 		// At +10m25s total (+5m more): merge request (10m) fires.
-		clk.Advance(5 * time.Minute)
+		clk.Advance(5 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool { return len(snapshotAlerts()) == 3 }, "merge alert at 10m")
 
 		sigCh <- syscall.SIGTERM
@@ -1004,7 +1004,7 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("cli.Main serve exit=%d, want 0 (stderr=%q)", code, errOut.String())
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatalf("timed out waiting for cli.Main serve exit")
 		}
 

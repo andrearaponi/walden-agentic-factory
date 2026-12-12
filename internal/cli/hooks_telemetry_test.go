@@ -1203,7 +1203,7 @@ func createFakeHeldLock(t *testing.T, locksDir, resource string, pid int, root, 
 
 func driveHooksClock(t *testing.T, clk *clocktest.Clock, done <-chan int, step time.Duration, maxSteps int) int {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(10 * time.Second) // clock-bound
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
 	steps := 0
@@ -1232,7 +1232,7 @@ func runTimeoutLockWithClock(t *testing.T, hf *hooksFactory, res, cwd string, co
 			Factory:    hf.dir,
 			Resource:   res,
 			Mode:       lock.ModeRun,
-			RunTimeout: 1 * time.Second,
+			RunTimeout: 1 * time.Second, // clock-bound
 			Cwd:        cwd,
 			Command:    command,
 			Stdout:     io.Discard,
@@ -1256,7 +1256,7 @@ func runTimedLockWithClock(t *testing.T, hf *hooksFactory, res string, waitDur, 
 		Factory:  hf.dir,
 		Resource: res,
 		Mode:     lock.ModeRun,
-		Poll:     1 * time.Second,
+		Poll:     1 * time.Second, // clock-bound
 		Command:  []string{"true"},
 		Stdout:   io.Discard,
 		Stderr:   io.Discard,
@@ -1393,8 +1393,8 @@ func TestHooks_R3_AC5_LockWaitMSInjectedClock(t *testing.T) {
 			Factory:  hf.dir,
 			Resource: "w-to",
 			Mode:     lock.ModeRun,
-			Timeout:  2 * time.Second,
-			Poll:     1 * time.Second,
+			Timeout:  2 * time.Second, // clock-bound
+			Poll:     1 * time.Second, // clock-bound
 			Command:  []string{"true"},
 			Stdout:   io.Discard,
 			Stderr:   io.Discard,
@@ -1405,9 +1405,9 @@ func TestHooks_R3_AC5_LockWaitMSInjectedClock(t *testing.T) {
 		})
 	}()
 	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second)
+	clk.Advance(1 * time.Second) // clock-bound
 	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second)
+	clk.Advance(1 * time.Second) // clock-bound
 	if rc := <-done; rc != 75 {
 		t.Fatalf("wait-timeout rc = %d, want 75", rc)
 	}
@@ -1568,14 +1568,14 @@ func TestHooks_R3_AC12_UnacquiredLockOmitsHoldMS(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "u-to", Timeout: 1 * time.Second, Poll: 1 * time.Second,
+			Factory: hf.dir, Resource: "u-to", Timeout: 1 * time.Second, Poll: 1 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clk.Now, After: clk.After, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
 		})
 	}()
 	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second)
+	clk.Advance(1 * time.Second) // clock-bound
 	if rc := <-done; rc != 75 {
 		t.Fatalf("wait timeout rc = %d, want 75", rc)
 	}
@@ -1595,7 +1595,7 @@ func TestHooks_R3_AC12_UnacquiredLockOmitsHoldMS(t *testing.T) {
 	doneSig := make(chan int, 1)
 	go func() {
 		doneSig <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "u-sig", Poll: 30 * time.Second,
+			Factory: hf.dir, Resource: "u-sig", Poll: 30 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clkSig.Now, After: clkSig.After, Signals: sigCh, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
@@ -1648,7 +1648,7 @@ func TestHooks_R3_AC13_HolderSignalsRecordExitCode(t *testing.T) {
 			})
 		}()
 		readyOK := false
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(10 * time.Second) // clock-bound
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(readyFile); err == nil {
 				readyOK = true
@@ -1710,14 +1710,14 @@ func TestHooks_R3_AC15_LockContendedAttr(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "c-to", Timeout: 1 * time.Second, Poll: 1 * time.Second,
+			Factory: hf.dir, Resource: "c-to", Timeout: 1 * time.Second, Poll: 1 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clk.Now, After: clk.After, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
 		})
 	}()
 	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second)
+	clk.Advance(1 * time.Second) // clock-bound
 	<-done
 	// 3. Free -> false
 	lock.Execute(lock.Options{Factory: hf.dir, Resource: "c-free", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
@@ -1766,14 +1766,14 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 	d1 := make(chan int, 1)
 	go func() {
 		d1 <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "o-wto", Timeout: 1 * time.Second, Poll: 1 * time.Second,
+			Factory: hf.dir, Resource: "o-wto", Timeout: 1 * time.Second, Poll: 1 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clk1.Now, After: clk1.After, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
 		})
 	}()
 	clk1.BlockUntil(1)
-	clk1.Advance(1 * time.Second)
+	clk1.Advance(1 * time.Second) // clock-bound
 	<-d1
 	// 7. run timeout (124) -> run_timeout
 	runTimeoutLockWithClock(t, hf, "o-rto", "", []string{"sleep", "60"})
@@ -1784,7 +1784,7 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 	d3 := make(chan int, 1)
 	go func() {
 		d3 <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "o-wsig", Poll: 30 * time.Second,
+			Factory: hf.dir, Resource: "o-wsig", Poll: 30 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clk3.Now, After: clk3.After, Signals: sigW, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
@@ -1805,7 +1805,7 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 		})
 	}()
 	readyOK := false
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); { // clock-bound
 		if _, err := os.Stat(ready); err == nil {
 			readyOK = true
 			break
@@ -2145,14 +2145,14 @@ func TestHooks_R10_AC2_LockHeldDurationHistogram(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- lock.Execute(lock.Options{
-			Factory: hf.dir, Resource: "res-h", Timeout: 1 * time.Second, Poll: 1 * time.Second,
+			Factory: hf.dir, Resource: "res-h", Timeout: 1 * time.Second, Poll: 1 * time.Second, // clock-bound
 			Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard,
 			Now: clk.Now, After: clk.After, Notify: func(string, string) {},
 			PIDAlive: func(pid int) bool { return pid == fakePID },
 		})
 	}()
 	clk.BlockUntil(1)
-	clk.Advance(1 * time.Second)
+	clk.Advance(1 * time.Second) // clock-bound
 	<-done
 
 	hf.export(t)
