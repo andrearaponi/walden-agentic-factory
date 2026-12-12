@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-12T10:50:29Z
+last_modified: 2026-12-12T11:01:09Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -13,6 +13,7 @@ source_requirements_fingerprint:
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-09, for the stage-2 revision readers-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-10, for the stage-3 revision setup-out -->
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision telemetry-out -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-12, for revision final-verify-step -->
 
 ## Architecture
 
@@ -37,6 +38,12 @@ One new package, `internal/view`, in the module of `event-log` (`C3`). It import
   - `internal/view/text_test.go` (`TestBoardViews_R10_AC4_`): drop `installReaders`/`probe` and verify the five-cell Markdown table row (`a &#124; b c`) directly on the generated board file.
   - `internal/view/scripts_test.go`: remove `TestBoardViews_R11_AC6_Telemetry`, `TestBoardViews_R11_AC7_Session`, `telemetryValues`, `sessionValues`, `viewsFolder`, and `handFolder`; keep `TestBoardViews_R3_AC4_Review` and `TestBoardViews_R11_AC1_KeptViews`; rewrite `TestBoardViews_R10_AC3_NothingChanges` in pure Go to extract structural board elements (item rows, questions, decisions, findings, closing lines, headings, and signal times/actors) from both the fixture round and the plain fixture round and assert they are identical while zero carried text matches an unquoted board structure or unmarked reader phrase.
 - **Commit-history guard (`board-views` C4/C1):** all edits and deletions under `internal/view/` (including removing `testdata/probe.py` and `testdata/round/hand/`) are committed in a dedicated commit touching only `internal/view/` (and `.walden/`), keeping `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` intact.
+
+**Revision `final-verify-step` (2026-12-12).** Adds `board/step@verify.md` as the third round-step board alongside `board/step@integration.md` and `board/step@test.md`:
+- `internal/view/render.go#Render`: iterate `for _, step := range board.RoundStepNames()` instead of the local `roundSteps` slice so `internal/view` takes the canonical round-step list (`integration`, `test`, `verify`) directly from `internal/board` without duplicating step definitions (`C1`). Because `Render` writes `board/step@<step>.md` only when `j.state.RoundSteps[step] != nil`, logs without `verify` events produce byte-identical views (`R1.AC5`, `R11.AC1`).
+- `internal/view/walk.go`: replace `var roundSteps = []string{"integration", "test"}` with `const reviewScope = "integration"` for `review.round`, `finding.closed`, and `finding.left` without an item; `newEntry` already sets `en.roundStep = en.text("step")` for `item.assigned`, `step.done`, `step.blocked`, and `step.paused`, routing `verify` events to `board/step@verify.md` (`R4.AC1`, `R4.AC2`, `R4.AC3`).
+- `internal/view/boards.go`, `internal/view/closing.go`, `internal/view/status.go`, `internal/view/write.go`: unchanged. `ClosingLine` already emits `DONE verify verify @ <short commit list>` (`R5.AC2`), `Text("", "verify")` already returns `board/step@verify.md` without its generated line or `*NoBoardError{RoundStep: "verify"}` before any `verify` event (`R9.AC2`, `R9.AC4`), and `TestBoardViews_NFR1_Imports` allows calling `board.RoundStepNames()`.
+- **Commit-history guard (`board-views` C4/C1):** all edits under `internal/view/` (`walk.go`, `render.go`, `write_test.go`, `boards_test.go`, `text_board_test.go`) are committed in a dedicated commit touching ONLY `internal/view/` (and `.walden/` if needed), keeping `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` intact so task 7's `C4`/`C1` commit-history guard stays green.
 
 | File | What it holds |
 | --- | --- |
@@ -152,6 +159,8 @@ Every file is attempted; the errors are collected. One or more give a `*view.Err
 - **The zone from `/etc/localtime` (chosen), or `time.Local` (rejected).** Go sets `time.Local` from `TZ` when it is set, which `R1.AC7` forbids.
 - **The proof of shape as files kept in the repository (chosen), or as assertions on lines in the tests (rejected).** The kept views state every byte, so a line that an agent reads is checked alongside structural assertions (`R11.AC1`).
 - **Pure-Go structural proofs in `internal/view` after stage 4 (chosen), or keeping a frozen Python reader fixture (rejected).** Every 0.3.1 Markdown reader has been replaced by Go commands reading `board/events.jsonl` directly. Verifying `R4.AC3`, `R7.AC1`, `R7.AC4`, `R10.AC3`, `R10.AC4`, and `R11.AC1` directly in Go removes the last Python dependency from `internal/view` tests (`NFR5`) while preserving byte-for-byte golden view parity (`R11.AC1`).
+- **Iterating `board.RoundStepNames()` in `internal/view/render.go` with `const reviewScope = "integration"` in `walk.go` (chosen) vs extending a local `roundSteps` slice in `walk.go` (rejected).** Reading `board.RoundStepNames()` keeps `internal/board/types.go` as the single source of round-step names (`C1`) while preserving exact board emission order (`integration`, `test`, `verify`).
+- **Testing `verify` with dedicated logs in `internal/view/{write,boards,text_board}_test.go` (chosen) vs adding `verify` events to `fixtureRound` and editing `testdata/round/kept/` (rejected).** Keeping `fixtureRound` and `testdata/round/kept/` untouched preserves `R11.AC1`'s byte-identical golden baseline for logs without `verify` events and isolates `verify` assertions cleanly.
 
 ## Simplicity And Elegance Review
 
@@ -194,7 +203,7 @@ All tests run purely in Go with zero Python subprocesses (`NFR5`). The tests imp
 
 ### Testability Matrix
 
-Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11.AC6` and `R11.AC7` retired alongside `R11.AC2`–`R11.AC5`; zero Python dependency). Go 1.22 (the `go` line of `event-log`), standard `testing` only. Footprint: the files of Architecture, `internal/view/boards_test.go`, `internal/view/signals_test.go`, `internal/view/text_test.go`, `internal/view/scripts_test.go`, `board.Fold`, `board.Apply`, `board.State`, `eventlog.Log.Read` and `eventlog.Log.Append` of `event-log`, and `internal/view/testdata/{round/kept,templates}`.
+Review of the drafted design (updated for revision `final-verify-step`: adds `board/step@verify.md` via `board.RoundStepNames()` while keeping `testdata/round/kept/` byte-identical). Go 1.22 (the `go` line of `event-log`; toolchain Go 1.26), standard `testing` only. Footprint for revision `final-verify-step`: `internal/view/walk.go` (`reviewScope`, `newEntry`), `internal/view/render.go` (`Render`), `internal/view/boards.go` (`roundBoard`, read-only), `internal/view/closing.go` (`ClosingLine`, read-only), `internal/view/write.go` (`Views.Text`, read-only), `internal/board/lists.go` (`RoundStepNames`), and `internal/view/{write,boards,text_board}_test.go`; every modified symbol is already exercised by existing `internal/view` tests, so no separate characterization proof is needed.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -202,7 +211,7 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `R1.AC2` | a `note` on A after other events | inode and mtime of B's board and `RETRO.md` | invariant: unchanged | example | inner loop | none |
 | `R1.AC3` | 200 appends in one goroutine; a reader goroutine reads `STATUS.md` in a loop | each read; each `STATUS.md` read after an append returned | invariant: every read is one of the files read between appends | property | inner loop | none |
 | `R1.AC4` | appends of an item, a round step, a signal | `Lstat` mode, first line | stated: `-r--r--r--`, the generated line; `RETRO.md` mode kept | example | inner loop | none |
-| `R1.AC5` | `item.added` of A, of E; `item.assigned` of `test`; a feature `walden/cli`, a feature `..`, items `A` (feature `b-c`) and `A-b` (feature `c`), items `A` and `a` (feature `x`) | files of `board/`; the error | stated paths; for the bad names and the shared path, no file and a `*view.Error` naming the path, nothing outside `board/` | example | inner loop | none |
+| `R1.AC5` | `item.added` of A, of E; `item.assigned` of `test`, then of `verify`; bad feature `walden/cli`, `..`, shared paths (`internal/view/render.go#Render`) | files of `board/`; the error | stated paths: `step@test.md` exists without `step@integration.md`/`step@verify.md`, then `step@verify.md` exists after `verify` assignment; for bad names/shared path, no file and `*view.Error` | example | inner loop | none |
 | `R1.AC6` | a folder at `board/A-event-log.md`, then `item.assigned` of A; folder removed; one more append | `Append`'s error (`errors.As *view.Error`); the log; `STATUS.md`; A's board | stated: path, `seq`, "must not be written again", not a `*board.Error`; the line present; A's board with the assignment | example | inner loop | none |
 | `R1.AC7` | the fixture written in two folders; zone `UTC`; child processes with `TZ=UTC` and `TZ=Asia/Tokyo` and no zone set; a child with no `TZ` in its environment | the bytes of every view and the block; `MachineZone()` | differential: equal; equal with times masked; reference: `time.Local` of the child at 2026-01-15 and 2026-07-15 12:00 UTC | example | inner loop | zone: closed by `Views.Zone` and `Render`'s argument; oracle of `MachineZone`: `time.Local` without `TZ` |
 | `R2.AC1` | the fixture | headings of `STATUS.md` | stated: seven lines, `wf-fixture` | example | inner loop | none |
@@ -222,11 +231,11 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `R3.AC5` | the fixture, with an answer with a text to a question of A | sections of A's texts | stated: each text under its section, the note after the design's text, the answer under `## Questions for the operator` | example | inner loop | none |
 | `R3.AC6` | question 5 of A asked, answered `yes` | `## Questions for the operator` | stated | example | inner loop | none |
 | `R3.AC7` | the fixture | `## Log` of A | stated: one line per event of A, the answer to A's question included, time and actor | example | inner loop | none |
-| `R4.AC1` | integration review with one finding; `test` paused then done | `board/step@integration.md`, `board/step@test.md` | stated sections and lines | example | inner loop | none |
-| `R4.AC2` | the fixture | `step@test.md`, `STATUS.md`, item boards | stated: present, present, absent | example | inner loop | none |
-| `R4.AC3` | item `step` of feature `integration`, its design done; an integration review | both files; `os.ReadDir` prefix check for `step-` / `step.` | stated: two boards, prefix match yields `board/step-integration.md` only | example | inner loop | none |
+| `R4.AC1` | integration review with one finding; `test` paused then done; `verify` assigned then done with commit and text (`internal/view/render.go#Render`, `internal/view/boards.go#roundBoard`) | `board/step@integration.md`, `board/step@test.md`, `board/step@verify.md` | stated sections and lines, including `# verify — <round>`, `- Holds: —` (and open holder), closing line and quoted text under `## Log` | example | inner loop | none |
+| `R4.AC2` | the fixture; a log with `step.done` of `verify` and items (`internal/view/walk.go#newEntry`, `internal/view/render.go#Render`) | `step@test.md`, `step@verify.md`, `STATUS.md`, item boards | stated: present in round-step board and `STATUS.md`, absent from every item board | example | inner loop | none |
+| `R4.AC3` | item `step` of feature `integration`, its design done; an integration review; a `verify` assignment (`internal/view/render.go#Render`) | both files + `step@verify.md`; `os.ReadDir` prefix check for `step-` / `step.` | stated: `step@integration.md` and `step@verify.md` written; prefix match yields `board/step-integration.md` only | example | inner loop | none |
 | `R5.AC1` | the fixture, with a `step.blocked` of `round0` with a text | lines of A's `## Log` | stated: closing line after each log line, then the text; no other line starts with a closing word | example | inner loop | none |
-| `R5.AC2` | `step.done` of A's `design` with a commit; of `test` with text `3/1/0` | `ClosingLine`; `step@test.md` | stated | example | inner loop | none |
+| `R5.AC2` | `step.done` of A's `design` with a commit; of `test` with text `3/1/0`; of `verify` with commits `{"walden-factory": "66fed9d…"}` (`internal/view/closing.go#ClosingLine`) | `ClosingLine`; `step@test.md`; `step@verify.md` | stated: `DONE verify verify @ walden-factory=66fed9d` | example | inner loop | none |
 | `R5.AC3` | `step.blocked` of A; `step.paused` of A and of `test` | `ClosingLine`; `step@test.md` | stated | example | inner loop | none |
 | `R5.AC4` | the five rounds of the check | `ClosingLine` | stated | example | inner loop | none |
 | `R5.AC5` | the fixture | every line of the boards of items and of round steps | stated: the matching lines are the closing lines, one per closing event | example | inner loop | none |
@@ -244,9 +253,9 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `R8.AC5` | a folder holding `x`; a link to a file outside `board/` | the folder, `x`, the link and its target; `board/`; the error | stated: unchanged; no `.orig-*`; `*view.Error` naming the path | example | inner loop | none |
 | `R8.AC6` | `integration.md` 0644 with a merge table, `checklist.md`, `outcome.md` with `DONE test (3/0/0)`; the fixture | bytes and modes; `board/*.orig-*`; round-step paths | stated | example | inner loop | none |
 | `R9.AC1` | the fixture | `Text` of each item | differential: the file after its first line | example | inner loop | none |
-| `R9.AC2` | the fixture | `Text("", "test")` | differential: `step@test.md` after its first line | example | inner loop | none |
+| `R9.AC2` | the fixture (`integration`, `test`) and a log with `verify` events (`internal/view/write.go#Views.Text`) | `Text("", "integration")`, `Text("", "test")`, `Text("", "verify")` | differential: `board/step@<step>.md` after its first line | example | inner loop | none |
 | `R9.AC3` | A's board removed | `Text` of A; `board/` and `RETRO.md` | stated: same text; unchanged listing and bytes | example | inner loop | none |
-| `R9.AC4` | line 2 replaced by `{"seq": 2}`; `Text("", "integration")` before any event of the integration | `Text`'s result | stated: empty, error naming line 2; a `*view.NoBoardError`, not a read error | example | inner loop | none |
+| `R9.AC4` | line 2 replaced by `{"seq": 2}`; `Text("", "integration")`, `Text("", "test")`, `Text("", "verify")` before any event of each | `Text`'s result | stated: empty, error naming line 2; a `*view.NoBoardError`, not a read error | example | inner loop | none |
 | `R10.AC1` | note `first\n\nsecond` | lines | stated | example | inner loop | none |
 | `R10.AC2` | the strings of the check, in an item board and in `STATUS.md`; a worktree `release-ready` held by `wf-ready`; a decision `\nquestion 4 is moot` | the lines written | stated: marks only where matched; cells unmarked | example | inner loop | none |
 | `R10.AC3` | the fixture and the plain fixture | extracted structural elements (item rows, questions, decisions, findings, closing lines, headings, signal times/actors) | differential: equal structural elements, zero unmarked carried phrases | differential | inner loop | none |
@@ -266,8 +275,8 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `R1` | `write.go` (`FollowUp`, the rename, `0444`, `*view.Error`), `render.go`, `zone.go`; tests with child processes, the lock taken by the test, a folder at a view's path |
 | `R2` | `status.go` on the journal and `board.State`; small logs and the kept `STATUS.md` |
 | `R3` | `boards.go`, `sectionOf` with the phase kept by `walk`; the kept item boards |
-| `R4` | `boards.go` on `State.RoundSteps`, the path `board/step@<step>.md`; the kept round-step boards and directory prefix check |
-| `R5` | `closing.go` (`ClosingLine`), placed by `boards.go`; stated lines and the scan of every view |
+| `R4` | `boards.go` and `render.go` on `State.RoundSteps` via `board.RoundStepNames()`, the path `board/step@<step>.md` (`integration`, `test`, `verify`); the kept round-step boards, dedicated `verify` tests, and directory prefix check |
+| `R5` | `closing.go` (`ClosingLine`), placed by `boards.go` (including `DONE verify verify @ …`); stated lines and the scan of every view |
 | `R6` | whole views from `Render`, event-only lines; the tests over prefixes and over events |
 | `R7` | `signals.go` and the Signals splice of `write.go`; template copy and direct Signals-block assertions |
 | `R8` | `write.go` steps 1 to 3 and the fixed set of paths; tests on hand-written files, folders and links |
@@ -282,7 +291,7 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 | `C1` | `internal/view` imports `board` and `eventlog` and defines no event, step or state |
 | `C2` | `New(...).FollowUp`, `Views.Text` and `ClosingLine`, called by `factory-commands`' `append.go`, `show.go` and `review submit` |
 | `C3` | `internal/view`, standard library only; `gofmt -l .`, `go vet ./...`, `go test ./...` before each commit |
-| `C4` | views stay self-contained in `internal/view`; all stage-4 test edits (`testdata/probe.py`, `testdata/round/hand/`, `readers_test.go`, `boards_test.go`, `signals_test.go`, `text_test.go`, `scripts_test.go`) are committed in an `internal/view/`-only commit |
+| `C4` | views stay self-contained in `internal/view`; all edits under `internal/view/` (including revision `final-verify-step`: `walk.go`, `render.go`, `{write,boards,text_board}_test.go`) are committed in an `internal/view/`-only commit |
 | `C5` | the texts follow the two writing skills; the fixture names no real agent, path or product |
 
 ### Shared files
@@ -290,3 +299,4 @@ Review of the drafted design (updated for stage-4 revision `telemetry-out`: `R11
 - `internal/board`, `internal/eventlog`: read, not changed.
 - `internal/view` is imported by `internal/cli`, `internal/wait`, `internal/status`, `internal/web`, `internal/metrics`, `internal/closing`, `internal/notify`, `internal/setup`, and `internal/telemetry` (`MachineZone`, `ClosingLine`, `New`, `FollowUp`, `Text`). None of X, S, L, H, C, V, or D modifies `internal/view/`.
 - **Stage-4 revision `telemetry-out` (item E) merge order:** E merges after X, S, L, H, C, and D (and V if in the round) are integrated. E edits `internal/view/` in a dedicated `internal/view/`-only commit so `board-views` task 7's C4/C1 history guard stays green, keeping `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` intact.
+- **Revision `final-verify-step` (round `wf-r9`, item F) shared files and merge order:** edits `.walden/specs/board-views/{requirements,design,tasks}.md`, `internal/view/walk.go`, `internal/view/render.go`, and `internal/view/{write,boards,text_board}_test.go`. No other Queue item (`W`, `O`, `S`, `T`, `R`) touches `internal/view/` or `board-views`. All edits under `internal/view/` MUST be committed in a dedicated commit touching ONLY `internal/view/` (and `.walden/` if needed) so `board-views` task 7's `C4`/`C1` commit-history guard stays green, preserving `internal/view/testdata/round/kept/` and `internal/view/testdata/templates/` byte-for-byte. Across item F as a whole, `internal/cli/wait_test.go` is shared with **W** (`factory-wait`): **W merges first**, and F's implementation starts after W is integrated (`PLAN.md`, Queue row 3).

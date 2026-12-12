@@ -1,14 +1,16 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-12T10:50:29Z
+last_modified: 2026-12-12T11:01:09Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
 ---
 
 # Feature Design
+
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-12, for revision final-verify-step -->
 
 ## Architecture
 
@@ -64,6 +66,21 @@ Every access to `<a>.wait` other than the running wait's own hold happens while 
 ### What a wait and an inbox print
 
 `wait.For(events []board.Event, actor, role string) []board.Event` returns the events for an actor (R2), in log order. It keeps, while it walks the events, the actor of each `question.asked` by its number, since the state does not keep who asked. `role` is the role of the actor in `team.tsv`, `assistant` for the assistant. An event whose `actor` is the actor is never for it (`R2.AC2`).
+
+**Revision `final-verify-step` (2026-12-12).** Routes the close of the round step `verify` to `assistant` in addition to the orchestrator so `factory wait` of the assistant wakes on final verify completion without an extra hand-back question:
+
+- `internal/wait/events.go#concerns`: split `"step.done"` out of the orchestrator-only switch case into its own case:
+  ```go
+  case "step.done":
+      if role == Orchestrator {
+          return true
+      }
+      return role == Assistant && e.Item == nil && dataOf(e).Step == "verify"
+  ```
+  `step.done` of `integration`, `test`, or any item remains `Orchestrator`-only, and `step.blocked` and `step.paused` of every scope (including `verify`) remain `Orchestrator`-only (`R2.AC1`).
+- `internal/wait/events.go#For`: unchanged. The guard `e.Actor != actor && concerns(...)` already suppresses a `step.done` of `verify` written by `assistant` from `assistant`'s own inbox and wait (`R2.AC2`).
+- `internal/wait/events.go#Scope`, `#ShowLine`, `#Lines`, and `internal/wait/watch.go`: unchanged. `Scope` already returns `dataOf(e).Step` (`"verify"`) for item-less step events, `ShowLine` already prints `factory show --step verify` (`R9.AC3`), `Lines` already formats `#<seq> <HH:MM> <actor> step.done verify verify <commits>` (`R9.AC1`), and `Watch.Due` iterates `s.RoundSteps` dynamically so an open `verify` step is watched for stalls like `integration` and `test`.
+- `internal/wait/run.go`, `internal/cli/wait.go`, `internal/cli/inbox.go`, and `internal/cli/prompt.go`: unchanged. `wait.Run` checks `wait.For` on every 200 ms log tick for both the orchestrator and the assistant, so appending `step.done` of `verify` wakes a running assistant wait within 200 ms (`R3.AC2`); `step.done` sends no Herdr prompt (`factory-commands` R10.AC6), so `deliver` in `prompt.go` does not change.
 
 `wait.Lines(e board.Event, loc *time.Location, closing func(board.Event) string) []string` gives the line of R9 and the line under it. The local time is `at` in `loc`, the zone of the machine as `board-views` gives it: `view.MachineZone()`, which reads `/etc/localtime` and never `TZ`, so an event shows the same `HH:MM` in a wait, in an inbox and in the views of `board-views`, whatever `TZ` each caller has (`R9.AC1`; `board-views` finding 0.34, STATUS q.37). It is not the location of `Env.Now()`, which follows `TZ`. `Env.Zone`, nil in production, replaces it in a test; `internal/cli` passes `Env.Zone` or, when it is nil, `view.MachineZone()` to `wait.Lines` and to the reports. The local time of a stall report (`R4.AC3`) uses the same zone: `Watch.Due` returns a `Report` with the time of the assignment as a `time.Time`, and `Run` formats it with `wait.ReportLine(r Report, loc *time.Location) string`, with `Deps.Zone`, as it calls `Lines` with `Deps.Zone`; `inbox.go` calls `Lines` with the zone it chose the same way. `Watch` holds no zone and formats nothing (review finding 0.54). The line under it is the first non-empty line of the text that the table of R9 names, cut to 200 characters (counted as runes, so a cut never splits a UTF-8 sequence), after four spaces (`R9.AC2`). `closing` is the function of `factory-commands` that gives the closing line of a round.
 
@@ -160,6 +177,7 @@ The cursor lock of the addressee is held while Herdr is asked to deliver, up to 
 - **The deadlines of the reports on the wait's clock (chosen), or the `--timeout` of `herdr agent wait` (rejected).** A test cannot drive Herdr's clock, and a timeout that expires is one more call per agent (`R4.AC8`).
 - **A record of delivered prompts (chosen), or moving the cursor at a prompt (rejected).** The cursor is one number: moving it past a prompted event would also move it past earlier events that the agent has not seen.
 - **The rules as a value driven by observations (chosen), or written inside the loop (rejected).** As a value, the rules of R4 and R5 are proven with lists of observations and times, and the loop only feeds them.
+- **Routing `step.done` of `verify` to `assistant` in `internal/wait/events.go#concerns` (chosen) vs routing all round-step `step.done` events to `assistant` (rejected) or keeping `verify` orchestrator-only (rejected).** `integration` and `test` close back to the orchestrator while other delivery steps or fixes may remain; only `verify` directly hands back to the assistant for final preflight/push/PR un-draft. Keeping `verify` orchestrator-only would preserve the exact hand-back gap that delayed `wf-r8` delivery by 19 minutes.
 
 ## Simplicity And Elegance Review
 
@@ -183,6 +201,7 @@ The cursor lock of the addressee is held while Herdr is asked to deliver, up to 
 - **A background command of a holder** keeps it free in Herdr: a verify that waits for its lock longer than the stall limit gives one report per spell. Accepted in the requirements.
 - **The time of the line of an event** is the zone of the machine from `view.MachineZone()`, not `TZ` nor the clock's location; a test fixes its own through `Env.Zone`. That the default ignores `TZ` can only be seen in a process that started with a `TZ` other than the machine's: Go loads `time.Local` once per process, from `TZ` when it is set and from `/etc/localtime` otherwise, so in a test process without `TZ` an implementation on `time.Local` gives the same hour as `MachineZone()`, and a `t.Setenv("TZ", …)` inside the test changes nothing (review finding 0.53). So the check of `R9.AC1` with the default zone runs the built binary in a child (Verification Plan). A machine whose `/etc/localtime` is missing or does not parse shows UTC, as the views of `board-views` do.
 - **`flock` over NFS** is not reliable; the factory folder is local, as in `event-log`.
+- **Both the orchestrator and the assistant wake on `step.done` of `verify`.** Accepted: the orchestrator learns that its worker is free and the round step closed, while the assistant wakes directly for post-verify delivery without waiting for an extra blocking question. `step.blocked` and `step.paused` of `verify` continue to wake only the orchestrator, which handles worker blocks and handovers.
 
 ## Verification Plan
 
@@ -196,10 +215,13 @@ Every criterion is proven by a Go test named `TestWait_R<n>_AC<m>_<What>`, so it
 
 **A positive control before every oracle of a process's end** (review finding 0.43, third-round answer). An oracle `ESRCH` is true of a process that never ran, or that died before the step under test, as much as of one the wait ended. So each proof of a process's end first asserts, before it ends the wait, that the process it will judge is alive and is the process it should be. For `R6.AC1` (in process and built binary): the test waits, bounded at 5 seconds and checking again until it holds, until one pid is recorded for each watched agent and each recorded pid runs `sleep`: `ps -o comm= -p <pid>` prints a name whose last element is `sleep`, with `ps` resolved by an absolute path like `sh`. A `kill(pid, 0)` alone is not enough: the `sh` of a script whose `exec` fails has written its pid and lives an instant, then stays a zombie until it is reaped, so that check passes or fails by timing (review finding 0.45). Only then the test writes the event, lets the limit pass, sends `SIGTERM`, or writes an invalid line to the log, and expects `ESRCH` for every recorded pid after the wait has returned. A script that cannot reach its sleep, or a `herdr.CLI` that ignores `Path` and finds no `herdr` on the `PATH` of `run`, fails the control, not the oracle. For `R7.AC2`: before `SIGKILL`, the recorded pids are alive and a wait of the same actor in process is refused, so the mark was held; after it, a new wait is not refused. For `R7.AC7` the control runs in process, since only there the test can know that the wait has reached its `Lock` of step 2 (review finding 0.48, third-round answer: a binary that is alive is not yet blocked in its `Lock`, so a probe made then passes the mark-before-lock order too). The test holds `<a>.lock`, starts a wait with `run` in a goroutine with `Env.LockHooks.BeforeLock` set, and waits, bounded at 5 seconds, for `BeforeLock` with the actor: the wait is about to block in its step-2 `Lock`. Only then it opens `<a>.wait` itself, creating it when missing, and tries `flock(LOCK_EX|LOCK_NB)`: expected free, so the wait did not mark itself before it held the lock. A wait that took the mark first holds it at that moment, every time; two opens in one process conflict as two processes do. The test then releases its probe and `<a>.lock`, and ends the wait through `Env.Signals`. The part with the built binary (killed by `SIGKILL` before the release, then an answer and a new wait) stays, for the prompt and the new wait. It does not rely on `/proc/locks`, which only Linux has.
 - **The end-to-end proof** of the feature is the built binary in a factory folder of the test, with the `herdr` script on `PATH`: the orchestrator's `factory wait` runs in the background with standard input closed and standard output to a file; `factory answer` of a question that the orchestrator asked, run through the binary from no pane, sends no prompt (the script records none); the wait ends with exit 0 and its file holds the answer's line; then `factory inbox` of the orchestrator prints `nothing new`. It is a Go test, `TestWait_EndToEnd_Orchestrator`, in `internal/cli`, and waits for the wait's end with a bounded loop of at most 5 seconds.
+- **Revision `final-verify-step` proofs and dependency on item W (`internal/cli/wait_test.go`):**
+  - `R2.AC1`, `R2.AC2`, `R9.AC1`, and `R9.AC3` are proven in `internal/wait/events_test.go` (pure unit tests of `For`, `Lines`, `Scope`, `ShowLine`) and synchronously via `f.ok` in `internal/cli/inbox_test.go`; none of these proofs uses the goroutine/clock helpers of `internal/cli/wait_test.go`.
+  - **`R3.AC2` (`TestWait_R3_AC2_AssistantWakesOnVerifyDone`)** in `internal/cli/wait_test.go` is the one proof of this revision that uses the `internal/cli/wait_test.go` helpers (`waiting`, `f.start`, `f.launch`, `until`, `r.ticked`, `r.result`, `w.clock.Advance`): it starts an assistant wait (`f.start(noPane)`), appends `item.assigned` and `step.done` of `verify` by `wf-implementer`, advances the clock by `tick` (200 ms), and asserts exit 0 with the `step.done verify` line and `factory show --step verify`. Because item **W** (`factory-wait`, reproduction in progress) may modify those helpers in `internal/cli/wait_test.go` or revise `factory-wait`, W's branch is merged into F's worktree (`git merge --no-ff`) before F writes the task-plan proof touching `internal/cli/wait_test.go`, and F's implementation starts only after W is integrated (`PLAN.md`, Queue row 3 and Dependent items).
 
 ### Testability Matrix
 
-Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2): no `testing/synctest`, so the clock is passed in. Footprint: the packages and files of Architecture; `internal/herdr`, `internal/cli/prompt.go`, `actor.go` and the harness of `factory-commands` (design at `da3d134`); `eventlog.Read`, `board.Fold` of `event-log` (`b680c56`). No code of these exists yet, so no characterization proof is needed.
+Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2; toolchain Go 1.26), standard `testing` only: no `testing/synctest`, so the clock is passed in. Footprint for revision `final-verify-step`: `internal/wait/events.go` (`concerns`, `For`, `Scope`, `ShowLine`, `Lines`), `internal/wait/watch.go` (`Watch.Due`, read-only), `internal/wait/run.go` (read-only), `internal/wait/events_test.go`, `internal/cli/inbox_test.go`, and `internal/cli/wait_test.go` (`TestWait_R3_AC2_` using the helpers shared with item W). Every modified symbol (`concerns`) is already exercised by `internal/wait/events_test.go` and `internal/cli/inbox_test.go`, so no separate characterization proof is needed.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -212,10 +234,10 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2): no `tes
 | `R1.AC7` | `SetCursor(10)` over a cursor of 12 | cursor bytes | stated: `12\n` | example | inner loop | oracle: the check's scenario cannot lower a cursor in this design (the print reads the log again under the lock); the proof drives the writer directly |
 | `R1.AC8` | test holds `<a>.lock`; inbox and a wait with an event; then release; then a running wait with nothing to print | `BeforeLock`/`AfterLock` hooks; stdout; a non-blocking `flock` of the test | stated | example | inner loop | blocking inside `flock` invisible: hooks of `cursors.Lock` |
 | `R1.AC9` | inbox with cursor 3 on 9 events | first line of stdout | stated: `events #4..#9` | example | inner loop | none |
-| `R2.AC1` | log with one event of every type, several actors; inbox from four callers | `seq` values printed | stated per caller, from the table by hand | example | inner loop | none |
-| `R2.AC2` | own `item.assigned`; own `question.answered` | stdout of the writer's inbox | stated: absent | example | inner loop | none |
+| `R2.AC1` | log with one event of every type (including `step.done` of `integration`, `test`, `verify`, and `step.blocked`/`step.paused` of `verify`), several actors; `wait.For` and `inbox` from four callers (`internal/wait/events.go#concerns`) | `seq` values printed | stated per caller from the table by hand: `assistant` receives `question.asked`, `merge.requested` and `step.done` of `verify`, and neither `step.done` of `integration`/`test` nor `step.blocked`/`step.paused` of `verify` | example | inner loop | none |
+| `R2.AC2` | own `item.assigned`; own `question.answered`; `step.done` of `verify` written by `assistant` (`internal/wait/events.go#For`) | stdout of the writer's inbox / `wait.For` result | stated: absent | example | inner loop | none |
 | `R3.AC1` | wait with two new events, three agents; assistant from a pane without a row | stdout, exit; fake calls | stated: 3 `AgentGet`, 0 `AgentWait`, plus `agent list` for the pane | example | inner loop | Herdr: `herdrtest.Fake` |
-| `R3.AC2` | running wait; append `step.done`; advance 200 ms | the wait's return, stdout, exit | stated | example | inner loop | clock: `clocktest.Clock` |
+| `R3.AC2` | running orchestrator wait with `step.done` of `A`; running assistant wait (`f.start(noPane)`) with `step.done` of `verify` by `wf-implementer`, advance 200 ms (`internal/wait/events.go#concerns`, `internal/cli/wait_test.go` helpers shared with W) | the wait's return, stdout, exit | stated: exit 0, `step.done verify` event line and `factory show --step verify` | example | inner loop | clock: `clocktest.Clock`; proof uses `wait_test.go` helpers shared with item W (W merged first) |
 | `R3.AC3` | running wait; `note`, `signal`; advance 10 min, then to the limit | not returned; then stdout | stated | example | inner loop | clock |
 | `R3.AC4` | `--limit 60`; advance 59.8 s, then 0.2 s | return, stdout, exit | stated: `nothing new after 60 s` | example | inner loop | clock |
 | `R3.AC5` | no option to 3599 s and 3600 s; `--limit 86400`; four bad values | return; exits | stated | example | inner loop | clock |
@@ -261,9 +283,9 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2): no `tes
 | `R8.AC2` | second inbox | stdout | stated: `nothing new` | example | inner loop | none |
 | `R8.AC3` | blocked agent, old question; orchestrator and assistant from a pane without a row | stdout; fake calls | stated: only `agent list` for the pane | example | inner loop | none |
 | `R8.AC4` | `--since 3` after a wait; `-1`, `x` | stdout; cursor and watch bytes; exits | stated; invariant: bytes equal | example | inner loop | none |
-| `R9.AC1` | `step.done` at 19:41:05Z, `Env.Zone` UTC+01:00; a `step.done` of `test`; the built binary's `factory inbox` in a child whose `TZ` has an offset at `at` other than `MachineZone()`'s | the line | stated: `20:41`; in the child, the `HH:MM` of `at` in `view.MachineZone()`, after a positive control that `time.Local` of a child with that `TZ` is at another offset | example on `Lines`, one through `cli`, and one built binary | inner loop | zone: `Env.Zone`; `time.Local` follows only the `TZ` a process starts with: a child |
+| `R9.AC1` | `step.done` at 19:41:05Z, `Env.Zone` UTC+01:00; `step.done` of `test`; `step.done` of `verify` with commit `66fed9d…`; the built binary's `factory inbox` in a child whose `TZ` has an offset at `at` other than `MachineZone()`'s (`internal/wait/events.go#Lines`) | the line | stated: `20:41`, `verify verify walden-factory=66fed9d`; in the child, the `HH:MM` of `at` in `view.MachineZone()`, after a positive control that `time.Local` of a child with that `TZ` is at another offset | example on `Lines`, one through `cli`, and one built binary | inner loop | zone: `Env.Zone`; `time.Local` follows only the `TZ` a process starts with: a child |
 | `R9.AC2` | text with an empty first line and a line of 300 characters; empty text | lines under | stated | example | inner loop | none |
-| `R9.AC3` | events of B, A, B, `test`, a `decision` | the show line | stated | example | inner loop | none |
+| `R9.AC3` | events of B, A, B, `test`, `verify`, a `decision` (`internal/wait/events.go#ShowLine`) | the show line | stated: `factory show B; factory show A; factory show --step test; factory show --step verify` | example | inner loop | none |
 | `R9.AC4` | wait ending with one event and one report | order of the lines | stated | example | inner loop | none |
 | `R10.AC1` | line 3 `{"seq": 3}`: inbox; running wait whose log gets it | exit, stderr, cursor bytes | stated | example | inner loop | none |
 | `R10.AC2` | pane where the fake names `wf4-reviewer` | exit, stderr; no cursor | stated | example | inner loop | none |
@@ -289,8 +311,8 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2): no `tes
 | Requirement | Covered By |
 | --- | --- |
 | `R1` | `internal/cursors`: the cursor file, `SetCursor`, `Lock` with its hooks; the print of `wait.Run` and of `inbox`; tests `TestWait_R1_*` |
-| `R2` | `wait.For` and its table; tests on a log with every type |
-| `R3` | `wait.Run`: the start, the check of the log every 200 ms, the limit; the built binary for `R3.AC7` |
+| `R2` | `wait.For` and `concerns` in `internal/wait/events.go` (including `step.done` of round step `verify` for `assistant`); tests on a log with every type |
+| `R3` | `wait.Run`: the start, the check of the log every 200 ms (waking `assistant` on `step.done` of `verify` in `R3.AC2`), the limit; the built binary for `R3.AC7` |
 | `R4` | `wait.Watch` (`Observe`, `Due`, `Made`) and the goroutines of the agents; `herdrtest.Fake`; `clocktest.Clock` |
 | `R5` | `wait.Watch` for the assistant: stall of 45 min, the orchestrator's mark probed under its lock, the questions, the held round |
 | `R6` | the end of `wait.Run`: the context cancelled and the goroutines awaited; the reports due at the print; the status line; `Env.Signals` and the built binary |
@@ -318,3 +340,6 @@ Review of the drafted design. Go 1.22 (the `go` line of `event-log` C2): no `tes
 - `herdr.CLI` (item B): this feature adds the field `Path`; an empty one keeps B's behaviour, which B's contract tests use. B is merged first.
 - The proofs of `factory-commands` that record what `Env.After` is asked (its R1.AC7, R10.AC7): `deliver` asks `Env.After` only when the addressee's cursor lock is busy, which those proofs never make it, so they keep their calls.
 - `internal/clocktest` is new and this feature's own. If B's design brings a fake clock of its own, the two are merged into one when D's tasks are written.
+- **Revision `final-verify-step` (round `wf-r9`, item F) shared files and merge order:**
+  - `internal/cli/wait_test.go` (and potentially `.walden/specs/factory-wait/{requirements,design,tasks}.md` or `internal/wait/` if W's reproduction determines the cause is in the wait rather than the test helpers) is shared with **W** (`factory-wait`, worktree `wt/walden-factory/factory-wait`). **W merges first** (`PLAN.md`, Queue row 3 and Dependent items): W's branch is merged into F's worktree (`git merge --no-ff`) before F writes/runs the `R3.AC2` proof using `internal/cli/wait_test.go` helpers, and F's implementation starts after W is integrated.
+  - `internal/wait/events.go`, `internal/wait/events_test.go`, and `internal/cli/inbox_test.go`: no overlap with `O`, `S`, `T`, or `R` (and `S` leaves `factory-wait` untouched; F leaves `factory-serve` untouched).
