@@ -406,6 +406,27 @@ func TestRework_R5_AC1_FactoryFlagOverridesBinaryParent(t *testing.T) {
 	if strings.Contains(out, "9.99") {
 		t.Fatalf("unexpectedly read exeFactory session:\n%s", out)
 	}
+
+	// Also verify --cwd overrides --factory and reads cwdTarget's sessions and board/events.jsonl (R1.AC1).
+	cwdTarget := filepath.Join(root, "cwd-target")
+	costsWriteFile(t, filepath.Join(cwdTarget, "board", "events.jsonl"), reworkEventsFixture())
+	costsWriteFile(t, filepath.Join(piBase, costsEncodePi(cwdTarget), "p-cwd.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:01:30Z"}`,
+		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:40Z","message":{"role":"user","content":"Item X: impl"}}`,
+		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":700,"cost":{"total":0.17}},"content":[]}}`,
+	}, "\n")+"\n")
+
+	code, outCwd, errOut := runReworkCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+		"rework", "--factory", otherFactory, "--cwd", cwdTarget, "--pi-sessions", piBase, "--claude-projects", clBase)
+	if code != 0 || errOut != "" {
+		t.Fatalf("--cwd run: code=%d stderr=%q stdout=%q", code, errOut, outCwd)
+	}
+	if !strings.Contains(outCwd, "| X | 0.17 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0 | 0.17 |") {
+		t.Fatalf("--cwd did not override --factory (expected X first pass 0.17):\n%s", outCwd)
+	}
+	if strings.Contains(outCwd, "0.05") || strings.Contains(outCwd, "9.99") {
+		t.Fatalf("--cwd unexpectedly read --factory or exeFactory sessions:\n%s", outCwd)
+	}
 }
 
 func TestRework_R5_AC2_HelpFlagsWithoutReadingDisk(t *testing.T) {

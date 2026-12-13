@@ -303,6 +303,27 @@ func TestRework_R1_AC1_DiscoverySymlinksLongPrefixAndTilde(t *testing.T) {
 		math.Abs(rowX.Cost-0.30) > 1e-9 {
 		t.Fatalf("row X mismatch: %+v", rowX)
 	}
+
+	// Also exercise ~/ override for --claude-projects (independent of CLAUDE_CONFIG_DIR).
+	claudeHomeDir := filepath.Join(home, "custom-claude", "projects", encodedLong[:200]+"-hash999")
+	writeFile(t, filepath.Join(claudeHomeDir, "c2.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"c2","agentName":"impl1","timestamp":"2026-12-13T10:04:10Z","message":{"role":"user","content":"Item X: fixes"}}`,
+		`{"type":"assistant","sessionId":"c2","agentName":"impl1","timestamp":"2026-12-13T10:04:20Z","message":{"id":"cm2","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":2000},"content":[{"type":"text","text":"fixed"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.09}`,
+	}, "\n")+"\n")
+	repTildeClaude, err := Read(Options{
+		TargetDir:         symlinkTarget,
+		PiSessionsDir:     "~/custom-pi",
+		ClaudeProjectsDir: "~/custom-claude/projects",
+		LookupEnv:         mapLookup(map[string]string{"HOME": home}),
+	})
+	if err != nil {
+		t.Fatalf("Read with ~/ --claude-projects failed: %v", err)
+	}
+	assertTwoWayReconciliation(t, repTildeClaude)
+	if math.Abs(repTildeClaude.CategoryTotal.Cost-0.34) > 1e-9 {
+		t.Fatalf("tilde --claude-projects Total = %.4f, want 0.34 (0.25 pi + 0.09 claude)", repTildeClaude.CategoryTotal.Cost)
+	}
 }
 
 func TestRework_R1_AC4_ReportCorruptAndUnreadable(t *testing.T) {
@@ -373,36 +394,10 @@ func TestRework_R1_AC5_ReportSinceFoldsFromSeq1(t *testing.T) {
 	claudeBase := filepath.Join(root, "claude")
 
 	// In standardReworkEvents(): X fixes opens at 10:04:00Z after round 1 review at 10:03:30Z, closes 10:05:10Z.
+	// Place post-cutoff responses at 10:05:05Z/10:05:06Z so --since "2026-12-13 10:05" (UTC) is strictly after fixes opened.
 	writeFile(t, filepath.Join(factoryDir, "board", "events.jsonl"), standardReworkEvents())
 
 	piDir := filepath.Join(piBase, encodePiFolder(factoryDir))
-	writeFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
-		`{"type":"session","id":"p1","timestamp":"2026-12-13T10:01:30Z"}`,
-		`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:01:30Z"}`,
-		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:40Z","message":{"role":"user","content":"Item X: impl"}}`,
-		// Pre-since response at 10:02:00Z
-		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":1000,"cost":{"total":0.25}},"content":[]}}`,
-		// Post-since response at 10:04:30Z inside X's fixes opened BEFORE --since (10:04:15Z -> 10:04Z cutoff vs 10:04:00Z)
-		`{"type":"message","id":"u2","timestamp":"2026-12-13T10:04:20Z","message":{"role":"user","content":"Item X: fixes"}}`,
-		`{"type":"message","id":"a2","timestamp":"2026-12-13T10:04:30Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":500,"cost":{"total":0.05}},"content":[]}}`,
-	}, "\n")+"\n")
-
-	// Closed Claude session started at 10:01:50Z (before --since) with a response at 10:04:40Z (after --since).
-	claudeDir := filepath.Join(claudeBase, encodeClaudeFolder(factoryDir))
-	writeFile(t, filepath.Join(claudeDir, "c1.jsonl"), strings.Join([]string{
-		`{"type":"user","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:01:45Z","message":{"role":"user","content":"Item X: impl"}}`,
-		`{"type":"assistant","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:01:50Z","message":{"id":"cm1","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":1000},"content":[{"type":"text","text":"early"}]}}`,
-		`{"type":"user","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:04:35Z","message":{"role":"user","content":"Item X: fixes"}}`,
-		`{"type":"assistant","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:04:40Z","message":{"id":"cm2","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":1000},"content":[{"type":"text","text":"late"}]}}`,
-		`{"type":"cost-state","totalCostUSD":1.00}`,
-	}, "\n")+"\n")
-
-	// Cutoff 10:04Z in UTC excludes 10:02Z pi response and 10:01:50Z Claude response,
-	// while keeping 10:04:30Z pi and 10:04:40Z Claude (inside fixes opened at 10:04:00Z, after review at 10:03:30Z).
-	// Use 10:04:10? ParseSince takes YYYY-MM-DD HH:MM, so let's open fixes at 10:03:50 or use cutoff 10:04 UTC vs 11:04 Rome!
-	// Even better: in standardReworkEvents(), review is at 10:03:30Z and fixes opens at 10:04:00Z. Let's check with cutoff "2026-12-13 10:04" in UTC vs "2026-12-13 11:04" in Europe/Rome!
-	// Wait: to strictly prove fixes opened BEFORE --since, let's place fixes at 10:04:00Z and responses at 10:05:00Z with --since "2026-12-13 10:05" UTC!
-	// Let's write a second response at 10:05:05Z (still inside X fixes [10:04:00Z, 10:05:10Z]) so --since "2026-12-13 10:05" is strictly AFTER fixes opened!
 	writeFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
 		`{"type":"session","id":"p1","timestamp":"2026-12-13T10:01:30Z"}`,
 		`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:01:30Z"}`,
@@ -411,6 +406,7 @@ func TestRework_R1_AC5_ReportSinceFoldsFromSeq1(t *testing.T) {
 		`{"type":"message","id":"u2","timestamp":"2026-12-13T10:05:01Z","message":{"role":"user","content":"Item X: fixes"}}`,
 		`{"type":"message","id":"a2","timestamp":"2026-12-13T10:05:05Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":500,"cost":{"total":0.05}},"content":[]}}`,
 	}, "\n")+"\n")
+	claudeDir := filepath.Join(claudeBase, encodeClaudeFolder(factoryDir))
 	writeFile(t, filepath.Join(claudeDir, "c1.jsonl"), strings.Join([]string{
 		`{"type":"user","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:01:45Z","message":{"role":"user","content":"Item X: impl"}}`,
 		`{"type":"assistant","sessionId":"c1","agentName":"impl1","timestamp":"2026-12-13T10:01:50Z","message":{"id":"cm1","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":1000},"content":[{"type":"text","text":"early"}]}}`,
@@ -613,6 +609,198 @@ func TestRework_R3_AC2_ClaudeMixedSessionNoFabricatedPrices(t *testing.T) {
 	if math.Abs(findCategoryRow(t, rep2, CatMixed).Cost-1.25) > 1e-9 ||
 		math.Abs(findItemRow(t, rep2, "(mixed)").Categories[CatMixed].Cost-1.25) > 1e-9 {
 		t.Fatalf("fixture 2 should land 1.25 in (mixed) in both tables: cats=%+v items=%+v", rep2.Categories, rep2.Items)
+	}
+
+	// Fixture 3: single-category item-attributed Claude session with <stem>/subagents/sub1.jsonl folded in
+	// (subagent has r.Item == "" and r.Subagent == true, so it must NOT push the session into (mixed))
+	// PLUS a pure-round (AttributionNone) Claude session landing in (round) in both tables.
+	root3 := t.TempDir()
+	f3 := filepath.Join(root3, "round")
+	pi3 := filepath.Join(root3, "pi")
+	cl3 := filepath.Join(root3, "claude")
+	writeFile(t, filepath.Join(f3, "board", "events.jsonl"), standardReworkEvents())
+	clDir3 := filepath.Join(cl3, encodeClaudeFolder(f3))
+	writeFile(t, filepath.Join(clDir3, "c-sub.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"c-sub","agentName":"impl1","timestamp":"2026-12-13T10:01:30Z","message":{"role":"user","content":"Item X: implement"}}`,
+		`{"type":"assistant","sessionId":"c-sub","agentName":"impl1","timestamp":"2026-12-13T10:02:00Z","message":{"id":"m1","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":2000},"content":[{"type":"text","text":"main"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.80}`,
+	}, "\n")+"\n")
+	writeFile(t, filepath.Join(clDir3, "c-sub", "subagents", "sub1.jsonl"), strings.Join([]string{
+		`{"type":"assistant","sessionId":"c-sub","timestamp":"2026-12-13T10:02:25Z","message":{"id":"subm1","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":1500},"content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"a.go"}},{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"go test"}}]}}`,
+	}, "\n")+"\n")
+	writeFile(t, filepath.Join(clDir3, "c-round.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"c-round","agentName":"orch","timestamp":"2026-12-13T10:04:15Z","message":{"role":"user","content":"check round queue"}}`,
+		`{"type":"assistant","sessionId":"c-round","agentName":"orch","timestamp":"2026-12-13T10:04:20Z","message":{"id":"rm1","model":"claude-opus","usage":{"input_tokens":30,"output_tokens":600},"content":[{"type":"text","text":"ok"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.15}`,
+	}, "\n")+"\n")
+
+	opts3 := Options{
+		TargetDir:         f3,
+		PiSessionsDir:     pi3,
+		ClaudeProjectsDir: cl3,
+		LookupEnv:         mapLookup(map[string]string{"HOME": root3}),
+	}
+	in3, err := costs.ReadAttributed(opts3)
+	if err != nil {
+		t.Fatalf("ReadAttributed 3: %v", err)
+	}
+	rep3, err := Read(opts3)
+	if err != nil {
+		t.Fatalf("Read 3: %v", err)
+	}
+	assertTwoWayReconciliation(t, rep3)
+	fp3 := findCategoryRow(t, rep3, CatFirstPass)
+	if fp3.Responses != 2 || fp3.Tools != 2 || fp3.Output != 3500 || fp3.Input != 150 || math.Abs(fp3.Cost-0.80) > 1e-9 {
+		t.Fatalf("fixture 3 subagent session should fold into first pass (resp=2 tools=2 out=3500 in=150 cost=0.80), got %+v", fp3)
+	}
+	rowX3 := findItemRow(t, rep3, "X")
+	if math.Abs(rowX3.Categories[CatFirstPass].Cost-0.80) > 1e-9 || rowX3.Categories[CatMixed].HasKnownCost {
+		t.Fatalf("fixture 3 X row should stay in First pass (not Mixed): %+v", rowX3)
+	}
+	roundCat3 := findCategoryRow(t, rep3, CatRound)
+	roundItem3 := findItemRow(t, rep3, "(round)")
+	if roundCat3.Responses != 1 || math.Abs(roundCat3.Cost-0.15) > 1e-9 ||
+		roundItem3.Kind != costs.BucketUnattributed || math.Abs(roundItem3.Cost-0.15) > 1e-9 {
+		t.Fatalf("fixture 3 pure-round Claude mismatch: cat=%+v item=%+v", roundCat3, roundItem3)
+	}
+	cRep3 := costs.BuildBreakdown(in3, []costs.Dimension{costs.DimItem})
+	if len(cRep3.Tables[0].Rows) != len(rep3.Items) {
+		t.Fatalf("fixture 3 item rows diverge from costs --by item: costs=%+v rework=%+v", cRep3.Tables[0].Rows, rep3.Items)
+	}
+	for i, cr := range cRep3.Tables[0].Rows {
+		if cr.Label != rep3.Items[i].Label || cr.Kind != rep3.Items[i].Kind || math.Abs(cr.Cost-rep3.Items[i].Cost) > 1e-9 {
+			t.Fatalf("fixture 3 row[%d] diverges from costs --by item: costs=%+v rework=%+v", i, cr, rep3.Items[i])
+		}
+	}
+
+	// Fixture 4: subagent-only --since window (main response before --since, subagent after --since) -> CatRound.
+	since3 := mustTime(t, "2026-12-13T10:02:10.000Z")
+	opts4 := Options{
+		TargetDir:         f3,
+		PiSessionsDir:     pi3,
+		ClaudeProjectsDir: cl3,
+		Since:             &since3,
+		LookupEnv:         mapLookup(map[string]string{"HOME": root3}),
+	}
+	in4, err := costs.ReadAttributed(opts4)
+	if err != nil {
+		t.Fatalf("ReadAttributed 4: %v", err)
+	}
+	// Find c-sub session in in4 and verify it has only the subagent response under --since.
+	foundSubOnly := false
+	for _, s := range in4.Sessions {
+		if strings.HasSuffix(s.Path, "c-sub.jsonl") {
+			if len(s.Responses) != 1 || !s.Responses[0].Subagent {
+				t.Fatalf("expected c-sub under --since to have 1 subagent-only response, got %+v", s.Responses)
+			}
+			foundSubOnly = true
+		}
+	}
+	if !foundSubOnly {
+		t.Fatalf("c-sub.jsonl missing from --since attributed sessions: %+v", in4.Sessions)
+	}
+	rep4, err := Read(opts4)
+	if err != nil {
+		t.Fatalf("Read 4: %v", err)
+	}
+	assertTwoWayReconciliation(t, rep4)
+	// c-sub (subagent-only -> CatRound, unknown because started before --since) + c-round (CatRound, 0.15 costed)
+	roundCat4 := findCategoryRow(t, rep4, CatRound)
+	if roundCat4.Responses != 2 || roundCat4.UnknownSessions != 1 || math.Abs(roundCat4.Cost-0.15) > 1e-9 {
+		t.Fatalf("fixture 4 subagent-only --since window should land in (round) (resp=2 unk=1 cost=0.15), got %+v", roundCat4)
+	}
+}
+
+func TestRework_R2_AC7_ReportRespTimestampVsStartNano(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	f := filepath.Join(root, "round")
+	piBase := filepath.Join(root, "pi")
+	clBase := filepath.Join(root, "claude")
+	writeFile(t, filepath.Join(f, "board", "events.jsonl"), standardReworkEvents())
+
+	// 1. Pi assistant response with NO timestamp after a timestamped prompt during X's fixes:
+	//    reader.go sets StartNano from prior line's lastTime (10:04:10Z -> inside fixes), while discover.go leaves Timestamp == nil.
+	//    rework MUST use resp.Timestamp (nil -> (unclassified)), never StartNano.
+	writeFile(t, filepath.Join(piBase, encodePiFolder(f), "pi-nots.jsonl"), strings.Join([]string{
+		`{"type":"session","id":"p-nots","timestamp":"2026-12-13T10:04:05Z"}`,
+		`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:04:05Z"}`,
+		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:04:10Z","message":{"role":"user","content":"Item X: fixes"}}`,
+		`{"type":"message","id":"a1","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":500,"cost":{"total":0.07}},"content":[]}}`,
+	}, "\n")+"\n")
+
+	// 2. Claude Code user prompt during X's implementation (10:01:30Z) whose assistant response arrives during X's fixes (10:04:30Z):
+	//    reader.go sets StartNano from prior line lastTime (10:01:30Z -> implementation / first pass), while discover.go sets Timestamp to 10:04:30Z (fixes).
+	//    rework MUST use resp.Timestamp (fixes (code review)), never StartNano.
+	writeFile(t, filepath.Join(clBase, encodeClaudeFolder(f), "cl-span.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"c-span","agentName":"impl1","timestamp":"2026-12-13T10:01:30Z","message":{"role":"user","content":"Item X: implement"}}`,
+		`{"type":"assistant","sessionId":"c-span","agentName":"impl1","timestamp":"2026-12-13T10:04:30Z","message":{"id":"cm1","model":"claude-opus","usage":{"input_tokens":50,"output_tokens":1000},"content":[{"type":"text","text":"done in fixes"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.40}`,
+	}, "\n")+"\n")
+
+	// 3. Claude Code assistant response with NO timestamp after a timestamped prompt during X's fixes:
+	//    StartNano == 10:04:10Z (!= 0), Timestamp == nil -> MUST classify as (unclassified), never fixes (code review).
+	writeFile(t, filepath.Join(clBase, encodeClaudeFolder(f), "cl-nots.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"c-nots","agentName":"impl1","timestamp":"2026-12-13T10:04:10Z","message":{"role":"user","content":"Item X: fixes"}}`,
+		`{"type":"assistant","sessionId":"c-nots","agentName":"impl1","message":{"id":"cm2","model":"claude-opus","usage":{"input_tokens":40,"output_tokens":800},"content":[{"type":"text","text":"no ts"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.13}`,
+	}, "\n")+"\n")
+
+	opts := Options{
+		TargetDir:         f,
+		PiSessionsDir:     piBase,
+		ClaudeProjectsDir: clBase,
+		LookupEnv:         mapLookup(map[string]string{"HOME": root}),
+	}
+	in, err := costs.ReadAttributed(opts)
+	if err != nil {
+		t.Fatalf("ReadAttributed: %v", err)
+	}
+	// Confirm fixture preconditions on StartNano vs Timestamp directly from ReadAttributed.
+	var sawPiNoTS, sawClSpan, sawClNoTS bool
+	for _, s := range in.Sessions {
+		if len(s.Responses) != 1 {
+			t.Fatalf("unexpected responses in %s: %+v", s.Path, s.Responses)
+		}
+		r := s.Responses[0]
+		switch {
+		case strings.HasSuffix(s.Path, "pi-nots.jsonl"):
+			if r.StartNano == 0 || r.Timestamp != nil {
+				t.Fatalf("pi-nots precondition failed: StartNano=%d Timestamp=%v", r.StartNano, r.Timestamp)
+			}
+			sawPiNoTS = true
+		case strings.HasSuffix(s.Path, "cl-span.jsonl"):
+			tStart := time.Unix(0, int64(r.StartNano)).UTC()
+			if !tStart.Equal(mustTime(t, "2026-12-13T10:01:30.000Z")) || r.Timestamp == nil || !r.Timestamp.Equal(mustTime(t, "2026-12-13T10:04:30.000Z")) {
+				t.Fatalf("cl-span precondition failed: StartNano=%v Timestamp=%v", tStart, r.Timestamp)
+			}
+			sawClSpan = true
+		case strings.HasSuffix(s.Path, "cl-nots.jsonl"):
+			if r.StartNano == 0 || r.Timestamp != nil {
+				t.Fatalf("cl-nots precondition failed: StartNano=%d Timestamp=%v", r.StartNano, r.Timestamp)
+			}
+			sawClNoTS = true
+		}
+	}
+	if !sawPiNoTS || !sawClSpan || !sawClNoTS {
+		t.Fatalf("missing precondition sessions: piNoTS=%v clSpan=%v clNoTS=%v", sawPiNoTS, sawClSpan, sawClNoTS)
+	}
+
+	rep, err := Read(opts)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	assertTwoWayReconciliation(t, rep)
+	// pi-nots (0.07) + cl-nots (0.13) = 0.20 in (unclassified); cl-span (0.40) in fixes (code review); 0.00 in first pass.
+	if fp := findCategoryRow(t, rep, CatFirstPass); fp.Responses != 0 {
+		t.Fatalf("first pass must have 0 responses (cl-span Timestamp is in fixes, not implementation): %+v", fp)
+	}
+	if fx := findCategoryRow(t, rep, CatFixesCodeReview); fx.Responses != 1 || math.Abs(fx.Cost-0.40) > 1e-9 {
+		t.Fatalf("fixes (code review) = %+v, want 1 response / 0.40 (cl-span only)", fx)
+	}
+	if un := findCategoryRow(t, rep, CatUnclassified); un.Responses != 2 || math.Abs(un.Cost-0.20) > 1e-9 {
+		t.Fatalf("(unclassified) = %+v, want 2 responses / 0.20 (pi-nots 0.07 + cl-nots 0.13)", un)
 	}
 }
 
@@ -820,24 +1008,39 @@ func TestRework_R3_AC5_AbsentEmptyUnreadableEventsNoGuessing(t *testing.T) {
 			}
 			tc.setup(t, f)
 			piBase := filepath.Join(root, "pi")
+			clBase := filepath.Join(root, "claude")
 			writeFile(t, filepath.Join(piBase, encodePiFolder(f), "s.jsonl"), strings.Join([]string{
 				`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:01:00Z"}`,
 				`{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:10Z","message":{"role":"user","content":"Item X: fixes on wt/repo/core/a.go"}}`,
 				`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":1000,"cost":{"total":0.42}},"content":[{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"wt/repo/core/a.go"}}]}}`,
 			}, "\n")+"\n")
+			writeFile(t, filepath.Join(clBase, encodeClaudeFolder(f), "c-noev.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"c-noev","agentName":"impl1","timestamp":"2026-12-13T10:01:15Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				`{"type":"assistant","sessionId":"c-noev","agentName":"impl1","timestamp":"2026-12-13T10:02:05Z","message":{"id":"cm1","model":"claude-opus","usage":{"input_tokens":20,"output_tokens":500},"content":[{"type":"text","text":"work"}]}}`,
+				`{"type":"cost-state","totalCostUSD":0.58}`,
+			}, "\n")+"\n")
 
-			rep, err := Read(Options{
+			opts := Options{
 				TargetDir:         f,
 				PiSessionsDir:     piBase,
-				ClaudeProjectsDir: filepath.Join(root, "claude"),
+				ClaudeProjectsDir: clBase,
 				LookupEnv:         mapLookup(map[string]string{"HOME": root}),
-			})
+			}
+			in, err := costs.ReadAttributed(opts)
+			if err != nil {
+				t.Fatalf("ReadAttributed(%s): %v", tc.name, err)
+			}
+			rep, err := Read(opts)
 			if err != nil {
 				t.Fatalf("Read(%s): %v", tc.name, err)
 			}
 			assertTwoWayReconciliation(t, rep)
-			if len(rep.Items) != 1 || rep.Items[0].Label != "(round)" || math.Abs(rep.Items[0].Cost-0.42) > 1e-9 {
-				t.Fatalf("expected all work under (round) with 0.42, got %+v", rep.Items)
+			if len(rep.Items) != 1 || rep.Items[0].Label != "(round)" || rep.Items[0].Kind != costs.BucketUnattributed || math.Abs(rep.Items[0].Cost-1.00) > 1e-9 {
+				t.Fatalf("expected all pi+Claude work under (round) with 1.00, got %+v", rep.Items)
+			}
+			cRep := costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})
+			if len(cRep.Tables[0].Rows) != 1 || cRep.Tables[0].Rows[0].Label != "(round)" || math.Abs(cRep.Tables[0].Rows[0].Cost-1.00) > 1e-9 {
+				t.Fatalf("costs --by item reconciliation mismatch: %+v", cRep.Tables[0].Rows)
 			}
 			for _, cat := range fixedWorkflowCategories {
 				if row := findCategoryRow(t, rep, cat); row.Responses != 0 {
@@ -954,15 +1157,15 @@ func TestRework_R4_AC1_ByCategoryLayoutAndReconciliation(t *testing.T) {
 	writeFile(t, filepath.Join(f, "team.tsv"), standardTeam())
 
 	piDir := filepath.Join(piBase, encodePiFolder(f))
-	// impl1: X 0.25 first pass, X 0.05 code-review fixes, Y 0.16 first pass
+	// impl1: X 0.25 first pass, X 0.05 code-review fixes, Y 0.16 first pass (with distinct non-zero cacheWrite / cacheRead)
 	writeFile(t, filepath.Join(piDir, "impl.jsonl"), strings.Join([]string{
 		`{"type":"session_info","name":"impl1","timestamp":"2026-12-13T10:01:10Z"}`,
 		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:30Z","message":{"role":"user","content":"Item X: impl"}}`,
-		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":100,"output":2000,"cost":{"total":0.25}},"content":[{"type":"toolCall","id":"t1","name":"bash"}]}}`,
+		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":100,"output":2000,"cacheWrite":1200,"cacheRead":3400,"cost":{"total":0.25}},"content":[{"type":"toolCall","id":"t1","name":"bash"}]}}`,
 		`{"type":"message","id":"u2","timestamp":"2026-12-13T10:04:10Z","message":{"role":"user","content":"Item X: fixes"}}`,
-		`{"type":"message","id":"a2","timestamp":"2026-12-13T10:04:30Z","message":{"role":"assistant","model":"m1","usage":{"input":50,"output":1000,"cost":{"total":0.05}},"content":[]}}`,
+		`{"type":"message","id":"a2","timestamp":"2026-12-13T10:04:30Z","message":{"role":"assistant","model":"m1","usage":{"input":50,"output":1000,"cacheWrite":400,"cacheRead":800,"cost":{"total":0.05}},"content":[]}}`,
 		`{"type":"message","id":"u3","timestamp":"2026-12-13T10:05:40Z","message":{"role":"user","content":"Item Y: impl"}}`,
-		`{"type":"message","id":"a3","timestamp":"2026-12-13T10:06:00Z","message":{"role":"assistant","model":"m1","usage":{"input":80,"output":1200,"cost":{"total":0.16}},"content":[]}}`,
+		`{"type":"message","id":"a3","timestamp":"2026-12-13T10:06:00Z","message":{"role":"assistant","model":"m1","usage":{"input":80,"output":1200,"cacheWrite":300,"cacheRead":600,"cost":{"total":0.16}},"content":[]}}`,
 	}, "\n")+"\n")
 	// rev1: Y clean delta 0.04 (first pass), Z follow-up round0 0.02
 	writeFile(t, filepath.Join(piDir, "rev.jsonl"), strings.Join([]string{
@@ -991,12 +1194,12 @@ func TestRework_R4_AC1_ByCategoryLayoutAndReconciliation(t *testing.T) {
 		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:10:20Z","message":{"role":"user","content":"Item Z: check"}}`,
 		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:10:25Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":200,"cost":{"total":0.01}},"content":[]}}`,
 	}, "\n")+"\n")
-	// Claude mixed across X (first pass) & X (fixes) -> (mixed) in By category too: 1.25
+	// Claude mixed across X (first pass) & X (fixes) -> (mixed) in By category too: 1.25, with distinct non-zero cache tokens and 3 tool_use calls
 	writeFile(t, filepath.Join(clBase, encodeClaudeFolder(f), "cl.jsonl"), strings.Join([]string{
 		`{"type":"user","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:02:10Z","message":{"role":"user","content":"Item X: impl"}}`,
-		`{"type":"assistant","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:02:20Z","message":{"id":"m1","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":3000},"content":[{"type":"text","text":"x1"}]}}`,
+		`{"type":"assistant","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:02:20Z","message":{"id":"m1","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":3000,"cache_creation_input_tokens":2100,"cache_read_input_tokens":5500},"content":[{"type":"tool_use","id":"cu1","name":"Read","input":{"file_path":"a.go"}},{"type":"tool_use","id":"cu2","name":"Bash","input":{"command":"go test"}}]}}`,
 		`{"type":"user","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:04:40Z","message":{"role":"user","content":"Item X: fixes"}}`,
-		`{"type":"assistant","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:04:45Z","message":{"id":"m2","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":2000},"content":[{"type":"text","text":"x2"}]}}`,
+		`{"type":"assistant","sessionId":"cmix","agentName":"impl1","timestamp":"2026-12-13T10:04:45Z","message":{"id":"m2","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":2000,"cache_creation_input_tokens":900,"cache_read_input_tokens":1500},"content":[{"type":"tool_use","id":"cu3","name":"Edit","input":{"file_path":"a.go"}}]}}`,
 		`{"type":"cost-state","totalCostUSD":1.25}`,
 	}, "\n")+"\n")
 
@@ -1044,14 +1247,14 @@ func TestRework_R4_AC1_ByCategoryLayoutAndReconciliation(t *testing.T) {
 	wantLines := []string{
 		"## By category",
 		"| Category | Responses | Tool calls | Output | Cache written | Cache read | Input | Unknown sessions | Known cost (est.) |",
-		"| first pass | 4 | 1 | 4.8K | 0.0K | 0.0K | 0.3K | 0 | 0.55 |",
+		"| first pass | 4 | 1 | 4.8K | 1.5K | 4.0K | 0.3K | 0 | 0.55 |",
 		"| fixes (round 0) | 1 | 0 | 0.5K | 0.0K | 0.0K | 0.0K | 0 | 0.03 |",
-		"| fixes (code review) | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.1K | 0 | 0.05 |",
+		"| fixes (code review) | 1 | 0 | 1.0K | 0.4K | 0.8K | 0.1K | 0 | 0.05 |",
 		"| follow-up review | 1 | 0 | 0.4K | 0.0K | 0.0K | 0.0K | 0 | 0.02 |",
 		"| (round) | 1 | 0 | 0.3K | 0.0K | 0.0K | 0.0K | 0 | 0.04 |",
 		"| (unclassified) | 1 | 0 | 0.2K | 0.0K | 0.0K | 0.0K | 0 | 0.01 |",
-		"| (mixed) | 2 | 0 | 5.0K | 0.0K | 0.0K | 0.2K | 0 | 1.25 |",
-		"| Total | 11 | 1 | 12.2K | 0.0K | 0.0K | 0.6K | 0 | 1.95 |",
+		"| (mixed) | 2 | 3 | 5.0K | 3.0K | 7.0K | 0.2K | 0 | 1.25 |",
+		"| Total | 11 | 4 | 12.2K | 4.9K | 11.8K | 0.6K | 0 | 1.95 |",
 	}
 	for _, wl := range wantLines {
 		if !strings.Contains(md, wl) {

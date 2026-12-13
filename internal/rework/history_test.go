@@ -87,12 +87,12 @@ func TestRework_R1_AC4_HistoryCorruptAndCutEvents(t *testing.T) {
 		t.Fatalf("ReadHistory modified board/events.jsonl")
 	}
 
-	// Part 2: Inserted corrupt line AND invalid event (unknown item / bad order) on FoldHistory directly.
+	// Part 2: Inserted corrupt line AND forward-jumped invalid event (seq 99 -> prevSeq must restore so valid seq 4..5 apply).
 	inserted := strings.Join([]string{
 		`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"r1","version":"0.8.0"},"text":""}`,
 		`not even json`,
 		`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"Item X","kind":"feature","feature":"fx","source":"plan","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
-		`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"step.done","item":"MISSING","ref":null,"data":{"step":"implementation"},"text":""}`,
+		`{"seq":99,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"step.done","item":"MISSING","ref":null,"data":{"step":"implementation"},"text":""}`,
 		`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
 		`{"seq":5,"at":"2026-12-13T10:02:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation"},"text":""}`,
 	}, "\n") + "\n" + `{"truncated`
@@ -143,8 +143,9 @@ func TestRework_R2_AC1_StepIntervalBoundaries(t *testing.T) {
 		// decision + item.dropped closes impl2's fixes inclusively
 		`{"seq":10,"at":"2026-12-13T10:06:30.000Z","actor":"assistant","type":"decision","item":"X","ref":null,"data":{"decision":"drop X","by":"operator"},"text":""}`,
 		`{"seq":11,"at":"2026-12-13T10:07:00.000Z","actor":"orch","type":"item.dropped","item":"X","ref":10,"data":{},"text":""}`,
-		// Y has an open step at EOF
+		// Y has an open step at EOF, with a step.blocked event that must leave the interval open.
 		`{"seq":12,"at":"2026-12-13T10:08:00.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+		`{"seq":13,"at":"2026-12-13T10:09:00.000Z","actor":"impl1","type":"step.blocked","item":"Y","ref":null,"data":{"step":"implementation","reason":"waiting on spec"},"text":""}`,
 	}, "\n") + "\n"
 
 	h := FoldHistory([]byte(log))
@@ -217,8 +218,10 @@ func TestRework_R2_AC2_FixesClassification(t *testing.T) {
 		`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"B","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
 		`{"seq":9,"at":"2026-12-13T10:05:00.000Z","actor":"rev1","type":"review.round","item":"B","ref":null,"data":{"round":1,"on":"code","commits":{"r":"bbb1111"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"b.go:1","title":"bug"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
 		`{"seq":10,"at":"2026-12-13T10:06:00.000Z","actor":"orch","type":"item.assigned","item":"B","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
-		// C: fixes with no preceding review.round => (unclassified)
+		// C: fixes with no preceding review.round => (unclassified), and does NOT set pendingFollowUpReview so a following review stays first pass.
 		`{"seq":11,"at":"2026-12-13T10:07:00.000Z","actor":"orch","type":"item.assigned","item":"C","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+		`{"seq":12,"at":"2026-12-13T10:07:30.000Z","actor":"impl1","type":"step.done","item":"C","ref":null,"data":{"step":"fixes"},"text":""}`,
+		`{"seq":13,"at":"2026-12-13T10:08:00.000Z","actor":"orch","type":"item.assigned","item":"C","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
 	}, "\n") + "\n"
 
 	h := FoldHistory([]byte(log))
@@ -232,8 +235,11 @@ func TestRework_R2_AC2_FixesClassification(t *testing.T) {
 		t.Fatalf("item B fixes = %+v, want %q", ivsB, CatFixesCodeReview)
 	}
 	ivsC := h.Intervals("C")
-	if len(ivsC) != 1 || ivsC[0].Step != "fixes" || ivsC[0].Category != CatUnclassified {
+	if len(ivsC) != 2 || ivsC[0].Step != "fixes" || ivsC[0].Category != CatUnclassified {
 		t.Fatalf("item C pre-review fixes = %+v, want %q", ivsC, CatUnclassified)
+	}
+	if ivsC[1].Step != "review" || ivsC[1].Category != CatFirstPass {
+		t.Fatalf("item C review after pre-review fixes = %+v, want %q", ivsC[1], CatFirstPass)
 	}
 }
 
@@ -261,6 +267,8 @@ func TestRework_R2_AC3_FollowUpReviewAcrossReassignment(t *testing.T) {
 		`{"seq":16,"at":"2026-12-13T10:14:00.000Z","actor":"rev1","type":"step.paused","item":"Z","ref":null,"data":{"step":"delta"},"text":""}`,
 		`{"seq":17,"at":"2026-12-13T10:15:00.000Z","actor":"orch","type":"item.assigned","item":"Z","ref":null,"data":{"to":"rev2","step":"review","on":"code"},"text":""}`,
 		`{"seq":18,"at":"2026-12-13T10:16:00.000Z","actor":"rev2","type":"review.round","item":"Z","ref":null,"data":{"round":2,"on":"code","commits":{"r":"bbb2222"},"findings":[],"closes":["1.1"],"counts":{"blocker":0,"major":0,"minor":0,"nit":0}},"text":""}`,
+		// Clean delta immediately after closing review.round (no intervening forward step or fixes) must classify as first pass.
+		`{"seq":19,"at":"2026-12-13T10:17:00.000Z","actor":"orch","type":"item.assigned","item":"Z","ref":null,"data":{"to":"rev2","step":"delta","on":"code"},"text":""}`,
 	}, "\n") + "\n"
 
 	h := FoldHistory([]byte(log))
@@ -278,6 +286,7 @@ func TestRework_R2_AC3_FollowUpReviewAcrossReassignment(t *testing.T) {
 		{"fixes", "impl1", CatFixesCodeReview},
 		{"delta", "rev1", CatFollowUpReview},
 		{"review", "rev2", CatFollowUpReview},
+		{"delta", "rev2", CatFirstPass},
 	}
 	if len(ivs) != len(want) {
 		t.Fatalf("got %d intervals, want %d: %+v", len(ivs), len(want), ivs)
