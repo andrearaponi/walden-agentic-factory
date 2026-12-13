@@ -208,6 +208,22 @@ func TestCLITools_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	if !strings.Contains(out2, "| tilde-cwd-agent | pi |") {
 		t.Fatalf("--cwd ~/tilde-cwd missing tilde-cwd-agent:\n%s", out2)
 	}
+
+	// Verify bare "~" (without trailing "/") expands to HOME as well (R1.AC4).
+	toolsWriteFile(t, filepath.Join(tildePi, toolsEncodePi(home), "bare-tilde.jsonl"),
+		samplePiSession("bare-tilde-agent", "2026-12-13T10:00:00.000Z", "git status", 500))
+	code3, out3, errOut3 := runToolsCLI(exe, time.UTC, &herdrtest.Fake{},
+		"tools",
+		"--cwd", "~",
+		"--pi-sessions", "~/tilde-pi",
+		"--claude-projects", "~/tilde-claude",
+	)
+	if code3 != 0 || errOut3 != "" {
+		t.Fatalf("--cwd ~ run: code=%d stderr=%q stdout=%q", code3, errOut3, out3)
+	}
+	if !strings.Contains(out3, "| bare-tilde-agent | pi |") {
+		t.Fatalf("--cwd ~ missing bare-tilde-agent:\n%s", out3)
+	}
 }
 
 func TestCLITools_R1_AC5_NoSessionsRefusal(t *testing.T) {
@@ -437,12 +453,62 @@ func TestCLITools_R2_AC7_SinceTimezoneIndependenceAndZoneSeam(t *testing.T) {
 	if !strings.Contains(outZoneUTC, "| zone-agent | pi | 1 | 1 | 1 |") {
 		t.Fatalf("UTC should include 1 response/call:\n%s", outZoneUTC)
 	}
+
+	// Claude Code --since filtering: multiline msgCounted reuse (first line before cutoff keeps later
+	// line after cutoff excluded), exact boundary, missing/null message.id before and after cutoff,
+	// invalid timestamp excluded, and multiline response after cutoff counted once.
+	t.Run("ClaudeSinceFiltering", func(t *testing.T) {
+		clFactory := filepath.Join(root, "claude-since-factory")
+		if err := os.MkdirAll(clFactory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		clDir := filepath.Join(home, ".claude", "projects", toolsEncodeClaude(clFactory))
+		clLines := []string{
+			// Multiline response "m-before": line 1 before cutoff (11:59), line 2 after cutoff (12:01) -> stays excluded via cached false in msgCounted.
+			`{"type":"assistant","agentName":"claude-since","timestamp":"2026-01-15T11:59:00.000Z","message":{"id":"m-before","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_b1","name":"Bash","input":{"command":"git status"}}]}}`,
+			`{"type":"assistant","timestamp":"2026-01-15T12:01:00.000Z","message":{"id":"m-before","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_b2","name":"Read","input":{"file_path":"a.go"}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:02:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_b1","is_error":false,"content":"ok"},{"type":"tool_result","tool_use_id":"u_b2","is_error":false,"content":"ok"}]}}`,
+			// Exact boundary (12:00) -> included (1 response, 1 call, 2s).
+			`{"type":"assistant","timestamp":"2026-01-15T12:00:00.000Z","message":{"id":"m-exact","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_ex","name":"Bash","input":{"command":"go test ./..."}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:00:02.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_ex","is_error":false,"content":"ok"}]}}`,
+			// Missing message.id before cutoff -> excluded.
+			`{"type":"assistant","timestamp":"2026-01-15T11:58:00.000Z","message":{"model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_nomid_b","name":"Read","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T11:58:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_nomid_b","is_error":false,"content":"ok"}]}}`,
+			// Null message.id before cutoff -> excluded.
+			`{"type":"assistant","timestamp":"2026-01-15T11:58:30.000Z","message":{"id":null,"model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_nullmid_b","name":"Edit","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T11:58:31.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_nullmid_b","is_error":false,"content":"ok"}]}}`,
+			// Missing message.id after cutoff -> included (1 response, 1 call, 1s).
+			`{"type":"assistant","timestamp":"2026-01-15T12:05:00.000Z","message":{"model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_nomid_a","name":"Read","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:05:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_nomid_a","is_error":false,"content":"ok"}]}}`,
+			// Null message.id after cutoff -> included (1 response, 1 call, 1s).
+			`{"type":"assistant","timestamp":"2026-01-15T12:06:00.000Z","message":{"id":null,"model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_nullmid_a","name":"Edit","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:06:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_nullmid_a","is_error":false,"content":"ok"}]}}`,
+			// Invalid timestamp -> excluded under --since.
+			`{"type":"assistant","timestamp":"not-a-timestamp","message":{"id":"m-bad-ts","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_bad","name":"Read","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:07:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_bad","is_error":false,"content":"ok"}]}}`,
+			// Multiline response after cutoff -> 1 response, 2 calls (3s + 2s summed, 3s merged).
+			`{"type":"assistant","timestamp":"2026-01-15T12:10:00.000Z","message":{"id":"m-after","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_am1","name":"Bash","input":{"command":"git status"}}]}}`,
+			`{"type":"assistant","timestamp":"2026-01-15T12:10:01.000Z","message":{"id":"m-after","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"u_am2","name":"Read","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-01-15T12:10:03.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"u_am1","is_error":false,"content":"ok"},{"type":"tool_result","tool_use_id":"u_am2","is_error":false,"content":"ok"}]}}`,
+		}
+		toolsWriteFile(t, filepath.Join(clDir, "claude-since.jsonl"), strings.Join(clLines, "\n")+"\n")
+
+		clExe := filepath.Join(clFactory, "bin", "factory")
+		code, out, errOut := runToolsCLI(clExe, time.UTC, &herdrtest.Fake{}, "tools", "--since", "2026-01-15 12:00")
+		if code != 0 || errOut != "" {
+			t.Fatalf("Claude --since failed: code=%d stderr=%q stdout=%q", code, errOut, out)
+		}
+		wantRow := "| claude-since | claude | 1 | 4 | 5 | 5 | 0 | 0 | 0 | 9.0s | 7.0s |"
+		if !strings.Contains(out, wantRow) {
+			t.Fatalf("Claude --since row mismatch, want %q:\n%s", wantRow, out)
+		}
+	})
 }
 
 func TestCLITools_R2_AC8_InvalidSinceExit2(t *testing.T) {
 	toolsIsolateEnv(t)
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
-	badValues := []string{"yesterday", "2026-12-13", "2026-02-30 10:00", ""}
+	badValues := []string{"yesterday", "2026-12-13", "2026-02-30 10:00", "2026-12-13  10:00", ""}
 	for _, val := range badValues {
 		code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools", "--since", val)
 		if code != 2 || out != "" {

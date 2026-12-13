@@ -177,23 +177,29 @@ func TestTools_R1_AC2_SymlinkTargetAndDedup(t *testing.T) {
 	linkFolder := filepath.Join(piBase, encodePiFolder(absLink))
 	realFolder := filepath.Join(piBase, encodePiFolder(resolvedReal))
 
-	// Distinct session under link folder.
+	// 1. Distinct session exclusively under link folder.
 	writeFixture(t, filepath.Join(linkFolder, "from-link.jsonl"), strings.Join([]string{
 		`{"type":"session_info","name":"agent-link"}`,
 		`{"type":"message","timestamp":"2026-12-13T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"l1","name":"read"}]}}`,
 		`{"type":"message","timestamp":"2026-12-13T10:00:01.000Z","message":{"role":"toolResult","toolCallId":"l1","durationMs":1000,"isError":false,"content":"ok"}}`,
 	}, "\n")+"\n")
 
-	// Distinct session under real folder.
-	realFile := filepath.Join(realFolder, "from-real.jsonl")
-	writeFixture(t, realFile, strings.Join([]string{
-		`{"type":"session_info","name":"agent-real"}`,
+	// 2. Distinct session exclusively under real folder (NOT symlinked into linkFolder):
+	// fails if resolved real-path folder discovery is omitted.
+	writeFixture(t, filepath.Join(realFolder, "only-real.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"agent-only-real"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:00:30.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o1","name":"read"}]}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:00:31.000Z","message":{"role":"toolResult","toolCallId":"o1","durationMs":1000,"isError":false,"content":"ok"}}`,
+	}, "\n")+"\n")
+
+	// 3. Shared session under real folder symlinked into link folder -> must be counted only once.
+	sharedFile := filepath.Join(realFolder, "shared.jsonl")
+	writeFixture(t, sharedFile, strings.Join([]string{
+		`{"type":"session_info","name":"agent-shared"}`,
 		`{"type":"message","timestamp":"2026-12-13T10:01:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"r1","name":"read"}]}}`,
 		`{"type":"message","timestamp":"2026-12-13T10:01:01.000Z","message":{"role":"toolResult","toolCallId":"r1","durationMs":1000,"isError":false,"content":"ok"}}`,
 	}, "\n")+"\n")
-
-	// Symlink in link folder pointing to the same underlying realFile -> must be counted only once.
-	if err := os.Symlink(realFile, filepath.Join(linkFolder, "dup-real.jsonl")); err != nil {
+	if err := os.Symlink(sharedFile, filepath.Join(linkFolder, "dup-shared.jsonl")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -204,16 +210,58 @@ func TestTools_R1_AC2_SymlinkTargetAndDedup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read symlink target: %v", err)
 	}
-	if len(sums) != 2 {
-		t.Fatalf("got %d sessions, want 2 (deduped symlink): %+v", len(sums), sums)
+	if len(sums) != 3 {
+		t.Fatalf("got %d sessions, want 3 (link + only-real + deduped shared): %+v", len(sums), sums)
 	}
 	totalCalls := 0
+	agentCounts := map[string]int{}
 	for _, s := range sums {
 		totalCalls += len(s.Calls)
+		agentCounts[s.Agent]++
 	}
-	if totalCalls != 2 {
-		t.Fatalf("total calls = %d, want 2", totalCalls)
+	if totalCalls != 3 {
+		t.Fatalf("total calls = %d, want 3", totalCalls)
 	}
+	for _, wantAgent := range []string{"agent-link", "agent-only-real", "agent-shared"} {
+		if agentCounts[wantAgent] != 1 {
+			t.Fatalf("agent %q count = %d, want 1 (all counts: %v)", wantAgent, agentCounts[wantAgent], agentCounts)
+		}
+	}
+
+	// Subtest: evalSymlinksPrefix walks ancestors when trailing leaf does not exist under a symlinked parent.
+	t.Run("NonExistentLeafUnderSymlinkParent", func(t *testing.T) {
+		nonExistent := filepath.Join(linkTarget, "nested", "future-leaf")
+		gotAbs, gotReal, err := ResolvePaths(nonExistent, nil)
+		if err != nil {
+			t.Fatalf("ResolvePaths(%q): %v", nonExistent, err)
+		}
+		wantAbs := filepath.Join(absLink, "nested", "future-leaf")
+		wantReal := filepath.Join(resolvedReal, "nested", "future-leaf")
+		if gotAbs != wantAbs || gotReal != wantReal {
+			t.Fatalf("ResolvePaths(%q) = (%q, %q), want (%q, %q)", nonExistent, gotAbs, gotReal, wantAbs, wantReal)
+		}
+		if gotAbs == gotReal {
+			t.Fatalf("expected distinct absPath and realPath for symlinked parent, both=%q", gotAbs)
+		}
+
+		// Verify Read discovers a session encoded under the resolved real path for the non-existent leaf.
+		leafRealFolder := filepath.Join(piBase, encodePiFolder(wantReal))
+		writeFixture(t, filepath.Join(leafRealFolder, "leaf-real.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"agent-leaf-real"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"lf1","name":"read"}]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:01.000Z","message":{"role":"toolResult","toolCallId":"lf1","durationMs":1000,"isError":false,"content":"ok"}}`,
+		}, "\n")+"\n")
+		leafSums, _, err := Read(Options{
+			TargetDir: nonExistent,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("Read non-existent leaf under symlink parent: %v", err)
+		}
+		if len(leafSums) != 1 || leafSums[0].Agent != "agent-leaf-real" {
+			t.Fatalf("unexpected summaries for non-existent leaf: %+v", leafSums)
+		}
+	})
 }
 
 func TestTools_R1_AC3_LongClaudePrefixWithGlobChars(t *testing.T) {
@@ -456,6 +504,38 @@ func TestTools_R2_AC1_PiToolCallsAndDurationFallback(t *testing.T) {
 		c1 := s2.Calls[1]
 		if c1.HasInterval || c1.Duration != 4*time.Second { // clock-bound
 			t.Fatalf("call[1] mismatch (want HasInterval=false, Duration=4s): %+v", c1)
+		}
+	})
+
+	// Subtest: pi message.timestamp given as ISO string (winning over outer ISO) and
+	// absent durationMs with clock-skew end < callTime clamped to 0.
+	t.Run("ISOMessageTimestampAndClockSkewFallback", func(t *testing.T) {
+		p3 := filepath.Join(dir, "pi-iso-skew.jsonl")
+		t15 := time.Date(2026, 12, 13, 10, 0, 15, 0, time.UTC)
+		t05 := time.Date(2026, 12, 13, 10, 0, 5, 0, time.UTC)
+		writeFixture(t, p3, strings.Join([]string{
+			// Outer timestamp is 09:00:00Z, message.timestamp ISO is t10 (10:00:10Z) -> message.timestamp ISO wins.
+			`{"type":"message","timestamp":"2026-12-13T09:00:00.000Z","message":{"role":"assistant","timestamp":"2026-12-13T10:00:10.000Z","content":[{"type":"toolCall","id":"iso1","name":"read"},{"type":"toolCall","id":"skew1","name":"read"}]}}`,
+			// iso1: outer is 09:05:00Z, message.timestamp ISO is t15 (10:00:15Z), absent durationMs -> fallback 5s [t10, t15].
+			`{"type":"message","timestamp":"2026-12-13T09:05:00.000Z","message":{"role":"toolResult","toolCallId":"iso1","timestamp":"2026-12-13T10:00:15.000Z","isError":false,"content":"ok"}}`,
+			// skew1: message.timestamp ISO is t05 (10:00:05Z < t10), absent durationMs -> clamped to 0 [t05, t05].
+			`{"type":"message","timestamp":"2026-12-13T10:00:50.000Z","message":{"role":"toolResult","toolCallId":"skew1","timestamp":"2026-12-13T10:00:05.000Z","isError":false,"content":"ok"}}`,
+		}, "\n")+"\n")
+
+		s3, ok3, err3 := ReadSessionFile("pi", p3, nil)
+		if err3 != nil || !ok3 {
+			t.Fatalf("ReadSessionFile iso/skew: ok=%v err=%v", ok3, err3)
+		}
+		if len(s3.Calls) != 2 {
+			t.Fatalf("len(Calls) = %d, want 2: %+v", len(s3.Calls), s3.Calls)
+		}
+		isoCall := s3.Calls[0]
+		if isoCall.Duration != 5*time.Second || !isoCall.HasInterval || isoCall.Interval.StartNano != uint64(t10.UnixNano()) || isoCall.Interval.EndNano != uint64(t15.UnixNano()) { // clock-bound
+			t.Fatalf("iso1 mismatch: %+v (want dur=5s, [%d, %d])", isoCall, t10.UnixNano(), t15.UnixNano())
+		}
+		skewCall := s3.Calls[1]
+		if skewCall.Duration != 0 || !skewCall.HasInterval || skewCall.Interval.StartNano != uint64(t05.UnixNano()) || skewCall.Interval.EndNano != uint64(t05.UnixNano()) {
+			t.Fatalf("skew1 mismatch: %+v (want dur=0, [%d, %d])", skewCall, t05.UnixNano(), t05.UnixNano())
 		}
 	})
 }
@@ -801,6 +881,47 @@ func TestTools_R2_AC6_AgentNamingAndFallback(t *testing.T) {
 	if strings.Contains(out, "old-name") {
 		t.Errorf("rendered report should not contain replaced old-name:\n%s", out)
 	}
+
+	// Subtest: non-ASCII multibyte filenames truncate by rune count (19 pi / 8 Claude), not byte length.
+	t.Run("MultibyteRuneFallback", func(t *testing.T) {
+		mbRoot := t.TempDir()
+		mbHome := filepath.Join(mbRoot, "home")
+		mbTarget := filepath.Join(mbRoot, "factory-mb")
+		if err := os.MkdirAll(mbTarget, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		absMB, _, err := ResolvePaths(mbTarget, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// 19 Greek letters (38 bytes) + trailing ASCII.
+		mbPiPrefix := "αβγδεζηθικλμνξοπρστ"
+		mbClPrefix := "αβγδεζηθ"
+		writeFixture(t, filepath.Join(mbHome, ".pi", "agent", "sessions", encodePiFolder(absMB), mbPiPrefix+"uvwxyz.jsonl"), strings.Join([]string{
+			`{"type":"message","timestamp":"2026-12-13T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"mbp1","name":"read"}]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:01.000Z","message":{"role":"toolResult","toolCallId":"mbp1","durationMs":1000,"isError":false,"content":"ok"}}`,
+		}, "\n")+"\n")
+		writeFixture(t, filepath.Join(mbHome, ".claude", "projects", encodeClaudeFolder(absMB), mbClPrefix+"ικλ.jsonl"), strings.Join([]string{
+			`{"type":"assistant","timestamp":"2026-12-13T10:00:00.000Z","message":{"id":"mbm1","model":"claude-sonnet-4","content":[{"type":"tool_use","id":"mbc1","name":"Read","input":{}}]}}`,
+			`{"type":"user","timestamp":"2026-12-13T10:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"mbc1","is_error":false,"content":"ok"}]}}`,
+		}, "\n")+"\n")
+
+		mbSums, mbFolders, err := Read(Options{
+			TargetDir: mbTarget,
+			LookupEnv: envLookup(map[string]string{"HOME": mbHome}),
+		})
+		if err != nil {
+			t.Fatalf("Read multibyte: %v", err)
+		}
+		mbOut := renderReport(t, Aggregate(mbSums, mbFolders))
+		if !strings.Contains(mbOut, "| "+mbPiPrefix+" | pi |") {
+			t.Errorf("multibyte pi 19-rune fallback missing %q:\n%s", mbPiPrefix, mbOut)
+		}
+		if !strings.Contains(mbOut, "| "+mbClPrefix+" | claude |") {
+			t.Errorf("multibyte claude 8-rune fallback missing %q:\n%s", mbClPrefix, mbOut)
+		}
+	})
 }
 
 func TestTools_R3_AC1_ConsecutiveRepeatsAndAggregatePurity(t *testing.T) {
@@ -1067,7 +1188,15 @@ func TestTools_R4_AC1_ByAgentTableLayoutAndSorting(t *testing.T) {
 	sec := time.Second // clock-bound
 
 	sums := []SessionSummary{
-		// Tie on Calls==2, same Agent "alpha", claude vs pi -> "claude" < "pi".
+		// Tie on Calls==2 across distinct agents ("beta" vs "alpha") and across CLIs ("claude" vs "pi").
+		// Deliberately place "beta" before "alpha" and "pi" before "claude" to exercise sorting.
+		{
+			Kind: "pi", File: "beta-pi.jsonl", Agent: "beta", Responses: 1,
+			Calls: []ToolCallRecord{
+				{Tool: "read", Duration: sec, Interval: makeInterval(t0.Add(30*sec), sec), HasInterval: true},
+				{Tool: "bash", CmdKind: "git", Duration: sec, Interval: makeInterval(t0.Add(31*sec), sec), HasInterval: true},
+			},
+		},
 		{
 			Kind: "pi", File: "a-pi.jsonl", Agent: "alpha", Responses: 1,
 			Calls: []ToolCallRecord{
@@ -1101,19 +1230,15 @@ func TestTools_R4_AC1_ByAgentTableLayoutAndSorting(t *testing.T) {
 	rep := Aggregate(sums, nil)
 	out := renderReport(t, rep)
 
-	wantHeader := "| Agent | CLI | Sessions | Responses | Calls | Succeeded | Failed | Timeouts | Repeated | Summed duration | Merged duration |"
-	if !strings.Contains(out, "## By agent\n\n"+wantHeader+"\n") {
-		t.Fatalf("By agent header mismatch:\n%s", out)
-	}
-
-	// Verify exact sort order: zeta/pi (3), alpha/claude (2), alpha/pi (2), quiet/claude (0).
-	if len(rep.AgentRows) != 4 {
-		t.Fatalf("len(AgentRows) = %d, want 4", len(rep.AgentRows))
+	// Verify exact sort order: zeta/pi (3), alpha/claude (2), alpha/pi (2), beta/pi (2), quiet/claude (0).
+	if len(rep.AgentRows) != 5 {
+		t.Fatalf("len(AgentRows) = %d, want 5", len(rep.AgentRows))
 	}
 	wantOrder := []struct{ agent, cli string }{
 		{"zeta", "pi"},
 		{"alpha", "claude"},
 		{"alpha", "pi"},
+		{"beta", "pi"},
 		{"quiet", "claude"},
 	}
 	for i, w := range wantOrder {
@@ -1128,11 +1253,24 @@ func TestTools_R4_AC1_ByAgentTableLayoutAndSorting(t *testing.T) {
 			t.Errorf("row %s/%s: Timeouts %d > Failed %d", r.Agent, r.CLI, r.Timeouts, r.Failed)
 		}
 	}
-	if rep.AgentTotal.CLI != "" || rep.AgentTotal.Calls != 7 || rep.AgentTotal.Succeeded != 5 || rep.AgentTotal.Failed != 2 || rep.AgentTotal.Timeouts != 1 {
+	if rep.AgentTotal.CLI != "" || rep.AgentTotal.Calls != 9 || rep.AgentTotal.Succeeded != 7 || rep.AgentTotal.Failed != 2 || rep.AgentTotal.Timeouts != 1 {
 		t.Fatalf("AgentTotal mismatch: %+v", rep.AgentTotal)
 	}
-	if !strings.Contains(out, "| Total | | 4 | 7 | 7 | 5 | 2 | 1 | 2 | 8.0s | 8.0s |") {
-		t.Fatalf("By agent Total line mismatch:\n%s", out)
+
+	wantBlock := strings.Join([]string{
+		"## By agent",
+		"",
+		"| Agent | CLI | Sessions | Responses | Calls | Succeeded | Failed | Timeouts | Repeated | Summed duration | Merged duration |",
+		"| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+		"| zeta | pi | 1 | 1 | 3 | 2 | 1 | 0 | 1 | 3.0s | 3.0s |",
+		"| alpha | claude | 1 | 2 | 2 | 2 | 0 | 0 | 0 | 2.0s | 2.0s |",
+		"| alpha | pi | 1 | 1 | 2 | 1 | 1 | 1 | 1 | 3.0s | 3.0s |",
+		"| beta | pi | 1 | 1 | 2 | 2 | 0 | 0 | 0 | 2.0s | 2.0s |",
+		"| quiet | claude | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0.0s | 0.0s |",
+		"| Total | | 5 | 8 | 9 | 7 | 2 | 1 | 2 | 10.0s | 10.0s |",
+	}, "\n") + "\n"
+	if !strings.Contains(out, wantBlock) {
+		t.Fatalf("By agent section mismatch:\n%s\nwant block:\n%s", out, wantBlock)
 	}
 }
 
@@ -1154,9 +1292,6 @@ func TestTools_R4_AC2_ByCommandKindTableAndZeroShell(t *testing.T) {
 	out := renderReport(t, rep)
 
 	wantHeader := "| Kind | Calls | Succeeded | Failed | Timeouts | Repeated | Summed duration | Merged duration |"
-	if !strings.Contains(out, "## By command kind\n\n"+wantHeader+"\n") {
-		t.Fatalf("By command kind header mismatch:\n%s", out)
-	}
 	// Observed kinds sorted by Calls desc then Kind asc: test(2), lock(1), other(1), wait(1).
 	wantKinds := []string{"test", "lock", "other", "wait"}
 	if len(rep.KindRows) != len(wantKinds) {
@@ -1169,6 +1304,20 @@ func TestTools_R4_AC2_ByCommandKindTableAndZeroShell(t *testing.T) {
 	}
 	if rep.KindTotal.Calls != 5 || rep.KindTotal.SummedDuration != 11*sec || rep.KindTotal.MergedDuration != 11*sec {
 		t.Fatalf("KindTotal mismatch (must exclude non-shell read): %+v", rep.KindTotal)
+	}
+	wantKindBlock := strings.Join([]string{
+		"## By command kind",
+		"",
+		wantHeader,
+		"| --- | --- | --- | --- | --- | --- | --- | --- |",
+		"| test | 2 | 2 | 0 | 0 | 1 | 5.0s | 5.0s |",
+		"| lock | 1 | 1 | 0 | 0 | 0 | 1.0s | 1.0s |",
+		"| other | 1 | 1 | 0 | 0 | 0 | 1.0s | 1.0s |",
+		"| wait | 1 | 1 | 0 | 0 | 0 | 4.0s | 4.0s |",
+		"| Total | 5 | 5 | 0 | 0 | 1 | 11.0s | 11.0s |",
+	}, "\n") + "\n"
+	if !strings.Contains(out, wantKindBlock) {
+		t.Fatalf("By command kind section mismatch:\n%s\nwant block:\n%s", out, wantKindBlock)
 	}
 
 	// Second fixture: zero shell calls -> header + zero Total row.
@@ -1206,11 +1355,6 @@ func TestTools_R4_AC3_ByToolReconcilesWithByAgent(t *testing.T) {
 	}, nil)
 	out := renderReport(t, rep)
 
-	wantHeader := "| Tool | Calls | Succeeded | Failed | Timeouts | Repeated | Summed duration | Merged duration |"
-	if !strings.Contains(out, "## By tool\n\n"+wantHeader+"\n") {
-		t.Fatalf("By tool header mismatch:\n%s", out)
-	}
-
 	at := rep.AgentTotal
 	tt := rep.ToolTotal
 	if tt.Calls != at.Calls || tt.Succeeded != at.Succeeded || tt.Failed != at.Failed ||
@@ -1219,8 +1363,23 @@ func TestTools_R4_AC3_ByToolReconcilesWithByAgent(t *testing.T) {
 		t.Fatalf("By tool Total %+v != By agent Total %+v", tt, at)
 	}
 	// Hand-worked check: intervals [0,4], [2,8], [1,4] -> [0,8] (8s); [10,12] (2s); [12,13] (1s) -> merged 11.0s, summed 16.0s.
+	// Per-tool rows sorted by Calls desc then Tool asc: bash (2, summed 10.0s, merged 8.0s), Bash (1), Edit (1), read (1).
 	if tt.Calls != 5 || tt.Succeeded != 3 || tt.Failed != 2 || tt.Timeouts != 1 || tt.Repeated != 1 || tt.SummedDuration != 16*sec || tt.MergedDuration != 11*sec {
 		t.Fatalf("hand-worked ToolTotal mismatch: %+v", tt)
+	}
+	wantToolBlock := strings.Join([]string{
+		"## By tool",
+		"",
+		"| Tool | Calls | Succeeded | Failed | Timeouts | Repeated | Summed duration | Merged duration |",
+		"| --- | --- | --- | --- | --- | --- | --- | --- |",
+		"| bash | 2 | 1 | 1 | 1 | 1 | 10.0s | 8.0s |",
+		"| Bash | 1 | 1 | 0 | 0 | 0 | 3.0s | 3.0s |",
+		"| Edit | 1 | 0 | 1 | 0 | 0 | 1.0s | 1.0s |",
+		"| read | 1 | 1 | 0 | 0 | 0 | 2.0s | 2.0s |",
+		"| Total | 5 | 3 | 2 | 1 | 1 | 16.0s | 11.0s |",
+	}, "\n") + "\n"
+	if !strings.Contains(out, wantToolBlock) {
+		t.Fatalf("By tool section mismatch:\n%s\nwant block:\n%s", out, wantToolBlock)
 	}
 }
 
