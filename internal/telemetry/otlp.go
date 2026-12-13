@@ -860,6 +860,28 @@ func CostRecord(agent, item string, whenNano uint64, amount float64) Record {
 	}
 }
 
+// MixedCostRecord builds the synthetic cost-state Record for an ended Claude Code
+// session whose responses spanned two or more attribution targets. It omits
+// factory.item.id and sets factory.cost.attribution = "mixed".
+func MixedCostRecord(agent string, whenNano uint64, amount float64) Record {
+	attrs := map[string]any{
+		"gen_ai.provider.name":       "anthropic",
+		"factory.cost.attribution":   "mixed",
+		"factory.cost.estimated_usd": amount,
+	}
+	if agent != "" {
+		attrs["agent.name"] = agent
+	}
+	return Record{
+		Kind:      "span",
+		Name:      "cost-state",
+		Item:      "",
+		StartNano: whenNano,
+		EndNano:   whenNano,
+		Attrs:     attrs,
+	}
+}
+
 var tokenTypes = []struct {
 	kind  string
 	field string
@@ -929,6 +951,7 @@ func ResponseMetrics(records []Record, cost *Record, cfg *Config, series map[str
 			attrs := pointAttributes(rec, cfg, []string{
 				"gen_ai.provider.name",
 				"gen_ai.request.model",
+				"factory.cost.attribution",
 			})
 			costs = append(costs, Observation{
 				Attrs:     attrs,

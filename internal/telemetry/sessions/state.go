@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,64 @@ const (
 	MaxCallSkills = 4
 	// MaxSkills is the maximum number of skills kept per turn or open session.
 	MaxSkills = 32
+	// MaxCostItems is the maximum number of distinct attribution targets kept in SessionState.CostItems.
+	MaxCostItems = 256
 )
+
+// AttributionClass classifies a session along one attribution dimension (item, phase, model, or role).
+type AttributionClass string
+
+const (
+	// AttributionNone indicates zero non-empty targets (pure round, no phase, missing model, or unassigned role).
+	AttributionNone AttributionClass = "none"
+	// AttributionValue indicates every observation belonged to one single non-empty target.
+	AttributionValue AttributionClass = "value"
+	// AttributionMixed indicates two or more distinct targets were observed (including a non-empty target mixed with "").
+	AttributionMixed AttributionClass = "mixed"
+)
+
+// DimensionAttribution holds the classification of one session along a dimension.
+type DimensionAttribution struct {
+	Class AttributionClass
+	Value string // non-empty iff Class == AttributionValue
+}
+
+// ClassifyDimension classifies a slice of attribution targets (where "" represents
+// pure round, no phase, missing model, or unassigned role) into AttributionNone,
+// AttributionValue, or AttributionMixed.
+func ClassifyDimension(values []string) DimensionAttribution {
+	seen := make(map[string]struct{}, 2)
+	var only string
+	for _, v := range values {
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		only = v
+		if len(seen) >= 2 {
+			return DimensionAttribution{Class: AttributionMixed}
+		}
+	}
+	if len(seen) == 0 || only == "" {
+		return DimensionAttribution{Class: AttributionNone}
+	}
+	return DimensionAttribution{Class: AttributionValue, Value: only}
+}
+
+// ClassifySessionItem classifies a Claude Code session's lifetime response targets
+// into a single item (item != "", mixed == false), pure round (item == "", mixed == false),
+// or mixed (item == "", mixed == true).
+func ClassifySessionItem(targets []string) (item string, mixed bool) {
+	attr := ClassifyDimension(targets)
+	switch attr.Class {
+	case AttributionValue:
+		return attr.Value, false
+	case AttributionMixed:
+		return "", true
+	default:
+		return "", false
+	}
+}
 
 var (
 	isoTimeRe     = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?$`)
@@ -251,6 +309,7 @@ type SessionState struct {
 	Queued       []QueuedPrompt          `json:"queued"`
 	Cost         *string                 `json:"cost,omitempty"`
 	CostAdded    *string                 `json:"cost_added,omitempty"`
+	CostItems    *[]string               `json:"cost_items,omitempty"`
 }
 
 // NewSessionState initializes a fresh SessionState with non-nil slices and maps.
@@ -265,8 +324,70 @@ func NewSessionState(kind string) *SessionState {
 	if kind == "claude" {
 		zero := "0"
 		s.CostAdded = &zero
+		empty := []string{}
+		s.CostItems = &empty
 	}
 	return s
+}
+
+func cloneStrSlicePtr(p *[]string) *[]string {
+	if p == nil {
+		return nil
+	}
+	cp := make([]string, len(*p))
+	copy(cp, *p)
+	return &cp
+}
+
+// RecordCostItem records an attribution target ("" for round trace, or an item ID)
+// into s.CostItems in deduplicated sorted order, bounded by MaxCostItems.
+func (s *SessionState) RecordCostItem(item string) {
+	if s == nil {
+		return
+	}
+	if s.CostItems == nil {
+		empty := []string{}
+		s.CostItems = &empty
+	}
+	cur := *s.CostItems
+	for _, existing := range cur {
+		if existing == item {
+			return
+		}
+	}
+	if len(cur) >= MaxCostItems {
+		return
+	}
+	cur = append(cur, item)
+	sort.Strings(cur)
+	*s.CostItems = cur
+}
+
+func (s *SessionState) costItemsSlice() []string {
+	if s == nil || s.CostItems == nil {
+		return nil
+	}
+	return *s.CostItems
+}
+
+func seedLegacyCostItems(s *SessionState) {
+	if s == nil {
+		return
+	}
+	empty := []string{}
+	s.CostItems = &empty
+	for k := range s.Stretch {
+		s.RecordCostItem(k)
+	}
+	for k := range s.Traces {
+		s.RecordCostItem(k)
+	}
+	if s.Turn != nil {
+		s.RecordCostItem(derefStr(s.Turn.Item))
+	}
+	if s.Last != nil {
+		s.RecordCostItem(derefStr(s.Last.Item))
+	}
 }
 
 func cloneStrPtr(p *string) *string {
@@ -319,6 +440,7 @@ func CopyState(s *SessionState) *SessionState {
 		Queued:       make([]QueuedPrompt, len(s.Queued)),
 		Cost:         cloneStrPtr(s.Cost),
 		CostAdded:    cloneStrPtr(s.CostAdded),
+		CostItems:    cloneStrSlicePtr(s.CostItems),
 	}
 	for i, c := range s.Calls {
 		runs := make([]DispatchRun, len(c.Dispatch))
@@ -1053,7 +1175,7 @@ func parseSessionShape(obj map[string]any, kind string, offset int64, shape stri
 
 	var optional map[string]bool
 	if kind == "claude" && shape != "first" {
-		optional = map[string]bool{"cost": true, "cost_added": true}
+		optional = map[string]bool{"cost": true, "cost_added": true, "cost_items": true}
 	}
 	if !hasExactKeys(obj, fields, optional) {
 		return nil, false
@@ -1063,6 +1185,7 @@ func parseSessionShape(obj map[string]any, kind string, offset int64, shape stri
 	}
 
 	var costPtr, costAddedPtr *string
+	var costItemsPtr *[]string
 	if rawCost, hasCost := obj["cost"]; hasCost && rawCost != nil {
 		cs, ok := rawCost.(string)
 		if !ok || !IsCostText(cs) {
@@ -1076,6 +1199,13 @@ func parseSessionShape(obj map[string]any, kind string, offset int64, shape stri
 			return nil, false
 		}
 		costAddedPtr = &ca
+	}
+	if rawItems, hasItems := obj["cost_items"]; hasItems {
+		itemsList, ok := parseSkillsAny(rawItems, MaxCostItems)
+		if !ok {
+			return nil, false
+		}
+		costItemsPtr = &itemsList
 	}
 
 	conv, ok1 := parseOptStr(obj, "conversation")
@@ -1152,6 +1282,7 @@ func parseSessionShape(obj map[string]any, kind string, offset int64, shape stri
 		Queued:       []QueuedPrompt{},
 		Cost:         costPtr,
 		CostAdded:    costAddedPtr,
+		CostItems:    costItemsPtr,
 	}
 
 	if shape == "first" {
@@ -1361,6 +1492,9 @@ func LoadState(roles map[string]string, rawSession json.RawMessage, filePath, ki
 		return nil, false, nil
 	}
 	if s, ok := parseSessionShape(obj, kind, offset, "current"); ok {
+		if kind == "claude" && s.CostItems == nil {
+			seedLegacyCostItems(s)
+		}
 		return CopyState(s), false, nil
 	}
 	if s, ok := parseSessionShape(obj, kind, offset, "first"); ok {
@@ -1397,6 +1531,9 @@ func LoadState(roles map[string]string, rawSession json.RawMessage, filePath, ki
 		}
 		s.Skill = nil
 		s.Queued = []QueuedPrompt{}
+		if kind == "claude" {
+			seedLegacyCostItems(s)
+		}
 		return CopyState(s), true, nil
 	}
 	if s, ok := parseSessionShape(obj, kind, offset, "hierarchy"); ok {
@@ -1416,6 +1553,9 @@ func LoadState(roles map[string]string, rawSession json.RawMessage, filePath, ki
 		}
 		for _, tr := range s.Traces {
 			tr.Skills = []string{}
+		}
+		if kind == "claude" && s.CostItems == nil {
+			seedLegacyCostItems(s)
 		}
 		return CopyState(s), true, nil
 	}
