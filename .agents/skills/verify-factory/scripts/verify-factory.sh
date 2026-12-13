@@ -103,6 +103,8 @@ validate_scratch_for_launch() {
 			if [ -n "$entries" ]; then
 				die "refusing to use existing non-empty directory as scratch (missing $SCRATCH_SENTINEL): $scratch"
 			fi
+		elif [ -f "$scratch/build.meta" ] || [ -d "$scratch/product" ] || [ -d "$scratch/round" ]; then
+			die "scratch directory is already initialized ($scratch): run cleanup first"
 		fi
 	fi
 }
@@ -646,13 +648,13 @@ cmd_doctor() {
 	cur_dirty=$(git -C "$WORKTREE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 	cur_source_sha=$(compute_source_sha256 "$WORKTREE")
 	if [ "$cur_head" != "$GIT_HEAD" ]; then
-		check_fail "worktree HEAD moved since build (built $GIT_HEAD, now $cur_head): rebuild with launch"
+		check_fail "worktree HEAD moved since build (built $GIT_HEAD, now $cur_head): run cleanup then launch"
 	fi
 	if [ "$cur_dirty" != "$GIT_DIRTY" ]; then
-		check_fail "worktree dirty file count changed since build (built $GIT_DIRTY, now $cur_dirty): rebuild with launch"
+		check_fail "worktree dirty file count changed since build (built $GIT_DIRTY, now $cur_dirty): run cleanup then launch"
 	fi
 	if [ "$cur_source_sha" != "$SOURCE_SHA256" ]; then
-		check_fail "worktree source changed since build (built $SOURCE_SHA256, now $cur_source_sha): rebuild with launch"
+		check_fail "worktree source changed since build (built $SOURCE_SHA256, now $cur_source_sha): run cleanup then launch"
 	fi
 
 	local resolved_herdr
@@ -698,7 +700,7 @@ cmd_doctor() {
 		serve_pid=$(tr -d ' \t\r\n' < "$ROUND/state/serve.pid")
 		if [ -n "$serve_pid" ] && kill -0 "$serve_pid" 2>/dev/null; then
 			local proc_args
-			proc_args=$(ps -p "$serve_pid" -o args= 2>/dev/null || true)
+			proc_args=$(ps -ww -p "$serve_pid" -o args= 2>/dev/null || true)
 			if grep -Fq "$ROUND_BINARY" <<< "$proc_args"; then
 				serve_state="running"
 			else
@@ -857,7 +859,7 @@ cmd_exec() {
 pid_matches_needle() {
 	local pid=$1 needle=$2
 	local proc_args
-	proc_args=$(ps -p "$pid" -o args= 2>/dev/null || true)
+	proc_args=$(ps -ww -p "$pid" -o args= 2>/dev/null || true)
 	[ -n "$proc_args" ] && grep -Fq "$needle" <<< "$proc_args"
 }
 
@@ -899,7 +901,7 @@ stop_scratch_fake_herdr() {
 import os, subprocess, sys
 needle = sys.argv[1]
 self_pids = {os.getpid(), os.getppid()}
-out = subprocess.check_output(["ps", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
+out = subprocess.check_output(["ps", "-ww", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
 for line in out.splitlines():
     parts = line.strip().split(None, 1)
     if len(parts) != 2:
@@ -985,7 +987,7 @@ cmd_cleanup() {
 import os, subprocess, sys
 needles = sys.argv[1:]
 self_pids = {os.getpid(), os.getppid()}
-out = subprocess.check_output(["ps", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
+out = subprocess.check_output(["ps", "-ww", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
 for line in out.splitlines():
     parts = line.strip().split(None, 1)
     if len(parts) != 2:

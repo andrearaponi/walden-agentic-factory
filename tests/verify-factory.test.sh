@@ -166,8 +166,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-with open(port_file, "w", encoding="utf-8") as f:
+tmp_port = port_file + ".tmp"
+with open(tmp_port, "w", encoding="utf-8") as f:
     f.write(str(srv.server_address[1]))
+os.replace(tmp_port, port_file)
 srv.serve_forever()
 PY
 MOCK_PID=$!
@@ -209,5 +211,52 @@ expect_gone "1.7 scratch removed after session" "$SC_RL"
 expect_exists "1.7 status.json preserved after cleanup" "$EV_RL/status.json"
 expect_eq "1.7 status.json is valid JSON format 1" "$(json_of "$EV_RL/status.json" 'd["format"]')" "1"
 expect_grep "1.7 post-cleanup-check confirms evidence preserved" "evidence_preserved=yes" "$EV_RL/post-cleanup-check.txt"
+
+# ---- Finding 2.1: doctor and cleanup recognize >80-char scratch paths under COLUMNS=80 ----
+SC_LONG="$SCRATCH/var/folders/ab/cdefghijklmnopqrstuvwxyz1234567890/abcdefghijklmnopqrstuvwxyz/t21-scratch"
+if ! "$HELPER" launch --worktree "$SKILL" --scratch "$SC_LONG" --prefix vft21 > "$SCRATCH/t21-launch.out" 2>&1; then
+  fail "2.1 launch long-path scratch" "$(cat "$SCRATCH/t21-launch.out")"
+else
+  # ---- Finding 2.3: re-running launch on initialized scratch fails clearly; doctor advises cleanup then launch ----
+  if "$HELPER" launch --worktree "$SKILL" --scratch "$SC_LONG" --prefix vft21 > "$SCRATCH/t23-relaunch.out" 2>&1; then
+    fail "2.3 re-running launch on initialized scratch refuses" "$(cat "$SCRATCH/t23-relaunch.out")"
+  else
+    expect_grep "2.3 re-running launch advises cleanup first" "run cleanup first" "$SCRATCH/t23-relaunch.out"
+  fi
+  cp "$SC_LONG/build.meta" "$SCRATCH/t23-build.meta.bak"
+  sed 's/^SOURCE_SHA256=.*/SOURCE_SHA256=deadbeef/' "$SC_LONG/build.meta" > "$SC_LONG/build.meta.tmp"
+  mv "$SC_LONG/build.meta.tmp" "$SC_LONG/build.meta"
+  if "$HELPER" doctor --scratch "$SC_LONG" > "$SCRATCH/t23-doc.out" 2>&1; then
+    fail "2.3 doctor fails on stale SOURCE_SHA256" "$(cat "$SCRATCH/t23-doc.out")"
+  else
+    expect_grep "2.3 doctor advises run cleanup then launch" "run cleanup then launch" "$SCRATCH/t23-doc.out"
+  fi
+  mv "$SCRATCH/t23-build.meta.bak" "$SC_LONG/build.meta"
+
+  if ! "$HELPER" exec --scratch "$SC_LONG" -- bin/factory agents up > "$SCRATCH/t21-up.out" 2>&1; then
+    fail "2.1 agents up in long-path scratch" "$(cat "$SCRATCH/t21-up.out")"
+  else
+    LONG_SERVE_PID=$(tr -d ' \t\r\n' < "$SC_LONG/round/state/serve.pid")
+    if COLUMNS=80 "$HELPER" doctor --scratch "$SC_LONG" > "$SCRATCH/t21-doc.out" 2>&1; then
+      expect_grep "2.1 doctor sees serve running under COLUMNS=80" "^serve_state=running$" "$SCRATCH/t21-doc.out"
+    else
+      fail "2.1 doctor passes under COLUMNS=80 with >80-char scratch path" "$(cat "$SCRATCH/t21-doc.out")"
+    fi
+    # Remove +x on round/bin/factory so cleanup must rely on stop_recorded_pid + survivor check.
+    chmod -x "$SC_LONG/round/bin/factory"
+    if COLUMNS=80 "$HELPER" cleanup --scratch "$SC_LONG" > "$SCRATCH/t21-clean.out" 2>&1; then
+      pass "2.1 cleanup succeeds under COLUMNS=80 with >80-char scratch path"
+    else
+      fail "2.1 cleanup succeeds under COLUMNS=80 with >80-char scratch path" "$(cat "$SCRATCH/t21-clean.out")"
+    fi
+    if kill -0 "$LONG_SERVE_PID" 2>/dev/null; then
+      kill -KILL "$LONG_SERVE_PID" 2>/dev/null || true
+      fail "2.1 serve process terminated under COLUMNS=80" "serve pid $LONG_SERVE_PID survived cleanup"
+    else
+      pass "2.1 serve process terminated under COLUMNS=80"
+    fi
+    expect_gone "2.1 long-path scratch removed" "$SC_LONG"
+  fi
+fi
 
 finish
