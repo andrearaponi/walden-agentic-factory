@@ -292,13 +292,11 @@ func buildClaudeCostSnapshot(s *SessionState) *ClaudeCostSnapshot {
 	if math.IsNaN(amt) || math.IsInf(amt, 0) || amt <= 0 {
 		return nil
 	}
-	item := ""
-	if s.Last != nil && s.Last.Item != nil {
-		item = *s.Last.Item
-	}
+	item, mixed := ClassifySessionItem(s.costItemsSlice())
 	return &ClaudeCostSnapshot{
 		Agent:    s.agentString(),
 		Item:     item,
+		Mixed:    mixed,
 		WhenNano: whenNano,
 		Amount:   amt,
 	}

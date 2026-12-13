@@ -599,6 +599,9 @@ func TestLifecycle_R17_AC6_EndedClaudeCostAttributes(t *testing.T) {
 	if _, hasModel := ptItem.Attrs["gen_ai.request.model"]; hasModel {
 		t.Fatalf("claude cost must not carry gen_ai.request.model")
 	}
+	if _, hasAttr := ptItem.Attrs["factory.cost.attribution"]; hasAttr {
+		t.Fatalf("single-item claude cost must not carry factory.cost.attribution, got %+v", ptItem.Attrs)
+	}
 
 	e.collector.Reset()
 	snapRound := ClaudeCostSnapshotFromTotals("t-impl", "", 1767225620_000_000_000, strPtr("0.5"), nil)
@@ -608,6 +611,94 @@ func TestLifecycle_R17_AC6_EndedClaudeCostAttributes(t *testing.T) {
 	ptRound := sumPoints(t, e.collector.Metrics(), "factory.cost.usd")[0]
 	if _, hasItem := ptRound.Attrs["factory.item.id"]; hasItem {
 		t.Fatalf("round claude cost must not carry factory.item.id")
+	}
+	if _, hasAttr := ptRound.Attrs["factory.cost.attribution"]; hasAttr {
+		t.Fatalf("round claude cost must not carry factory.cost.attribution, got %+v", ptRound.Attrs)
+	}
+}
+
+func TestLifecycle_R17_AC9_MixedClaudeCostSnapshot(t *testing.T) {
+	e := newLCTestEnv(t)
+	pass := makeExportContext(t, e)
+
+	// 1. Positive delta via MixedClaudeCostSnapshotFromTotals.
+	snap1 := MixedClaudeCostSnapshotFromTotals("t-impl", 1767225610_000_000_000, strPtr("1.25"), nil)
+	if snap1 == nil || !snap1.Mixed || snap1.Item != "" || snap1.Agent != "t-impl" || math.Abs(snap1.Amount-1.25) > 1e-9 {
+		t.Fatalf("snap1 = %+v", snap1)
+	}
+	if added, err := EmitResponseMetrics(context.Background(), pass, nil, snap1); err != nil || !added {
+		t.Fatalf("EmitResponseMetrics(snap1) = (%v, %v)", added, err)
+	}
+	pts1 := sumPoints(t, e.collector.Metrics(), "factory.cost.usd")
+	if len(pts1) != 1 || pts1[0].AsDouble == nil || math.Abs(*pts1[0].AsDouble-1.25) > 1e-6 {
+		t.Fatalf("pts1 = %+v", pts1)
+	}
+	if pts1[0].Attrs["gen_ai.provider.name"] != "anthropic" ||
+		pts1[0].Attrs["agent.name"] != "t-impl" ||
+		pts1[0].Attrs["factory.cost.attribution"] != "mixed" {
+		t.Fatalf("pts1 attrs = %+v", pts1[0].Attrs)
+	}
+	if _, has := pts1[0].Attrs["factory.item.id"]; has {
+		t.Fatalf("mixed point must omit factory.item.id: %+v", pts1[0].Attrs)
+	}
+	if _, has := pts1[0].Attrs["gen_ai.request.model"]; has {
+		t.Fatalf("mixed point must omit gen_ai.request.model: %+v", pts1[0].Attrs)
+	}
+
+	// 2. Non-growing / non-numeric / zero-time rejection.
+	if s := MixedClaudeCostSnapshotFromTotals("t-impl", 0, strPtr("1.25"), nil); s != nil {
+		t.Fatalf("whenNano=0 must return nil, got %+v", s)
+	}
+	for _, bad := range []*string{nil, strPtr("n/a"), strPtr("1/2"), strPtr("0x10"), strPtr("NaN"), strPtr("Inf")} {
+		if s := MixedClaudeCostSnapshotFromTotals("t-impl", 1767225620_000_000_000, bad, nil); s != nil {
+			t.Fatalf("bad cost %v must return nil, got %+v", bad, s)
+		}
+	}
+	if s := MixedClaudeCostSnapshotFromTotals("t-impl", 1767225620_000_000_000, strPtr("1.25"), strPtr("1.25")); s != nil {
+		t.Fatalf("non-growing cost must return nil, got %+v", s)
+	}
+	if s := MixedClaudeCostSnapshotFromTotals("t-impl", 1767225620_000_000_000, strPtr("1.00"), strPtr("1.25")); s != nil {
+		t.Fatalf("decreasing cost must return nil, got %+v", s)
+	}
+
+	// 3. Empty agent omits agent.name.
+	e.collector.Reset()
+	snapAnon := MixedClaudeCostSnapshotFromTotals("", 1767225625_000_000_000, strPtr("0.50"), nil)
+	if added, err := EmitResponseMetrics(context.Background(), pass, nil, snapAnon); err != nil || !added {
+		t.Fatalf("EmitResponseMetrics(snapAnon) = (%v, %v)", added, err)
+	}
+	ptAnon := sumPoints(t, e.collector.Metrics(), "factory.cost.usd")[0]
+	if ptAnon.Attrs["factory.cost.attribution"] != "mixed" || ptAnon.Attrs["gen_ai.provider.name"] != "anthropic" {
+		t.Fatalf("ptAnon attrs = %+v", ptAnon.Attrs)
+	}
+	if _, has := ptAnon.Attrs["agent.name"]; has {
+		t.Fatalf("empty agent must omit agent.name: %+v", ptAnon.Attrs)
+	}
+	if _, has := ptAnon.Attrs["factory.item.id"]; has {
+		t.Fatalf("anon mixed must omit factory.item.id: %+v", ptAnon.Attrs)
+	}
+
+	// 4. Forced empty factory.item.id even if ClaudeCostSnapshot.Item is populated when Mixed == true.
+	e.collector.Reset()
+	snapForced := &ClaudeCostSnapshot{
+		Agent:    "t-impl",
+		Item:     "Y",
+		Mixed:    true,
+		WhenNano: 1767225630_000_000_000,
+		Amount:   0.75,
+	}
+	if added, err := EmitResponseMetrics(context.Background(), pass, nil, snapForced); err != nil || !added {
+		t.Fatalf("EmitResponseMetrics(snapForced) = (%v, %v)", added, err)
+	}
+	ptForced := sumPoints(t, e.collector.Metrics(), "factory.cost.usd")[0]
+	if ptForced.Attrs["factory.cost.attribution"] != "mixed" {
+		t.Fatalf("ptForced attrs = %+v", ptForced.Attrs)
+	}
+	if _, has := ptForced.Attrs["factory.item.id"]; has {
+		t.Fatalf("Mixed==true must force empty factory.item.id even if Item was set: %+v", ptForced.Attrs)
+	}
+	if ptForced.StartTimeNano != pts1[0].TimeUnixNano {
+		t.Fatalf("delta continuity across mixed points broken: %d vs %d", ptForced.StartTimeNano, pts1[0].TimeUnixNano)
 	}
 }
 

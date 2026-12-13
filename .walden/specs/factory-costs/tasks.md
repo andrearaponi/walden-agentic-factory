@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-13T16:25:14Z
-last_modified: 2026-12-13T16:25:14Z
+last_modified: 2026-12-13T16:45:01Z
 approved_fingerprint: sha256:afc00cbdf21ae1391fdc772e3275395cc89e404c21a884e8f3f896b6b829fac6
 source_design_approved_at: 2026-12-13T16:07:57Z
 source_design_fingerprint: sha256:83629a540a9571226fe176786b0e63812a0d14768ab8de31ebe8136f38c9034a
@@ -166,7 +166,7 @@ Conventions for all tasks below:
       expect_output: ", 0 failed"
       covers: ["NFR1"]
 
-- [ ] 5. Implement read-only breakdown attribution, coverage, deterministic sorting, and Markdown formatters (`internal/costs/breakdown.go`, `internal/costs/breakdown_test.go`)
+- [x] 5. Implement read-only breakdown attribution, coverage, deterministic sorting, and Markdown formatters (`internal/costs/breakdown.go`, `internal/costs/breakdown_test.go`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C1`, `C2`, `C3`, `C4`, `C6`
   - Design: Architecture ("Package layout", "Revision `cost-breakdown` (2026-12-13): opt-in breakdowns and attributed loader", "Exported breakdown and downstream API", "Dimension parsing", "Read-only attributed loader and context inspection", "Independent per-dimension aggregation", "Breakdown Markdown formatting"), Options Considered (2, 3, 4, 5, 6), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R6.AC1`–`R6.AC7`), Shared files
   - Notes: Leave `internal/costs/costs.go` and `internal/costs/costs_test.go` completely untouched (reusing package-private `normalizeZero` and `formatTableLine`) and leave `internal/telemetry/*` untouched (`C1`, `C6`). Create `internal/costs/breakdown.go` exporting the exact API designed for both `factory costs --by` and downstream `review-rework` (item R): `FileStatus` (`FileOK`, `FileAbsent`, `FileEmpty`, `FileUnreadable`), `ContextStatus`, `Coverage`, `AttributedInput`, `Dimension` (`DimItem`, `DimPhase`, `DimRole`, `DimModel`), `BucketKind` (`BucketNamed`, `BucketUnattributed`, `BucketMixed`), `BreakdownRow`, `BreakdownTable`, `BreakdownReport`, `ParseDimensions`, `ReadAttributed`, `ComputeCoverage`, `BuildBreakdown`, `SortBreakdownRows`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, `FormatTokenFooter`, and `FormatBreakdown`.
@@ -206,7 +206,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R6_AC7_"
       covers: ["R6.AC7", "NFR4"]
 
-- [ ] 6. Wire `--by` flag, usage, and opt-in breakdown dispatch in `internal/cli/costs.go` (`internal/cli/costs_test.go`)
+- [x] 6. Wire `--by` flag, usage, and opt-in breakdown dispatch in `internal/cli/costs.go` (`internal/cli/costs_test.go`)
   - Requirements: `R4.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R6.AC1`, `R6.AC2`, `R6.AC5`, `R6.AC6`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C6`
   - Design: Architecture ("CLI registration and flags", "Revision `cost-breakdown` (2026-12-13): opt-in breakdowns and attributed loader"), Options Considered (7), Verification Plan, Testability Matrix (`R5.AC2`, `R5.AC3`, `R5.AC4`, `R6.AC1`, `R6.AC2`, `R6.AC5`, `R6.AC6`), Shared files
   - Notes: Update `internal/cli/costs.go` without modifying any other CLI registration file (`C6`):
@@ -235,7 +235,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R5_AC2_HelpIncludesBy"
       covers: ["R5.AC4", "C6"]
 
-- [ ] 7. Prove end-to-end CLI and OTLP collector reconciliation via `verify-factory.sh` and repository gates (`internal/cli/costs_test.go`)
+- [x] 7. Prove end-to-end CLI and OTLP collector reconciliation via `verify-factory.sh` and repository gates (`internal/cli/costs_test.go`)
   - Requirements: `R6.AC3`, `R6.AC4`, `R6.AC5`, `NFR1`, `NFR2`, `NFR5`, `C1`, `C2`, `C4`, `C5`, `C6`
   - Design: Verification Plan (`TestCosts_E2E_VerifyFactory` Steps 1–4), Testability Matrix (`R6.AC3`), Shared files
   - Notes: Add `TestCosts_E2E_VerifyFactory` in `internal/cli/costs_test.go` driving the real worktree CLI binary through `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec`, `exec --allow-loopback-otel`, `cleanup`) against a loopback mock OTLP/HTTP collector (`telemetrytest.NewCollector(t)` on `127.0.0.1:0`) with zero `time.Sleep` and any real duration constant marked `// clock-bound`:
