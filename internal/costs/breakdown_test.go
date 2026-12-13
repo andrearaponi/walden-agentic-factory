@@ -2,6 +2,7 @@ package costs_test
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -276,6 +277,86 @@ func TestCosts_R6_AC1_ParseDimensionsAndFormatStructure(t *testing.T) {
 		t.Fatalf("SortBreakdownRows order = %+v", sampleRows)
 	}
 	_ = []costs.FileStatus{costs.FileOK, costs.FileAbsent, costs.FileEmpty, costs.FileUnreadable}
+
+	// 5. ReadAttributed tilde expansion on PiSessionsDir/ClaudeProjectsDir, symlink realPath
+	// discovery, and ErrNoSessions.Since (true when --since excludes all responses, false otherwise).
+	realTarget := filepath.Join(root, "real-round")
+	writeFile(t, filepath.Join(realTarget, "board", "events.jsonl"), standardEventsJSONL())
+	writeFile(t, filepath.Join(realTarget, "team.tsv"), standardTeamTSV())
+	linkTarget := filepath.Join(root, "link-round")
+	if err := os.Symlink(realTarget, linkTarget); err != nil {
+		t.Fatalf("symlink failed: %v", err)
+	}
+	resolvedRealTarget, err := filepath.EvalSymlinks(realTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Place both pi and Claude sessions under ~/custom-* using the REAL target encoding (not linkTarget).
+	writeFile(t, filepath.Join(home, "custom-pi", encodePi(resolvedRealTarget), "p1.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: work"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.25}},"content":[]}}`,
+	}, "\n")+"\n")
+	writeFile(t, filepath.Join(home, "custom-claude", encodeClaude(resolvedRealTarget), "c1.jsonl"), strings.Join([]string{
+		`{"type":"user","sessionId":"sc-sym","agentName":"t-rev","timestamp":"2026-12-13T10:03:15Z","message":{"role":"user","content":"Item X: rev"}}`,
+		`{"type":"assistant","sessionId":"sc-sym","agentName":"t-rev","timestamp":"2026-12-13T10:03:20Z","message":{"id":"cs1","model":"claude-opus","usage":{"output_tokens":2000},"content":[{"type":"text","text":"ok"}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.75}`,
+	}, "\n")+"\n")
+
+	symOpts := costs.Options{
+		TargetDir:         linkTarget,
+		PiSessionsDir:     "~/custom-pi",
+		ClaudeProjectsDir: "~/custom-claude",
+		LookupEnv:         envLookup(map[string]string{"HOME": home}),
+	}
+	symIn, err := costs.ReadAttributed(symOpts)
+	if err != nil {
+		t.Fatalf("ReadAttributed(symlink + tilde) failed: %v", err)
+	}
+	if symIn.AbsTarget == symIn.RealTarget {
+		t.Fatalf("expected symlinked AbsTarget (%q) != RealTarget (%q)", symIn.AbsTarget, symIn.RealTarget)
+	}
+	if len(symIn.Sessions) != 2 {
+		t.Fatalf("ReadAttributed(symlink + tilde) found %d sessions, want 2 (1 pi + 1 claude)", len(symIn.Sessions))
+	}
+	symTbl := findBreakdownTable(t, costs.BuildBreakdown(symIn, []costs.Dimension{costs.DimItem}), costs.DimItem)
+	assertTableReconciles(t, symTbl)
+	assertNear(t, "symlink+tilde X", findBreakdownRow(t, symTbl, "X").Cost, 1.00)
+
+	// Post-all-responses Since returns *ErrNoSessions with Since: true.
+	afterAll, err := costs.ParseSince("2026-12-13 10:10", time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	symOptsAfter := symOpts
+	symOptsAfter.Since = &afterAll
+	_, err = costs.ReadAttributed(symOptsAfter)
+	var noSessSince *costs.ErrNoSessions
+	if !errors.As(err, &noSessSince) {
+		t.Fatalf("ReadAttributed(post-all-responses Since) err = %v, want *costs.ErrNoSessions", err)
+	}
+	if !noSessSince.Since || len(noSessSince.Folders) == 0 || !strings.Contains(err.Error(), "no session with a response since then in:") {
+		t.Fatalf("ReadAttributed(post-all-responses Since) = %+v (%q), want Since=true and 'since then'", noSessSince, err.Error())
+	}
+
+	// Empty folder without Since returns *ErrNoSessions with Since: false.
+	emptyTarget := filepath.Join(root, "empty-target")
+	if err := os.MkdirAll(emptyTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = costs.ReadAttributed(costs.Options{
+		TargetDir:         emptyTarget,
+		PiSessionsDir:     "~/custom-pi",
+		ClaudeProjectsDir: "~/custom-claude",
+		LookupEnv:         envLookup(map[string]string{"HOME": home}),
+	})
+	var noSessEmpty *costs.ErrNoSessions
+	if !errors.As(err, &noSessEmpty) {
+		t.Fatalf("ReadAttributed(empty) err = %v, want *costs.ErrNoSessions", err)
+	}
+	if noSessEmpty.Since || strings.Contains(err.Error(), "since then") || !strings.Contains(err.Error(), "no session with a response in:") {
+		t.Fatalf("ReadAttributed(empty) = %+v (%q), want Since=false without 'since then'", noSessEmpty, err.Error())
+	}
 }
 
 func TestCosts_R6_AC2_ParseDimensionsInvalid(t *testing.T) {
@@ -568,6 +649,64 @@ func TestCosts_R6_AC4_IndependentPhaseRoleModelBreakdowns(t *testing.T) {
 		assertNear(t, "model pi-m2", findBreakdownRow(t, modelTbl, "pi-m2").Cost, 0.35)
 		assertNear(t, "model claude-sonnet", findBreakdownRow(t, modelTbl, "claude-sonnet").Cost, 0.60)
 	})
+
+	// Part 3: missing model on both pi (omits model_change and message.model) and
+	// Claude Code (omits message.model) maps to BucketUnattributed label "(unknown)"
+	// in ## By model (never "-" or ""), and reconciles with Total.
+	t.Run("missing_model_unknown_bucket", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+		claudeDir := filepath.Join(home, ".claude", "projects", encodeClaude(factory))
+
+		// pi session with one response omitting model_change and message.model (0.12)
+		// and one response with an explicit named model pi-m1 (0.28).
+		writeFile(t, filepath.Join(piDir, "pi-nomodel.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:50.000Z","message":{"role":"user","content":"Item X: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.12}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:10.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156130000,"usage":{"output":2000,"cost":{"total":0.28}},"content":[]}}`,
+		}, "\n")+"\n")
+
+		// Claude Code session omitting message.model (ModelAttr == AttributionNone, cost 0.60).
+		writeFile(t, filepath.Join(claudeDir, "claude-nomodel.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"s-nm","agentName":"t-rev","timestamp":"2026-12-13T10:03:15Z","message":{"role":"user","content":"Item X: rev"}}`,
+			`{"type":"assistant","sessionId":"s-nm","agentName":"t-rev","timestamp":"2026-12-13T10:03:20Z","message":{"id":"nm1","usage":{"output_tokens":3000},"content":[{"type":"text","text":"reviewed"}]}}`,
+			`{"type":"cost-state","totalCostUSD":0.60}`,
+		}, "\n")+"\n")
+
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("ReadAttributed: %v", err)
+		}
+
+		rep := costs.BuildBreakdown(in, []costs.Dimension{costs.DimModel})
+		modelTbl := findBreakdownTable(t, rep, costs.DimModel)
+		assertTableReconciles(t, modelTbl)
+		assertNear(t, "model Total", modelTbl.Total.Cost, 1.00)
+
+		if len(modelTbl.Rows) != 2 {
+			t.Fatalf("By model rows = %+v, want exactly [pi-m1, (unknown)]", modelTbl.Rows)
+		}
+		if modelTbl.Rows[0].Label != "pi-m1" || modelTbl.Rows[0].Kind != costs.BucketNamed {
+			t.Fatalf("By model row[0] = %+v, want BucketNamed pi-m1", modelTbl.Rows[0])
+		}
+		assertNear(t, "model pi-m1", modelTbl.Rows[0].Cost, 0.28)
+
+		unk := modelTbl.Rows[1]
+		if unk.Label != "(unknown)" || unk.Kind != costs.BucketUnattributed || unk.Responses != 2 || unk.Output != 4000 {
+			t.Fatalf("By model row[1] = %+v, want BucketUnattributed (unknown) combining pi + Claude (2 responses, 4000 output)", unk)
+		}
+		assertNear(t, "model (unknown)", unk.Cost, 0.72)
+	})
 }
 
 func TestCosts_R6_AC5_UnknownCostsAndCoverageSplit(t *testing.T) {
@@ -723,6 +862,90 @@ func TestCosts_R6_AC5_UnknownCostsAndCoverageSplit(t *testing.T) {
 			t.Fatalf("run B output missing %q:\n%s", want, sB)
 		}
 	}
+
+	// Run C: unknown-only Total row must format as ? (never 0.00 or 0.00 +) with Total.HasKnownCost == false,
+	// both for an open-only session and for a started-before---since-only session.
+	t.Run("unknown_only_total_is_question_mark", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name        string
+			sessionJSON string
+			sinceStr    string
+			wantCov     string
+		}{
+			{
+				name: "open_without_cost_state_only",
+				sessionJSON: strings.Join([]string{
+					`{"type":"user","sessionId":"s-only-open","agentName":"t-impl","timestamp":"2026-12-13T10:02:10Z","message":{"role":"user","content":"Item X: open only"}}`,
+					`{"type":"assistant","sessionId":"s-only-open","agentName":"t-impl","timestamp":"2026-12-13T10:02:20Z","message":{"id":"oo1","model":"claude-opus","usage":{"output_tokens":5000},"content":[{"type":"text","text":"working"}]}}`,
+				}, "\n") + "\n",
+				wantCov: "Coverage: 0/1 included sessions costed (1 unknown: 1 open without cost-state, 0 started before --since).",
+			},
+			{
+				name: "started_before_since_only",
+				sessionJSON: strings.Join([]string{
+					`{"type":"user","sessionId":"s-only-before","agentName":"t-rev","timestamp":"2026-12-13T10:00:35Z","message":{"role":"user","content":"Item Z: early"}}`,
+					`{"type":"assistant","sessionId":"s-only-before","agentName":"t-rev","timestamp":"2026-12-13T10:00:40Z","message":{"id":"ob0","model":"claude-opus","usage":{"output_tokens":1000},"content":[{"type":"text","text":"early"}]}}`,
+					`{"type":"assistant","sessionId":"s-only-before","agentName":"t-rev","timestamp":"2026-12-13T10:06:10Z","message":{"id":"ob1","model":"claude-opus","usage":{"output_tokens":5000},"content":[{"type":"text","text":"later"}]}}`,
+					`{"type":"cost-state","totalCostUSD":0.90}`,
+				}, "\n") + "\n",
+				sinceStr: "2026-12-13 10:01",
+				wantCov:  "Coverage: 0/1 included sessions costed (1 unknown: 0 open without cost-state, 1 started before --since).",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				subRoot := t.TempDir()
+				subHome := filepath.Join(subRoot, "home")
+				subFactory := filepath.Join(subRoot, "factory")
+				writeFile(t, filepath.Join(subFactory, "board", "events.jsonl"), standardEventsJSONL())
+				writeFile(t, filepath.Join(subFactory, "team.tsv"), standardTeamTSV())
+				writeFile(t, filepath.Join(subHome, ".claude", "projects", encodeClaude(subFactory), "only.jsonl"), tc.sessionJSON)
+
+				subOpts := costs.Options{
+					TargetDir: subFactory,
+					LookupEnv: envLookup(map[string]string{"HOME": subHome}),
+				}
+				if tc.sinceStr != "" {
+					ts, err := costs.ParseSince(tc.sinceStr, time.UTC)
+					if err != nil {
+						t.Fatal(err)
+					}
+					subOpts.Since = &ts
+				}
+				subIn, err := costs.ReadAttributed(subOpts)
+				if err != nil {
+					t.Fatalf("ReadAttributed: %v", err)
+				}
+				subRep := costs.BuildBreakdown(subIn, []costs.Dimension{costs.DimItem})
+				subTbl := findBreakdownTable(t, subRep, costs.DimItem)
+				assertTableReconciles(t, subTbl)
+				if subTbl.Total.HasKnownCost {
+					t.Fatalf("Total.HasKnownCost = true, want false for unknown-only fixture: %+v", subTbl.Total)
+				}
+				if subTbl.Total.UnknownSessions != 1 {
+					t.Fatalf("Total.UnknownSessions = %d, want 1", subTbl.Total.UnknownSessions)
+				}
+				var subOut bytes.Buffer
+				if err := costs.FormatBreakdown(&subOut, subRep); err != nil {
+					t.Fatal(err)
+				}
+				s := subOut.String()
+				for _, want := range []string{
+					"| Total | 1 | 0 | 5.0K | 0.0K | 0.0K | 0.0K | 1 | ? |",
+					tc.wantCov,
+					"+ 1 session(s) are not in the cost:",
+				} {
+					if !strings.Contains(s, want) {
+						t.Fatalf("unknown-only output missing %q:\n%s", want, s)
+					}
+				}
+				if strings.Contains(s, "0.00") {
+					t.Fatalf("unknown-only output must never print 0.00 or 0.00 +:\n%s", s)
+				}
+			})
+		}
+	})
 }
 
 func TestCosts_R6_AC6_AbsentEmptyUnreadableContextNoGuessing(t *testing.T) {
@@ -895,6 +1118,48 @@ func TestCosts_R6_AC6_AbsentEmptyUnreadableContextNoGuessing(t *testing.T) {
 			t.Fatalf("zero-value FileStatus must not print Note lines:\n%s", buf.String())
 		}
 	})
+
+	t.Run("empty_dimensions_infers_context_from_tables", func(t *testing.T) {
+		t.Parallel()
+		repItemRole := &costs.BreakdownReport{
+			Dimensions: nil, // exercises fallback scanning rep.Tables
+			Tables: []costs.BreakdownTable{
+				{Dimension: costs.DimItem, Total: costs.BreakdownRow{Label: "Total", HasKnownCost: true, Cost: 1.0}},
+				{Dimension: costs.DimRole, Total: costs.BreakdownRow{Label: "Total", HasKnownCost: true, Cost: 1.0}},
+			},
+			Coverage: costs.Coverage{TotalSessions: 1, CostedSessions: 1},
+			Context:  costs.ContextStatus{Events: costs.FileAbsent, Team: costs.FileAbsent},
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, repItemRole); err != nil {
+			t.Fatal(err)
+		}
+		s := buf.String()
+		for _, want := range []string{
+			"Note: board/events.jsonl is absent; item and phase attribution are unavailable (shown under (round) and (none)).",
+			"Note: team.tsv is absent; role attribution is unavailable (shown under (unassigned)).",
+		} {
+			if !strings.Contains(s, want) {
+				t.Fatalf("empty Dimensions fallback missing %q:\n%s", want, s)
+			}
+		}
+
+		repModelOnly := &costs.BreakdownReport{
+			Dimensions: nil,
+			Tables: []costs.BreakdownTable{
+				{Dimension: costs.DimModel, Total: costs.BreakdownRow{Label: "Total", HasKnownCost: true, Cost: 1.0}},
+			},
+			Coverage: costs.Coverage{TotalSessions: 1, CostedSessions: 1},
+			Context:  costs.ContextStatus{Events: costs.FileAbsent, Team: costs.FileAbsent},
+		}
+		var bufModel bytes.Buffer
+		if err := costs.FormatBreakdown(&bufModel, repModelOnly); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(bufModel.String(), "Note:") {
+			t.Fatalf("empty Dimensions fallback for model-only table must not print Note lines:\n%s", bufModel.String())
+		}
+	})
 }
 
 func TestCosts_R6_AC7_DeterministicSortingAndReconciliation(t *testing.T) {
@@ -1013,4 +1278,38 @@ func TestCosts_R6_AC7_DeterministicSortingAndReconciliation(t *testing.T) {
 	if !reflect.DeepEqual(gotItemOrder, wantItemOrder) {
 		t.Fatalf("By item order:\ngot:  %v\nwant: %v", gotItemOrder, wantItemOrder)
 	}
+
+	// 4. bucketKey{kind, label} collision separation: a real model literally named "(unknown)"
+	// stays in BucketNamed separate from a missing-model response in BucketUnattributed "(unknown)".
+	colRoot := t.TempDir()
+	colHome := filepath.Join(colRoot, "home")
+	colFactory := filepath.Join(colRoot, "factory")
+	writeFile(t, filepath.Join(colFactory, "board", "events.jsonl"), standardEventsJSONL())
+	writeFile(t, filepath.Join(colFactory, "team.tsv"), standardTeamTSV())
+	writeFile(t, filepath.Join(colHome, ".pi", "agent", "sessions", encodePi(colFactory), "collide.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:01:50.000Z","message":{"role":"user","content":"Item X: work"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"(unknown)","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.25}},"content":[]}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:02:10.000Z","message":{"role":"assistant","timestamp":1797156130000,"usage":{"output":2000,"cost":{"total":0.75}},"content":[]}}`,
+	}, "\n")+"\n")
+	colIn, err := costs.ReadAttributed(costs.Options{
+		TargetDir: colFactory,
+		LookupEnv: envLookup(map[string]string{"HOME": colHome}),
+	})
+	if err != nil {
+		t.Fatalf("ReadAttributed(bucketKey collision): %v", err)
+	}
+	colTbl := findBreakdownTable(t, costs.BuildBreakdown(colIn, []costs.Dimension{costs.DimModel}), costs.DimModel)
+	assertTableReconciles(t, colTbl)
+	if len(colTbl.Rows) != 2 {
+		t.Fatalf("bucketKey collision rows = %+v, want 2 separate rows", colTbl.Rows)
+	}
+	if colTbl.Rows[0].Kind != costs.BucketNamed || colTbl.Rows[0].Label != "(unknown)" {
+		t.Fatalf("row[0] = %+v, want BucketNamed (unknown)", colTbl.Rows[0])
+	}
+	assertNear(t, "named (unknown)", colTbl.Rows[0].Cost, 0.25)
+	if colTbl.Rows[1].Kind != costs.BucketUnattributed || colTbl.Rows[1].Label != "(unknown)" {
+		t.Fatalf("row[1] = %+v, want BucketUnattributed (unknown)", colTbl.Rows[1])
+	}
+	assertNear(t, "unattributed (unknown)", colTbl.Rows[1].Cost, 0.75)
 }
