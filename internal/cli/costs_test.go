@@ -598,8 +598,9 @@ func TestCosts_R5_AC2_HelpFlags(t *testing.T) {
 		if code != 0 || errOut != "" {
 			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
-		if !strings.HasPrefix(out, "usage: factory costs") {
-			t.Fatalf("costs %s: stdout does not start with 'usage: factory costs':\n%s", flagArg, out)
+		usageLine := strings.SplitN(out, "\n", 2)[0]
+		if !strings.HasPrefix(usageLine, "usage: factory costs") || !strings.Contains(usageLine, "[--by <dimensions>]") {
+			t.Fatalf("costs %s: usage line %q must start with 'usage: factory costs' and include '[--by <dimensions>]'", flagArg, usageLine)
 		}
 		for _, opt := range []string{"--by", "--since", "--cwd", "--pi-sessions", "--claude-projects", "--factory"} {
 			if !strings.Contains(out, opt) {
@@ -705,8 +706,9 @@ func TestCosts_R5_AC2_HelpIncludesBy(t *testing.T) {
 		if code != 0 || errOut != "" {
 			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
-		if !strings.HasPrefix(out, "usage: factory costs") {
-			t.Fatalf("costs %s: stdout does not start with 'usage: factory costs':\n%s", flagArg, out)
+		usageLine := strings.SplitN(out, "\n", 2)[0]
+		if !strings.HasPrefix(usageLine, "usage: factory costs") || !strings.Contains(usageLine, "[--by <dimensions>]") {
+			t.Fatalf("costs %s: usage line %q must start with 'usage: factory costs' and include '[--by <dimensions>]'", flagArg, usageLine)
 		}
 		for _, opt := range []string{"--by", "--since", "--cwd", "--pi-sessions", "--claude-projects", "--factory"} {
 			if !strings.Contains(out, opt) {
@@ -866,6 +868,44 @@ func TestCosts_R6_AC1_CLIByFlagOfflineAndCursorImmutable(t *testing.T) {
 		!strings.Contains(errEmpty, filepath.Join(emptyPi, costsEncodePi(emptyFactory))) ||
 		!strings.Contains(errEmpty, filepath.Join(emptyClaude, costsEncodeClaude(emptyFactory))) {
 		t.Fatalf("empty --by item stderr missing expected searched folders: %q", errEmpty)
+	}
+
+	// 4. --by forwards both --cwd (overriding --factory) and --since (filtering responses and
+	// reporting "since then" when --since excludes every response).
+	otherCwd := filepath.Join(root, "other-cwd")
+	otherPi := filepath.Join(root, "other-pi")
+	otherClaude := filepath.Join(root, "other-claude")
+	costsWriteFile(t, filepath.Join(otherCwd, "board", "events.jsonl"), eventsJSONL)
+	costsWriteFile(t, filepath.Join(otherCwd, "team.tsv"), teamTSV)
+	costsWriteFile(t, filepath.Join(otherPi, costsEncodePi(otherCwd), "p1.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":10000,"cost":{"total":0.30}},"content":[]}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:05:10.000Z","message":{"role":"user","content":"Item Y: impl"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:05:20.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156320000,"usage":{"output":10000,"cost":{"total":0.20}},"content":[]}}`,
+	}, "\n")+"\n")
+
+	code, outCwdSince, errCwdSince := runCostsCLI(filepath.Join(emptyFactory, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", emptyFactory, "--cwd", otherCwd, "--pi-sessions", otherPi, "--claude-projects", otherClaude,
+		"--by", "item", "--since", "2026-12-13 10:04")
+	if code != 0 || errCwdSince != "" {
+		t.Fatalf("--by item --cwd --since (matching): code=%d stderr=%q stdout=%q", code, errCwdSince, outCwdSince)
+	}
+	wantCwdSince := map[string]string{"Y": "0.20", "Total": "0.20"}
+	if got := parseBreakdownSectionCosts(t, outCwdSince, "## By item"); !reflect.DeepEqual(got, wantCwdSince) {
+		t.Fatalf("--by item --cwd --since By item = %v, want %v\n%s", got, wantCwdSince, outCwdSince)
+	}
+
+	code, outAfterSince, errAfterSince := runCostsCLI(filepath.Join(emptyFactory, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", emptyFactory, "--cwd", otherCwd, "--pi-sessions", otherPi, "--claude-projects", otherClaude,
+		"--by", "item", "--since", "2026-12-13 10:09")
+	if code != 1 || outAfterSince != "" {
+		t.Fatalf("--by item --cwd --since (post-all): code=%d stdout=%q stderr=%q, want exit 1 empty stdout", code, outAfterSince, errAfterSince)
+	}
+	if !strings.Contains(errAfterSince, "factory costs: no session with a response since then in:") ||
+		!strings.Contains(errAfterSince, filepath.Join(otherPi, costsEncodePi(otherCwd))) ||
+		!strings.Contains(errAfterSince, filepath.Join(otherClaude, costsEncodeClaude(otherCwd))) {
+		t.Fatalf("--by item --cwd --since (post-all) stderr missing 'since then' or searched folders: %q", errAfterSince)
 	}
 
 	if reqs := collector.Requests(); len(reqs) != 0 {
