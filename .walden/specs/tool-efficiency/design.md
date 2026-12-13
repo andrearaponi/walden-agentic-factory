@@ -1,11 +1,11 @@
 ---
 walden_schema_version: v1alpha1
-status: in-review
-approved_at: 
-last_modified: 2026-12-13T14:45:58Z
-approved_fingerprint: 
-source_requirements_approved_at: 
-source_requirements_fingerprint: 
+status: approved
+approved_at: 2026-12-13T15:27:22Z
+last_modified: 2026-12-13T15:27:22Z
+approved_fingerprint: sha256:7b264a1f092db6a46b3a330c7ddf58edbfdb3a4cda5b6dbe55d7870801e0b9f7
+source_requirements_approved_at: 2026-12-13T14:36:00Z
+source_requirements_fingerprint: sha256:bcd76f0fdd7beb162832cc0b462f91d55c8622d8acc3597d77d4a1be70ce8f9d
 ---
 
 # Feature Design
