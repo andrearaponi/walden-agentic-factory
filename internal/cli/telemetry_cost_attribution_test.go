@@ -342,7 +342,7 @@ func TestTelemetryCostAttribution_E2E_VerifyFactory(t *testing.T) {
 		ClaudeProjectsDir: claudeProjectsBase,
 	}
 	var piDir, claudeDir string
-	for _, fref := range sessions.DiscoverFolders(roundDir, realRound, discOpts) {
+	for _, fref := range sessions.DiscoverFolders(realRound, realRound, discOpts) {
 		if fref.Kind == "pi" && piDir == "" {
 			piDir = fref.Path
 		}
