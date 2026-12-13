@@ -174,6 +174,23 @@ func TestSessionAttribution_R17_AC6_SingleItemRoundCompactionAndUpgrade(t *testi
 		t.Fatalf("capped CostItems classification = (%q,%v), want (\"\",true)", item, mixed)
 	}
 
+	// Deduplication in RecordCostItem and deep-copy isolation in CopyState (1.4).
+	clDedup := NewSessionState("claude")
+	for i := 0; i < MaxCostItems+44; i++ {
+		clDedup.RecordCostItem("X")
+	}
+	if len(clDedup.costItemsSlice()) != 1 || clDedup.costItemsSlice()[0] != "X" {
+		t.Fatalf("RecordCostItem failed to deduplicate repeated X: %v", clDedup.costItemsSlice())
+	}
+	clCopy := CopyState(clDedup)
+	clCopy.RecordCostItem("Y")
+	if len(clDedup.costItemsSlice()) != 1 || clDedup.costItemsSlice()[0] != "X" {
+		t.Fatalf("CopyState aliased CostItems with original: orig=%v copy=%v", clDedup.costItemsSlice(), clCopy.costItemsSlice())
+	}
+	if item, mixed := ClassifySessionItem(clCopy.costItemsSlice()); item != "" || !mixed || len(clCopy.costItemsSlice()) != 2 {
+		t.Fatalf("RecordCostItem(Y) after 300x X failed: targets=%v class=(%q,%v)", clCopy.costItemsSlice(), item, mixed)
+	}
+
 	// Strict parseSessionShape validation: reject null, non-array, non-string element, and >MaxCostItems.
 	tooMany := make([]string, MaxCostItems+1)
 	for i := range tooMany {
@@ -194,21 +211,38 @@ func TestSessionAttribution_R17_AC6_SingleItemRoundCompactionAndUpgrade(t *testi
 
 	// 2. Legacy 0.6.0 / 0.8.0 cursor upgrades:
 	//    (a) 0.8.0 current shape lacking cost_items -> upgraded==false, seeds Stretch, Traces, Turn (nil->""), Last (nil->"").
-	legacyCurrent := `{
+	//        Case (a1): Last is null, Turn.Item is null, Traces has X -> isolates Turn.Item==nil seeding "".
+	legacyCurrentTurnNil := `{
 		"kind":"claude","conversation":"c1","agent":"t-impl","model":null,"provider":null,
 		"item":null,"prompt":null,"time":"1767225610",
-		"calls":[],"last":{"id":"m1","span":"0123456789abcdef","item":null,"source":null},
+		"calls":[],"last":null,
 		"first":"1767225600","asked":null,
 		"turn":{"id":"m1","span":"0123456789abcdef","item":null,"source":null,"scope":"round","start":1,"end":2,"skills":[]},
 		"traces":{"X":{"start":1,"end":2,"asks":[],"skills":[]}},
 		"stretch":{},"cwd":"/f","cmodel":null,"skill":null,"queued":[],"cost":"1.00","cost_added":"0"
 	}`
-	sLegCur, upLegCur, err := LoadState(nil, json.RawMessage(legacyCurrent), "", "claude", 100)
+	sLegCur, upLegCur, err := LoadState(nil, json.RawMessage(legacyCurrentTurnNil), "", "claude", 100)
 	if err != nil || sLegCur == nil || upLegCur {
 		t.Fatalf("legacy current upgrade = (%v,%v,%v), want non-nil upgraded=false", sLegCur, upLegCur, err)
 	}
 	if item, mixed := ClassifySessionItem(sLegCur.costItemsSlice()); item != "" || !mixed {
-		t.Fatalf("legacy current with Traces[X] + Turn/Last nil item = (%q,%v) targets=%v, want mixed", item, mixed, sLegCur.costItemsSlice())
+		t.Fatalf("legacy current with Traces[X] + Turn nil item (Last:null) = (%q,%v) targets=%v, want mixed", item, mixed, sLegCur.costItemsSlice())
+	}
+	//        Case (a2): Last.Item is null, Turn is null, Traces has X -> isolates Last.Item==nil seeding "".
+	legacyCurrentLastNil := `{
+		"kind":"claude","conversation":"c1","agent":"t-impl","model":null,"provider":null,
+		"item":null,"prompt":null,"time":"1767225610",
+		"calls":[],"last":{"id":"m1","span":"0123456789abcdef","item":null,"source":null},
+		"first":"1767225600","asked":null,"turn":null,
+		"traces":{"X":{"start":1,"end":2,"asks":[],"skills":[]}},
+		"stretch":{},"cwd":"/f","cmodel":null,"skill":null,"queued":[],"cost":"1.00","cost_added":"0"
+	}`
+	sLegLast, upLegLast, err := LoadState(nil, json.RawMessage(legacyCurrentLastNil), "", "claude", 100)
+	if err != nil || sLegLast == nil || upLegLast {
+		t.Fatalf("legacy current last-nil upgrade = (%v,%v,%v), want non-nil upgraded=false", sLegLast, upLegLast, err)
+	}
+	if item, mixed := ClassifySessionItem(sLegLast.costItemsSlice()); item != "" || !mixed {
+		t.Fatalf("legacy current with Traces[X] + Last nil item (Turn:null) = (%q,%v) targets=%v, want mixed", item, mixed, sLegLast.costItemsSlice())
 	}
 
 	//    (b) 0.6.0 first shape with Last.Item == nil seeds [""], and Last.Item == "C" seeds ["C"].
@@ -239,19 +273,19 @@ func TestSessionAttribution_R17_AC6_SingleItemRoundCompactionAndUpgrade(t *testi
 		t.Fatalf("first shape item-C = (%q,%v), want (C,false)", item, mixed)
 	}
 
-	//    (c) hierarchy shape lacking cost_items seeds from Stretch/Traces/Turn/Last.
+	//    (c) hierarchy shape lacking cost_items with Stretch-only (Traces/Turn/Last empty) isolates Stretch seeding.
 	hierCursor := `{
 		"kind":"claude","conversation":"c1","agent":"t-impl","model":null,"provider":null,
 		"item":"C","prompt":null,"time":"1767225600","calls":[],"last":null,
 		"first":"1767225600","asked":null,"turn":null,
-		"traces":{"C":{"start":1,"end":2,"asks":[]}},"stretch":{"C":1},"cwd":"/f"
+		"traces":{},"stretch":{"C":1},"cwd":"/f"
 	}`
 	sHier, upHier, err := LoadState(nil, json.RawMessage(hierCursor), dummyFile, "claude", int64(len(dummyLines)))
 	if err != nil || sHier == nil || !upHier {
 		t.Fatalf("hierarchy upgrade = (%v,%v,%v)", sHier, upHier, err)
 	}
 	if item, mixed := ClassifySessionItem(sHier.costItemsSlice()); item != "C" || mixed {
-		t.Fatalf("hierarchy item-C = (%q,%v), want (C,false)", item, mixed)
+		t.Fatalf("hierarchy Stretch-only item-C = (%q,%v) targets=%v, want (C,false)", item, mixed, sHier.costItemsSlice())
 	}
 
 	// 3. Collector proofs:
@@ -860,6 +894,29 @@ func TestSessionAttribution_R21_AC1_AttributionAndReadUsageDifferential(t *testi
 		t.Fatalf("missing model = %q attr=%+v, want '-' and AttributionNone", piNoModel.Responses[0].Model, piNoModel.ModelAttr)
 	}
 
+	// Verify IncludeSubagents: false excludes <stem>/subagents/*.jsonl (1.5).
+	repNoSub := ReadAttributed(e2.factory, e2.realFactory, ReadAttributedOptions{
+		Discover:         discOpts2,
+		IncludeSubagents: false,
+	})
+	var clEdgeNoSub *AttributedSession
+	for i := range repNoSub.Sessions {
+		if repNoSub.Sessions[i].File == "edge.jsonl" {
+			clEdgeNoSub = &repNoSub.Sessions[i]
+		}
+	}
+	if clEdgeNoSub == nil || len(clEdgeNoSub.Responses) != 2 {
+		t.Fatalf("IncludeSubagents=false: edge.jsonl = %+v, want 2 main responses only", clEdgeNoSub)
+	}
+	for _, r := range clEdgeNoSub.Responses {
+		if r.Subagent {
+			t.Fatalf("IncludeSubagents=false returned subagent response: %+v", r)
+		}
+	}
+	if clEdgeNoSub.ModelAttr != (DimensionAttribution{Class: AttributionValue, Value: "claude-a"}) {
+		t.Fatalf("IncludeSubagents=false ModelAttr = %+v, want {Value, claude-a}", clEdgeNoSub.ModelAttr)
+	}
+
 	// Part D: Differential check — ReadAttributed vs ReadUsage across all 4 conflict cases,
 	// contiguous & non-contiguous multi-line Claude message.id, invalid UTF-8, EOF cost-state without \n,
 	// subagents with isSidechain:true, zero-response exclusion, and --since.
@@ -916,14 +973,29 @@ func TestSessionAttribution_R21_AC1_AttributionAndReadUsageDifferential(t *testi
 	// Zero-response Claude session (must be excluded).
 	eDiff.writeClaude("zero-cl.jsonl", `{"type":"user","sessionId":"sz","agentName":"empty-cl","timestamp":"2026-11-20T10:00:00Z","message":{"role":"user","content":"hello"}}`+"\n")
 
+	// Path-only Claude session (no sticky prompt): worktree path arrives on contiguous line 2 of message.id "pm1" (1.2).
+	eDiff.writeClaude("path-cl.jsonl", strings.Join([]string{
+		`{"type":"user","sessionId":"sp","agentName":"path-cl","timestamp":"2026-11-20T10:05:00Z","message":{"role":"user","content":"inspect files"}}`,
+		`{"type":"assistant","sessionId":"sp","agentName":"path-cl","timestamp":"2026-11-20T10:05:01Z","message":{"id":"pm1","model":"cl-m1","usage":{"input_tokens":10,"output_tokens":20},"content":[{"type":"text","text":"reading"}]}}`,
+		`{"type":"assistant","sessionId":"sp","agentName":"path-cl","timestamp":"2026-11-20T10:05:02Z","message":{"id":"pm1","model":"cl-m1","content":[{"type":"tool_use","id":"ptu1","name":"Read","input":{"file_path":"wt/repo/core/c.go"}}]}}`,
+		`{"type":"cost-state","totalCostUSD":0.45}`,
+	}, "\n")+"\n")
+
 	discDiff := DiscoverOptions{LookupEnv: func(k string) (string, bool) { v, ok := eDiff.env[k]; return v, ok }}
 	sinceCut := time.Date(2026, 11, 20, 10, 4, 30, 0, time.UTC)
+	diffPhaseAt := func(item string, startNano uint64) string {
+		if item == "X" {
+			return "implementation"
+		}
+		return ""
+	}
 
 	for _, since := range []*time.Time{nil, &sinceCut} {
 		rep := ReadAttributed(eDiff.factory, eDiff.realFactory, ReadAttributedOptions{
 			Discover:         discDiff,
 			Since:            since,
 			IncludeSubagents: true,
+			PhaseAt:          diffPhaseAt,
 		})
 		files := DiscoverFiles(eDiff.factory, eDiff.realFactory, discDiff)
 		wantByPath := map[string]UsageSummary{}
@@ -989,9 +1061,28 @@ func TestSessionAttribution_R21_AC1_AttributionAndReadUsageDifferential(t *testi
 					if got.Responses[0].StartNano != 1735689600_000_000_000 {
 						t.Fatalf("diff-pi StartNano = %d, want inner message.timestamp 1735689600000000000", got.Responses[0].StartNano)
 					}
+					// Verify pi worktree-path item attribution without a sticky prompt (1.2).
+					if got.Responses[1].Item != "X" || got.Responses[1].ItemSource != "path" {
+						t.Fatalf("diff-pi p2 path attribution = (%q,%q), want (X,path)", got.Responses[1].Item, got.Responses[1].ItemSource)
+					}
 				case "diff-cl.jsonl":
 					if len(got.Responses) != 3 || gotIn != 15211 || gotTools != 5 || got.Cost == nil || !approxEqual(*got.Cost, 1.85) {
 						t.Fatalf("diff-cl literal check failed: resp=%d in=%d tools=%d cost=%v", len(got.Responses), gotIn, gotTools, got.Cost)
+					}
+					// Verify folded subagent does NOT pollute single-item ItemAttr or PhaseAttr (1.1).
+					if got.ItemAttr != (DimensionAttribution{Class: AttributionValue, Value: "X"}) {
+						t.Fatalf("diff-cl with folded subagent ItemAttr = %+v, want {Value, X}", got.ItemAttr)
+					}
+					if got.PhaseAttr != (DimensionAttribution{Class: AttributionValue, Value: "implementation"}) {
+						t.Fatalf("diff-cl with folded subagent PhaseAttr = %+v, want {Value, implementation}", got.PhaseAttr)
+					}
+				case "path-cl.jsonl":
+					// Verify Claude contiguous multi-line worktree-path attribution without sticky prompt (1.2).
+					if len(got.Responses) != 1 || got.Responses[0].Item != "X" || got.Responses[0].ItemSource != "path" {
+						t.Fatalf("path-cl attribution = %+v, want single response with Item=X ItemSource=path", got.Responses)
+					}
+					if got.ItemAttr != (DimensionAttribution{Class: AttributionValue, Value: "X"}) {
+						t.Fatalf("path-cl ItemAttr = %+v, want {Value, X}", got.ItemAttr)
 					}
 				}
 			} else if got.File == "diff-cl.jsonl" {
@@ -1193,7 +1284,9 @@ func TestSessionAttribution_R21_AC4_SingleItemMultiPhaseSession(t *testing.T) {
 	e.writeItems(testItemSpec{ID: "X"})
 
 	t0 := uint64(1767225600) * 1_000_000_000 // 2026-01-01T00:00:00Z
-	t1 := uint64(1767225660) * 1_000_000_000 // 2026-01-01T00:01:00Z
+	// Place spec -> implementation boundary between first user prompt (00:00:10Z) and first assistant line (00:00:15Z)
+	// so StartNano must use prior line's lastTime (00:00:10Z -> spec), not assistant moment (00:00:15Z -> implementation) (1.3).
+	t1 := uint64(1767225612) * 1_000_000_000 // 2026-01-01T00:00:12Z
 	phaseAt := func(item string, startNano uint64) string {
 		if item != "X" {
 			return ""
@@ -1230,8 +1323,10 @@ func TestSessionAttribution_R21_AC4_SingleItemMultiPhaseSession(t *testing.T) {
 	if s.PhaseAttr.Class != AttributionMixed || s.PhaseAttr.Value != "" {
 		t.Fatalf("PhaseAttr = %+v, want {Mixed, \"\"}", s.PhaseAttr)
 	}
-	if len(s.Responses) != 2 || s.Responses[0].Phase != "spec" || s.Responses[1].Phase != "implementation" {
-		t.Fatalf("response phases = %+v, want [spec, implementation]", s.Responses)
+	if len(s.Responses) != 2 ||
+		s.Responses[0].StartNano != 1767225610_000_000_000 || s.Responses[0].Phase != "spec" ||
+		s.Responses[1].StartNano != 1767225670_000_000_000 || s.Responses[1].Phase != "implementation" {
+		t.Fatalf("response StartNano/phases = %+v, want [1767225610e9/spec, 1767225670e9/implementation]", s.Responses)
 	}
 }
 
