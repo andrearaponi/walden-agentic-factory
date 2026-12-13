@@ -1,0 +1,46 @@
+# Factory CLI verification map
+
+This directory is the maintained source for verifying user-facing CLI behavior of `walden-agentic-factory`. Read this index before driving the CLI, then follow the matching feature file.
+
+## Baseline preconditions
+
+- Build the CLI from the target worktree using `.agents/skills/verify-factory/scripts/verify-factory.sh launch --worktree <worktree> --scratch <scratch>`.
+- Use a unique `--scratch` directory and a unique `--prefix` per run so concurrent runs do not share state.
+- Choose an `--evidence <dir>` outside `--scratch` so cleanup preserves all captured proof files.
+- Run `.agents/skills/verify-factory/scripts/verify-factory.sh doctor --scratch <scratch>` and require `doctor=OK` with matching `source_sha256` and `binary_sha256`.
+- Never drive an installed `bin/factory`, a live round folder, the real Herdr session, live agents, or a non-loopback OTLP collector.
+
+## Driving conventions
+
+- Start each recipe from a freshly launched scratch round unless the recipe says otherwise.
+- Run all CLI commands through `verify-factory.sh exec --scratch <scratch> -- <command...>` so fake `herdr` stays first on `PATH`, notifications stay silent, and ambient `OTEL_*` variables stay scrubbed.
+- Pass `--as <role-or-agent>` for commands that require a specific agent pane (`item add`, `assign`, `done`, `review submit`).
+- Pass `--allow-loopback-otel` only when driving a loopback mock OTLP collector on `127.0.0.1`, `localhost`, or `::1`.
+- Treat every command as literal and keep flags unchanged.
+- Always run `verify-factory.sh cleanup --scratch <scratch> --evidence <evidence>` when finished, even after a failed run.
+
+## Proof and skip reporting
+
+- Capture the command, stdout, stderr, exit code, and resulting files or process state, not only the last command output.
+- Verify mutation side effects with a read-only second command (`status`, `agents list`, `show`, `log verify`, or file inspection in `<product>/rounds/<slug>/`).
+- Confirm after cleanup that the scratch directory is absent, no scratch `serve` or daemon PID survives, and the evidence directory retains all captured files.
+- Record the feature ID and entry point used with every proof run.
+- Report an unreachable path with the attempted command and unmet precondition. Do not claim a skipped path passed through a different entry point.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses four H2 sections in this order:
+
+1. `Sub-features` lists short IDs with one line for each behavior.
+2. `How to get to it (user POV)` lists every user entry point.
+3. `Driving it with verify-factory.sh` starts with `Preconditions:` and uses labeled bullets pairing each user action with an exact command and observable result.
+4. `Gotchas` lists traps that can waste or invalidate a verification run.
+
+Keep Go implementation details out of the map. Name only user paths, commands, required state, and observable proof.
+
+## Features
+
+- [Round lifecycle](./round-lifecycle.md) covers product and round init, `agents up`, `agents list`, `status`, `agents remove`, `serve`, and `close`.
+- [Item workflow](./item-workflow.md) covers `worktree`, `item add`, `assign`, `done`, `review submit`, `show`, `metrics`, and `log verify`.
+- [Costs report](./costs-report.md) covers offline local `costs` reporting on synthetic pi and Claude Code sessions, `--since`, and `--cwd`.
+- [Telemetry export](./telemetry-export.md) covers default-off telemetry behavior and loopback mock OTLP/HTTP export.
