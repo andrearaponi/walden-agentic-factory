@@ -24,6 +24,7 @@ import (
 type ClaudeCostSnapshot struct {
 	Agent    string
 	Item     string
+	Mixed    bool
 	WhenNano uint64
 	Amount   float64
 }
@@ -427,14 +428,14 @@ func (r *Reader) TakeQueued() {
 	}
 }
 
-func (r *Reader) promptItem(text string) string {
+func matchPromptItem(items map[string]ItemInfo, text string) string {
 	if m := promptItemHeadRe.FindStringSubmatch(text); m != nil {
-		if _, ok := r.Ctx.Items[m[1]]; ok {
+		if _, ok := items[m[1]]; ok {
 			return m[1]
 		}
 	}
 	var found []string
-	for id := range r.Ctx.Items {
+	for id := range items {
 		needle := "board/" + id + "-"
 		pos := 0
 		for pos < len(text) {
@@ -456,15 +457,15 @@ func (r *Reader) promptItem(text string) string {
 	return ""
 }
 
-func (r *Reader) choose(names map[string]bool) (item, source string) {
-	if r.S.Item != nil && *r.S.Item != "" {
-		if _, ok := r.Ctx.Items[*r.S.Item]; ok {
-			return *r.S.Item, "prompt"
+func chooseItem(items map[string]ItemInfo, stickyItem, agent string, names map[string]bool) (item, source string) {
+	if stickyItem != "" {
+		if _, ok := items[stickyItem]; ok {
+			return stickyItem, "prompt"
 		}
 	}
 	if len(names) > 0 {
 		var wanted []string
-		for id, info := range r.Ctx.Items {
+		for id, info := range items {
 			for wt := range info.Worktrees {
 				if names[wt] {
 					wanted = append(wanted, id)
@@ -476,9 +477,9 @@ func (r *Reader) choose(names map[string]bool) (item, source string) {
 			return wanted[0], "path"
 		}
 	}
-	if agent := r.S.agentString(); agent != "" {
+	if agent != "" {
 		var held []string
-		for id, info := range r.Ctx.Items {
+		for id, info := range items {
 			if info.Holder == agent {
 				held = append(held, id)
 			}
@@ -488,6 +489,14 @@ func (r *Reader) choose(names map[string]bool) (item, source string) {
 		}
 	}
 	return "", ""
+}
+
+func (r *Reader) promptItem(text string) string {
+	return matchPromptItem(r.Ctx.Items, text)
+}
+
+func (r *Reader) choose(names map[string]bool) (item, source string) {
+	return chooseItem(r.Ctx.Items, r.S.itemString(), r.S.agentString(), names)
 }
 
 // ---------------------------------------------------------------- records, turns, sessions
@@ -1555,6 +1564,7 @@ func (r *Reader) FinalizeHeld() {
 		rid = fmt.Sprintf("@%d:%d", r.Generation, held.first)
 	}
 	item, source := r.choose(held.names)
+	r.S.RecordCostItem(item)
 	usage := held.usage
 	if usage == nil {
 		usage = map[string]any{}

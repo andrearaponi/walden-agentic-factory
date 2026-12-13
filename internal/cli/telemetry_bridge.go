@@ -21,6 +21,7 @@ func init() {
 			snap = &lifecycle.ClaudeCostSnapshot{
 				Agent:    endedClaude.Agent,
 				Item:     endedClaude.Item,
+				Mixed:    endedClaude.Mixed,
 				WhenNano: endedClaude.WhenNano,
 				Amount:   endedClaude.Amount,
 			}

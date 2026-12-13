@@ -283,3 +283,137 @@ func TestTelemetry_LoadCursors_PartialRecovery(t *testing.T) {
 		t.Fatalf("saved cursors.json missing empty {}/[]: %s", saved)
 	}
 }
+
+func TestTelemetry_MixedCostRecord_FactoryCostAttribution(t *testing.T) {
+	dir := t.TempDir()
+	opts := telemetry.Options{
+		LookupEnv: makeEnvLookup(map[string]string{
+			"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
+		}),
+	}
+	cfg := telemetry.NewConfig(dir, telemetry.ReadSettings(dir, opts), opts)
+
+	decodeAttrs := func(otlpAttrs []telemetry.OTLPAttr) map[string]string {
+		t.Helper()
+		raw, err := telemetry.MarshalJSONNoEscape(otlpAttrs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []any
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for k, v := range telemetrytest.AttrMap(list) {
+			if s, ok := v["stringValue"].(string); ok {
+				out[k] = s
+			}
+		}
+		return out
+	}
+
+	// 1. MixedCostRecord with named agent: monotonic delta continuity across two deltas.
+	series := map[string]uint64{}
+	m1Rec := telemetry.MixedCostRecord("wf10-impl", 1000_000_000, 1.25)
+	m1 := telemetry.ResponseMetrics(nil, &m1Rec, cfg, series)
+	if len(m1) != 1 || m1[0].Name != "factory.cost.usd" || m1[0].Sum == nil || !m1[0].Sum.IsMonotonic {
+		t.Fatalf("m1 = %+v, want single monotonic factory.cost.usd sum", m1)
+	}
+	if m1[0].Unit != "{USD}" || m1[0].Sum.AggregationTemporality != 1 || len(m1[0].Sum.DataPoints) != 1 {
+		t.Fatalf("m1 meta = %+v", m1[0])
+	}
+	dp1 := m1[0].Sum.DataPoints[0]
+	if dp1.AsDouble == nil || *dp1.AsDouble != 1.25 {
+		t.Fatalf("dp1 value = %+v, want 1.25", dp1.AsDouble)
+	}
+	a1 := decodeAttrs(dp1.Attributes)
+	if a1["gen_ai.provider.name"] != "anthropic" || a1["agent.name"] != "wf10-impl" || a1["factory.cost.attribution"] != "mixed" {
+		t.Fatalf("dp1 attrs = %+v", a1)
+	}
+	if _, has := a1["factory.item.id"]; has {
+		t.Fatalf("mixed cost must omit factory.item.id, got %+v", a1)
+	}
+	if _, has := a1["gen_ai.request.model"]; has {
+		t.Fatalf("mixed cost must omit gen_ai.request.model, got %+v", a1)
+	}
+
+	m2Rec := telemetry.MixedCostRecord("wf10-impl", 2000_000_000, 0.75)
+	m2 := telemetry.ResponseMetrics(nil, &m2Rec, cfg, series)
+	if len(m2) != 1 || len(m2[0].Sum.DataPoints) != 1 {
+		t.Fatalf("m2 = %+v", m2)
+	}
+	dp2 := m2[0].Sum.DataPoints[0]
+	if dp2.AsDouble == nil || *dp2.AsDouble != 0.75 {
+		t.Fatalf("dp2 value = %+v, want 0.75", dp2.AsDouble)
+	}
+	if dp2.StartTimeUnixNano != dp1.TimeUnixNano {
+		t.Fatalf("delta continuity broken: dp2.StartTimeUnixNano=%q != dp1.TimeUnixNano=%q", dp2.StartTimeUnixNano, dp1.TimeUnixNano)
+	}
+
+	// 2. MixedCostRecord with empty agent omits agent.name and factory.item.id.
+	mAnonRec := telemetry.MixedCostRecord("", 3000_000_000, 0.50)
+	mAnon := telemetry.ResponseMetrics(nil, &mAnonRec, cfg, series)
+	aAnon := decodeAttrs(mAnon[0].Sum.DataPoints[0].Attributes)
+	if aAnon["gen_ai.provider.name"] != "anthropic" || aAnon["factory.cost.attribution"] != "mixed" {
+		t.Fatalf("anon mixed attrs = %+v", aAnon)
+	}
+	if _, has := aAnon["agent.name"]; has {
+		t.Fatalf("empty agent must omit agent.name, got %+v", aAnon)
+	}
+	if _, has := aAnon["factory.item.id"]; has {
+		t.Fatalf("anon mixed must omit factory.item.id, got %+v", aAnon)
+	}
+
+	// 3. Single-item CostRecord, pure-round CostRecord, and pi gen_ai.chat all omit factory.cost.attribution.
+	singleRec := telemetry.CostRecord("wf10-impl", "X", 4000_000_000, 0.40)
+	singleM := telemetry.ResponseMetrics(nil, &singleRec, cfg, series)
+	aSingle := decodeAttrs(singleM[0].Sum.DataPoints[0].Attributes)
+	if aSingle["factory.item.id"] != "X" || aSingle["gen_ai.provider.name"] != "anthropic" {
+		t.Fatalf("single attrs = %+v", aSingle)
+	}
+	if _, has := aSingle["factory.cost.attribution"]; has {
+		t.Fatalf("single-item CostRecord must omit factory.cost.attribution, got %+v", aSingle)
+	}
+
+	roundRec := telemetry.CostRecord("wf10-impl", "", 5000_000_000, 0.15)
+	roundM := telemetry.ResponseMetrics(nil, &roundRec, cfg, series)
+	aRound := decodeAttrs(roundM[0].Sum.DataPoints[0].Attributes)
+	if _, has := aRound["factory.item.id"]; has {
+		t.Fatalf("pure-round CostRecord must omit factory.item.id, got %+v", aRound)
+	}
+	if _, has := aRound["factory.cost.attribution"]; has {
+		t.Fatalf("pure-round CostRecord must omit factory.cost.attribution, got %+v", aRound)
+	}
+
+	piChat := telemetry.Record{
+		Kind:      "span",
+		Name:      "gen_ai.chat",
+		Item:      "X",
+		StartNano: 6000_000_000,
+		EndNano:   6500_000_000,
+		Attrs: map[string]any{
+			"gen_ai.operation.name":      "chat",
+			"gen_ai.provider.name":       "pi",
+			"gen_ai.request.model":       "m1",
+			"agent.name":                 "wf10-impl",
+			"factory.cost.estimated_usd": 0.25,
+		},
+	}
+	piM := telemetry.ResponseMetrics([]telemetry.Record{piChat}, nil, cfg, series)
+	var piCost telemetry.OTLPMetric
+	for _, m := range piM {
+		if m.Name == "factory.cost.usd" {
+			piCost = m
+		}
+	}
+	if piCost.Sum == nil || len(piCost.Sum.DataPoints) != 1 {
+		t.Fatalf("pi cost metric missing: %+v", piM)
+	}
+	aPi := decodeAttrs(piCost.Sum.DataPoints[0].Attributes)
+	if aPi["gen_ai.provider.name"] != "pi" || aPi["factory.item.id"] != "X" {
+		t.Fatalf("pi attrs = %+v", aPi)
+	}
+	if _, has := aPi["factory.cost.attribution"]; has {
+		t.Fatalf("pi gen_ai.chat cost must omit factory.cost.attribution, got %+v", aPi)
+	}
+}

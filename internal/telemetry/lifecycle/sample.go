@@ -422,6 +422,7 @@ func PhaseResolver(factoryDir string) func(item string, startNano uint64) string
 type ClaudeCostSnapshot struct {
 	Agent    string
 	Item     string
+	Mixed    bool
 	WhenNano uint64
 	Amount   float64
 }
@@ -480,6 +481,27 @@ func ClaudeCostSnapshotFromTotals(agent, item string, whenNano uint64, cost, cos
 	return &ClaudeCostSnapshot{
 		Agent:    agent,
 		Item:     item,
+		Mixed:    false,
+		WhenNano: whenNano,
+		Amount:   amount,
+	}
+}
+
+// MixedClaudeCostSnapshotFromTotals constructs a mixed-attribution
+// ClaudeCostSnapshot when whenNano > 0 and ClaudeCostDelta(cost, costAdded)
+// yields a positive delta; else returns nil.
+func MixedClaudeCostSnapshotFromTotals(agent string, whenNano uint64, cost, costAdded *string) *ClaudeCostSnapshot {
+	if whenNano == 0 {
+		return nil
+	}
+	amount, ok := ClaudeCostDelta(cost, costAdded)
+	if !ok {
+		return nil
+	}
+	return &ClaudeCostSnapshot{
+		Agent:    agent,
+		Item:     "",
+		Mixed:    true,
 		WhenNano: whenNano,
 		Amount:   amount,
 	}
@@ -492,7 +514,12 @@ func EmitResponseMetrics(ctx context.Context, pass *telemetry.ExportContext, rec
 	var costRec *telemetry.Record
 	if endedClaude != nil && endedClaude.WhenNano != 0 &&
 		!math.IsNaN(endedClaude.Amount) && !math.IsInf(endedClaude.Amount, 0) && endedClaude.Amount > 0 {
-		r := telemetry.CostRecord(endedClaude.Agent, endedClaude.Item, endedClaude.WhenNano, endedClaude.Amount)
+		var r telemetry.Record
+		if endedClaude.Mixed {
+			r = telemetry.MixedCostRecord(endedClaude.Agent, endedClaude.WhenNano, endedClaude.Amount)
+		} else {
+			r = telemetry.CostRecord(endedClaude.Agent, endedClaude.Item, endedClaude.WhenNano, endedClaude.Amount)
+		}
 		costRec = &r
 	}
 	if err := pass.PostResponseMetrics(ctx, records, costRec); err != nil {
