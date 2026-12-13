@@ -64,7 +64,7 @@ Run `doctor` before driving any scenario and again whenever a binary, process, o
 - Current worktree `HEAD`, dirty count, and freshly computed `SOURCE_SHA256` match `<scratch>/build.meta`. Any commit or uncommitted edit in the worktree after `launch` fails `doctor` until you rebuild.
 - `PATH="<scratch>/fake-bin:$PATH" command -v herdr` resolves to `<scratch>/fake-bin/herdr`.
 - `<scratch>/round/factory.env` has an effective last `LOCK_DIR` equal to `<scratch>/locks`, and any configured `OTEL_EXPORTER_OTLP_ENDPOINT` in `factory.env` or the environment uses a loopback host (`127.0.0.1`, `localhost`, or `::1`).
-- If `<scratch>/round/state/serve.pid` exists and is alive, `ps -p <pid> -o args=` shows `<scratch>/round/bin/factory`.
+- If `<scratch>/round/state/serve.pid` exists and is alive, `ps -ww -p <pid> -o args=` shows `<scratch>/round/bin/factory`.
 
 ## Drive
 
@@ -116,7 +116,7 @@ What `cleanup` does:
 
 1. Refuses if `--scratch` resolves to `/` or `$HOME`, if `--evidence` resolves to `--scratch` or inside `--scratch`, or if `<scratch>/.verify-factory-scratch` is missing.
 2. Runs `<scratch>/round/bin/factory serve --stop` and `<scratch>/round/bin/factory telemetry stop` inside the isolated environment.
-3. Stops PIDs recorded in `<scratch>/round/state/serve.pid` and `<scratch>/round/state/telemetry/daemon.pid` only after verifying `ps -p <pid> -o args=` matches `<scratch>/round/bin/factory`, and stops any orphaned fake `herdr` wait children whose command line matches `<scratch>/fake-herdr`. It never kills processes by name or signals unverified PIDs.
+3. Stops PIDs recorded in `<scratch>/round/state/serve.pid` and `<scratch>/round/state/telemetry/daemon.pid` only after verifying `ps -ww -p <pid> -o args=` matches `<scratch>/round/bin/factory`, and stops any orphaned fake `herdr` wait children whose command line matches `<scratch>/fake-herdr`. It never kills processes by name or signals unverified PIDs.
 4. Verifies via `ps` that no process running `<scratch>/round/bin/factory` or `<scratch>/fake-herdr` survives.
 5. Removes `<scratch>` and verifies that `--evidence` still exists.
 
