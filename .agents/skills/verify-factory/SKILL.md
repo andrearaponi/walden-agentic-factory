@@ -36,12 +36,13 @@ Pass `--with-repo` when the test needs a throwaway local git origin and checkout
 
 What `launch` creates from an empty scratch directory:
 
-1. Compiles `./cmd/factory` inside `--worktree` into `<scratch>/bin/factory`.
-2. Installs a stateful fake `herdr` at `<scratch>/fake-bin/herdr` that handles `agent list`, `agent get`, `agent wait`, `agent start`, `agent prompt`, `tab create`, `pane layout`, `pane split`, `pane close`, and `notification show` with full prefixed agent names, logging calls to `<scratch>/fake-herdr/`.
-3. Runs `<scratch>/bin/factory init --new-product <scratch>/product --skill <worktree>`.
-4. Runs `<scratch>/bin/factory init <scratch>/round --product <scratch>/product --name <round> --prefix <prefix> --skill <worktree>`, which copies `<scratch>/bin/factory` into `<scratch>/round/bin/factory`.
-5. Sets `LOCK_DIR="<scratch>/locks"` in `<scratch>/round/factory.env` and writes deterministic `team.tsv` rows with full prefixed names (`<prefix>-orchestrator`, `<prefix>-spec`, `<prefix>-implementer`, `<prefix>-reviewer`, and `#off <prefix>-tester`), stub model `stub/model`, and `skills` set to `none` so no host-installed skills are required.
-6. Writes `<scratch>/build.meta` recording the worktree path, Git `HEAD`, dirty count, SHA-256 of build-affecting worktree files (`go.mod`, `go.sum`, `skill.go`, `SKILL.md`, `cmd/`, `internal/`, `assets/`), SHA-256 of `<scratch>/bin/factory`, UTC build time, Go version, and `factory version`.
+1. Validates that `--scratch` does not resolve to `/`, `$HOME`, or equal, contain, or lie inside `--worktree`, refuses an existing non-empty directory that lacks `.verify-factory-scratch`, and writes `.verify-factory-scratch` before building.
+2. Compiles `./cmd/factory` inside `--worktree` into `<scratch>/bin/factory`.
+3. Installs a stateful fake `herdr` at `<scratch>/fake-bin/herdr` that handles `agent list`, `agent get`, `agent wait`, `agent start`, `agent prompt`, `tab create`, `pane layout`, `pane split`, `pane close`, and `notification show` with full prefixed agent names, logging calls to `<scratch>/fake-herdr/`.
+4. Runs `<scratch>/bin/factory init --new-product <scratch>/product --skill <worktree>`.
+5. Runs `<scratch>/bin/factory init <scratch>/round --product <scratch>/product --name <round> --prefix <prefix> --skill <worktree>`, which copies `<scratch>/bin/factory` into `<scratch>/round/bin/factory`.
+6. Sets `LOCK_DIR="<scratch>/locks"` in `<scratch>/round/factory.env` and writes deterministic `team.tsv` rows with full prefixed names (`<prefix>-orchestrator`, `<prefix>-spec`, `<prefix>-implementer`, `<prefix>-reviewer`, and `#off <prefix>-tester`), stub model `stub/model`, and `skills` set to `none` so no host-installed skills are required.
+7. Writes `<scratch>/build.meta` recording the worktree path, Git `HEAD`, dirty count, SHA-256 of build-affecting worktree files (`go.mod`, `go.sum`, `skill.go`, `SKILL.md`, `cmd/`, `internal/`, `assets/`), SHA-256 of `<scratch>/bin/factory`, UTC build time, Go version, and `factory version`.
 
 Ready means `launch` exits `0` and `doctor` exits `0` with `doctor=OK`.
 
@@ -62,7 +63,7 @@ Run `doctor` before driving any scenario and again whenever a binary, process, o
 - `<scratch>/round/bin/factory version` matches `metadata.version` in `<worktree>/SKILL.md`.
 - Current worktree `HEAD`, dirty count, and freshly computed `SOURCE_SHA256` match `<scratch>/build.meta`. Any commit or uncommitted edit in the worktree after `launch` fails `doctor` until you rebuild.
 - `PATH="<scratch>/fake-bin:$PATH" command -v herdr` resolves to `<scratch>/fake-bin/herdr`.
-- `<scratch>/round/factory.env` points `LOCK_DIR` to `<scratch>/locks`, and any configured `OTEL_EXPORTER_OTLP_ENDPOINT` uses a loopback host (`127.0.0.1`, `localhost`, or `::1`).
+- `<scratch>/round/factory.env` has an effective last `LOCK_DIR` equal to `<scratch>/locks`, and any configured `OTEL_EXPORTER_OTLP_ENDPOINT` in `factory.env` or the environment uses a loopback host (`127.0.0.1`, `localhost`, or `::1`).
 - If `<scratch>/round/state/serve.pid` exists and is alive, `ps -p <pid> -o args=` shows `<scratch>/round/bin/factory`.
 
 ## Drive
@@ -76,7 +77,7 @@ Run individual CLI commands inside the isolated scratch round with `exec`:
 
 For role-gated board commands (`item add`, `assign`, `done`, `review submit`), pass `--as <role-or-agent>` after `agents up` has populated `state/panes.tsv`. `exec` unsets any ambient `HERDR_PANE_ID` for assistant commands and sets `HERDR_PANE_ID` to the recorded scratch pane when `--as` is given.
 
-For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. Any non-loopback endpoint is refused.
+For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. Any non-loopback endpoint in either the environment or `factory.env` is refused. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
 
 For a full single-command session that launches, runs `doctor`, drives a mapped scenario or custom script, saves evidence, cleans up on exit, and verifies post-cleanup state, use `session`:
 
@@ -113,10 +114,10 @@ Tear down the scratch round and remove the scratch directory with `cleanup`:
 
 What `cleanup` does:
 
-1. Refuses if `--evidence` resolves to `--scratch` or inside `--scratch`.
+1. Refuses if `--scratch` resolves to `/` or `$HOME`, if `--evidence` resolves to `--scratch` or inside `--scratch`, or if `<scratch>/.verify-factory-scratch` is missing.
 2. Runs `<scratch>/round/bin/factory serve --stop` and `<scratch>/round/bin/factory telemetry stop` inside the isolated environment.
-3. Stops only PIDs recorded in `<scratch>/round/state/serve.pid` and `<scratch>/round/state/telemetry/daemon.pid` if still alive. It never kills processes by name.
-4. Verifies via `ps` that no process running `<scratch>/round/bin/factory` survives.
+3. Stops PIDs recorded in `<scratch>/round/state/serve.pid` and `<scratch>/round/state/telemetry/daemon.pid` only after verifying `ps -p <pid> -o args=` matches `<scratch>/round/bin/factory`, and stops any orphaned fake `herdr` wait children whose command line matches `<scratch>/fake-herdr`. It never kills processes by name or signals unverified PIDs.
+4. Verifies via `ps` that no process running `<scratch>/round/bin/factory` or `<scratch>/fake-herdr` survives.
 5. Removes `<scratch>` and verifies that `--evidence` still exists.
 
 Run `cleanup` after failed iterations too so no detached `serve` process or scratch folder is stranded.
