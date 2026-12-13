@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-13T14:28:07Z
+last_modified: 2026-12-13T14:42:25Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -11,6 +11,7 @@ source_requirements_fingerprint:
 # Feature Design
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11, for the stage-4 revision go-lifecycle-and-daemon -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-13, for the revision cost-attribution -->
 
 ## Architecture
 
@@ -57,6 +58,113 @@ bin/factory telemetry daemon [--interval 5] [--sample-interval 60]
   - **How S and L meet at integration** (Queue order `M -> X -> S -> L -> H -> C -> V -> D -> E -> R`, where S is merged before L): `lifecycle.ClaudeCostSnapshot` matches S's `sessions.ClaudeCostSnapshot` (`Agent`, `Item`, `WhenNano`, `Amount`) field-for-field. Once both S and L are in the same tree (either when L merges S before delivery or in item D `otel-docs-and-integration-tests` when combining X+S+L+H), a 12-line bridge file `internal/cli/telemetry_lifecycle_sessions.go` imports both `internal/telemetry/sessions` and `internal/telemetry/lifecycle` and wires `sessions.RegisterPhaseResolver(lifecycle.PhaseResolver)` and `sessions.RegisterResponseMetricsHook(...)` (converting `*sessions.ClaudeCostSnapshot` via direct struct conversion `lifecycle.ClaudeCostSnapshot(*ended)` with zero float-to-string-to-Rat round-trips) in `init()`, touching zero files of X, S, or L.
 - **Boundary with V (`factory-serve`)**: `lifecycle.RunLoop(ctx, factoryDir, opts)` is an exported blocking function that acquires `state/telemetry/daemon.lock`, writes `state/telemetry/daemon.pid`, runs the sample + export loop until `ctx` cancels, finishes any in-flight export pass cleanly, removes `daemon.pid`, and releases `daemon.lock`. `factory serve` calls `lifecycle.RunLoop` in a goroutine alongside its watches, while `factory telemetry daemon` and `factory telemetry stop` stay standalone commands so Python can leave even without V.
 - **Boundary with E (`telemetry-out`)**: `internal/agents/telemetry.go` (`factory agents up`) and `internal/closing/telemetry.go` (`factory close`) keep invoking the Python script until E switches them to `bin/factory telemetry` and removes the Python scripts and tests. `internal/status/telemetry.go` already reads `state/telemetry/daemon.lock`, `daemon.pid`, `cursors.json`, and `last.json` in the exact format L preserves (`C12`).
+
+### Revision `cost-attribution` (2026-12-13): session item attribution and read-only offline attribution (`R17`, `R21`)
+
+In 0.8.0, `internal/telemetry/sessions/export.go#buildClaudeCostSnapshot` attributed an ended Claude Code session's entire `cost-state` total to `s.Last.Item` (the item of the session's last response, and `""` whenever `held.id == ""` cleared `s.Last`). This revision replaces last-response attribution with lifetime response-target attribution on `factory.cost.usd` and exposes the shared read-only attribution API for `factory-costs` (`C`) and `review-rework` (`R`) without touching telemetry cursors.
+
+#### Files changed or added by `cost-attribution`
+
+| File | Responsibility |
+| --- | --- |
+| `internal/telemetry/sessions/state.go` | Adds optional backward-compatible `CostItems []string` (`json:"cost_items,omitempty"`) to `SessionState` (Claude Code only; always `nil`/omitted for pi), deep-copied in `CopyState`, validated as an optional string array in `parseSessionShape`, seeded from legacy `Stretch`/`Traces`/`Turn`/`Last` when upgrading an 0.8.0 Claude cursor lacking `cost_items`; adds `(*SessionState).RecordCostItem(item string)` and `ClassifySessionItem(targets []string) (item string, mixed bool)` |
+| `internal/telemetry/sessions/reader.go` | Adds `Mixed bool` to `ClaudeCostSnapshot`; calls `r.S.RecordCostItem(item)` inside `FinalizeHeld()` for every finalized Claude Code response (including responses without `message.id`), reusing package-internal `matchPromptItem` and `chooseItem` shared with `attribution.go` |
+| `internal/telemetry/sessions/export.go` | Updates `buildClaudeCostSnapshot` to call `ClassifySessionItem(s.CostItems)` instead of reading `s.Last.Item`, populating `Item` and `Mixed` on `ClaudeCostSnapshot` |
+| `internal/telemetry/sessions/attribution.go` *(new)* | Implements `R21`: `AttributionClass` (`AttributionNone`, `AttributionValue`, `AttributionMixed`), `DimensionAttribution`, `ClassifyDimension`, `AttributedResponse`, `AttributedSession`, `ReadAttributedOptions`, `AttributedReport`, and `ReadAttributed` strictly read-only without opening or locking `state/telemetry/` |
+| `internal/telemetry/otlp.go` | Keeps `CostRecord(agent, item, whenNano, amount)` unchanged; adds `MixedCostRecord(agent, whenNano, amount)` setting `Item: ""` and `Attrs["factory.cost.attribution"] = "mixed"`; adds `"factory.cost.attribution"` to the `pointAttributes` key list in `ResponseMetrics` for `factory.cost.usd` (omitted when absent, preserving exact 0.6.0/0.8.0 parity on every unambiguous point) |
+| `internal/telemetry/lifecycle/sample.go` | Adds `Mixed bool` to `lifecycle.ClaudeCostSnapshot`, adds `MixedClaudeCostSnapshotFromTotals`, and updates `EmitResponseMetrics` to build `telemetry.MixedCostRecord` when `endedClaude.Mixed` is true (always forcing `Item: ""`) and `telemetry.CostRecord` otherwise |
+| `internal/cli/telemetry_bridge.go` | Copies `Mixed: endedClaude.Mixed` when adapting `*sessions.ClaudeCostSnapshot` to `*lifecycle.ClaudeCostSnapshot` |
+
+Files explicitly NOT touched by `cost-attribution`: `internal/telemetry/sessions/discover.go` and `internal/telemetry/sessions/commands.go` (avoiding any merge overlap with item T `tool-efficiency`), `internal/costs/*` and `internal/cli/costs*.go` (owned by item C `factory-costs`), `internal/cli/telemetry_parity_test.go` and its `testdata/telemetry-parity/` reference captures (`C13`), and `CHANGELOG.md` (delivery step).
+
+#### Session attribution classification (`R17.AC6`, `R17.AC9`–`R17.AC12`, `R21.AC1`–`R21.AC5`)
+
+One pure function governs both OTLP `factory.cost.usd` attribution (`R17`) and all four offline breakdown dimensions (`R21`):
+
+```go
+type AttributionClass string
+
+const (
+	AttributionNone  AttributionClass = "none"
+	AttributionValue AttributionClass = "value"
+	AttributionMixed AttributionClass = "mixed"
+)
+
+type DimensionAttribution struct {
+	Class AttributionClass
+	Value string // non-empty iff Class == AttributionValue
+}
+
+func ClassifyDimension(values []string) DimensionAttribution
+func ClassifySessionItem(targets []string) (item string, mixed bool)
+```
+
+Deduplicating `values` (where `""` represents pure round, no phase, missing model, or unassigned role):
+- 0 distinct values, or `{""}` -> `AttributionNone` (for `ClassifySessionItem`: `item = ""`, `mixed = false`, pure round work, omitting both `factory.item.id` and `factory.cost.attribution`);
+- `{v}` with `v != ""` -> `AttributionValue{Value: v}` (for `ClassifySessionItem`: `item = v`, `mixed = false`, emitting `factory.item.id = v` and omitting `factory.cost.attribution`);
+- 2 or more distinct values (e.g., `{"X", "Y"}` or `{"X", ""}`) -> `AttributionMixed` (for `ClassifySessionItem`: `item = ""`, `mixed = true`, omitting `factory.item.id` and emitting `factory.cost.attribution = "mixed"`).
+
+Across export cycles, restarts, and session reopenings (`R17.AC11`):
+- Every finalized Claude Code response calls `r.S.RecordCostItem(item)` (rolled back automatically on `ReadSessionBatch` checkpoint rollback via `CopyState`).
+- `CostItems` is persisted in `state/telemetry/cursors.json` alongside `cost` and `cost_added`. When an exporter restarts and a mixed session reopens with a higher `totalCostUSD`, `LoadState` restores `CostItems` and `CostAdded`, `CostToAdd` computes only the positive delta (`2.00 - 1.25 = 0.75`), and `ResponseMetrics` emits that delta on the same `factory.cost.attribution = "mixed"` series with delta continuity (`startTimeUnixNano == previous timeUnixNano` from `Cursors.Series`).
+- When a session that previously exported a monotonic delta as single-item (`X` at `1.00`) or pure-round is reopened with a response in another trace target (`Y` at `1.75`), `CostItems` grows to `["X", "Y"]`, previously exported monotonic points stay untouched, and only the new positive delta (`0.75`) is emitted on the mixed series (`factory.cost.attribution = "mixed"`, no `factory.item.id`).
+- When `board/events.jsonl` is absent, unreadable, or has no items (`R17.AC12`), `ReadItems` returns an empty map so every response gets `item == ""`, `CostItems` is `[""]`, and `ClassifySessionItem` returns `("", false)` without guessing.
+
+#### Shared read-only offline attribution API (`internal/telemetry/sessions/attribution.go`, `R21`)
+
+```go
+type AttributedResponse struct {
+	Timestamp  *time.Time
+	StartNano  uint64
+	Model      string
+	Item       string
+	ItemSource string
+	Phase      string
+	Output     int64
+	CacheWrite int64
+	CacheRead  int64
+	Input      int64
+	Tools      int
+	Cost       *float64 // pi native per-response cost; always nil for Claude Code
+	Subagent   bool
+}
+
+type AttributedSession struct {
+	Kind        string // "pi" or "claude"
+	Path        string
+	File        string
+	Agent       string
+	Role        string
+	Started     *time.Time
+	First       *time.Time
+	Last        *time.Time
+	Responses   []AttributedResponse
+	Compactions int
+	Cost        *float64 // nil when unknown (Claude without cost-state or started before --since)
+	ItemAttr    DimensionAttribution
+	PhaseAttr   DimensionAttribution
+	ModelAttr   DimensionAttribution
+	RoleAttr    DimensionAttribution
+}
+
+type ReadAttributedOptions struct {
+	Discover         DiscoverOptions
+	Since            *time.Time
+	IncludeSubagents bool
+	PhaseAt          func(item string, startNano uint64) string // e.g. lifecycle.PhaseResolver(absFactory)
+}
+
+type AttributedReport struct {
+	Sessions        []AttributedSession
+	SearchedFolders []string
+}
+
+func ReadAttributed(absFactory, realFactory string, opts ReadAttributedOptions) *AttributedReport
+```
+
+- **Zero import cycle**: `sessions` keeps zero dependency on `lifecycle`; callers (`internal/costs` in C, tests in `internal/telemetry/lifecycle` and `internal/cli`) pass `PhaseAt: lifecycle.PhaseResolver(absFactory)`.
+- **Strictly read-only and cursor-free (`R21.AC2`)**: calls only `DiscoverFolders`, `DiscoverFiles`, `ReadItems`, `ReadRoles`, `opts.PhaseAt`, and read-only `os.Open` on session files. Never touches `state/telemetry/` or `cursors.json`.
+- **Exact parity with `reader.go` (`R21.AC1`, `R21.AC3`, `R21.AC4`, `R21.AC5`)**: tracks sticky prompt item (including Claude Code `QueuedPromptText`) from byte 0 before `--since` filtering, aggregates worktree paths across all lines of a multi-line Claude `message.id` before calling the same `chooseItem` helper as `reader.go`, derives Claude response `StartNano` from the preceding line's timestamp (matching `agent-session-tracing` R2 AC12) and pi `StartNano` from `message.timestamp` else line timestamp (matching R2 AC11), computes `ItemAttr` and `PhaseAttr` independently via `ClassifyDimension` over main-file counted responses (so two phases of item `X` yield `ItemAttr = {Value, "X"}` and `PhaseAttr = {Mixed}`, `R21.AC4`), computes `ModelAttr` across all counted responses (including folded `<stem>/subagents/*.jsonl` when `IncludeSubagents` is true, reading `agentName` and `cost-state` only from the main file), keeps `AttributedResponse.Cost == nil` on every Claude Code response (`agent-session-tracing` R2 AC6), and sets `AttributedSession.Cost = nil` (unknown, distinct from `0.00`) when a Claude Code session lacks a numeric `cost-state` or has `Started == nil` or `Started < *Since` (`R21.AC5`).
 
 ### Event-log source (`Order: 10`, `R3.AC1`, `R3.AC3`, `R3.AC4`, `R4`–`R7`, `R9`, `R12`–`R14`)
 
@@ -229,13 +337,17 @@ Registered via M's `register(...)` with `Roles: []string{assistant}` and no `Ord
 4. **Chosen: keep L free of any import of `internal/telemetry/sessions` (exporting `PhaseResolver` and `EmitResponseMetrics`, bridged by a 12-line `internal/cli/telemetry_lifecycle_sessions.go` once S and L meet) over making L depend on S.** Matches Queue independence (L depends only on X, not S), lets L build and prove all 103 ACs standalone, and avoids any merge conflict or import cycle.
 5. **Chosen: `factory telemetry daemon --foreground` spawned by `StartDaemon` + exported `lifecycle.RunLoop` over an extra hidden subcommand or separate `serve` loop.** Gives `factory serve` (item V) the exact same single-instance `daemon.lock` loop, keeps `factory telemetry daemon` standalone so Python can leave without V, and provides a clean process boundary for real-signal stress testing (`R20.AC6`).
 6. **Chosen: H owns `factory.git.commit` / `commits.txt` (`internal/telemetry/commits`, `Order: 15`) while L's `RunLoop` runs `ExportPass`.** Zero duplication of commit scanning between L and H.
+7. **Chosen (`cost-attribution`): omit `factory.item.id` and add `factory.cost.attribution` = `mixed` only on mixed Claude Code `factory.cost.usd` points over adding an attribution attribute to all points or placing a sentinel value in `factory.item.id`.** Preserves exact 0.6.0 and 0.8.0 OTLP parity on every unambiguous single-item and pure-round point (`C13`, zero changes to `telemetry_parity_test.go` or its reference captures), prevents collision with real item IDs, and keeps mixed work cleanly distinct from pure round work.
+8. **Chosen (`cost-attribution`): persist optional `cost_items` in `SessionState` (`state/telemetry/cursors.json`, Claude Code only) and add `MixedCostRecord` beside `CostRecord` over modifying `CostRecord`'s signature or re-scanning session files on every closing pass.** Preserves incremental O(appended bytes) export across restarts and reopenings (`R17.AC11`), upgrades 0.8.0 cursors seamlessly from `Stretch`/`Traces`/`Turn`/`Last`, and keeps all existing `CostRecord` callers and tests unchanged.
+9. **Chosen (`cost-attribution`): place `R21`'s shared read-only attribution API in a new file `internal/telemetry/sessions/attribution.go` with a `PhaseAt` callback seam over modifying `discover.go` or importing `lifecycle` inside `sessions`.** Keeps zero import cycle between `sessions` and `lifecycle`, reuses `reader.go`'s exact `matchPromptItem` and `chooseItem` helpers, and keeps A's files completely disjoint from item T (`tool-efficiency`).
 
 ## Simplicity And Elegance Review
 
-- Four focused files in `internal/telemetry/lifecycle` (`state.go`, `events.go`, `sample.go`, `daemon.go`) plus one registration file `internal/cli/telemetry_daemon.go` — zero edits to any existing Go, Python, or doc file.
-- Single `FoldTimeline` function powers `item.phase` spans (`R4`), phase timeline (`R12`), session span phase lookup (`R13`), and board log `spanId`/`factory.item.phase` enrichment (`R14`).
-- Single `RunLoop` function powers both `factory telemetry daemon` and `factory serve` (`V`), sharing one `daemon.lock` and one `daemon.pid`.
-- Zero global mutable state in `RunLoop`, `RunSample`, or `EventSource`, keeping every Go test `-race`-clean.
+- Four focused files in `internal/telemetry/lifecycle` (`state.go`, `events.go`, `sample.go`, `daemon.go`), one registration file `internal/cli/telemetry_daemon.go`, and one read-only attribution file `internal/telemetry/sessions/attribution.go` alongside minimal targeted edits for `CostItems`/`Mixed` in `sessions/{state,reader,export}.go`, `telemetry/otlp.go`, `lifecycle/sample.go`, and `cli/telemetry_bridge.go`.
+- Single `ClassifyDimension` function powers both OTLP `factory.cost.usd` mixed classification (`R17`) and all four offline breakdown dimensions (`R21`), and shared package-internal `matchPromptItem`/`chooseItem` helpers guarantee zero drift between `reader.go` and `attribution.go`.
+- Single `FoldTimeline` function powers `item.phase` spans (`R4`), phase timeline (`R12`), session span phase lookup (`R13`), board log `spanId`/`factory.item.phase` enrichment (`R14`), and `R21`'s `PhaseAt` callback via `lifecycle.PhaseResolver`.
+- Single `RunLoop` function powers both `factory telemetry daemon` and `factory serve`, sharing one `daemon.lock` and one `daemon.pid`.
+- Zero global mutable state in `RunLoop`, `RunSample`, `EventSource`, or `ReadAttributed`, keeping every Go test `-race`-clean.
 
 ## Failure Modes And Tradeoffs
 
@@ -245,20 +357,33 @@ Registered via M's `register(...)` with `Roles: []string{assistant}` and no `Ord
 - **Corrupt `state/telemetry/lifecycle.json` (`R9.AC3`)**: renamed to `lifecycle.json.bad`; `EventSource` re-exports from `seq 1` with identical deterministic `item.phase` `spanId`s (`R4.AC8`), preserving at-least-once semantics.
 - **Corrupt or trailing cut line in `board/events.jsonl` (`R9.AC5`, `R12.AC4`)**: skipped by `FoldTimeline`'s line-by-line `board.DecodeLine`/`board.Apply` scan (tolerating both in-place and inserted corrupt lines and any read error on `board/events.jsonl`) without modifying `board/events.jsonl`; valid events export cleanly.
 - **Negative or non-growing Claude `cost-state` (`R17.AC7`, `R17.AC8`)**: only positive deltas (`Cost - CostAdded > 0`) emit to monotonic `factory.cost.usd`; non-numeric totals emit nothing.
+- **Single-item or pure-round Claude Code session reopened on a different target (`R17.AC11`)**: because `factory.cost.usd` is a monotonic delta sum (`isMonotonic: true`), previously exported points are never subtracted; once a second distinct attribution target appears, any new positive cost delta is emitted on the `factory.cost.attribution = "mixed"` series (no `factory.item.id`), keeping totals monotonic and never charging the new delta to the last item.
+- **Upgrading an 0.8.0 `cursors.json` without `cost_items`**: `LoadState` accepts missing `cost_items` as optional on Claude Code cursors and seeds `CostItems` from persisted `Stretch`, `Traces`, `Turn`, and `Last` keys so mid-round mixed sessions remain detected after upgrade.
+- **Absent, empty, or unreadable `board/events.jsonl` or `team.tsv` (`R17.AC12`, `R21.AC3`)**: `ReadItems` and `ReadRoles` return empty maps without failing, so all responses classify with empty item, empty phase, and empty role without guessing from prompt text or worktree paths.
 - **Board log in an item's final open phase**: carries the deterministic `spanId` of that phase's `item.phase` span (which is never exported while the item stays in that phase; accepted by Out Of Scope).
-- **S and L integration bridge**: standalone L tests prove `R13` and `R15`–`R18` through `AttachSessionPhase` and `EmitResponseMetrics`; the 12-line bridge `internal/cli/telemetry_lifecycle_sessions.go` wires S's live session reader to L once S and L are merged together (verified end-to-end by D's full-round parity proof).
 
 ## Verification Plan
 
-All 103 active acceptance criteria of `factory-metrics-and-lifecycle` are proven in Go tests (`internal/telemetry/lifecycle/*_test.go` and `internal/cli/telemetry_daemon_test.go`) against `telemetrytest.Collector` on `127.0.0.1` with injected `Now`, `After`, `StatusRead`, `LookupEnv`, and fake Herdr/disk seams (zero whole-second sleeps, `-race`-clean):
-- **Package unit & integration tests (`internal/telemetry/lifecycle/*_test.go`)**: named `TestLifecycle_R<n>_AC<m>_<ShortName>`, using independent literal expected values and independent `crypto/sha256` `item.phase` `spanId` formulas.
-- **CLI & real-process signal/lock tests (`internal/cli/telemetry_daemon_test.go`)**: tests `cli.Main` for `telemetry daemon`, `telemetry stop`, `telemetry sample`, `telemetry status`, exit-2 invalid flags (`R2.AC5`, `R20.AC9`), disabled no-op (`R1.AC1`, `R1.AC4`, `R20.AC1`), AND compiles `./cmd/factory` into `t.TempDir()` to prove real-process daemon start, `daemon.lock` single-instance exclusion, `SIGTERM` stop during both idle and blocked in-flight export (`telemetrytest.Collector` `Started`/`Release`), `SIGKILL` escalation on a `SIGTERM`-ignoring holder, and `daemon.pid` cleanup (`R20.AC2`, `R20.AC3`, `R20.AC6`, `R20.AC7`, `R20.AC8`). This real-command test (`TestTelemetryDaemon_R20_AC6_RealProcessStopAndLock`) is directly runnable under repeated load runs at code review.
-- **Repository gates**: `gofmt -l .` empty, `go vet ./...`, `go test -race ./internal/telemetry/lifecycle/... ./internal/cli/...`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, zero `require` in `go.mod`, and `bash tests/lint.sh`. Full `tests/run.sh` runs at integration on the merged tree (`C6`).
-- No characterization proofs are needed because L adds new files (`internal/telemetry/lifecycle/*`, `internal/cli/telemetry_daemon.go`) and modifies zero existing Go or Python symbols.
+All 112 active acceptance criteria of `factory-metrics-and-lifecycle` are proven in Go tests (`internal/telemetry/lifecycle/*_test.go`, `internal/telemetry/sessions/*_test.go`, `internal/telemetry/*_test.go`, and `internal/cli/*_test.go`) against `telemetrytest.Collector` on `127.0.0.1` with injected `Now`, `After`, `StatusRead`, `LookupEnv`, and fake Herdr/disk seams (zero whole-second sleeps, `-race`-clean):
+- **Package unit & integration tests**:
+  - `internal/telemetry/lifecycle/*_test.go`: named `TestLifecycle_R<n>_AC<m>_<ShortName>`, covering `R1`–`R18` (including updated `R17.AC6`, `R17.AC9`–`R17.AC12` mixed/round/delta/restart/absent-log behavior).
+  - `internal/telemetry/sessions/attribution_test.go` *(new)*: named `TestSessions_R17_AC*` and `TestSessions_R21_AC*`, proving `ClassifyDimension`, `ClassifySessionItem`, `SessionState.CostItems` persistence and 0.8.0 cursor upgrade, `ReadAttributed` with `lifecycle.PhaseResolver`, multi-phase single-item attribution (`R21.AC4`), unknown vs zero vs mixed costs (`R21.AC5`), cursor-free read-only access (`R21.AC2`), and absent/unreadable context (`R21.AC3`).
+  - `internal/telemetry/metrics_state_test.go`: proves `MixedCostRecord` and `ResponseMetrics` emit `factory.cost.attribution` = `mixed` without `factory.item.id` while leaving non-mixed points unchanged.
+- **CLI & real-process tests (`internal/cli/telemetry_daemon_test.go`, `internal/cli/telemetry_cost_attribution_test.go`, `internal/cli/telemetry_parity_test.go`)**:
+  - Existing `TestTelemetryDaemon_R20_AC*` proves real-process daemon lifecycle and `SIGTERM`/`SIGKILL` shutdown.
+  - Existing `TestTelemetryParity` runs untouched against `testdata/telemetry-parity/python-0.6.0/` to verify zero parity drift on unambiguous single-item sessions (`C13`).
+  - New `TestTelemetryCostAttribution_E2E_VerifyFactory` (`internal/cli/telemetry_cost_attribution_test.go`) drives the real worktree CLI binary through `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec --allow-loopback-otel`, offline `exec -- bin/factory costs`, and `cleanup`) against a loopback `127.0.0.1:0` `telemetrytest.Collector` with `FACTORY_OTEL_CAPTURE=metadata`:
+    1. Builds and identifies the worktree binary (`doctor=OK`) in an isolated scratch round under `t.TempDir()`, with synthetic `HOME` and `CLAUDE_CONFIG_DIR`.
+    2. Drives synthetic pi (0.25 on `X` implementation, 0.05 on `X` `fixes`, 0.20 on `Y`) and Claude Code (1.25 across `X` and `Y`) sessions across `bin/factory telemetry export` and `--final`; verifies mock collector `factory.cost.usd` sums (`X` = 0.30, `Y` = 0.20, `mixed` = 1.25 with `factory.cost.attribution = "mixed"` and no `factory.item.id`, total = 1.75) and verifies zero `factory.cost.estimated_usd` on Claude Code `gen_ai.chat` spans.
+    3. Runs offline `bin/factory costs` (telemetry scrubbed/disabled) and `sessions.ReadAttributed` on the exact same scratch round; verifies `total = 1.75` and `X = 0.30, Y = 0.20, mixed = 1.25` reconciliation while `state/telemetry/cursors.json` stays byte- and mtime-identical.
+    4. Reopens the mixed Claude Code session at `cost-state` 2.00 and runs a fresh CLI invocation (`telemetry export --final`, proving restart persistence); verifies only `0.75` is added on the `mixed` series with delta continuity (`total = 2.50`), and a further export after another restart adds `0` points (`total` stays `2.50`).
+    5. Runs `verify-factory.sh cleanup` and verifies scratch is removed, zero processes survive, and evidence directory is preserved.
+- **Characterization check**: all existing modified symbols (`SessionState`/`LoadState`/`CopyState`, `FinalizeHeld`, `buildClaudeCostSnapshot`, `ResponseMetrics`, `EmitResponseMetrics`, `telemetry_bridge.go`) are already characterized by `TestSessions_StateLoadAndUpgrade`, `TestSessions_Hooks_PhaseAndResponseMetrics`, `TestLifecycle_R17_AC*`, `TestResponseMetrics`, and `TestTelemetryParity`.
+- **Repository gates**: `gofmt -l .` empty, `go vet ./...`, `go test -race ./internal/telemetry/... ./internal/cli/...`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, zero `require` in `go.mod`, and `bash tests/lint.sh`. Full `tests/run.sh` runs at integration on the merged tree (`C6`).
 
 ### Testability Matrix
 
-Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/telemetry/lifecycle/{state,events,sample,daemon}.go` (new), `internal/cli/telemetry_daemon.go` (new), `internal/telemetry` (`ExportContext`, `Record`, `Link`, `Cursors`, `Options`, `RegisterSource`, `ExportPass`, `PostRecords`, `PostResponseMetrics`, `CostRecord`, `ToLog`, `ToMetric`, `Payload`, `Post`, `WriteWhole`, `EnsureState`, `ProbeDaemon`, `ReadPID`, `SHA`, `TraceID`, `ItemSpanID`, `RoundSpanID`, existing in X), `internal/telemetry/telemetrytest/collector.go` (existing in X), `internal/board` (`DecodeLine`, `Apply`, `Fold`, existing, read), `internal/status/status.go#Read` and `#ParseEnvLimits` (existing, read), `internal/cli/commands.go#register` (existing, read).
+Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/telemetry/lifecycle/{state,events,sample,daemon}.go`, `internal/cli/{telemetry_daemon,telemetry_bridge}.go`, `internal/telemetry/sessions/{state,reader,export}.go`, `internal/telemetry/sessions/attribution.go` (new), `internal/telemetry/otlp.go`, `internal/telemetry/telemetrytest/collector.go`, `internal/board/{line,apply}.go`, `internal/status/status.go#Read` and `#ParseEnvLimits`, `internal/cli/commands.go#register`, `.agents/skills/verify-factory/scripts/verify-factory.sh`.
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -351,9 +476,13 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R17.AC3` | same | metric kind, `isMonotonic`, temporality, `unit` | `sum`, `true`, `1`, `{USD}` | example | inner loop | none |
 | `R17.AC4` | Claude `gen_ai.chat` records without `factory.cost.estimated_usd`, `endedClaude == nil` | metric names | `gen_ai.client.token.usage` present; `factory.cost.usd` absent | example | inner loop | none |
 | `R17.AC5` | `ClaudeCostSnapshotFromTotals("t-impl", "", t, ptr("1.25"), nil)` on ended session vs `nil` while open | `factory.cost.usd` | none while open; `1.25` when ended | example | inner loop | none |
-| `R17.AC6` | ended Claude session on item `C` vs round | point attributes | `anthropic`, `t-impl`, `C`, no `gen_ai.request.model`; round omits `factory.item.id` | example | inner loop | none |
+| `R17.AC6` | ended Claude session with all responses on item `C` (spanning `spec` and `implementation`), vs ended pure-round session (and zero-response session) | `/v1/metrics` `factory.cost.usd` attributes | `anthropic`, `t-impl`, `factory.item.id`=`C`, no `gen_ai.request.model`, no `factory.cost.attribution`; round omits both `factory.item.id` and `factory.cost.attribution` | example | inner loop | none |
 | `R17.AC7` | pass 1 `Cost:"1.25", CostAdded:nil`, pass 2 `Cost:"2.0", CostAdded:"1.25"`, pass 3 `Cost:"2.0", CostAdded:"2.0"`, pass 4 `Cost:"1.5", CostAdded:"2.0"` | `factory.cost.usd` values and OTLP delta timestamps | `1.25`, then `0.75` with `b.startTimeUnixNano == a.timeUnixNano` and `b.timeUnixNano > b.startTimeUnixNano`; then none; none | example | inner loop | none |
 | `R17.AC8` | `Cost: nil`, `Cost: "n/a"`, `Cost: "1/2"`, `Cost: "0x10"`, and `WhenNano: 0` | error; metric names | nil; token points sent, no `factory.cost.usd` | example | inner loop | none |
+| `R17.AC9` | synthetic pi (0.25 `X` impl, 0.05 `X` fixes, 0.20 `Y`) + ended Claude (1.25 across `X` and `Y`) driven via `verify-factory.sh` CLI export & `--final` + package test | `/v1/metrics` `factory.cost.usd` and `/v1/traces` `gen_ai.chat` at loopback collector | `X`=0.30, `Y`=0.20, `factory.cost.attribution`=`mixed` (no `factory.item.id`)=1.25, total=1.75; 0 `factory.cost.estimated_usd` on Claude spans | end-to-end | inner loop | controllability/observability (worktree CLI + loopback collector): closed by `verify-factory.sh` + `telemetrytest.Collector` |
+| `R17.AC10` | ended Claude sessions: round then `X`, and `X` then round, beside pure-round and single-item `X` | `/v1/metrics` `factory.cost.usd` attributes | both mixed sessions carry `factory.cost.attribution`=`mixed` and no `factory.item.id`, distinct from pure round and `X` | example | inner loop | none |
+| `R17.AC11` | (a) cycle 1 `X`, restart, cycle 2 `Y` + `cost-state` 1.25; (b) restart, reopen mixed at 2.00 -> restart, export again; (c) end on `X` at 1.00, restart, reopen with `Y` at 1.75; (d) 0.8.0 cursor upgrade | `/v1/metrics` `factory.cost.usd` values, delta continuity, and `cursors.json` | 1.25 mixed; +0.75 mixed (`b.startTimeUnixNano == a.timeUnixNano`, total 2.50), then 0 points; 1.00 `X` then +0.75 mixed without altering prior points | end-to-end | inner loop | controllability (cross-cycle restart persistence): closed by persisted `SessionState.CostItems` in `cursors.json` + fresh CLI invocations |
+| `R17.AC12` | `board/events.jsonl` absent, then empty, with Claude prompts `Item X: start`, `Item Y: start` and `cost-state` 1.25 | exit code; `/v1/metrics` `factory.cost.usd` | exit 0; 1.25 with `anthropic` and `agent.name`, neither `factory.item.id` nor `factory.cost.attribution` | example | inner loop | none |
 | `R18.AC1` | 503 on pass 1, 200 on pass 2; `Series` continuity and dedup across passes | accepted `/v1/metrics` counts and `cursors.Series` | `Series` unchanged on 503; exact count once on 200 | example | inner loop | none |
 | `R18.AC2` | empty `records` and `endedClaude == nil` | `/v1/metrics` requests | 0 requests | example | inner loop | none |
 | `R20.AC1` | endpoint unset and `OTEL_SDK_DISABLED=true`; `cli.Main("telemetry", "daemon")` | exit; `state/telemetry/`; `daemon.lock` | 0; untouched; no daemon | example | inner loop | none |
@@ -365,6 +494,11 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R20.AC7` | `bin/factory telemetry stop` with no `state/telemetry/` (enabled & disabled), and with stale `daemon.pid` | exit; stdout; `state/telemetry/` | 0; `telemetry: no daemon runs`; absent stays absent; stale pid removed | example | inner loop | none |
 | `R20.AC8` | `bin/factory telemetry status` while daemon runs and after stop | stdout; `state/telemetry/` snapshot | `daemon: running (pid N)` then `daemon: not running`; folder untouched | end-to-end | inner loop | none |
 | `R20.AC9` | `--interval 0`, `--interval -1`, `--interval nan`, `--sample-interval 0`, `telemetry daemon stop`, `telemetry stop --interval 1` | exit; stderr; daemon state | 2; usage on stderr; daemon unchanged | example | inner loop | none |
+| `R21.AC1` | `sessions.ReadAttributed` (`PhaseAt: lifecycle.PhaseResolver`) on `R17.AC9` closed fixture + multi-model Claude session with subagent folding | `*sessions.AttributedReport` vs collector `factory.cost.usd` sums | `X`=0.30, `Y`=0.20, `mixed`=1.25, total=1.75 matching collector; multi-model Claude classifies `ModelAttr` as `mixed` | differential | inner loop | controllability (phase lookup without import cycle): closed by `ReadAttributedOptions.PhaseAt` seam |
+| `R21.AC2` | `sessions.ReadAttributed` with `OTEL_EXPORTER_OTLP_ENDPOINT` set + existing `cursors.json`, and with `state/telemetry/` absent + telemetry disabled | snapshot (bytes/mtime) of `state/telemetry/` and sessions; `collector.Requests()` | byte- and mtime-identical; absent stays absent; 0 HTTP requests | example | inner loop | none |
+| `R21.AC3` | `sessions.ReadAttributed` with `board/events.jsonl` and `team.tsv` absent, empty, and unreadable on session holding `Item X:` and `wt/repo/core/a.go` | returned `*sessions.AttributedReport` | readable sessions returned; `Item==""`, `Phase==""`, `Role==""`, `AttributionNone` without guessing | example | inner loop | none |
+| `R21.AC4` | `board/events.jsonl` `spec@t0`, `implementation@t1` on `X`; closed Claude session (1.00) with responses at `t0+10s` and `t1+10s`; `ReadAttributed` | `AttributedSession.ItemAttr`, `PhaseAttr`, per-response `Phase` | `ItemAttr={Value,"X"}`, `PhaseAttr={Mixed}`, response phases `spec` and `implementation` | example | inner loop | none |
+| `R21.AC5` | `ReadAttributed` on open Claude (no `cost-state`), closed Claude before `--since`, closed mixed Claude (`1.25`), and `0.00` pi session | `AttributedSession.Cost` and `ItemAttr` | `nil` for open and pre-`--since` Claude; `*1.25` + `Mixed` for mixed Claude; `*0.0` (non-nil) for pi | example | inner loop | none |
 
 Gap lines:
 
@@ -372,8 +506,10 @@ Gap lines:
 - `R2.AC6`, `R2.AC8`: controllability gap (provoking `internal/status` failure and 60-second timeout without sleeping 60 s). Proposed change: injectable `LiveSampleOptions.StatusRead` and `LiveSampleOptions.After` in `internal/telemetry/lifecycle/sample.go` (Architecture, "Live status sampling"). State: **accepted**.
 - `R3.AC2`, `R3.AC5`, `R3.AC7`, `R3.AC12`: controllability gap (Herdr agent statuses, clock, disk free GB, and `FACTORY_LOW_DISK_GB` env). Proposed change: `LiveSampleOptions.Now`, `LiveSampleOptions.LookupEnv`, and `LiveSampleOptions.StatusOpts` (`Herdr`, `DiskFree`) in `internal/telemetry/lifecycle/sample.go` (Architecture, "Live status sampling"). State: **accepted**.
 - `R9.AC4`: controllability gap (proving concurrent `RunSample` on `sample.lock`, concurrent `ExportPass` on `export.lock`, and concurrent `RunSample` + `ExportPass` on `lifecycle.lock` without sleeps). Proposed change: channel gate inside injected `LiveSampleOptions.StatusRead` plus `telemetrytest.Collector` `Started`/`Release` channels (Architecture, "Live status sampling" and "Lifecycle state"). State: **accepted**.
-- `R13.AC1`–`R13.AC3`, `R15.AC1`–`R18.AC2`: dependency boundary (L builds and passes standalone without S's branch). Proposed change: L exports `ReadPhaseTimeline`/`AttachSessionPhase` (`R13`) and `EmitResponseMetrics`/`ClaudeCostSnapshot`/`ClaudeCostDelta`/`ClaudeCostSnapshotFromTotals` (`R15`–`R18`) tested directly on `telemetry.Record` fixtures through `telemetry.ExportPass` and `telemetrytest.Collector`, bridged to S via `internal/cli/telemetry_lifecycle_sessions.go` once both branches meet (Architecture, "Boundaries with H, S, V, and E"). State: **accepted**.
+- `R13.AC1`–`R13.AC3`, `R15.AC1`–`R18.AC2`: dependency boundary (L builds and passes standalone without S's branch). Proposed change: L exports `ReadPhaseTimeline`/`AttachSessionPhase` (`R13`) and `EmitResponseMetrics`/`ClaudeCostSnapshot`/`ClaudeCostDelta`/`ClaudeCostSnapshotFromTotals` (`R15`–`R18`) tested directly on `telemetry.Record` fixtures through `telemetry.ExportPass` and `telemetrytest.Collector`, bridged to S via `internal/cli/telemetry_bridge.go` (Architecture, "Boundaries with H, S, V, and E"). State: **accepted**.
+- `R17.AC9`, `R17.AC11`: controllability and observability gap (driving the real worktree CLI binary across export cycles, restarts, and offline `costs` against synthetic sessions and a loopback mock collector without touching real Herdr, live agents, or personal session folders). Proposed change: isolated end-to-end test in `internal/cli/telemetry_cost_attribution_test.go` using `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec --allow-loopback-otel`, offline `exec`, `cleanup`) with `telemetrytest.NewCollector` on `127.0.0.1:0`, plus persisted `SessionState.CostItems` in `internal/telemetry/sessions/state.go` (Architecture, "Revision `cost-attribution`"; Verification Plan). State: **accepted**.
 - `R20.AC2`, `R20.AC3`, `R20.AC4`, `R20.AC6`, `R20.AC8`: observability and real-signal controllability gap (proving detached process lifecycle, `daemon.lock` mutual exclusion, and real `SIGTERM` graceful stop during an in-flight export + fast `SIGKILL` escalation, runnable under repeated load runs at code review). Proposed change: compiled-binary test in `internal/cli/telemetry_daemon_test.go` running real `bin/factory telemetry daemon` and `bin/factory telemetry stop` against `telemetrytest.Collector` (`Started`/`Release` channels) plus injectable `StopOptions.Grace`/`KillGrace` (Verification Plan). State: **accepted**.
+- `R21.AC1`: controllability gap (resolving `board/events.jsonl` phases inside `internal/telemetry/sessions/attribution.go` without creating an import cycle with `internal/telemetry/lifecycle`). Proposed change: `ReadAttributedOptions.PhaseAt func(item string, startNano uint64) string` callback seam in `internal/telemetry/sessions/attribution.go`, wired by callers to `lifecycle.PhaseResolver` (Architecture, "Shared read-only offline attribution API"). State: **accepted**.
 
 No proposed change was rejected. No criterion is unverifiable.
 
@@ -395,9 +531,10 @@ No proposed change was rejected. No criterion is unverifiable.
 | `R14` | `R14` enrichment helper (`events.go`: `factory.item.id`, `factory.item.phase`, `PhaseSpanID`); `TestLifecycle_R14_AC*` |
 | `R15` | `EmitResponseMetrics` (`sample.go`) + X's `PostResponseMetrics` (`gen_ai.client.token.usage`, unredacted `gen_ai.token.type`, `TokenBounds`); `TestLifecycle_R15_AC*` |
 | `R16` | `EmitResponseMetrics` + X's `PostResponseMetrics` (`gen_ai.client.operation.duration`, `DurationBounds`); `TestLifecycle_R16_AC*` |
-| `R17` | `EmitResponseMetrics` + `ClaudeCostSnapshot`/`ClaudeCostDelta`/`ClaudeCostSnapshotFromTotals` + X's `CostRecord`/`PostResponseMetrics` (`factory.cost.usd`, monotonic delta `asDouble`); `TestLifecycle_R17_AC*` |
+| `R17` | `SessionState.CostItems`, `ClassifySessionItem` (`sessions/state.go`), `FinalizeHeld` (`sessions/reader.go`), `buildClaudeCostSnapshot` (`sessions/export.go`), `MixedCostRecord`/`ResponseMetrics` (`otlp.go`), `EmitResponseMetrics` (`lifecycle/sample.go`), `telemetry_bridge.go`; `TestLifecycle_R17_AC*`, `TestSessions_R17_AC*`, `TestTelemetryCostAttribution_E2E_VerifyFactory` |
 | `R18` | `Series` persisted only after 2xx in X's `PostResponseMetrics`; no-op when empty; `TestLifecycle_R18_AC*` |
 | `R20` | `RunLoop`, `StartDaemon`, `StopDaemon` (`daemon.go`), `internal/cli/telemetry_daemon.go`, X's `FormatStatus` (`ProbeDaemon`), real-process signal/lock test; `TestTelemetryDaemon_R20_AC*` |
+| `R21` | `ClassifyDimension`, `ReadAttributed`, `AttributedReport` (`internal/telemetry/sessions/attribution.go`) wired with `lifecycle.PhaseResolver`; `TestSessions_R21_AC*`, `TestTelemetryCostAttribution_E2E_VerifyFactory` |
 | `NFR1` | Go standard library only (`go.mod` zero `require`), `gofmt`, `go vet`, `GOOS=darwin go build`, `-race`, injected clock/Herdr seams |
 | `NFR2` | Disabled early exit before `EnsureState` or `status.Read`; `TestLifecycle_R1_AC1`, `R1.AC4`, `R20.AC1` |
 | `NFR3` | Live status errors isolated from event-log export and daemon loop; `bin/factory status --json` format 1 untouched |
@@ -406,25 +543,35 @@ No proposed change was rejected. No criterion is unverifiable.
 | `NFR6` | All signals routed through `internal/telemetry` OTLP encoders, `Cleaner`, and `Post` |
 | `NFR7` | 60 s `LiveSampleOptions.Timeout` on `After`; `StopDaemon` bounded by `OTEL_EXPORTER_OTLP_TIMEOUT + 5s` |
 | `NFR8` | Exact UTC `e.At` timestamps and `FoldTimeline` from `board/events.jsonl` |
-| `NFR9` | Low-cardinality point attributes on `factory.agents` and response metrics |
+| `NFR9` | Low-cardinality point attributes on `factory.agents` and response metrics (including fixed `factory.cost.attribution` = `mixed`) |
 | `NFR10` | `daemon.lock` single-instance guard, clean in-flight shutdown without final roots, reusable `RunLoop` for `factory serve` |
-| `C1` | Merged `otel-core-and-exporter` (`a95ce86`); reuses `internal/telemetry` and `telemetrytest.Collector` without modifying X's files |
+| `NFR11` | Cursor-free offline `ReadAttributed` reconciling with `factory.cost.usd` without fabricating per-response Claude costs (`TestSessions_R21_AC*`, `TestTelemetryCostAttribution_E2E_VerifyFactory`) |
+| `C1` | Uses `internal/telemetry` and `telemetrytest.Collector` |
 | `C2` | No new env vars; `--interval`/`--sample-interval` flags; exported `lifecycle.RunLoop` for `factory serve` |
-| `C3` | `internal/telemetry/lifecycle` + `internal/cli/telemetry_daemon.go`; reads `board/events.jsonl` and `internal/status` in-process |
+| `C3` | `internal/telemetry/{lifecycle,sessions}` + `internal/cli/telemetry_daemon.go`, `telemetry_bridge.go`; reads `board/events.jsonl` and `internal/status` in-process |
 | `C4` | Scratch temp dirs, fake Herdr/disk, `127.0.0.1` `telemetrytest.Collector` only |
 | `C5` | `bin/factory status --json` format 1 untouched |
-| `C6` | `gofmt`, `go vet`, `go test -race`, `tests/lint.sh`; legacy Python and `tests/lifecycle.test.sh` untouched until E; full `tests/run.sh` at integration |
+| `C6` | `gofmt`, `go vet`, `go test -race`, `tests/lint.sh`; full `tests/run.sh` at integration |
 | `C7` | No vendor, host, user path, LAN IP, private name, or committed binary |
 | `C8` | Coordinates with `agent-session-tracing` (`factory.item` parent and `PhaseResolver` bridge) |
-| `C9` | `internal/agents/telemetry.go` and `internal/closing/telemetry.go` untouched until E |
+| `C9` | `factory-agents` and `factory-close` keep their own specifications |
 | `C10` | Coordinates with `agent-session-tracing` and `otel-core-and-exporter` (`EmitResponseMetrics` bridge) |
-| `C11` | Docs/parity deferred to D; `CHANGELOG.md` to R |
+| `C11` | Docs/parity deferred to `otel-docs-and-integration-tests`; `CHANGELOG.md` to delivery |
 | `C12` | Preserves `daemon.lock`, `daemon.pid`, `cursors.json`, `last.json` contracts for `internal/status/telemetry.go` |
+| `C13` | `telemetry_parity_test.go` and `testdata/telemetry-parity/` untouched; unambiguous `factory.cost.usd` points keep exact 0.6.0/0.8.0 attributes; `ReadAttributed` never touches `cursors.json` |
+| `C14` | Merged `verify-factory` (V) into `cost-attribution` before design; CLI E2E proof drives `.agents/skills/verify-factory/scripts/verify-factory.sh` |
 
 ### Shared files
 
-Queue integration order: `M -> X -> S -> L -> H -> C -> V -> D -> E -> R` (`A` already merged).
+Round integration order for `cost-attribution`: `V` (merged first into `cost-attribution`) -> `A` (`cost-attribution`, merged before `C`) -> `C` (`cost-breakdown`, merged before `R`) -> `R` (`review-rework`); `T` (`tool-efficiency`) is file-disjoint from `A`.
 
-- **`internal/cli/`**: M (`command-registration`, merged first) and X (`otel-core-and-exporter`, merged into L at `a95ce86`) provide self-registering commands. L adds ONLY `internal/cli/telemetry_daemon.go` (registering `telemetry daemon`, `telemetry stop`, `telemetry sample` and linking `lifecycle` `Order=10`) and `internal/cli/telemetry_daemon_test.go`, touching zero files of M, X, S, H, C, or V. Once S and L meet (after S merges before L, or in D), a 12-line bridge file `internal/cli/telemetry_lifecycle_sessions.go` wires S's hooks to L with zero edits to existing files.
-- **`internal/telemetry/`**: created by X (merged before L). L adds subpackage `internal/telemetry/lifecycle/` and edits zero files of X. S (`Order: 20`) and H (`Order: 15`, `internal/telemetry/commits`) add separate subpackages; V (`factory-serve`, after L) imports `internal/telemetry/lifecycle` (`RunLoop`) without editing L's files.
-- **`scripts/telemetry*.py`, `tests/lifecycle.test.sh`, `internal/agents/telemetry.go`, `internal/closing/telemetry.go`, `references/running.md`, `SKILL.md`, `CHANGELOG.md`**: untouched by L. H updates `internal/closing/telemetry.go` for in-process `round.closed` only; D updates docs and adds the 0.6.0-Python-vs-Go parity proof; E removes the 17 Python files and `tests/lifecycle.test.sh` and switches `internal/agents/telemetry.go` and `internal/closing/telemetry.go` to `bin/factory telemetry`; R writes `0.7.0` and `CHANGELOG.md`.
+- **Owned by `A` (`factory-metrics-and-lifecycle`, branch `cost-attribution`)**:
+  - `.walden/specs/factory-metrics-and-lifecycle/{requirements,design,tasks}.md`
+  - `internal/telemetry/sessions/state.go`, `reader.go`, `export.go`, and new file `internal/telemetry/sessions/attribution.go` (plus `attribution_test.go`)
+  - `internal/telemetry/otlp.go` (plus `metrics_state_test.go`)
+  - `internal/telemetry/lifecycle/sample.go` (plus `response_test.go`)
+  - `internal/cli/telemetry_bridge.go` and new `internal/cli/telemetry_cost_attribution_test.go`
+- **Coordination with `V` (`verify-factory`)**: `V` owns `.agents/skills/verify-factory/*`, merged into `cost-attribution` before this design; `A` reads and runs `.agents/skills/verify-factory/scripts/verify-factory.sh` without editing it.
+- **Coordination with `T` (`tool-efficiency`)**: `T` owns `.walden/specs/tool-efficiency/*`, `internal/tools/*`, and `internal/cli/tools*.go`, consuming only already-exported functions of `internal/telemetry/sessions/{discover,commands}.go`. `A` does not edit `discover.go` or `commands.go`, keeping zero file overlap with `T`.
+- **Coordination with `C` (`factory-costs`, branch `cost-breakdown`) and `R` (`review-rework`)**: `A` merges before `C` (and `C` before `R`). `C` owns `.walden/specs/factory-costs/*`, `internal/costs/*`, and `internal/cli/costs*.go`, and consumes `A`'s `sessions.ReadAttributed`, `sessions.AttributedReport`, `sessions.DimensionAttribution`, and `lifecycle.PhaseResolver` without editing `A`'s files. `R` builds on `C`.
+- **Untouched by `A`**: `internal/cli/telemetry_parity_test.go`, `internal/cli/testdata/telemetry-parity/*`, `internal/costs/*`, `internal/cli/costs*.go`, `references/running.md`, `SKILL.md`, and `CHANGELOG.md`.
