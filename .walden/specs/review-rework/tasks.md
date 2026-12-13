@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-13T17:02:19Z
-last_modified: 2026-12-13T17:02:19Z
+last_modified: 2026-12-13T17:19:23Z
 approved_fingerprint: sha256:39f34dc0483368ed82721dd930f61e66ac88f3879163e258baecbd6cf402edaa
 source_design_approved_at: 2026-12-13T16:46:42Z
 source_design_fingerprint: sha256:ca804e6a85b910028b37cbaacbc66ddd8c74f03a589f13310952692ee2f190dc
@@ -17,7 +17,7 @@ Conventions for all tasks below:
 - **Single-owner field contract.** Use `resp.Timestamp` (owned by `discover.go`, `nil` when missing or invalid) for `History.Classify` rather than `resp.StartNano` (owned by `reader.go` for `PhaseAt`, which falls back to prior `lastTime`); consume `resp.Item` and `s.ItemAttr` from `reader.go`, `s.Agent`, `s.Cost`, `s.HasCostState`, `resp.Subagent`, `resp.Tools`, tokens, and pi `resp.Cost` from `discover.go`, and `StepInterval` directly from `board/events.jsonl` via `board.DecodeLine`/`board.Apply` folded from `seq 1`.
 - **Test naming, isolation, and non-vacuous proofs.** Every acceptance criterion `R<n>.AC<m>` has a dedicated Go test named `TestRework_R<n>_AC<m>_<ShortName>` verified with `go test -race -count=1 -v -run '^TestRework_R<n>_AC<m>_'` matching `--- PASS: TestRework_R<n>_AC<m>_`. Expected values are independent hand-worked literals, never computed by the code under test. Every test clears ambient `OTEL_*`/`FACTORY_OTEL_CAPTURE`/`CLAUDE_CONFIG_DIR`/proxy variables (`NO_PROXY=127.0.0.1`), writes only to `t.TempDir()`, never calls `time.Sleep`, marks any real duration constant (`time.Second`, `time.Minute`, `time.Hour`) with `// clock-bound`, reads no real user sessions, and makes no external network requests. Full `tests/run.sh` runs once at integration on the merged tree (`C5`).
 
-- [ ] 1. Implement step-interval history folding and holder-plus-boundary rework classification (`internal/rework/history.go`, `internal/rework/history_test.go`)
+- [x] 1. Implement step-interval history folding and holder-plus-boundary rework classification (`internal/rework/history.go`, `internal/rework/history_test.go`)
   - Requirements: `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `NFR1`, `NFR2`, `NFR3`, `C1`, `C2`, `C4`, `C6`
   - Design: Architecture ("Package layout", "Field ownership contract", "Step-interval history and classification"), Options Considered (3, 4), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R1.AC4`, `R2.AC1`–`R2.AC8`)
   - Notes: Create `internal/rework/history.go` exporting `Category` (`CatFirstPass`, `CatFixesRound0`, `CatFixesCodeReview`, `CatFollowUpReview`, `CatRound`, `CatUnclassified`, `CatMixed`), `StepInterval` (`Item`, `Step`, `Holder`, `Category`, `Start`, `End *time.Time`, `EndExclusive bool`), `History`, `ReadHistory(factoryDir string) *History`, `FoldHistory(raw []byte) *History`, `(*History).Intervals(item string) []StepInterval`, and `(*History).Classify(item, agent string, at *time.Time) Category`.
@@ -68,7 +68,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestRework_R2_AC8_"
       covers: ["R2.AC8", "NFR3"]
 
-- [ ] 2. Implement read-only attributed aggregation, two-way reconciliation, and Markdown formatting (`internal/rework/report.go`, `internal/rework/report_test.go`)
+- [x] 2. Implement read-only attributed aggregation, two-way reconciliation, and Markdown formatting (`internal/rework/report.go`, `internal/rework/report_test.go`)
   - Requirements: `R1.AC1`, `R1.AC4`, `R1.AC5`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`, `C2`, `C3`, `C4`, `C6`
   - Design: Architecture ("Package layout", "Data flow", "Field ownership contract", "Two-way aggregation and Markdown formatting"), Options Considered (2, 4, 5), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R1.AC1`, `R1.AC4`, `R1.AC5`, `R3.AC1`–`R3.AC6`, `R4.AC1`–`R4.AC4`)
   - Notes: Create `internal/rework/report.go` exporting `Options` (`= costs.Options`), `CostCell`, `CategoryRow`, `ItemRow`, `Report`, `Read(opts Options) (*Report, error)`, `Build(input *costs.AttributedInput, history *History) *Report`, and `Format(w io.Writer, rep *Report) error`.
@@ -133,7 +133,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestRework_R4_AC4_"
       covers: ["R4.AC4"]
 
-- [ ] 3. Wire self-registering `factory rework` CLI command and CLI/subprocess proofs (`internal/cli/rework.go`, `internal/cli/rework_test.go`)
+- [x] 3. Wire self-registering `factory rework` CLI command and CLI/subprocess proofs (`internal/cli/rework.go`, `internal/cli/rework_test.go`)
   - Requirements: `R1.AC2`, `R1.AC3`, `R1.AC5`, `R1.AC6`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R5.AC5`, `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`, `C4`, `C6`
   - Design: Architecture ("Package layout", "Data flow", "CLI registration and flags"), Options Considered (1), Verification Plan, Testability Matrix (`R1.AC2`, `R1.AC3`, `R1.AC5`, `R1.AC6`, `R5.AC1`–`R5.AC5`)
   - Notes: Create `internal/cli/rework.go` self-registering one command in `init()` via `register(...)` without editing any other CLI registration file (`C6`):
@@ -180,7 +180,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestRework_R5_AC5_"
       covers: ["R5.AC5", "NFR2"]
 
-- [ ] 4. Prove end-to-end offline CLI reconciliation via `verify-factory.sh` and repository gates (`internal/cli/rework_test.go`)
+- [x] 4. Prove end-to-end offline CLI reconciliation via `verify-factory.sh` and repository gates (`internal/cli/rework_test.go`)
   - Requirements: `R4.AC1`, `R4.AC2`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C1`, `C2`, `C4`, `C5`, `C6`
   - Design: Verification Plan (`TestRework_E2E_VerifyFactory` Steps 1–5), Testability Matrix (`R4.AC1`, `R4.AC2`), Requirement Coverage
   - Notes: Add `TestRework_E2E_VerifyFactory` in `internal/cli/rework_test.go` driving the real compiled worktree binary offline through `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec`, `cleanup`) with zero `time.Sleep` and any real duration constant marked `// clock-bound`:
