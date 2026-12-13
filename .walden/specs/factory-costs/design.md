@@ -1,47 +1,57 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-11T20:39:25Z
-last_modified: 2026-12-11T20:39:25Z
-approved_fingerprint: sha256:44a7d65f30732a737a71ce9d207aa1231727ed59ccd2b1003346a891b2f4e82d
-source_requirements_approved_at: 2026-12-11T19:21:45Z
-source_requirements_fingerprint: sha256:35068922b142a865d90183e0ee7820776be0debd1c78f4a4566d20131cee3b24
+approved_at: 2026-12-13T16:07:57Z
+last_modified: 2026-12-13T16:07:57Z
+approved_fingerprint: sha256:83629a540a9571226fe176786b0e63812a0d14768ab8de31ebe8136f38c9034a
+source_requirements_approved_at: 2026-12-13T14:50:19Z
+source_requirements_fingerprint: sha256:5bc7615cda0349ff72bf6f5fd7846081b9723a5278c02550a7da07fa8f709e36
 ---
 
 # Feature Design
 
 ## Architecture
 
-`factory-costs` adds the read-only `bin/factory costs` command using only the Go standard library (`go.mod` stays at `go 1.22` with zero `require`). It reuses the shared session-folder discovery and read-only session reader exported by `agent-session-tracing` (`internal/telemetry/sessions`) and registers itself through the per-file `register(...)` contract of `command-registration` (`internal/cli`), editing zero existing Go, Python, test, or documentation files (`C1`, `C2`, `C6`).
+`factory-costs` implements the read-only `bin/factory costs` command using only the Go standard library (`go.mod` stays at `go 1.22` with zero `require`). It reuses the shared session-folder discovery, read-only session reader, and read-only attribution API of `internal/telemetry/sessions` (`agent-session-tracing` and `factory-metrics-and-lifecycle` R21), the read-only phase timeline resolver of `internal/telemetry/lifecycle` (`factory-metrics-and-lifecycle` R13), and the per-file `register(...)` contract of `command-registration` (`internal/cli`), leaving `internal/telemetry/*`, `internal/tools/*`, `SKILL.md`, `README.md`, `references/`, templates, roles, and `CHANGELOG.md` untouched (`C1`, `C2`, `C6`).
 
 <!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-11 -->
+<!-- assumed: testability review acceptance delegated by the operator to the spec agent on 2026-12-13, for the revision cost-breakdown -->
 
 ### Package layout
 
 | File | Responsibility |
 | --- | --- |
-| `internal/costs/costs.go` | Read-only cost reader, aggregation, `--since` parser, tilde/path resolution, and Markdown table formatter (`Options`, `Row`, `Report`, `ErrNoSessions`, `ParseSince`, `ExpandTilde`, `ResolvePaths`, `Read`, `Aggregate`, `Format`) |
-| `internal/costs/costs_test.go` | Unit and file-backed tests for discovery, tilde/symlink/>200-char/unreadable handling, pi/Claude/sub-agent usage reading, `--since`, grouping, sorting, units, cost markers, and footer notes |
-| `internal/cli/costs.go` | Self-registering `costs` command (`init()` calling `register(...)`, `Roles: []string{anyone}`, flags `--since`, `--cwd`, `--pi-sessions`, `--claude-projects`, plus inherited `--factory`) |
-| `internal/cli/costs_test.go` | CLI tests via `cli.Main` and a compiled binary covering `--factory`, `--help`/`-h`, wrong calls, role help & 0.6.0 registration contract, caller permissions (zero Herdr calls), read-only/offline guarantees, and `TZ` independence |
+| `internal/costs/costs.go` | *(unchanged)* Default read-only cost reader, agent/CLI aggregation, `--since` parser, tilde/path resolution, and 14-column Markdown table formatter (`Options`, `Row`, `Report`, `ErrNoSessions`, `ParseSince`, `ExpandTilde`, `ResolvePaths`, `Read`, `Aggregate`, `Format`) |
+| `internal/costs/costs_test.go` | *(unchanged)* Unit and file-backed tests covering `R1`–`R4` default report behavior |
+| `internal/costs/breakdown.go` | *(new)* Opt-in `--by` dimension parser (`ParseDimensions`), read-only attributed-session loader (`ReadAttributed`, `AttributedInput`, `ContextStatus`, `Coverage`, `ComputeCoverage`), independent per-dimension breakdown aggregation (`BuildBreakdown`, `SortBreakdownRows`), and Markdown breakdown/coverage/footer formatters (`FormatBreakdown`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, `FormatTokenFooter`), exported for both `factory costs --by` and `review-rework` (item R) |
+| `internal/costs/breakdown_test.go` | *(new)* Unit and file-backed tests covering `R6.AC1`–`R6.AC7` (`ParseDimensions`, `ReadAttributed`, `BuildBreakdown`, `FormatBreakdown`, sorting, coverage split, absent/empty/unreadable context, and zero cursor side effects) |
+| `internal/cli/costs.go` | Self-registering `costs` command (`init()` calling `register(...)`, `Roles: []string{anyone}`, flags `--by`, `--since`, `--cwd`, `--pi-sessions`, `--claude-projects`, plus inherited `--factory`); dispatches omitted `--by` to `costs.Read`/`costs.Format` and `--by` to `costs.ParseDimensions`/`costs.ReadAttributed`/`costs.BuildBreakdown`/`costs.FormatBreakdown` |
+| `internal/cli/costs_test.go` | CLI tests via `cli.Main`, compiled binary, and `.agents/skills/verify-factory/scripts/verify-factory.sh` covering `R1`–`R6`, `--help` listing `--by`, invalid `--by` exit 2, offline/cursor-free guarantees, and end-to-end reconciliation against a loopback mock OTLP collector |
 
 Data flow follows the same separation as `internal/metrics` + `internal/cli/metrics.go`:
 
 ```
 cli.Main("costs", ...)
-  │  validates flags (--since visited check, --cwd, --pi-sessions, --claude-projects, --factory)
-  │  resolves zone = Env.Zone (nil -> view.MachineZone()); never calls caller(), Herdr, or round.ReadLog()
-  ▼
-costs.Read(Options)
-  ├─ ResolvePaths(TargetDir)           -> absPath, realPath (prefix-walk EvalSymlinks for missing leaves)
-  ├─ sessions.DiscoverFolders(...)     -> deduplicated searched folder list (for ErrNoSessions stderr)
-  ├─ sessions.DiscoverFiles(...)       -> deduplicated *.jsonl paths (no glob, excludes subagents/)
-  ├─ sessions.ReadUsage(kind, path, {Since, IncludeSubagents: true})
-  │     skips unreadable files (err != nil) and zero-response sessions (Responses == 0)
-  └─ Aggregate(summaries, folders)     -> grouped by (agent, cli), sorted Output desc / Agent asc / CLI asc
-  ▼
-costs.Format(Stdout, rep, zone)
-  └─ Markdown table (14 columns, space-collapsed) + optional "+ N session(s)..." note + "Tokens in ..." line
+  │  validates flags (--by, --since, --cwd, --pi-sessions, --claude-projects, --factory)
+  │  resolves zone = Env.Zone (nil -> view.MachineZone()); never calls caller(), Herdr, or round.Open()
+  │
+  ├─ when --by is omitted (default, R4.AC1):
+  │    costs.Read(Options) -> sessions.DiscoverFolders/DiscoverFiles/ReadUsage -> Aggregate
+  │    └─ costs.Format(Stdout, rep, zone) -> unchanged 14-column agent table + notes + footer
+  │
+  └─ when --by <dimensions> is given (opt-in, R6):
+       costs.ParseDimensions(raw) -> validated, deduplicated []Dimension (exit 2 on invalid/empty)
+       costs.ReadAttributed(Options)
+         ├─ ResolvePaths(TargetDir)                -> absPath, realPath
+         ├─ inspectContextFile(board/events.jsonl) -> ContextStatus.Events (ok/absent/empty/unreadable)
+         ├─ inspectContextFile(team.tsv)           -> ContextStatus.Team   (ok/absent/empty/unreadable)
+         ├─ sessions.ReadAttributed(absPath, realPath, {Discover, Since, IncludeSubagents: true,
+         │                                              PhaseAt: lifecycle.PhaseResolver(absPath)})
+         │     strictly read-only; never reads or advances state/telemetry/cursors.json
+         └─ ComputeCoverage(rep.Sessions)          -> costed / open-without-cost-state / started-before-since
+       costs.BuildBreakdown(input, dims)           -> one independently reconciled BreakdownTable per dim
+       costs.FormatBreakdown(Stdout, brep)         -> ## By <dim> table(s) + Coverage + context Note(s)
+                                                      + optional missing-cost note + token-unit footer
 ```
 
 ### Core package API (`internal/costs/costs.go`)
@@ -52,7 +62,6 @@ type Options struct {
 	PiSessionsDir     string                      // optional --pi-sessions override
 	ClaudeProjectsDir string                      // optional --claude-projects override
 	Since             *time.Time                  // optional --since cutoff instant
-	Zone              *time.Location              // nil: view.MachineZone()
 	LookupEnv         func(string) (string, bool) // nil: os.LookupEnv
 }
 
@@ -101,7 +110,7 @@ type ErrNoSessions struct {
       <folder1>
       <folder2>
     ```
-- **Strictly read-only and offline (`R1.AC7`, `NFR2`)**: `costs.Read` opens files strictly read-only via `sessions.ReadUsage`, never touches `state/telemetry/`, never reads `team.tsv`/`state/panes.tsv`/`board/events.jsonl`, makes zero HTTP requests even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and invokes zero external processes.
+- **Strictly read-only and offline (`R1.AC7`, `R6.AC1`, `NFR2`)**: `costs.Read` opens files strictly read-only via `sessions.ReadUsage`, never touches `state/telemetry/`, never reads `team.tsv`/`state/panes.tsv`/`board/events.jsonl`, makes zero HTTP requests even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and invokes zero external processes. When `--by` is given, `costs.ReadAttributed` reads `board/events.jsonl` and `team.tsv` strictly read-only (never `state/panes.tsv`, never `state/telemetry/cursors.json`), keeping the same zero-write, zero-lock, zero-network, and zero-subprocess guarantees.
 
 ### `--since` parsing (`R3.AC1`, `R3.AC5`)
 
@@ -132,23 +141,184 @@ type ErrNoSessions struct {
   - Always ends with:
     `\nTokens in %s. The cost is what each CLI estimated at list prices: with a subscription it is an equivalent, not a bill.\n`
 
-### CLI registration and flags (`internal/cli/costs.go`, `R5`)
+### CLI registration and flags (`internal/cli/costs.go`, `R5`, `R6.AC1`–`R6.AC2`)
 
 `internal/cli/costs.go` registers one command in `init()` via M's `register(...)` with `Order: 0` (placing `costs` after the 0.6.0 ordered commands in `factory --help` and before `help` in `factory help <role>`, sorted alphabetically among post-0.6.0 commands):
 - `Path`: `[]string{"costs"}`
-- `Usage`: `costs [--since "YYYY-MM-DD HH:MM"] [--cwd <dir>] [--pi-sessions <dir>] [--claude-projects <dir>] [--factory <folder>]`
+- `Usage`: ``costs [--by <dimensions>] [--since "YYYY-MM-DD HH:MM"] [--cwd <dir>] [--pi-sessions <dir>] [--claude-projects <dir>] [--factory <folder>]``
 - `Help`: `"Print what each agent of the round used and cost as Markdown."`
 - `Roles`: `[]string{anyone}` (admits all six roles: `orchestrator`, `spec`, `implementer`, `reviewer`, `tester`, `assistant`, `R5.AC4`)
 - `Example`: `"factory costs"`
 - `Args`: `[2]int{0, 0}` (any positional argument exits 2 with usage on stderr, `R5.AC3`)
-- `Flags`: registers string flags `--since`, `--cwd`, `--pi-sessions`, `--claude-projects` (`--factory` is inherited from `cli.Main`, `R5.AC1`, `R5.AC2`)
+- `Flags`: registers string flags `--by`, `--since`, `--cwd`, `--pi-sessions`, `--claude-projects` (`--factory` is inherited from `cli.Main`, `R5.AC1`, `R5.AC2`)
 - `Run`:
   - Never calls `c.caller`, `c.Env.Herdr`, `c.Env.Walden`, `c.log`, or `round.Open` (`R1.AC4`, `R1.AC7`, `R5.AC5`).
-  - Resolves `zone := c.Env.Zone`; if `nil`, `view.MachineZone()`.
-  - Checks `flagVisited` on `--since` -> `costs.ParseSince` -> `Wrong(...)` on error (`R3.AC5`).
-  - Checks `flagVisited` on `--cwd`, `--pi-sessions`, `--claude-projects`: rejects an explicitly passed empty string `""` with `Wrong("--<name> must not be empty")`; otherwise uses `--cwd` (or `c.Factory` when omitted) as `TargetDir` (`R1.AC4`, `R5.AC1`).
-  - Runs `costs.Read` -> `Refuse("factory costs: %v", err)` on error (exit 1, empty stdout, stderr listing searched folders, `R1.AC5`).
-  - Runs `costs.Format(c.Env.Stdout, rep, zone)` -> exit 0, empty stderr (`R4.AC1`).
+  - Resolves `zone := c.zone()` (using `c.Env.Zone`, falling back to `view.MachineZone()`).
+  - Checks `c.given("since")` -> `costs.ParseSince` -> `Wrong(...)` on error (`R3.AC5`).
+  - Checks `c.given` on `--cwd`, `--pi-sessions`, `--claude-projects`: rejects an explicitly passed empty string `""` with `Wrong("--<name> must not be empty")`; otherwise uses `--cwd` (or `c.Factory` when omitted) as `TargetDir` (`R1.AC4`, `R5.AC1`).
+  - If `c.given("by")`:
+    - Calls `dims, err := costs.ParseDimensions(c.option("by"))` -> `Wrong("%v", err)` on empty or invalid dimensions before reading any folder (exit 2, empty stdout, stderr naming `--by`, allowed dimensions, and `usage: factory costs`, `R6.AC2`).
+    - Runs `input, err := costs.ReadAttributed(opts)` -> `Refuse("factory costs: %v", err)` on error (exit 1, empty stdout, stderr listing searched folders when zero included sessions exist, `R1.AC5`).
+    - Builds `brep := costs.BuildBreakdown(input, dims)` and writes `costs.FormatBreakdown(c.Env.Stdout, brep)` -> exit 0, empty stderr (`R6.AC1`).
+  - Otherwise (`--by` omitted): runs the unchanged `costs.Read(opts)` + `costs.Format(c.Env.Stdout, rep, zone)` path -> exact default 14-column agent table (`R4.AC1`).
+
+### Revision `cost-breakdown` (2026-12-13): opt-in breakdowns and attributed loader (`internal/costs/breakdown.go`, `R6`)
+
+This revision keeps `internal/costs/costs.go` completely unchanged (preserving the default 14-column report and all `R1`–`R4` tests byte-for-byte) and places all opt-in breakdown logic and shared downstream helpers in `internal/costs/breakdown.go`. It consumes A's read-only API (`sessions.ReadAttributed`, `sessions.AttributedReport`, `sessions.AttributedSession`, `sessions.AttributedResponse`, `sessions.DimensionAttribution`, `sessions.AttributionNone`/`AttributionValue`/`AttributionMixed`, and `lifecycle.PhaseResolver`) without editing any file in `internal/telemetry/*` (`C1`, `C6`): zero contract changes in A are required. Importing `internal/telemetry/lifecycle` in `internal/costs` introduces no import cycle (neither `sessions` nor `lifecycle` imports `internal/costs`).
+
+#### Exported breakdown and downstream API (`internal/costs/breakdown.go`)
+
+```go
+type FileStatus string
+
+const (
+	FileOK         FileStatus = "ok"
+	FileAbsent     FileStatus = "absent"
+	FileEmpty      FileStatus = "empty"
+	FileUnreadable FileStatus = "unreadable"
+)
+
+type ContextStatus struct {
+	Events FileStatus // board/events.jsonl
+	Team   FileStatus // team.tsv
+}
+
+type Coverage struct {
+	TotalSessions        int
+	CostedSessions       int
+	UnknownSessions      int
+	OpenWithoutCostState int
+	StartedBeforeSince   int
+}
+
+type AttributedInput struct {
+	AbsTarget       string
+	RealTarget      string
+	Sessions        []sessions.AttributedSession
+	SearchedFolders []string
+	Context         ContextStatus
+	Coverage        Coverage
+	Since           bool
+}
+
+type Dimension string
+
+const (
+	DimItem  Dimension = "item"
+	DimPhase Dimension = "phase"
+	DimRole  Dimension = "role"
+	DimModel Dimension = "model"
+)
+
+type BucketKind int
+
+const (
+	BucketNamed        BucketKind = iota // real item, phase, role, or model
+	BucketUnattributed                   // (round), (none), (unassigned), or (unknown)
+	BucketMixed                          // (mixed)
+)
+
+type BreakdownRow struct {
+	Label           string
+	Kind            BucketKind
+	Responses       int
+	Tools           int
+	Output          int64
+	CacheWrite      int64
+	CacheRead       int64
+	Input           int64
+	HasKnownCost    bool
+	Cost            float64
+	UnknownSessions int
+}
+
+type BreakdownTable struct {
+	Dimension Dimension
+	Rows      []BreakdownRow
+	Total     BreakdownRow
+}
+
+type BreakdownReport struct {
+	Dimensions      []Dimension
+	Tables          []BreakdownTable
+	Coverage        Coverage
+	Context         ContextStatus
+	SearchedFolders []string
+}
+
+func ParseDimensions(raw string) ([]Dimension, error)
+func ReadAttributed(opts Options) (*AttributedInput, error)
+func ComputeCoverage(sess []sessions.AttributedSession) Coverage
+func BuildBreakdown(input *AttributedInput, dims []Dimension) *BreakdownReport
+func SortBreakdownRows(rows []BreakdownRow)
+func FormatBreakdownCost(hasKnownCost bool, cost float64, unknownSessions int) string
+func FormatCoverageLine(cov Coverage) string
+func FormatMissingCostNote(unknownSessions int) string
+func FormatTokenFooter(totalOutput int64) (unit string, formatTokens func(int64) string, footer string)
+func FormatBreakdown(w io.Writer, rep *BreakdownReport) error
+```
+
+`review-rework` (item R) imports `internal/costs` directly and reuses `ReadAttributed` (`AttributedInput`, `ContextStatus`, `Coverage`), `SortBreakdownRows`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, and `FormatTokenFooter` without modifying `internal/costs/*` or duplicating session discovery, attribution, coverage, or formatting logic (`C6`).
+
+#### Dimension parsing (`ParseDimensions`, `R6.AC1`, `R6.AC2`)
+
+- Splits `raw` on `","`, trims surrounding ASCII spaces from each segment, and rejects empty `raw`, any empty segment (such as `","` or `"item,"`), or any token outside `"item"`, `"phase"`, `"role"`, `"model"`, and `"all"` with error:
+  `--by takes a comma-separated list of item, phase, role, model, or all, not %q`
+- Expands `"all"` in-place to `DimItem, DimPhase, DimRole, DimModel` and deduplicates repeated dimensions while preserving first-seen order (e.g., `"item,item"` -> `[item]`; `"phase,all"` -> `[phase, item, role, model]`).
+
+#### Read-only attributed loader and context inspection (`ReadAttributed`, `R6.AC1`, `R6.AC5`, `R6.AC6`)
+
+- Resolves `absPath, realPath, err := ResolvePaths(opts.TargetDir, lookup)` and builds `sessions.DiscoverOptions` identically to `costs.Read`.
+- Inspects `filepath.Join(absPath, "board", "events.jsonl")` and `filepath.Join(absPath, "team.tsv")` strictly read-only via `inspectContextFile(path, requireUTF8)`:
+  - `os.ReadFile(path)` returning `os.ErrNotExist` (or `syscall.ENOTDIR`) -> `FileAbsent`;
+  - any other `os.ReadFile` error (`EISDIR`, `EACCES`, etc.), or `!utf8.Valid(data)` when `requireUTF8` is true (`team.tsv`, matching `sessions.ReadRoles`) -> `FileUnreadable`;
+  - `len(bytes.TrimSpace(data)) == 0` -> `FileEmpty`;
+  - otherwise -> `FileOK`.
+- Calls `sessions.ReadAttributed(absPath, realPath, sessions.ReadAttributedOptions{Discover: discOpts, Since: opts.Since, IncludeSubagents: true, PhaseAt: lifecycle.PhaseResolver(absPath)})`. Never reads, locks, creates, or advances `state/telemetry/cursors.json` (`R6.AC1`, `NFR2`).
+- If `len(attrRep.Sessions) == 0`, returns `&ErrNoSessions{Since: opts.Since != nil, Folders: attrRep.SearchedFolders}` (`R1.AC5`).
+- Computes `Coverage` via `ComputeCoverage(attrRep.Sessions)` (`R6.AC5`):
+  - `TotalSessions = len(sess)`
+  - For each included session: if `s.Cost != nil`, `CostedSessions++`; else `UnknownSessions++`, incrementing `OpenWithoutCostState` when `!s.HasCostState` and `StartedBeforeSince` when `s.HasCostState` (exact, mutually exclusive, exhaustive partition: `OpenWithoutCostState + StartedBeforeSince == UnknownSessions` and `CostedSessions + UnknownSessions == TotalSessions`).
+
+#### Independent per-dimension aggregation (`BuildBreakdown`, `R6.AC3`, `R6.AC4`, `R6.AC7`)
+
+For each requested `dim` in `dims`, `BuildBreakdown` builds one `BreakdownTable` independently over `input.Sessions`, keying rows by `bucketKey{kind BucketKind, label string}` (preventing any literal value from colliding with special buckets):
+
+- **Special unattributed label per dimension**: `DimItem` -> `"(round)"`, `DimPhase` -> `"(none)"`, `DimRole` -> `"(unassigned)"`, `DimModel` -> `"(unknown)"`; mixed label on all dimensions -> `"(mixed)"`.
+- **pi sessions (`s.Kind == "pi"`)**: attributes each counted `resp` in `s.Responses` individually so pi's native per-response costs stay on each response's work (`R6.AC3`, `R6.AC4`, `NFR5`):
+  - `DimItem`: `BucketNamed{resp.Item}` when `resp.Item != ""`, else `BucketUnattributed{"(round)"}`.
+  - `DimPhase`: `BucketNamed{resp.Phase}` when `resp.Phase != ""`, else `BucketUnattributed{"(none)"}`.
+  - `DimRole`: `BucketNamed{s.Role}` when `s.Role != ""`, else `BucketUnattributed{"(unassigned)"}`.
+  - `DimModel`: `BucketNamed{resp.Model}` when `resp.Model != "" && resp.Model != "-"`, else `BucketUnattributed{"(unknown)"}`.
+  - Adds `Responses += 1`, `Tools += resp.Tools`, `Output/CacheWrite/CacheRead/Input`, sets `HasKnownCost = true`, and adds `*resp.Cost` (or `0.0` if nil). Never increments `UnknownSessions`.
+- **Claude Code sessions (`s.Kind == "claude"`)**: keeps the session's responses, tool calls, tokens, and session cost (known or unknown) together in the single bucket given by A's `DimensionAttribution` (`s.ItemAttr`, `s.PhaseAttr`, `s.RoleAttr`, or `s.ModelAttr`), preserving `agent-session-tracing` R2 AC6 (zero fabricated per-response costs) and ensuring volume and cost describe the same work:
+  - `AttributionValue` -> `BucketNamed{attr.Value}`;
+  - `AttributionNone` -> `BucketUnattributed{specialLabel(dim)}`;
+  - `AttributionMixed` -> `BucketMixed{"(mixed)"}`.
+  - Sums `Responses = len(s.Responses)`, `Tools`, `Output`, `CacheWrite`, `CacheRead`, `Input` across all counted responses in `s.Responses` (main file + folded sub-agents).
+  - If `s.Cost != nil`: sets `HasKnownCost = true` and adds `Cost += *s.Cost`; else increments `UnknownSessions++` (never adding `0.00` as a known cost, `R6.AC5`).
+- **Multi-phase single-item reconciliation (`R6.AC4`)**: because A computes `ItemAttr`, `PhaseAttr`, `RoleAttr`, and `ModelAttr` independently, a closed Claude Code session spending `1.00` across `spec` and `implementation` of item `X` with two models has `ItemAttr = Value("X")`, `PhaseAttr = Mixed`, `RoleAttr = Value(role)`, and `ModelAttr = Mixed`. `BuildBreakdown` therefore places `1.00` under `X` in `## By item`, `(mixed)` in `## By phase`, `role` in `## By role`, and `(mixed)` in `## By model`, with `Total = 1.00` in every table.
+- **Exact reconciliation with OTLP `factory.cost.usd` (`R6.AC3`, `NFR5`)**: because `## By item` consumes A's `ClassifyDimension` / `ItemAttr` and pi's native per-response costs, it reconciles identically with OTLP `factory.cost.usd` (`X`, `Y`, `(round)`, `(mixed)`, `Total`) on every closed session that did not change attribution class after an earlier monotonic export (including reopening an already-mixed session `1.25 -> 2.00`). Only when a previously exported single-item or pure-round Claude Code session is later reopened on a different target does monotonic OTLP keep the earlier point on its original series while cursor-free `factory costs --by item` classifies the whole file as `(mixed)` with the exact same `Total` (documented in `factory-metrics-and-lifecycle` design).
+- **Totals and sorting (`R6.AC7`)**: `Total` sums `Responses`, `Tools`, `Output`, `CacheWrite`, `CacheRead`, `Input`, `Cost`, and `UnknownSessions` across all rows of the table, with `Total.HasKnownCost = true` iff any row has `HasKnownCost == true` (equivalently `Coverage.CostedSessions > 0`). `SortBreakdownRows` orders `BucketNamed` before `BucketUnattributed` before `BucketMixed`; within `BucketNamed`, orders `HasKnownCost == true` before `false` (so `0.00` sorts before `?`), then descending quantized cost key `math.Round(normalizeZero(cost)*1e9)` (a transitive strict weak ordering that treats IEEE-754 decimal addition drift such as `0.10+0.20` vs `0.30` as equal across all permutations), then descending `Output`, then ascending `Label`.
+
+#### Breakdown Markdown formatting (`FormatBreakdown`, `R6.AC1`, `R6.AC5`–`R6.AC7`)
+
+- Selects one shared token unit across all tables in the report from `FormatTokenFooter(totalOutput)`: `%.2fM` / `"millions"` when `totalOutput >= 1_000_000`, else `%.1fK` / `"thousands"` (`R4.AC2`, `R4.AC3`, `R6.AC1`).
+- For each `table` in `rep.Tables` (separated by one blank line):
+  - Writes `## By <dimension>\n\n` where `<dimension>` is `item`, `phase`, `role`, or `model`.
+  - Writes the 9-column header (`<Item|Phase|Role|Model>`, `Responses`, `Tool calls`, `Output`, `Cache written`, `Cache read`, `Input`, `Unknown sessions`, `Known cost (est.)`), 9-column `---` separator, each sorted `BreakdownRow`, and the `Total` row using `formatTableLine` and `FormatBreakdownCost(hasKnownCost, cost, unknownSessions)`:
+    - `!hasKnownCost && unknownSessions > 0` -> `"?"` (never `"0.00"`);
+    - `hasKnownCost && unknownSessions > 0` -> `fmt.Sprintf("%.2f +", normalizeZero(cost))`;
+    - `hasKnownCost && unknownSessions == 0` -> `fmt.Sprintf("%.2f", normalizeZero(cost))`;
+    - `!hasKnownCost && unknownSessions == 0` -> `""`.
+- After the last table, writes a blank line followed by `FormatCoverageLine(rep.Coverage)`:
+  `Coverage: <costed>/<total> included sessions costed (<unknown> unknown: <open> open without cost-state, <before> started before --since).`
+- Context notes (`R6.AC6`):
+  - If `item` or `phase` was requested and `rep.Context.Events != "" && rep.Context.Events != FileOK`: writes `\nNote: board/events.jsonl is <status>; item and phase attribution are unavailable (shown under (round) and (none)).\n`.
+  - If `role` was requested and `rep.Context.Team != "" && rep.Context.Team != FileOK`: writes `\nNote: team.tsv is <status>; role attribution is unavailable (shown under (unassigned)).\n`.
+  - When only `model` is requested, absent `board/events.jsonl` or `team.tsv` produces no spurious note. Treating empty zero-value `FileStatus("")` as no note also keeps direct `FormatBreakdown` unit calls safe.
+- Missing-cost paragraph (`R4.AC5`, `R4.AC6`, `R6.AC5`): when `rep.Coverage.UnknownSessions > 0`, writes `\n` + `FormatMissingCostNote(rep.Coverage.UnknownSessions)` (exact wording of `R4.AC5`); omitted when `UnknownSessions == 0`.
+- Ends with `\n` + token-unit/list-price footer from `FormatTokenFooter` (exact wording of `R4.AC3`).
 
 ### Parity with `scripts/session-costs.py`
 
@@ -167,37 +337,49 @@ On all valid session fixtures with matching time zone (including every table ass
 
 ## Options Considered
 
-1. **Chosen: dedicated `internal/costs` package + thin `internal/cli/costs.go` command (matching `internal/metrics` + `internal/cli/metrics.go`) over putting all aggregation and formatting inside `internal/cli/costs.go`.** Keeps business logic, `Options.LookupEnv`, and `Format` independently testable with `t.Parallel()` and zero CLI/process-env coupling, while `internal/cli/costs.go` stays a short registration and flag adapter.
-2. **Chosen: delegate folder discovery and JSONL usage reading to `internal/telemetry/sessions` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`) over duplicating session parsing in `internal/costs`.** Guarantees `bin/factory costs` and `bin/factory telemetry export` stay in sync on folder encoding (including >200-char Claude prefixes without glob), symlinks, and CLI session schemas (`C1`, `C3`).
-3. **Chosen: `view.MachineZone()` via `Env.Zone` over `time.Local`.** Keeps `From`, `To`, and `--since` consistent with `board-views`, `factory-metrics`, `factory-wait`, `factory-status`, and `factory-close` regardless of caller `TZ` (`R3.AC1`, `R4.AC7`), while letting tests inject `time.UTC` or `Europe/Rome` deterministically.
-4. **Chosen: `flagVisited` check on `--since` over testing `sinceStr != ""`.** Necessary so `--since ""` is distinguished from omitted `--since` and exits 2 (`R3.AC5`).
+1. **Chosen: dedicated `internal/costs` package + thin `internal/cli/costs.go` command (matching `internal/metrics` + `internal/cli/metrics.go`) over putting all aggregation and formatting inside `internal/cli/costs.go`.** Keeps business logic, `Options.LookupEnv`, and formatters independently testable with `t.Parallel()` and zero CLI/process-env coupling, while `internal/cli/costs.go` stays a short registration and flag adapter.
+2. **Chosen: keep `internal/costs/costs.go` untouched and add `internal/costs/breakdown.go` over modifying `costs.Read`/`costs.Format`.** Preserves default `factory costs` (without `--by`) and all existing `R1`–`R4` tests byte-for-byte with zero risk of regression while reusing package-private `normalizeZero` and `formatTableLine`.
+3. **Chosen: delegate folder discovery, JSONL usage reading, and offline attribution to `internal/telemetry/sessions` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`, `ReadAttributed`) and `internal/telemetry/lifecycle` (`PhaseResolver`) over duplicating session or board parsing in `internal/costs`.** Guarantees `bin/factory costs --by` and `bin/factory telemetry export` share one attribution engine and reconcile identically (`C1`, `C3`, `NFR5`) without modifying any file of item A (`internal/telemetry/*`).
+4. **Chosen: inspect `board/events.jsonl` and `team.tsv` read-only inside `costs.ReadAttributed` (`ContextStatus`) over asking A to change `AttributedReport`.** Avoids a contract change in A while giving both `factory costs --by` (`R6.AC6`) and `review-rework` (item R) exact `absent`/`empty`/`unreadable` context diagnostics.
+5. **Chosen: per-response attribution for pi and per-session attribution (volume + cost together) for Claude Code over splitting Claude Code responses across rows while putting cost in `(mixed)`.** Keeps every row's response/tool/token counts and cost describing the exact same work, preserves `agent-session-tracing` R2 AC6 (zero fabricated Claude Code per-response prices), and makes every numeric column (including `Unknown sessions`) strictly additive with `Total` (`R6.AC3`, `R6.AC4`, `R6.AC7`).
+6. **Chosen: export `ReadAttributed`, `SortBreakdownRows`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, and `FormatTokenFooter` in `internal/costs/breakdown.go` over keeping them package-private.** Lets `review-rework` (item R) build directly on C's attribution loader, coverage split, row sorting, and footer conventions with zero duplication and zero edits to `internal/costs/*` (`C6`).
+7. **Chosen: `view.MachineZone()` via `Env.Zone` over `time.Local`, and `c.given(...)` visited checks on `--by` and `--since` over testing non-empty strings.** Keeps `From`, `To`, and `--since` independent of caller `TZ` (`R3.AC1`, `R4.AC7`) and distinguishes omitted `--by`/`--since` from explicitly empty `--by ""`/`--since ""` (exit 2, `R3.AC5`, `R6.AC2`).
 
 ## Simplicity And Elegance Review
 
-- Two small implementation files (`internal/costs/costs.go` and `internal/cli/costs.go`) with zero edits to any existing Go, Python, or doc file.
-- `internal/costs` has no mutable package state and injects `LookupEnv` and `Zone` through `Options`, so all package tests run in parallel under `-race`.
-- Zero external processes, zero file writes, zero network calls, and zero locking anywhere in the call path.
-- Reuses `sessions.DiscoverFolders`/`DiscoverFiles`/`ReadUsage` and `view.MachineZone()` directly instead of re-implementing session parsing or timezone detection.
+- `internal/costs/costs.go` stays unchanged; all revision `cost-breakdown` logic lives in one cohesive new file `internal/costs/breakdown.go` plus a small `--by` dispatch branch in `internal/cli/costs.go`, with zero edits to `internal/telemetry/*`, `internal/tools/*`, docs, or templates.
+- `internal/costs` has no mutable package state and injects `LookupEnv` through `Options` (and `Zone` in `Format`/`ParseSince`), so all package tests run in parallel under `-race`.
+- Zero external processes, zero file writes, zero network calls, zero cursor reads or writes, and zero locking anywhere in the call path.
+- One pure aggregation function (`BuildBreakdown`) handles all four dimensions uniformly using A's `DimensionAttribution` and one shared sorting/formatting contract reused by item R (`review-rework`).
 
 ## Failure Modes And Tradeoffs
 
 - **Missing target folder on disk (`--cwd` pointing to a removed factory)**: `ResolvePaths` walks up parent directories for `EvalSymlinks` and preserves the trailing segments so sessions still on disk are discovered even if the factory folder was removed or moved.
 - **Unreadable folder or file (`EACCES`, `EISDIR` on `bad.jsonl`, deleted mid-read)**: skipped without aborting the report (`R1.AC6`, `NFR3`). If no readable session with a response remains, exits 1 listing every searched folder (`R1.AC5`).
-- **Root test runners (`R1.AC6`)**: `chmod 000` is bypassed by UID 0, so tests always include a directory named `bad.jsonl` (fails `os.Open`/`Read` for every UID) and guard `0o000` file assertions with `os.Geteuid() != 0`.
-- **Claude Code open session or session started before `--since`**: `cost-state` is absent or covers the whole session, so `ReadUsage` returns `Cost == nil` and `Format` renders `?` or `%.2f +` with the `+ N session(s)...` footer rather than guessing from a price table (`R2.AC8`, `R3.AC4`, `R4.AC4`, `R4.AC5`, Out Of Scope).
-- **Equal-count model ties (`R4.AC1`)**: sorted alphabetically ascending rather than by file/dict insertion order, trading strict insertion-order replication for cross-run determinism (`NFR4`).
+- **Absent, empty, or unreadable `board/events.jsonl` or `team.tsv` under `--by` (`R6.AC6`)**: `ReadAttributed` never fails or guesses item/phase/role; sessions fall back to `(round)`, `(none)`, and `(unassigned)` with exact totals preserved, and `FormatBreakdown` prints factual `Note:` line(s) for the affected requested dimensions.
+- **Root test runners (`R1.AC6`, `R6.AC6`)**: `chmod 000` is bypassed by UID 0, so unreadable-file tests always include a directory in place of the file (`bad.jsonl`, `board/events.jsonl/`, `team.tsv/` — failing `os.Open`/`os.ReadFile` with `EISDIR` for every UID) and guard `0o000` file assertions with `os.Geteuid() != 0`.
+- **Claude Code open session or session started before `--since` (`R2.AC8`, `R3.AC4`, `R4.AC4`, `R4.AC5`, `R6.AC5`)**: `cost-state` is absent or covers the whole session, so `Cost` is `nil` (never `0.00`), rows render `?` or `%.2f +` with `Unknown sessions`, and `Coverage:` partitions unknown sessions into open without `cost-state` (`!HasCostState`) vs started before `--since` (`HasCostState && Cost == nil`).
+- **Mixed Claude Code session with unknown cost (`R6.AC5`)**: an open mixed Claude Code session lands in `(mixed)` with `Unknown sessions = 1` and `Known cost (est.) = ?` (or `1.25 +` when paired with a closed mixed session), keeping known shared amounts distinct from unknown amounts.
+- **Monotonic OTLP vs cursor-free breakdown on class-changing session reopen (`R6.AC3`, `NFR5`)**: when a previously exported single-item or pure-round Claude Code session is reopened on a second item, monotonic OTLP (`factory-metrics-and-lifecycle` R17) retains the earlier point on its original series and emits only the new positive delta as `mixed`, whereas cursor-free `factory costs --by item` reads the full file without consulting `cursors.json` and places the full session total under `(mixed)`; both views always agree on the round `Total` and agree per bucket for all non-class-changing sessions (including reopening an already-mixed session `1.25 -> 2.00`).
+- **Equal-count model ties (`R4.AC1`) and equal-cost breakdown ties (`R6.AC7`)**: model ties break alphabetically ascending; breakdown cost keys are quantized with `math.Round(normalizeZero(cost)*1e9)` before comparison, giving a transitive strict weak ordering that treats equal decimal sums (e.g., `0.10+0.20` vs `0.30`) as tied and breaks ties by descending `Output` then ascending `Label` for cross-run determinism (`NFR4`).
 
 ## Verification Plan
 
-All 32 acceptance criteria of `factory-costs` are proven in offline, deterministic, `-race`-clean Go tests with zero `time.Sleep`:
-- **`internal/costs/costs_test.go`**: tests named `TestCosts_R<n>_AC<m>_<ShortName>` using `t.TempDir()`, injected `Options.LookupEnv` and `Options.Zone`, synthetic pi and Claude Code JSONL fixtures (including sub-agent files), and hand-worked expected Markdown table/row literals (portable after item E removes `scripts/session-costs.py`).
-- **`internal/cli/costs_test.go`**: tests named `TestCosts_R<n>_AC<m>_<ShortName>` running `cli.Main` (with `t.Setenv("HOME", scratchHome)` and cleared `CLAUDE_CONFIG_DIR`/`OTEL_*`/proxy vars, injected `&herdrtest.Fake{}`, and `telemetrytest.NewCollector(t)` for `R1.AC7`) plus compiled-binary subprocess checks for `R4.AC7` (`TZ=UTC` vs `TZ=Asia/Tokyo` byte-identical output) and end-to-end verification.
+All 39 acceptance criteria of `factory-costs` are proven in offline, deterministic, `-race`-clean Go tests with zero `time.Sleep`:
+- **`internal/costs/costs_test.go`** *(unchanged)*: tests named `TestCosts_R<n>_AC<m>_<ShortName>` proving `R1`–`R4` default 14-column behavior using `t.TempDir()`, injected `Options.LookupEnv` and `Zone`, synthetic pi and Claude Code JSONL fixtures (including sub-agent files), and hand-worked expected Markdown table/row literals.
+- **`internal/costs/breakdown_test.go`** *(new)*: tests named `TestCosts_R6_AC<m>_<ShortName>` proving `ParseDimensions`, `ReadAttributed` (with absent/empty/unreadable `board/events.jsonl` and `team.tsv`), `ComputeCoverage`, `BuildBreakdown`, `SortBreakdownRows`, `FormatBreakdown`, independent reconciliation across `item`, `phase`, `role`, and `model`, multi-phase single-item attribution, missing-cost markers (`?` / `+`, never `0.00`), coverage split, tie-breaking, and downstream helpers exported for `review-rework` (item R).
+- **`internal/cli/costs_test.go`**: existing tests proving `R1`–`R5` plus new tests named `TestCosts_R5_AC2_HelpIncludesBy`, `TestCosts_R6_AC<m>_*`, and the end-to-end proof `TestCosts_E2E_VerifyFactory`.
+- **End-to-end CLI and collector reconciliation proof (`TestCosts_E2E_VerifyFactory` in `internal/cli/costs_test.go`)**: drives the real worktree binary through `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec`, `exec --allow-loopback-otel`, `cleanup`) against a loopback mock OTLP/HTTP collector (`telemetrytest.NewCollector(t)` on `127.0.0.1:0`):
+  1. Pre-creates fresh sibling `<scratch>` and `<evidence>` directories under `t.TempDir()`, runs `verify-factory.sh launch --worktree <repoRoot> --scratch <scratch>` preserving host `GOCACHE`/`GOPATH` and `verify-factory.sh doctor --scratch <scratch>` asserting exit `0` and `doctor=OK`. Seeds valid synthetic `board/events.jsonl` directly under `<scratch>/round/board/` without starting `agents up` (passing `bin/factory log verify`, with `X` transitioning `spec` -> `implementation` -> `review` round 1 -> `fixes`, and `Y` in `implementation`, matching `internal/board/apply.go`) and updates `<scratch>/round/team.tsv` to match the synthetic agent names. Places the synthetic pi session (`0.25` on `X` first implementation, `0.05` on `X` post-review `fixes`, `0.20` on `Y` implementation) under `<scratch>/home/.pi/agent/sessions/<encoded-round>/...` and the closed mixed Claude Code session (`1.25` across `X` and `Y`) under `<scratch>/claude/projects/<encoded-round>/...` so both offline `bin/factory costs` and `bin/factory telemetry export` discover and read the exact same session files via `HOME=<scratch>/home` and `CLAUDE_CONFIG_DIR=<scratch>/claude`.
+  2. Runs offline `bin/factory costs --by all` and default `bin/factory costs` via `verify-factory.sh exec --scratch <scratch>` (without `--allow-loopback-otel`, telemetry disabled) with `HOME=<scratch>/home` and `CLAUDE_CONFIG_DIR=<scratch>/claude`: asserts `state/telemetry/` is not created, collector receives `0` requests, `## By item` reports `X = 0.30`, `Y = 0.20`, `(mixed) = 1.25`, `Total = 1.75`, every breakdown (`item`, `phase`, `role`, `model`) reconciles independently to `Total = 1.75` (with both of `X`'s pi responses attributed to phase `"implementation"` matching `internal/board/apply.go`), and default `bin/factory costs` reconciles to `Total = 1.75`.
+  3. Runs `bin/factory telemetry export` followed by `bin/factory telemetry export --final` via `verify-factory.sh exec --scratch <scratch> --allow-loopback-otel` with `HOME=<scratch>/home`, `CLAUDE_CONFIG_DIR=<scratch>/claude`, `OTEL_EXPORTER_OTLP_ENDPOINT=<col.URL>`, `FACTORY_OTEL_CAPTURE=metadata`, `NO_PROXY=127.0.0.1`, and ambient `OTEL_SDK_DISABLED`, `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` cleared (so Claude Code's `cost-state` is exported via `ClosingPass` on `--final` and ambient host env never disables or proxies loopback delivery). Confirms collector `factory.cost.usd` matches `X = 0.30`, `Y = 0.20`, `factory.cost.attribution=mixed` (no `factory.item.id`) = `1.25`, `Total = 1.75`; asserts zero `factory.cost.estimated_usd` on every Claude Code `gen_ai.chat` span and on every `agent.turn`/`agent.session` span of both CLIs (`agent-session-tracing` R2 AC6); and asserts pi's `gen_ai.chat` span costs (`0.50`) match pi's `factory.cost.usd` subtotal rather than being added on top (no double-counting across metrics and spans). Snapshots `state/telemetry/cursors.json` bytes and mtime, runs offline `bin/factory costs --by all` again (with `HOME=<scratch>/home`, `CLAUDE_CONFIG_DIR=<scratch>/claude`, telemetry disabled), and asserts `cursors.json` is byte- and mtime-identical.
+  4. Reopens the mixed Claude Code session by appending a new response on `Y` and `cost-state` `totalCostUSD: 2.00`, runs a fresh `bin/factory telemetry export --final` subprocess (process restart loading `cursors.json`, with the same isolated `HOME`/`CLAUDE_CONFIG_DIR`/loopback env and cleared `OTEL_SDK_DISABLED`/proxy vars): asserts ONLY `+0.75` is emitted on the mixed series with `startTimeUnixNano == previous timeUnixNano` and cumulative collector total is `2.50`. Runs a second fresh `bin/factory telemetry export --final` subprocess: asserts `0` new points are emitted and cumulative collector total stays `2.50`. Re-runs offline `bin/factory costs --by all` (telemetry disabled) asserting `X = 0.30`, `Y = 0.20`, `(mixed) = 2.00`, `Total = 2.50` across all breakdowns without touching `cursors.json`, and runs `verify-factory.sh cleanup --scratch <scratch> --evidence <evidence>` asserting `<scratch>` is removed, zero processes survive, and `<evidence>` is preserved.
 - Repository gates: `gofmt -l`, `go vet`, `go test -race`, `GOOS=darwin go build -o /dev/null ./cmd/factory`, zero `require` in `go.mod`, `TestCommandRegistration_060Contract`, and `bash tests/lint.sh`. Full `tests/run.sh` runs once at integration (`C5`).
-- No characterization proofs are needed because `factory-costs` adds only new files and modifies zero existing symbols.
+- Characterization check: `internal/costs/costs.go` is unchanged; the only existing symbols edited are `internal/cli/costs.go#init` and `internal/cli/costs.go#runCosts`, both already directly exercised by `internal/cli/costs_test.go` (`TestCosts_R1_AC4_FlagOverridesAndTildeExpansion` through `TestCosts_R5_AC5_AnyCallerZeroHerdrCalls`, verified via `rg -n "TestCosts_" internal/cli/costs_test.go`), so no extra characterization proof is needed.
 
 ### Testability Matrix
 
-Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/costs/costs.go` (new), `internal/cli/costs.go` (new), `internal/telemetry/sessions/discover.go` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`, `FileRef`, `DiscoverOptions`, `UsageSummary`, `ReadUsageOptions`, specified by S), `internal/view/machinezone.go#MachineZone` (existing), `internal/cli/{cli,commands,help,perm}.go` and `internal/cli/{register_test,help_test}.go` (existing, read-only), `internal/herdr/herdrtest` and `internal/telemetry/telemetrytest` (existing test doubles).
+Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go.mod`, toolchain Go 1.26, stdlib only). Footprint: `internal/costs/costs.go` (existing, unchanged), `internal/costs/breakdown.go` (new), `internal/cli/costs.go` (existing, adding `--by` flag and dispatch), `internal/telemetry/sessions/discover.go` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`, `FileRef`, `DiscoverOptions`, `UsageSummary`, `ReadUsageOptions`, existing, read-only), `internal/telemetry/sessions/attribution.go` (`ReadAttributed`, `ReadAttributedOptions`, `AttributedReport`, `AttributedSession`, `AttributedResponse`, `DimensionAttribution`, `AttributionNone`/`AttributionValue`/`AttributionMixed`, specified by A, read-only), `internal/telemetry/lifecycle/sample.go#PhaseResolver` (existing, read-only), `internal/view/machinezone.go#MachineZone` (existing, read-only), `internal/cli/{cli,commands,help,perm}.go` and `internal/cli/{register_test,help_test}.go` (existing, read-only), `.agents/skills/verify-factory/scripts/verify-factory.sh` (merged from V, read-only), `internal/herdr/herdrtest` and `internal/telemetry/telemetrytest` (existing test doubles).
 
 | Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -216,32 +398,40 @@ Mode: **review of the drafted design**. Language and toolchain: **Go 1.22** (`go
 | `R2.AC6` | session with only user msg, compaction, `cost-state`, and session with only responses before `--since` beside a valid session | table rows, `Total`, footer | excluded from rows, `Sessions`, `Compactions`, and uncosted count | example | inner loop | none |
 | `R2.AC7` | closed Claude session with two `cost-state` lines (and a boolean `totalCostUSD` contrast) | `Cost (est.)` cell | last numeric `totalCostUSD`; boolean ignored | example | inner loop | none |
 | `R2.AC8` | open Claude session (no `cost-state`) alone and paired with closed session; pi session with zero-cost response | `Cost (est.)` cell | `?` alone, `4.00 +` paired; pi prints `0.00` | example | inner loop | none |
-| `R3.AC1` | `--since "2026-11-20 12:30"` with responses & compactions before, at exact minute, after, and with invalid timestamp | formatted table | keeps >= cutoff only; drops earlier and invalid-ts responses/compactions; drops sessions with 0 kept | example | inner loop | controllability (time zone): closed by `Options.Zone` / `Env.Zone` |
+| `R3.AC1` | `--since "2026-11-20 12:30"` with responses & compactions before, at exact minute, after, and with invalid timestamp | formatted table | keeps >= cutoff only; drops earlier and invalid-ts responses/compactions; drops sessions with 0 kept | example | inner loop | controllability (time zone): closed by `Zone` parameter / `Env.Zone` |
 | `R3.AC2` | pi session spanning `--since` with per-response costs before and after | `Cost (est.)` cell | sum of post-`--since` response costs only | example | inner loop | none |
 | `R3.AC3` | closed Claude session whose earliest response (incl. sub-agents) is >= `--since` | `Cost (est.)` cell | includes `totalCostUSD` | example | inner loop | none |
 | `R3.AC4` | closed Claude session with response before `--since` and responses after `--since` | row tokens & `Cost (est.)` cell | post-`--since` tokens included; cost is `?` (or `+`) | example | inner loop | none |
 | `R3.AC5` | `cli.Main` with `--since yesterday`, `--since 2026-11-20`, `--since "2026-02-30 10:00"`, `--since ""` | exit code; stdout; stderr | exit 2; empty stdout; stderr names `--since`, `YYYY-MM-DD HH:MM`, `usage: factory costs` | example | inner loop | none |
-| `R4.AC1` | full mixed pi + Claude + sub-agent + unnamed fixture matching `tests/session-costs.test.sh`, plus equal-count model tie & equal-output agent tie | full stdout; stderr | byte-for-byte match against hand-worked expected Markdown table (header, 14-col separator, sorted rows, alphabetical model tie-break, `| Total | | | ... |`), empty stderr | example | inner loop | oracle (post-E parity): closed by hand-worked golden literals matching `scripts/session-costs.py` |
+| `R4.AC1` | default `factory costs` (without `--by`) on mixed pi + Claude + sub-agent + unnamed fixture, plus equal-count model tie & equal-output agent tie | full stdout; stderr | byte-for-byte match against hand-worked expected 14-col Markdown table, empty stderr | example | inner loop | oracle (post-E parity): closed by hand-worked golden literals matching `scripts/session-costs.py` |
 | `R4.AC2` | fixtures with total output = `1,000,000`, `999,999`, and `500,000` | token cells | `1.00M` for `1,000,000`; `1000.0K` for `999,999`; `500.0K` for `500,000` | example | inner loop | none |
 | `R4.AC3` | runs in millions and in thousands | final paragraph of stdout | blank line + exact `Tokens in millions.` / `Tokens in thousands.` sentence | example | inner loop | none |
 | `R4.AC4` | all-costed row, mixed costed/uncosted row, uncosted-only row, and `Total` | `Cost (est.)` cells | `4.25`, `4.00 +`, `?`, and `Total` matching rule | example | inner loop | none |
 | `R4.AC5` | fixture with 1 uncosted Claude session (and one with 2) | paragraph between table and `Tokens in` | blank line + exact `+ 1 session(s) are not in the cost: ...` text | example | inner loop | none |
 | `R4.AC6` | all-costed fixture (pi only, and closed Claude only) | full stdout | no line starting with `+ ` | example | inner loop | none |
-| `R4.AC7` | compiled binary run in child processes with `TZ=UTC` vs `TZ=Asia/Tokyo`; in-process `Env.Zone` `Europe/Rome` vs `UTC`; session with no valid response timestamp | stdout bytes; `From`/`To` cells | `TZ` runs byte-identical; `Europe/Rome` shifts `From`/`To`/`--since` by +1h with identical sums; no-ts row has empty `From`/`To` | example | inner loop | controllability (`Zone` & `TZ`): closed by `Options.Zone`/`Env.Zone` + compiled-binary `TZ` subprocess check |
+| `R4.AC7` | compiled binary run in child processes with `TZ=UTC` vs `TZ=Asia/Tokyo`; in-process `Env.Zone` `Europe/Rome` vs `UTC`; session with no valid response timestamp | stdout bytes; `From`/`To` cells | `TZ` runs byte-identical; `Europe/Rome` shifts `From`/`To`/`--since` by +1h with identical sums; no-ts row has empty `From`/`To` | example | inner loop | controllability (`Zone` & `TZ`): closed by `Zone` parameter / `Env.Zone` + compiled-binary `TZ` subprocess check |
 | `R5.AC1` | `cli.Main` with `--factory <other>` from a different `Exe` path and no `--cwd` | exit 0; stdout | reads sessions encoded for `<other>` | example | inner loop | none |
-| `R5.AC2` | `cli.Main` with `costs --help` and `costs -h`, no session folders present | exit 0; stdout; stderr | empty stderr; stdout starts with `usage: factory costs` and lists all 5 options | example | inner loop | none |
-| `R5.AC3` | `cli.Main` with `costs --json`, `costs --since`, `costs extra` | exit 2; stdout; stderr | empty stdout; stderr names problem and `usage: factory costs` | example | inner loop | none |
+| `R5.AC2` | `cli.Main` with `costs --help` and `costs -h`, no session folders present (`internal/cli/costs.go#init`) | exit 0; stdout; stderr | empty stderr; stdout starts with `usage: factory costs` and lists all 6 options (`--by`, `--since`, `--cwd`, `--pi-sessions`, `--claude-projects`, `--factory`) | example | inner loop | none |
+| `R5.AC3` | `cli.Main` with `costs --json`, `costs --since`, `costs --by`, `costs extra` | exit 2; stdout; stderr | empty stdout; stderr names problem and `usage: factory costs` | example | inner loop | none |
 | `R5.AC4` | `factory --help`, `factory help <role>` for all 6 roles, `TestCommandRegistration_060Contract`, `TestCommands_R11_AC4_HelpWithExamples`, `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` | stdout; test results | `costs` listed in top help and all 6 role helps with valid example; 0.6.0 contract untouched | example | inner loop | observability (CLI wiring): closed by `internal/cli/costs_test.go` + existing M contract tests |
 | `R5.AC5` | `cli.Main` with `HERDR_PANE_ID` set to registered agent pane, foreign pane, and unset, with `&herdrtest.Fake{}` | exit 0; stdout; fake Herdr calls | identical report for all 3; 0 Herdr calls | example | inner loop | none |
+| `R6.AC1` | `cli.Main` (`internal/cli/costs.go#runCosts`) with `--by item`, `--by item,phase`, `--by item,item`, `--by all`, and without `--by`; pre-existing `state/telemetry/cursors.json` + absent `state/telemetry/` run; `OTEL_EXPORTER_OTLP_ENDPOINT` pointing to `telemetrytest.Collector` | exit 0; stdout sections/units/footer; stderr; `cursors.json` & session file snapshot; collector requests | deduplicated `## By <dim>` tables in first-seen order; exact default 14-col table when `--by` omitted; `cursors.json` & session files untouched; 0 HTTP requests | example | inner loop | controllability/observability (cursor immutability & zero network): closed by platform controls (`telemetrytest.Collector`, file bytes/mtime snapshot) |
+| `R6.AC2` | `cli.Main` (`internal/costs/breakdown.go#ParseDimensions`) with `--by ""`, `--by agent`, `--by item,unknown`, `--by ,`, `--by item,` | exit code; stdout; stderr | exit 2; empty stdout; stderr names `--by`, `item`, `phase`, `role`, `model`, `all`, and `usage: factory costs` | example | inner loop | none |
+| `R6.AC3` | closed pi (`0.25` X impl, `0.05` X fixes, `0.20` Y) + mixed Claude (`1.25` across X & Y, reopened at `2.00`) + pure-round Claude (`0.40`) via `costs.ReadAttributed`/`BuildBreakdown` AND via `verify-factory.sh` + loopback mock OTLP collector across `telemetry export` / `telemetry export --final` cycles & restart with isolated `HOME`/`CLAUDE_CONFIG_DIR` and scrubbed `OTEL_SDK_DISABLED`/proxy vars | `## By item` stdout rows & `Total`; collector `factory.cost.usd`, `gen_ai.chat`, and `agent.turn`/`agent.session` spans | `X = 0.30`, `Y = 0.20`, `(mixed) = 1.25`, `Total = 1.75` (`(round) = 0.40` separate); reopen -> `--final` emits only `+0.75` (`startTimeUnixNano == previous timeUnixNano`), second `--final` emits `0`, CLI & collector `(mixed) = 2.00`, `Total = 2.50`; 0 fabricated Claude or `agent.turn`/`agent.session` span cost; pi span costs (`0.50`) not double-counted | end-to-end | checkpoint | controllability/observability (compiled binary + OTLP export parity + isolation): closed by platform controls (`verify-factory.sh` + `telemetrytest.NewCollector` on `127.0.0.1:0` + isolated `HOME`/`CLAUDE_CONFIG_DIR` & cleared `OTEL_SDK_DISABLED`/proxy env) |
+| `R6.AC4` | closed Claude session (`1.00`) spanning `spec` and `implementation` of `X` with 2 models (main + sub-agent), `team.tsv` role (and unlisted agent), plus pi spanning 2 phases/models (`internal/costs/breakdown.go#BuildBreakdown`) | `## By item`, `## By phase`, `## By role`, `## By model` tables & `AttributedResponse.Cost` | `X = 1.00` in item, `(mixed) = 1.00` in phase (never solely final phase), role = `1.00` in role, `(mixed) = 1.00` in model; every `Total = 1.00`; nil Claude per-response cost | example | inner loop | none |
+| `R6.AC5` | costed pi (`0.30` on `X`), open Claude without `cost-state` on `X`, closed mixed Claude (`1.25` across `X` & `Y`), closed Claude starting before `--since` on `Z`, plus open mixed Claude (`internal/costs/breakdown.go#ComputeCoverage`, `FormatBreakdown`) | row `Unknown sessions` & `Known cost (est.)`, `Coverage:` line, `+ N session(s)...` paragraph | `X` = `0.30 +` (`1` unknown), `(mixed)` = `1.25` (`0` unknown), `Z` = `?` (`1` unknown, never `0.00`); exact `Coverage:` costed/total, open-without-cost-state, started-before-`--since` counts | example | inner loop | none |
+| `R6.AC6` | `cli.Main --by all` (and `--by model`) on sessions with `Item X:` prompts & `wt/repo/core/a.go` paths when `board/events.jsonl` and `team.tsv` are absent, empty, or unreadable (dir + non-root `0o000`, `internal/costs/breakdown.go#ReadAttributed`) | exit 0; breakdown rows & `Total`; `Note:` lines | all work under `(round)`, `(none)`, `(unassigned)` (never `X`); exact totals preserved; factual `Note:` printed for affected dimensions; no spurious note for `--by model` | example | inner loop | controllability (root `chmod 000`): closed by dir in place of `events.jsonl`/`team.tsv` + non-root `0o000` |
+| `R6.AC7` | fixture with tied known costs (`0.10+0.20` vs `0.30`) and multi-permutation tie ordering, `0.00` pi, unknown-only Claude `?`, round/unattributed work, and mixed work (`internal/costs/breakdown.go#SortBreakdownRows`, `BuildBreakdown`) | row order across permutations and column sums vs `Total` across all 4 dimensions | deterministic strict weak order via quantized `math.Round(normalizeZero(cost)*1e9)` keys (named costed desc -> `0.00` -> named `?` -> special unattributed -> `(mixed)` -> `Total`); every column reconciles with `Total` | example | inner loop | none |
 
 Gap lines:
 
 - `R1.AC1`, `R1.AC4`: controllability gap (`HOME` and `CLAUDE_CONFIG_DIR` from process env would read real user sessions and block `t.Parallel()`). Proposed change: `Options.LookupEnv` in `internal/costs/costs.go` passed to `sessions.DiscoverOptions.LookupEnv` and `ExpandTilde` (Architecture, "Core package API"); platform control `t.Setenv` in `internal/cli/costs_test.go`. State: **accepted**.
-- `R1.AC6`: controllability gap (`chmod 000` is ignored under UID 0). Proposed change: platform control — always include a directory named `bad.jsonl` (fails `os.Open`/`Read` for every UID) plus a `0o000` unreadable file check guarded by `os.Geteuid() != 0` (Verification Plan). State: **accepted**.
-- `R1.AC7`: controllability/observability gap (proving zero HTTP requests, zero Herdr calls, and zero FS mutations). Proposed change: platform control — point `OTEL_EXPORTER_OTLP_ENDPOINT` at `telemetrytest.NewCollector(t)`, inject `&herdrtest.Fake{}` via `cli.Env.Herdr`, and snapshot file paths/bytes/mtimes before and after (Verification Plan). State: **accepted**.
-- `R3.AC1`, `R4.AC7`: controllability gap (testing machine timezone independently of host OS and caller `TZ`). Proposed change: `Options.Zone` (nil -> `view.MachineZone()`) wired from `cli.Env.Zone` in `internal/costs/costs.go` and `internal/cli/costs.go` for deterministic `Europe/Rome` vs `UTC` tests, plus a compiled-binary subprocess test comparing `TZ=UTC` and `TZ=Asia/Tokyo` (Architecture, Verification Plan). State: **accepted**.
-- `R4.AC1`: oracle gap (exact parity with `scripts/session-costs.py` must stay runnable after `scripts/session-costs.py` is removed in item E). Proposed change: hand-worked golden Markdown literals matching `tests/session-costs.test.sh` embedded directly in `internal/costs/costs_test.go` (Verification Plan). State: **accepted**.
+- `R1.AC6`, `R6.AC6`: controllability gap (`chmod 000` is ignored under UID 0). Proposed change: platform control — always include directories in place of unreadable files (`bad.jsonl`, `board/events.jsonl/`, `team.tsv/`, failing `os.Open`/`os.ReadFile` for every UID) plus `0o000` unreadable file checks guarded by `os.Geteuid() != 0` (Verification Plan). State: **accepted**.
+- `R1.AC7`, `R6.AC1`: controllability/observability gap (proving zero HTTP requests, zero Herdr calls, and zero FS or `cursors.json` mutations). Proposed change: platform control — point `OTEL_EXPORTER_OTLP_ENDPOINT` at `telemetrytest.NewCollector(t)`, inject `&herdrtest.Fake{}` via `cli.Env.Herdr`, and snapshot file paths/bytes/mtimes (including pre-existing `state/telemetry/cursors.json`) before and after (Verification Plan). State: **accepted**.
+- `R3.AC1`, `R4.AC7`: controllability gap (testing machine timezone independently of host OS and caller `TZ`). Proposed change: `Zone` parameter (`nil` -> `view.MachineZone()`) wired from `cli.Env.Zone` in `internal/costs/costs.go` and `internal/cli/costs.go` for deterministic `Europe/Rome` vs `UTC` tests, plus a compiled-binary subprocess test comparing `TZ=UTC` and `TZ=Asia/Tokyo` (Architecture, Verification Plan). State: **accepted**.
+- `R4.AC1`: oracle gap (exact parity with `scripts/session-costs.py` must stay runnable after `scripts/session-costs.py` is removed). Proposed change: hand-worked golden Markdown literals matching `tests/session-costs.test.sh` embedded directly in `internal/costs/costs_test.go` (Verification Plan). State: **accepted**.
 - `R5.AC4`: observability gap (proving per-file registration preserves 0.6.0 help outputs while adding `costs` to all 6 roles). Proposed change: platform control — `internal/cli/costs_test.go` asserting `factory --help` and `factory help <role>` for all 6 roles alongside M's `TestCommandRegistration_060Contract` and `help_test.go` contract tests (Verification Plan). State: **accepted**.
+- `R6.AC3`: controllability/observability gap (proving compiled worktree `bin/factory costs --by all` reconciles with real `bin/factory telemetry export` / `telemetry export --final` cycles, process restart, and `cursors.json` immutability without touching live Herdr or collectors, and without ambient `OTEL_SDK_DISABLED` or proxy env interfering). Proposed change: platform control — `TestCosts_E2E_VerifyFactory` in `internal/cli/costs_test.go` driving `.agents/skills/verify-factory/scripts/verify-factory.sh` (`launch`, `doctor`, `exec`, `exec --allow-loopback-otel`, `cleanup`) against `telemetrytest.NewCollector(t)` on `127.0.0.1:0` with isolated `HOME`/`CLAUDE_CONFIG_DIR`, `NO_PROXY=127.0.0.1`, and ambient `OTEL_SDK_DISABLED`/proxy vars cleared (Verification Plan; inner-loop unit tests in `internal/costs/breakdown_test.go` also prove `R6.AC3` directly). State: **accepted**.
 
 No proposed change was rejected. No criterion is unverifiable.
 
@@ -249,27 +439,39 @@ No proposed change was rejected. No criterion is unverifiable.
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | `ExpandTilde`, `ResolvePaths`, `costs.Read`, `sessions.DiscoverFolders`/`DiscoverFiles`, `ErrNoSessions`; `TestCosts_R1_AC*` |
+| `R1` | `ExpandTilde`, `ResolvePaths`, `costs.Read`, `costs.ReadAttributed`, `sessions.DiscoverFolders`/`DiscoverFiles`, `ErrNoSessions`; `TestCosts_R1_AC*` |
 | `R2` | `sessions.ReadUsage` (`IncludeSubagents: true`), `costs.Aggregate` agent labeling and zero-response filtering; `TestCosts_R2_AC*` |
-| `R3` | `costs.ParseSince`, `flagVisited` check in `internal/cli/costs.go`, `sessions.ReadUsage` `Since` and Claude `Started` gating; `TestCosts_R3_AC*` |
-| `R4` | `costs.Aggregate`, `costs.Format` (grouping, sorting, `Models` tie-break, `M`/`K` threshold, cost markers, space collapse, footer notes, `Zone`/`view.MachineZone()`); `TestCosts_R4_AC*` |
-| `R5` | `internal/cli/costs.go` (`register(...)`, `Roles: []string{anyone}`, flags, `Wrong`/`Refuse`, zero `caller()`/Herdr calls); `TestCosts_R5_AC*` |
-| `NFR1` | Go standard library only (`go.mod` zero `require`), `gofmt`, `go vet`, `GOOS=darwin go build`, `-race`, injected `Options.Zone` (zero `time.Sleep`) |
-| `NFR2` | Read-only `os.Open` via `sessions.ReadUsage`, zero writes/locks/network/subprocesses; `TestCosts_R1_AC7_`, `R5.AC2`, `R5.AC5` |
-| `NFR3` | Graceful skipping of unreadable dirs/files and corrupt/non-object JSONL lines; `TestCosts_R1_AC5_`, `R1.AC6` |
-| `NFR4` | Exact table/unit/rounding/footer parity with `scripts/session-costs.py` and deterministic sorting/model tie-breaking; `TestCosts_R2_AC*`, `R3.AC*`, `R4.AC*` |
-| `C1` | Merged `command-registration` and `agent-session-tracing` (`f47e527`); consumes `register(...)` and `internal/telemetry/sessions` without editing M, X, or S files |
+| `R3` | `costs.ParseSince`, `c.given("since")` check in `internal/cli/costs.go`, `sessions.ReadUsage` and `sessions.ReadAttributed` `Since` and Claude `Started` gating; `TestCosts_R3_AC*` |
+| `R4` | `costs.Aggregate`, `costs.Format` (unchanged default 14-column report when `--by` is omitted: grouping, sorting, `Models` tie-break, `M`/`K` threshold, cost markers, space collapse, footer notes, `Zone`/`view.MachineZone()`); `TestCosts_R4_AC*` |
+| `R5` | `internal/cli/costs.go` (`register(...)`, `Roles: []string{anyone}`, flags including `--by`, `Wrong`/`Refuse`, zero `caller()`/Herdr calls); `TestCosts_R5_AC*` |
+| `R6` | `internal/costs/breakdown.go` (`ParseDimensions`, `ReadAttributed`, `ComputeCoverage`, `BuildBreakdown`, `SortBreakdownRows`, `FormatBreakdown`), `internal/cli/costs.go` (`--by` dispatch); `TestCosts_R6_AC*` and `TestCosts_E2E_VerifyFactory` |
+| `NFR1` | Go standard library only (`go.mod` zero `require`), `gofmt`, `go vet`, `GOOS=darwin go build`, `-race`, injected `Zone` (zero `time.Sleep`) |
+| `NFR2` | Read-only `os.Open`/`os.ReadFile` via `sessions.ReadUsage`, `sessions.ReadAttributed`, `lifecycle.PhaseResolver`, and `inspectContextFile`; zero writes/locks/network/subprocesses/cursor mutations; `TestCosts_R1_AC7_`, `R5.AC2`, `R5.AC5`, `R6.AC1` |
+| `NFR3` | Graceful skipping of unreadable dirs/files, corrupt/non-object JSONL lines, and absent/empty/unreadable `board/events.jsonl` or `team.tsv`; `TestCosts_R1_AC5_`, `R1.AC6`, `R6.AC6` |
+| `NFR4` | Unchanged default 14-column output (`internal/costs/costs.go` untouched) and deterministic breakdown sorting/reconciliation (`SortBreakdownRows` with quantized `math.Round(normalizeZero(cost)*1e9)` cost keys); `TestCosts_R2_AC*`, `R3.AC*`, `R4.AC*`, `R6.AC7` |
+| `NFR5` | Independent breakdown reconciliation against round totals via A's `ReadAttributed`, `(mixed)` distinct from `(round)`/`(none)`/`(unassigned)`/`(unknown)` and from unknown `?`/`+`, zero fabricated Claude Code per-response prices, offline without telemetry; `TestCosts_R6_AC*`, `TestCosts_E2E_VerifyFactory` |
+| `C1` | Depends on `command-registration`, `agent-session-tracing`, `factory-metrics-and-lifecycle` (item A, refreshed at `356c1c0` / merge `1c9364f`), and `.agents/skills/verify-factory/` (item V, merged at `8fef342`); consumes `register(...)`, `sessions.ReadAttributed`, `lifecycle.PhaseResolver`, and `verify-factory.sh` without editing A or V files |
 | `C2` | Standard library only (`go.mod` zero `require`); no committed binary |
 | `C3` | `HOME` and `CLAUDE_CONFIG_DIR` only, shared with `agent-session-tracing` |
 | `C4` | Synthetic JSONL fixtures in `t.TempDir()`, no real sessions, paths, secrets, hosts, or vendors |
 | `C5` | `gofmt`, `go vet`, `go test -race`, `tests/lint.sh`; full `tests/run.sh` at integration |
-| `C6` | Legacy `scripts/session-costs.py`, `tests/session-costs.test.sh`, docs, roles, templates, and `CHANGELOG.md` left untouched |
+| `C6` | `internal/telemetry/*`, `internal/tools/*`, `SKILL.md`, `README.md`, `references/`, roles, templates, and `CHANGELOG.md` left untouched; `internal/costs/breakdown.go` exports `ReadAttributed`, `AttributedInput`, `ContextStatus`, `Coverage`, `SortBreakdownRows`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, and `FormatTokenFooter` for `review-rework` (item R) |
 
 ### Shared files
 
-Queue integration order: `M -> X -> S -> L -> H -> C -> V -> D -> E -> R` (`A` already merged).
+Queue dependency and merge order for `cost-breakdown`: `V -> A -> C -> R` (with `T` file-disjoint from `A`, `C`, and `R`).
 
-- **`internal/cli/`**: M (`command-registration`, merged first), X (`otel-core-and-exporter`), S (`agent-session-tracing`, merged into C at `f47e527`), L, H, and V each add their own command/wiring file. C adds ONLY `internal/cli/costs.go` and `internal/cli/costs_test.go`, editing zero files of M, X, S, L, H, or V.
-- **Role help outputs (`factory --help`, `factory help <role>`)**: M's `TestCommandRegistration_060Contract` and `TestCommands_R11_AC5_OnlyWhatTheRoleMayRun` automatically admit post-0.6.0 commands registered via `register(...)` without editing `help_test.go` or `testdata/0.6.0/`. `costs` appears alphabetically alongside other post-0.6.0 commands (`telemetry export`, `telemetry status`, etc.) for all six roles (`anyone`), leaving every 0.6.0 command help output unchanged.
-- **`internal/telemetry/sessions/`**: owned by S (merged before C). C imports `DiscoverFolders`, `DiscoverFiles`, and `ReadUsage` without modifying any file of S.
-- **`scripts/session-costs.py`, `tests/session-costs.test.sh`, `SKILL.md`, `README.md`, `references/`, roles, templates, `CHANGELOG.md`**: untouched by C (`C6`). D (`otel-docs-and-integration-tests`, after X, S, L, H) updates telemetry command docs; E (`telemetry-out`, after X, S, L, H, C, D) removes `scripts/session-costs.py` and `tests/session-costs.test.sh` and points guides/templates at `bin/factory costs`; R (`release-0-7-0`, last) writes `0.7.0` and `CHANGELOG.md`.
+- **Owned exclusively by C (`cost-breakdown`)**:
+  - `.walden/specs/factory-costs/*`
+  - `internal/costs/breakdown.go` *(new)* and `internal/costs/breakdown_test.go` *(new)* (`internal/costs/costs.go` and `internal/costs/costs_test.go` stay untouched)
+  - `internal/cli/costs.go` and `internal/cli/costs_test.go`
+- **Consumed read-only from A (`cost-attribution`, merged before C at `72be88a` and refreshed to `356c1c0` at `1c9364f`)**:
+  - `internal/telemetry/sessions/attribution.go` (`ReadAttributed`, `ReadAttributedOptions`, `AttributedReport`, `AttributedSession`, `AttributedResponse`, `DimensionAttribution`, `AttributionNone`/`AttributionValue`/`AttributionMixed`) and `internal/telemetry/sessions/discover.go` (`DiscoverFolders`, `DiscoverFiles`, `ReadUsage`, `DiscoverOptions`, `UsageSummary`, `ReadUsageOptions`)
+  - `internal/telemetry/lifecycle/sample.go` (`PhaseResolver`)
+  - Zero edits to any file under `internal/telemetry/`. Zero contract changes requested from A.
+- **Consumed read-only from V (`verify-factory`, merged before C at `8fef342`)**:
+  - `.agents/skills/verify-factory/scripts/verify-factory.sh` (used by `TestCosts_E2E_VerifyFactory` via `launch`, `doctor`, `exec`, `exec --allow-loopback-otel`, `cleanup`). Zero edits to `.agents/skills/verify-factory/`.
+- **Zero overlap with T (`tool-efficiency`)**: T owns `internal/tools/*` and `internal/cli/tools*.go`; C never touches them.
+- **Exposed for R (`review-rework`, merged after C)**: R imports `internal/costs` (`internal/costs/breakdown.go`: `ReadAttributed`, `AttributedInput`, `FileStatus`, `ContextStatus`, `Coverage`, `ComputeCoverage`, `BucketKind`, `BreakdownRow`, `SortBreakdownRows`, `FormatBreakdownCost`, `FormatCoverageLine`, `FormatMissingCostNote`, `FormatTokenFooter`; and `internal/costs/costs.go`: `Options`, `ErrNoSessions`, `ParseSince`, `ResolvePaths`, `ExpandTilde`) inside its own `internal/rework/*` and `internal/cli/rework*.go` packages without editing any file of C.
+- **Role help outputs (`factory --help`, `factory help <role>`)**: `costs` is a post-0.6.0 command (`Order: 0`), so adding `--by` to its `Usage` and `Flags` keeps `internal/cli/testdata/0.6.0/` and `TestCommandRegistration_060Contract` untouched.
+- **Documentation (`SKILL.md`, `README.md`, `references/`, roles, templates, `CHANGELOG.md`)**: untouched by C (`C6`); gathered once at delivery.
