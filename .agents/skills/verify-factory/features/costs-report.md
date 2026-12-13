@@ -21,7 +21,8 @@ Preconditions:
 
 - Scratch round is launched with `verify-factory.sh launch --worktree <worktree> --scratch <scratch>`.
 - `verify-factory.sh doctor --scratch <scratch>` exits `0` with `doctor=OK`.
-- Synthetic pi sessions are placed in `<scratch>/fixtures/pi-sessions/<encoded-round-path>/` and synthetic Claude Code sessions are placed in `<scratch>/fixtures/claude-projects/<encoded-round-path>/` matching `<scratch>/round`.
+- Synthetic pi sessions live under `<scratch>/fixtures/pi-sessions/<pi-encoded-round-path>/`, where `<pi-encoded-round-path>` trims leading and trailing `/` from the resolved `<scratch>/round` path, replaces `/` with `-`, and wraps the result in `--` (for example, `/tmp/vf-scratch/round` becomes `--tmp-vf-scratch-round--`).
+- Synthetic Claude Code sessions live under `<scratch>/fixtures/claude-projects/<claude-encoded-round-path>/`, where `<claude-encoded-round-path>` replaces every character outside `[A-Za-z0-9-]` with `-` (for example, `/tmp/vf-scratch/round` becomes `-tmp-vf-scratch-round`).
 - Telemetry is disabled (`OTEL_EXPORTER_OTLP_ENDPOINT` unset).
 
 - **Run default report on synthetic fixtures.** Run `verify-factory.sh exec --scratch <scratch> -- bin/factory costs --cwd <scratch>/round --pi-sessions <scratch>/fixtures/pi-sessions --claude-projects <scratch>/fixtures/claude-projects`. Exit code is `0` and stdout prints the Markdown table with expected agent rows and total USD matching the synthetic fixtures.
@@ -32,5 +33,5 @@ Preconditions:
 ## Gotchas
 
 - Never point `--pi-sessions` or `--claude-projects` at `~/.pi/agent/sessions` or `~/.claude/projects` during verification; personal session history belongs to the operator and makes proofs non-reproducible.
-- Encode `<scratch>/round` using the real resolved path (`pwd -P`) when creating synthetic pi and Claude Code project directory names, especially on macOS where `/var` links to `/private/var`.
+- Encode `<scratch>/round` using the real resolved path (`pwd -P`) with the right rule for each CLI: pi uses `--<trimmed-path-with-/-as->--` (`--tmp-vf-scratch-round--`), and Claude Code replaces every non-`[A-Za-z0-9-]` character with `-` (`-tmp-vf-scratch-round`). This matters especially on macOS where `/var` links to `/private/var`.
 - Do not pass `--allow-loopback-otel` when proving offline `costs` behavior; keep telemetry scrubbed and off.

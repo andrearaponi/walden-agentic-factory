@@ -7,10 +7,16 @@
 set -uo pipefail
 
 SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+SCRATCH_SENTINEL=".verify-factory-scratch"
 
 die() {
 	printf 'verify-factory: %s\n' "$*" >&2
 	exit 1
+}
+
+require_opt_arg() {
+	local sub=$1 opt=$2 count=$3
+	[ "$count" -ge 2 ] || die "$sub: $opt requires a value"
 }
 
 usage() {
@@ -52,14 +58,105 @@ assert_not_inside() {
 	esac
 }
 
-validate_loopback_endpoint() {
+assert_safe_scratch_root() {
+	local target=$1
+	local rt
+	rt=$(resolve_path_for_guard "$target")
+	if [ "$rt" = "/" ]; then
+		die "refusing to use / as scratch directory"
+	fi
+	if [ -n "${HOME:-}" ]; then
+		local rh
+		rh=$(resolve_path_for_guard "$HOME")
+		if [ "$rt" = "$rh" ] || [ "$rt" = "$HOME" ]; then
+			die "refusing to use HOME ($rt) as scratch directory"
+		fi
+	fi
+}
+
+validate_scratch_for_launch() {
+	local scratch=$1 worktree=$2
+	assert_safe_scratch_root "$scratch"
+
+	local rs rw
+	rs=$(resolve_path_for_guard "$scratch")
+	rw=$(resolve_path_for_guard "$worktree")
+	if [ "$rs" = "$rw" ]; then
+		die "scratch directory ($rs) must not equal worktree ($rw)"
+	fi
+	case "$rs" in
+		"$rw"/*)
+			die "scratch directory ($rs) must not be inside worktree ($rw)"
+			;;
+	esac
+	case "$rw" in
+		"$rs"/*)
+			die "scratch directory ($rs) must not contain worktree ($rw)"
+			;;
+	esac
+
+	if [ -e "$scratch" ]; then
+		[ -d "$scratch" ] || die "scratch path exists and is not a directory: $scratch"
+		if [ ! -f "$scratch/$SCRATCH_SENTINEL" ]; then
+			local entries
+			entries=$(ls -A "$scratch" 2>/dev/null || true)
+			if [ -n "$entries" ]; then
+				die "refusing to use existing non-empty directory as scratch (missing $SCRATCH_SENTINEL): $scratch"
+			fi
+		fi
+	fi
+}
+
+is_loopback_endpoint() {
 	local ep=$1
 	[ -n "$ep" ] || return 0
-	python3 -B - "$ep" <<'PY' || die "OTEL_EXPORTER_OTLP_ENDPOINT must use a loopback host (127.0.0.1, localhost, or ::1), got: $ep"
+	python3 -B - "$ep" <<'PY'
 import sys
 from urllib.parse import urlsplit
 host = urlsplit(sys.argv[1]).hostname
 sys.exit(0 if host in ("127.0.0.1", "localhost", "::1") else 1)
+PY
+}
+
+validate_loopback_endpoint() {
+	local ep=$1
+	if ! is_loopback_endpoint "$ep"; then
+		die "OTEL_EXPORTER_OTLP_ENDPOINT must use a loopback host (127.0.0.1, localhost, or ::1), got: $ep"
+	fi
+}
+
+# read_factory_env_setting mirrors internal/round/round.go Folder.Setting:
+# last matching KEY= assignment with shell-style quote trimming and no $VAR expansion.
+read_factory_env_setting() {
+	python3 -B - "$1" "$2" <<'PY'
+import os, sys
+
+path, key = sys.argv[1], sys.argv[2]
+if not os.path.isfile(path):
+    sys.exit(0)
+
+prefix = key + "="
+value = ""
+with open(path, "r", encoding="utf-8", errors="replace") as f:
+    for line in f:
+        line = line.rstrip("\n")
+        stripped = line.lstrip(" \t")
+        if not stripped.startswith(prefix):
+            continue
+        rest = stripped[len(prefix):]
+        if rest and rest[0] in ('"', "'"):
+            q = rest[0]
+            end = rest.find(q, 1)
+            value = rest[1:end] if end >= 0 else ""
+        else:
+            cut = len(rest)
+            for ch in (" ", "\t", "\r", "#"):
+                idx = rest.find(ch)
+                if 0 <= idx < cut:
+                    cut = idx
+            value = rest[:cut]
+
+sys.stdout.write(value)
 PY
 }
 
@@ -137,7 +234,9 @@ STATE_DIR=${VERIFY_FAKE_HERDR_DIR:?VERIFY_FAKE_HERDR_DIR is not set}
 exec python3 -B - "$STATE_DIR" "$@" <<'PY'
 import json
 import os
+import signal
 import sys
+import time
 
 state_dir = sys.argv[1]
 args = sys.argv[2:]
@@ -215,14 +314,16 @@ if group == "agent" and cmd == "wait":
     if not until or cur.get("agent_status") in until:
         print(json.dumps({"result": {"agent": cur}}))
         sys.exit(0)
-    import signal, time
+    parent_pid = os.getppid()
     def _stop(_sig, _frame):
         sys.exit(143)
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     deadline = time.monotonic() + (timeout_ms / 1000.0)
     while time.monotonic() < deadline:
-        time.sleep(min(0.2, max(0.01, deadline - time.monotonic())))
+        time.sleep(min(0.1, max(0.01, deadline - time.monotonic())))
+        if os.getppid() != parent_pid or not os.path.isdir(state_dir) or not os.path.isfile(state_path):
+            sys.exit(0)
         latest = load_state().get("agents", {}).get(name)
         if latest is None:
             err("agent_not_found", f"agent {name} not found")
@@ -365,10 +466,10 @@ cmd_launch() {
 	local worktree="" scratch="" prefix="" round_name="" with_repo=0
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--worktree) worktree=${2:-}; shift 2 ;;
-			--scratch) scratch=${2:-}; shift 2 ;;
-			--prefix) prefix=${2:-}; shift 2 ;;
-			--round) round_name=${2:-}; shift 2 ;;
+			--worktree) require_opt_arg launch "$1" "$#"; worktree=$2; shift 2 ;;
+			--scratch) require_opt_arg launch "$1" "$#"; scratch=$2; shift 2 ;;
+			--prefix) require_opt_arg launch "$1" "$#"; prefix=$2; shift 2 ;;
+			--round) require_opt_arg launch "$1" "$#"; round_name=$2; shift 2 ;;
 			--with-repo) with_repo=1; shift ;;
 			-h|--help) usage; exit 0 ;;
 			*) die "launch: unknown option: $1" ;;
@@ -381,6 +482,8 @@ cmd_launch() {
 	[ -d "$worktree/cmd/factory" ] || die "launch: $worktree has no cmd/factory"
 	[ -f "$worktree/SKILL.md" ] || die "launch: $worktree has no SKILL.md"
 
+	validate_scratch_for_launch "$scratch" "$worktree"
+
 	if [ -z "$prefix" ]; then
 		local suffix
 		suffix=$(printf '%s' "$$" | awk '{ s = $0; n = length(s); print (n > 6 ? substr(s, n - 5) : s) }')
@@ -392,6 +495,7 @@ cmd_launch() {
 
 	mkdir -p "$scratch" || die "launch: cannot create scratch dir: $scratch"
 	scratch=$(resolve_existing_dir "$scratch")
+	printf 'verify-factory-scratch\n' > "$scratch/$SCRATCH_SENTINEL" || die "launch: cannot write scratch sentinel"
 	mkdir -p "$scratch/bin" "$scratch/fake-bin" "$scratch/fake-herdr" "$scratch/locks"
 
 	local binary="$scratch/bin/factory"
@@ -403,16 +507,18 @@ cmd_launch() {
 	local product="$scratch/product"
 	local round="$scratch/round"
 
-	env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
+	env -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
 		-u OTEL_EXPORTER_OTLP_TIMEOUT -u OTEL_SERVICE_NAME -u OTEL_RESOURCE_ATTRIBUTES \
-		-u OTEL_SDK_DISABLED -u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
+		-u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
+		OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_SDK_DISABLED="true" \
 		FACTORY_NOTIFY_SILENT=1 \
 		"$binary" init --new-product "$product" --skill "$worktree" > "$scratch/init-product.out" 2>&1 \
 		|| die "launch: factory init --new-product failed: $(cat "$scratch/init-product.out")"
 
-	env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
+	env -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
 		-u OTEL_EXPORTER_OTLP_TIMEOUT -u OTEL_SERVICE_NAME -u OTEL_RESOURCE_ATTRIBUTES \
-		-u OTEL_SDK_DISABLED -u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
+		-u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
+		OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_SDK_DISABLED="true" \
 		FACTORY_NOTIFY_SILENT=1 \
 		"$binary" init "$round" --product "$product" --name "$round_name" --prefix "$prefix" --skill "$worktree" > "$scratch/init-round.out" 2>&1 \
 		|| die "launch: factory init round failed: $(cat "$scratch/init-round.out")"
@@ -487,7 +593,7 @@ cmd_doctor() {
 	local scratch="" allow_loopback=0
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--scratch) scratch=${2:-}; shift 2 ;;
+			--scratch) require_opt_arg doctor "$1" "$#"; scratch=$2; shift 2 ;;
 			--allow-loopback-otel) allow_loopback=1; shift ;;
 			-h|--help) usage; exit 0 ;;
 			*) die "doctor: unknown option: $1" ;;
@@ -504,6 +610,7 @@ cmd_doctor() {
 		failures=$((failures + 1))
 	}
 
+	[ -f "$scratch/$SCRATCH_SENTINEL" ] || check_fail "scratch sentinel missing: $scratch/$SCRATCH_SENTINEL"
 	[ -x "$BINARY" ] || check_fail "built binary missing or not executable: $BINARY"
 	[ -x "$ROUND_BINARY" ] || check_fail "round binary missing or not executable: $ROUND_BINARY"
 
@@ -554,22 +661,32 @@ cmd_doctor() {
 		check_fail "fake herdr is not first on PATH (resolved: ${resolved_herdr:-none})"
 	fi
 
-	if ! grep -q "^LOCK_DIR=\"$LOCK_DIR\"$" "$ROUND/factory.env"; then
-		check_fail "factory.env LOCK_DIR does not point to scratch lock dir $LOCK_DIR"
+	local effective_lock_dir
+	effective_lock_dir=$(read_factory_env_setting "$ROUND/factory.env" "LOCK_DIR")
+	if [ "$effective_lock_dir" != "$LOCK_DIR" ]; then
+		check_fail "factory.env effective LOCK_DIR is '$effective_lock_dir', expected '$LOCK_DIR'"
 	fi
 
 	local env_otel="${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
 	local file_otel=""
-	file_otel=$(sed -n 's/^OTEL_EXPORTER_OTLP_ENDPOINT=//p' "$ROUND/factory.env" | tail -n 1 | tr -d '"'\''')
+	file_otel=$(read_factory_env_setting "$ROUND/factory.env" "OTEL_EXPORTER_OTLP_ENDPOINT")
 	local tel_mode="disabled"
 	if [ -n "$file_otel" ]; then
-		validate_loopback_endpoint "$file_otel"
-		tel_mode="loopback-file:$file_otel"
+		if is_loopback_endpoint "$file_otel"; then
+			tel_mode="loopback-file:$file_otel"
+		else
+			check_fail "factory.env OTEL_EXPORTER_OTLP_ENDPOINT is not loopback: $file_otel"
+			tel_mode="invalid-file:$file_otel"
+		fi
 	fi
 	if [ -n "$env_otel" ]; then
 		if [ "$allow_loopback" -eq 1 ]; then
-			validate_loopback_endpoint "$env_otel"
-			tel_mode="loopback:$env_otel"
+			if is_loopback_endpoint "$env_otel"; then
+				tel_mode="loopback:$env_otel"
+			else
+				check_fail "OTEL_EXPORTER_OTLP_ENDPOINT is not loopback: $env_otel"
+				tel_mode="invalid-env:$env_otel"
+			fi
 		else
 			tel_mode="scrubbed-on-exec"
 		fi
@@ -666,8 +783,8 @@ cmd_exec() {
 	local scratch="" as_actor="" allow_loopback=0
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--scratch) scratch=${2:-}; shift 2 ;;
-			--as) as_actor=${2:-}; shift 2 ;;
+			--scratch) require_opt_arg exec "$1" "$#"; scratch=$2; shift 2 ;;
+			--as) require_opt_arg exec "$1" "$#"; as_actor=$2; shift 2 ;;
 			--allow-loopback-otel) allow_loopback=1; shift ;;
 			--) shift; break ;;
 			-h|--help) usage; exit 0 ;;
@@ -687,7 +804,13 @@ cmd_exec() {
 
 	local base_path=$PATH
 	if [ "$allow_loopback" -eq 1 ]; then
-		validate_loopback_endpoint "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+		local effective_otel=""
+		if [ "${OTEL_EXPORTER_OTLP_ENDPOINT+x}" = "x" ]; then
+			effective_otel=$OTEL_EXPORTER_OTLP_ENDPOINT
+		else
+			effective_otel=$(read_factory_env_setting "$ROUND/factory.env" "OTEL_EXPORTER_OTLP_ENDPOINT")
+		fi
+		validate_loopback_endpoint "$effective_otel"
 		(
 			cd "$ROUND" || exit 1
 			export PATH="$FAKE_BIN:$base_path"
@@ -708,9 +831,11 @@ cmd_exec() {
 	else
 		(
 			cd "$ROUND" || exit 1
-			unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
+			unset OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
 				OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES \
-				OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE
+				FACTORY_OTEL_CAPTURE
+			export OTEL_EXPORTER_OTLP_ENDPOINT=""
+			export OTEL_SDK_DISABLED="true"
 			export PATH="$FAKE_BIN:$base_path"
 			export VERIFY_FAKE_HERDR_DIR="$FAKE_HERDR_DIR"
 			export HERDR_ENV=1
@@ -729,43 +854,84 @@ cmd_exec() {
 	fi
 }
 
+pid_matches_needle() {
+	local pid=$1 needle=$2
+	local proc_args
+	proc_args=$(ps -p "$pid" -o args= 2>/dev/null || true)
+	[ -n "$proc_args" ] && grep -Fq "$needle" <<< "$proc_args"
+}
+
 stop_recorded_pid() {
-	local pid=$1 label=$2
+	local pid=$1 label=$2 expected_needle=$3
 	[ -n "$pid" ] || return 0
+	[ -n "$expected_needle" ] || return 0
 	case "$pid" in
 		*[!0-9]*) return 0 ;;
 	esac
 	if ! kill -0 "$pid" 2>/dev/null; then
 		return 0
 	fi
+	if ! pid_matches_needle "$pid" "$expected_needle"; then
+		return 0
+	fi
 	kill -TERM "$pid" 2>/dev/null || true
 	local i=0
 	while [ "$i" -lt 40 ]; do
-		if ! kill -0 "$pid" 2>/dev/null; then
+		if ! kill -0 "$pid" 2>/dev/null || ! pid_matches_needle "$pid" "$expected_needle"; then
 			return 0
 		fi
 		sleep 0.05
 		i=$((i + 1))
 	done
-	kill -KILL "$pid" 2>/dev/null || true
-	sleep 0.05
-	if kill -0 "$pid" 2>/dev/null; then
-		die "cleanup: $label pid $pid survived SIGKILL"
+	if pid_matches_needle "$pid" "$expected_needle"; then
+		kill -KILL "$pid" 2>/dev/null || true
+		sleep 0.05
+		if kill -0 "$pid" 2>/dev/null && pid_matches_needle "$pid" "$expected_needle"; then
+			die "cleanup: $label pid $pid survived SIGKILL"
+		fi
 	fi
+}
+
+stop_scratch_fake_herdr() {
+	local needle=$1
+	local pids pid
+	pids=$(python3 -B - "$needle" <<'PY'
+import os, subprocess, sys
+needle = sys.argv[1]
+self_pids = {os.getpid(), os.getppid()}
+out = subprocess.check_output(["ps", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
+for line in out.splitlines():
+    parts = line.strip().split(None, 1)
+    if len(parts) != 2:
+        continue
+    try:
+        pid = int(parts[0])
+    except ValueError:
+        continue
+    if pid in self_pids:
+        continue
+    if needle in parts[1]:
+        print(pid)
+PY
+)
+	for pid in $pids; do
+		stop_recorded_pid "$pid" "fake-herdr" "$needle"
+	done
 }
 
 cmd_cleanup() {
 	local scratch="" evidence=""
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--scratch) scratch=${2:-}; shift 2 ;;
-			--evidence) evidence=${2:-}; shift 2 ;;
+			--scratch) require_opt_arg cleanup "$1" "$#"; scratch=$2; shift 2 ;;
+			--evidence) require_opt_arg cleanup "$1" "$#"; evidence=$2; shift 2 ;;
 			-h|--help) usage; exit 0 ;;
 			*) die "cleanup: unknown option: $1" ;;
 		esac
 	done
 
 	[ -n "$scratch" ] || die "cleanup: --scratch is required"
+	assert_safe_scratch_root "$scratch"
 	if [ -n "$evidence" ]; then
 		assert_not_inside "$evidence" "$scratch" "evidence directory"
 	fi
@@ -777,6 +943,9 @@ cmd_cleanup() {
 
 	local abs_scratch
 	abs_scratch=$(resolve_existing_dir "$scratch")
+	[ -f "$abs_scratch/$SCRATCH_SENTINEL" ] \
+		|| die "cleanup: refusing to remove $abs_scratch (missing $SCRATCH_SENTINEL sentinel)"
+
 	local round="$abs_scratch/round"
 	local fake_bin="$abs_scratch/fake-bin"
 	local fake_herdr="$abs_scratch/fake-herdr"
@@ -789,12 +958,15 @@ cmd_cleanup() {
 		daemon_pid=$(tr -d ' \t\r\n' < "$round/state/telemetry/daemon.pid")
 	fi
 
+	local base_path=$PATH
 	if [ -x "$round/bin/factory" ]; then
 		(
-			unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
+			unset OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
 				OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES \
-				OTEL_SDK_DISABLED FACTORY_OTEL_CAPTURE HERDR_PANE_ID
-			export PATH="$fake_bin:$PATH"
+				FACTORY_OTEL_CAPTURE HERDR_PANE_ID
+			export OTEL_EXPORTER_OTLP_ENDPOINT=""
+			export OTEL_SDK_DISABLED="true"
+			export PATH="$fake_bin:$base_path"
 			export VERIFY_FAKE_HERDR_DIR="$fake_herdr"
 			export HERDR_ENV=1
 			export FACTORY_NOTIFY_SILENT=1
@@ -803,8 +975,9 @@ cmd_cleanup() {
 		)
 	fi
 
-	stop_recorded_pid "$serve_pid" "serve"
-	stop_recorded_pid "$daemon_pid" "telemetry-daemon"
+	stop_recorded_pid "$serve_pid" "serve" "$round/bin/factory"
+	stop_recorded_pid "$daemon_pid" "telemetry-daemon" "$round/bin/factory"
+	stop_scratch_fake_herdr "$fake_herdr"
 
 	# Confirm no surviving process still runs the scratch binary or fake herdr.
 	local survivors
@@ -862,6 +1035,13 @@ drive_round_lifecycle() {
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory agents up --dry-run \
 		|| die "drive(round-lifecycle): agents up --dry-run failed"
 
+	# Assert dry-run created no panes or serve process and did not start agents.
+	[ ! -e "$ROUND/state/panes.tsv" ] || die "drive(round-lifecycle): dry-run created state/panes.tsv"
+	[ ! -e "$ROUND/state/serve.pid" ] || die "drive(round-lifecycle): dry-run created state/serve.pid"
+	if [ -f "$FAKE_HERDR_DIR/calls.log" ] && grep -Eq '^herdr (tab create|agent start)' "$FAKE_HERDR_DIR/calls.log"; then
+		die "drive(round-lifecycle): dry-run invoked tab create or agent start in fake herdr"
+	fi
+
 	capture_step "$evidence/agents-up.txt" \
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory agents up \
 		|| die "drive(round-lifecycle): agents up failed"
@@ -882,9 +1062,21 @@ drive_round_lifecycle() {
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory status \
 		|| die "drive(round-lifecycle): status failed"
 
-	capture_step "$evidence/status.json" \
-		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory status --json \
+	# Keep status.json as pure valid JSON and assert format 1.
+	"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory status --json \
+		> "$evidence/status.json" 2> "$evidence/status-json.stderr" \
 		|| die "drive(round-lifecycle): status --json failed"
+	python3 -B - "$evidence/status.json" "$PREFIX" <<'PY' \
+		|| die "drive(round-lifecycle): status.json failed format 1 validation"
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+prefix = sys.argv[2]
+assert data.get("format") == 1, f"expected format 1, got {data.get('format')}"
+names = {a.get("name") for a in data.get("agents", [])}
+for role in ("orchestrator", "spec", "implementer", "reviewer"):
+    want = f"{prefix}-{role}"
+    assert want in names, f"missing {want} in status.json agents: {sorted(names)}"
+PY
 
 	# Verify full prefixed agent names appear in agents list and status output.
 	local role
@@ -905,6 +1097,10 @@ drive_round_lifecycle() {
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory agents list \
 		|| die "drive(round-lifecycle): agents list after remove failed"
 
+	if ! grep -Eq "^${PREFIX}-reviewer[[:space:]]+reviewer[[:space:]]+pi[[:space:]]+-[[:space:]]+off$" "$evidence/agents-list-after-remove.txt"; then
+		die "drive(round-lifecycle): expected ${PREFIX}-reviewer to appear as off with pane - after remove"
+	fi
+
 	capture_step "$evidence/close.txt" \
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory close \
 		|| die "drive(round-lifecycle): close failed"
@@ -913,7 +1109,11 @@ drive_round_lifecycle() {
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory status \
 		|| die "drive(round-lifecycle): status after close failed"
 
-	# Verify close wrote product archive and stopped serve.
+	if ! grep -Fq "serve: not running" "$evidence/status-after-close.txt"; then
+		die "drive(round-lifecycle): expected 'serve: not running' in status-after-close.txt"
+	fi
+
+	# Verify close wrote product archive, cleared .open-rounds, and stopped serve.
 	[ -f "$ROUND/state/closed" ] || die "drive(round-lifecycle): missing state/closed"
 	local archive_dir=""
 	archive_dir=$(sed -n 's/^kept: //p' "$ROUND/state/closed" | head -n 1)
@@ -922,6 +1122,10 @@ drive_round_lifecycle() {
 	[ -f "$archive_dir/RETRO.md" ] || die "drive(round-lifecycle): missing archived RETRO.md"
 	[ -f "$archive_dir/numbers.txt" ] || die "drive(round-lifecycle): missing archived numbers.txt"
 	[ -f "$archive_dir/.round" ] || die "drive(round-lifecycle): missing archived .round"
+
+	if [ -f "$PRODUCT/.open-rounds" ] && grep -Fq "$ROUND" "$PRODUCT/.open-rounds"; then
+		die "drive(round-lifecycle): closed round still listed in $PRODUCT/.open-rounds"
+	fi
 
 	if [ -n "$serve_pid" ] && kill -0 "$serve_pid" 2>/dev/null; then
 		die "drive(round-lifecycle): serve pid $serve_pid is still alive after close"
@@ -1031,13 +1235,13 @@ cmd_session() {
 	local worktree="" evidence="" scratch="" prefix="" round_name="" feature="round-lifecycle" drive_script="" with_repo=0 allow_loopback=0
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--worktree) worktree=${2:-}; shift 2 ;;
-			--evidence) evidence=${2:-}; shift 2 ;;
-			--scratch) scratch=${2:-}; shift 2 ;;
-			--prefix) prefix=${2:-}; shift 2 ;;
-			--round) round_name=${2:-}; shift 2 ;;
-			--feature) feature=${2:-}; shift 2 ;;
-			--drive) drive_script=${2:-}; shift 2 ;;
+			--worktree) require_opt_arg session "$1" "$#"; worktree=$2; shift 2 ;;
+			--evidence) require_opt_arg session "$1" "$#"; evidence=$2; shift 2 ;;
+			--scratch) require_opt_arg session "$1" "$#"; scratch=$2; shift 2 ;;
+			--prefix) require_opt_arg session "$1" "$#"; prefix=$2; shift 2 ;;
+			--round) require_opt_arg session "$1" "$#"; round_name=$2; shift 2 ;;
+			--feature) require_opt_arg session "$1" "$#"; feature=$2; shift 2 ;;
+			--drive) require_opt_arg session "$1" "$#"; drive_script=$2; shift 2 ;;
 			--with-repo) with_repo=1; shift ;;
 			--allow-loopback-otel) allow_loopback=1; shift ;;
 			-h|--help) usage; exit 0 ;;
@@ -1048,12 +1252,22 @@ cmd_session() {
 	[ -n "$worktree" ] || die "session: --worktree is required"
 	[ -n "$evidence" ] || die "session: --evidence is required"
 
-	if [ -z "$scratch" ]; then
-		scratch=$(mktemp -d "${TMPDIR:-/tmp}/verify-factory.XXXXXX") || die "session: mktemp failed"
-	else
+	# Validate worktree, scratch, and evidence BEFORE creating scratch or registering EXIT cleanup.
+	worktree=$(resolve_existing_dir "$worktree")
+	[ -d "$worktree/cmd/factory" ] || die "session: $worktree has no cmd/factory"
+	[ -f "$worktree/SKILL.md" ] || die "session: $worktree has no SKILL.md"
+
+	if [ -n "$scratch" ]; then
+		validate_scratch_for_launch "$scratch" "$worktree"
+		assert_not_inside "$evidence" "$scratch" "evidence directory"
 		mkdir -p "$scratch" || die "session: cannot create scratch dir: $scratch"
+	else
+		scratch=$(mktemp -d "${TMPDIR:-/tmp}/verify-factory.XXXXXX") || die "session: mktemp failed"
+		assert_not_inside "$evidence" "$scratch" "evidence directory"
 	fi
 	scratch=$(resolve_existing_dir "$scratch")
+	printf 'verify-factory-scratch\n' > "$scratch/$SCRATCH_SENTINEL" || die "session: cannot write scratch sentinel"
+
 	mkdir -p "$evidence" || die "session: cannot create evidence dir: $evidence"
 	evidence=$(resolve_existing_dir "$evidence")
 	assert_not_inside "$evidence" "$scratch" "evidence directory"
@@ -1062,12 +1276,12 @@ cmd_session() {
 		with_repo=1
 	fi
 
-	# Always clean up scratch on exit, even if launch, doctor, or drive fails.
+	# Always clean up validated scratch on exit, even if launch, doctor, or drive fails.
 	SESSION_CLEANED=0
 	SESSION_SCRATCH=$scratch
 	SESSION_EVIDENCE=$evidence
 	session_on_exit() {
-		if [ "${SESSION_CLEANED:-0}" -eq 0 ] && [ -n "${SESSION_SCRATCH:-}" ] && [ -e "$SESSION_SCRATCH" ]; then
+		if [ "${SESSION_CLEANED:-0}" -eq 0 ] && [ -n "${SESSION_SCRATCH:-}" ] && [ -f "$SESSION_SCRATCH/$SCRATCH_SENTINEL" ]; then
 			"$SCRIPT_PATH" cleanup --scratch "$SESSION_SCRATCH" --evidence "${SESSION_EVIDENCE:-}" >/dev/null 2>&1 || true
 		fi
 	}
