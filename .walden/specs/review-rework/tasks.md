@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-14T18:49:56Z
-last_modified: 2026-12-14T18:49:56Z
+last_modified: 2026-12-14T18:58:57Z
 approved_fingerprint: sha256:de72c48a9d7b526eb191a1d4ba61891e827f35acff495dc994263655fe48022c
 source_design_approved_at: 2026-12-14T18:09:46Z
 source_design_fingerprint: sha256:ba133c2004474d7e81b42dfde91f3351e36210cf1a35f92edbc8de33aec05b58
@@ -217,7 +217,7 @@ Conventions for all tasks below:
       expect_output: ", 0 failed"
       covers: ["NFR1", "C2", "C5", "C6"]
 
-- [ ] 5. Wire signed rounding-difference notes into `rework.Format` and add unit tests (`internal/rework/report.go`, `internal/rework/report_test.go`) (revision `rework-rounding`)
+- [x] 5. Wire signed rounding-difference notes into `rework.Format` and add unit tests (`internal/rework/report.go`, `internal/rework/report_test.go`) (revision `rework-rounding`)
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR2`, `NFR4`, `C1`, `C6`
   - Design: Architecture ("Revision `rework-rounding` (2026-12-14): outside-the-table signed rounding notes"), Options Considered (6, 7), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R4.AC1`–`R4.AC3`, `R4.AC5`–`R4.AC10`), Shared files
   - Notes: Prerequisite: merge C's completed implementation (`internal/costs/rounding.go`) into this worktree via `git merge --no-ff`. Leave `internal/costs/*`, `internal/cli/costs*.go`, `internal/rework/history.go`, `rework.Read`, `rework.Build`, and `internal/cli/rework.go` completely untouched (`C6`). In `internal/rework/report.go#Format`:
@@ -257,7 +257,7 @@ Conventions for all tasks below:
       expect_output: "internal/rework rounding regression: pass"
       covers: ["NFR1", "NFR2", "C1", "C6"]
 
-- [ ] 6. Prove rendered CLI rework rounding notes with an independent `math/big.Rat` decimal oracle, `costs --by item` reconciliation, read-only/offline guarantees, and tree hygiene (`internal/cli/rework_test.go`) (revision `rework-rounding`)
+- [x] 6. Prove rendered CLI rework rounding notes with an independent `math/big.Rat` decimal oracle, `costs --by item` reconciliation, read-only/offline guarantees, and tree hygiene (`internal/cli/rework_test.go`) (revision `rework-rounding`)
   - Requirements: `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `NFR1`, `NFR2`, `NFR4`, `C2`, `C4`, `C5`, `C6`
   - Design: Verification Plan, Testability Matrix (`R4.AC5`–`R4.AC10`), Shared files
   - Notes: Leave `internal/cli/rework.go`, `internal/costs/*`, and `internal/cli/costs*.go` untouched (`C6`). Add `TestRework_R4_AC5_CLIRoundingOracleAndReconciliation` (end-to-end built-binary CLI proof) in `internal/cli/rework_test.go` building `./cmd/factory` into `t.TempDir()`, clearing ambient `OTEL_*`/`CLAUDE_CONFIG_DIR`/proxy env (`NO_PROXY=127.0.0.1`), and verifying every rendered `bin/factory rework` stdout string with a standalone `math/big.Rat` decimal oracle defined inside `rework_test.go` (parsing `## By category` and `## By item` Markdown tables, `Total` rows, and outside-the-table `Rounding difference in ...` lines separating `row`/`rows` from `column`/`columns`, without calling any symbol in `internal/costs/rounding.go`; failing with a diagnostic naming `columns First pass` when vertical column diffs are missing on the dual-axis item-`Round` scenario). Exercise every required case on synthetic fixtures written under `t.TempDir()` (zero dependency on any prior round's files):
@@ -279,7 +279,7 @@ Conventions for all tasks below:
       covers: ["NFR1", "C2", "C5", "C6"]
       timeout: 5m
 
-- [ ] 7. Verify proof sensitivity of `## By category` and dual-axis `## By item` rounding tests in a disposable copy (revision `rework-rounding`)
+- [x] 7. Verify proof sensitivity of `## By category` and dual-axis `## By item` rounding tests in a disposable copy (revision `rework-rounding`)
   - Requirements: `R4.AC5`, `R4.AC6`, `R4.AC7`, `NFR4`
   - Design: Verification Plan, Testability Matrix (`R4.AC5`–`R4.AC7`)
   - Notes: Portable read-only negative-control check before the first code review: copies `go.mod`, `skill.go`, `SKILL.md`, `cmd`, and `internal` into a temporary directory outside the worktree (leaving the worktree byte-identical), runs with `GOWORK=off`, confirms baseline `--- PASS: <Test>` and that baseline output does not already contain the expected diagnostic string for each named test, and applies three single-literal UTF-8 mutations to `internal/rework/report.go` verifying each named test fails at its expected behavioral assertion: (1) `[]int{3, 4, 5, 6, 8}` -> `[]int{3, 4, 5, 6}` fails `TestRework_R4_AC5_ByCategoryVerticalRoundingNotes` (`## By category` cost column dropped, diagnostic mentions `Known cost (est.)`); (2) `[]int{1, 2, 3, 4, 5, 6, 7},` -> `nil,` fails `TestRework_R4_AC6_ByItemHorizontalRoundingNotes` (`## By item` horizontal axis dropped, diagnostic mentions `rows Round`); (3) `[]int{1, 2, 3, 4, 5, 6, 7, 9},` -> `nil,` fails `TestRework_R4_AC5_CLIRoundingOracleAndReconciliation` (`## By item` vertical axis dropped, diagnostic mentions `columns First pass`).

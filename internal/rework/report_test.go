@@ -2,6 +2,7 @@ package rework
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -1483,5 +1484,722 @@ func TestRework_R4_AC4_CoverageMissingCostNoteAndFooter(t *testing.T) {
 	}
 	if strings.Contains(mdFull, "session(s) are not in the cost") {
 		t.Fatalf("fully costed run must omit missing-cost paragraph:\n%s", mdFull)
+	}
+}
+
+func reworkSection(t *testing.T, md, heading string) string {
+	t.Helper()
+	idx := strings.Index(md, heading+"\n")
+	if idx < 0 {
+		t.Fatalf("section %q not found in:\n%s", heading, md)
+	}
+	rest := md[idx+len(heading)+1:]
+	end := len(rest)
+	for _, marker := range []string{"\n## By ", "\nCoverage: "} {
+		if i := strings.Index(rest, marker); i >= 0 && i < end {
+			end = i
+		}
+	}
+	return rest[:end]
+}
+
+func reworkEventsWithRoundItem() string {
+	return strings.Join([]string{
+		`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"test-r11","version":"0.8.0"},"text":""}`,
+		`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"Round","ref":null,"data":{"title":"Item Round","kind":"feature","feature":"feat-r","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/round","branch":"round","base":"main"}]},"text":""}`,
+		`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Item Y","kind":"feature","feature":"feat-y","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/ui","branch":"ui","base":"main"}]},"text":""}`,
+		`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+		`{"seq":5,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"Round","ref":null,"data":{"step":"implementation","commits":{"repo":"111aaaa"}},"text":""}`,
+		`{"seq":6,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+		`{"seq":7,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"Round","ref":null,"data":{"round":1,"on":"code","commits":{"repo":"111aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"a.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+		`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+		`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"impl1","type":"step.done","item":"Round","ref":null,"data":{"step":"fixes","commits":{"repo":"111bbbb"}},"text":""}`,
+		`{"seq":10,"at":"2026-12-13T10:05:30.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+		`{"seq":11,"at":"2026-12-13T10:06:30.000Z","actor":"impl1","type":"step.done","item":"Y","ref":null,"data":{"step":"implementation","commits":{"repo":"222aaaa"}},"text":""}`,
+	}, "\n") + "\n"
+}
+
+func assertItemTableMatchesCosts(t *testing.T, in *costs.AttributedInput, rep *Report) {
+	t.Helper()
+	cb := costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})
+	cRows := cb.Tables[0].Rows
+	if len(cRows) != len(rep.Items) {
+		t.Fatalf("costs --by item rows (%d) != rework Items (%d)", len(cRows), len(rep.Items))
+	}
+	for i := range cRows {
+		if cRows[i].Label != rep.Items[i].Label ||
+			cRows[i].UnknownSessions != rep.Items[i].UnknownSessions ||
+			costs.FormatBreakdownCost(cRows[i].HasKnownCost, cRows[i].Cost, cRows[i].UnknownSessions) !=
+				costs.FormatBreakdownCost(rep.Items[i].HasKnownCost, rep.Items[i].Cost, rep.Items[i].UnknownSessions) {
+			t.Fatalf("row[%d] diverges from costs --by item: costs=%+v rework=%+v", i, cRows[i], rep.Items[i])
+		}
+	}
+	if cb.Tables[0].Total.UnknownSessions != rep.ItemTotal.UnknownSessions ||
+		costs.FormatBreakdownCost(cb.Tables[0].Total.HasKnownCost, cb.Tables[0].Total.Cost, cb.Tables[0].Total.UnknownSessions) !=
+			costs.FormatBreakdownCost(rep.ItemTotal.HasKnownCost, rep.ItemTotal.Cost, rep.ItemTotal.UnknownSessions) {
+		t.Fatalf("Total diverges from costs --by item: costs=%+v rework=%+v", cb.Tables[0].Total, rep.ItemTotal)
+	}
+}
+
+func TestRework_R4_AC5_ByCategoryVerticalRoundingNotes(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	h := FoldHistory([]byte(standardReworkEvents()))
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+
+	for _, tc := range []struct {
+		name     string
+		costEach float64
+		wantDiff string
+	}{
+		{"pos_014", 0.014, "+0.01"},
+		{"neg_016", 0.016, "-0.01"},
+	} {
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(tc.costEach * 2),
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 499940, CacheWrite: 140, CacheRead: 160, Input: 140, Cost: floatPtr(tc.costEach)},
+						{Item: "X", Timestamp: &tFix, Output: 499940, CacheWrite: 140, CacheRead: 160, Input: 140, Cost: floatPtr(tc.costEach)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, h))
+		catSec := reworkSection(t, md, "## By category")
+
+		wantNote := fmt.Sprintf(
+			"Rounding difference in ## By category (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
+			tc.wantDiff,
+		)
+		if !strings.Contains(catSec, "\n"+wantNote) {
+			t.Fatalf("%s: missing expected By category note:\nwant: %s\ngot:\n%s", tc.name, wantNote, catSec)
+		}
+		if strings.Contains(catSec, "\nNote:") {
+			t.Fatalf("%s: rounding note must not start with Note::\n%s", tc.name, catSec)
+		}
+		if !strings.Contains(catSec, "| Total | 2 | 0 | 999.9K | 0.3K | 0.3K | 0.3K | 0 | 0.03 |") {
+			t.Fatalf("%s: authoritative Total cell altered:\n%s", tc.name, catSec)
+		}
+		for _, line := range strings.Split(catSec, "\n") {
+			if strings.HasPrefix(line, "| ") && strings.Contains(strings.ToLower(line), "rounding") {
+				t.Fatalf("%s: unexpected rounding row inside table: %q", tc.name, line)
+			}
+		}
+	}
+}
+
+func TestRework_R4_AC6_ByItemHorizontalRoundingNotes(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+
+	t.Run("item_x_pos_and_neg", func(t *testing.T) {
+		t.Parallel()
+		h := FoldHistory([]byte(standardReworkEvents()))
+		for _, tc := range []struct {
+			name     string
+			costEach float64
+			wantDiff string
+		}{
+			{"pos", 0.014, "+0.01"},
+			{"neg", 0.016, "-0.01"},
+		} {
+			in := &costs.AttributedInput{
+				Sessions: []sessions.AttributedSession{
+					{
+						Kind:  "pi",
+						Agent: "impl1",
+						Cost:  floatPtr(tc.costEach * 2),
+						Responses: []sessions.AttributedResponse{
+							{Item: "X", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(tc.costEach)},
+							{Item: "X", Timestamp: &tFix, Output: 1000, Cost: floatPtr(tc.costEach)},
+						},
+					},
+				},
+			}
+			in.Coverage = costs.ComputeCoverage(in.Sessions)
+			rep := Build(in, h)
+			assertItemTableMatchesCosts(t, in, rep)
+			itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+			wantNote := fmt.Sprintf(
+				"Rounding difference in ## By item (displayed total minus sum of displayed known values): rows X %s, Total %s.",
+				tc.wantDiff, tc.wantDiff,
+			)
+			if !strings.Contains(itemSec, "\n"+wantNote) {
+				t.Fatalf("%s: missing expected note:\nwant: %s\ngot:\n%s", tc.name, wantNote, itemSec)
+			}
+			if !strings.Contains(itemSec, "| 0 | 0.03 |") {
+				t.Fatalf("%s: item total altered:\n%s", tc.name, itemSec)
+			}
+		}
+	})
+
+	t.Run("item_id_colliding_with_header", func(t *testing.T) {
+		t.Parallel()
+		h := FoldHistory([]byte(reworkEventsWithRoundItem()))
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(0.028),
+					Responses: []sessions.AttributedResponse{
+						{Item: "Round", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "Round", Timestamp: &tFix, Output: 1000, Cost: floatPtr(0.014)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		rep := Build(in, h)
+		assertItemTableMatchesCosts(t, in, rep)
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows Round +0.01, Total +0.01."
+		if !strings.Contains(itemSec, "\n"+wantNote) {
+			t.Fatalf("missing expected horizontal note with rows Round:\nwant: %s\ngot:\n%s", wantNote, itemSec)
+		}
+	})
+
+	t.Run("mixed_bucket_horizontal", func(t *testing.T) {
+		t.Parallel()
+		h := FoldHistory([]byte(standardReworkEvents()))
+		tY := mustTime(t, "2026-12-13T10:06:00.000Z")
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:     "claude",
+					Agent:    "impl1",
+					Cost:     floatPtr(0.014),
+					ItemAttr: sessions.DimensionAttribution{Class: sessions.AttributionMixed},
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000},
+						{Item: "Y", Timestamp: &tY, Output: 1000},
+					},
+				},
+				{
+					Kind:     "claude",
+					Agent:    "impl1",
+					Cost:     floatPtr(0.014),
+					ItemAttr: sessions.DimensionAttribution{Class: sessions.AttributionMixed},
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000},
+						{Item: "X", Timestamp: &tFix, Output: 1000},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		rep := Build(in, h)
+		assertItemTableMatchesCosts(t, in, rep)
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows (mixed) +0.01, Total +0.01."
+		if !strings.Contains(itemSec, "\n"+wantNote) {
+			t.Fatalf("missing expected (mixed) horizontal note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
+		}
+	})
+
+	t.Run("synthetic_all_seven_categories", func(t *testing.T) {
+		t.Parallel()
+		// Every one of the 7 categories appears in two rows (including row (round)),
+		// so dropping any single index from []int{1, 2, 3, 4, 5, 6, 7} shifts +0.01 to +0.02.
+		rowLabels := []string{"A1", "A2", "A3", "A4", "(round)", "A5", "A6"}
+		items := make([]ItemRow, 0, len(allItemColumns))
+		tot := ItemRow{Label: "Total", Categories: map[Category]CostCell{}, HasKnownCost: true}
+		for i := 0; i < len(allItemColumns); i++ {
+			c1 := allItemColumns[i]
+			c2 := allItemColumns[(i+1)%len(allItemColumns)]
+			row := ItemRow{
+				Label:        rowLabels[i],
+				HasKnownCost: true,
+				Cost:         0.028,
+				Categories: map[Category]CostCell{
+					c1: {HasKnownCost: true, Cost: 0.014},
+					c2: {HasKnownCost: true, Cost: 0.014},
+				},
+			}
+			items = append(items, row)
+			tot.Cost += 0.028
+			t1 := tot.Categories[c1]
+			t1.HasKnownCost = true
+			t1.Cost += 0.014
+			tot.Categories[c1] = t1
+			t2 := tot.Categories[c2]
+			t2.HasKnownCost = true
+			t2.Cost += 0.014
+			tot.Categories[c2] = t2
+		}
+		rep := &Report{
+			Items:     items,
+			ItemTotal: tot,
+			Coverage:  costs.Coverage{TotalSessions: 1, CostedSessions: 1},
+		}
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantPrefix := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows A1 +0.01, A2 +0.01, A3 +0.01, A4 +0.01, (round) +0.01, A5 +0.01, A6 +0.01"
+		if !strings.Contains(itemSec, "\n"+wantPrefix) {
+			t.Fatalf("synthetic 7-category horizontal note mismatch:\nwant prefix: %s\ngot:\n%s", wantPrefix, itemSec)
+		}
+	})
+}
+
+func TestRework_R4_AC7_ByItemVerticalAndDualAxisRoundingNotes(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+	tY := mustTime(t, "2026-12-13T10:06:00.000Z")
+	tRound := mustTime(t, "2026-12-13T10:00:05.000Z")
+
+	// (a) X and Y both in First pass: 0.014 (+0.01) and 0.016 (-0.01).
+	hStd := FoldHistory([]byte(standardReworkEvents()))
+	for _, tc := range []struct {
+		name     string
+		costEach float64
+		wantDiff string
+	}{
+		{"pos", 0.014, "+0.01"},
+		{"neg", 0.016, "-0.01"},
+	} {
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(tc.costEach * 2),
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(tc.costEach)},
+						{Item: "Y", Timestamp: &tY, Output: 1000, Cost: floatPtr(tc.costEach)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		rep := Build(in, hStd)
+		assertItemTableMatchesCosts(t, in, rep)
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantNote := fmt.Sprintf(
+			"Rounding difference in ## By item (displayed total minus sum of displayed known values): columns First pass %s, Known cost (est.) %s.",
+			tc.wantDiff, tc.wantDiff,
+		)
+		if !strings.Contains(itemSec, "\n"+wantNote) {
+			t.Fatalf("(a) %s missing expected note:\nwant: %s\ngot:\n%s", tc.name, wantNote, itemSec)
+		}
+	}
+
+	// (b) X First pass 0.014 + Y Fixes (code review) 0.014 -> row Total +0.01; column Known cost (est.) +0.01.
+	{
+		hXY := FoldHistory([]byte(strings.Join([]string{
+			`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"test-b","version":"0.8.0"},"text":""}`,
+			`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"X","kind":"feature","feature":"fx","source":"p","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
+			`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Y","kind":"feature","feature":"fy","source":"p","worktrees":[{"repo":"r","path":"wt/r/y","branch":"y","base":"main"}]},"text":""}`,
+			`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			`{"seq":5,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+			`{"seq":6,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+			`{"seq":7,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"Y","ref":null,"data":{"round":1,"on":"code","commits":{"r":"222aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"b.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+			`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+			`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"impl1","type":"step.done","item":"Y","ref":null,"data":{"step":"fixes","commits":{"r":"333aaaa"}},"text":""}`,
+		}, "\n") + "\n"))
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(0.028),
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "Y", Timestamp: &tFix, Output: 1000, Cost: floatPtr(0.014)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		rep := Build(in, hXY)
+		assertItemTableMatchesCosts(t, in, rep)
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): row Total +0.01; column Known cost (est.) +0.01."
+		if !strings.Contains(itemSec, "\n"+wantNote) {
+			t.Fatalf("(b) missing expected dual-axis note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
+		}
+	}
+
+	// (c) Dual-axis collision with item ID "Round" + Y + (round).
+	{
+		hRound := FoldHistory([]byte(reworkEventsWithRoundItem()))
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(0.056),
+					Responses: []sessions.AttributedResponse{
+						{Item: "", Timestamp: &tRound, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "Round", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "Round", Timestamp: &tFix, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "Y", Timestamp: &tY, Output: 1000, Cost: floatPtr(0.014)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		rep := Build(in, hRound)
+		assertItemTableMatchesCosts(t, in, rep)
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows Round +0.01, Total +0.01; columns First pass +0.01, Known cost (est.) +0.01."
+		if !strings.Contains(itemSec, "\n"+wantNote) {
+			t.Fatalf("(c) missing expected dual-axis Round collision note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
+		}
+	}
+
+	// (d) Direct synthetic &Report{} exercising all 8 vertical cost columns simultaneously.
+	// 3 rows each with 0.014 in all 7 categories: every category col has 0.03 vs 0.04 (+0.01),
+	// and Known cost (est.) has 0.10*3=0.30 vs 0.294->0.29 (-0.01).
+	{
+		makeRow := func(label string) ItemRow {
+			cats := make(map[Category]CostCell, len(allItemColumns))
+			for _, c := range allItemColumns {
+				cats[c] = CostCell{HasKnownCost: true, Cost: 0.014}
+			}
+			return ItemRow{Label: label, Categories: cats, HasKnownCost: true, Cost: 7 * 0.014}
+		}
+		totCats := make(map[Category]CostCell, len(allItemColumns))
+		for _, c := range allItemColumns {
+			totCats[c] = CostCell{HasKnownCost: true, Cost: 3 * 0.014}
+		}
+		rep := &Report{
+			Items:     []ItemRow{makeRow("A"), makeRow("B"), makeRow("C")},
+			ItemTotal: ItemRow{Label: "Total", Categories: totCats, HasKnownCost: true, Cost: 21 * 0.014},
+			Coverage:  costs.Coverage{TotalSessions: 1, CostedSessions: 1},
+		}
+		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
+		wantCols := "columns First pass +0.01, Fixes (round 0) +0.01, Fixes (code review) +0.01, Follow-up review +0.01, Round +0.01, Unclassified +0.01, Mixed +0.01, Known cost (est.) -0.01."
+		if !strings.Contains(itemSec, wantCols) {
+			t.Fatalf("(d) synthetic 8-column vertical note mismatch:\nwant substring: %s\ngot:\n%s", wantCols, itemSec)
+		}
+	}
+}
+
+func TestRework_R4_AC8_OmitZeroRoundingDifferences(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	h := FoldHistory([]byte(standardReworkEvents()))
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+
+	// Exact sum 0.25 + 0.05 and all-zero 0.00 + 0.00 -> zero rounding notes on both tables.
+	for _, tc := range []struct {
+		name   string
+		c1, c2 float64
+		tok    int64
+	}{
+		{"exact_025_005", 0.25, 0.05, 1000},
+		{"all_zero", 0.00, 0.00, 0},
+	} {
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind:  "pi",
+					Agent: "impl1",
+					Cost:  floatPtr(tc.c1 + tc.c2),
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: tc.tok, Cost: floatPtr(tc.c1)},
+						{Item: "X", Timestamp: &tFix, Output: tc.tok, Cost: floatPtr(tc.c2)},
+					},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, h))
+		if strings.Contains(md, "Rounding difference") {
+			t.Fatalf("%s expected zero rounding notes:\n%s", tc.name, md)
+		}
+	}
+
+	// Asymmetric: token diff only in ## By category, exact cost -> note on ## By category only, none on ## By item.
+	inAsym := &costs.AttributedInput{
+		Sessions: []sessions.AttributedSession{
+			{
+				Kind:  "pi",
+				Agent: "impl1",
+				Cost:  floatPtr(0.30),
+				Responses: []sessions.AttributedResponse{
+					{Item: "X", Timestamp: &tImpl, Output: 140, Cost: floatPtr(0.25)},
+					{Item: "X", Timestamp: &tFix, Output: 140, Cost: floatPtr(0.05)},
+				},
+			},
+		},
+	}
+	inAsym.Coverage = costs.ComputeCoverage(inAsym.Sessions)
+	mdAsym := formatMarkdown(t, Build(inAsym, h))
+	if !strings.Contains(reworkSection(t, mdAsym, "## By category"), "column Output +0.1K.") {
+		t.Fatalf("asymmetric fixture missing By category Output note:\n%s", mdAsym)
+	}
+	if strings.Contains(reworkSection(t, mdAsym, "## By item"), "Rounding difference") {
+		t.Fatalf("asymmetric fixture must emit no By item note:\n%s", mdAsym)
+	}
+}
+
+func TestRework_R4_AC9_UnknownPartialSpecialBucketsAndSince(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	h := FoldHistory([]byte(standardReworkEvents()))
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+
+	// (a) Unknown-only ? run: zero cost rounding notes on either table, By category token diff preserved.
+	{
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind: "claude", Agent: "impl1", Cost: nil, HasCostState: false,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tImpl, Output: 140}},
+				},
+				{
+					Kind: "claude", Agent: "impl1", Cost: nil, HasCostState: false,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tFix, Output: 140}},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, h))
+		catSec := reworkSection(t, md, "## By category")
+		itemSec := reworkSection(t, md, "## By item")
+		if !strings.Contains(catSec, "column Output +0.1K.") {
+			t.Fatalf("(a) expected By category Output +0.1K note:\n%s", catSec)
+		}
+		if strings.Contains(catSec, "Known cost (est.) +") || strings.Contains(catSec, "Known cost (est.) -") {
+			t.Fatalf("(a) unknown-only By category must omit cost note:\n%s", catSec)
+		}
+		if strings.Contains(itemSec, "Rounding difference") {
+			t.Fatalf("(a) unknown-only By item must omit cost note:\n%s", itemSec)
+		}
+	}
+
+	// (b) --since fixture: X has 0.01 + (0.014 pi + open Claude) in First pass, 0.01 (0.014 pi) in Fixes (code review),
+	// and ? (closed pre-since Claude) in Follow-up review -> Total 0.03 +.
+	{
+		hFollow := FoldHistory([]byte(strings.Join([]string{
+			`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"test-since","version":"0.8.0"},"text":""}`,
+			`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"X","kind":"feature","feature":"fx","source":"p","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
+			`{"seq":3,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			`{"seq":4,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+			`{"seq":5,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+			`{"seq":6,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"X","ref":null,"data":{"round":1,"on":"code","commits":{"r":"111aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"a.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+			`{"seq":7,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+			`{"seq":8,"at":"2026-12-13T10:05:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"fixes","commits":{"r":"222aaaa"}},"text":""}`,
+			`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"rev1","step":"delta","on":"code"},"text":""}`,
+		}, "\n") + "\n"))
+		tDelta := mustTime(t, "2026-12-13T10:05:20.000Z")
+		in := &costs.AttributedInput{
+			Since: true,
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind: "pi", Agent: "impl1", Cost: floatPtr(0.028),
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(0.014)},
+						{Item: "X", Timestamp: &tFix, Output: 1000, Cost: floatPtr(0.014)},
+					},
+				},
+				{
+					Kind: "claude", Agent: "impl1", Cost: nil, HasCostState: false,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tImpl, Output: 1000}},
+				},
+				{
+					Kind: "claude", Agent: "rev1", Cost: nil, HasCostState: true,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tDelta, Output: 1000}},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, hFollow))
+		for _, want := range []string{
+			"| X | 0.01 + | 0.00 | 0.01 | ? | 0.00 | 0.00 | 0.00 | 2 | 0.03 + |",
+			"Rounding difference in ## By category (displayed total minus sum of displayed known values): column Known cost (est.) +0.01.",
+			"Rounding difference in ## By item (displayed total minus sum of displayed known values): rows X +0.01, Total +0.01.",
+			"Coverage: 1/3 included sessions costed (2 unknown: 1 open without cost-state, 1 started before --since).",
+			"+ 2 session(s) are not in the cost:",
+		} {
+			if !strings.Contains(md, want) {
+				t.Fatalf("(b) missing %q:\n%s", want, md)
+			}
+		}
+	}
+
+	// (c) 0.30 + and ? totaling 0.30 + -> omits cost rounding note.
+	{
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind: "pi", Agent: "impl1", Cost: floatPtr(0.30),
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tImpl, Output: 1000, Cost: floatPtr(0.30)}},
+				},
+				{
+					Kind: "claude", Agent: "impl1", Cost: nil, HasCostState: false,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tImpl, Output: 1000}},
+				},
+				{
+					Kind: "claude", Agent: "impl1", Cost: nil, HasCostState: false,
+					ItemAttr:  sessions.DimensionAttribution{Class: sessions.AttributionValue, Value: "X"},
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tFix, Output: 1000}},
+				},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, h))
+		if strings.Contains(md, "Rounding difference") {
+			t.Fatalf("(c) expected zero rounding notes:\n%s", md)
+		}
+	}
+
+	// (d) (round) 0.014 + (mixed) 0.014 totaling 0.03 (+0.01), and
+	// (round) 0.014 + (unclassified) 0.014 (wrong holder on X) + (mixed) 0.014 totaling 0.04 (+0.01).
+	{
+		tRound := mustTime(t, "2026-12-13T10:00:05.000Z")
+		inRM := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{
+					Kind: "pi", Agent: "orch", Cost: floatPtr(0.014),
+					Responses: []sessions.AttributedResponse{{Item: "", Timestamp: &tRound, Output: 1000, Cost: floatPtr(0.014)}},
+				},
+				{
+					Kind: "claude", Agent: "impl1", Cost: floatPtr(0.014),
+					ItemAttr: sessions.DimensionAttribution{Class: sessions.AttributionMixed},
+					Responses: []sessions.AttributedResponse{
+						{Item: "X", Timestamp: &tImpl, Output: 1000},
+						{Item: "X", Timestamp: &tFix, Output: 1000},
+					},
+				},
+			},
+		}
+		inRM.Coverage = costs.ComputeCoverage(inRM.Sessions)
+		mdRM := formatMarkdown(t, Build(inRM, h))
+		if !strings.Contains(mdRM, "Rounding difference in ## By category (displayed total minus sum of displayed known values): column Known cost (est.) +0.01.") ||
+			!strings.Contains(mdRM, "Rounding difference in ## By item (displayed total minus sum of displayed known values): row Total +0.01; column Known cost (est.) +0.01.") {
+			t.Fatalf("(d) (round)+(mixed) unexpected notes:\n%s", mdRM)
+		}
+
+		inRUM := &costs.AttributedInput{
+			Sessions: append([]sessions.AttributedSession{
+				{
+					Kind: "pi", Agent: "orch", Cost: floatPtr(0.014), // wrong holder on X -> (unclassified)
+					Responses: []sessions.AttributedResponse{{Item: "X", Timestamp: &tFix, Output: 1000, Cost: floatPtr(0.014)}},
+				},
+			}, inRM.Sessions...),
+		}
+		inRUM.Coverage = costs.ComputeCoverage(inRUM.Sessions)
+		mdRUM := formatMarkdown(t, Build(inRUM, h))
+		if !strings.Contains(mdRUM, "| (unclassified) |") ||
+			!strings.Contains(mdRUM, "| Total | 4 | 0 | 4.0K | 0.0K | 0.0K | 0.0K | 0 | 0.04 |") ||
+			!strings.Contains(mdRUM, "Rounding difference in ## By category (displayed total minus sum of displayed known values): column Known cost (est.) +0.01.") ||
+			!strings.Contains(mdRUM, "Rounding difference in ## By item (displayed total minus sum of displayed known values): row Total +0.01; column Known cost (est.) +0.01.") {
+			t.Fatalf("(d) (round)+(unclassified)+(mixed) unexpected output:\n%s", mdRUM)
+		}
+	}
+
+	// (e) Synthetic zero-row &Report{} and all-? table emit zero spurious notes.
+	{
+		mdZero := formatMarkdown(t, &Report{})
+		if strings.Contains(mdZero, "Rounding difference") {
+			t.Fatalf("(e) empty &Report{} emitted spurious note:\n%s", mdZero)
+		}
+		allQ := &Report{
+			Categories:    []CategoryRow{{Category: CatFirstPass, UnknownSessions: 1}},
+			CategoryTotal: CategoryRow{Category: Category("Total"), UnknownSessions: 1},
+			Items: []ItemRow{{
+				Label: "X", UnknownSessions: 1,
+				Categories: map[Category]CostCell{CatFirstPass: {UnknownSessions: 1}},
+			}},
+			ItemTotal: ItemRow{
+				Label: "Total", UnknownSessions: 1,
+				Categories: map[Category]CostCell{CatFirstPass: {UnknownSessions: 1}},
+			},
+			Coverage: costs.Coverage{TotalSessions: 1, UnknownSessions: 1, OpenWithoutCostState: 1},
+		}
+		mdQ := formatMarkdown(t, allQ)
+		if strings.Contains(mdQ, "Rounding difference") {
+			t.Fatalf("(e) all-? synthetic table emitted spurious note:\n%s", mdQ)
+		}
+	}
+}
+
+func TestRework_R4_AC10_KMBoundaryTokenRounding(t *testing.T) {
+	t.Parallel()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	h := FoldHistory([]byte(standardReworkEvents()))
+	tImpl := mustTime(t, "2026-12-13T10:02:00.000Z")
+	tFix := mustTime(t, "2026-12-13T10:04:30.000Z")
+	tRound := mustTime(t, "2026-12-13T10:00:05.000Z")
+
+	cases := []struct {
+		name      string
+		resps     []sessions.AttributedResponse
+		wantTotal string
+		wantNote  string
+	}{
+		{
+			name: "999880_k_plus_01",
+			resps: []sessions.AttributedResponse{
+				{Item: "X", Timestamp: &tImpl, Output: 499940, Cost: floatPtr(0.10)},
+				{Item: "X", Timestamp: &tFix, Output: 499940, Cost: floatPtr(0.10)},
+			},
+			wantTotal: "999.9K",
+			wantNote:  "Rounding difference in ## By category (displayed total minus sum of displayed known values): column Output +0.1K.",
+		},
+		{
+			name: "999999_k_zero_omitted",
+			resps: []sessions.AttributedResponse{
+				{Item: "X", Timestamp: &tImpl, Output: 499940, Cost: floatPtr(0.10)},
+				{Item: "X", Timestamp: &tFix, Output: 500059, Cost: floatPtr(0.10)},
+			},
+			wantTotal: "1000.0K",
+			wantNote:  "",
+		},
+		{
+			name: "1002000_m_plus_001",
+			resps: []sessions.AttributedResponse{
+				{Item: "X", Timestamp: &tImpl, Output: 334000, Cost: floatPtr(0.10)},
+				{Item: "X", Timestamp: &tFix, Output: 334000, Cost: floatPtr(0.10)},
+				{Item: "", Timestamp: &tRound, Output: 334000, Cost: floatPtr(0.10)},
+			},
+			wantTotal: "1.00M",
+			wantNote:  "Rounding difference in ## By category (displayed total minus sum of displayed known values): column Output +0.01M.",
+		},
+	}
+
+	for _, tc := range cases {
+		in := &costs.AttributedInput{
+			Sessions: []sessions.AttributedSession{
+				{Kind: "pi", Agent: "impl1", Cost: floatPtr(0.10 * float64(len(tc.resps))), Responses: tc.resps},
+			},
+		}
+		in.Coverage = costs.ComputeCoverage(in.Sessions)
+		md := formatMarkdown(t, Build(in, h))
+		catSec := reworkSection(t, md, "## By category")
+		if !strings.Contains(catSec, fmt.Sprintf("| Total | %d | 0 | %s |", len(tc.resps), tc.wantTotal)) {
+			t.Fatalf("%s missing expected Total output %q:\n%s", tc.name, tc.wantTotal, catSec)
+		}
+		if tc.wantNote == "" {
+			if strings.Contains(catSec, "Rounding difference") {
+				t.Fatalf("%s expected no rounding note:\n%s", tc.name, catSec)
+			}
+		} else if !strings.Contains(catSec, "\n"+tc.wantNote) {
+			t.Fatalf("%s missing expected note:\nwant: %s\ngot:\n%s", tc.name, tc.wantNote, catSec)
+		}
 	}
 }
