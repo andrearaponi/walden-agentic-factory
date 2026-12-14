@@ -469,6 +469,12 @@ func TestStatus_R4_AC14_PendingPostResumeAges(t *testing.T) {
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("post-resume pending lines =\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
+
+	// Future event timestamps must clamp waiting age to 0 min (never negative).
+	nowClamp := time.Date(2026, 12, 14, 11, 44, 0, 0, time.UTC)
+	if got := waitingMinutes(nowClamp, nowClamp.Add(5*time.Minute)); got != 0 { // clock-bound
+		t.Fatalf("waitingMinutes(future) = %d, want 0", got)
+	}
 }
 
 func TestStatus_R4_AC15_PendingOmittedDefaultAndOperator(t *testing.T) {
@@ -588,6 +594,38 @@ func TestStatus_R4_AC16_Pending80ColumnsLongNames(t *testing.T) {
 		if !strings.Contains(joinedB, must) {
 			t.Fatalf("case (b): missing %q in:\n%s", must, joinedB)
 		}
+	}
+
+	// Case (c): 3-digit question number with 64-char item ID ("  question 100 (<64 chars>)" = 81 runes > 80)
+	// wraps to "  question 100" + "    item <item>" keeping every line <= 80 runes.
+	var bufC bytes.Buffer
+	if err := formatPendingAssistant(&bufC, &PendingAssistant{
+		State: "open",
+		Questions: []PendingQuestion{{
+			Number:  100,
+			Item:    item64,
+			AskedAt: "2026-12-14 11:06",
+			AgeMin:  14,
+		}},
+	}); err != nil {
+		t.Fatalf("case (c) formatPendingAssistant: %v", err)
+	}
+	linesC, ok := extractSection(bufC.String(), "== Pending for assistant")
+	if !ok {
+		t.Fatalf("case (c): missing pending section:\n%s", bufC.String())
+	}
+	for _, line := range append([]string{"== Pending for assistant"}, linesC...) {
+		if n := utf8.RuneCountInString(line); n > 80 {
+			t.Fatalf("case (c): line exceeds 80 runes (%d): %q", n, line)
+		}
+	}
+	wantC := []string{
+		"  question 100",
+		"    item " + item64,
+		"    2026-12-14 11:06, 14 min",
+	}
+	if !reflect.DeepEqual(linesC, wantC) {
+		t.Fatalf("case (c) lines =\n%s\nwant:\n%s", strings.Join(linesC, "\n"), strings.Join(wantC, "\n"))
 	}
 }
 

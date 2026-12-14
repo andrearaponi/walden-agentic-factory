@@ -964,7 +964,17 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 	// Fake herdr on PATH (outside factory folder) logging every invocation.
 	fakeBinDir := t.TempDir()
 	herdrLog := filepath.Join(t.TempDir(), "herdr-calls.log")
-	fakeHerdrScript := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + herdrLog + "\"\nif [ \"$1\" = \"agent\" ] && [ \"$2\" = \"list\" ]; then\n  printf '[{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\"}]\\n'\n  exit 0\nfi\nexit 0\n"
+	fakeHerdrScript := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> \"" + herdrLog + "\"\n" +
+		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"list\" ]; then\n" +
+		"  printf '{\"result\":{\"agents\":[{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\"}]}}\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"get\" ]; then\n" +
+		"  printf '{\"result\":{\"agent\":{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\",\"state_change_seq\":1}}}\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 0\n"
 	if err := os.WriteFile(filepath.Join(fakeBinDir, "herdr"), []byte(fakeHerdrScript), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1071,7 +1081,17 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 	})
 
 	// 1. Consume events with factory wait and verify factory inbox reports nothing new.
-	runBin("wait", "--limit", "1", "--factory", dir)
+	_, waitStderr := runBin("wait", "--limit", "1", "--factory", dir)
+	if waitStderr != "" {
+		t.Fatalf("wait unexpected stderr: %q", waitStderr)
+	}
+	if raw, err := os.ReadFile(herdrLog); err == nil {
+		for _, ln := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if ln != "" && ln != "agent list" && !strings.HasPrefix(ln, "agent get ") {
+				t.Fatalf("wait: unexpected fake herdr call %q", ln)
+			}
+		}
+	}
 	cursorBytes, err := os.ReadFile(filepath.Join(dir, "state", "cursors", "assistant"))
 	if err != nil || strings.TrimSpace(string(cursorBytes)) != "10" {
 		t.Fatalf("assistant cursor after wait = %q, err=%v, want 10", string(cursorBytes), err)
@@ -1100,6 +1120,9 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 		out, stderr := runBin("status", "--for", "assistant", "--factory", dir)
 		if stderr != "" {
 			t.Fatalf("run %d unexpected stderr: %q", i, stderr)
+		}
+		if strings.Contains(out, "Herdr is not reachable") || !strings.Contains(out, "idle  (free)") {
+			t.Fatalf("run %d expected live Herdr read (idle  (free)), got:\n%s", i, out)
 		}
 		sec, ok := extractCLISection(out, "== Pending for assistant")
 		if !ok {
@@ -1180,6 +1203,9 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 		out, stderr := runBin("status", "--for", "assistant", "--factory", dir)
 		if stderr != "" {
 			t.Fatalf("with-checks run %d stderr=%q", i, stderr)
+		}
+		if strings.Contains(out, "Herdr is not reachable") || !strings.Contains(out, "idle  (free)") {
+			t.Fatalf("with-checks run %d expected live Herdr read, got:\n%s", i, out)
 		}
 		if !strings.Contains(out, "  ! prod: product check notice") {
 			t.Fatalf("with-checks run %d missing product check in Attention:\n%s", i, out)
