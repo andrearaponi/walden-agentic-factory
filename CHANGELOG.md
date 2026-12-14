@@ -15,7 +15,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
-- Telemetry cost attribution for `factory.cost.usd` now exports mixed Claude Code sessions that span more than one item, or both item work and round work, on a separate `factory.cost.attribution=mixed` series without `factory.item.id` instead of charging the session total to the last response's item. Unambiguous single-item and pure-round sessions keep their existing series, reopened sessions emit only the new positive increase on the mixed series without changing earlier exported points, and `sessions.ReadAttributed` provides cursor-free offline attribution.
+- Telemetry cost attribution for `factory.cost.usd` now exports mixed Claude Code sessions that span more than one item, or both item work and round work, on a separate `factory.cost.attribution=mixed` series without `factory.item.id` instead of charging the session total to the last response's item. Unambiguous single-item and pure-round sessions keep their existing series. When a session reopens and stays on the same item, its new positive increase stays on that item. When a reopened session becomes mixed across items or with round work, earlier exported points stay unchanged and only the new positive increase goes to the `factory.cost.attribution=mixed` series. `sessions.ReadAttributed` provides cursor-free offline attribution.
 
 ## [0.8.0] - 2026-12-12
 
