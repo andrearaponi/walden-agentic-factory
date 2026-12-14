@@ -2,7 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -839,9 +842,13 @@ func TestRework_E2E_VerifyFactory(t *testing.T) {
 		}
 	}
 
-	// Reconcile Total verbatim with default bin/factory costs.
+	// Reconcile Total verbatim with default bin/factory costs, and verify reworkOut with the math/big.Rat oracle.
 	if got := parseCostsTotalCell(t, costsDefaultOut); got != "1.95" {
 		t.Fatalf("default bin/factory costs Total = %q, want \"1.95\"\n%s", got, costsDefaultOut)
+	}
+	assertReworkCLIRoundingOracle(t, "e2e-verify-factory", reworkOut)
+	if strings.Contains(reworkOut, "Rounding difference") {
+		t.Fatalf("e2e-verify-factory reworkOut expected zero rounding notes:\n%s", reworkOut)
 	}
 
 	// Verify cursors.json, board/events.jsonl, round dir, and session files stayed byte- and mtime-identical, and 0 Herdr calls.
@@ -880,5 +887,691 @@ func TestRework_E2E_VerifyFactory(t *testing.T) {
 		if err != nil || !strings.Contains(string(data), "1.95") {
 			t.Fatalf("evidence %s not preserved after cleanup: err=%v", ev, err)
 		}
+	}
+}
+
+// reworkOracleParseCell parses one rendered Markdown cell with math/big.Rat,
+// completely independent of internal/costs/rounding.go.
+func reworkOracleParseCell(raw string) (val *big.Rat, prec int, suffix string, ok bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "?" {
+		return nil, 0, "", false
+	}
+	switch {
+	case strings.HasSuffix(s, " +"):
+		s = strings.TrimSpace(strings.TrimSuffix(s, " +"))
+		prec, suffix = 2, ""
+	case strings.HasSuffix(s, "K"):
+		s = strings.TrimSuffix(s, "K")
+		prec, suffix = 1, "K"
+	case strings.HasSuffix(s, "M"):
+		s = strings.TrimSuffix(s, "M")
+		prec, suffix = 2, "M"
+	default:
+		prec, suffix = 2, ""
+	}
+	r, valid := new(big.Rat).SetString(s)
+	if !valid {
+		return nil, 0, "", false
+	}
+	return r, prec, suffix, true
+}
+
+func reworkOracleSplitRow(line string) []string {
+	trimmed := strings.TrimSpace(line)
+	trimmed = strings.TrimPrefix(trimmed, "|")
+	trimmed = strings.TrimSuffix(trimmed, "|")
+	parts := strings.Split(trimmed, "|")
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = strings.TrimSpace(p)
+	}
+	return out
+}
+
+func reworkOracleDiff(totalCell string, compCells []string) (string, bool) {
+	totRat, prec, suffix, totOK := reworkOracleParseCell(totalCell)
+	if !totOK {
+		return "", false
+	}
+	sum := new(big.Rat)
+	known := 0
+	for _, c := range compCells {
+		r, _, rSuffix, ok := reworkOracleParseCell(c)
+		if !ok {
+			continue
+		}
+		if rSuffix != suffix {
+			return "", false
+		}
+		sum.Add(sum, r)
+		known++
+	}
+	if known == 0 {
+		return "", false
+	}
+	diff := new(big.Rat).Sub(totRat, sum)
+	if diff.Sign() == 0 {
+		return "", false
+	}
+	sign := "+"
+	absDiff := new(big.Rat).Set(diff)
+	if diff.Sign() < 0 {
+		sign = "-"
+		absDiff.Neg(absDiff)
+	}
+	return fmt.Sprintf("%s%s%s", sign, absDiff.FloatString(prec), suffix), true
+}
+
+// assertReworkCLIRoundingOracle parses rendered `factory rework` stdout directly,
+// independently computes every non-zero rounding difference via math/big.Rat on
+// ## By category (vertical cols {3,4,5,6,8}) and ## By item (horizontal rows {1..7}
+// vs col 9 including Total, plus vertical cols {1..7,9}), and verifies every printed
+// outside-the-table rounding note verbatim (or its absence when all diffs are zero).
+func assertReworkCLIRoundingOracle(t *testing.T, label, stdout string) {
+	t.Helper()
+
+	type sec struct {
+		heading string
+		lines   []string
+	}
+	var sections []sec
+	var cur *sec
+	for _, line := range strings.Split(stdout, "\n") {
+		if line == "## By category" || line == "## By item" {
+			sections = append(sections, sec{heading: line})
+			cur = &sections[len(sections)-1]
+			continue
+		}
+		if strings.HasPrefix(line, "Coverage: ") {
+			cur = nil
+			continue
+		}
+		if cur != nil {
+			cur.lines = append(cur.lines, line)
+		}
+	}
+	if len(sections) != 2 || sections[0].heading != "## By category" || sections[1].heading != "## By item" {
+		t.Fatalf("%s: expected ## By category and ## By item sections, got %d:\n%s", label, len(sections), stdout)
+	}
+
+	formatAxis := func(singular, plural string, entries []string) string {
+		if len(entries) == 0 {
+			return ""
+		}
+		if len(entries) == 1 {
+			return singular + " " + entries[0]
+		}
+		return plural + " " + strings.Join(entries, ", ")
+	}
+
+	for _, s := range sections {
+		var headers []string
+		var dataRows [][]string
+		var totalRow []string
+		var notes []string
+
+		tableIdx := 0
+		for _, line := range s.lines {
+			if strings.HasPrefix(line, "| ") {
+				cells := reworkOracleSplitRow(line)
+				switch tableIdx {
+				case 0:
+					headers = cells
+				case 1:
+				default:
+					if len(cells) > 0 && cells[0] == "Total" {
+						totalRow = cells
+					} else {
+						if strings.Contains(strings.ToLower(line), "rounding") {
+							t.Fatalf("%s %s: unexpected rounding row inside table: %q", label, s.heading, line)
+						}
+						dataRows = append(dataRows, cells)
+					}
+				}
+				tableIdx++
+				continue
+			}
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "Rounding difference ") {
+				notes = append(notes, trimmed)
+			}
+			if strings.HasPrefix(trimmed, "Note:") && strings.Contains(strings.ToLower(trimmed), "rounding") {
+				t.Fatalf("%s %s: rounding note must not start with Note:: %q", label, s.heading, trimmed)
+			}
+		}
+
+		var wantRows, wantCols []string
+		if s.heading == "## By category" {
+			if len(headers) != 9 || len(totalRow) != 9 {
+				t.Fatalf("%s %s: malformed 9-col table\n%s", label, s.heading, stdout)
+			}
+			for _, col := range []int{3, 4, 5, 6, 8} {
+				comps := make([]string, 0, len(dataRows))
+				for _, r := range dataRows {
+					comps = append(comps, r[col])
+				}
+				if diff, ok := reworkOracleDiff(totalRow[col], comps); ok {
+					wantCols = append(wantCols, headers[col]+" "+diff)
+				}
+			}
+		} else {
+			if len(headers) != 10 || len(totalRow) != 10 {
+				t.Fatalf("%s %s: malformed 10-col table\n%s", label, s.heading, stdout)
+			}
+			checkRow := func(r []string) {
+				comps := make([]string, 0, 7)
+				for _, col := range []int{1, 2, 3, 4, 5, 6, 7} {
+					comps = append(comps, r[col])
+				}
+				if diff, ok := reworkOracleDiff(r[9], comps); ok {
+					wantRows = append(wantRows, r[0]+" "+diff)
+				}
+			}
+			for _, r := range dataRows {
+				checkRow(r)
+			}
+			checkRow(totalRow)
+			for _, col := range []int{1, 2, 3, 4, 5, 6, 7, 9} {
+				comps := make([]string, 0, len(dataRows))
+				for _, r := range dataRows {
+					comps = append(comps, r[col])
+				}
+				if diff, ok := reworkOracleDiff(totalRow[col], comps); ok {
+					wantCols = append(wantCols, headers[col]+" "+diff)
+				}
+			}
+		}
+
+		var axes []string
+		if a := formatAxis("row", "rows", wantRows); a != "" {
+			axes = append(axes, a)
+		}
+		if a := formatAxis("column", "columns", wantCols); a != "" {
+			axes = append(axes, a)
+		}
+
+		if len(axes) == 0 {
+			if len(notes) != 0 {
+				t.Fatalf("%s %s: expected zero rounding notes, got %v\n%s", label, s.heading, notes, stdout)
+			}
+			continue
+		}
+		wantNote := fmt.Sprintf(
+			"Rounding difference in %s (displayed total minus sum of displayed known values): %s.",
+			s.heading, strings.Join(axes, "; "),
+		)
+		if len(notes) != 1 || notes[0] != wantNote {
+			t.Fatalf("%s %s: rounding note mismatch:\ngot:  %v\nwant: [%s]\nfull stdout:\n%s",
+				label, s.heading, notes, wantNote, stdout)
+		}
+		if !strings.Contains(stdout, "|\n\n"+wantNote+"\n\n") {
+			t.Fatalf("%s %s: rounding note missing blank-line separation:\nwant: %q\nfull stdout:\n%s",
+				label, s.heading, wantNote, stdout)
+		}
+	}
+}
+
+func assertReworkMatchesCostsByItem(t *testing.T, label, reworkOut, costsByItemOut string) {
+	t.Helper()
+	rRows := parseReworkSectionRows(t, reworkOut, "## By item")
+	cRows := parseReworkSectionRows(t, costsByItemOut, "## By item")
+	if len(rRows) != len(cRows) {
+		t.Fatalf("%s: item row count mismatch: rework=%d costs=%d\nrework:\n%s\ncosts:\n%s",
+			label, len(rRows), len(cRows), reworkOut, costsByItemOut)
+	}
+	for k, rCells := range rRows {
+		cCells, ok := cRows[k]
+		if !ok || len(cCells) != 9 || len(rCells) != 10 {
+			t.Fatalf("%s: missing or malformed row %q: rework=%v costs=%v", label, k, rCells, cCells)
+		}
+		if rCells[8] != cCells[7] || rCells[9] != cCells[8] {
+			t.Fatalf("%s: row %q diverges between rework (%s/%s) and costs --by item (%s/%s)",
+				label, k, rCells[8], rCells[9], cCells[7], cCells[8])
+		}
+	}
+}
+
+type reworkSHAMtimeSnap struct {
+	sum   [32]byte
+	mtime time.Time
+}
+
+func reworkSnapshotSHAMtime(t *testing.T, root string) map[string]reworkSHAMtimeSnap {
+	t.Helper()
+	out := map[string]reworkSHAMtimeSnap{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		out[rel] = reworkSHAMtimeSnap{sum: sha256.Sum256(data), mtime: info.ModTime()}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reworkSnapshotSHAMtime(%s): %v", root, err)
+	}
+	return out
+}
+
+func TestRework_R4_AC5_CLIRoundingOracleAndReconciliation(t *testing.T) {
+	binPath := filepath.Join(t.TempDir(), "factory")
+	buildCmd := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./cmd/factory failed: %v\n%s", err, out)
+	}
+
+	col := telemetrytest.NewCollector(t)
+
+	// Recording fake herdr on PATH to verify zero external Herdr calls from compiled binary.
+	fakeBinDir := t.TempDir()
+	herdrLog := filepath.Join(fakeBinDir, "herdr-calls.log")
+	fakeHerdr := filepath.Join(fakeBinDir, "herdr")
+	costsWriteFile(t, fakeHerdr, "#!/bin/sh\necho \"$@\" >> \""+herdrLog+"\"\nexit 0\n")
+	if err := os.Chmod(fakeHerdr, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	runBin := func(t *testing.T, home, factory string, args ...string) string {
+		t.Helper()
+		pathEnv := fakeBinDir + string(os.PathListSeparator) + os.Getenv("PATH")
+		env := filterEnv(os.Environ(), map[string]string{
+			"HOME":                        home,
+			"PATH":                        pathEnv,
+			"NO_PROXY":                    "127.0.0.1",
+			"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
+		}, []string{
+			"CLAUDE_CONFIG_DIR",
+			"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_HEADERS",
+			"OTEL_SDK_DISABLED",
+			"FACTORY_OTEL_CAPTURE",
+			"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+			"http_proxy", "https_proxy", "all_proxy",
+			"HERDR_PANE_ID",
+		})
+		cmd := exec.Command(binPath, args...)
+		cmd.Env = env
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("bin/factory %v failed: %v\nstderr:\n%s\nstdout:\n%s", args, err, stderr.String(), stdout.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("bin/factory %v unexpected stderr: %q", args, stderr.String())
+		}
+		return stdout.String()
+	}
+
+	teamTSV := strings.Join([]string{
+		"# name\trole\tcli\tmodel",
+		"orch\torchestrator\tpi\tpi-m1",
+		"impl1\timplementer\tpi\tpi-m1",
+		"rev1\treviewer\tclaude\tclaude-opus",
+	}, "\n") + "\n"
+
+	makeWS := func(t *testing.T, events string) (root, home, factory, piDir, claudeDir string) {
+		t.Helper()
+		root = t.TempDir()
+		home = filepath.Join(root, "home")
+		factory = filepath.Join(root, "factory")
+		costsWriteFile(t, filepath.Join(factory, "board", "events.jsonl"), events)
+		costsWriteFile(t, filepath.Join(factory, "team.tsv"), teamTSV)
+		piDir = filepath.Join(home, ".pi", "agent", "sessions", costsEncodePi(factory))
+		claudeDir = filepath.Join(home, ".claude", "projects", costsEncodeClaude(factory))
+		return root, home, factory, piDir, claudeDir
+	}
+
+	t.Run("pos_and_neg_all_token_cols_and_readonly", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			costEach float64
+			wantDiff string
+			checkRO  bool
+		}{
+			{"pos_014", 0.014, "+0.01", true},
+			{"neg_016", 0.016, "-0.01", false},
+		} {
+			root, home, factory, piDir, _ := makeWS(t, reworkEventsFixture())
+			if tc.checkRO {
+				costsWriteFile(t, filepath.Join(factory, "state", "telemetry", "cursors.json"), `{"version":1,"sources":{"keep":{"offset":7}}}`+"\n")
+			}
+			costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+				`{"type":"session_info","name":"impl1"}`,
+				`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, tc.costEach),
+				`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, tc.costEach),
+			}, "\n")+"\n")
+
+			var before map[string]reworkSHAMtimeSnap
+			if tc.checkRO {
+				before = reworkSnapshotSHAMtime(t, root)
+			}
+
+			reworkOut := runBin(t, home, factory, "rework", "--factory", factory)
+			costsOut := runBin(t, home, factory, "costs", "--by", "item", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, tc.name, reworkOut)
+			assertReworkMatchesCostsByItem(t, tc.name, reworkOut, costsOut)
+
+			wantCat := fmt.Sprintf(
+				"Rounding difference in ## By category (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
+				tc.wantDiff,
+			)
+			wantItem := fmt.Sprintf(
+				"Rounding difference in ## By item (displayed total minus sum of displayed known values): rows X %s, Total %s.",
+				tc.wantDiff, tc.wantDiff,
+			)
+			if !strings.Contains(reworkOut, wantCat) || !strings.Contains(reworkOut, wantItem) {
+				t.Fatalf("%s missing expected notes:\n%s", tc.name, reworkOut)
+			}
+
+			if tc.checkRO {
+				// Also verify in-process cli.Main makes zero calls to herdrtest.Fake.
+				t.Setenv("HOME", home)
+				t.Setenv("CLAUDE_CONFIG_DIR", "")
+				fake := &herdrtest.Fake{}
+				code, _, stderr := runReworkCLI(filepath.Join(factory, "bin", "factory"), time.UTC, fake, "rework")
+				if code != 0 || stderr != "" || len(fake.Calls()) != 0 {
+					t.Fatalf("%s cli.Main code=%d stderr=%q herdrCalls=%d", tc.name, code, stderr, len(fake.Calls()))
+				}
+
+				after := reworkSnapshotSHAMtime(t, root)
+				if !reflect.DeepEqual(before, after) {
+					t.Fatalf("%s modified files or cursors.json", tc.name)
+				}
+				if _, err := os.Stat(herdrLog); !os.IsNotExist(err) {
+					t.Fatalf("%s invoked external herdr", tc.name)
+				}
+				if reqs := col.Requests(); len(reqs) != 0 {
+					t.Fatalf("%s sent %d HTTP requests, want 0", tc.name, len(reqs))
+				}
+			}
+		}
+	})
+
+	t.Run("dual_axis_header_collision_and_reconcile", func(t *testing.T) {
+		eventsRound := strings.Join([]string{
+			`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-r","version":"0.8.0"},"text":""}`,
+			`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"Round","ref":null,"data":{"title":"Item Round","kind":"feature","feature":"fr","source":"p","worktrees":[{"repo":"r","path":"wt/r/round","branch":"round","base":"main"}]},"text":""}`,
+			`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Item Y","kind":"feature","feature":"fy","source":"p","worktrees":[{"repo":"r","path":"wt/r/y","branch":"y","base":"main"}]},"text":""}`,
+			`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			`{"seq":5,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"Round","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+			`{"seq":6,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+			`{"seq":7,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"Round","ref":null,"data":{"round":1,"on":"code","commits":{"r":"111aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"a.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+			`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"Round","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+			`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"impl1","type":"step.done","item":"Round","ref":null,"data":{"step":"fixes","commits":{"r":"222aaaa"}},"text":""}`,
+			`{"seq":10,"at":"2026-12-13T10:05:30.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			`{"seq":11,"at":"2026-12-13T10:06:30.000Z","actor":"impl1","type":"step.done","item":"Y","ref":null,"data":{"step":"implementation","commits":{"r":"333aaaa"}},"text":""}`,
+		}, "\n") + "\n"
+		_, home, factory, piDir, _ := makeWS(t, eventsRound)
+		costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:05.000Z","message":{"role":"user","content":"Check round"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:08.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156008000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item Round: impl"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item Round: fixes"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:45.000Z","message":{"role":"user","content":"Item Y: impl"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:06:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156360000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+
+		reworkOut := runBin(t, home, factory, "rework", "--factory", factory)
+		costsOut := runBin(t, home, factory, "costs", "--by", "item", "--factory", factory)
+		assertReworkCLIRoundingOracle(t, "dual_axis", reworkOut)
+		assertReworkMatchesCostsByItem(t, "dual_axis", reworkOut, costsOut)
+
+		want := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows Round +0.01, Total +0.01; columns First pass +0.01, Known cost (est.) +0.01."
+		if !strings.Contains(reworkOut, want) {
+			t.Fatalf("dual_axis missing expected note:\nwant: %s\ngot:\n%s", want, reworkOut)
+		}
+	})
+
+	t.Run("total_row_and_known_cost_col", func(t *testing.T) {
+		eventsXY := strings.Join([]string{
+			`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-xy","version":"0.8.0"},"text":""}`,
+			`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"X","kind":"feature","feature":"fx","source":"p","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
+			`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Y","kind":"feature","feature":"fy","source":"p","worktrees":[{"repo":"r","path":"wt/r/y","branch":"y","base":"main"}]},"text":""}`,
+			`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			`{"seq":5,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+			`{"seq":6,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+			`{"seq":7,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"Y","ref":null,"data":{"round":1,"on":"code","commits":{"r":"222aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"b.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+			`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+			`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"impl1","type":"step.done","item":"Y","ref":null,"data":{"step":"fixes","commits":{"r":"333aaaa"}},"text":""}`,
+		}, "\n") + "\n"
+		_, home, factory, piDir, _ := makeWS(t, eventsXY)
+		costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item Y: fixes"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+
+		reworkOut := runBin(t, home, factory, "rework", "--factory", factory)
+		costsOut := runBin(t, home, factory, "costs", "--by", "item", "--factory", factory)
+		assertReworkCLIRoundingOracle(t, "total_row_col", reworkOut)
+		assertReworkMatchesCostsByItem(t, "total_row_col", reworkOut, costsOut)
+
+		want := "Rounding difference in ## By item (displayed total minus sum of displayed known values): row Total +0.01; column Known cost (est.) +0.01."
+		if !strings.Contains(reworkOut, want) {
+			t.Fatalf("total_row_col missing expected note:\nwant: %s\ngot:\n%s", want, reworkOut)
+		}
+	})
+
+	t.Run("exact_and_all_zero", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			c1, c2 float64
+			tok    int
+		}{
+			{"exact_025_005", 0.25, 0.05, 1000},
+			{"all_zero", 0.00, 0.00, 0},
+		} {
+			_, home, factory, piDir, _ := makeWS(t, reworkEventsFixture())
+			costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+				`{"type":"session_info","name":"impl1"}`,
+				`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.c1),
+				`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.c2),
+			}, "\n")+"\n")
+			out := runBin(t, home, factory, "rework", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, tc.name, out)
+			if strings.Contains(out, "Rounding difference") {
+				t.Fatalf("%s expected zero rounding notes:\n%s", tc.name, out)
+			}
+		}
+	})
+
+	t.Run("unknown_partial_since_and_special_buckets", func(t *testing.T) {
+		// 1. Unknown-only ? (no cost rounding notes, By category Output +0.1K reconciled).
+		{
+			_, home, factory, _, claudeDir := makeWS(t, reworkEventsFixture())
+			costsWriteFile(t, filepath.Join(claudeDir, "ox1.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"ox1","agentName":"impl1","timestamp":"2026-12-13T10:01:30Z","message":{"role":"user","content":"Item X: impl"}}`,
+				`{"type":"assistant","sessionId":"ox1","agentName":"impl1","timestamp":"2026-12-13T10:02:00Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "ox2.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"ox2","agentName":"impl1","timestamp":"2026-12-13T10:04:15Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				`{"type":"assistant","sessionId":"ox2","agentName":"impl1","timestamp":"2026-12-13T10:04:30Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+			}, "\n")+"\n")
+			out := runBin(t, home, factory, "rework", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, "unknown_only", out)
+			if !strings.Contains(out, "column Output +0.1K.") || !strings.Contains(out, "| 2 | ? |") {
+				t.Fatalf("unknown_only unexpected output:\n%s", out)
+			}
+		}
+
+		// 2. --since partial: 0.01 + / 0.01 / ? (started before --since) vs Total 0.03 +.
+		{
+			eventsSince := strings.Join([]string{
+				`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-s","version":"0.8.0"},"text":""}`,
+				`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"X","kind":"feature","feature":"fx","source":"p","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
+				`{"seq":3,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+				`{"seq":4,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+				`{"seq":5,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+				`{"seq":6,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"X","ref":null,"data":{"round":1,"on":"code","commits":{"r":"111aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"a.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+				`{"seq":7,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+				`{"seq":8,"at":"2026-12-13T10:05:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"fixes","commits":{"r":"222aaaa"}},"text":""}`,
+				`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"rev1","step":"delta","on":"code"},"text":""}`,
+			}, "\n") + "\n"
+			_, home, factory, piDir, claudeDir := makeWS(t, eventsSince)
+			costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+				`{"type":"session_info","name":"impl1"}`,
+				`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "open.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"op","agentName":"impl1","timestamp":"2026-12-13T10:02:10Z","message":{"role":"user","content":"Item X: impl open"}}`,
+				`{"type":"assistant","sessionId":"op","agentName":"impl1","timestamp":"2026-12-13T10:02:20Z","message":{"id":"op1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "before.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"bf","agentName":"rev1","timestamp":"2026-12-13T10:00:20Z","message":{"role":"user","content":"Item X: pre-since"}}`,
+				`{"type":"assistant","sessionId":"bf","agentName":"rev1","timestamp":"2026-12-13T10:00:30Z","message":{"id":"bf0","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+				`{"type":"user","sessionId":"bf","agentName":"rev1","timestamp":"2026-12-13T10:05:15Z","message":{"role":"user","content":"Item X: follow-up"}}`,
+				`{"type":"assistant","sessionId":"bf","agentName":"rev1","timestamp":"2026-12-13T10:05:20Z","message":{"id":"bf1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+				`{"type":"cost-state","totalCostUSD":1.00}`,
+			}, "\n")+"\n")
+
+			sinceLocal := time.Date(2026, 12, 13, 10, 1, 0, 0, time.UTC).In(view.MachineZone()).Format("2006-01-02 15:04")
+			reworkOut := runBin(t, home, factory, "rework", "--factory", factory, "--since", sinceLocal)
+			costsOut := runBin(t, home, factory, "costs", "--by", "item", "--factory", factory, "--since", sinceLocal)
+			assertReworkCLIRoundingOracle(t, "since_partial", reworkOut)
+			assertReworkMatchesCostsByItem(t, "since_partial", reworkOut, costsOut)
+			for _, want := range []string{
+				"| X | 0.01 + | 0.00 | 0.01 | ? | 0.00 | 0.00 | 0.00 | 2 | 0.03 + |",
+				"Coverage: 1/3 included sessions costed (2 unknown: 1 open without cost-state, 1 started before --since).",
+				"+ 2 session(s) are not in the cost:",
+			} {
+				if !strings.Contains(reworkOut, want) {
+					t.Fatalf("since_partial missing %q:\n%s", want, reworkOut)
+				}
+			}
+		}
+
+		// 3. Partial zero-diff: 0.30 + and ? vs Total 0.30 + -> omitted.
+		{
+			_, home, factory, piDir, claudeDir := makeWS(t, reworkEventsFixture())
+			costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+				`{"type":"session_info","name":"impl1"}`,
+				`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":1000,"cost":{"total":0.30}},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "ox1.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"ox1","agentName":"impl1","timestamp":"2026-12-13T10:02:10Z","message":{"role":"user","content":"Item X: open1"}}`,
+				`{"type":"assistant","sessionId":"ox1","agentName":"impl1","timestamp":"2026-12-13T10:02:20Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "ox2.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"ox2","agentName":"impl1","timestamp":"2026-12-13T10:04:15Z","message":{"role":"user","content":"Item X: open2"}}`,
+				`{"type":"assistant","sessionId":"ox2","agentName":"impl1","timestamp":"2026-12-13T10:04:30Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			}, "\n")+"\n")
+			out := runBin(t, home, factory, "rework", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, "partial_zero", out)
+			if strings.Contains(out, "Rounding difference") {
+				t.Fatalf("partial_zero expected zero rounding notes:\n%s", out)
+			}
+		}
+
+		// 4. (round) 0.014 + (unclassified) 0.014 + (mixed) 0.014 vs Total 0.04 -> +0.01.
+		{
+			eventsXY := strings.Join([]string{
+				`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-rum","version":"0.8.0"},"text":""}`,
+				`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"orch","type":"item.added","item":"X","ref":null,"data":{"title":"X","kind":"feature","feature":"fx","source":"p","worktrees":[{"repo":"r","path":"wt/r/x","branch":"x","base":"main"}]},"text":""}`,
+				`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Y","kind":"feature","feature":"fy","source":"p","worktrees":[{"repo":"r","path":"wt/r/y","branch":"y","base":"main"}]},"text":""}`,
+				`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+				`{"seq":5,"at":"2026-12-13T10:03:00.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"r":"111aaaa"}},"text":""}`,
+				`{"seq":6,"at":"2026-12-13T10:03:10.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"rev1","step":"review","on":"code"},"text":""}`,
+				`{"seq":7,"at":"2026-12-13T10:03:30.000Z","actor":"rev1","type":"review.round","item":"X","ref":null,"data":{"round":1,"on":"code","commits":{"r":"111aaaa"},"findings":[{"id":"1.1","severity":"major","owner":"impl1","place":"a.go:1","title":"fix"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":""}`,
+				`{"seq":8,"at":"2026-12-13T10:04:00.000Z","actor":"orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"impl1","step":"fixes"},"text":""}`,
+				`{"seq":9,"at":"2026-12-13T10:05:10.000Z","actor":"impl1","type":"step.done","item":"X","ref":null,"data":{"step":"fixes","commits":{"r":"222aaaa"}},"text":""}`,
+				`{"seq":10,"at":"2026-12-13T10:05:30.000Z","actor":"orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"impl1","step":"implementation"},"text":""}`,
+			}, "\n") + "\n"
+			_, home, factory, piDir, claudeDir := makeWS(t, eventsXY)
+			costsWriteFile(t, filepath.Join(piDir, "orch.jsonl"), strings.Join([]string{
+				`{"type":"session_info","name":"orch"}`,
+				`{"type":"message","timestamp":"2026-12-13T10:00:05.000Z","message":{"role":"user","content":"Check round"}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:00:08.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156008000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item X: wrong holder"}}`,
+				`{"type":"message","timestamp":"2026-12-13T10:04:20.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156260000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+			}, "\n")+"\n")
+			costsWriteFile(t, filepath.Join(claudeDir, "mixed.jsonl"), strings.Join([]string{
+				`{"type":"user","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:01:30Z","message":{"role":"user","content":"Item X: impl"}}`,
+				`{"type":"assistant","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:02:00Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+				`{"type":"user","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:04:10Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				`{"type":"assistant","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:04:25Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+				`{"type":"user","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:05:35Z","message":{"role":"user","content":"Item Y: impl"}}`,
+				`{"type":"assistant","sessionId":"sm","agentName":"impl1","timestamp":"2026-12-13T10:05:40Z","message":{"id":"m3","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+				`{"type":"cost-state","totalCostUSD":0.014}`,
+			}, "\n")+"\n")
+			reworkOut := runBin(t, home, factory, "rework", "--factory", factory)
+			costsOut := runBin(t, home, factory, "costs", "--by", "item", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, "special_buckets", reworkOut)
+			assertReworkMatchesCostsByItem(t, "special_buckets", reworkOut, costsOut)
+			if !strings.Contains(reworkOut, "| (unclassified) |") || !strings.Contains(reworkOut, "| (round) |") || !strings.Contains(reworkOut, "| (mixed) |") || !strings.Contains(reworkOut, "| 0.04 |") {
+				t.Fatalf("special_buckets unexpected output:\n%s", reworkOut)
+			}
+		}
+	})
+
+	t.Run("km_boundaries", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			outputs  []int64
+			wantPart string
+		}{
+			{"999880", []int64{499940, 499940}, "column Output +0.1K."},
+			{"999999_zero", []int64{499940, 500059}, ""},
+			{"1002000", []int64{334000, 334000, 334000}, "column Output +0.01M."},
+		} {
+			_, home, factory, piDir, _ := makeWS(t, reworkEventsFixture())
+			lines := []string{`{"type":"session_info","name":"impl1"}`}
+			if len(tc.outputs) == 3 {
+				lines = append(lines,
+					`{"type":"message","timestamp":"2026-12-13T10:00:05.000Z","message":{"role":"user","content":"Round check"}}`,
+					fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:00:08.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156008000,"usage":{"output":%d,"cost":{"total":0.10}},"content":[]}}`, tc.outputs[2]),
+				)
+			}
+			lines = append(lines,
+				`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":%d,"cost":{"total":0.10}},"content":[]}}`, tc.outputs[0]),
+				`{"type":"message","timestamp":"2026-12-13T10:04:15.000Z","message":{"role":"user","content":"Item X: fixes"}}`,
+				fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:04:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156270000,"usage":{"output":%d,"cost":{"total":0.10}},"content":[]}}`, tc.outputs[1]),
+			)
+			costsWriteFile(t, filepath.Join(piDir, "p.jsonl"), strings.Join(lines, "\n")+"\n")
+			out := runBin(t, home, factory, "rework", "--factory", factory)
+			assertReworkCLIRoundingOracle(t, tc.name, out)
+			if tc.wantPart == "" {
+				if strings.Contains(out, "Rounding difference") {
+					t.Fatalf("%s expected no rounding note:\n%s", tc.name, out)
+				}
+			} else if !strings.Contains(out, tc.wantPart) {
+				t.Fatalf("%s missing %q:\n%s", tc.name, tc.wantPart, out)
+			}
+		}
+	})
+
+	if reqs := col.Requests(); len(reqs) != 0 {
+		t.Fatalf("CLI rework rounding checks sent %d unexpected HTTP requests, want 0", len(reqs))
 	}
 }
