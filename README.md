@@ -45,7 +45,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 
 - **The agents run commands as you.** pi, as installed, asks for no approval before a command: it has lists of the tools an agent may use, and no permission mode. On Claude Code the template starts each agent with `--permission-mode auto`, in which a classifier refuses the risky actions. [The agent CLIs](references/agent-clis.md) has the details. An agent can reach what your user can reach: your files, your credentials, your network. Keep out of its reach what it must not touch.
 - **Most rules are instructions.** [What the agents never do without you](#what-the-agents-never-do-without-you) is a list in the plan that every agent reads. Scripts hold part of it: a worktree has no upstream, so a bare `git push` has no target, and `bin/factory preflight` checks a head before it leaves the machine. The factory has nothing else that stops an agent that ignores its plan. Section 11 of [the lessons](references/lessons.md) says, rule by rule, what a script holds and what is text only.
-- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK, and `bin/factory costs` says what each agent used. With six agents on one Claude Code account, a session of five hours filled in about two.
+- **A round costs money, or a share of a subscription.** The plan gives the likely cost before your OK. `bin/factory costs` reports what each agent used, `bin/factory costs --by all` breaks usage and cost down by item, phase, role, and model, `bin/factory rework` separates review fixes from first-pass work, and `bin/factory tools` reports tool calls, failures, timeouts, and durations. With six agents on one Claude Code account, a session of five hours filled in about two.
 - **It has run in one place.** One operator, on macOS, with pi and Claude Code. The checks of this repository pass on Ubuntu and on macOS. No round has run on Linux.
 
 ## How it works
@@ -248,7 +248,7 @@ Each of these comes to you as a question. Everything that leaves the machine lea
 
 ### The retrospective
 
-When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. You choose three to five actions for the next round of this product: they change [the factory of the product](#the-factory-of-a-product). The retrospective never edits this skill. What the round would teach it comes to you as a list of proposals, each with its evidence, and you decide whether one becomes an issue in this repository.
+When the round is over, say "run the retrospective". The assistant fills `RETRO.md` from the numbers of the round and from the signals that were logged while it ran. The local reports (`bin/factory metrics`, `bin/factory costs`, `bin/factory rework`, and `bin/factory tools`) run offline from the event log and the session files of pi and Claude Code. You choose three to five actions for the next round of this product: they change [the factory of the product](#the-factory-of-a-product). The retrospective never edits this skill. What the round would teach it comes to you as a list of proposals, each with its evidence, and you decide whether one becomes an issue in this repository.
 
 ## The factory of a product
 
@@ -312,7 +312,7 @@ The documents of the skill are written for the assistant. They are also the full
 | --- | --- |
 | the round step by step, the rules that hold a factory together, and what each script does | [SKILL.md](SKILL.md) |
 | what the assistant reads and asks before a round, and how it sizes the team | [The setup interview](references/interview.md) |
-| the status reports, your questions, scaling the team, stalls, stopping and resuming, and telemetry | [Running the round](references/running.md) |
+| the status reports, your questions, scaling the team, stalls, stopping and resuming, telemetry, and local reports | [Running the round](references/running.md) |
 | what differs between pi and Claude Code, the usage limits of a subscription, and what another CLI needs | [The agent CLIs](references/agent-clis.md) |
 | the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
 | what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |

@@ -12,7 +12,7 @@ Contents:
 
 ## 1. One CLI per row
 
-- **Each row of `team.tsv` has its own kind,** so one team can run on several CLIs. `bin/factory agents list` shows the kind of each agent, and `bin/factory costs` puts what they used in one table.
+- **Each row of `team.tsv` has its own kind,** so one team can run on several CLIs. `bin/factory agents list` shows the kind of each agent. `bin/factory costs` (with optional `--by`), `bin/factory rework`, and `bin/factory tools` combine sessions from both CLIs in one report ([running.md](running.md), section 12).
 - **Why mix.** A reviewer on a different model from the implementers finds different things, and a second CLI is often how you get a second model.
 - **What a mixed team has shown.** Rounds ran on pi alone and on Claude Code alone, and two live rounds on a small application ran on both.
   - *The implementer on pi, the orchestrator and the reviewer on Claude Code,* on two maintenance items. The work passed from one CLI to the other and back; a pane that was closed came back with `bin/factory agents add`; after a hold the whole team was closed, started again with `bin/factory agents up`, and went on from the boards.
@@ -33,7 +33,7 @@ Contents:
 - **Tools.** `--exclude-tools <names>` takes a tool away. A worker should not be able to start its own sub-agents.
 - **Approvals.** pi, as installed, asks for none: it has no permission mode, and an agent runs every command that its tools allow. What an agent on pi may do is settled by the tools of its row and by the plan. Say so to the operator at setup: an agent can reach what their user can reach.
 - **A new conversation** is `/new`. The role stays. The name of the session does not: send `/name <the agent's name>` after it, or `bin/factory costs` lists that session under the name of its file. The live round showed both.
-- **Sessions:** `~/.pi/agent/sessions/`, one folder per working directory. pi writes, with each response, the cost it estimates.
+- **Sessions:** `~/.pi/agent/sessions/`, one folder per working directory. pi writes, with each response, the cost it estimates. Because each response carries its own cost, `bin/factory costs --by`, `bin/factory rework`, and `factory.cost.usd` attribute each pi response directly.
 - **Telemetry.** While telemetry is enabled, `bin/factory telemetry` reads the folder of the factory under `~/.pi/agent/sessions/`, and only reads it ([running.md](running.md), section 11).
 - **A whole team on pi keeps its roles.** A round of six items ran with the whole team on pi: the specifications, the reviews, the manual test in a browser, and a pull request on a real remote. No agent lost its role, and no session compacted, in 16 sessions. Every session kept its name, so `bin/factory costs` read each one by it.
 - **One spec agent with two open items.** Two rules of the plan meet there: a fresh context for every new item, and no `/new` in the middle of an item. In that round the spec agent held an item whose design waited for a dependency when the next item arrived. The orchestrator handed it over without `/new`, and logged a signal. By its fourth item the session held 474 thousand tokens, 47% of its window. The second rule wins: an agent that holds an open item gets the next one without `/new` (the reviewer excepted, section 3), and the plan says so. The other answer is a second spec writer ([running.md](running.md), section 4).
@@ -74,7 +74,7 @@ What the row does not settle:
 - **At the limit of a session,** every agent pauses until the reset, and Claude Code retries by itself. In four rounds the workers resumed alone every time, in the last one within a minute of each reset, from their boards. The orchestrator is the exception: its turn can end at the limit with workers in flight, and then nothing wakes it. After the reset, check that it is working, and prompt it to resume from the boards. Leave the retry on; the orchestrator logs the pause and the resumption.
 - **At the limit of the week,** the whole account stops, you included. Before it comes, write in the factory folder where the round stands and how to resume, and agree with the operator whether the agents may restart by themselves at the reset. The stop is the notice in the panes, not the number: `/usage` showed 100% for twenty minutes while requests still passed.
 
-**Sessions:** `~/.claude/projects/`, one folder per working directory. Claude Code writes what a session cost when the session ends, also when its pane is closed, and deletes a session 30 days after its last use unless its settings say otherwise: run `bin/factory costs` at the end of the round.
+**Sessions:** `~/.claude/projects/`, one folder per working directory. Claude Code writes one cumulative cost for the whole session when the session ends, including when its pane closes, and writes no per-turn price. A session that is still open, or one that started before `--since`, has an unknown cost in `bin/factory costs` and `bin/factory rework`. A session that spans more than one item or phase goes to `(mixed)` in local reports and to `factory.cost.attribution=mixed` in telemetry instead of being charged to the last item. Claude Code deletes a session 30 days after its last use unless its settings say otherwise, so run the local reports at the end of the round ([running.md](running.md), sections 11 and 12).
 
 **Telemetry.** While telemetry is enabled, `bin/factory telemetry` reads the folder of the factory under `~/.claude/projects/`, or under `$CLAUDE_CONFIG_DIR/projects/` when `CLAUDE_CONFIG_DIR` is set, and only reads it ([running.md](running.md), section 11).
 
@@ -84,6 +84,6 @@ Herdr starts many more: `herdr agent start --help` lists the kinds. A row of ano
 
 - its arguments reach the CLI as they are, unchecked;
 - when they do not use `{role_file}`, `bin/factory agents` sends the role as the agent's first prompt. A role given that way is lost when the CLI compacts or clears the conversation;
-- `bin/factory costs` does not read its sessions.
+- `bin/factory costs`, `bin/factory tools`, and `bin/factory rework` do not read its sessions.
 
 Before a round runs on it, find out: how it takes a role file; whether it asks for approvals, and how a row answers that at start; which dialogs it shows on its own; how a conversation is started again; where it keeps its sessions and what they record. Then give it an entry in `Kinds` of `internal/agents`, a reader in `internal/telemetry/sessions`, a section here and, when its agents need rules of their own, a part in `assets/factory/PLAN.md`.

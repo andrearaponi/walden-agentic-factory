@@ -12,6 +12,7 @@ Contents:
 9. Several factories on one machine
 10. Stopping and resuming
 11. Telemetry
+12. Local reports
 
 ## 1. Your part
 
@@ -290,6 +291,10 @@ On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: 
 
 The points of the two `factory.lock.*.duration` histograms and of the three `factory.code.*` counters are deltas. To get a total, sum the points of each series, which is a metric with its attributes.
 
+**Session cost attribution.** pi writes an estimated cost on each response, so each pi response exports `factory.cost.usd` on the item of that response, or on the round when it belongs to no item. Claude Code writes one cumulative cost for the whole session when the session ends. It writes no per-turn price, and the exporter never invents one. A Claude Code session whose responses all belong to one item exports `factory.cost.usd` with that `factory.item.id` and omits `factory.cost.attribution`. A session whose responses all belong to the round omits both attributes. A mixed Claude Code session that spans more than one item, or both item work and round work, is never charged to the last response's item. Its `factory.cost.usd` point carries `factory.cost.attribution=mixed` and omits `factory.item.id`.
+
+**Reopened Claude Code sessions.** `factory.cost.usd` is a monotonic delta sum, so an exported point is never retracted. When a Claude Code session was already exported on one item, or as pure round work, and later reopens and becomes mixed across items or with round work, the collector keeps the earlier exported point unchanged and adds only the new positive cost increase on the `factory.cost.attribution=mixed` series. The local reports (`bin/factory costs --by` and `bin/factory rework`) never read `state/telemetry/cursors.json`, so they classify the whole session file as `(mixed)`. The round total always matches between the collector and the local reports. For sessions that do not change attribution class after an export, every item total and mixed total matches too.
+
 **Files on the machine.** `bin/factory telemetry` keeps these in `state/telemetry/` of the factory. Nothing in that folder is sent but what the records hold. `events.jsonl` grows for the life of the factory, and no command trims it.
 
 | File | What it is for |
@@ -307,3 +312,72 @@ The points of the two `factory.lock.*.duration` histograms and of the three `fac
 | `daemon.lock` | keeps a second daemon from starting |
 | `export.lock` | keeps two exports from running at once |
 | `sample.lock` | keeps two samples from running at once |
+
+## 12. Local reports
+
+`bin/factory costs`, `bin/factory tools`, and `bin/factory rework` print Markdown reports from the session files of pi and Claude Code. All three are read-only and work offline with telemetry disabled. They never read or advance `state/telemetry/cursors.json`, never write to disk, and make no Herdr call. Any role may run them.
+
+**Shared options.** All three commands take the same window and discovery options:
+
+- `--since "YYYY-MM-DD HH:MM"` counts only responses from that local machine time on.
+- `--cwd <dir>` inspects sessions for `<dir>` instead of the factory folder.
+- `--pi-sessions <dir>` sets the base folder for pi sessions (default `~/.pi/agent/sessions`).
+- `--claude-projects <dir>` sets the base folder for Claude Code projects (default `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when set).
+- `--factory <folder>` names the factory folder to inspect.
+
+### Cost summaries and breakdowns (`bin/factory costs`)
+
+Without `--by`, `bin/factory costs` prints the default per-agent table with sessions, responses, tool calls, tokens, compactions, and estimated cost.
+
+Pass `--by <item|phase|role|model|all>` to print opt-in breakdowns by one or more comma-separated dimensions. `all` expands to `item,phase,role,model`, and duplicate dimensions are removed in first-seen order. When `--by` is set, the command prints only the requested `## By <dimension>` tables, the coverage line, any absent-context notes, the missing-cost note when needed, and the token footer. It does not repeat the default agent table.
+
+Each requested dimension table reconciles independently to the same round totals.
+
+- **Attribution by CLI.** pi writes a cost on each response, so each pi response is attributed on its own. Claude Code writes only a session total and no per-turn price, so a Claude Code session keeps its responses, tool calls, tokens, and session cost together in one group for each dimension. When a Claude Code session spans more than one value in a dimension, or mixes item work with round work, the whole session goes to `(mixed)` for that dimension and is never charged to the last item or last phase. A session that spans two phases of one item belongs to that item in `## By item` and goes to `(mixed)` in `## By phase`.
+- **Special labels and row order.** Named rows sort by descending known cost (unknown-only rows after `0.00`), then descending output tokens, then ascending label. Unattributed and mixed groups come after named rows and before `Total`: `(round)` for round work in `item`, `(none)` for responses without an item phase in `phase`, `(unassigned)` for agents missing from `team.tsv` in `role`, `(unknown)` for a missing model in `model`, and `(mixed)` for known shared Claude Code amounts.
+- **Coverage and missing costs.** A missing price is never shown as `0.00`. A cell shows `?` when every included session in that row has an unknown cost, and `<amount> +` when known cost mixes with one or more unknown sessions. The `Coverage:` line reports `<costed>/<total> included sessions costed (<unknown> unknown: <open> open without cost-state, <before> started before --since).` Claude Code writes its cost when a session ends and for the whole session, so an open session has no cost-state yet, and a session that started before `--since` cannot have its partial window priced.
+- **Absent context.** When `board/events.jsonl` or `team.tsv` is absent, empty, or unreadable, `bin/factory costs --by` does not guess. It places affected work under `(round)` and `(none)` when `board/events.jsonl` is unavailable, or under `(unassigned)` when `team.tsv` is unavailable, and prints a factual note naming the file and its status.
+- **Reopened sessions.** Because `bin/factory costs` does not read telemetry cursors, a Claude Code session exported earlier on one item and later reopened as mixed appears in full under `(mixed)` in `bin/factory costs --by item`. In the collector, the earlier exported point stays on the original item and only the new increase goes to `factory.cost.attribution=mixed` (section 11). The round total is the same in both places.
+
+### Tool calls, failures, and durations (`bin/factory tools`)
+
+`bin/factory tools` summarizes tool usage from the same session metadata as `agent.tool_call`. It reads only top-level `*.jsonl` session files and excludes `subagents/` folders and Claude Code `isSidechain: true` records. A multiline Claude Code response with several tool uses counts as one response and one call per distinct tool use id.
+
+Only completed tool calls with a matching result enter the counts, failures, and durations. Calls that still have no result are counted in a separate footer note.
+
+The report prints up to four Markdown tables:
+
+- `## By agent` groups calls by agent name and CLI.
+- `## By command kind` groups shell tool calls by `factory.cmd.kind`: `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, and `other`.
+- `## By tool` groups all calls by tool name.
+- `## Failures` appears when at least one call failed and groups failed calls by metadata `error.type`.
+
+Key definitions in the tables:
+
+- **Repeated calls.** `Repeated` counts consecutive completed calls within one session, in result completion order, that share the same classification key (`factory.cmd.kind` for shell calls, or the tool name for other tools). The count is a neutral fact and does not infer waste.
+- **Failures and timeouts.** `Timeouts` are included in `Failed`.
+- **Durations.** Every duration table shows both `Summed duration` and `Merged duration`. `Summed duration` adds individual call durations across concurrent calls and agents, so it is not elapsed round time. `Merged duration` is the union of call time intervals.
+- **No price and no raw content.** `bin/factory tools` estimates no price per tool and prints no raw command lines, tool arguments, or tool outputs.
+
+### Review rework (`bin/factory rework`)
+
+`bin/factory rework` separates review fixes and follow-up review from first-pass spend. It combines the attributed sessions of `bin/factory costs --by` with ordered step intervals folded from `board/events.jsonl` starting at sequence 1, even when `--since` limits the response window.
+
+It derives categories from ordered `item.assigned`, `step.done`, `review.round`, and `item.dropped` boundaries instead of the item phase alone, because `fixes` has phase `spec` after round 0 and `implementation` after code review. `step.paused` and `step.blocked` keep an assigned step interval open.
+
+Every pi response and every Claude Code session lands in one of seven disjoint categories, so no subset is ever added twice to the total:
+
+- **`first pass`.** Forward steps (`preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `implementation`), initial `round0` or `review`, and a clean `delta` or review that does not follow a post-review `fixes` step.
+- **`fixes (round 0)`.** A `fixes` step assigned after `review.round` 0 for that item.
+- **`fixes (code review)`.** A `fixes` step assigned after `review.round` 1 or later for that item.
+- **`follow-up review`.** A `round0`, `review`, or `delta` step assigned after a post-review `fixes` step on the same item, until the next `review.round` or forward step clears it.
+- **`(round)`.** Work attributed to no item. Round work is never matched to an item step by clock time alone.
+- **`(unclassified)`.** Item-attributed work that does not match an active step interval with the same item, time window, and exact assigned agent name, or a `fixes` step with no prior `review.round`.
+- **`(mixed)`.** A Claude Code session whose main-file responses span more than one rework category. A Claude Code session that spans more than one item, or mixes item work with round work, lands in the `(mixed)` item row of `## By item` under its rework category column, or under `Mixed` when its responses also span more than one category. Claude Code has no per-turn price, and none is invented.
+
+The command prints two tables that reconcile horizontally and vertically with each other and with `bin/factory costs --by item` and `bin/factory costs`:
+
+- `## By category` lists the four workflow categories, any non-empty special categories (`(round)`, `(unclassified)`, `(mixed)`), and `Total`.
+- `## By item` shows each item row split across all seven category columns, sorted in the same order as `bin/factory costs --by item`.
+
+The tables are followed by the `Coverage:` line, a factual note when `board/events.jsonl` is absent, empty, or unreadable, the missing-cost note when unknown sessions exist (`?` and `+`), and the token footer.

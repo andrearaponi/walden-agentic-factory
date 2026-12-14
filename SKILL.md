@@ -142,7 +142,7 @@ Items that pass alone can fail together. Follow [references/integration-and-deli
 
 When the round is over:
 
-1. `bin/factory metrics` for the numbers of the items, and the agents' usage for the cost (`bin/factory costs`, for agents on pi and on Claude Code).
+1. `bin/factory metrics` for the numbers of the items, and the offline local reports for pi and Claude Code sessions: `bin/factory costs` (with `--by <item|phase|role|model|all>` for breakdowns), `bin/factory rework` to separate review fixes from first-pass work, and `bin/factory tools` for tool calls, failures, timeouts, and durations.
 2. Fill the analysis sections of `RETRO.md` from the signals: what went wrong and why, what almost went wrong, what works, what is not worth it, where the operator was needed. Give every line of "To judge in this round" its result: kept, changed or dropped.
 3. With the operator, choose three to five actions, each with an owner and a way to check it in the next round. Take each at the highest level that the factory of this product holds, as `skills/correct/SKILL.md` of the factory folder says: a hook, a check or a script of its own, a field or a line of its plan, and a sentence in a role last.
 4. Log what belongs to a repository with `walden lesson log`, and propose its fix as a maintenance item of the next round: the retrospective changes no repository. What belongs to the factory of this product is written in it, in step 6.
@@ -169,7 +169,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 
 | Script | Used by | What it does |
 | --- | --- | --- |
-| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--since`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
+| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--by` and `--since`), tool-call reports (`tools`), review rework reports (`rework`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
 
 Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`. Sending it to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator, as rule 8 says. [references/running.md](references/running.md), section 11, has the settings, the daemon, and every name that a round exports.
 
@@ -189,7 +189,7 @@ Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment 
 ## References
 
 - [references/interview.md](references/interview.md): what to discover, what to ask, how to size the team and write the plan.
-- [references/running.md](references/running.md): status reports, the operator's questions, scaling, stalls, care of the machine.
+- [references/running.md](references/running.md): status reports, the operator's questions, scaling, stalls, care of the machine, telemetry, and local reports (`costs`, `tools`, `rework`).
 - [references/agent-clis.md](references/agent-clis.md): the agent CLIs, pi and Claude Code: the row of each in `team.tsv`, what stops an agent, usage limits, and what to find out before another CLI joins.
 - [references/integration-and-delivery.md](references/integration-and-delivery.md): integration branches, the manual test, backups, pull requests, the check after the merge.
 - [references/lessons.md](references/lessons.md): what the first rounds taught, with their numbers.
