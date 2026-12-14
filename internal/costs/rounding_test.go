@@ -21,8 +21,11 @@ func TestCosts_R6_AC12_RoundingHelpersAndDualAxisNote(t *testing.T) {
 	}{
 		{"usd_positive", "0.03", []string{"0.01", "0.01"}, "+0.01", true},
 		{"usd_negative", "0.03", []string{"0.02", "0.02"}, "-0.01", true},
+		{"usd_ge_one_positive", "2.05", []string{"0.50", "0.50"}, "+1.05", true},
+		{"usd_ge_one_negative", "0.50", []string{"1.00", "0.55"}, "-1.05", true},
 		{"usd_partial_and_unknown", "0.03 +", []string{"0.01 +", "0.01", "?"}, "+0.01", true},
 		{"token_k_positive", "999.9K", []string{"499.9K", "499.9K"}, "+0.1K", true},
+		{"token_k_ge_one_positive", "3.5K", []string{"1.1K", "1.2K"}, "+1.2K", true},
 		{"token_k_negative", "0.3K", []string{"0.2K", "0.2K"}, "-0.1K", true},
 		{"token_m_positive", "1.00M", []string{"0.33M", "0.33M", "0.33M"}, "+0.01M", true},
 		{"token_m_negative", "1.00M", []string{"0.34M", "0.34M", "0.33M"}, "-0.01M", true},
@@ -65,6 +68,21 @@ func TestCosts_R6_AC12_RoundingHelpersAndDualAxisNote(t *testing.T) {
 	)
 	if len(oobRows) != 0 || len(oobCols) != 0 {
 		t.Fatalf("out-of-bounds TableRoundingDiffs = (%v, %v), want empty", oobRows, oobCols)
+	}
+	oobRows2, oobCols2 := costs.TableRoundingDiffs(
+		[]string{"Item"},
+		[][]string{{"X", "0.01", "0.03"}},
+		[]string{"Total", "0.02", "0.03"},
+		[]int{-1, 1, 5},
+		2,
+		[]int{1},
+	)
+	wantOOBRows2 := []costs.RoundingEntry{
+		{Label: "X", Diff: "+0.02"},
+		{Label: "Total", Diff: "+0.01"},
+	}
+	if !reflect.DeepEqual(oobRows2, wantOOBRows2) || len(oobCols2) != 0 {
+		t.Fatalf("in-range total / short headers TableRoundingDiffs = (%+v, %+v), want (%+v, empty)", oobRows2, oobCols2, wantOOBRows2)
 	}
 
 	// 3. Full dual-axis TableRoundingDiffs -> FormatRoundingNote round-trip.
