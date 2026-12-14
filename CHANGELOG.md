@@ -6,6 +6,8 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
 ### Added
 
 - `bin/factory costs --by <item|phase|role|model|all>` for read-only, offline cost breakdowns with independent reconciliation per dimension, separate `(mixed)` and unattributed groups, session coverage counts, and factual notes when `board/events.jsonl` or `team.tsv` is absent, empty, or unreadable, while keeping default `bin/factory costs` output unchanged.
@@ -16,6 +18,14 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 ### Changed
 
 - Telemetry cost attribution for `factory.cost.usd` now exports mixed Claude Code sessions that span more than one item, or both item work and round work, on a separate `factory.cost.attribution=mixed` series without `factory.item.id` instead of charging the session total to the last response's item. Unambiguous single-item and pure-round sessions keep their existing series. When a session reopens and stays on the same item, its new positive increase stays on that item. When a reopened session becomes mixed across items or with round work, earlier exported points stay unchanged and only the new positive increase goes to the `factory.cost.attribution=mixed` series. `sessions.ReadAttributed` provides cursor-free offline attribution.
+- `bin/factory status --for assistant` now prints a read-only `== Pending for assistant` plain-text section listing open local merge requests (keeping the first request sequence and time across refreshes while showing the latest head and base commits to recheck) and unanswered blocking assistant questions with waiting ages, distinguishing original age from time since resume and suppressing action lines while the round is held or closed. Default `bin/factory status`, `--for operator`, `status --json` format 1, and `bin/factory view` remain unchanged.
+- `bin/factory costs --by <dimensions>` now prints an outside-the-table signed rounding-difference line (`displayed total minus sum of displayed known values`) whenever a breakdown table's displayed known token or cost values do not add to its displayed `Total`, omitting zero differences, keeping `?` excluded rather than converting it to `0.00`, and leaving default `bin/factory costs` without `--by` unchanged. `internal/costs` exports shared exact-decimal rounding helpers for reuse.
+- `bin/factory rework` now prints an outside-the-table signed rounding-difference line whenever displayed known values in `## By category` (tokens and known cost) or `## By item` (horizontally across the seven category columns on each row including `Total`, and vertically across items on all eight cost columns) differ from their displayed `Total`, reusing `internal/costs` exact-decimal rounding helpers, omitting zero differences, keeping `?` excluded, and preserving reconciliation with `bin/factory costs --by item`.
+- Updated `.agents/skills/verify-factory/` and `verify-factory.sh` to cover pending hand-offs, `serve` watches (including delayed agent startup and `EmptyResponse` isolation), cost breakdowns, rework and tool reports, and loopback OTLP telemetry export when `OTEL_SDK_DISABLED=true` is set in the caller shell.
+
+### Fixed
+
+- Fixed a startup monitoring race in `bin/factory serve` where agents started by `bin/factory agents up` or `bin/factory agents add` while `serve` was already running could be skipped for stall alerts if the first `herdr agent get` ran before `herdr agent start` finished. `bin/factory serve` now retries initial `agent not found` answers with bounded exponential backoff over a 3-minute startup window and clears stale free spells when a row is removed from `state/panes.tsv` or changes pane, while keeping existing Herdr failure isolation without automatic reconnection.
 
 ## [0.8.0] - 2026-12-12
 
