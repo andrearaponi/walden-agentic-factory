@@ -19,7 +19,7 @@ Item workflow lets the orchestrator, implementer, and reviewer create git worktr
 - Run `bin/factory assign <id> --to <agent> --step <step>` from the orchestrator pane.
 - Run `bin/factory done <id> --step <step> --commit <sha>`, `bin/factory blocked <id> --reason <reason>`, or `bin/factory paused <id> --text <handover>` from the holder's pane.
 - Run `bin/factory review submit <id> --file <round.json>` from the reviewer pane, or `bin/factory finding leave ...` from the reviewer or orchestrator pane.
-- Run `bin/factory delivery merged <repo> <sha>` as assistant after integration (see [pending-handoffs.md](./pending-handoffs.md) for `merge request`, `merge done`, `ask`, `answer`, `wait`, `inbox`, `hold`, and `resume`).
+- Run `bin/factory delivery merged <head>` as assistant after integration (see [pending-handoffs.md](./pending-handoffs.md) for `merge request`, `merge done`, `ask`, `answer`, `wait`, `inbox`, `hold`, and `resume`).
 - Run `bin/factory show <id>`, `bin/factory show --step <integration|test|verify>`, `bin/factory metrics`, and `bin/factory log verify`.
 
 ## Driving it with verify-factory.sh
