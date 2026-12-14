@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/costs"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/sessions"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
@@ -29,6 +32,7 @@ func costsIsolateEnv(t *testing.T) string {
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
 		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
 		"OTEL_EXPORTER_OTLP_HEADERS",
+		"OTEL_SDK_DISABLED",
 		"FACTORY_OTEL_CAPTURE",
 		"HTTP_PROXY",
 		"HTTPS_PROXY",
@@ -594,10 +598,11 @@ func TestCosts_R5_AC2_HelpFlags(t *testing.T) {
 		if code != 0 || errOut != "" {
 			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
-		if !strings.HasPrefix(out, "usage: factory costs") {
-			t.Fatalf("costs %s: stdout does not start with 'usage: factory costs':\n%s", flagArg, out)
+		usageLine := strings.SplitN(out, "\n", 2)[0]
+		if !strings.HasPrefix(usageLine, "usage: factory costs") || !strings.Contains(usageLine, "[--by <dimensions>]") {
+			t.Fatalf("costs %s: usage line %q must start with 'usage: factory costs' and include '[--by <dimensions>]'", flagArg, usageLine)
 		}
-		for _, opt := range []string{"--since", "--cwd", "--pi-sessions", "--claude-projects", "--factory"} {
+		for _, opt := range []string{"--by", "--since", "--cwd", "--pi-sessions", "--claude-projects", "--factory"} {
 			if !strings.Contains(out, opt) {
 				t.Fatalf("costs %s: help missing option %q:\n%s", flagArg, opt, out)
 			}
@@ -616,6 +621,7 @@ func TestCosts_R5_AC3_WrongCallsExit2(t *testing.T) {
 	}{
 		{name: "unknown_option", argv: []string{"costs", "--json"}, wantErr: "-json"},
 		{name: "missing_option_value", argv: []string{"costs", "--since"}, wantErr: "-since"},
+		{name: "missing_by_value", argv: []string{"costs", "--by"}, wantErr: "-by"},
 		{name: "positional_arg", argv: []string{"costs", "extra"}, wantErr: "extra"},
 		{name: "empty_cwd", argv: []string{"costs", "--cwd", ""}, wantErr: "--cwd"},
 		{name: "empty_pi_sessions", argv: []string{"costs", "--pi-sessions", ""}, wantErr: "--pi-sessions"},
@@ -688,5 +694,816 @@ func TestCosts_R5_AC5_AnyCallerZeroHerdrCalls(t *testing.T) {
 		} else if out != firstOut {
 			t.Fatalf("pane %q output differed from %q:\ngot:\n%s\nwant:\n%s", pane, panes[0], out, firstOut)
 		}
+	}
+}
+
+func TestCosts_R5_AC2_HelpIncludesBy(t *testing.T) {
+	costsIsolateEnv(t)
+	exe := filepath.Join(t.TempDir(), "nonexistent", "bin", "factory")
+
+	for _, flagArg := range []string{"--help", "-h"} {
+		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", flagArg)
+		if code != 0 || errOut != "" {
+			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
+		}
+		usageLine := strings.SplitN(out, "\n", 2)[0]
+		if !strings.HasPrefix(usageLine, "usage: factory costs") || !strings.Contains(usageLine, "[--by <dimensions>]") {
+			t.Fatalf("costs %s: usage line %q must start with 'usage: factory costs' and include '[--by <dimensions>]'", flagArg, usageLine)
+		}
+		for _, opt := range []string{"--by", "--since", "--cwd", "--pi-sessions", "--claude-projects", "--factory"} {
+			if !strings.Contains(out, opt) {
+				t.Fatalf("costs %s: help missing option %q:\n%s", flagArg, opt, out)
+			}
+		}
+	}
+
+	// Missing --by value exits 2 with empty stdout and usage on stderr (R5.AC3).
+	code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--by")
+	if code != 2 || out != "" {
+		t.Fatalf("costs --by: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "usage: factory costs") {
+		t.Fatalf("costs --by: stderr missing usage: %q", errOut)
+	}
+}
+
+func TestCosts_R6_AC1_CLIByFlagOfflineAndCursorImmutable(t *testing.T) {
+	costsIsolateEnv(t)
+
+	eventsJSONL := strings.Join([]string{
+		`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-by","version":"0.8.0"},"text":""}`,
+		`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"t-orch","type":"item.added","item":"X","ref":null,"data":{"title":"Item X","kind":"feature","feature":"feat-x","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/x","branch":"x","base":"main"}]},"text":""}`,
+		`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"t-orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Item Y","kind":"feature","feature":"feat-y","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/y","branch":"y","base":"main"}]},"text":""}`,
+		`{"seq":4,"at":"2026-12-13T10:01:00.000Z","actor":"t-orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"t-impl","step":"implementation"},"text":""}`,
+		`{"seq":5,"at":"2026-12-13T10:05:00.000Z","actor":"t-orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"t-impl","step":"implementation"},"text":""}`,
+	}, "\n") + "\n"
+	teamTSV := strings.Join([]string{
+		"# name\trole\tcli\tmodel",
+		"t-impl\timplementer\tpi\tpi-m1",
+		"t-rev\treviewer\tclaude\tclaude-opus",
+	}, "\n") + "\n"
+
+	seedRound := func(t *testing.T, root, name string, withCursors bool) (factory, piBase, claudeBase string) {
+		t.Helper()
+		factory = filepath.Join(root, name)
+		piBase = filepath.Join(root, name+"-pi")
+		claudeBase = filepath.Join(root, name+"-claude")
+		costsWriteFile(t, filepath.Join(factory, "board", "events.jsonl"), eventsJSONL)
+		costsWriteFile(t, filepath.Join(factory, "team.tsv"), teamTSV)
+		if withCursors {
+			costsWriteFile(t, filepath.Join(factory, "state", "telemetry", "cursors.json"), `{"v":1,"files":{"sentinel":"keep"}}`+"\n")
+		}
+		costsWriteFile(t, filepath.Join(piBase, costsEncodePi(factory), "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":10000,"cost":{"total":0.30}},"content":[]}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:10.000Z","message":{"role":"user","content":"Item Y: impl"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:20.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156320000,"usage":{"output":10000,"cost":{"total":0.20}},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeBase, costsEncodeClaude(factory), "c1.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:03:00Z","message":{"role":"user","content":"Item X: rev"}}`,
+			`{"type":"assistant","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:03:10Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":20000},"content":[{"type":"text","text":"ok X"}]}}`,
+			`{"type":"user","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:05:30Z","message":{"role":"user","content":"Item Y: rev"}}`,
+			`{"type":"assistant","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":20000},"content":[{"type":"text","text":"ok Y"}]}}`,
+			`{"type":"cost-state","totalCostUSD":1.25}`,
+		}, "\n")+"\n")
+		return factory, piBase, claudeBase
+	}
+
+	collector := telemetrytest.NewCollector(t)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
+	fakeHerdr := &herdrtest.Fake{}
+
+	// 1. Pre-existing state/telemetry/cursors.json stays byte- and mtime-identical.
+	root := t.TempDir()
+	factory, piBase, claudeBase := seedRound(t, root, "with-cursors", true)
+	beforeFactory := costsSnapshot(t, factory)
+	beforePi := costsSnapshot(t, piBase)
+	beforeClaude := costsSnapshot(t, claudeBase)
+
+	exe := filepath.Join(factory, "bin", "factory")
+	common := []string{"costs", "--factory", factory, "--pi-sessions", piBase, "--claude-projects", claudeBase}
+
+	cases := []struct {
+		name     string
+		by       string
+		headings []string
+	}{
+		{"item", "item", []string{"## By item"}},
+		{"item_phase", "item,phase", []string{"## By item", "## By phase"}},
+		{"dedup_item_item", "item,item", []string{"## By item"}},
+		{"all", "all", []string{"## By item", "## By phase", "## By role", "## By model"}},
+	}
+	for _, tc := range cases {
+		argv := append(append([]string(nil), common...), "--by", tc.by)
+		code, out, errOut := runCostsCLI(exe, time.UTC, fakeHerdr, argv...)
+		if code != 0 || errOut != "" {
+			t.Fatalf("--by %s: code=%d stderr=%q stdout=%q", tc.by, code, errOut, out)
+		}
+		if strings.Contains(out, "| Agent | CLI |") {
+			t.Fatalf("--by %s must not repeat default 14-col agent table:\n%s", tc.by, out)
+		}
+		if !strings.Contains(out, "Coverage: 2/2 included sessions costed (0 unknown: 0 open without cost-state, 0 started before --since).") {
+			t.Fatalf("--by %s missing Coverage line:\n%s", tc.by, out)
+		}
+		if !strings.Contains(out, "Tokens in thousands.") {
+			t.Fatalf("--by %s missing token footer:\n%s", tc.by, out)
+		}
+		// Check exact heading list in order.
+		var gotHeadings []string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "## By ") {
+				gotHeadings = append(gotHeadings, line)
+			}
+		}
+		if !reflect.DeepEqual(gotHeadings, tc.headings) {
+			t.Fatalf("--by %s headings = %v, want %v\n%s", tc.by, gotHeadings, tc.headings, out)
+		}
+	}
+
+	// Default (omitting --by) still prints the exact 14-column agent table (R4.AC1).
+	code, defOut, defErr := runCostsCLI(exe, time.UTC, fakeHerdr, common...)
+	if code != 0 || defErr != "" {
+		t.Fatalf("default costs: code=%d stderr=%q stdout=%q", code, defErr, defOut)
+	}
+	wantDefHeader := "| Agent | CLI | Models | Sessions | From | To | Responses | Tool calls | Output | Cache written | Cache read | Input | Compactions | Cost (est.) |"
+	if !strings.HasPrefix(defOut, wantDefHeader+"\n") || strings.Contains(defOut, "## By ") {
+		t.Fatalf("default costs did not preserve 14-column agent table:\n%s", defOut)
+	}
+
+	if !reflect.DeepEqual(beforeFactory, costsSnapshot(t, factory)) {
+		t.Fatalf("factory folder (including cursors.json) mutated during costs --by")
+	}
+	if !reflect.DeepEqual(beforePi, costsSnapshot(t, piBase)) {
+		t.Fatalf("pi folder mutated during costs --by")
+	}
+	if !reflect.DeepEqual(beforeClaude, costsSnapshot(t, claudeBase)) {
+		t.Fatalf("claude folder mutated during costs --by")
+	}
+
+	// 2. Absent state/telemetry/ stays absent.
+	factoryNoTel, piNoTel, claudeNoTel := seedRound(t, root, "no-telemetry", false)
+	code, outNoTel, errNoTel := runCostsCLI(filepath.Join(factoryNoTel, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", factoryNoTel, "--pi-sessions", piNoTel, "--claude-projects", claudeNoTel, "--by", "all")
+	if code != 0 || errNoTel != "" || !strings.Contains(outNoTel, "## By item") {
+		t.Fatalf("no-telemetry --by all: code=%d stderr=%q stdout=%q", code, errNoTel, outNoTel)
+	}
+	if _, err := os.Stat(filepath.Join(factoryNoTel, "state", "telemetry")); !os.IsNotExist(err) {
+		t.Fatalf("state/telemetry must remain absent, stat err=%v", err)
+	}
+
+	// 3. --by item with zero included sessions exits 1 with empty stdout and searched folders on stderr (R1.AC5).
+	emptyFactory := filepath.Join(root, "empty-factory")
+	emptyPi := filepath.Join(root, "empty-pi")
+	emptyClaude := filepath.Join(root, "empty-claude")
+	if err := os.MkdirAll(emptyFactory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, outEmpty, errEmpty := runCostsCLI(filepath.Join(emptyFactory, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", emptyFactory, "--pi-sessions", emptyPi, "--claude-projects", emptyClaude, "--by", "item")
+	if code != 1 || outEmpty != "" {
+		t.Fatalf("empty --by item: code=%d stdout=%q stderr=%q, want exit 1 empty stdout", code, outEmpty, errEmpty)
+	}
+	if !strings.Contains(errEmpty, "factory costs: no session with a response in:") ||
+		!strings.Contains(errEmpty, filepath.Join(emptyPi, costsEncodePi(emptyFactory))) ||
+		!strings.Contains(errEmpty, filepath.Join(emptyClaude, costsEncodeClaude(emptyFactory))) {
+		t.Fatalf("empty --by item stderr missing expected searched folders: %q", errEmpty)
+	}
+
+	// 4. --by forwards both --cwd (overriding --factory) and --since (filtering responses and
+	// reporting "since then" when --since excludes every response).
+	otherCwd := filepath.Join(root, "other-cwd")
+	otherPi := filepath.Join(root, "other-pi")
+	otherClaude := filepath.Join(root, "other-claude")
+	costsWriteFile(t, filepath.Join(otherCwd, "board", "events.jsonl"), eventsJSONL)
+	costsWriteFile(t, filepath.Join(otherCwd, "team.tsv"), teamTSV)
+	costsWriteFile(t, filepath.Join(otherPi, costsEncodePi(otherCwd), "p1.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: impl"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":10000,"cost":{"total":0.30}},"content":[]}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:05:10.000Z","message":{"role":"user","content":"Item Y: impl"}}`,
+		`{"type":"message","timestamp":"2026-12-13T10:05:20.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156320000,"usage":{"output":10000,"cost":{"total":0.20}},"content":[]}}`,
+	}, "\n")+"\n")
+
+	code, outCwdSince, errCwdSince := runCostsCLI(filepath.Join(emptyFactory, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", emptyFactory, "--cwd", otherCwd, "--pi-sessions", otherPi, "--claude-projects", otherClaude,
+		"--by", "item", "--since", "2026-12-13 10:04")
+	if code != 0 || errCwdSince != "" {
+		t.Fatalf("--by item --cwd --since (matching): code=%d stderr=%q stdout=%q", code, errCwdSince, outCwdSince)
+	}
+	wantCwdSince := map[string]string{"Y": "0.20", "Total": "0.20"}
+	if got := parseBreakdownSectionCosts(t, outCwdSince, "## By item"); !reflect.DeepEqual(got, wantCwdSince) {
+		t.Fatalf("--by item --cwd --since By item = %v, want %v\n%s", got, wantCwdSince, outCwdSince)
+	}
+
+	code, outAfterSince, errAfterSince := runCostsCLI(filepath.Join(emptyFactory, "bin", "factory"), time.UTC, fakeHerdr,
+		"costs", "--factory", emptyFactory, "--cwd", otherCwd, "--pi-sessions", otherPi, "--claude-projects", otherClaude,
+		"--by", "item", "--since", "2026-12-13 10:09")
+	if code != 1 || outAfterSince != "" {
+		t.Fatalf("--by item --cwd --since (post-all): code=%d stdout=%q stderr=%q, want exit 1 empty stdout", code, outAfterSince, errAfterSince)
+	}
+	if !strings.Contains(errAfterSince, "factory costs: no session with a response since then in:") ||
+		!strings.Contains(errAfterSince, filepath.Join(otherPi, costsEncodePi(otherCwd))) ||
+		!strings.Contains(errAfterSince, filepath.Join(otherClaude, costsEncodeClaude(otherCwd))) {
+		t.Fatalf("--by item --cwd --since (post-all) stderr missing 'since then' or searched folders: %q", errAfterSince)
+	}
+
+	if reqs := collector.Requests(); len(reqs) != 0 {
+		t.Fatalf("expected 0 HTTP requests to OTLP collector, got %d", len(reqs))
+	}
+	if calls := fakeHerdr.Calls(); len(calls) != 0 {
+		t.Fatalf("expected 0 Herdr calls, got %+v", calls)
+	}
+}
+
+func TestCosts_R6_AC2_CLIByInvalidExits2(t *testing.T) {
+	costsIsolateEnv(t)
+	exe := filepath.Join(t.TempDir(), "bin", "factory")
+
+	for _, bad := range []string{"", "agent", "item,unknown", ",", "item,"} {
+		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--by", bad)
+		if code != 2 || out != "" {
+			t.Errorf("--by %q: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", bad, code, out, errOut)
+			continue
+		}
+		for _, want := range []string{"--by", "item", "phase", "role", "model", "all", "usage: factory costs"} {
+			if !strings.Contains(errOut, want) {
+				t.Errorf("--by %q: stderr missing %q: %q", bad, want, errOut)
+			}
+		}
+	}
+}
+
+func TestCosts_R6_AC6_CLIAbsentAndUnreadableContext(t *testing.T) {
+	costsIsolateEnv(t)
+
+	writeSessions := func(t *testing.T, piBase, claudeBase, factory string) {
+		t.Helper()
+		costsWriteFile(t, filepath.Join(piBase, costsEncodePi(factory), "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"user","content":"Item X: edit wt/repo/core/a.go"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:02:00.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"usage":{"output":10000,"cost":{"total":0.40}},"content":[{"type":"toolCall","id":"c1","name":"read","arguments":{"path":"wt/repo/core/a.go"}}]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeBase, costsEncodeClaude(factory), "c1.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:03:00Z","message":{"role":"user","content":"Item X: review wt/repo/core/a.go"}}`,
+			`{"type":"assistant","sessionId":"s1","agentName":"t-rev","timestamp":"2026-12-13T10:03:10Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":20000},"content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"wt/repo/core/a.go"}}]}}`,
+			`{"type":"cost-state","totalCostUSD":0.60}`,
+		}, "\n")+"\n")
+	}
+
+	verifyRun := func(t *testing.T, factory, piBase, claudeBase, wantStatus string) {
+		t.Helper()
+		exe := filepath.Join(factory, "bin", "factory")
+		code, outAll, errAll := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+			"costs", "--factory", factory, "--pi-sessions", piBase, "--claude-projects", claudeBase, "--by", "all")
+		if code != 0 || errAll != "" {
+			t.Fatalf("status=%s --by all: code=%d stderr=%q stdout=%q", wantStatus, code, errAll, outAll)
+		}
+		for _, want := range []string{
+			"| (round) | 2 | 2 | 30.0K | 0.0K | 0.0K | 0.0K | 0 | 1.00 |",
+			"| (none) | 2 | 2 | 30.0K | 0.0K | 0.0K | 0.0K | 0 | 1.00 |",
+			"| (unassigned) | 2 | 2 | 30.0K | 0.0K | 0.0K | 0.0K | 0 | 1.00 |",
+			"Note: board/events.jsonl is " + wantStatus + "; item and phase attribution are unavailable (shown under (round) and (none)).",
+			"Note: team.tsv is " + wantStatus + "; role attribution is unavailable (shown under (unassigned)).",
+		} {
+			if !strings.Contains(outAll, want) {
+				t.Fatalf("status=%s --by all missing %q:\n%s", wantStatus, want, outAll)
+			}
+		}
+		if strings.Contains(outAll, "| X |") {
+			t.Fatalf("status=%s --by all must not guess item X:\n%s", wantStatus, outAll)
+		}
+
+		// --by model must not print spurious context notes.
+		code, outModel, errModel := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+			"costs", "--factory", factory, "--pi-sessions", piBase, "--claude-projects", claudeBase, "--by", "model")
+		if code != 0 || errModel != "" {
+			t.Fatalf("status=%s --by model: code=%d stderr=%q", wantStatus, code, errModel)
+		}
+		if strings.Contains(outModel, "Note:") {
+			t.Fatalf("status=%s --by model must not print Note lines:\n%s", wantStatus, outModel)
+		}
+	}
+
+	// 1. Absent board/events.jsonl and team.tsv.
+	root := t.TempDir()
+	absFactory := filepath.Join(root, "absent-factory")
+	absPi := filepath.Join(root, "absent-pi")
+	absClaude := filepath.Join(root, "absent-claude")
+	if err := os.MkdirAll(absFactory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSessions(t, absPi, absClaude, absFactory)
+	verifyRun(t, absFactory, absPi, absClaude, "absent")
+
+	// 2. Unreadable directories in place of board/events.jsonl and team.tsv (works for every UID).
+	dirFactory := filepath.Join(root, "dir-factory")
+	dirPi := filepath.Join(root, "dir-pi")
+	dirClaude := filepath.Join(root, "dir-claude")
+	if err := os.MkdirAll(filepath.Join(dirFactory, "board", "events.jsonl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dirFactory, "team.tsv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSessions(t, dirPi, dirClaude, dirFactory)
+	verifyRun(t, dirFactory, dirPi, dirClaude, "unreadable")
+
+	// 3. Unreadable 0o000 files when non-root.
+	if os.Geteuid() != 0 {
+		permFactory := filepath.Join(root, "perm-factory")
+		permPi := filepath.Join(root, "perm-pi")
+		permClaude := filepath.Join(root, "perm-claude")
+		evPath := filepath.Join(permFactory, "board", "events.jsonl")
+		tmPath := filepath.Join(permFactory, "team.tsv")
+		costsWriteFile(t, evPath, `{"seq":1,"type":"log.opened"}`+"\n")
+		costsWriteFile(t, tmPath, "t-impl\timplementer\tpi\tpi-m1\n")
+		if err := os.Chmod(evPath, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(tmPath, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = os.Chmod(evPath, 0o644)
+			_ = os.Chmod(tmPath, 0o644)
+		})
+		writeSessions(t, permPi, permClaude, permFactory)
+		verifyRun(t, permFactory, permPi, permClaude, "unreadable")
+	}
+}
+
+func parseBreakdownSectionCosts(t *testing.T, md, heading string) map[string]string {
+	t.Helper()
+	lines := strings.Split(md, "\n")
+	inSection := false
+	rows := map[string]string{}
+	for _, line := range lines {
+		if strings.HasPrefix(line, "## By ") {
+			if inSection {
+				break
+			}
+			if line == heading {
+				inSection = true
+			}
+			continue
+		}
+		if !inSection {
+			continue
+		}
+		if !strings.HasPrefix(line, "| ") {
+			continue
+		}
+		parts := strings.Split(strings.Trim(line, "| "), "|")
+		if len(parts) < 9 {
+			continue
+		}
+		label := strings.TrimSpace(parts[0])
+		if label == "---" || label == "Item" || label == "Phase" || label == "Role" || label == "Model" {
+			continue
+		}
+		rows[label] = strings.TrimSpace(parts[len(parts)-1])
+	}
+	if len(rows) == 0 {
+		t.Fatalf("section %q not found or empty in output:\n%s", heading, md)
+	}
+	return rows
+}
+
+func TestCosts_E2E_VerifyFactory(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoRoot := filepath.Clean(filepath.Join(wd, "..", ".."))
+	verifyScript := filepath.Join(repoRoot, ".agents", "skills", "verify-factory", "scripts", "verify-factory.sh")
+	if _, err := os.Stat(verifyScript); err != nil {
+		t.Fatalf("verify-factory.sh not found at %s: %v", verifyScript, err)
+	}
+
+	tmp := t.TempDir()
+	scratch := filepath.Join(tmp, "scratch")
+	evidence := filepath.Join(tmp, "evidence")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(evidence, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cleaned := false
+	runVerify := func(env []string, args ...string) (string, error) {
+		cmd := exec.Command("bash", append([]string{verifyScript}, args...)...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	baseEnv := filterEnv(os.Environ(), nil, []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS",
+		"OTEL_EXPORTER_OTLP_TIMEOUT",
+		"OTEL_EXPORTER_OTLP_COMPRESSION",
+		"OTEL_SDK_DISABLED",
+		"FACTORY_OTEL_CAPTURE",
+		"CLAUDE_CONFIG_DIR",
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+		"http_proxy", "https_proxy", "all_proxy",
+	})
+	t.Cleanup(func() {
+		if !cleaned {
+			_, _ = runVerify(baseEnv, "cleanup", "--scratch", scratch, "--evidence", evidence)
+		}
+	})
+
+	// Step 1: Launch & doctor via verify-factory.sh preserving host GOCACHE/GOPATH.
+	if out, err := runVerify(baseEnv, "launch", "--worktree", repoRoot, "--scratch", scratch, "--prefix", "vfcb"); err != nil {
+		t.Fatalf("verify-factory launch failed: %v\n%s", err, out)
+	}
+	docOut, err := runVerify(baseEnv, "doctor", "--scratch", scratch)
+	if err != nil || !strings.Contains(docOut, "doctor=OK") {
+		t.Fatalf("verify-factory doctor failed: err=%v\n%s", err, docOut)
+	}
+
+	roundDir := filepath.Join(scratch, "round")
+	realRound, err := filepath.EvalSymlinks(roundDir)
+	if err != nil {
+		realRound = roundDir
+	}
+
+	// Seed valid synthetic board/events.jsonl directly without agents up:
+	// X: spec -> implementation -> review round 1 -> fixes (phase stays "implementation" per internal/board/apply.go);
+	// Y: implementation.
+	eventsJSONL := strings.Join([]string{
+		`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"vf-cb","version":"0.8.0"},"text":""}`,
+		`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"vfcb-orchestrator","type":"item.added","item":"X","ref":null,"data":{"title":"Item X","kind":"feature","feature":"feat-x","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/x","branch":"x","base":"main"}]},"text":""}`,
+		`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"vfcb-orchestrator","type":"item.added","item":"Y","ref":null,"data":{"title":"Item Y","kind":"feature","feature":"feat-y","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/y","branch":"y","base":"main"}]},"text":""}`,
+		`{"seq":4,"at":"2026-12-13T10:00:10.000Z","actor":"vfcb-orchestrator","type":"item.assigned","item":"X","ref":null,"data":{"to":"vfcb-spec","step":"design"},"text":""}`,
+		`{"seq":5,"at":"2026-12-13T10:01:00.000Z","actor":"vfcb-orchestrator","type":"item.assigned","item":"X","ref":null,"data":{"to":"vfcb-implementer","step":"implementation"},"text":""}`,
+		`{"seq":6,"at":"2026-12-13T10:03:00.000Z","actor":"vfcb-implementer","type":"step.done","item":"X","ref":null,"data":{"step":"implementation","commits":{"repo":"0123abc"}},"text":"impl done"}`,
+		`{"seq":7,"at":"2026-12-13T10:03:10.000Z","actor":"vfcb-orchestrator","type":"item.assigned","item":"X","ref":null,"data":{"to":"vfcb-reviewer","step":"review"},"text":""}`,
+		`{"seq":8,"at":"2026-12-13T10:03:30.000Z","actor":"vfcb-reviewer","type":"review.round","item":"X","ref":null,"data":{"round":1,"on":"code","commits":{"repo":"0123abc"},"findings":[{"id":"1.1","severity":"major","owner":"vfcb-implementer","place":"a.go:1","title":"fix bug"}],"counts":{"blocker":0,"major":1,"minor":0,"nit":0}},"text":"round 1"}`,
+		`{"seq":9,"at":"2026-12-13T10:04:00.000Z","actor":"vfcb-orchestrator","type":"item.assigned","item":"X","ref":null,"data":{"to":"vfcb-implementer","step":"fixes"},"text":""}`,
+		`{"seq":10,"at":"2026-12-13T10:05:30.000Z","actor":"vfcb-orchestrator","type":"item.assigned","item":"Y","ref":null,"data":{"to":"vfcb-implementer","step":"implementation"},"text":""}`,
+	}, "\n") + "\n"
+	costsWriteFile(t, filepath.Join(roundDir, "board", "events.jsonl"), eventsJSONL)
+
+	teamTSV := strings.Join([]string{
+		"# name\trole\tcli\tmodel\teffort\tskills",
+		"vfcb-orchestrator\torchestrator\tpi\tpi-m1\tmedium\tnone",
+		"vfcb-spec\tspec\tpi\tpi-m1\tmedium\tnone",
+		"vfcb-implementer\timplementer\tpi\tpi-m1\tmedium\tnone",
+		"vfcb-reviewer\treviewer\tclaude\tclaude-opus\tmedium\tnone",
+	}, "\n") + "\n"
+	costsWriteFile(t, filepath.Join(roundDir, "team.tsv"), teamTSV)
+
+	// Confirm seeded board/events.jsonl passes bin/factory log verify.
+	if out, err := runVerify(baseEnv, "exec", "--scratch", scratch, "--", "bin/factory", "log", "verify"); err != nil {
+		t.Fatalf("bin/factory log verify failed: %v\n%s", err, out)
+	}
+
+	// Place synthetic sessions under <scratch>/home and <scratch>/claude so both offline costs
+	// and telemetry export discover identical files via HOME and CLAUDE_CONFIG_DIR.
+	synthHome := filepath.Join(scratch, "home")
+	synthClaude := filepath.Join(scratch, "claude")
+	discOpts := sessions.DiscoverOptions{
+		PiSessionsDir:     filepath.Join(synthHome, ".pi", "agent", "sessions"),
+		ClaudeProjectsDir: filepath.Join(synthClaude, "projects"),
+	}
+	var piDir, claudeDir string
+	for _, fref := range sessions.DiscoverFolders(realRound, realRound, discOpts) {
+		if fref.Kind == "pi" && piDir == "" {
+			piDir = fref.Path
+		}
+		if fref.Kind == "claude" && claudeDir == "" {
+			claudeDir = fref.Path
+		}
+	}
+	if piDir == "" || claudeDir == "" {
+		t.Fatalf("failed to resolve session dirs: pi=%q claude=%q", piDir, claudeDir)
+	}
+
+	// pi: 0.25 X first implementation, 0.05 X post-review fixes (phase "implementation"), 0.20 Y implementation.
+	piSession := strings.Join([]string{
+		`{"type":"session","id":"pi-cb-e2e","timestamp":"2026-12-13T10:01:30Z"}`,
+		`{"type":"session_info","name":"vfcb-implementer","timestamp":"2026-12-13T10:01:30Z"}`,
+		`{"type":"model_change","provider":"pi","modelId":"pi-m1","timestamp":"2026-12-13T10:01:31Z"}`,
+		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:50Z","message":{"role":"user","content":"Item X: implement"}}`,
+		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156120000,"durationMs":200,"usage":{"input":100,"output":2000,"cost":{"total":0.25}}}}`,
+		`{"type":"message","id":"u2","timestamp":"2026-12-13T10:04:50Z","message":{"role":"user","content":"Item X: fixes"}}`,
+		`{"type":"message","id":"a2","timestamp":"2026-12-13T10:05:00Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156300000,"durationMs":150,"usage":{"input":50,"output":1000,"cost":{"total":0.05}}}}`,
+		`{"type":"message","id":"u3","timestamp":"2026-12-13T10:05:50Z","message":{"role":"user","content":"Item Y: implement"}}`,
+		`{"type":"message","id":"a3","timestamp":"2026-12-13T10:06:00Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156360000,"durationMs":150,"usage":{"input":80,"output":1500,"cost":{"total":0.20}}}}`,
+	}, "\n") + "\n"
+	costsWriteFile(t, filepath.Join(piDir, "pi-cb-e2e.jsonl"), piSession)
+
+	// Claude Code: 1.25 mixed across X (phase review) and Y (phase implementation).
+	claudePath := filepath.Join(claudeDir, "claude-cb-e2e.jsonl")
+	claudeSession := strings.Join([]string{
+		`{"type":"user","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:03:15Z","message":{"role":"user","content":"Item X: review"}}`,
+		`{"type":"assistant","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:03:20Z","message":{"id":"cm1","model":"claude-opus","usage":{"input_tokens":100,"output_tokens":3000},"content":[{"type":"text","text":"reviewed X"}]}}`,
+		`{"type":"user","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:06:10Z","message":{"role":"user","content":"Item Y: review"}}`,
+		`{"type":"assistant","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:06:15Z","message":{"id":"cm2","model":"claude-opus","usage":{"input_tokens":120,"output_tokens":3000},"content":[{"type":"text","text":"reviewed Y"}]}}`,
+		`{"type":"cost-state","totalCostUSD":1.25}`,
+	}, "\n") + "\n"
+	costsWriteFile(t, claudePath, claudeSession)
+
+	col := telemetrytest.NewCollector(t)
+
+	offlineEnv := filterEnv(baseEnv, map[string]string{
+		"HOME":              synthHome,
+		"CLAUDE_CONFIG_DIR": synthClaude,
+	}, nil)
+
+	// Step 2: Offline bin/factory costs --by all and default bin/factory costs (telemetry disabled).
+	offlineByAll1, err := runVerify(offlineEnv, "exec", "--scratch", scratch, "--", "bin/factory", "costs", "--by", "all")
+	if err != nil {
+		t.Fatalf("offline costs --by all (1.75) failed: %v\n%s", err, offlineByAll1)
+	}
+	offlineDefault1, err := runVerify(offlineEnv, "exec", "--scratch", scratch, "--", "bin/factory", "costs")
+	if err != nil {
+		t.Fatalf("offline default costs (1.75) failed: %v\n%s", err, offlineDefault1)
+	}
+	if _, err := os.Stat(filepath.Join(roundDir, "state", "telemetry")); !os.IsNotExist(err) {
+		t.Fatalf("state/telemetry must not exist after offline costs, stat err=%v", err)
+	}
+	if reqs := col.Requests(); len(reqs) != 0 {
+		t.Fatalf("collector received %d requests during offline costs, want 0", len(reqs))
+	}
+
+	assertBreakdowns175 := func(label, out string) {
+		t.Helper()
+		wantItem := map[string]string{"X": "0.30", "Y": "0.20", "(mixed)": "1.25", "Total": "1.75"}
+		wantPhase := map[string]string{"implementation": "0.50", "(mixed)": "1.25", "Total": "1.75"}
+		wantRole := map[string]string{"reviewer": "1.25", "implementer": "0.50", "Total": "1.75"}
+		wantModel := map[string]string{"claude-opus": "1.25", "pi-m1": "0.50", "Total": "1.75"}
+		if got := parseBreakdownSectionCosts(t, out, "## By item"); !reflect.DeepEqual(got, wantItem) {
+			t.Fatalf("%s By item = %v, want %v\n%s", label, got, wantItem, out)
+		}
+		if got := parseBreakdownSectionCosts(t, out, "## By phase"); !reflect.DeepEqual(got, wantPhase) {
+			t.Fatalf("%s By phase = %v, want %v\n%s", label, got, wantPhase, out)
+		}
+		if got := parseBreakdownSectionCosts(t, out, "## By role"); !reflect.DeepEqual(got, wantRole) {
+			t.Fatalf("%s By role = %v, want %v\n%s", label, got, wantRole, out)
+		}
+		if got := parseBreakdownSectionCosts(t, out, "## By model"); !reflect.DeepEqual(got, wantModel) {
+			t.Fatalf("%s By model = %v, want %v\n%s", label, got, wantModel, out)
+		}
+		if !strings.Contains(out, "Coverage: 2/2 included sessions costed (0 unknown: 0 open without cost-state, 0 started before --since).") {
+			t.Fatalf("%s missing exact Coverage line:\n%s", label, out)
+		}
+	}
+	assertBreakdowns175("step2", offlineByAll1)
+	if got := parseCostsTotalCell(t, offlineDefault1); got != "1.75" {
+		t.Fatalf("step2 default costs Total = %q, want \"1.75\"\n%s", got, offlineDefault1)
+	}
+
+	// Step 3: Telemetry export + --final against loopback mock OTLP collector.
+	otelExecEnv := filterEnv(baseEnv, map[string]string{
+		"HOME":                        synthHome,
+		"CLAUDE_CONFIG_DIR":           synthClaude,
+		"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
+		"FACTORY_OTEL_CAPTURE":        "metadata",
+		"NO_PROXY":                    "127.0.0.1",
+	}, nil)
+
+	if out, err := runVerify(otelExecEnv, "exec", "--scratch", scratch, "--allow-loopback-otel", "--", "bin/factory", "telemetry", "export"); err != nil {
+		t.Fatalf("telemetry export failed: %v\n%s", err, out)
+	}
+	if out, err := runVerify(otelExecEnv, "exec", "--scratch", scratch, "--allow-loopback-otel", "--", "bin/factory", "telemetry", "export", "--final"); err != nil {
+		t.Fatalf("telemetry export --final failed: %v\n%s", err, out)
+	}
+
+	sumPoints := func(pts []e2eCostPoint) (x, y, mixed, total float64, lastMixed e2eCostPoint, mixedCount int) {
+		for _, pt := range pts {
+			total += pt.Value
+			if item, ok := pt.Attrs["factory.item.id"]; ok {
+				if _, has := pt.Attrs["factory.cost.attribution"]; has {
+					t.Fatalf("item point must omit factory.cost.attribution: %+v", pt)
+				}
+				switch item {
+				case "X":
+					x += pt.Value
+				case "Y":
+					y += pt.Value
+				default:
+					t.Fatalf("unexpected item %q in %+v", item, pt)
+				}
+			} else if pt.Attrs["factory.cost.attribution"] == "mixed" {
+				if pt.Attrs["gen_ai.provider.name"] != "anthropic" {
+					t.Fatalf("mixed point provider = %q, want anthropic", pt.Attrs["gen_ai.provider.name"])
+				}
+				if _, has := pt.Attrs["gen_ai.request.model"]; has {
+					t.Fatalf("mixed point must omit gen_ai.request.model: %+v", pt)
+				}
+				mixed += pt.Value
+				lastMixed = pt
+				mixedCount++
+			} else {
+				t.Fatalf("unexpected unattributed cost point: %+v", pt)
+			}
+		}
+		return
+	}
+
+	pts1 := extractCollectorCostPoints(t, col)
+	cx1, cy1, cm1, ct1, mixedPt1, mixedCount1 := sumPoints(pts1)
+	if mixedCount1 != 1 || math.Abs(cx1-0.30) > 1e-6 || math.Abs(cy1-0.20) > 1e-6 || math.Abs(cm1-1.25) > 1e-6 || math.Abs(ct1-1.75) > 1e-6 {
+		t.Fatalf("step3 collector sums: X=%.4f Y=%.4f mixed=%.4f (n=%d) total=%.4f, want 0.30/0.20/1.25(n=1)/1.75",
+			cx1, cy1, cm1, mixedCount1, ct1)
+	}
+
+	// Assert zero factory.cost.estimated_usd on every Claude gen_ai.chat span and all agent.turn/agent.session spans,
+	// and confirm pi gen_ai.chat span costs (0.50) match pi's factory.cost.usd subtotal (no double-counting).
+	var piSpanCost float64
+	var claudeChatSpans int
+	for _, sp := range col.Spans() {
+		name, _ := sp["name"].(string)
+		attrs, _ := sp["attributes"].([]any)
+		amap := telemetrytest.AttrMap(attrs)
+		_, hasCost := amap["factory.cost.estimated_usd"]
+		switch name {
+		case "gen_ai.chat":
+			kind := ""
+			if v, ok := amap["agent.kind"]; ok {
+				kind, _ = v["stringValue"].(string)
+			}
+			if kind == "claude" {
+				claudeChatSpans++
+				if hasCost {
+					t.Fatalf("Claude gen_ai.chat span must omit factory.cost.estimated_usd")
+				}
+			}
+			if kind == "pi" && hasCost {
+				switch dv := amap["factory.cost.estimated_usd"]["doubleValue"].(type) {
+				case float64:
+					piSpanCost += dv
+				case json.Number:
+					f, _ := dv.Float64()
+					piSpanCost += f
+				}
+			}
+		case "agent.turn", "agent.session":
+			if hasCost {
+				t.Fatalf("%s span must not carry factory.cost.estimated_usd", name)
+			}
+		}
+	}
+	if claudeChatSpans < 2 {
+		t.Fatalf("expected at least 2 Claude gen_ai.chat spans, got %d", claudeChatSpans)
+	}
+	if math.Abs(piSpanCost-0.50) > 1e-6 || math.Abs((cx1+cy1)-piSpanCost) > 1e-6 {
+		t.Fatalf("pi span cost=%.4f vs metric pi cost=%.4f, want both 0.50 (no double-counting)", piSpanCost, cx1+cy1)
+	}
+
+	// Snapshot cursors.json, re-run offline costs --by all, verify byte- and mtime-identical.
+	cursorsPath := filepath.Join(roundDir, "state", "telemetry", "cursors.json")
+	cursorsBefore1, err := os.ReadFile(cursorsPath)
+	if err != nil {
+		t.Fatalf("read cursors.json: %v", err)
+	}
+	cursorsStatBefore1, err := os.Stat(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqsAfterExport1 := len(col.Requests())
+
+	offlineByAllAfterExport1, err := runVerify(offlineEnv, "exec", "--scratch", scratch, "--", "bin/factory", "costs", "--by", "all")
+	if err != nil {
+		t.Fatalf("step3 offline costs --by all failed: %v\n%s", err, offlineByAllAfterExport1)
+	}
+	assertBreakdowns175("step3-after-export", offlineByAllAfterExport1)
+	cursorsAfter1, err := os.ReadFile(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorsStatAfter1, err := os.Stat(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(cursorsBefore1, cursorsAfter1) || !cursorsStatBefore1.ModTime().Equal(cursorsStatAfter1.ModTime()) {
+		t.Fatalf("cursors.json modified by offline costs --by all (step 3)")
+	}
+	if len(col.Requests()) != reqsAfterExport1 {
+		t.Fatalf("offline costs --by all triggered unexpected collector request")
+	}
+
+	// Step 4: Reopen mixed Claude session at 2.00 -> fresh telemetry export --final emits only +0.75
+	// with startTimeUnixNano == previous timeUnixNano; second fresh --final emits 0; offline costs --by all
+	// reconciles at 2.50 without touching cursors.json; cleanup removes scratch and preserves evidence.
+	reopenAppend := strings.Join([]string{
+		`{"type":"user","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:07:00Z","message":{"role":"user","content":"Item Y: delta review"}}`,
+		`{"type":"assistant","sessionId":"cl-cb-e2e","agentName":"vfcb-reviewer","timestamp":"2026-12-13T10:07:10Z","message":{"id":"cm3","model":"claude-opus","usage":{"input_tokens":80,"output_tokens":1400},"content":[{"type":"text","text":"delta ok"}]}}`,
+		`{"type":"cost-state","totalCostUSD":2.00}`,
+	}, "\n") + "\n"
+	f, err := os.OpenFile(claudePath, os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(reopenAppend); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := runVerify(otelExecEnv, "exec", "--scratch", scratch, "--allow-loopback-otel", "--", "bin/factory", "telemetry", "export", "--final"); err != nil {
+		t.Fatalf("step4 restart #1 telemetry export --final failed: %v\n%s", err, out)
+	}
+	pts2 := extractCollectorCostPoints(t, col)
+	if len(pts2) != len(pts1)+1 {
+		t.Fatalf("expected exactly 1 new cost point after reopen, got %d -> %d", len(pts1), len(pts2))
+	}
+	deltaPt := pts2[len(pts2)-1]
+	if math.Abs(deltaPt.Value-0.75) > 1e-6 || deltaPt.Attrs["factory.cost.attribution"] != "mixed" {
+		t.Fatalf("reopen delta point = %+v, want 0.75 mixed", deltaPt)
+	}
+	if _, has := deltaPt.Attrs["factory.item.id"]; has {
+		t.Fatalf("reopen delta mixed point must omit factory.item.id: %+v", deltaPt)
+	}
+	if deltaPt.StartNano != mixedPt1.TimeNano || deltaPt.TimeNano <= deltaPt.StartNano {
+		t.Fatalf("mixed delta continuity broken across restart: prev=(%d..%d) next=(%d..%d)",
+			mixedPt1.StartNano, mixedPt1.TimeNano, deltaPt.StartNano, deltaPt.TimeNano)
+	}
+	cx2, cy2, cm2, ct2, _, mixedCount2 := sumPoints(pts2)
+	if mixedCount2 != 2 || math.Abs(cx2-0.30) > 1e-6 || math.Abs(cy2-0.20) > 1e-6 || math.Abs(cm2-2.00) > 1e-6 || math.Abs(ct2-2.50) > 1e-6 {
+		t.Fatalf("step4 collector sums: X=%.4f Y=%.4f mixed=%.4f total=%.4f, want 0.30/0.20/2.00/2.50", cx2, cy2, cm2, ct2)
+	}
+
+	// Second fresh telemetry export --final must emit 0 new points; cumulative stays 2.50.
+	if out, err := runVerify(otelExecEnv, "exec", "--scratch", scratch, "--allow-loopback-otel", "--", "bin/factory", "telemetry", "export", "--final"); err != nil {
+		t.Fatalf("step4 restart #2 telemetry export --final failed: %v\n%s", err, out)
+	}
+	pts3 := extractCollectorCostPoints(t, col)
+	if len(pts3) != len(pts2) {
+		t.Fatalf("step4 restart #2 emitted %d new cost points, want 0", len(pts3)-len(pts2))
+	}
+
+	cursorsBefore2, err := os.ReadFile(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorsStatBefore2, err := os.Stat(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	offlineByAll2, err := runVerify(offlineEnv, "exec", "--scratch", scratch, "--", "bin/factory", "costs", "--by", "all")
+	if err != nil {
+		t.Fatalf("step4 offline costs --by all (2.50) failed: %v\n%s", err, offlineByAll2)
+	}
+	wantItem2 := map[string]string{"X": "0.30", "Y": "0.20", "(mixed)": "2.00", "Total": "2.50"}
+	wantPhase2 := map[string]string{"implementation": "0.50", "(mixed)": "2.00", "Total": "2.50"}
+	wantRole2 := map[string]string{"reviewer": "2.00", "implementer": "0.50", "Total": "2.50"}
+	wantModel2 := map[string]string{"claude-opus": "2.00", "pi-m1": "0.50", "Total": "2.50"}
+	if got := parseBreakdownSectionCosts(t, offlineByAll2, "## By item"); !reflect.DeepEqual(got, wantItem2) {
+		t.Fatalf("step4 By item = %v, want %v\n%s", got, wantItem2, offlineByAll2)
+	}
+	if got := parseBreakdownSectionCosts(t, offlineByAll2, "## By phase"); !reflect.DeepEqual(got, wantPhase2) {
+		t.Fatalf("step4 By phase = %v, want %v\n%s", got, wantPhase2, offlineByAll2)
+	}
+	if got := parseBreakdownSectionCosts(t, offlineByAll2, "## By role"); !reflect.DeepEqual(got, wantRole2) {
+		t.Fatalf("step4 By role = %v, want %v\n%s", got, wantRole2, offlineByAll2)
+	}
+	if got := parseBreakdownSectionCosts(t, offlineByAll2, "## By model"); !reflect.DeepEqual(got, wantModel2) {
+		t.Fatalf("step4 By model = %v, want %v\n%s", got, wantModel2, offlineByAll2)
+	}
+
+	cursorsAfter2, err := os.ReadFile(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorsStatAfter2, err := os.Stat(cursorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(cursorsBefore2, cursorsAfter2) || !cursorsStatBefore2.ModTime().Equal(cursorsStatAfter2.ModTime()) {
+		t.Fatalf("cursors.json modified by offline costs --by all (step 4)")
+	}
+
+	// Save captured outputs to <evidence> and run cleanup; verify scratch removed and evidence preserved.
+	ev175 := filepath.Join(evidence, "costs-by-all-1.75.md")
+	ev250 := filepath.Join(evidence, "costs-by-all-2.50.md")
+	if err := os.WriteFile(ev175, []byte(offlineByAll1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ev250, []byte(offlineByAll2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runVerify(baseEnv, "cleanup", "--scratch", scratch, "--evidence", evidence); err != nil {
+		t.Fatalf("verify-factory cleanup failed: %v\n%s", err, out)
+	}
+	cleaned = true
+	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+		t.Fatalf("scratch directory still exists after cleanup: %v", err)
+	}
+	if got, err := os.ReadFile(ev175); err != nil || !strings.Contains(string(got), "| (mixed) |") {
+		t.Fatalf("evidence 1.75 not preserved after cleanup: err=%v", err)
+	}
+	if got, err := os.ReadFile(ev250); err != nil || !strings.Contains(string(got), "| Total |") {
+		t.Fatalf("evidence 2.50 not preserved after cleanup: err=%v", err)
 	}
 }

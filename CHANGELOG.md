@@ -6,6 +6,17 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Added
+
+- `bin/factory costs --by <item|phase|role|model|all>` for read-only, offline cost breakdowns with independent reconciliation per dimension, separate `(mixed)` and unattributed groups, session coverage counts, and factual notes when `board/events.jsonl` or `team.tsv` is absent, empty, or unreadable, while keeping default `bin/factory costs` output unchanged.
+- `bin/factory tools` for a read-only, offline Markdown report of pi and Claude Code tool calls, consecutive same-kind repeats, failures, timeouts, and summed versus interval-merged durations from `agent.tool_call` metadata (`factory.cmd.kind` and `error.type`), with no per-tool cost estimates and no raw tool content.
+- `bin/factory rework` for a read-only, offline Markdown report that separates first-pass work, round 0 fixes, code-review fixes, follow-up review, round work, unclassified item work, and mixed sessions from ordered `board/events.jsonl` step intervals, with two-way reconciliation against `bin/factory costs`.
+- Project-local `.agents/skills/verify-factory/` verification skill and `verify-factory.sh` helper to build, identify, isolate, drive, and clean up the worktree `factory` CLI in a throwaway scratch round with a fake Herdr and a throwaway product.
+
+### Changed
+
+- Telemetry cost attribution for `factory.cost.usd` now exports mixed Claude Code sessions that span more than one item, or both item work and round work, on a separate `factory.cost.attribution=mixed` series without `factory.item.id` instead of charging the session total to the last response's item. Unambiguous single-item and pure-round sessions keep their existing series. When a session reopens and stays on the same item, its new positive increase stays on that item. When a reopened session becomes mixed across items or with round work, earlier exported points stay unchanged and only the new positive increase goes to the `factory.cost.attribution=mixed` series. `sessions.ReadAttributed` provides cursor-free offline attribution.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added
