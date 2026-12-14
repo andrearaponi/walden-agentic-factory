@@ -500,3 +500,210 @@ func TestRound_OTelSettingNamesAndProcessGroupAlive(t *testing.T) {
 		t.Fatalf("ProcessGroupAlive(%d) = true after group exited", pgid)
 	}
 }
+
+func TestRound_OpenMergesAndLastResumeTime(t *testing.T) {
+	if got := OpenMerges(nil, nil); got != nil {
+		t.Fatalf("OpenMerges(nil, nil) = %+v, want nil", got)
+	}
+	if _, ok := LastResumeTime(nil, nil); ok {
+		t.Fatal("LastResumeTime(nil, nil) = true, want false")
+	}
+
+	var events []board.Event
+	var seq int64
+	addEv := func(at, actor, typ string, item *string, ref *int64, data map[string]any) int64 {
+		t.Helper()
+		seq++
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, board.Event{
+			Seq:   seq,
+			At:    at,
+			Actor: actor,
+			Type:  typ,
+			Item:  item,
+			Ref:   ref,
+			Data:  raw,
+		})
+		return seq
+	}
+	fold := func() *board.State {
+		t.Helper()
+		st, err := board.Fold(events)
+		if err != nil {
+			t.Fatalf("board.Fold: %v", err)
+		}
+		return st
+	}
+
+	addEv("2026-12-14T10:00:00.000Z", "assistant", "log.opened", nil, nil, map[string]any{
+		"format": 1, "round": "wf-test", "version": "0.8.0",
+	})
+	addEv("2026-12-14T10:01:00.000Z", "wf-orch", "item.added", ptr("A"), nil, map[string]any{
+		"title": "Item A", "kind": "feature", "source": "plan",
+		"worktrees": []any{
+			map[string]any{"repo": "app", "path": "wt/app/a", "branch": "a", "base": "origin/main"},
+			map[string]any{"repo": "api", "path": "wt/api/a", "branch": "a", "base": "origin/main"},
+		},
+	})
+	addEv("2026-12-14T10:02:00.000Z", "wf-orch", "item.added", ptr("B"), nil, map[string]any{
+		"title": "Item B", "kind": "feature", "source": "plan",
+		"worktrees": []any{
+			map[string]any{"repo": "web", "path": "wt/web/b", "branch": "b", "base": "origin/main"},
+		},
+	})
+
+	// Request B/web first (lowest seq), then A/app, then A/api, then refresh A/app with newer commit and against.
+	// Item order (A before B) takes precedence over FirstRequestSeq; within A, app precedes api by FirstRequestSeq.
+	seqB1 := addEv("2026-12-14T10:04:00.000Z", "wf-orch", "merge.requested", ptr("B"), nil, map[string]any{
+		"repo": "web", "branch": "b", "commit": "4444444ddddddddddddddddddddddddddddddddd", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	seqApp1 := addEv("2026-12-14T10:05:00.000Z", "wf-orch", "merge.requested", ptr("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	seqApi1 := addEv("2026-12-14T10:06:00.000Z", "wf-orch", "merge.requested", ptr("A"), nil, map[string]any{
+		"repo": "api", "branch": "a", "commit": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	addEv("2026-12-14T10:15:00.000Z", "wf-orch", "merge.requested", ptr("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "3333333ccccccccccccccccccccccccccccccccc", "against": "bbbbbbb111111111111111111111111111111111",
+	})
+
+	// Round-step assignment (Item: nil) must NOT cancel item merge requests.
+	addEv("2026-12-14T10:16:00.000Z", "wf-orch", "item.assigned", nil, nil, map[string]any{
+		"to": "wf-rev", "step": "integration",
+	})
+
+	st := fold()
+	got := OpenMerges(events, st)
+	want := []OpenMerge{
+		{
+			Item:            "A",
+			Repo:            "app",
+			FirstRequestSeq: seqApp1,
+			At:              time.Date(2026, 12, 14, 10, 5, 0, 0, time.UTC),
+			Commit:          "3333333ccccccccccccccccccccccccccccccccc",
+			Against:         "bbbbbbb111111111111111111111111111111111",
+		},
+		{
+			Item:            "A",
+			Repo:            "api",
+			FirstRequestSeq: seqApi1,
+			At:              time.Date(2026, 12, 14, 10, 6, 0, 0, time.UTC),
+			Commit:          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			Against:         "aaaaaaa000000000000000000000000000000000",
+		},
+		{
+			Item:            "B",
+			Repo:            "web",
+			FirstRequestSeq: seqB1,
+			At:              time.Date(2026, 12, 14, 10, 4, 0, 0, time.UTC),
+			Commit:          "4444444ddddddddddddddddddddddddddddddddd",
+			Against:         "aaaaaaa000000000000000000000000000000000",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("OpenMerges after refresh and round-step assign =\n%+v\nwant:\n%+v", got, want)
+	}
+
+	// Complete app while keeping api open (even though item A moves to phase integrated).
+	addEv("2026-12-14T10:20:00.000Z", "assistant", "merge.done", ptr("A"), nil, map[string]any{
+		"repo": "app", "commit": "5555555eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "as_predicted": true,
+	})
+	st = fold()
+	if st.Items[0].Phase != "integrated" {
+		t.Fatalf("item A phase = %q, want integrated", st.Items[0].Phase)
+	}
+	got = OpenMerges(events, st)
+	if len(got) != 2 || got[0].Item != "A" || got[0].Repo != "api" || got[1].Item != "B" || got[1].Repo != "web" {
+		t.Fatalf("after merge.done on A/app, OpenMerges = %+v, want [A/api B/web]", got)
+	}
+
+	// Re-requesting app after completion creates a new occurrence with new FirstRequestSeq and At.
+	seqApp2 := addEv("2026-12-14T10:22:00.000Z", "wf-orch", "merge.requested", ptr("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "6666666fffffffffffffffffffffffffffffffff", "against": "ccccccc222222222222222222222222222222222",
+	})
+	st = fold()
+	got = OpenMerges(events, st)
+	if len(got) != 3 || got[0].Repo != "api" || got[1].Repo != "app" || got[1].FirstRequestSeq != seqApp2 {
+		t.Fatalf("after re-requesting A/app, OpenMerges = %+v, want api then app(seq=%d)", got, seqApp2)
+	}
+
+	// Item-scoped assignment cancels A's old occurrences; a later request gets a fresh FirstRequestSeq and At.
+	addEv("2026-12-14T10:25:00.000Z", "wf-orch", "item.assigned", ptr("A"), nil, map[string]any{
+		"to": "wf-impl", "step": "fixes",
+	})
+	st = fold()
+	got = OpenMerges(events, st)
+	if len(got) != 1 || got[0].Item != "B" {
+		t.Fatalf("after item.assigned on A, OpenMerges = %+v, want only B/web", got)
+	}
+
+	addEv("2026-12-14T10:26:00.000Z", "wf-impl", "step.done", ptr("A"), nil, map[string]any{"step": "fixes"})
+	seqApp3 := addEv("2026-12-14T10:27:00.000Z", "wf-orch", "merge.requested", ptr("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "7777777000000000000000000000000000000000", "against": "ddddddd333333333333333333333333333333333",
+	})
+	st = fold()
+	got = OpenMerges(events, st)
+	if len(got) != 2 || got[0].Item != "A" || got[0].FirstRequestSeq != seqApp3 || !got[0].At.Equal(time.Date(2026, 12, 14, 10, 27, 0, 0, time.UTC)) {
+		t.Fatalf("after post-reassignment request, OpenMerges = %+v, want A/app seq=%d", got, seqApp3)
+	}
+
+	// Dropping B removes all open merge requests for B.
+	decSeq := addEv("2026-12-14T10:28:00.000Z", "assistant", "decision", ptr("B"), nil, map[string]any{
+		"decision": "drop B", "by": "operator",
+	})
+	addEv("2026-12-14T10:29:00.000Z", "wf-orch", "item.dropped", ptr("B"), &decSeq, map[string]any{})
+	st = fold()
+	got = OpenMerges(events, st)
+	if len(got) != 1 || got[0].Item != "A" || got[0].Repo != "app" {
+		t.Fatalf("after item.dropped on B, OpenMerges = %+v, want only A/app", got)
+	}
+
+	// Tie-break by Repo ascending when FirstRequestSeq matches (defensive synthetic state).
+	tieState := &board.State{
+		Status: "open",
+		Items: []*board.Item{{
+			ID: "Z",
+			Merges: []board.Merge{
+				{Seq: 5, At: "2026-12-14T10:00:00.000Z", Repo: "zeta", Commit: "1111111", Against: "aaaaaaa"},
+				{Seq: 5, At: "2026-12-14T10:00:00.000Z", Repo: "alpha", Commit: "2222222", Against: "bbbbbbb"},
+			},
+		}},
+	}
+	tieGot := OpenMerges(nil, tieState)
+	if len(tieGot) != 2 || tieGot[0].Repo != "alpha" || tieGot[1].Repo != "zeta" {
+		t.Fatalf("tie-break ordering = %+v, want alpha then zeta", tieGot)
+	}
+
+	// LastResumeTime across open (no resume), held, first resume, second hold, second resume, and closed.
+	if _, ok := LastResumeTime(events, st); ok {
+		t.Fatal("LastResumeTime without round.resume = true, want false")
+	}
+	addEv("2026-12-14T10:30:00.000Z", "assistant", "round.hold", nil, nil, map[string]any{})
+	st = fold()
+	if _, ok := LastResumeTime(events, st); ok {
+		t.Fatal("LastResumeTime while held = true, want false")
+	}
+	addEv("2026-12-14T11:00:00.000Z", "assistant", "round.resume", nil, nil, map[string]any{})
+	st = fold()
+	if rt, ok := LastResumeTime(events, st); !ok || !rt.Equal(time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC)) {
+		t.Fatalf("LastResumeTime after first resume = (%v, %v), want 11:00Z", rt, ok)
+	}
+	addEv("2026-12-14T11:10:00.000Z", "assistant", "round.hold", nil, nil, map[string]any{})
+	st = fold()
+	if _, ok := LastResumeTime(events, st); ok {
+		t.Fatal("LastResumeTime while held after earlier resume = true, want false")
+	}
+	addEv("2026-12-14T12:00:00.000Z", "assistant", "round.resume", nil, nil, map[string]any{})
+	st = fold()
+	if rt, ok := LastResumeTime(events, st); !ok || !rt.Equal(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)) {
+		t.Fatalf("LastResumeTime after second resume = (%v, %v), want 12:00Z", rt, ok)
+	}
+	addEv("2026-12-14T12:05:00.000Z", "assistant", "round.closed", nil, nil, map[string]any{})
+	st = fold()
+	if _, ok := LastResumeTime(events, st); ok {
+		t.Fatal("LastResumeTime while closed = true, want false")
+	}
+}
