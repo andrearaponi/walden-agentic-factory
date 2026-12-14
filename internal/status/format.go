@@ -63,6 +63,12 @@ func FormatText(w io.Writer, res *Result) error {
 		}
 	}
 
+	if res.Pending != nil {
+		if err := formatPendingAssistant(w, res.Pending); err != nil {
+			return err
+		}
+	}
+
 	if _, err := fmt.Fprintln(w, "== Exclusive resources (shared by every factory on this machine)"); err != nil {
 		return err
 	}

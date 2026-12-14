@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
@@ -772,5 +773,570 @@ func TestStatus_R4_AC7_JSONFormat1UnchangedWithServe(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestStatus_R4_AC7_JSONFormat1UnchangedWithPending(t *testing.T) {
+	wantKeys := []string{
+		"agents",
+		"at",
+		"attention",
+		"disk_free_gb",
+		"events",
+		"factory",
+		"format",
+		"herdr",
+		"items",
+		"paused_since",
+		"resources",
+		"round",
+		"waiting",
+	}
+
+	for _, telEnabled := range []bool{false, true} {
+		for _, lockHeld := range []bool{false, true} {
+			for _, aud := range []string{"", "operator", "assistant"} {
+				name := fmt.Sprintf("tel=%v_lock=%v_for=%s", telEnabled, lockHeld, aud)
+				t.Run(name, func(t *testing.T) {
+					dir := makeStatusFactory(t, "json-pending", "t-orch\torchestrator\tpi\n")
+					logLines := strings.Join([]string{
+						marshalEvent(t, 1, "2026-12-14T09:00:00.000Z", "factory", "log.opened", nil, map[string]any{
+							"format": 1, "round": "json-pending", "version": "0.8.0",
+						}),
+						marshalEvent(t, 2, "2026-12-14T09:01:00.000Z", "t-orch", "item.added", strPtrCLI("A"), map[string]any{
+							"title": "Pending", "kind": "feature", "feature": "f-a", "source": "plan",
+							"worktrees": []any{
+								map[string]any{"repo": "app", "path": "wt/app/a", "branch": "a", "base": "origin/main"},
+								map[string]any{"repo": "api", "path": "wt/api/a", "branch": "a", "base": "origin/main"},
+							},
+						}),
+						marshalEvent(t, 3, "2026-12-14T09:02:00.000Z", "t-orch", "merge.requested", strPtrCLI("A"), map[string]any{
+							"repo": "app", "branch": "a", "commit": "1111111", "against": "aaaaaaa",
+						}),
+						marshalEvent(t, 4, "2026-12-14T09:03:00.000Z", "t-orch", "question.asked", strPtrCLI("A"), map[string]any{
+							"number": 1, "audience": "assistant", "blocking": true, "question": "Merge A?",
+						}),
+						marshalEvent(t, 5, "2026-12-14T09:04:00.000Z", "t-orch", "question.asked", strPtrCLI("A"), map[string]any{
+							"number": 2, "audience": "operator", "blocking": true, "question": "Approve?",
+						}),
+					}, "\n") + "\n"
+					if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), []byte(logLines), 0o644); err != nil {
+						t.Fatal(err)
+					}
+
+					t.Setenv("HERDR_ENV", "")
+					t.Setenv("FACTORY_LOW_DISK_GB", "0")
+					if telEnabled {
+						t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+					} else {
+						t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+					}
+					t.Setenv("OTEL_SDK_DISABLED", "")
+
+					if lockHeld {
+						stateDir := filepath.Join(dir, "state")
+						lk, err := os.OpenFile(filepath.Join(stateDir, "serve.lock"), os.O_RDWR|os.O_CREATE, 0o644)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := syscall.Flock(int(lk.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+							_ = lk.Close()
+							t.Fatal(err)
+						}
+						t.Cleanup(func() {
+							_ = syscall.Flock(int(lk.Fd()), syscall.LOCK_UN)
+							_ = lk.Close()
+						})
+						if err := os.WriteFile(filepath.Join(stateDir, "serve.pid"), []byte("12345\n"), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+
+					args := []string{"status", "--json", "--factory", dir}
+					if aud != "" {
+						args = append(args, "--for", aud)
+					}
+					code, stdout, stderr := runCLI(t, Env{
+						Args: args,
+						Exe:  filepath.Join(dir, "bin", "factory"),
+					})
+					if code != 0 || stderr != "" {
+						t.Fatalf("status --json %v: code=%d stderr=%q", args, code, stderr)
+					}
+
+					var doc map[string]any
+					if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+						t.Fatalf("invalid json: %v\n%s", err, stdout)
+					}
+					if doc["format"] != float64(1) {
+						t.Fatalf("format=%v, want 1", doc["format"])
+					}
+					for _, forbidden := range []string{"telemetry", "serve", "pending", "pending_assistant"} {
+						if _, ok := doc[forbidden]; ok {
+							t.Fatalf("unexpected top-level key %q in --json", forbidden)
+						}
+					}
+					keys := make([]string, 0, len(doc))
+					for k := range doc {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					if !reflect.DeepEqual(keys, wantKeys) {
+						t.Fatalf("top-level keys mismatch:\ngot:  %v\nwant: %v", keys, wantKeys)
+					}
+				})
+			}
+		}
+	}
+}
+
+type fileSnap struct {
+	isDir bool
+	mtime int64
+	sum   [32]byte
+}
+
+func snapshotFactoryTree(t *testing.T, root string) map[string]fileSnap {
+	t.Helper()
+	out := make(map[string]fileSnap)
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		entry := fileSnap{isDir: d.IsDir(), mtime: info.ModTime().UnixNano()}
+		if !d.IsDir() {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			entry.sum = sha256.Sum256(b)
+		}
+		out[rel] = entry
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func extractCLISection(out, heading string) ([]string, bool) {
+	lines := strings.Split(out, "\n")
+	start := -1
+	for i, line := range lines {
+		if line == heading {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return nil, false
+	}
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], "== ") {
+			end = i
+			break
+		}
+	}
+	body := lines[start+1 : end]
+	for len(body) > 0 && body[len(body)-1] == "" {
+		body = body[:len(body)-1]
+	}
+	return body, true
+}
+
+func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
+	bin := buildFactoryBinary(t, filepath.Join(t.TempDir(), "factory"))
+	dir := makeStatusFactory(t, "e2e-pending", "t-orch\torchestrator\tpi\n")
+	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("t-orch\tw1:p1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fake herdr on PATH (outside factory folder) logging every invocation.
+	fakeBinDir := t.TempDir()
+	herdrLog := filepath.Join(t.TempDir(), "herdr-calls.log")
+	fakeHerdrScript := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> \"" + herdrLog + "\"\n" +
+		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"list\" ]; then\n" +
+		"  printf '{\"result\":{\"agents\":[{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\"}]}}\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"get\" ]; then\n" +
+		"  printf '{\"result\":{\"agent\":{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\",\"state_change_seq\":1}}}\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 0\n"
+	if err := os.WriteFile(filepath.Join(fakeBinDir, "herdr"), []byte(fakeHerdrScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	buildEnv := func() []string {
+		base := make([]string, 0, len(os.Environ())+8)
+		for _, kv := range os.Environ() {
+			k, _, _ := strings.Cut(kv, "=")
+			switch k {
+			case "PATH", "HERDR_ENV", "HERDR_PANE_ID", "OTEL_SDK_DISABLED", "OTEL_EXPORTER_OTLP_ENDPOINT", "FACTORY_NOTIFY_SILENT", "FACTORY_LOW_DISK_GB":
+				continue
+			}
+			base = append(base, kv)
+		}
+		return append(base,
+			"PATH="+fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"HERDR_ENV=1",
+			"HERDR_PANE_ID=",
+			"OTEL_SDK_DISABLED=true",
+			"OTEL_EXPORTER_OTLP_ENDPOINT=",
+			"FACTORY_NOTIFY_SILENT=1",
+			"FACTORY_LOW_DISK_GB=0",
+		)
+	}
+
+	runBin := func(args ...string) (string, string) {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		cmd.Env = buildEnv()
+		var outBuf, errBuf bytes.Buffer
+		cmd.Stdout = &outBuf
+		cmd.Stderr = &errBuf
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("factory %v failed: %v\nstdout:\n%s\nstderr:\n%s", args, err, outBuf.String(), errBuf.String())
+		}
+		return outBuf.String(), errBuf.String()
+	}
+
+	// Anchor synthetic timestamps ~30s away from the current wall-clock second to prevent minute rollover.
+	anchor := time.Now().UTC().Add(-30 * time.Second) // clock-bound
+	ts := func(minsAgo int) string {
+		return anchor.Add(-time.Duration(minsAgo) * time.Minute).Format("2006-01-02T15:04:05.000Z") // clock-bound
+	}
+
+	var logLines []string
+	var seq int64
+	appendEv := func(minsAgo int, actor, typ string, item *string, ref *int64, data map[string]any) int64 {
+		t.Helper()
+		seq++
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(board.Event{
+			Seq: seq, At: ts(minsAgo), Actor: actor, Type: typ, Item: item, Ref: ref, Data: raw,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		logLines = append(logLines, string(b))
+		content := strings.Join(logLines, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+
+	appendEv(200, "factory", "log.opened", nil, nil, map[string]any{
+		"format": 1, "round": "e2e-pending", "version": "0.8.0",
+	})
+	appendEv(199, "t-orch", "item.added", strPtrCLI("A"), nil, map[string]any{
+		"title": "Item A", "kind": "feature", "feature": "feat-a", "source": "plan",
+		"worktrees": []any{
+			map[string]any{"repo": "app", "path": "wt/app/a", "branch": "a", "base": "origin/main"},
+			map[string]any{"repo": "api", "path": "wt/api/a", "branch": "a", "base": "origin/main"},
+		},
+	})
+	appendEv(198, "t-orch", "item.added", strPtrCLI("B"), nil, map[string]any{
+		"title": "Item B", "kind": "feature", "feature": "feat-b", "source": "plan",
+		"worktrees": []any{
+			map[string]any{"repo": "web", "path": "wt/web/b", "branch": "b", "base": "origin/main"},
+		},
+	})
+	seqApp := appendEv(150, "t-orch", "merge.requested", strPtrCLI("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	seqApi := appendEv(149, "t-orch", "merge.requested", strPtrCLI("A"), nil, map[string]any{
+		"repo": "api", "branch": "a", "commit": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	appendEv(140, "t-orch", "merge.requested", strPtrCLI("A"), nil, map[string]any{
+		"repo": "app", "branch": "a", "commit": "3333333ccccccccccccccccccccccccccccccccc", "against": "bbbbbbb111111111111111111111111111111111",
+	})
+	seqWeb := appendEv(139, "t-orch", "merge.requested", strPtrCLI("B"), nil, map[string]any{
+		"repo": "web", "branch": "b", "commit": "4444444ddddddddddddddddddddddddddddddddd", "against": "aaaaaaa000000000000000000000000000000000",
+	})
+	appendEv(138, "t-orch", "question.asked", strPtrCLI("A"), nil, map[string]any{
+		"number": 1, "audience": "assistant", "blocking": true, "question": "E2E_BODY_Q1 assistant blocking?",
+	})
+	appendEv(137, "t-orch", "question.asked", strPtrCLI("A"), nil, map[string]any{
+		"number": 2, "audience": "assistant", "blocking": false, "question": "E2E_BODY_Q2 assistant non-blocking?", "default": "keep",
+	})
+	appendEv(136, "t-orch", "question.asked", strPtrCLI("A"), nil, map[string]any{
+		"number": 3, "audience": "operator", "blocking": true, "question": "E2E_BODY_Q3 operator blocking?",
+	})
+
+	// 1. Consume events with factory wait and verify factory inbox reports nothing new.
+	_, waitStderr := runBin("wait", "--limit", "1", "--factory", dir)
+	if waitStderr != "" {
+		t.Fatalf("wait unexpected stderr: %q", waitStderr)
+	}
+	if raw, err := os.ReadFile(herdrLog); err == nil {
+		for _, ln := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if ln != "" && ln != "agent list" && !strings.HasPrefix(ln, "agent get ") {
+				t.Fatalf("wait: unexpected fake herdr call %q", ln)
+			}
+		}
+	}
+	cursorBytes, err := os.ReadFile(filepath.Join(dir, "state", "cursors", "assistant"))
+	if err != nil || strings.TrimSpace(string(cursorBytes)) != "10" {
+		t.Fatalf("assistant cursor after wait = %q, err=%v, want 10", string(cursorBytes), err)
+	}
+	inboxOut, _ := runBin("inbox", "--factory", dir)
+	if !strings.Contains(inboxOut, "nothing new") {
+		t.Fatalf("inbox after wait = %q, want nothing new", inboxOut)
+	}
+
+	// 2. Append a note; pending items must persist across both wait and note.
+	appendEv(135, "assistant", "note", strPtrCLI("A"), nil, map[string]any{"section": "log"})
+
+	// 3. Snapshot entire factory tree (paths, SHA-256, nanosecond mtimes) before status reads.
+	_ = os.Remove(herdrLog)
+	beforeNoChecks := snapshotFactoryTree(t, dir)
+	if _, ok := beforeNoChecks[filepath.Join("board", "events.jsonl")]; !ok {
+		t.Fatal("snapshot missing board/events.jsonl")
+	}
+	if _, ok := beforeNoChecks[filepath.Join("state", "cursors", "assistant")]; !ok {
+		t.Fatal("snapshot missing state/cursors/assistant")
+	}
+
+	// Run factory status --for assistant twice and in a third fresh subprocess without checks/.
+	var noCheckSections [][]string
+	for i := 0; i < 3; i++ {
+		out, stderr := runBin("status", "--for", "assistant", "--factory", dir)
+		if stderr != "" {
+			t.Fatalf("run %d unexpected stderr: %q", i, stderr)
+		}
+		if strings.Contains(out, "Herdr is not reachable") || !strings.Contains(out, "idle  (free)") {
+			t.Fatalf("run %d expected live Herdr read (idle  (free)), got:\n%s", i, out)
+		}
+		sec, ok := extractCLISection(out, "== Pending for assistant")
+		if !ok {
+			t.Fatalf("run %d missing == Pending for assistant:\n%s", i, out)
+		}
+		noCheckSections = append(noCheckSections, sec)
+	}
+	if !reflect.DeepEqual(noCheckSections[0], noCheckSections[1]) || !reflect.DeepEqual(noCheckSections[0], noCheckSections[2]) {
+		t.Fatalf("pending section varied across runs:\nrun0=%v\nrun1=%v\nrun2=%v", noCheckSections[0], noCheckSections[1], noCheckSections[2])
+	}
+	joinedPend := strings.Join(noCheckSections[0], "\n")
+	for _, must := range []string{
+		"  merge A app",
+		fmt.Sprintf("#%d ", seqApp),
+		"150 min",
+		"recheck 3333333 against bbbbbbb",
+		"  merge A api",
+		fmt.Sprintf("#%d ", seqApi),
+		"149 min",
+		"recheck 2222222 against aaaaaaa",
+		"  merge B web",
+		fmt.Sprintf("#%d ", seqWeb),
+		"139 min",
+		"recheck 4444444 against aaaaaaa",
+		"  question 1 (A), ",
+		"138 min",
+	} {
+		if !strings.Contains(joinedPend, must) {
+			t.Fatalf("no-checks pending missing %q:\n%s", must, joinedPend)
+		}
+	}
+	for _, absent := range []string{"E2E_BODY_Q1", "question 2", "question 3"} {
+		if strings.Contains(joinedPend, absent) {
+			t.Fatalf("no-checks pending must not contain %q:\n%s", absent, joinedPend)
+		}
+	}
+
+	afterNoChecks := snapshotFactoryTree(t, dir)
+	if !reflect.DeepEqual(beforeNoChecks, afterNoChecks) {
+		t.Fatalf("factory tree changed during status --for assistant without checks")
+	}
+	for _, absentFile := range []string{
+		filepath.Join(dir, "state", "notifications.log"),
+		filepath.Join(dir, "state", "serve-watch.json"),
+	} {
+		if _, err := os.Stat(absentFile); !os.IsNotExist(err) {
+			t.Fatalf("unexpected file created: %s (err=%v)", absentFile, err)
+		}
+	}
+	checkHerdrOnlyAgentList := func(label string) {
+		t.Helper()
+		raw, err := os.ReadFile(herdrLog)
+		if err != nil {
+			t.Fatalf("%s: reading fake herdr log: %v", label, err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) == 0 {
+			t.Fatalf("%s: expected fake herdr agent list calls, got 0", label)
+		}
+		for _, ln := range lines {
+			if ln != "agent list" {
+				t.Fatalf("%s: unexpected fake herdr call %q (only 'agent list' allowed)", label, ln)
+			}
+		}
+	}
+	checkHerdrOnlyAgentList("without checks")
+
+	// 4. Add checks/prod.status.sh product check: Attention shows check output, pending section stays identical, tree unchanged.
+	if err := os.MkdirAll(filepath.Join(dir, "checks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "checks", "prod.status.sh"), []byte("echo 'product check notice'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(herdrLog)
+	beforeWithChecks := snapshotFactoryTree(t, dir)
+	for i := 0; i < 2; i++ {
+		out, stderr := runBin("status", "--for", "assistant", "--factory", dir)
+		if stderr != "" {
+			t.Fatalf("with-checks run %d stderr=%q", i, stderr)
+		}
+		if strings.Contains(out, "Herdr is not reachable") || !strings.Contains(out, "idle  (free)") {
+			t.Fatalf("with-checks run %d expected live Herdr read, got:\n%s", i, out)
+		}
+		if !strings.Contains(out, "  ! prod: product check notice") {
+			t.Fatalf("with-checks run %d missing product check in Attention:\n%s", i, out)
+		}
+		sec, ok := extractCLISection(out, "== Pending for assistant")
+		if !ok || !reflect.DeepEqual(sec, noCheckSections[0]) {
+			t.Fatalf("with-checks run %d pending mismatch:\ngot:  %v\nwant: %v", i, sec, noCheckSections[0])
+		}
+	}
+	if !reflect.DeepEqual(beforeWithChecks, snapshotFactoryTree(t, dir)) {
+		t.Fatal("factory tree changed during status --for assistant with checks")
+	}
+	checkHerdrOnlyAgentList("with checks")
+
+	// 5. Lifecycle checks on built binary: merge.done, reassignment + re-request, drop, answer.
+	appendEv(130, "assistant", "merge.done", strPtrCLI("A"), nil, map[string]any{
+		"repo": "app", "commit": "5555555", "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "as_predicted": true,
+	})
+	out, _ := runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ := extractCLISection(out, "== Pending for assistant")
+	if strings.Contains(strings.Join(sec, "\n"), "merge A app") || !strings.Contains(strings.Join(sec, "\n"), "merge A api") {
+		t.Fatalf("after merge.done on A/app:\n%s", strings.Join(sec, "\n"))
+	}
+
+	appendEv(129, "t-orch", "item.assigned", strPtrCLI("A"), nil, map[string]any{"to": "t-orch", "step": "fixes"})
+	appendEv(128, "t-orch", "step.done", strPtrCLI("A"), nil, map[string]any{"step": "fixes"})
+	seqApiNew := appendEv(127, "t-orch", "merge.requested", strPtrCLI("A"), nil, map[string]any{
+		"repo": "api", "branch": "a", "commit": "6666666", "against": "ccccccc",
+	})
+	decSeq := appendEv(126, "assistant", "decision", strPtrCLI("B"), nil, map[string]any{"decision": "drop B", "by": "operator"})
+	appendEv(125, "t-orch", "item.dropped", strPtrCLI("B"), &decSeq, map[string]any{})
+	appendEv(124, "assistant", "question.answered", nil, nil, map[string]any{"number": 1, "answer": "ok", "by": "assistant"})
+	appendEv(123, "t-orch", "question.asked", strPtrCLI("A"), nil, map[string]any{
+		"number": 4, "audience": "assistant", "blocking": true, "question": "Follow-up?",
+	})
+
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	joined := strings.Join(sec, "\n")
+	if !strings.Contains(joined, fmt.Sprintf("#%d ", seqApiNew)) || !strings.Contains(joined, "recheck 6666666 against ccccccc") ||
+		strings.Contains(joined, "merge B web") || strings.Contains(joined, "question 1") || !strings.Contains(joined, "question 4 (A)") {
+		t.Fatalf("after reassign/drop/answer:\n%s", joined)
+	}
+
+	// 6. Hold and resume ages.
+	appendEv(100, "assistant", "round.hold", nil, nil, map[string]any{})
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	if !reflect.DeepEqual(sec, []string{"  round paused: no action needed while held"}) {
+		t.Fatalf("while held: %v", sec)
+	}
+
+	appendEv(4, "assistant", "round.resume", nil, nil, map[string]any{})
+	appendEv(3, "t-orch", "question.asked", nil, nil, map[string]any{
+		"number": 5, "audience": "assistant", "blocking": true, "question": "Post-resume?",
+	})
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	joined = strings.Join(sec, "\n")
+	if !strings.Contains(joined, "127 min (4 min since resume)") || !strings.Contains(joined, "123 min (4 min since resume)") ||
+		!strings.Contains(joined, "  question 5, ") || !strings.HasSuffix(sec[len(sec)-1], ", 3 min") || strings.Contains(sec[len(sec)-1], "since resume") {
+		t.Fatalf("after resume:\n%s", joined)
+	}
+
+	// 7. Closed states: state/closed on open log, state/closed + round.hold precedence, and round.closed.
+	closedFile := filepath.Join(dir, "state", "closed")
+	if err := os.WriteFile(closedFile, []byte("closed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	if !reflect.DeepEqual(sec, []string{"  round closed: no action needed"}) {
+		t.Fatalf("open log + state/closed: %v", sec)
+	}
+
+	appendEv(2, "assistant", "round.hold", nil, nil, map[string]any{})
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	if !reflect.DeepEqual(sec, []string{"  round closed: no action needed"}) {
+		t.Fatalf("held + state/closed precedence: %v", sec)
+	}
+
+	if err := os.Remove(closedFile); err != nil {
+		t.Fatal(err)
+	}
+	appendEv(1, "assistant", "round.closed", nil, nil, map[string]any{})
+	out, _ = runBin("status", "--for", "assistant", "--factory", dir)
+	sec, _ = extractCLISection(out, "== Pending for assistant")
+	if !reflect.DeepEqual(sec, []string{"  round closed: no action needed"}) {
+		t.Fatalf("round.closed: %v", sec)
+	}
+
+	// 8. 80-column long-name rendering on built binary.
+	dirLong := makeStatusFactory(t, "e2e-long", "t-orch\torchestrator\tpi\n")
+	item20 := strings.Repeat("M", 20)
+	repo60 := strings.Repeat("r", 60)
+	item64 := "long-" + strings.Repeat("x", 59)
+	repo90 := "repo-" + strings.Repeat("y", 85)
+	longLog := strings.Join([]string{
+		marshalEvent(t, 1, ts(50), "factory", "log.opened", nil, map[string]any{"format": 1, "round": "e2e-long", "version": "0.8.0"}),
+		marshalEvent(t, 2, ts(49), "t-orch", "item.added", strPtrCLI(item20), map[string]any{
+			"title": "Sep", "kind": "feature", "source": "plan",
+			"worktrees": []any{map[string]any{"repo": repo60, "path": "wt/r/a", "branch": "a", "base": "origin/main"}},
+		}),
+		marshalEvent(t, 3, ts(48), "t-orch", "item.added", strPtrCLI(item64), map[string]any{
+			"title": "Cut", "kind": "feature", "source": "plan",
+			"worktrees": []any{map[string]any{"repo": repo90, "path": "wt/r/b", "branch": "b", "base": "origin/main"}},
+		}),
+		marshalEvent(t, 4, ts(20), "t-orch", "merge.requested", strPtrCLI(item20), map[string]any{
+			"repo": repo60, "branch": "a", "commit": "1234567", "against": "7654321",
+		}),
+		marshalEvent(t, 5, ts(15), "t-orch", "merge.requested", strPtrCLI(item64), map[string]any{
+			"repo": repo90, "branch": "b", "commit": "abcdef1", "against": "1fedcba",
+		}),
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dirLong, "board", "events.jsonl"), []byte(longLog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outLong, _ := runBin("status", "--for", "assistant", "--factory", dirLong)
+	secLong, ok := extractCLISection(outLong, "== Pending for assistant")
+	if !ok {
+		t.Fatalf("long-name pending section missing:\n%s", outLong)
+	}
+	for _, ln := range append([]string{"== Pending for assistant"}, secLong...) {
+		if n := utf8.RuneCountInString(ln); n > 80 {
+			t.Fatalf("long-name line > 80 runes (%d): %q", n, ln)
+		}
+	}
+	joinedLong := strings.Join(secLong, "\n")
+	if !strings.Contains(joinedLong, "  merge "+item20+"\n    repo "+repo60) ||
+		!strings.Contains(joinedLong, "    repo "+repo90[:70]+"…") {
+		t.Fatalf("unexpected 80-col long-name output:\n%s", joinedLong)
 	}
 }
