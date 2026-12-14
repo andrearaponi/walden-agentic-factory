@@ -244,8 +244,10 @@ state_dir = sys.argv[1]
 args = sys.argv[2:]
 state_path = os.path.join(state_dir, "state.json")
 calls_log = os.path.join(state_dir, "calls.log")
+errors_log = os.path.join(state_dir, "errors.log")
 prompts_log = os.path.join(state_dir, "prompts.log")
 notify_log = os.path.join(state_dir, "notifications.log")
+faults_path = os.path.join(state_dir, "faults.json")
 
 os.makedirs(state_dir, exist_ok=True)
 with open(calls_log, "a", encoding="utf-8") as f:
@@ -258,13 +260,26 @@ def load_state():
         return json.load(f)
 
 def save_state(state):
-    tmp = state_path + ".tmp"
+    tmp = f"{state_path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, sort_keys=True)
         f.write("\n")
     os.replace(tmp, state_path)
 
+def agent_fault(name):
+    if not os.path.isfile(faults_path):
+        return ""
+    try:
+        with open(faults_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        val = data.get(name, "")
+        return str(val) if val else ""
+    except Exception:
+        return ""
+
 def err(code, msg):
+    with open(errors_log, "a", encoding="utf-8") as f:
+        f.write("herdr " + " ".join(args) + f" -> {code}: {msg}\n")
     sys.stderr.write(json.dumps({"error": {"code": code, "message": msg}}) + "\n")
     sys.exit(1)
 
@@ -284,6 +299,9 @@ if group == "agent" and cmd == "get":
     if not rest:
         err("bad_args", "missing agent name")
     name = rest[0]
+    fault = agent_fault(name)
+    if fault:
+        err("herdr_error", fault)
     if name not in state["agents"]:
         err("agent_not_found", f"agent {name} not found")
     print(json.dumps({"result": {"agent": state["agents"][name]}}))
@@ -310,6 +328,9 @@ if group == "agent" and cmd == "wait":
             i += 2
             continue
         i += 1
+    fault = agent_fault(name)
+    if fault:
+        err("herdr_error", fault)
     if name not in state["agents"]:
         err("agent_not_found", f"agent {name} not found")
     cur = state["agents"][name]
@@ -326,6 +347,9 @@ if group == "agent" and cmd == "wait":
         time.sleep(min(0.1, max(0.01, deadline - time.monotonic())))
         if os.getppid() != parent_pid or not os.path.isdir(state_dir) or not os.path.isfile(state_path):
             sys.exit(0)
+        fault = agent_fault(name)
+        if fault:
+            err("herdr_error", fault)
         latest = load_state().get("agents", {}).get(name)
         if latest is None:
             err("agent_not_found", f"agent {name} not found")
@@ -359,6 +383,16 @@ if group == "agent" and cmd == "start":
         i += 1
     if not pane_id:
         err("bad_args", "missing --pane")
+    delay_ms = 0
+    raw_delay = os.environ.get("VERIFY_FAKE_HERDR_START_DELAY_MS", "").strip()
+    if raw_delay:
+        try:
+            delay_ms = max(0, int(raw_delay))
+        except ValueError:
+            delay_ms = 0
+    if delay_ms > 0:
+        time.sleep(delay_ms / 1000.0)
+        state = load_state()
     prev = state["agents"].get(name, {})
     seq = int(prev.get("state_change_seq", 0)) + 1
     state["agents"][name] = {
@@ -815,6 +849,7 @@ cmd_exec() {
 		validate_loopback_endpoint "$effective_otel"
 		(
 			cd "$ROUND" || exit 1
+			unset OTEL_SDK_DISABLED
 			export PATH="$FAKE_BIN:$base_path"
 			export VERIFY_FAKE_HERDR_DIR="$FAKE_HERDR_DIR"
 			export HERDR_ENV=1
