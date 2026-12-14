@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-14T18:25:41Z
-last_modified: 2026-12-14T18:25:41Z
+last_modified: 2026-12-14T18:34:01Z
 approved_fingerprint: sha256:4f1ddd463436646dcd08a6a32e4c665188e83aee6564f460c1dcbfbbe684bb6b
 source_design_approved_at: 2026-12-14T17:47:52Z
 source_design_fingerprint: sha256:55586f93144ba2ec2d83e2c9328b2c64b084591f2713ddc4a0ae723d0e38269b
@@ -261,7 +261,7 @@ Conventions for all tasks below:
       expect_output: ", 0 failed"
       covers: ["NFR1", "C2", "C5", "C6"]
 
-- [ ] 8. Implement shared exact-decimal rounding helpers and single-table dual-axis note formatter (`internal/costs/rounding.go`, `internal/costs/rounding_test.go`) (revision `cost-rounding`)
+- [x] 8. Implement shared exact-decimal rounding helpers and single-table dual-axis note formatter (`internal/costs/rounding.go`, `internal/costs/rounding_test.go`) (revision `cost-rounding`)
   - Requirements: `R6.AC12`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `C2`, `C6`
   - Design: Architecture ("Revision `cost-rounding` (2026-12-14): shared exact-decimal rounding helpers and outside-the-table notes"), Options Considered (8, 9), Failure Modes And Tradeoffs, Testability Matrix (`R6.AC12`), Shared files
   - Notes: Create `internal/costs/rounding.go` exporting `RoundingEntry{Label, Diff string}`, `SignedRoundingDiff(total string, components []string) (string, bool)`, `TableRoundingDiffs(headers []string, rows [][]string, totalRow []string, rowCheckColIndices []int, rowTotalColIndex int, colCheckIndices []int) (rowDiffs, colDiffs []RoundingEntry)`, and `FormatRoundingNote(tableHeading string, rowDiffs, colDiffs []RoundingEntry) string`. Pure stateless Go stdlib only (zero `float64`, zero filesystem/env/network access):
@@ -275,7 +275,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R6_AC12_RoundingHelpersAndDualAxisNote"
       covers: ["R6.AC12", "NFR2", "NFR3", "C6"]
 
-- [ ] 9. Wire signed rounding-difference notes into `FormatBreakdown` and add unit tests (`internal/costs/breakdown.go`, `internal/costs/breakdown_test.go`) (revision `cost-rounding`)
+- [x] 9. Wire signed rounding-difference notes into `FormatBreakdown` and add unit tests (`internal/costs/breakdown.go`, `internal/costs/breakdown_test.go`) (revision `cost-rounding`)
   - Requirements: `R6.AC4`, `R6.AC5`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `R6.AC10`, `R6.AC11`, `NFR4`, `NFR5`, `C6`
   - Design: Architecture ("Wiring inside `FormatBreakdown`"), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R6.AC7`–`R6.AC11`)
   - Notes: Leave `internal/costs/costs.go`, `internal/costs/costs_test.go`, `internal/cli/costs.go`, `internal/rework/*`, and `internal/cli/rework*.go` completely untouched (`C6`). In `internal/costs/breakdown.go#FormatBreakdown`, collect each table's rendered data row cells and `totalCells` as the table is written, then call `TableRoundingDiffs(head, renderedRows, totalCells, nil, -1, []int{3, 4, 5, 6, 8})` and `FormatRoundingNote("## By "+string(tbl.Dimension), nil, colDiffs)`: when non-empty, append `\n<note>\n` immediately after that table's `Total` row (leaving all row cells, authoritative `Total` cells, `Coverage:`, `Note:` context lines, missing-cost paragraph, and token footer untouched). Add four focused unit tests in `internal/costs/breakdown_test.go` (`t.Parallel()`, zero `time.Sleep`, `// clock-bound` on any `time.(Second|Minute|Hour)` literal):
@@ -300,7 +300,7 @@ Conventions for all tasks below:
       expect_output: "--- PASS: TestCosts_R6_AC6_AbsentEmptyUnreadableContextNoGuessing"
       covers: ["R6.AC6", "NFR1"]
 
-- [ ] 10. Prove rendered CLI rounding notes with an independent `math/big.Rat` decimal oracle, read-only/offline guarantees, end-to-end compatibility, and tree hygiene (`internal/cli/costs_test.go`) (revision `cost-rounding`)
+- [x] 10. Prove rendered CLI rounding notes with an independent `math/big.Rat` decimal oracle, read-only/offline guarantees, end-to-end compatibility, and tree hygiene (`internal/cli/costs_test.go`) (revision `cost-rounding`)
   - Requirements: `R6.AC8`, `R6.AC9`, `R6.AC10`, `R6.AC11`, `NFR1`, `NFR2`, `NFR4`, `NFR5`, `C2`, `C4`, `C5`, `C6`
   - Design: Verification Plan, Testability Matrix (`R6.AC8`–`R6.AC11`), Shared files
   - Notes: Leave `internal/cli/costs.go` untouched (`C6`). Add `TestCosts_R6_AC8_CLIRoundingOracleAndReadOnly` (built-binary end-to-end CLI proof) in `internal/cli/costs_test.go` building `./cmd/factory` into `t.TempDir()`, clearing ambient `OTEL_*`/`CLAUDE_CONFIG_DIR`/proxy env (`NO_PROXY=127.0.0.1`), and verifying rendered CLI stdout with a standalone `math/big.Rat` decimal oracle defined inside `costs_test.go` (parsing `## By <dim>` headings, `| ... |` Markdown table rows, `Total` row, and outside-the-table `Rounding difference in ...` lines without calling any symbol in `internal/costs/rounding.go`). Exercise every required case on synthetic fixtures written under `t.TempDir()` (zero dependency on any prior round's files):
@@ -320,7 +320,7 @@ Conventions for all tasks below:
       covers: ["NFR1", "C2", "C5", "C6"]
       timeout: 5m
 
-- [ ] 11. Verify proof sensitivity of `SignedRoundingDiff` and `FormatBreakdown` rounding tests in a disposable copy (revision `cost-rounding`)
+- [x] 11. Verify proof sensitivity of `SignedRoundingDiff` and `FormatBreakdown` rounding tests in a disposable copy (revision `cost-rounding`)
   - Requirements: `R6.AC8`, `R6.AC12`, `NFR4`
   - Design: Verification Plan, Testability Matrix (`R6.AC8`, `R6.AC12`)
   - Notes: Portable read-only negative-control check before the first code review: copies `go.mod`, `skill.go`, `SKILL.md`, `cmd`, and `internal` into a temporary directory outside the worktree (leaving the worktree byte-identical), runs with `GOWORK=off`, confirms baseline `--- PASS: <Test>` and that baseline output does not already contain the expected diagnostic string for each named test, and applies three single-literal UTF-8 mutations verifying each named test fails at its expected behavioral assertion: (1) `internal/costs/rounding.go` (`delta := totalVal - sum` -> `delta := sum - totalVal`) fails `TestCosts_R6_AC12_RoundingHelpersAndDualAxisNote` (sign flipped, diagnostic mentions `+0.01`); (2) `internal/costs/rounding.go` (`if knownCount == 0 {` -> `if false && knownCount == 0 {`) fails `TestCosts_R6_AC12_RoundingHelpersAndDualAxisNote` (zero-known-components guard removed, diagnostic mentions `1.00`); (3) `internal/costs/breakdown.go` (`[]int{3, 4, 5, 6, 8}` -> `[]int{3, 4, 5, 6}`) fails `TestCosts_R6_AC8_CLIRoundingOracleAndReadOnly` (cost column omitted from rounding check, diagnostic mentions `Known cost (est.)`).
