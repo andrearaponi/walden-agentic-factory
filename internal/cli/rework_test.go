@@ -1105,6 +1105,10 @@ func assertReworkCLIRoundingOracle(t *testing.T, label, stdout string) {
 			t.Fatalf("%s %s: rounding note mismatch:\ngot:  %v\nwant: [%s]\nfull stdout:\n%s",
 				label, s.heading, notes, wantNote, stdout)
 		}
+		if !strings.Contains(stdout, "|\n\n"+wantNote+"\n\n") {
+			t.Fatalf("%s %s: rounding note missing blank-line separation:\nwant: %q\nfull stdout:\n%s",
+				label, s.heading, wantNote, stdout)
+		}
 	}
 }
 

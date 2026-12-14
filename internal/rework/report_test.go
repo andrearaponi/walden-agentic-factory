@@ -1578,7 +1578,7 @@ func TestRework_R4_AC5_ByCategoryVerticalRoundingNotes(t *testing.T) {
 			"Rounding difference in ## By category (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
 			tc.wantDiff,
 		)
-		if !strings.Contains(catSec, "\n"+wantNote) {
+		if !strings.Contains(catSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("%s: missing expected By category note:\nwant: %s\ngot:\n%s", tc.name, wantNote, catSec)
 		}
 		if strings.Contains(catSec, "\nNote:") {
@@ -1634,7 +1634,7 @@ func TestRework_R4_AC6_ByItemHorizontalRoundingNotes(t *testing.T) {
 				"Rounding difference in ## By item (displayed total minus sum of displayed known values): rows X %s, Total %s.",
 				tc.wantDiff, tc.wantDiff,
 			)
-			if !strings.Contains(itemSec, "\n"+wantNote) {
+			if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 				t.Fatalf("%s: missing expected note:\nwant: %s\ngot:\n%s", tc.name, wantNote, itemSec)
 			}
 			if !strings.Contains(itemSec, "| 0 | 0.03 |") {
@@ -1664,7 +1664,7 @@ func TestRework_R4_AC6_ByItemHorizontalRoundingNotes(t *testing.T) {
 		assertItemTableMatchesCosts(t, in, rep)
 		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
 		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows Round +0.01, Total +0.01."
-		if !strings.Contains(itemSec, "\n"+wantNote) {
+		if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("missing expected horizontal note with rows Round:\nwant: %s\ngot:\n%s", wantNote, itemSec)
 		}
 	})
@@ -1702,7 +1702,7 @@ func TestRework_R4_AC6_ByItemHorizontalRoundingNotes(t *testing.T) {
 		assertItemTableMatchesCosts(t, in, rep)
 		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
 		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows (mixed) +0.01, Total +0.01."
-		if !strings.Contains(itemSec, "\n"+wantNote) {
+		if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("missing expected (mixed) horizontal note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
 		}
 	})
@@ -1744,7 +1744,7 @@ func TestRework_R4_AC6_ByItemHorizontalRoundingNotes(t *testing.T) {
 		}
 		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
 		wantPrefix := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows A1 +0.01, A2 +0.01, A3 +0.01, A4 +0.01, (round) +0.01, A5 +0.01, A6 +0.01"
-		if !strings.Contains(itemSec, "\n"+wantPrefix) {
+		if !strings.Contains(itemSec, "\n\n"+wantPrefix) {
 			t.Fatalf("synthetic 7-category horizontal note mismatch:\nwant prefix: %s\ngot:\n%s", wantPrefix, itemSec)
 		}
 	})
@@ -1790,7 +1790,7 @@ func TestRework_R4_AC7_ByItemVerticalAndDualAxisRoundingNotes(t *testing.T) {
 			"Rounding difference in ## By item (displayed total minus sum of displayed known values): columns First pass %s, Known cost (est.) %s.",
 			tc.wantDiff, tc.wantDiff,
 		)
-		if !strings.Contains(itemSec, "\n"+wantNote) {
+		if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("(a) %s missing expected note:\nwant: %s\ngot:\n%s", tc.name, wantNote, itemSec)
 		}
 	}
@@ -1826,7 +1826,7 @@ func TestRework_R4_AC7_ByItemVerticalAndDualAxisRoundingNotes(t *testing.T) {
 		assertItemTableMatchesCosts(t, in, rep)
 		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
 		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): row Total +0.01; column Known cost (est.) +0.01."
-		if !strings.Contains(itemSec, "\n"+wantNote) {
+		if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("(b) missing expected dual-axis note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
 		}
 	}
@@ -1854,7 +1854,7 @@ func TestRework_R4_AC7_ByItemVerticalAndDualAxisRoundingNotes(t *testing.T) {
 		assertItemTableMatchesCosts(t, in, rep)
 		itemSec := reworkSection(t, formatMarkdown(t, rep), "## By item")
 		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): rows Round +0.01, Total +0.01; columns First pass +0.01, Known cost (est.) +0.01."
-		if !strings.Contains(itemSec, "\n"+wantNote) {
+		if !strings.Contains(itemSec, "\n\n"+wantNote+"\n") {
 			t.Fatalf("(c) missing expected dual-axis Round collision note:\nwant: %s\ngot:\n%s", wantNote, itemSec)
 		}
 	}
@@ -2198,7 +2198,7 @@ func TestRework_R4_AC10_KMBoundaryTokenRounding(t *testing.T) {
 			if strings.Contains(catSec, "Rounding difference") {
 				t.Fatalf("%s expected no rounding note:\n%s", tc.name, catSec)
 			}
-		} else if !strings.Contains(catSec, "\n"+tc.wantNote) {
+		} else if !strings.Contains(catSec, "\n\n"+tc.wantNote+"\n") {
 			t.Fatalf("%s missing expected note:\nwant: %s\ngot:\n%s", tc.name, tc.wantNote, catSec)
 		}
 	}
