@@ -2,10 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"math"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1256,6 +1258,7 @@ func TestCosts_E2E_VerifyFactory(t *testing.T) {
 		}
 	}
 	assertBreakdowns175("step2", offlineByAll1)
+	assertCLIRoundingOracle(t, "e2e-step2-1.75", offlineByAll1)
 	if got := parseCostsTotalCell(t, offlineDefault1); got != "1.75" {
 		t.Fatalf("step2 default costs Total = %q, want \"1.75\"\n%s", got, offlineDefault1)
 	}
@@ -1471,6 +1474,7 @@ func TestCosts_E2E_VerifyFactory(t *testing.T) {
 	if got := parseBreakdownSectionCosts(t, offlineByAll2, "## By model"); !reflect.DeepEqual(got, wantModel2) {
 		t.Fatalf("step4 By model = %v, want %v\n%s", got, wantModel2, offlineByAll2)
 	}
+	assertCLIRoundingOracle(t, "e2e-step4-2.50", offlineByAll2)
 
 	cursorsAfter2, err := os.ReadFile(cursorsPath)
 	if err != nil {
@@ -1505,5 +1509,533 @@ func TestCosts_E2E_VerifyFactory(t *testing.T) {
 	}
 	if got, err := os.ReadFile(ev250); err != nil || !strings.Contains(string(got), "| Total |") {
 		t.Fatalf("evidence 2.50 not preserved after cleanup: err=%v", err)
+	}
+}
+
+// oracleParseCell parses one rendered Markdown table cell into an exact rational using
+// math/big.Rat, completely independent of internal/costs/rounding.go.
+func oracleParseCell(raw string) (val *big.Rat, prec int, suffix string, ok bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "?" {
+		return nil, 0, "", false
+	}
+	switch {
+	case strings.HasSuffix(s, " +"):
+		s = strings.TrimSpace(strings.TrimSuffix(s, " +"))
+		prec, suffix = 2, ""
+	case strings.HasSuffix(s, "K"):
+		s = strings.TrimSuffix(s, "K")
+		prec, suffix = 1, "K"
+	case strings.HasSuffix(s, "M"):
+		s = strings.TrimSuffix(s, "M")
+		prec, suffix = 2, "M"
+	default:
+		prec, suffix = 2, ""
+	}
+	r, valid := new(big.Rat).SetString(s)
+	if !valid {
+		return nil, 0, "", false
+	}
+	return r, prec, suffix, true
+}
+
+func oracleSplitRow(line string) []string {
+	trimmed := strings.TrimSpace(line)
+	trimmed = strings.TrimPrefix(trimmed, "|")
+	trimmed = strings.TrimSuffix(trimmed, "|")
+	parts := strings.Split(trimmed, "|")
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = strings.TrimSpace(p)
+	}
+	return out
+}
+
+// assertCLIRoundingOracle parses rendered `factory costs --by ...` stdout directly,
+// computes every rounded column's exact difference (displayed total - sum of displayed
+// known components) via math/big.Rat, and asserts that each section's outside-the-table
+// rounding note matches the oracle verbatim (or is absent when all differences are zero).
+func assertCLIRoundingOracle(t *testing.T, label, stdout string) {
+	t.Helper()
+
+	type section struct {
+		heading string
+		lines   []string
+	}
+	var sections []section
+	var cur *section
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.HasPrefix(line, "## By ") {
+			sections = append(sections, section{heading: strings.TrimSpace(line)})
+			cur = &sections[len(sections)-1]
+			continue
+		}
+		if strings.HasPrefix(line, "Coverage: ") {
+			cur = nil
+			continue
+		}
+		if cur != nil {
+			cur.lines = append(cur.lines, line)
+		}
+	}
+	if len(sections) == 0 {
+		t.Fatalf("%s: no ## By <dimension> section found in stdout:\n%s", label, stdout)
+	}
+
+	roundedCols := []int{3, 4, 5, 6, 8}
+
+	for _, sec := range sections {
+		var headers []string
+		var dataRows [][]string
+		var totalRow []string
+		var notes []string
+
+		tableIdx := 0
+		for _, line := range sec.lines {
+			if strings.HasPrefix(line, "| ") {
+				cells := oracleSplitRow(line)
+				switch tableIdx {
+				case 0:
+					headers = cells
+				case 1:
+					// separator row
+				default:
+					if len(cells) > 0 && cells[0] == "Total" {
+						totalRow = cells
+					} else {
+						if strings.Contains(strings.ToLower(line), "rounding") {
+							t.Fatalf("%s %s: unexpected rounding row inside table: %q", label, sec.heading, line)
+						}
+						dataRows = append(dataRows, cells)
+					}
+				}
+				tableIdx++
+				continue
+			}
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "Rounding difference ") {
+				notes = append(notes, trimmed)
+			}
+		}
+
+		if len(headers) != 9 || len(totalRow) != 9 {
+			t.Fatalf("%s %s: malformed table (headers=%d totalRow=%d)\n%s",
+				label, sec.heading, len(headers), len(totalRow), stdout)
+		}
+
+		var wantEntries []string
+		for _, col := range roundedCols {
+			totRat, prec, suffix, totOK := oracleParseCell(totalRow[col])
+			if !totOK {
+				continue
+			}
+			sum := new(big.Rat)
+			known := 0
+			for _, row := range dataRows {
+				if col >= len(row) {
+					continue
+				}
+				r, _, rSuffix, ok := oracleParseCell(row[col])
+				if !ok {
+					continue
+				}
+				if rSuffix != suffix {
+					t.Fatalf("%s %s col %q: unit mismatch %q vs %q", label, sec.heading, headers[col], rSuffix, suffix)
+				}
+				sum.Add(sum, r)
+				known++
+			}
+			if known == 0 {
+				continue
+			}
+			diff := new(big.Rat).Sub(totRat, sum)
+			if diff.Sign() == 0 {
+				continue
+			}
+			sign := "+"
+			absDiff := new(big.Rat).Set(diff)
+			if diff.Sign() < 0 {
+				sign = "-"
+				absDiff.Neg(absDiff)
+			}
+			wantEntries = append(wantEntries, fmt.Sprintf("%s %s%s%s", headers[col], sign, absDiff.FloatString(prec), suffix))
+		}
+
+		if len(wantEntries) == 0 {
+			if len(notes) != 0 {
+				t.Fatalf("%s %s: expected no rounding note, got %v\n%s", label, sec.heading, notes, stdout)
+			}
+			continue
+		}
+
+		prefix := "columns "
+		if len(wantEntries) == 1 {
+			prefix = "column "
+		}
+		wantNote := fmt.Sprintf(
+			"Rounding difference in %s (displayed total minus sum of displayed known values): %s%s.",
+			sec.heading, prefix, strings.Join(wantEntries, ", "),
+		)
+		if len(notes) != 1 || notes[0] != wantNote {
+			t.Fatalf("%s %s: rounding note mismatch:\ngot:  %v\nwant: [%s]\nfull stdout:\n%s",
+				label, sec.heading, notes, wantNote, stdout)
+		}
+	}
+}
+
+type shaMtimeSnap struct {
+	sum   [32]byte
+	mtime time.Time
+}
+
+func snapshotDirSHAMtime(t *testing.T, root string) map[string]shaMtimeSnap {
+	t.Helper()
+	out := map[string]shaMtimeSnap{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		out[rel] = shaMtimeSnap{sum: sha256.Sum256(data), mtime: info.ModTime()}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshotDirSHAMtime(%s): %v", root, err)
+	}
+	return out
+}
+
+func TestCosts_R6_AC8_CLIRoundingOracleAndReadOnly(t *testing.T) {
+	binPath := filepath.Join(t.TempDir(), "factory")
+	buildCmd := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./cmd/factory failed: %v\n%s", err, out)
+	}
+
+	col := telemetrytest.NewCollector(t)
+
+	runBin := func(t *testing.T, home, factory string, extraEnv map[string]string, args ...string) string {
+		t.Helper()
+		base := filterEnv(os.Environ(), map[string]string{
+			"HOME":                        home,
+			"NO_PROXY":                    "127.0.0.1",
+			"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
+		}, []string{
+			"CLAUDE_CONFIG_DIR",
+			"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+			"OTEL_EXPORTER_OTLP_HEADERS",
+			"OTEL_SDK_DISABLED",
+			"FACTORY_OTEL_CAPTURE",
+			"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+			"http_proxy", "https_proxy", "all_proxy",
+			"HERDR_PANE_ID",
+		})
+		for k, v := range extraEnv {
+			base = append(base, k+"="+v)
+		}
+		fullArgs := append([]string{"costs", "--factory", factory}, args...)
+		cmd := exec.Command(binPath, fullArgs...)
+		cmd.Env = base
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("bin/factory %v failed: %v\nstderr:\n%s\nstdout:\n%s", fullArgs, err, stderr.String(), stdout.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("bin/factory %v unexpected stderr: %q", fullArgs, stderr.String())
+		}
+		return stdout.String()
+	}
+
+	eventsJSONL := strings.Join([]string{
+		`{"seq":1,"at":"2026-12-13T10:00:00.000Z","actor":"factory","type":"log.opened","item":null,"ref":null,"data":{"format":1,"round":"cli-round","version":"0.8.0"},"text":""}`,
+		`{"seq":2,"at":"2026-12-13T10:00:01.000Z","actor":"t-orch","type":"item.added","item":"X","ref":null,"data":{"title":"Item X","kind":"feature","feature":"feat-x","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/x","branch":"x","base":"main"}]},"text":""}`,
+		`{"seq":3,"at":"2026-12-13T10:00:02.000Z","actor":"t-orch","type":"item.added","item":"Y","ref":null,"data":{"title":"Item Y","kind":"feature","feature":"feat-y","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/y","branch":"y","base":"main"}]},"text":""}`,
+		`{"seq":4,"at":"2026-12-13T10:00:03.000Z","actor":"t-orch","type":"item.added","item":"Z","ref":null,"data":{"title":"Item Z","kind":"feature","feature":"feat-z","source":"plan","worktrees":[{"repo":"repo","path":"wt/repo/z","branch":"z","base":"main"}]},"text":""}`,
+		`{"seq":5,"at":"2026-12-13T10:00:10.000Z","actor":"t-orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"t-impl1","step":"design"},"text":""}`,
+		`{"seq":6,"at":"2026-12-13T10:01:00.000Z","actor":"t-orch","type":"item.assigned","item":"X","ref":null,"data":{"to":"t-impl2","step":"implementation"},"text":""}`,
+		`{"seq":7,"at":"2026-12-13T10:05:30.000Z","actor":"t-orch","type":"item.assigned","item":"Y","ref":null,"data":{"to":"t-impl1","step":"implementation"},"text":""}`,
+		`{"seq":8,"at":"2026-12-13T10:06:00.000Z","actor":"t-orch","type":"item.assigned","item":"Z","ref":null,"data":{"to":"t-rev","step":"implementation"},"text":""}`,
+	}, "\n") + "\n"
+
+	teamTSV := strings.Join([]string{
+		"# name\trole\tcli\tmodel",
+		"t-orch\torchestrator\tpi\tpi-m1",
+		"t-impl1\timplementer\tpi\tpi-m1",
+		"t-impl2\timplementer\tpi\tpi-m2",
+		"t-rev\treviewer\tclaude\tclaude-opus",
+	}, "\n") + "\n"
+
+	makeWorkspace := func(t *testing.T) (root, home, factory, piDir, claudeDir string) {
+		t.Helper()
+		root = t.TempDir()
+		home = filepath.Join(root, "home")
+		factory = filepath.Join(root, "factory")
+		costsWriteFile(t, filepath.Join(factory, "board", "events.jsonl"), eventsJSONL)
+		costsWriteFile(t, filepath.Join(factory, "team.tsv"), teamTSV)
+		piDir = filepath.Join(home, ".pi", "agent", "sessions", costsEncodePi(factory))
+		claudeDir = filepath.Join(home, ".claude", "projects", costsEncodeClaude(factory))
+		return root, home, factory, piDir, claudeDir
+	}
+
+	// 1. Two distinct pi agents sharing implementer role on 0.014 + 0.014 (and 0.016 + 0.016)
+	// with rounding token counts across all four token columns, plus read-only/cursor/network verification.
+	for _, tc := range []struct {
+		name      string
+		costEach  float64
+		wantDiff  string
+		checkRO   bool
+		wantRow01 bool
+	}{
+		{"two_agent_0.014", 0.014, "+0.01", true, true},
+		{"two_agent_0.016", 0.016, "-0.01", false, false},
+	} {
+		root, home, factory, piDir, _ := makeWorkspace(t)
+		if tc.checkRO {
+			costsWriteFile(t, filepath.Join(factory, "state", "telemetry", "cursors.json"), `{"version":1,"sources":{"keep":{"offset":42}}}`+"\n")
+		}
+		costsWriteFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:20.000Z","message":{"role":"user","content":"Item X: design"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:00:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156030000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, tc.costEach),
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(piDir, "p2.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl2"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: implement"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m2","timestamp":1797156090000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, tc.costEach),
+		}, "\n")+"\n")
+
+		var beforeSnap map[string]shaMtimeSnap
+		if tc.checkRO {
+			beforeSnap = snapshotDirSHAMtime(t, root)
+		}
+
+		byAll := runBin(t, home, factory, nil, "--by", "all")
+		assertCLIRoundingOracle(t, tc.name, byAll)
+
+		for _, heading := range []string{"## By phase", "## By model"} {
+			want := fmt.Sprintf(
+				"Rounding difference in %s (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
+				heading, tc.wantDiff,
+			)
+			if !strings.Contains(byAll, want) {
+				t.Fatalf("%s missing note %q:\n%s", tc.name, want, byAll)
+			}
+		}
+		if strings.Contains(byAll, "Rounding difference in ## By item") || strings.Contains(byAll, "Rounding difference in ## By role") {
+			t.Fatalf("%s unexpected rounding note on single-row item/role tables:\n%s", tc.name, byAll)
+		}
+
+		if tc.wantRow01 {
+			defOut := runBin(t, home, factory, nil)
+			if strings.Contains(defOut, "Rounding difference") {
+				t.Fatalf("%s default costs without --by must emit no rounding note:\n%s", tc.name, defOut)
+			}
+			if !strings.Contains(defOut, "| t-impl1 | pi | pi-m1 | 1 |") ||
+				!strings.Contains(defOut, "| t-impl2 | pi | pi-m2 | 1 |") ||
+				!strings.Contains(defOut, "| 0 | 0.01 |") ||
+				!strings.Contains(defOut, "| 0 | 0.03 |") {
+				t.Fatalf("%s default costs unexpected rows:\n%s", tc.name, defOut)
+			}
+		}
+
+		if tc.checkRO {
+			afterSnap := snapshotDirSHAMtime(t, root)
+			if !reflect.DeepEqual(beforeSnap, afterSnap) {
+				t.Fatalf("%s modified files or cursors.json:\nbefore: %+v\nafter:  %+v", tc.name, beforeSnap, afterSnap)
+			}
+			if reqs := col.Requests(); len(reqs) != 0 {
+				t.Fatalf("%s sent %d HTTP requests, want 0", tc.name, len(reqs))
+			}
+		}
+	}
+
+	// 2. Exact sum (0.25 + 0.05) and all-zero (0.00 + 0.00) -> zero rounding notes.
+	for _, tc := range []struct {
+		name   string
+		c1, c2 float64
+		tok    int
+	}{
+		{"exact_0.25_0.05", 0.25, 0.05, 1000},
+		{"all_zero", 0.00, 0.00, 0},
+	} {
+		_, home, factory, piDir, _ := makeWorkspace(t)
+		costsWriteFile(t, filepath.Join(piDir, "p.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:20.000Z","message":{"role":"user","content":"Item X: design"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:00:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156030000,"usage":{"output":%d,"cacheWrite":%d,"cacheRead":%d,"input":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.tok, tc.tok, tc.tok, tc.c1),
+			`{"type":"message","timestamp":"2026-12-13T10:05:35.000Z","message":{"role":"user","content":"Item Y: implement"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:05:40.000Z","message":{"role":"assistant","model":"pi-m2","timestamp":1797156340000,"usage":{"output":%d,"cacheWrite":%d,"cacheRead":%d,"input":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.tok, tc.tok, tc.tok, tc.c2),
+		}, "\n")+"\n")
+		out := runBin(t, home, factory, nil, "--by", "all")
+		assertCLIRoundingOracle(t, tc.name, out)
+		if strings.Contains(out, "Rounding difference") {
+			t.Fatalf("%s expected no rounding note:\n%s", tc.name, out)
+		}
+	}
+
+	// 3. Unknown-only ? (no cost rounding note, token columns reconciled).
+	{
+		_, home, factory, _, claudeDir := makeWorkspace(t)
+		costsWriteFile(t, filepath.Join(claudeDir, "ox.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:01:10Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:01:20Z","message":{"id":"ox1","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "oy.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:35Z","message":{"role":"user","content":"Item Y: open"}}`,
+			`{"type":"assistant","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"id":"oy1","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+		}, "\n")+"\n")
+		out := runBin(t, home, factory, nil, "--by", "item")
+		assertCLIRoundingOracle(t, "unknown_only", out)
+		if !strings.Contains(out, "column Output +0.1K.") || !strings.Contains(out, "| 2 | ? |") {
+			t.Fatalf("unknown_only unexpected output:\n%s", out)
+		}
+	}
+
+	// 4. --since partial: 0.01 + / 0.01 / ? (started before --since) vs Total 0.03 +.
+	{
+		_, home, factory, piDir, claudeDir := makeWorkspace(t)
+		costsWriteFile(t, filepath.Join(piDir, "px.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156090000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(piDir, "py.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl2"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:35.000Z","message":{"role":"user","content":"Item Y: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:40.000Z","message":{"role":"assistant","model":"pi-m2","timestamp":1797156340000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "open-x.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:00Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:10Z","message":{"id":"ox1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "before-z.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"bz","agentName":"t-rev","timestamp":"2026-12-13T10:00:20Z","message":{"role":"user","content":"Item Z: early"}}`,
+			`{"type":"assistant","sessionId":"bz","agentName":"t-rev","timestamp":"2026-12-13T10:00:30Z","message":{"id":"bz0","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"user","sessionId":"bz","agentName":"t-rev","timestamp":"2026-12-13T10:06:05Z","message":{"role":"user","content":"Item Z: late"}}`,
+			`{"type":"assistant","sessionId":"bz","agentName":"t-rev","timestamp":"2026-12-13T10:06:10Z","message":{"id":"bz1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"cost-state","totalCostUSD":1.00}`,
+		}, "\n")+"\n")
+
+		sinceLocal := time.Date(2026, 12, 13, 10, 1, 0, 0, time.UTC).In(view.MachineZone()).Format("2006-01-02 15:04")
+		out := runBin(t, home, factory, nil, "--by", "item", "--since", sinceLocal)
+		assertCLIRoundingOracle(t, "since_partial", out)
+		for _, want := range []string{
+			"| 1 | 0.01 + |",
+			"| 0 | 0.01 |",
+			"| 1 | ? |",
+			"| 2 | 0.03 + |",
+			"Coverage: 2/4 included sessions costed (2 unknown: 1 open without cost-state, 1 started before --since).",
+			"+ 2 session(s) are not in the cost:",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("since_partial missing %q:\n%s", want, out)
+			}
+		}
+	}
+
+	// 5. Partial zero-diff: 0.30 + and ? vs Total 0.30 + -> no rounding note.
+	{
+		_, home, factory, piDir, claudeDir := makeWorkspace(t)
+		costsWriteFile(t, filepath.Join(piDir, "px.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl1"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156090000,"usage":{"output":1000,"cost":{"total":0.30}},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "ox.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:00Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:10Z","message":{"id":"ox1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "oy.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:35Z","message":{"role":"user","content":"Item Y: open"}}`,
+			`{"type":"assistant","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"id":"oy1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		out := runBin(t, home, factory, nil, "--by", "item")
+		assertCLIRoundingOracle(t, "partial_zero", out)
+		if strings.Contains(out, "Rounding difference") {
+			t.Fatalf("partial_zero expected no rounding note:\n%s", out)
+		}
+	}
+
+	// 6. (round) 0.014 + (mixed) 0.014 vs Total 0.03 -> +0.01.
+	{
+		_, home, factory, piDir, claudeDir := makeWorkspace(t)
+		costsWriteFile(t, filepath.Join(piDir, "round.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-orch"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:05.000Z","message":{"role":"user","content":"Round check"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:08.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156008000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		costsWriteFile(t, filepath.Join(claudeDir, "mixed.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:01:20Z","message":{"role":"user","content":"Item X: rev"}}`,
+			`{"type":"assistant","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:01:30Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"user","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:05:35Z","message":{"role":"user","content":"Item Y: rev"}}`,
+			`{"type":"assistant","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"cost-state","totalCostUSD":0.014}`,
+		}, "\n")+"\n")
+		out := runBin(t, home, factory, nil, "--by", "item")
+		assertCLIRoundingOracle(t, "round_and_mixed", out)
+		if !strings.Contains(out, "| (round) |") || !strings.Contains(out, "| (mixed) |") || !strings.Contains(out, "+0.01.") {
+			t.Fatalf("round_and_mixed unexpected output:\n%s", out)
+		}
+	}
+
+	// 7. K/M boundaries: 999,880 (+0.1K), 999,999 (omitted), 1,002,000 (+0.01M).
+	for _, tc := range []struct {
+		name     string
+		outputs  []int64
+		wantPart string
+	}{
+		{"km_999880", []int64{499940, 499940}, "column Output +0.1K."},
+		{"km_999999_zero", []int64{499940, 500059}, ""},
+		{"km_1002000", []int64{334000, 334000, 334000}, "column Output +0.01M."},
+	} {
+		_, home, factory, piDir, _ := makeWorkspace(t)
+		items := []string{"X", "Y", "Z"}
+		times := []struct {
+			u, a string
+			ms   int64
+		}{
+			{"2026-12-13T10:01:20.000Z", "2026-12-13T10:01:30.000Z", 1797156090000},
+			{"2026-12-13T10:05:35.000Z", "2026-12-13T10:05:40.000Z", 1797156340000},
+			{"2026-12-13T10:06:05.000Z", "2026-12-13T10:06:10.000Z", 1797156370000},
+		}
+		lines := []string{`{"type":"session_info","name":"t-impl1"}`}
+		for i, tok := range tc.outputs {
+			lines = append(lines,
+				fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"user","content":"Item %s: work"}}`, times[i].u, items[i]),
+				fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"assistant","model":"pi-m1","timestamp":%d,"usage":{"output":%d,"cost":{"total":0.10}},"content":[]}}`, times[i].a, times[i].ms, tok),
+			)
+		}
+		costsWriteFile(t, filepath.Join(piDir, "p.jsonl"), strings.Join(lines, "\n")+"\n")
+		out := runBin(t, home, factory, nil, "--by", "item")
+		assertCLIRoundingOracle(t, tc.name, out)
+		if tc.wantPart == "" {
+			if strings.Contains(out, "Rounding difference") {
+				t.Fatalf("%s expected no rounding note:\n%s", tc.name, out)
+			}
+		} else if !strings.Contains(out, tc.wantPart) {
+			t.Fatalf("%s missing %q:\n%s", tc.name, tc.wantPart, out)
+		}
+	}
+
+	if reqs := col.Requests(); len(reqs) != 0 {
+		t.Fatalf("CLI rounding checks sent %d unexpected HTTP requests, want 0", len(reqs))
 	}
 }
