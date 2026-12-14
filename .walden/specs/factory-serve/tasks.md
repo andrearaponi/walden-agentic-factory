@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-14T19:38:26Z
-last_modified: 2026-12-14T19:38:26Z
+last_modified: 2026-12-14T19:57:12Z
 approved_fingerprint: sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb
 source_design_approved_at: 2026-12-14T18:34:43Z
 source_design_fingerprint: sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af
@@ -294,7 +294,7 @@ Conventions for all tasks below:
       expect_output: "factory-serve agents-up-serve gates: clean"
       covers: ["NFR1", "NFR7"]
 
-- [ ] 9. Implement bounded main-loop initial `ErrNotFound` retries, unbuffered `answers`, `reconcilePanes() bool`, and absence/pane-change spell clearing (`internal/serve/run.go`, `internal/serve/run_test.go`) (revision `startup-race`)
+- [x] 9. Implement bounded main-loop initial `ErrNotFound` retries, unbuffered `answers`, `reconcilePanes() bool`, and absence/pane-change spell clearing (`internal/serve/run.go`, `internal/serve/run_test.go`) (revision `startup-race`)
   - Requirements: `R3.AC7`, `R3.AC8`, `R3.AC10`, `R3.AC13`, `R3.AC14`, `R3.AC15`, `R3.AC16`, `R3.AC17`, `R3.AC18`, `NFR1`, `NFR2`, `NFR4`, `NFR5`, `NFR6`, `C3`, `C6`
   - Design: Architecture ("Revision `startup-race` (2026-12-14)", "Event-log reading, dynamic Herdr watches, and non-interference", "Testability seams"), Options Considered (7, 8), Failure Modes And Tradeoffs, Verification Plan, Testability Matrix (`R3.AC7`, `R3.AC8`, `R3.AC10`, `R3.AC13`–`R3.AC18`)
   - Notes: Edit ONLY `internal/serve/run.go` and `internal/serve/run_test.go` (never edit `internal/serve/watch.go`, `watch_test.go`, `lock.go`, `lifecycle.go`, `internal/cli/serve.go`, or `internal/agents/*`; H merges first). In `internal/serve/run.go`:
@@ -349,7 +349,7 @@ Conventions for all tasks below:
       expect_output: "internal/serve startup-race regression: pass"
       covers: ["R3.AC7", "R3.AC8", "R3.AC10", "NFR1", "C6"]
 
-- [ ] 10. Prove real-process compiled-binary `serve` + `agents up` + `agents add tester` startup-race recovery, clean `SIGTERM` shutdown, compatibility, and tree hygiene (`internal/cli/serve_test.go`) (revision `startup-race`)
+- [x] 10. Prove real-process compiled-binary `serve` + `agents up` + `agents add tester` startup-race recovery, clean `SIGTERM` shutdown, compatibility, and tree hygiene (`internal/cli/serve_test.go`) (revision `startup-race`)
   - Requirements: `R3.AC13`, `R1.AC4`, `NFR1`, `NFR2`, `NFR4`, `NFR6`, `C3`, `C5`, `C6`
   - Design: Architecture ("Revision `startup-race` (2026-12-14)"), Failure Modes And Tradeoffs, Verification Plan (`TestServeCLI_R3_AC13_StartupRaceRealProcess`), Testability Matrix (`R3.AC13`)
   - Notes: Leave `internal/cli/serve.go` and `internal/cli/testdata/0.6.0/*` untouched (`C6`). Add `TestServeCLI_R3_AC13_StartupRaceRealProcess` (end-to-end built-binary proof) in `internal/cli/serve_test.go`:
@@ -367,7 +367,7 @@ Conventions for all tasks below:
       covers: ["NFR1", "NFR2", "C5", "C6"]
       timeout: 5m
 
-- [ ] 11. Verify proof sensitivity of startup retries, `panesOK` non-spin gate, and absence spell clearing in a disposable copy (revision `startup-race`)
+- [x] 11. Verify proof sensitivity of startup retries, `panesOK` non-spin gate, and absence spell clearing in a disposable copy (revision `startup-race`)
   - Requirements: `R3.AC13`, `R3.AC14`, `R3.AC17`, `NFR2`
   - Design: Verification Plan, Testability Matrix (`R3.AC13`, `R3.AC14`, `R3.AC17`)
   - Notes: Portable read-only negative-control check before the first code review: copies `go.mod`, `skill.go`, `SKILL.md`, `cmd`, and `internal` into a temporary directory outside the worktree (leaving the worktree byte-identical), runs with `GOWORK=off`, confirms baseline `--- PASS: <Test>` and that baseline output does not already contain the expected diagnostic string for each named test, and applies three single-literal UTF-8 mutations to `internal/serve/run.go` verifying each named test fails at its expected behavioral assertion: (1) `if ans.initial {` -> `if false && ans.initial {` fails `TestServe_R3_AC13_AgentsUpAndAddStartupRace` (startup retries disabled, reproducing the original miss with diagnostic naming `stall alert`); (2) `if panesOK {` -> `if true || panesOK {` fails `TestServe_R3_AC14_StartupWindowExpiry` (unreadable `panes.tsv` hot-spin guard disabled, diagnostic naming `hot spin`); (3) `if _, exists := panes[name]; !exists {` -> `if _, exists := panes[name]; false && !exists {` fails `TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval` (universal absence spell-clear disabled, diagnostic naming `stale spell`).
