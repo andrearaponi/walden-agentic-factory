@@ -1410,8 +1410,8 @@ func TestCosts_R6_AC8_BreakdownSignedRoundingNotes(t *testing.T) {
 				"Rounding difference in %s (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
 				heading, tc.wantCostDiff,
 			)
-			if !strings.Contains(sec, "\n"+wantNote) {
-				t.Fatalf("%s: %s missing expected note:\nwant: %s\ngot:\n%s", tc.name, heading, wantNote, sec)
+			if !strings.Contains(sec, "\n\n"+wantNote) {
+				t.Fatalf("%s: %s missing expected note separated by blank line:\nwant: %s\ngot:\n%s", tc.name, heading, wantNote, sec)
 			}
 			if !strings.Contains(sec, "| Total | 2 | 0 | 999.9K | 0.3K | 0.3K | 0.3K | 0 | 0.03 |") {
 				t.Fatalf("%s: %s authoritative Total altered:\n%s", tc.name, heading, sec)
