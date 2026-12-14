@@ -3,6 +3,7 @@ package costs_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -1312,4 +1313,461 @@ func TestCosts_R6_AC7_DeterministicSortingAndReconciliation(t *testing.T) {
 		t.Fatalf("row[1] = %+v, want BucketUnattributed (unknown)", colTbl.Rows[1])
 	}
 	assertNear(t, "unattributed (unknown)", colTbl.Rows[1].Cost, 0.75)
+}
+
+func formatBreakdownSection(t *testing.T, out, heading string) string {
+	t.Helper()
+	idx := strings.Index(out, heading+"\n")
+	if idx < 0 {
+		t.Fatalf("section %q not found in:\n%s", heading, out)
+	}
+	rest := out[idx+len(heading)+1:]
+	end := len(rest)
+	for _, marker := range []string{"\n## By ", "\nCoverage: "} {
+		if i := strings.Index(rest, marker); i >= 0 && i < end {
+			end = i
+		}
+	}
+	return rest[:end]
+}
+
+func setupTwoAgentSameRoleFixture(t *testing.T, costEach float64) (home, factory string) {
+	t.Helper()
+	root := t.TempDir()
+	home = filepath.Join(root, "home")
+	factory = filepath.Join(root, "factory")
+	writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+	teamTSV := strings.Join([]string{
+		"# name\trole\tcli\tmodel",
+		"t-orch\torchestrator\tpi\tpi-m1",
+		"t-impl1\timplementer\tpi\tpi-m1",
+		"t-impl2\timplementer\tpi\tpi-m2",
+	}, "\n") + "\n"
+	writeFile(t, filepath.Join(factory, "team.tsv"), teamTSV)
+
+	piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+	// Agent 1: X during spec phase (10:00:30Z), model pi-m1.
+	writeFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl1"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:00:20.000Z","message":{"role":"user","content":"Item X: design"}}`,
+		fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:00:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156030000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, costEach),
+	}, "\n")+"\n")
+	// Agent 2: X during implementation phase (10:01:30Z), model pi-m2.
+	writeFile(t, filepath.Join(piDir, "p2.jsonl"), strings.Join([]string{
+		`{"type":"session_info","name":"t-impl2"}`,
+		`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: implement"}}`,
+		fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m2","timestamp":1797156090000,"usage":{"output":499940,"cacheWrite":140,"cacheRead":160,"input":140,"cost":{"total":%.3f}},"content":[]}}`, costEach),
+	}, "\n")+"\n")
+	return home, factory
+}
+
+func TestCosts_R6_AC8_BreakdownSignedRoundingNotes(t *testing.T) {
+	t.Parallel()
+
+	dimsAll, err := costs.ParseDimensions("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name         string
+		costEach     float64
+		wantRowCost  string
+		wantCostDiff string
+	}{
+		{"positive_0.014", 0.014, "0.01", "+0.01"},
+		{"negative_0.016", 0.016, "0.02", "-0.01"},
+	} {
+		home, factory := setupTwoAgentSameRoleFixture(t, tc.costEach)
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("%s ReadAttributed: %v", tc.name, err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, dimsAll)); err != nil {
+			t.Fatalf("%s FormatBreakdown: %v", tc.name, err)
+		}
+		out := buf.String()
+
+		// By item and By role each have a single 0.03 row -> zero rounding note.
+		for _, heading := range []string{"## By item", "## By role"} {
+			sec := formatBreakdownSection(t, out, heading)
+			if strings.Contains(sec, "Rounding difference") {
+				t.Fatalf("%s: %s should have no rounding note:\n%s", tc.name, heading, sec)
+			}
+			if !strings.Contains(sec, "| Total | 2 | 0 | 999.9K | 0.3K | 0.3K | 0.3K | 0 | 0.03 |") {
+				t.Fatalf("%s: %s missing authoritative Total row:\n%s", tc.name, heading, sec)
+			}
+		}
+
+		// By phase and By model each have two rows with diffs across all five rounded columns.
+		for _, heading := range []string{"## By phase", "## By model"} {
+			sec := formatBreakdownSection(t, out, heading)
+			wantNote := fmt.Sprintf(
+				"Rounding difference in %s (displayed total minus sum of displayed known values): columns Output +0.1K, Cache written +0.1K, Cache read -0.1K, Input +0.1K, Known cost (est.) %s.",
+				heading, tc.wantCostDiff,
+			)
+			if !strings.Contains(sec, "\n"+wantNote) {
+				t.Fatalf("%s: %s missing expected note:\nwant: %s\ngot:\n%s", tc.name, heading, wantNote, sec)
+			}
+			if !strings.Contains(sec, "| Total | 2 | 0 | 999.9K | 0.3K | 0.3K | 0.3K | 0 | 0.03 |") {
+				t.Fatalf("%s: %s authoritative Total altered:\n%s", tc.name, heading, sec)
+			}
+			// Verify no rounding row was added inside the Markdown table.
+			tableRows := 0
+			for _, line := range strings.Split(sec, "\n") {
+				if strings.HasPrefix(line, "| ") {
+					tableRows++
+					if strings.Contains(strings.ToLower(line), "rounding") {
+						t.Fatalf("%s: %s added rounding row inside table: %q", tc.name, heading, line)
+					}
+				}
+			}
+			// header + separator + 2 data rows + Total = 5 lines.
+			if tableRows != 5 {
+				t.Fatalf("%s: %s table row line count = %d, want 5\n%s", tc.name, heading, tableRows, sec)
+			}
+			if !strings.Contains(sec, "| "+tc.wantRowCost+" |") {
+				t.Fatalf("%s: %s missing displayed row cost %q:\n%s", tc.name, heading, tc.wantRowCost, sec)
+			}
+		}
+	}
+}
+
+func TestCosts_R6_AC9_ZeroDiffAndDefaultCostsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	dimsAll, _ := costs.ParseDimensions("all")
+
+	// 1. Exact sum 0.25 + 0.05 = 0.30 and exact token sums -> zero rounding notes.
+	for _, tc := range []struct {
+		name  string
+		cost1 float64
+		cost2 float64
+		tok   int
+	}{
+		{"exact_0.25_plus_0.05", 0.25, 0.05, 1000},
+		{"all_zero", 0.00, 0.00, 0},
+	} {
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+		writeFile(t, filepath.Join(piDir, "p1.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:20.000Z","message":{"role":"user","content":"Item X: design"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:00:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156030000,"usage":{"output":%d,"cacheWrite":%d,"cacheRead":%d,"input":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.tok, tc.tok, tc.tok, tc.cost1),
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item Y: implement"}}`,
+			fmt.Sprintf(`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m2","timestamp":1797156090000,"usage":{"output":%d,"cacheWrite":%d,"cacheRead":%d,"input":%d,"cost":{"total":%.2f}},"content":[]}}`, tc.tok, tc.tok, tc.tok, tc.tok, tc.cost2),
+		}, "\n")+"\n")
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("%s ReadAttributed: %v", tc.name, err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, dimsAll)); err != nil {
+			t.Fatalf("%s FormatBreakdown: %v", tc.name, err)
+		}
+		if strings.Contains(buf.String(), "Rounding difference") {
+			t.Fatalf("%s should emit no rounding note:\n%s", tc.name, buf.String())
+		}
+	}
+
+	// 2. Default costs.Format (without --by) on the two-agent 0.014 + 0.014 fixture renders
+	// two 0.01 agent rows against Total 0.03 with zero rounding note (byte-identical to R4.AC1).
+	home, factory := setupTwoAgentSameRoleFixture(t, 0.014)
+	rep, err := costs.Read(costs.Options{
+		TargetDir: factory,
+		LookupEnv: envLookup(map[string]string{"HOME": home}),
+	})
+	if err != nil {
+		t.Fatalf("default Read: %v", err)
+	}
+	var defBuf bytes.Buffer
+	if err := costs.Format(&defBuf, rep, time.UTC); err != nil {
+		t.Fatalf("default Format: %v", err)
+	}
+	defOut := defBuf.String()
+	wantHeader := "| Agent | CLI | Models | Sessions | From | To | Responses | Tool calls | Output | Cache written | Cache read | Input | Compactions | Cost (est.) |"
+	if !strings.HasPrefix(defOut, wantHeader+"\n") {
+		t.Fatalf("default Format missing 14-column header:\n%s", defOut)
+	}
+	if !strings.Contains(defOut, "| t-impl1 | pi | pi-m1 | 1 | 2026-12-13 10:00 | 2026-12-13 10:00 | 1 | 0 | 499.9K | 0.1K | 0.2K | 0.1K | 0 | 0.01 |") ||
+		!strings.Contains(defOut, "| t-impl2 | pi | pi-m2 | 1 | 2026-12-13 10:01 | 2026-12-13 10:01 | 1 | 0 | 499.9K | 0.1K | 0.2K | 0.1K | 0 | 0.01 |") ||
+		!strings.Contains(defOut, "| Total | | | 2 | 2026-12-13 10:00 | 2026-12-13 10:01 | 2 | 0 | 999.9K | 0.3K | 0.3K | 0.3K | 0 | 0.03 |") {
+		t.Fatalf("default Format rows/Total unexpected:\n%s", defOut)
+	}
+	if strings.Contains(defOut, "Rounding difference") {
+		t.Fatalf("default Format must not emit any rounding note:\n%s", defOut)
+	}
+}
+
+func TestCosts_R6_AC10_UnknownPartialRoundMixedAndSince(t *testing.T) {
+	t.Parallel()
+
+	// (a) Unknown-only ? table omits cost rounding note while still reconciling token columns.
+	{
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		claudeDir := filepath.Join(home, ".claude", "projects", encodeClaude(factory))
+		writeFile(t, filepath.Join(claudeDir, "open-x.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:01:10Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:01:20Z","message":{"id":"ox1","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "open-y.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"role":"user","content":"Item Y: open"}}`,
+			`{"type":"assistant","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:45Z","message":{"id":"oy1","model":"claude-opus","usage":{"output_tokens":140},"content":[]}}`,
+		}, "\n")+"\n")
+
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("(a) ReadAttributed: %v", err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})); err != nil {
+			t.Fatalf("(a) FormatBreakdown: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "| Total | 2 | 0 | 0.3K | 0.0K | 0.0K | 0.0K | 2 | ? |") {
+			t.Fatalf("(a) expected unknown-only Total ?:\n%s", out)
+		}
+		wantNote := "Rounding difference in ## By item (displayed total minus sum of displayed known values): column Output +0.1K."
+		if !strings.Contains(out, wantNote) {
+			t.Fatalf("(a) expected token rounding note without cost:\nwant: %s\ngot:\n%s", wantNote, out)
+		}
+		if strings.Contains(out, "Known cost (est.) +") || strings.Contains(out, "Known cost (est.) -") {
+			t.Fatalf("(a) unknown-only table must not emit cost rounding note:\n%s", out)
+		}
+	}
+
+	// (b) --since run: 0.01 + (0.014 pi + open Claude on X), 0.01 (0.014 pi on Y), and ? (closed Claude started before --since on Z)
+	// against Total 0.03 + -> +0.01 for Known cost (est.) with exact Coverage split and missing-cost note.
+	{
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+		claudeDir := filepath.Join(home, ".claude", "projects", encodeClaude(factory))
+
+		writeFile(t, filepath.Join(piDir, "px.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156090000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(piDir, "py.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:35.000Z","message":{"role":"user","content":"Item Y: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:05:40.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156340000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "open-x.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"cx","agentName":"t-rev","timestamp":"2026-12-13T10:02:00Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"cx","agentName":"t-rev","timestamp":"2026-12-13T10:02:10Z","message":{"id":"cx1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "before-since-z.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"cz","agentName":"t-rev","timestamp":"2026-12-13T10:00:20Z","message":{"role":"user","content":"Item Z: early"}}`,
+			`{"type":"assistant","sessionId":"cz","agentName":"t-rev","timestamp":"2026-12-13T10:00:30Z","message":{"id":"cz0","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"user","sessionId":"cz","agentName":"t-rev","timestamp":"2026-12-13T10:06:05Z","message":{"role":"user","content":"Item Z: after"}}`,
+			`{"type":"assistant","sessionId":"cz","agentName":"t-rev","timestamp":"2026-12-13T10:06:10Z","message":{"id":"cz1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"cost-state","totalCostUSD":1.00}`,
+		}, "\n")+"\n")
+
+		since := time.Date(2026, 12, 13, 10, 1, 0, 0, time.UTC)
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			Since:     &since,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("(b) ReadAttributed: %v", err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})); err != nil {
+			t.Fatalf("(b) FormatBreakdown: %v", err)
+		}
+		out := buf.String()
+		for _, want := range []string{
+			"| X | 2 | 0 | 2.0K | 0.0K | 0.0K | 0.0K | 1 | 0.01 + |",
+			"| Y | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.0K | 0 | 0.01 |",
+			"| Z | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.0K | 1 | ? |",
+			"| Total | 4 | 0 | 4.0K | 0.0K | 0.0K | 0.0K | 2 | 0.03 + |",
+			"Rounding difference in ## By item (displayed total minus sum of displayed known values): column Known cost (est.) +0.01.",
+			"Coverage: 2/4 included sessions costed (2 unknown: 1 open without cost-state, 1 started before --since).",
+			"+ 2 session(s) are not in the cost:",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("(b) missing %q:\n%s", want, out)
+			}
+		}
+	}
+
+	// (c) 0.30 + and ? totaling 0.30 + prints no cost rounding note.
+	{
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+		claudeDir := filepath.Join(home, ".claude", "projects", encodeClaude(factory))
+		writeFile(t, filepath.Join(piDir, "px.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-impl"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:20.000Z","message":{"role":"user","content":"Item X: work"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:01:30.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156090000,"usage":{"output":1000,"cost":{"total":0.30}},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "open-x.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:00Z","message":{"role":"user","content":"Item X: open"}}`,
+			`{"type":"assistant","sessionId":"ox","agentName":"t-rev","timestamp":"2026-12-13T10:02:10Z","message":{"id":"ox1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "open-y.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"role":"user","content":"Item Y: open"}}`,
+			`{"type":"assistant","sessionId":"oy","agentName":"t-rev","timestamp":"2026-12-13T10:05:45Z","message":{"id":"oy1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+		}, "\n")+"\n")
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("(c) ReadAttributed: %v", err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})); err != nil {
+			t.Fatalf("(c) FormatBreakdown: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "| X | 2 | 0 | 2.0K | 0.0K | 0.0K | 0.0K | 1 | 0.30 + |") ||
+			!strings.Contains(out, "| Y | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.0K | 1 | ? |") ||
+			!strings.Contains(out, "| Total | 3 | 0 | 3.0K | 0.0K | 0.0K | 0.0K | 2 | 0.30 + |") {
+			t.Fatalf("(c) unexpected rows:\n%s", out)
+		}
+		if strings.Contains(out, "Rounding difference") {
+			t.Fatalf("(c) should emit no rounding note:\n%s", out)
+		}
+	}
+
+	// (d) (round) 0.014 + (mixed) 0.014 totaling 0.03 -> +0.01 for Known cost (est.).
+	{
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+		claudeDir := filepath.Join(home, ".claude", "projects", encodeClaude(factory))
+		writeFile(t, filepath.Join(piDir, "round.jsonl"), strings.Join([]string{
+			`{"type":"session_info","name":"t-orch"}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:05.000Z","message":{"role":"user","content":"Check round status"}}`,
+			`{"type":"message","timestamp":"2026-12-13T10:00:08.000Z","message":{"role":"assistant","model":"pi-m1","timestamp":1797156008000,"usage":{"output":1000,"cost":{"total":0.014}},"content":[]}}`,
+		}, "\n")+"\n")
+		writeFile(t, filepath.Join(claudeDir, "mixed.jsonl"), strings.Join([]string{
+			`{"type":"user","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:01:20Z","message":{"role":"user","content":"Item X: rev"}}`,
+			`{"type":"assistant","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:01:30Z","message":{"id":"m1","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"user","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:05:40Z","message":{"role":"user","content":"Item Y: rev"}}`,
+			`{"type":"assistant","sessionId":"sm","agentName":"t-rev","timestamp":"2026-12-13T10:05:45Z","message":{"id":"m2","model":"claude-opus","usage":{"output_tokens":1000},"content":[]}}`,
+			`{"type":"cost-state","totalCostUSD":0.014}`,
+		}, "\n")+"\n")
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("(d) ReadAttributed: %v", err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})); err != nil {
+			t.Fatalf("(d) FormatBreakdown: %v", err)
+		}
+		out := buf.String()
+		for _, want := range []string{
+			"| (round) | 1 | 0 | 1.0K | 0.0K | 0.0K | 0.0K | 0 | 0.01 |",
+			"| (mixed) | 2 | 0 | 2.0K | 0.0K | 0.0K | 0.0K | 0 | 0.01 |",
+			"| Total | 3 | 0 | 3.0K | 0.0K | 0.0K | 0.0K | 0 | 0.03 |",
+			"Rounding difference in ## By item (displayed total minus sum of displayed known values): column Known cost (est.) +0.01.",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("(d) missing %q:\n%s", want, out)
+			}
+		}
+	}
+}
+
+func TestCosts_R6_AC11_KMBoundaryTokenRounding(t *testing.T) {
+	t.Parallel()
+
+	runCase := func(t *testing.T, name string, outputs []int64, wantNote string, wantTotalCell string) {
+		t.Helper()
+		root := t.TempDir()
+		home := filepath.Join(root, "home")
+		factory := filepath.Join(root, "factory")
+		writeFile(t, filepath.Join(factory, "board", "events.jsonl"), standardEventsJSONL())
+		writeFile(t, filepath.Join(factory, "team.tsv"), standardTeamTSV())
+		piDir := filepath.Join(home, ".pi", "agent", "sessions", encodePi(factory))
+
+		items := []string{"X", "Y", "Z"}
+		times := []struct {
+			user string
+			asst string
+			ms   int64
+		}{
+			{"2026-12-13T10:01:20.000Z", "2026-12-13T10:01:30.000Z", 1797156090000},
+			{"2026-12-13T10:05:35.000Z", "2026-12-13T10:05:40.000Z", 1797156340000},
+			{"2026-12-13T10:06:05.000Z", "2026-12-13T10:06:10.000Z", 1797156370000},
+		}
+		lines := []string{`{"type":"session_info","name":"t-impl"}`}
+		for i, outTok := range outputs {
+			lines = append(lines,
+				fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"user","content":"Item %s: work"}}`, times[i].user, items[i]),
+				fmt.Sprintf(`{"type":"message","timestamp":%q,"message":{"role":"assistant","model":"pi-m1","timestamp":%d,"usage":{"output":%d,"cost":{"total":0.10}},"content":[]}}`, times[i].asst, times[i].ms, outTok),
+			)
+		}
+		writeFile(t, filepath.Join(piDir, "p.jsonl"), strings.Join(lines, "\n")+"\n")
+
+		in, err := costs.ReadAttributed(costs.Options{
+			TargetDir: factory,
+			LookupEnv: envLookup(map[string]string{"HOME": home}),
+		})
+		if err != nil {
+			t.Fatalf("%s ReadAttributed: %v", name, err)
+		}
+		var buf bytes.Buffer
+		if err := costs.FormatBreakdown(&buf, costs.BuildBreakdown(in, []costs.Dimension{costs.DimItem})); err != nil {
+			t.Fatalf("%s FormatBreakdown: %v", name, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "| Total | "+fmt.Sprintf("%d", len(outputs))+" | 0 | "+wantTotalCell+" |") {
+			t.Fatalf("%s missing Total output cell %q:\n%s", name, wantTotalCell, out)
+		}
+		if wantNote == "" {
+			if strings.Contains(out, "Rounding difference") {
+				t.Fatalf("%s expected no rounding note:\n%s", name, out)
+			}
+		} else if !strings.Contains(out, wantNote) {
+			t.Fatalf("%s missing expected note:\nwant: %s\ngot:\n%s", name, wantNote, out)
+		}
+	}
+
+	runCase(t, "below_1M_999880", []int64{499940, 499940},
+		"Rounding difference in ## By item (displayed total minus sum of displayed known values): column Output +0.1K.",
+		"999.9K")
+	runCase(t, "boundary_999999_zero_diff", []int64{499940, 500059},
+		"",
+		"1000.0K")
+	runCase(t, "above_1M_1002000", []int64{334000, 334000, 334000},
+		"Rounding difference in ## By item (displayed total minus sum of displayed known values): column Output +0.01M.",
+		"1.00M")
 }
