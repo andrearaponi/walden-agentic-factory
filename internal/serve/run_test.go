@@ -2322,17 +2322,55 @@ func (r *serveRecordingHerdr) listCount() int {
 	return n
 }
 
-func readWatchStateFromDisk(t *testing.T, dir string) *serve.WatchState {
-	t.Helper()
+func (h *serveHarness) tickAndHandleAnswer(d time.Duration) {
+	h.t.Helper()
+	before := h.loopCount()
+	h.tick(d)
+	h.waitLoops(before + 2)
+	h.waitWatchParked()
+}
+
+func isPersistedGone(dir, agent string) bool {
 	raw, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
 	if err != nil {
-		t.Fatalf("read state/serve-watch.json: %v", err)
+		return false
 	}
 	ws, err := serve.ReadWatchState(raw)
 	if err != nil {
-		t.Fatalf("parse state/serve-watch.json: %v\nraw=%s", err, string(raw))
+		return false
 	}
-	return ws
+	ag := ws.Agents[agent]
+	return ag != nil && ag.Last == "gone" && ag.Spell == nil
+}
+
+func waitUntilPersistedGone(t *testing.T, dir, agent string) {
+	t.Helper()
+	path := filepath.Join(dir, "state", "serve-watch.json")
+	deadline := time.After(500 * time.Millisecond)
+	var lastErr error
+	var lastAg *serve.AgentWatch
+	for {
+		raw, err := os.ReadFile(path)
+		if err == nil {
+			ws, parseErr := serve.ReadWatchState(raw)
+			if parseErr == nil {
+				if ag := ws.Agents[agent]; ag != nil && ag.Last == "gone" && ag.Spell == nil {
+					return
+				} else {
+					lastAg = ag
+				}
+			} else {
+				lastErr = parseErr
+			}
+		} else {
+			lastErr = err
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("expected persisted last=gone with spell=nil for %s before stop (lastAg=%+v, lastErr=%v)", agent, lastAg, lastErr)
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
 }
 
 func seedPersistedWatchState(t *testing.T, dir string, ws *serve.WatchState) {
@@ -2425,7 +2463,7 @@ func TestServe_R3_AC10_EmptyResponseDuringStartup(t *testing.T) {
 		eb.mergeRequested(t0, "C", "walden-factory", "1111111", "2222222")
 		eb.fold()
 		eb.writeLog(dir)
-		writePanesFile(t, dir, "wf-tester\tw1:p5", "wf-rev\tw1:p2")
+		writePanesFile(t, dir, "wf-rev\tw1:p2")
 
 		fk := &herdrtest.Fake{}
 		fk.Set("wf-rev", "idle", 1, "w1:p2")
@@ -2449,11 +2487,17 @@ func TestServe_R3_AC10_EmptyResponseDuringStartup(t *testing.T) {
 		if !fk.Waiting("wf-rev") {
 			t.Fatal("wf-rev did not reach AgentWait")
 		}
-		h.waitUntil(func() bool { return testerGets.Load() >= 1 }, "first ErrNotFound for wf-tester")
-		h.waitWatchParked()
+		h.tick(200 * time.Millisecond)
+
+		// Append wf-tester and wait for Run to handle its initial ErrNotFound into pendingStartup.
+		writePanesFile(t, dir, "wf-rev\tw1:p2", "wf-tester\tw1:p5")
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if got := testerGets.Load(); got != 1 {
+			t.Fatalf("expected 1 initial AgentGet for wf-tester, got %d", got)
+		}
 
 		// Advance 250ms to trigger the retry AgentGet which returns EmptyResponse.
-		h.tick(250 * time.Millisecond)
+		h.tickAndHandleAnswer(250 * time.Millisecond)
 		h.waitUntil(func() bool {
 			return strings.Contains(h.stderr.String(), "wf-tester") && strings.Contains(h.stderr.String(), "EmptyResponse")
 		}, "EmptyResponse warning after ErrNotFound retry")
@@ -2504,7 +2548,7 @@ func TestServe_R3_AC10_EmptyResponseDuringStartup(t *testing.T) {
 		eb.askQuestion(t0, 1, "A", "operator", true)
 		eb.mergeRequested(t0, "A", "walden-factory", "1111111", "2222222")
 		eb.writeLog(dir)
-		writePanesFile(t, dir, "wf-tester\tw1:p5", "wf-spec\tw1:p1")
+		writePanesFile(t, dir, "wf-spec\tw1:p1")
 
 		var testerGets, specGets atomic.Int32
 		stub := &scriptedHerdr{
@@ -2524,11 +2568,15 @@ func TestServe_R3_AC10_EmptyResponseDuringStartup(t *testing.T) {
 
 		clk := clocktest.New(t0)
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute, QuestionAge: 10 * time.Minute, MergeAge: 10 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
-		h.waitUntil(func() bool { return testerGets.Load() >= 1 && specGets.Load() >= 1 }, "initial ErrNotFound for both agents")
+		h.waitLoops(2)
 		h.waitWatchParked()
 
+		// Append wf-tester and wait for Run to handle its initial ErrNotFound into pendingStartup.
+		writePanesFile(t, dir, "wf-spec\tw1:p1", "wf-tester\tw1:p5")
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+
 		// Advance 250ms: wf-tester retry returns exec.ErrNotFound while wf-spec is in pendingStartup.
-		h.tick(250 * time.Millisecond)
+		h.tickAndHandleAnswer(250 * time.Millisecond)
 		h.waitUntil(func() bool {
 			return strings.Contains(strings.ToLower(h.stderr.String()), "herdr")
 		}, "herdr not available warning")
@@ -2608,6 +2656,10 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 	fk.List = []herdr.Agent{{Name: "wf-rev", PaneID: "w1:p99", Status: "idle", Change: 1}}
 
 	serveClient := newServeRecordingHerdr(fk, "wf-orchestrator", "wf-spec", "wf-tester")
+	allowStart := map[string]chan struct{}{
+		"wf-orchestrator": make(chan struct{}),
+		"wf-spec":         make(chan struct{}),
+	}
 	releaseTester := make(chan struct{})
 	var listMu sync.Mutex
 	fk.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
@@ -2616,6 +2668,13 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 			case <-ch:
 			case <-time.After(5 * time.Second): // clock-bound
 				return fmt.Errorf("barrier timed out waiting for initial ErrNotFound on %s", name)
+			}
+		}
+		if ch, ok := allowStart[name]; ok {
+			select {
+			case <-ch:
+			case <-time.After(5 * time.Second): // clock-bound
+				return fmt.Errorf("timed out waiting for allowStart on %s", name)
 			}
 		}
 		if name == "wf-tester" {
@@ -2670,12 +2729,16 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 
 	for _, name := range []string{"wf-orchestrator", "wf-spec"} {
 		waitPanesHas(name)
+		before := h.loopCount()
 		h.tick(200 * time.Millisecond)
 		select {
 		case <-serveClient.notFoundCh[name]:
 		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatalf("timed out waiting for serve initial ErrNotFound on %s", name)
 		}
+		h.waitLoops(before + 2)
+		h.waitWatchParked()
+		close(allowStart[name])
 	}
 	select {
 	case err := <-upErrCh:
@@ -2686,18 +2749,13 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 		t.Fatal("timed out waiting for agents.Up")
 	}
 
-	// Advance clock for startup retries so wf-orchestrator and wf-spec become live.
-	h.tick(500 * time.Millisecond)
+	// Advance clock past initial 250ms backoff so wf-orchestrator and wf-spec retry and become live.
 	h.tick(500 * time.Millisecond)
 	for _, name := range []string{"wf-orchestrator", "wf-spec"} {
-		if serveClient.getCount(name) > 1 {
-			for i := 0; i < 4 && !fk.Blocked(name); i++ {
-				h.tick(500 * time.Millisecond)
-			}
-			if !fk.Blocked(name) {
-				t.Errorf("agent %s did not enter AgentWait after retry", name)
-			}
-		} else {
+		h.waitUntil(func() bool {
+			return fk.Blocked(name) || isPersistedGone(dir, name)
+		}, name+" enter AgentWait or persisted gone")
+		if !fk.Blocked(name) {
 			t.Errorf("agent %s did not retry AgentGet after initial ErrNotFound (gets=%d)", name, serveClient.getCount(name))
 		}
 	}
@@ -2715,16 +2773,24 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 		addErrCh <- agents.Add(context.Background(), agentsOpts, "tester", "", false)
 	}()
 	waitPanesHas("wf-tester")
+	beforeTester := h.loopCount()
 	h.tick(200 * time.Millisecond)
 	select {
 	case <-serveClient.notFoundCh["wf-tester"]:
 	case <-time.After(5 * time.Second): // clock-bound
 		t.Fatal("timed out waiting for serve initial ErrNotFound on wf-tester")
 	}
+	h.waitLoops(beforeTester + 2)
+	h.waitWatchParked()
 
 	// Hold wf-tester start for 2 minutes of injected clock retries inside default 3-minute window.
+	// Synchronize each spawning tick so zero pre-release ErrNotFound goroutines remain in flight at release.
 	for i := 0; i < 24; i++ {
-		h.tick(5 * time.Second) // clock-bound
+		if isPersistedGone(dir, "wf-tester") {
+			h.tick(5 * time.Second) // clock-bound
+		} else {
+			h.tickAndHandleAnswer(5 * time.Second) // clock-bound
+		}
 	}
 
 	// During wf-tester's 2-minute startup retries, due R4 alerts and unaffected wf-rev alert must fire on time!
@@ -2751,16 +2817,13 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 		t.Fatal("timed out waiting for agents.Add(tester)")
 	}
 
-	// Step clock in a small bounded loop so wf-tester transitions cleanly to AgentWait.
-	if serveClient.getCount("wf-tester") > 1 {
-		for i := 0; i < 4 && !fk.Blocked("wf-tester"); i++ {
-			h.tick(5 * time.Second) // clock-bound
-		}
-		if !fk.Blocked("wf-tester") {
-			t.Errorf("wf-tester did not reach AgentWait after 2m late start (gets=%d)", serveClient.getCount("wf-tester"))
-		}
-	} else {
-		t.Errorf("wf-tester did not retry AgentGet during 2m late start (gets=%d)", serveClient.getCount("wf-tester"))
+	// Advance 5s so wf-tester's next scheduled retry runs now that it is live in fake Herdr.
+	h.tick(5 * time.Second) // clock-bound
+	h.waitUntil(func() bool {
+		return fk.Blocked("wf-tester") || isPersistedGone(dir, "wf-tester")
+	}, "wf-tester enter AgentWait or persisted gone")
+	if !fk.Blocked("wf-tester") {
+		t.Errorf("wf-tester did not reach AgentWait after 2m late start (gets=%d)", serveClient.getCount("wf-tester"))
 	}
 	h.tick(200 * time.Millisecond)
 
@@ -2816,6 +2879,7 @@ func TestServe_R3_AC13_AgentsUpAndAddStartupRace(t *testing.T) {
 			t.Fatalf("after restart, %s did not reach AgentWait", name)
 		}
 	}
+	h2.tick(200 * time.Millisecond)
 	h2.tick(30 * time.Minute) // clock-bound
 	restartRaw, _ := os.ReadFile(notifPath)
 	if string(restartRaw) != afterLog {
@@ -2855,14 +2919,17 @@ func TestServe_R3_AC14_StartupWindowExpiry(t *testing.T) {
 		fk.NotFound("wf-ghost")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-ghost")) == 1 }, "first ErrNotFound for wf-ghost")
+		h.waitLoops(2)
 		h.waitWatchParked()
+		if got := len(fk.About("wf-ghost")); got != 1 {
+			t.Fatalf("expected 1 initial AgentGet for wf-ghost, got %d", got)
+		}
 
 		// Verify 250ms -> 500ms backoff doubling.
-		loopsBefore := h.loopCount()
-		h.tick(250 * time.Millisecond)
-		h.waitUntil(func() bool { return len(fk.About("wf-ghost")) == 2 && h.loopCount() > loopsBefore }, "second AgentGet at 250ms")
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(250 * time.Millisecond)
+		if got := len(fk.About("wf-ghost")); got != 2 {
+			t.Fatalf("expected 2 AgentGet calls at +250ms, got %d", got)
+		}
 
 		// At +500ms total (250ms after 2nd attempt), next retry is at +750ms (500ms backoff): must NOT retry yet.
 		h.tick(250 * time.Millisecond)
@@ -2872,26 +2939,54 @@ func TestServe_R3_AC14_StartupWindowExpiry(t *testing.T) {
 		}
 
 		// At +750ms total, 3rd attempt fires.
-		h.tick(250 * time.Millisecond)
-		h.waitUntil(func() bool { return len(fk.About("wf-ghost")) == 3 }, "third AgentGet at +750ms")
+		h.tickAndHandleAnswer(250 * time.Millisecond)
+		if got := len(fk.About("wf-ghost")); got != 3 {
+			t.Fatalf("expected 3 AgentGet calls at +750ms, got %d", got)
+		}
+
+		// Step across the full default 3-minute window at 250ms increments, synchronizing each
+		// scheduled retry with Run handling its ErrNotFound answer so no goroutine lags behind ticks.
+		elapsed := 750 * time.Millisecond
+		nextRetry := 1750 * time.Millisecond
+		backoff := time.Second // clock-bound
+		stepTo := func(target time.Duration) {
+			for elapsed < target {
+				elapsed += 250 * time.Millisecond
+				if elapsed >= nextRetry && !isPersistedGone(dir, "wf-ghost") {
+					h.tickAndHandleAnswer(250 * time.Millisecond)
+					backoff *= 2
+					if backoff > 5*time.Second { // clock-bound
+						backoff = 5 * time.Second // clock-bound
+					}
+					nextRetry = elapsed + backoff
+				} else {
+					h.tick(250 * time.Millisecond)
+				}
+			}
+			h.waitWatchParked()
+		}
+
+		// Finding 1.2: prove retries continue right up to the 3-minute boundary (2m49s -> 2m55s -> 2m59s) and stop at 3m.
+		stepTo(2*time.Minute + 49*time.Second) // clock-bound
+		callsAt2m49s := len(fk.About("wf-ghost"))
+		stepTo(2*time.Minute + 54*time.Second) // clock-bound
+		callsAt2m54s := len(fk.About("wf-ghost"))
+		stepTo(2*time.Minute + 55*time.Second) // clock-bound
+		callsAt2m55s := len(fk.About("wf-ghost"))
+		if callsAt2m55s <= callsAt2m49s {
+			t.Fatalf("expected retries to continue past 2m49s up to 2m55s (at 2m49s=%d, at 2m55s=%d)", callsAt2m49s, callsAt2m55s)
+		}
+		stepTo(2*time.Minute + 59*time.Second) // clock-bound
+		callsAt2m59s := len(fk.About("wf-ghost"))
+		if callsAt2m59s <= callsAt2m54s {
+			t.Fatalf("expected retries to continue past 2m54s up to 2m59s (at 2m54s=%d, at 2m59s=%d)", callsAt2m54s, callsAt2m59s)
+		}
+		stepTo(3*time.Minute + 5*time.Second) // clock-bound
+
+		// Read state/serve-watch.json BEFORE h.stop() (bounded wait) to verify immediate persistence of gone + cleared spell.
+		waitUntilPersistedGone(t, dir, "wf-ghost")
 		h.waitWatchParked()
 
-		// Step across the full default 3-minute window at 250ms increments.
-		// Already elapsed: 750ms. Step to 2m (477 ticks), then 2m55s (220 ticks), then 3m05s (40 ticks).
-		for i := 0; i < 477; i++ {
-			h.tick(250 * time.Millisecond)
-		}
-		callsAt2m := len(fk.About("wf-ghost"))
-		for i := 0; i < 220; i++ {
-			h.tick(250 * time.Millisecond)
-		}
-		callsAt2m55s := len(fk.About("wf-ghost"))
-		if callsAt2m55s <= callsAt2m {
-			t.Fatalf("expected retries to continue before 3m expires (at 2m=%d, at 2m55s=%d)", callsAt2m, callsAt2m55s)
-		}
-		for i := 0; i < 40; i++ {
-			h.tick(250 * time.Millisecond)
-		}
 		callsAt3m := len(fk.About("wf-ghost"))
 		if callsAt3m > 60 {
 			t.Fatalf("expected bounded exponential AgentGet count <= 60 over 3m, got %d", callsAt3m)
@@ -2903,13 +2998,6 @@ func TestServe_R3_AC14_StartupWindowExpiry(t *testing.T) {
 		}
 		if h.stderr.String() != "" {
 			t.Fatalf("expected 0 stderr warnings on startup expiry, got %q", h.stderr.String())
-		}
-
-		// Read state/serve-watch.json BEFORE h.stop() to verify immediate persistence of gone + cleared spell.
-		ws := readWatchStateFromDisk(t, dir)
-		ag := ws.Agents["wf-ghost"]
-		if ag == nil || ag.Last != "gone" || ag.Spell != nil {
-			t.Fatalf("expected persisted last=gone with spell=nil before stop, got %+v", ag)
 		}
 
 		// Expose wf-ghost as idle after expiry and advance +60m: 0 further calls and 0 alerts.
@@ -2940,7 +3028,7 @@ func TestServe_R3_AC14_StartupWindowExpiry(t *testing.T) {
 		fk.NotFound("wf-ghost")
 
 		h := startHarness(t, dir, clk, serve.Config{}, serve.Deps{Herdr: fk}, true)
-		h.waitUntil(func() bool { return len(fk.About("wf-ghost")) == 1 }, "initial ErrNotFound")
+		h.waitLoops(2)
 		h.waitWatchParked()
 
 		// Replace state/panes.tsv with a directory (root-safe unreadable error on ReadFile).
@@ -2985,12 +3073,20 @@ func TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup(t *testing.T) {
 		fk.NotFound("wf-tester")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-tester")) == 1 }, "initial ErrNotFound")
+		h.waitLoops(2)
 		h.waitWatchParked()
 
 		// Remove wf-tester before startup window expires.
 		writePanesFile(t, dir)
 		h.tick(200 * time.Millisecond)
+		// Finding 1.3: advance past ps.nextAt (250ms) and assert loop stays idle (pendingStartup was deleted).
+		h.tick(500 * time.Millisecond)
+		h.waitWatchParked()
+		loopsBefore := h.loopCount()
+		time.Sleep(50 * time.Millisecond)
+		if loopsDelta := h.loopCount() - loopsBefore; loopsDelta > 2 {
+			t.Fatalf("loop spun after removal during startup: %d loops in 50ms", loopsDelta)
+		}
 		callsAfterRemove := len(fk.About("wf-tester"))
 
 		// Expose wf-tester as idle on w1:p5 and advance past --stall: 0 further calls, 0 alerts.
@@ -3034,7 +3130,7 @@ func TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup(t *testing.T) {
 		fk.NotFound("wf-tester")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-tester")) == 1 }, "initial ErrNotFound on w1:p5")
+		h.waitLoops(2)
 		h.waitWatchParked()
 
 		// Direct pane change w1:p5 -> w1:p6 while wf-tester is in pendingStartup, starting at state_change_seq 1.
@@ -3056,40 +3152,144 @@ func TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup(t *testing.T) {
 			t.Fatalf("stop: %v", err)
 		}
 	})
+
+	// Finding 1.4: direct pane change on an active runner clears prior Spell reusing state_change_seq 1.
+	t.Run("direct_pane_change_active_runner_clears_spell", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "", "wf-tester", "test")
+		eb.fold()
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-tester\tw1:p5")
+
+		clk := clocktest.New(t0)
+		fk := &herdrtest.Fake{}
+		fk.Set("wf-tester", "idle", 1, "w1:p5")
+
+		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
+		h.waitForAgent("wf-tester")
+		h.tick(10 * time.Minute) // clock-bound
+		if len(h.getAlerts()) != 1 {
+			t.Fatalf("expected 1 initial alert on w1:p5, got %+v", h.getAlerts())
+		}
+
+		// Direct pane change w1:p5 -> w1:p6 (no observed absence) reusing state_change_seq 1.
+		fk.Set("wf-tester", "idle", 1, "w1:p6")
+		writePanesFile(t, dir, "wf-tester\tw1:p6")
+		h.tick(200 * time.Millisecond)
+		h.waitForAgent("wf-tester")
+
+		h.tick(9 * time.Minute) // clock-bound
+		if len(h.getAlerts()) != 1 {
+			t.Fatalf("unexpected alert before --stall on new pane w1:p6, got %+v", h.getAlerts())
+		}
+		h.tick(time.Minute) // clock-bound
+		if alerts := h.getAlerts(); len(alerts) != 2 {
+			t.Fatalf("expected 2nd alert at --stall after direct pane change on active runner, got %+v", alerts)
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+
+	// Finding 1.4: direct pane change on an R3.AC10-stopped row clears prior Spell reusing state_change_seq 1.
+	t.Run("direct_pane_change_r3_ac10_stopped_clears_spell", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "", "wf-tester", "test")
+		eb.fold()
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-tester\tw1:p5")
+
+		fk := &herdrtest.Fake{}
+		fk.Set("wf-tester", "idle", 1, "w1:p5")
+		var mode atomic.Int32 // 0=normal, 1=EmptyResponse
+		firstWaitStarted := make(chan struct{})
+		var firstWaitOnce sync.Once
+		waitErrCh := make(chan struct{})
+		stub := &scriptedHerdr{
+			Fake: fk,
+			getFn: func(ctx context.Context, name string) (herdr.Agent, error) {
+				if mode.Load() == 1 {
+					return herdr.Agent{}, errors.New("herdr agent get: EmptyResponse")
+				}
+				return fk.AgentGet(ctx, name)
+			},
+			waitFn: func(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
+				if mode.Load() == 0 && !firstWaitOnceDone(firstWaitStarted) {
+					firstWaitOnce.Do(func() { close(firstWaitStarted) })
+					select {
+					case <-waitErrCh:
+						return herdr.Agent{}, errors.New("herdr agent wait: EmptyResponse")
+					case <-ctx.Done():
+						return herdr.Agent{}, ctx.Err()
+					}
+				}
+				return fk.AgentWait(ctx, name, until, timeout)
+			},
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
+		select {
+		case <-firstWaitStarted:
+		case <-time.After(5 * time.Second): // clock-bound
+			t.Fatal("timed out waiting for initial AgentWait")
+		}
+		h.tick(200 * time.Millisecond)
+		h.tick(10 * time.Minute) // clock-bound
+		if len(h.getAlerts()) != 1 {
+			t.Fatalf("expected 1 initial alert before R3.AC10 stop, got %+v", h.getAlerts())
+		}
+
+		// Trigger R3.AC10 stop leaving agentStopped["wf-tester"]="w1:p5" and Spell non-nil.
+		mode.Store(1)
+		close(waitErrCh)
+		h.waitUntil(func() bool { return strings.Contains(h.stderr.String(), "EmptyResponse") }, "EmptyResponse warning")
+		h.tick(200 * time.Millisecond)
+		h.waitWatchParked()
+
+		// Direct pane change w1:p5 -> w1:p6 (no observed absence) reusing state_change_seq 1.
+		fk.Set("wf-tester", "idle", 1, "w1:p6")
+		mode.Store(0)
+		writePanesFile(t, dir, "wf-tester\tw1:p6")
+		h.tick(200 * time.Millisecond)
+		if !fk.Waiting("wf-tester") {
+			t.Fatal("wf-tester did not reach AgentWait on w1:p6")
+		}
+		h.tick(200 * time.Millisecond)
+
+		h.tick(9 * time.Minute) // clock-bound
+		if len(h.getAlerts()) != 1 {
+			t.Fatalf("unexpected alert before --stall on w1:p6, got %+v", h.getAlerts())
+		}
+		h.tick(time.Minute) // clock-bound
+		if alerts := h.getAlerts(); len(alerts) != 2 {
+			t.Fatalf("expected 2nd alert at --stall after direct pane change on R3.AC10-stopped row, got %+v", alerts)
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+}
+
+func firstWaitOnceDone(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 	scrubServeEnv(t)
 
-	assertPersistedGone := func(t *testing.T, dir, agent string) {
-		t.Helper()
-		path := filepath.Join(dir, "state", "serve-watch.json")
-		deadline := time.After(500 * time.Millisecond)
-		var lastErr error
-		var lastAg *serve.AgentWatch
-		for {
-			raw, err := os.ReadFile(path)
-			if err == nil {
-				ws, parseErr := serve.ReadWatchState(raw)
-				if parseErr == nil {
-					if ag := ws.Agents[agent]; ag != nil && ag.Last == "gone" && ag.Spell == nil {
-						return
-					} else {
-						lastAg = ag
-					}
-				} else {
-					lastErr = parseErr
-				}
-			} else {
-				lastErr = err
-			}
-			select {
-			case <-deadline:
-				t.Fatalf("expected persisted last=gone with spell=nil for %s before stop (lastAg=%+v, lastErr=%v)", agent, lastAg, lastErr)
-			case <-time.After(2 * time.Millisecond):
-			}
-		}
-	}
+	assertPersistedGone := waitUntilPersistedGone
 
 	t.Run("a_direct_live_agent_wait_not_found", func(t *testing.T) {
 		dir := newScratchFactory(t)
@@ -3122,12 +3322,12 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for AgentWait ErrNotFound")
 		}
-		h.tick(200 * time.Millisecond)
+		assertPersistedGone(t, dir, "wf-spec")
+		h.waitWatchParked()
 		callsAfter := calls.Load()
 		if callsAfter != 2 {
 			t.Fatalf("expected exact 2 calls (1 get + 1 wait), got %d", callsAfter)
 		}
-		assertPersistedGone(t, dir, "wf-spec")
 
 		h.tick(10 * time.Minute) // clock-bound
 		if got := calls.Load(); got != callsAfter {
@@ -3173,7 +3373,7 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 
 		clk := clocktest.New(t0)
 		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
-		h.waitUntil(func() bool { return getCalls.Load() == 1 }, "initial ErrNotFound")
+		h.waitLoops(2)
 		h.waitWatchParked()
 		h.tick(250 * time.Millisecond)
 
@@ -3182,9 +3382,9 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for post-retry AgentWait ErrNotFound")
 		}
-		h.tick(200 * time.Millisecond)
-		getsAfter := getCalls.Load()
 		assertPersistedGone(t, dir, "wf-tester")
+		h.waitWatchParked()
+		getsAfter := getCalls.Load()
 
 		h.tick(10 * time.Minute) // clock-bound
 		if got := getCalls.Load(); got != getsAfter {
@@ -3234,9 +3434,9 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 		case <-time.After(5 * time.Second): // clock-bound
 			t.Fatal("timed out waiting for clarifying AgentGet")
 		}
-		h.tick(200 * time.Millisecond)
-		getsAfter := getCalls.Load()
 		assertPersistedGone(t, dir, "wf-spec")
+		h.waitWatchParked()
+		getsAfter := getCalls.Load()
 
 		h.tick(10 * time.Minute) // clock-bound
 		if got := getCalls.Load(); got != getsAfter {
@@ -3267,8 +3467,8 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 		fk.Set("wf-spec", "idle", 1, "w1:p9")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-spec")) == 1 }, "initial AgentGet pane mismatch")
-		h.tick(200 * time.Millisecond)
+		h.waitLoops(2)
+		h.waitWatchParked()
 		assertPersistedGone(t, dir, "wf-spec")
 
 		h.tick(10 * time.Minute) // clock-bound
@@ -3304,13 +3504,72 @@ func TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch(t *testing.T) {
 
 		fk.Set("wf-spec", "working", 2, "w1:p9")
 		h.waitUntil(func() bool { return !fk.Blocked("wf-spec") }, "AgentWait exit on pane mismatch")
-		h.tick(200 * time.Millisecond)
-		callsAfter := len(fk.About("wf-spec"))
 		assertPersistedGone(t, dir, "wf-spec")
+		h.waitWatchParked()
+		callsAfter := len(fk.About("wf-spec"))
 
 		h.tick(10 * time.Minute) // clock-bound
 		if got := len(fk.About("wf-spec")); got != callsAfter {
 			t.Fatalf("expected 0 further calls after active wait pane mismatch (%d -> %d)", callsAfter, got)
+		}
+		if h.stderr.String() != "" {
+			t.Fatalf("expected 0 stderr warnings, got %q", h.stderr.String())
+		}
+		if len(h.getAlerts()) != 0 {
+			t.Fatalf("expected 0 alerts, got %+v", h.getAlerts())
+		}
+		if err := h.stop(); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+	})
+
+	// Finding 1.3: pane mismatch on a retry AgentGet after an initial ErrNotFound clears pendingStartup (no hot spin).
+	t.Run("e_retry_get_pane_mismatch_clears_pending_startup", func(t *testing.T) {
+		dir := newScratchFactory(t)
+		t0 := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
+		eb := newEventBuilder(t, t0)
+		eb.addItem(t0, "A", "walden-factory")
+		eb.assign(t0, "", "wf-tester", "test")
+		eb.fold()
+		eb.writeLog(dir)
+		writePanesFile(t, dir, "wf-tester\tw1:p2")
+
+		var getCalls atomic.Int32
+		stub := &scriptedHerdr{
+			Fake: &herdrtest.Fake{},
+			getFn: func(ctx context.Context, name string) (herdr.Agent, error) {
+				if getCalls.Add(1) == 1 {
+					return herdr.Agent{}, herdr.ErrNotFound
+				}
+				return herdr.Agent{Name: name, PaneID: "w1:p9", Status: "idle", Change: 1}, nil
+			},
+		}
+
+		clk := clocktest.New(t0)
+		h := startHarness(t, dir, clk, serve.Config{Stall: 5 * time.Minute}, serve.Deps{Herdr: stub}, true) // clock-bound
+		h.waitLoops(2)
+		h.waitWatchParked()
+
+		// Retry AgentGet at +250ms returns mismatched pane w1:p9.
+		h.tickAndHandleAnswer(250 * time.Millisecond)
+		assertPersistedGone(t, dir, "wf-tester")
+		callsAfter := getCalls.Load()
+		if callsAfter != 2 {
+			t.Fatalf("expected 2 AgentGet calls (1 ErrNotFound + 1 pane mismatch), got %d", callsAfter)
+		}
+
+		// Advance past old retry backoff and verify main loop stays idle (pendingStartup was deleted).
+		h.tick(time.Second) // clock-bound
+		h.waitWatchParked()
+		loopsBefore := h.loopCount()
+		time.Sleep(50 * time.Millisecond)
+		if loopsDelta := h.loopCount() - loopsBefore; loopsDelta > 2 {
+			t.Fatalf("loop spun after pane mismatch following ErrNotFound retry: %d loops in 50ms", loopsDelta)
+		}
+
+		h.tick(10 * time.Minute) // clock-bound
+		if got := getCalls.Load(); got != callsAfter {
+			t.Fatalf("expected 0 further calls after retry pane mismatch (%d -> %d)", callsAfter, got)
 		}
 		if h.stderr.String() != "" {
 			t.Fatalf("expected 0 stderr warnings, got %q", h.stderr.String())
@@ -3355,9 +3614,12 @@ func TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval(t *testing.T) {
 
 		// Re-add wf-tester on same pane w1:p5 with delayed start reusing state_change_seq 1.
 		fk.NotFound("wf-tester")
+		beforeReadd := len(fk.About("wf-tester"))
 		writePanesFile(t, dir, "wf-tester\tw1:p5")
-		h.tick(200 * time.Millisecond)
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if len(fk.About("wf-tester")) <= beforeReadd {
+			t.Fatalf("expected delayed ErrNotFound after re-add")
+		}
 		fk.Set("wf-tester", "idle", 1, "w1:p5")
 		h.tick(250 * time.Millisecond)
 		h.waitForAgent("wf-tester")
@@ -3405,9 +3667,12 @@ func TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval(t *testing.T) {
 
 		// Re-add wf-tester on same pane w1:p5 with delayed start reusing state_change_seq 1.
 		fk.NotFound("wf-tester")
+		beforeReadd := len(fk.About("wf-tester"))
 		writePanesFile(t, dir, "wf-tester\tw1:p5")
-		h.tick(200 * time.Millisecond)
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if len(fk.About("wf-tester")) <= beforeReadd {
+			t.Fatalf("expected delayed ErrNotFound after re-add")
+		}
 		fk.Set("wf-tester", "idle", 1, "w1:p5")
 		h.tick(250 * time.Millisecond)
 		h.waitForAgent("wf-tester")
@@ -3498,9 +3763,10 @@ func TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval(t *testing.T) {
 		// Re-add wf-tester on same pane w1:p5 with delayed start (1 ErrNotFound then idle at state_change_seq 1).
 		mode.Store(2)
 		writePanesFile(t, dir, "wf-tester\tw1:p5")
-		h.tick(200 * time.Millisecond)
-		h.waitUntil(func() bool { return nfSent.Load() }, "delayed ErrNotFound on re-add")
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if !nfSent.Load() {
+			t.Fatal("expected delayed ErrNotFound on re-add")
+		}
 		h.tick(250 * time.Millisecond)
 		if !fk.Waiting("wf-tester") {
 			t.Fatal("wf-tester did not reach AgentWait after re-add")
@@ -3535,17 +3801,21 @@ func TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval(t *testing.T) {
 		fk.NotFound("wf-tester")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-tester")) == 1 }, "initial ErrNotFound")
+		h.waitLoops(2)
+		h.waitWatchParked()
 		h.tick(4 * time.Minute) // clock-bound
+		waitUntilPersistedGone(t, dir, "wf-tester")
+		h.waitWatchParked()
 
 		// Observed absence, then re-add on w1:p5 with delayed start.
 		writePanesFile(t, dir)
 		h.tick(200 * time.Millisecond)
 		writePanesFile(t, dir, "wf-tester\tw1:p5")
 		beforeReadd := len(fk.About("wf-tester"))
-		h.tick(200 * time.Millisecond)
-		h.waitUntil(func() bool { return len(fk.About("wf-tester")) > beforeReadd }, "fresh ErrNotFound after re-add")
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if len(fk.About("wf-tester")) <= beforeReadd {
+			t.Fatal("expected fresh ErrNotFound after re-add")
+		}
 
 		fk.Set("wf-tester", "idle", 1, "w1:p5")
 		h.tick(250 * time.Millisecond)
@@ -3588,9 +3858,10 @@ func TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval(t *testing.T) {
 
 		fk.NotFound("wf-impl2")
 		writePanesFile(t, dir, "wf-impl2\tw1:p5")
-		h.tick(200 * time.Millisecond)
-		h.waitUntil(func() bool { return len(fk.About("wf-impl2")) == 1 }, "initial ErrNotFound for wf-impl2")
-		h.waitWatchParked()
+		h.tickAndHandleAnswer(200 * time.Millisecond)
+		if len(fk.About("wf-impl2")) != 1 {
+			t.Fatalf("expected 1 initial ErrNotFound for wf-impl2, got %d", len(fk.About("wf-impl2")))
+		}
 
 		fk.Set("wf-impl2", "idle", 1, "w1:p5")
 		h.tick(250 * time.Millisecond)
@@ -3719,8 +3990,11 @@ func TestServe_R3_AC18_StoppedRowPersistsAcrossPanesRewrite(t *testing.T) {
 		fk.Set("wf-tester", "idle", 1, "w1:p5")
 
 		h := startHarness(t, dir, clk, serve.Config{Stall: 10 * time.Minute}, serve.Deps{Herdr: fk}, true) // clock-bound
-		h.waitUntil(func() bool { return len(fk.About("wf-spec")) == 1 }, "initial ErrNotFound for wf-spec")
+		h.waitLoops(2)
+		h.waitWatchParked()
 		h.tick(4 * time.Minute) // clock-bound
+		waitUntilPersistedGone(t, dir, "wf-spec")
+		h.waitWatchParked()
 		callsBeforeRewrite := len(fk.About("wf-spec"))
 
 		// Expose wf-spec as idle, then rewrite panes.tsv keeping wf-spec\tw1:p1 and appending wf-tester\tw1:p5.
