@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 )
 
@@ -670,5 +671,72 @@ func TestServeWatch_R4_AC10_RoundResumeRestartsQuestionAndMergeMeasures(t *testi
 	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, resumeObserved.Add(30*time.Minute)) // clock-bound
 	if len(due) != 2 || due[0].Kind != serve.AlertQuestion || due[1].Kind != serve.AlertMerge {
 		t.Fatalf("expected 1 question + 1 merge alert at resume+30m, got %+v", due)
+	}
+}
+
+func TestStatus_C6_ServeOpenMergesDelegation(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	eb := newEventBuilder(t, t0)
+	eb.addItemRepos(t0, "A", "app", "api")
+	eb.addItemRepos(t0, "B", "web")
+	eb.addItemRepos(t0, "C", "cli")
+
+	checkParity := func(label string) ([]round.OpenMerge, []serve.OpenMerge) {
+		t.Helper()
+		st, evs := eb.fold()
+		rGot := round.OpenMerges(evs, st)
+		sGot := serve.OpenMerges(evs, st)
+		if len(rGot) != len(sGot) {
+			t.Fatalf("%s: len mismatch round=%d serve=%d", label, len(rGot), len(sGot))
+		}
+		for i := range rGot {
+			if sGot[i].Item != rGot[i].Item ||
+				sGot[i].Repo != rGot[i].Repo ||
+				sGot[i].FirstRequestSeq != rGot[i].FirstRequestSeq ||
+				!sGot[i].At.Equal(rGot[i].At) {
+				t.Fatalf("%s[%d]: serve=%+v != round=%+v", label, i, sGot[i], rGot[i])
+			}
+		}
+		return rGot, sGot
+	}
+
+	// Open requests with refresh, plus round-step assignment that preserves item merges.
+	eb.mergeRequested(t0.Add(1*time.Minute), "A", "app", "1111111", "aaaaaaa") // clock-bound
+	eb.mergeRequested(t0.Add(2*time.Minute), "A", "api", "2222222", "aaaaaaa") // clock-bound
+	eb.mergeRequested(t0.Add(3*time.Minute), "A", "app", "3333333", "bbbbbbb") // clock-bound
+	eb.mergeRequested(t0.Add(4*time.Minute), "B", "web", "4444444", "aaaaaaa") // clock-bound
+	eb.mergeRequested(t0.Add(5*time.Minute), "C", "cli", "5555555", "aaaaaaa") // clock-bound
+	eb.assign(t0.Add(6*time.Minute), "", "wf-rev", "integration")              // clock-bound
+	rGot, _ := checkParity("initial_refresh_and_round_step")
+	if len(rGot) != 4 || rGot[0].Commit != "3333333" || rGot[0].Against != "bbbbbbb" {
+		t.Fatalf("unexpected initial merges: %+v", rGot)
+	}
+
+	// Complete A/app, reassign B + re-request B/web, drop C.
+	eb.mergeDone(t0.Add(10*time.Minute), "A", "app", "6666666")                 // clock-bound
+	eb.assign(t0.Add(11*time.Minute), "B", "wf-impl", "fixes")                  // clock-bound
+	eb.stepDone(t0.Add(12*time.Minute), "wf-impl", "B", "fixes")                // clock-bound
+	eb.mergeRequested(t0.Add(13*time.Minute), "B", "web", "7777777", "ccccccc") // clock-bound
+	eb.dropItem(t0.Add(14*time.Minute), "C")                                    // clock-bound
+	rGot, sGot := checkParity("done_reassign_drop")
+	if len(rGot) != 2 || rGot[0].Item != "A" || rGot[0].Repo != "api" || rGot[1].Item != "B" || rGot[1].Repo != "web" {
+		t.Fatalf("unexpected merges after done/reassign/drop: %+v", rGot)
+	}
+
+	// WatchState.Due deduplication stays intact with delegated serve.OpenMerges.
+	st, _ := eb.fold()
+	w := serve.NewWatchState()
+	due1, _ := w.Due(st, sGot, defaultThresholds, t0.Add(43*time.Minute)) // clock-bound
+	if len(due1) != 2 {
+		t.Fatalf("expected 2 due merge alerts at +43m, got %+v", due1)
+	}
+	for _, a := range due1 {
+		w.MarkNotified(a)
+	}
+	due2, _ := w.Due(st, sGot, defaultThresholds, t0.Add(60*time.Minute)) // clock-bound
+	if len(due2) != 0 {
+		t.Fatalf("expected 0 duplicate alerts after MarkNotified, got %+v", due2)
 	}
 }
