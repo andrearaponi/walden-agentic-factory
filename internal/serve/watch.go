@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
@@ -332,56 +333,18 @@ func (w *WatchState) Log(state *board.State, lastResume int64, now time.Time) {
 
 // OpenMerges derives all currently open merge requests from events and folded board state.
 func OpenMerges(events []board.Event, state *board.State) []OpenMerge {
-	if state == nil {
+	shared := round.OpenMerges(events, state)
+	if len(shared) == 0 {
 		return nil
 	}
-	lastAssigned := make(map[string]int64)
-	for _, e := range events {
-		if e.Type == "item.assigned" && e.Item != nil {
-			if e.Seq > lastAssigned[*e.Item] {
-				lastAssigned[*e.Item] = e.Seq
-			}
+	out := make([]OpenMerge, len(shared))
+	for i, om := range shared {
+		out[i] = OpenMerge{
+			Item:            om.Item,
+			Repo:            om.Repo,
+			FirstRequestSeq: om.FirstRequestSeq,
+			At:              om.At,
 		}
-	}
-
-	var out []OpenMerge
-	for _, item := range state.Items {
-		if item == nil || item.Dropped {
-			continue
-		}
-		cutoff := lastAssigned[item.ID]
-		byRepo := make(map[string]OpenMerge)
-		for _, m := range item.Merges {
-			if m.Seq <= cutoff {
-				continue
-			}
-			if m.Done {
-				delete(byRepo, m.Repo)
-				continue
-			}
-			if _, exists := byRepo[m.Repo]; !exists {
-				byRepo[m.Repo] = OpenMerge{
-					Item:            item.ID,
-					Repo:            m.Repo,
-					FirstRequestSeq: m.Seq,
-					At:              parseEventTime(m.At),
-				}
-			}
-		}
-		if len(byRepo) == 0 {
-			continue
-		}
-		itemMerges := make([]OpenMerge, 0, len(byRepo))
-		for _, om := range byRepo {
-			itemMerges = append(itemMerges, om)
-		}
-		sort.Slice(itemMerges, func(i, j int) bool {
-			if itemMerges[i].FirstRequestSeq != itemMerges[j].FirstRequestSeq {
-				return itemMerges[i].FirstRequestSeq < itemMerges[j].FirstRequestSeq
-			}
-			return itemMerges[i].Repo < itemMerges[j].Repo
-		})
-		out = append(out, itemMerges...)
 	}
 	return out
 }

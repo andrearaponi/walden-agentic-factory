@@ -126,11 +126,12 @@ func DefaultOptions() Options {
 	}
 }
 
-// Result is the output of Read: format 1 Data plus the optional serve and telemetry lines.
+// Result is the output of Read: format 1 Data plus optional plain-text sections.
 type Result struct {
 	Data      *Data
-	Serve     string // empty when WithTelemetry is false
-	Telemetry string // empty when disabled or WithTelemetry is false
+	Pending   *PendingAssistant // non-nil only when Audience == "assistant"
+	Serve     string            // empty when WithTelemetry is false
+	Telemetry string            // empty when disabled or WithTelemetry is false
 }
 
 // ParseEnvLimits validates and parses FACTORY_CHECK_SECONDS, FACTORY_LOW_DISK_GB,
@@ -478,8 +479,15 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	data.Attention = append(data.Attention, checkLines...)
 
+	// Optional pending hand-off view for the assistant (plain text only).
+	var pending *PendingAssistant
+	if opts.Audience == "assistant" {
+		pending = buildPendingAssistant(f.Dir, snap.Events, snap.State, now, zone)
+	}
+
 	return &Result{
 		Data:      data,
+		Pending:   pending,
 		Serve:     serveLine,
 		Telemetry: telemetry,
 	}, nil

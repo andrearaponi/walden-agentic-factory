@@ -206,6 +206,20 @@ func PausedSince(events []board.Event, state *board.State) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// LastResumeTime returns the timestamp of the last round.resume event while
+// the round is open (state.Status == "open").
+func LastResumeTime(events []board.Event, state *board.State) (time.Time, bool) {
+	if state == nil || state.Status != "open" {
+		return time.Time{}, false
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Type == "round.resume" {
+			return ParseTime(events[i].At)
+		}
+	}
+	return time.Time{}, false
+}
+
 // QuestionText formats an open question with its "for <audience>: " prefix and
 // optional fields on one line, with no HTML entity escaping.
 func QuestionText(q *board.Question) string {
