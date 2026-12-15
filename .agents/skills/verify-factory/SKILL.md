@@ -1,6 +1,6 @@
 ---
 name: verify-factory
-description: "Build, identify, isolate, drive, and clean up the walden-agentic-factory CLI (cmd/factory) in a throwaway scratch round with a fake Herdr and throwaway product. Use when verifying CLI behavior, round lifecycle, board commands, cost reports, or loopback OTLP telemetry export from a repository worktree without touching any real Herdr session, live agent, global lock, or remote collector."
+description: "Build, identify, isolate, drive, and clean up the walden-agentic-factory CLI (cmd/factory) in a throwaway scratch round with a fake Herdr and throwaway product. Use when verifying CLI behavior, round lifecycle, board commands, pending hand-offs, serve watches, cost breakdowns, rework reports, tool reports, or loopback OTLP telemetry export from a repository worktree without touching any real Herdr session, live agent, global lock, or remote collector."
 ---
 
 # Verify walden-agentic-factory CLI
@@ -55,7 +55,7 @@ Run `doctor` before driving any scenario and again whenever a binary, process, o
 	--scratch /tmp/vf-scratch
 ```
 
-`doctor` is read-only. It verifies the actual build rather than trusting the `factory 0.8.0` version string alone:
+`doctor` is read-only. It verifies the actual build rather than trusting `factory version` alone:
 
 - `<scratch>/bin/factory` exists, is executable, and its SHA-256 matches `BINARY_SHA256` in `<scratch>/build.meta`.
 - `<scratch>/round/bin/factory` is byte-for-byte identical (`cmp -s`) to `<scratch>/bin/factory`.
@@ -63,7 +63,7 @@ Run `doctor` before driving any scenario and again whenever a binary, process, o
 - `<scratch>/round/bin/factory version` matches `metadata.version` in `<worktree>/SKILL.md`.
 - Current worktree `HEAD`, dirty count, and freshly computed `SOURCE_SHA256` match `<scratch>/build.meta`. Any commit or uncommitted edit in the worktree after `launch` fails `doctor` until you rebuild.
 - `PATH="<scratch>/fake-bin:$PATH" command -v herdr` resolves to `<scratch>/fake-bin/herdr`.
-- `<scratch>/round/factory.env` has an effective last `LOCK_DIR` equal to `<scratch>/locks`, and any configured `OTEL_EXPORTER_OTLP_ENDPOINT` in `factory.env` or the environment uses a loopback host (`127.0.0.1`, `localhost`, or `::1`).
+- `<scratch>/round/factory.env` has an effective last `LOCK_DIR` equal to `<scratch>/locks`, and any configured `OTEL_EXPORTER_OTLP_ENDPOINT` in `factory.env` uses a loopback host (`127.0.0.1`, `localhost`, or `::1`). When `--allow-loopback-otel` is passed, `doctor` also requires any ambient `OTEL_EXPORTER_OTLP_ENDPOINT` in the environment to use a loopback host; without `--allow-loopback-otel`, an ambient environment endpoint prints `telemetry=scrubbed-on-exec` because default `exec` clears it.
 - If `<scratch>/round/state/serve.pid` exists and is alive, `ps -ww -p <pid> -o args=` shows `<scratch>/round/bin/factory`.
 
 ## Drive
@@ -75,11 +75,11 @@ Run individual CLI commands inside the isolated scratch round with `exec`:
 	--scratch /tmp/vf-scratch -- bin/factory status
 ```
 
-For role-gated board commands (`item add`, `assign`, `done`, `review submit`), pass `--as <role-or-agent>` after `agents up` has populated `state/panes.tsv`. `exec` unsets any ambient `HERDR_PANE_ID` for assistant commands and sets `HERDR_PANE_ID` to the recorded scratch pane when `--as` is given.
+For role-gated board commands (`item add`, `assign`, `done`, `review submit`, `ask`, `merge request`, and other pane-checked commands), pass `--as <role-or-agent>` after `agents up` has populated `state/panes.tsv`. `exec` unsets any ambient `HERDR_PANE_ID` for assistant commands and sets `HERDR_PANE_ID` to the recorded scratch pane when `--as` is given.
 
-For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. Any non-loopback endpoint in either the environment or `factory.env` is refused. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
+For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. `--allow-loopback-otel` clears any ambient `OTEL_SDK_DISABLED` from the caller shell so loopback export runs in environments that export `OTEL_SDK_DISABLED=true`, while still honoring `OTEL_SDK_DISABLED` in `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command. Any non-loopback endpoint in either the environment or `factory.env` is refused. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
 
-For a full single-command session that launches, runs `doctor`, drives a mapped scenario or custom script, saves evidence, cleans up on exit, and verifies post-cleanup state, use `session`:
+For a full single-command session that launches, runs `doctor`, drives a built-in scenario or custom script, saves evidence, cleans up on exit, and verifies post-cleanup state, use `session`:
 
 ```bash
 .agents/skills/verify-factory/scripts/verify-factory.sh session \
@@ -88,7 +88,7 @@ For a full single-command session that launches, runs `doctor`, drives a mapped 
 	--feature round-lifecycle
 ```
 
-Pass `--drive <script>` instead of `--feature` to run custom CLI assertions inside the managed session. Read [features/README.md](features/README.md) before driving a feature.
+`session --feature <name>` includes two built-in drivers: `round-lifecycle` and `item-workflow`. Pass `--drive <script>` instead of `--feature` to drive any other mapped feature or custom CLI assertions inside the managed session. Read [features/README.md](features/README.md) before driving a feature.
 
 ## Evidence
 
@@ -132,13 +132,22 @@ The skill ships one executable Bash 3.2 script: [scripts/verify-factory.sh](scri
 | `doctor` | Read-only check of binary SHA-256, worktree source match, isolation, and running `serve` process | `--scratch <dir>`, `[--allow-loopback-otel]` |
 | `exec` | Run a command inside the isolated scratch round with fake `herdr` first on `PATH` | `--scratch <dir>`, `[--as <agent-or-role>]`, `[--allow-loopback-otel]`, `-- <command...>` |
 | `cleanup` | Stop recorded scratch processes, assert none survive, remove scratch, keep evidence | `--scratch <dir>`, `[--evidence <dir>]` |
-| `session` | Run `launch`, `doctor`, drive (`--feature` or `--drive`), evidence capture, and guaranteed `cleanup` as one command | `--worktree <dir>`, `--evidence <dir>`, `[--scratch <dir>]`, `[--prefix <prefix>]`, `[--round <name>]`, `[--feature <name>]`, `[--drive <script>]`, `[--with-repo]`, `[--allow-loopback-otel]` |
+| `session` | Run `launch`, `doctor`, drive (`--feature` for built-in `round-lifecycle` or `item-workflow`, or `--drive` for custom scripts), evidence capture, and guaranteed `cleanup` as one command | `--worktree <dir>`, `--evidence <dir>`, `[--scratch <dir>]`, `[--prefix <prefix>]`, `[--round <name>]`, `[--feature <round-lifecycle\|item-workflow>]`, `[--drive <script>]`, `[--with-repo]`, `[--allow-loopback-otel]` |
+
+Fake `herdr` in `<scratch>/fake-bin/herdr` logs every command to `<scratch>/fake-herdr/calls.log`, every error response to `<scratch>/fake-herdr/errors.log`, and every prompt to `<scratch>/fake-herdr/prompts.log`. Two opt-in hooks support `serve` watch tests:
+
+- Set `VERIFY_FAKE_HERDR_START_DELAY_MS=<ms>` on an `exec` command (such as `agents add tester`) to delay `herdr agent start` before registering the agent in `state.json`, provoking the startup race where `state/panes.tsv` exists before the agent is visible to `serve`.
+- Write a JSON object mapping full agent names to error strings in `<scratch>/fake-herdr/faults.json` (for example `{"vf101-spec": "EmptyResponse"}`) to make fake `herdr` fail `agent get` and `agent wait` for that agent only.
 
 ## Feature map
 
 Read [features/README.md](features/README.md) for the full verification index and per-feature recipes:
 
-- [features/round-lifecycle.md](features/round-lifecycle.md): product and round init, `agents up`, `agents list`, `status`, `agents remove`, `serve`, and `close`.
-- [features/item-workflow.md](features/item-workflow.md): `worktree`, `item add`, `assign`, `done`, `review submit`, `show`, `metrics`, and `log verify`.
-- [features/costs-report.md](features/costs-report.md): offline local `costs` report on synthetic pi and Claude Code sessions.
-- [features/telemetry-export.md](features/telemetry-export.md): default-off telemetry check and loopback mock OTLP export.
+- [features/round-lifecycle.md](features/round-lifecycle.md): product and round init, `agents up`, `agents kinds`, `agents add`, `agents list`, `status`, `agents remove`, and `close`.
+- [features/item-workflow.md](features/item-workflow.md): `worktree` (`main`, `integration`, `add`, `list`), `item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `delivery merged`, `show`, `metrics`, and `log verify`.
+- [features/pending-handoffs.md](features/pending-handoffs.md): `status --for assistant`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
+- [features/serve-watches.md](features/serve-watches.md): foreground and detached `serve`, `serve --stop`, `agents up` and `agents add` while `serve` runs, delayed-start stall alerts, question and merge alerts, and `EmptyResponse` isolation.
+- [features/costs-report.md](features/costs-report.md): offline local `costs` and `costs --by` breakdowns with signed rounding notes on synthetic pi and Claude Code sessions.
+- [features/rework-report.md](features/rework-report.md): offline local `rework` report with category and item tables, two-way signed rounding notes, and `costs --by item` reconciliation.
+- [features/tools-report.md](features/tools-report.md): offline local `tools` efficiency report across agents, command kinds, tools, failures, and unresolved calls.
+- [features/telemetry-export.md](features/telemetry-export.md): default-off telemetry check, loopback mock OTLP export (default gzip and uncompressed), final spans, and standalone daemon lifecycle.
