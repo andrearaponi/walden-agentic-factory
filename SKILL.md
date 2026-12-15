@@ -4,7 +4,7 @@ description: "Sets up and runs an agentic software factory on Herdr: a team of c
 license: Apache-2.0
 metadata:
   short-description: A team of agents on Herdr that delivers a Walden backlog
-  version: "0.8.0"
+  version: "0.9.0"
 ---
 
 # Walden Agentic Factory
@@ -108,7 +108,7 @@ The factory now works by itself. Its state is a log of events, `board/events.jso
 
 - **Status.** When the operator asks, run `bin/factory status` and answer in their language: a short table of the items by state, each blocking question with its options and your recommendation, an estimate, whether `bin/factory serve` is running, and whatever the command lists under Attention.
 - **A page for the operator.** When they want to look themselves: `bin/factory view --open`, in a pane inside Herdr, shows the same in the browser and reads it again by itself. Name the folders of the other factories of the machine after it, and one page has them all. It only shows: an answer still comes to you.
-- **Wait for what is yours.** Run `bin/factory wait` in the background: it returns for a question, a merge request, or an agent that has stopped with its step open. `bin/factory inbox` prints what is new without waiting.
+- **Wait for what is yours.** Run `bin/factory wait` in the background: it returns for a question, a merge request, or an agent that has stopped with its step open. `bin/factory inbox` prints what is new without waiting. Run `bin/factory status --for assistant` when a wait returns or times out to list open local merge requests and unanswered blocking assistant questions.
 - **Check before you ask.** Before a question reaches the operator, verify what you can verify yourself, and say what you found. A recommendation with its evidence gets a one-word answer.
 - **Record the answers.** `bin/factory answer <n> --text "<the answer>" --by operator`, with `--changed` when it is not the recommended one. The command tells the orchestrator.
 - **Approve through the command.** When the plan gives you the phase approvals: `bin/factory approve <item> <phase>`. It approves a design or a task plan only after the reviewer's round 0, and only the text that round 0 read. When it refuses, the phase goes to the reviewer first.
