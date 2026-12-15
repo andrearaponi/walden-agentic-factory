@@ -14,8 +14,8 @@ This directory is the maintained source for verifying user-facing CLI behavior o
 
 - Start each recipe from a freshly launched scratch round unless the recipe says otherwise.
 - Run all CLI commands through `verify-factory.sh exec --scratch <scratch> -- <command...>` so fake `herdr` stays first on `PATH`, notifications stay silent, and ambient `OTEL_*` variables stay scrubbed.
-- Pass `--as <role-or-agent>` for commands that require a specific agent pane (`item add`, `assign`, `done`, `review submit`).
-- Pass `--allow-loopback-otel` only when driving a loopback mock OTLP collector on `127.0.0.1`, `localhost`, or `::1`.
+- Pass `--as <role-or-agent>` for commands that require a specific agent pane (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `ask`, `drop`, `merge request`, and `approve` as `spec`).
+- Pass `--allow-loopback-otel` only when driving a loopback mock OTLP collector on `127.0.0.1`, `localhost`, or `::1`. `--allow-loopback-otel` clears ambient `OTEL_SDK_DISABLED` while still honoring `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command.
 - Treat every command as literal and keep flags unchanged.
 - Always run `verify-factory.sh cleanup --scratch <scratch> --evidence <evidence>` when finished, even after a failed run.
 
@@ -40,7 +40,11 @@ Keep Go implementation details out of the map. Name only user paths, commands, r
 
 ## Features
 
-- [Round lifecycle](./round-lifecycle.md) covers product and round init, `agents up`, `agents list`, `status`, `agents remove`, `serve`, and `close`.
-- [Item workflow](./item-workflow.md) covers `worktree`, `item add`, `assign`, `done`, `review submit`, `show`, `metrics`, and `log verify`.
-- [Costs report](./costs-report.md) covers offline local `costs` reporting on synthetic pi and Claude Code sessions, `--since`, and `--cwd`.
-- [Telemetry export](./telemetry-export.md) covers default-off telemetry behavior and loopback mock OTLP/HTTP export.
+- [Round lifecycle](./round-lifecycle.md) covers product and round init, `agents up`, `agents kinds`, `agents add`, `agents list`, `status`, `agents remove`, and `close`.
+- [Item workflow](./item-workflow.md) covers `worktree` (`main`, `integration`, `add`, `list`), `item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `delivery merged`, `show`, `metrics`, and `log verify`.
+- [Pending hand-offs](./pending-handoffs.md) covers `status --for assistant`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
+- [Serve watches](./serve-watches.md) covers foreground and detached `serve`, `serve --stop`, `agents up` and `agents add` while `serve` runs, delayed-start stall alerts, question and merge alerts, and `EmptyResponse` isolation.
+- [Costs report](./costs-report.md) covers offline local `costs` and `costs --by` breakdowns with signed rounding notes on synthetic pi and Claude Code sessions, `--since`, and `--cwd`.
+- [Rework report](./rework-report.md) covers offline local `rework` category and item tables, two-way signed rounding notes, and reconciliation with `costs --by item`.
+- [Tools report](./tools-report.md) covers offline local `tools` reporting across agents, command kinds, tools, failures, and unresolved calls.
+- [Telemetry export](./telemetry-export.md) covers default-off telemetry behavior, loopback mock OTLP/HTTP export (default gzip and uncompressed), final trace spans, and standalone daemon commands.

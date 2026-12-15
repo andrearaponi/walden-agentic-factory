@@ -1721,3 +1721,299 @@ func TestServeCLI_R1_AC13_StopUnreadablePIDCLI(t *testing.T) {
 		t.Fatalf("stderr=%q, want mention of unknown pid", errOut.String())
 	}
 }
+
+func TestServeCLI_R3_AC13_StartupRaceRealProcess(t *testing.T) {
+	serveScrubEnv(t)
+	bin := buildServeBinary(t)
+
+	dir := newServeCLIFactory(t)
+	if err := os.MkdirAll(filepath.Join(dir, "roles"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"orchestrator", "spec", "tester"} {
+		if err := os.WriteFile(filepath.Join(dir, "roles", role+".md"), []byte("# "+role+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	team := strings.Join([]string{
+		"wf-orchestrator\torchestrator\tpi",
+		"wf-spec\tspec\tpi",
+		"#off wf-tester\ttester\tpi",
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), []byte(team), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "factory.env"), []byte("AGENT_PREFIX=wf-\nTAB_LABEL=wf-cli-race\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bin, filepath.Join(dir, "bin", "factory")); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeBin := t.TempDir()
+	fakeState := t.TempDir()
+	callLog := filepath.Join(t.TempDir(), "herdr-calls.log")
+	isolatedHome := t.TempDir()
+
+	fakeHerdrScript := `#!/bin/sh
+s="$FAKE_HERDR_STATE"
+caller="${FAKE_HERDR_CALLER:-unknown}"
+if [ -n "${FAKE_HERDR_LOG:-}" ]; then
+  printf '%s %s\n' "$caller" "$*" >> "$FAKE_HERDR_LOG"
+fi
+
+if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
+  printf '{"result":{"agents":['
+  first=1
+  for lf in "$s"/*.live; do
+    [ -f "$lf" ] || continue
+    aname=$(basename "$lf" .live)
+    apane=$(cat "$lf")
+    if [ "$first" -eq 0 ]; then
+      printf ','
+    fi
+    first=0
+    printf '{"name":"%s","pane_id":"%s","agent_status":"idle","state_change_seq":1}' "$aname" "$apane"
+  done
+  printf ']}}\n'
+  exit 0
+fi
+
+if [ "$1" = "tab" ] && [ "$2" = "create" ]; then
+  printf '1\n' > "$s/pane.seq"
+  printf 'w1:p1\n' > "$s/panes.list"
+  printf '{"result":{"tab":{"tab_id":"t1"},"root_pane":{"pane_id":"w1:p1"}}}\n'
+  exit 0
+fi
+
+if [ "$1" = "pane" ] && [ "$2" = "layout" ]; then
+  printf '{"result":{"layout":{"panes":['
+  first=1
+  if [ -f "$s/panes.list" ]; then
+    while IFS= read -r pid; do
+      [ -n "$pid" ] || continue
+      if [ "$first" -eq 0 ]; then
+        printf ','
+      fi
+      first=0
+      printf '{"pane_id":"%s","rect":{"width":240,"height":60}}' "$pid"
+    done < "$s/panes.list"
+  fi
+  printf ']}}}\n'
+  exit 0
+fi
+
+if [ "$1" = "pane" ] && [ "$2" = "split" ]; then
+  seq=1
+  if [ -f "$s/pane.seq" ]; then
+    seq=$(cat "$s/pane.seq")
+  fi
+  seq=$((seq + 1))
+  printf '%d\n' "$seq" > "$s/pane.seq"
+  newpane="w1:p$seq"
+  printf '%s\n' "$newpane" >> "$s/panes.list"
+  printf '{"result":{"pane":{"pane_id":"%s"}}}\n' "$newpane"
+  exit 0
+fi
+
+if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
+  name="$3"
+  if [ -f "$s/$name.live" ]; then
+    pane=$(cat "$s/$name.live")
+    printf '{"result":{"agent":{"name":"%s","pane_id":"%s","agent_status":"idle","state_change_seq":1}}}\n' "$name" "$pane"
+    exit 0
+  fi
+  printf '1\n' > "$s/$name.notfound.tmp" && mv "$s/$name.notfound.tmp" "$s/$name.notfound"
+  printf '{"error":{"code":"agent_not_found"}}\n' >&2
+  exit 1
+fi
+
+if [ "$1" = "agent" ] && [ "$2" = "start" ]; then
+  name="$3"
+  shift 3
+  pane=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--pane" ] && [ "$#" -ge 2 ]; then
+      pane="$2"
+      shift 2
+      continue
+    fi
+    shift
+  done
+  i=0
+  while [ ! -f "$s/$name.notfound" ] && [ "$i" -lt 400 ]; do
+    sleep 0.02
+    i=$((i + 1))
+  done
+  if [ ! -f "$s/$name.notfound" ]; then
+    printf 'barrier timed out waiting for %s.notfound\n' "$name" >&2
+    exit 1
+  fi
+  printf '%s\n' "$pane" > "$s/$name.live.tmp" && mv "$s/$name.live.tmp" "$s/$name.live"
+  exit 0
+fi
+
+if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
+  name="$3"
+  printf '%d\n' "$$" > "$s/$name.waitpid.tmp" && mv "$s/$name.waitpid.tmp" "$s/$name.waitpid"
+  exec sleep 60
+fi
+
+if [ "$1" = "agent" ] && [ "$2" = "prompt" ]; then
+  exit 0
+fi
+
+printf '{"result":{}}\n'
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(fakeBin, "herdr"), []byte(fakeHerdrScript), 0o755); err != nil {
+		t.Fatalf("write fake herdr: %v", err)
+	}
+
+	baseEnv := func(caller string, extra ...string) []string {
+		args := []string{
+			"PATH=" + fakeBin + ":" + os.Getenv("PATH"),
+			"HOME=" + isolatedHome,
+			"CLAUDE_CONFIG_DIR=",
+			"FAKE_HERDR_STATE=" + fakeState,
+			"FAKE_HERDR_LOG=" + callLog,
+			"FAKE_HERDR_CALLER=" + caller,
+			"OTEL_SDK_DISABLED=true",
+			"FACTORY_NOTIFY_SILENT=1",
+		}
+		args = append(args, extra...)
+		return serveChildEnv(args...)
+	}
+
+	// Start real compiled bin/factory serve.
+	serveCmd := exec.Command(bin, "serve", "--factory", dir)
+	serveCmd.Env = baseEnv("serve")
+	serveStdout, err := serveCmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serveStderr serveSafeBuf
+	serveCmd.Stderr = &serveStderr
+	if err := serveCmd.Start(); err != nil {
+		t.Fatalf("start serve: %v", err)
+	}
+	wantAgents := []string{"wf-orchestrator", "wf-spec", "wf-tester"}
+	t.Cleanup(func() {
+		if serveCmd.Process != nil {
+			_ = serveCmd.Process.Kill()
+			_ = serveCmd.Wait()
+		}
+		for _, name := range wantAgents {
+			if p := readPIDFile(filepath.Join(fakeState, name+".waitpid")); p > 0 {
+				_ = syscall.Kill(p, syscall.SIGKILL)
+			}
+		}
+	})
+
+	startLine := readFirstLine(t, serveStdout)
+	if !strings.HasPrefix(startLine, "serve: running (pid ") {
+		t.Fatalf("unexpected serve startup line: %q (stderr=%q)", startLine, serveStderr.String())
+	}
+
+	// Run real bin/factory agents up with FAKE_HERDR_CALLER=agents.
+	upCmd := exec.Command(bin, "agents", "up", "--factory", dir)
+	upCmd.Env = baseEnv("agents", "HERDR_ENV=1", "HERDR_WORKSPACE_ID=ws-1")
+	if out, err := upCmd.CombinedOutput(); err != nil {
+		t.Fatalf("agents up failed: %v\noutput:\n%s\nserve stderr:\n%s", err, string(out), serveStderr.String())
+	}
+
+	// Run real bin/factory agents add tester with FAKE_HERDR_CALLER=agents.
+	addCmd := exec.Command(bin, "agents", "add", "tester", "--factory", dir)
+	addCmd.Env = baseEnv("agents", "HERDR_ENV=1", "HERDR_WORKSPACE_ID=ws-1")
+	if out, err := addCmd.CombinedOutput(); err != nil {
+		t.Fatalf("agents add tester failed: %v\noutput:\n%s\nserve stderr:\n%s", err, string(out), serveStderr.String())
+	}
+
+	// Wait for every started agent (including wf-tester) to reach herdr agent wait.
+	waitPIDs := make(map[string]int, len(wantAgents))
+	for _, name := range wantAgents {
+		wpPath := filepath.Join(fakeState, name+".waitpid")
+		serveWaitUntil(t, func() bool {
+			p := readPIDFile(wpPath)
+			if p > 0 {
+				waitPIDs[name] = p
+				return true
+			}
+			return false
+		}, "fake herdr agent wait PID for "+name)
+	}
+
+	// Send SIGTERM to serve and verify clean exit 0.
+	if err := serveCmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("send SIGTERM to serve: %v", err)
+	}
+	if err := serveCmd.Wait(); err != nil {
+		t.Fatalf("serve exit after SIGTERM: %v (stderr=%q)", err, serveStderr.String())
+	}
+
+	// Verify zero surviving fake herdr child processes.
+	for _, name := range wantAgents {
+		pid := waitPIDs[name]
+		serveWaitUntil(t, func() bool {
+			return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+		}, fmt.Sprintf("fake herdr child %s (pid %d) ESRCH", name, pid))
+	}
+
+	// Verify zero Herdr warnings on serve stderr.
+	if got := serveStderr.String(); got != "" {
+		t.Fatalf("expected empty serve stderr, got %q", got)
+	}
+
+	// Inspect tagged fake herdr call log.
+	logRaw, err := os.ReadFile(callLog)
+	if err != nil {
+		t.Fatalf("read herdr call log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(logRaw)), "\n")
+	serveGets := make(map[string]int)
+	serveWaits := make(map[string]int)
+	for _, line := range lines {
+		if strings.HasPrefix(line, "serve agent list") {
+			t.Fatalf("unexpected serve agent list call in log:\n%s", string(logRaw))
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 4 && fields[0] == "serve" && fields[1] == "agent" {
+			switch fields[2] {
+			case "get":
+				serveGets[fields[3]]++
+			case "wait":
+				serveWaits[fields[3]]++
+			}
+		}
+	}
+	for _, name := range wantAgents {
+		if _, err := os.Stat(filepath.Join(fakeState, name+".notfound")); err != nil {
+			t.Fatalf("agent %s did not hit initial agent_not_found barrier: %v", name, err)
+		}
+		if serveGets[name] < 2 {
+			t.Fatalf("expected >= 2 serve agent get calls (notfound + live) for %s, got %d\nlog:\n%s", name, serveGets[name], string(logRaw))
+		}
+		if serveWaits[name] < 1 {
+			t.Fatalf("expected >= 1 serve agent wait call for %s, got %d\nlog:\n%s", name, serveWaits[name], string(logRaw))
+		}
+	}
+
+	// Verify state/serve-watch.json records last: "idle" and non-nil spell for every started agent including wf-tester.
+	rawWatch, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
+	if err != nil {
+		t.Fatalf("read state/serve-watch.json: %v", err)
+	}
+	ws, err := serve.ReadWatchState(rawWatch)
+	if err != nil {
+		t.Fatalf("parse state/serve-watch.json: %v\nraw=%s", err, string(rawWatch))
+	}
+	for _, name := range wantAgents {
+		ag := ws.Agents[name]
+		if ag == nil || ag.Last != "idle" || ag.Spell == nil {
+			t.Fatalf("expected last=idle and non-nil spell for %s in serve-watch.json, got %+v\nraw=%s", name, ag, string(rawWatch))
+		}
+	}
+}

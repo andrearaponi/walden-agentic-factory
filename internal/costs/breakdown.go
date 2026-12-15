@@ -559,14 +559,24 @@ func FormatBreakdown(w io.Writer, rep *BreakdownReport) error {
 		buf.WriteByte('\n')
 		buf.WriteString(formatTableLine(sep))
 		buf.WriteByte('\n')
+		renderedRows := make([][]string, 0, len(tbl.Rows))
 		for _, row := range tbl.Rows {
-			buf.WriteString(formatTableLine(breakdownRowCells(row, formatTokens)))
+			cells := breakdownRowCells(row, formatTokens)
+			renderedRows = append(renderedRows, cells)
+			buf.WriteString(formatTableLine(cells))
 			buf.WriteByte('\n')
 		}
 		totalRow := tbl.Total
 		totalRow.Label = "Total"
-		buf.WriteString(formatTableLine(breakdownRowCells(totalRow, formatTokens)))
+		totalCells := breakdownRowCells(totalRow, formatTokens)
+		buf.WriteString(formatTableLine(totalCells))
 		buf.WriteByte('\n')
+		_, colDiffs := TableRoundingDiffs(head, renderedRows, totalCells, nil, -1, []int{3, 4, 5, 6, 8})
+		if note := FormatRoundingNote("## By "+string(tbl.Dimension), nil, colDiffs); note != "" {
+			buf.WriteByte('\n')
+			buf.WriteString(note)
+			buf.WriteByte('\n')
+		}
 	}
 
 	if buf.Len() > 0 {

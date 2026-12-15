@@ -407,14 +407,24 @@ func Format(w io.Writer, rep *Report) error {
 	buf.WriteByte('\n')
 	buf.WriteString(formatTableLine(catSep))
 	buf.WriteByte('\n')
+	catRenderedRows := make([][]string, 0, len(rep.Categories))
 	for _, row := range rep.Categories {
-		buf.WriteString(formatTableLine(categoryRowCells(row, formatTokens)))
+		cells := categoryRowCells(row, formatTokens)
+		catRenderedRows = append(catRenderedRows, cells)
+		buf.WriteString(formatTableLine(cells))
 		buf.WriteByte('\n')
 	}
 	catTot := rep.CategoryTotal
 	catTot.Category = Category("Total")
-	buf.WriteString(formatTableLine(categoryRowCells(catTot, formatTokens)))
+	catTotalCells := categoryRowCells(catTot, formatTokens)
+	buf.WriteString(formatTableLine(catTotalCells))
 	buf.WriteByte('\n')
+	_, catColDiffs := costs.TableRoundingDiffs(catHead, catRenderedRows, catTotalCells, nil, -1, []int{3, 4, 5, 6, 8})
+	if note := costs.FormatRoundingNote("## By category", nil, catColDiffs); note != "" {
+		buf.WriteByte('\n')
+		buf.WriteString(note)
+		buf.WriteByte('\n')
+	}
 
 	// ## By item
 	buf.WriteString("\n## By item\n\n")
@@ -428,14 +438,31 @@ func Format(w io.Writer, rep *Report) error {
 	buf.WriteByte('\n')
 	buf.WriteString(formatTableLine(itemSep))
 	buf.WriteByte('\n')
+	itemRenderedRows := make([][]string, 0, len(rep.Items))
 	for _, row := range rep.Items {
-		buf.WriteString(formatTableLine(itemRowCells(row)))
+		cells := itemRowCells(row)
+		itemRenderedRows = append(itemRenderedRows, cells)
+		buf.WriteString(formatTableLine(cells))
 		buf.WriteByte('\n')
 	}
 	itemTot := rep.ItemTotal
 	itemTot.Label = "Total"
-	buf.WriteString(formatTableLine(itemRowCells(itemTot)))
+	itemTotalCells := itemRowCells(itemTot)
+	buf.WriteString(formatTableLine(itemTotalCells))
 	buf.WriteByte('\n')
+	itemRowDiffs, itemColDiffs := costs.TableRoundingDiffs(
+		itemHead,
+		itemRenderedRows,
+		itemTotalCells,
+		[]int{1, 2, 3, 4, 5, 6, 7},
+		9,
+		[]int{1, 2, 3, 4, 5, 6, 7, 9},
+	)
+	if note := costs.FormatRoundingNote("## By item", itemRowDiffs, itemColDiffs); note != "" {
+		buf.WriteByte('\n')
+		buf.WriteString(note)
+		buf.WriteByte('\n')
+	}
 
 	// Coverage
 	buf.WriteByte('\n')
