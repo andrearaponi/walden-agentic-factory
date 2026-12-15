@@ -19,7 +19,7 @@ The operator's answers, newest first, as `bin/factory answer` records them: `- Y
 
 One line per open question of `bin/factory ask`: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Options: A …; B …. Recommended: A, because … Risk: … Waiting behind it: …`
 
-`for operator:` or `for assistant:` is the question's `audience` and names who must act: the operator for a decision that PLAN.md reserves to them, the assistant for what only it does (merging, approving, adding an agent). `bin/factory status --for assistant` filters the questions in `== Waiting on the operator` and the `waiting` lists of `--json` to the assistant, and adds `== Pending for assistant` with pending local merge requests and unanswered blocking questions. `--json` also carries the audience of each question, so nobody has to match the wording of a line.
+`for operator:` or `for assistant:` is the question's `audience` and names who must act: the operator for a decision that PLAN.md reserves to them, the assistant for what only it does (merging, approving, adding an agent). `bin/factory status --for assistant` filters the questions in `== Waiting on the operator` and the `waiting` lists of `--json` to the assistant. In plain text, it also adds `== Pending for assistant` with open local merge requests and unanswered blocking assistant questions, while `--json` stays format 1. `--json` also carries the audience of each question, so nobody has to match the wording of a line.
 
 A choice taken by default is a non-blocking line: `- **<n>** (YYYY-MM-DD HH:MM, <item>) — for <operator|assistant>: <the question>. Decided by default: A, because … Risk: …`
 
