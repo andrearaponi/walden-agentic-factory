@@ -34,6 +34,9 @@ const (
 	defaultMergeAge         = 30 * time.Minute
 	defaultLogInterval      = 200 * time.Millisecond
 	defaultAgentWaitTimeout = 24 * time.Hour
+	defaultStartupGrace     = 3 * time.Minute
+	defaultStartupRetryBase = 250 * time.Millisecond
+	defaultStartupRetryMax  = 5 * time.Second
 )
 
 // Config configures one factory serve run.
@@ -46,6 +49,9 @@ type Config struct {
 	MergeAge         time.Duration // <= 0: 30m
 	LogInterval      time.Duration // <= 0: 200ms
 	AgentWaitTimeout time.Duration // <= 0: 24h
+	StartupGrace     time.Duration // <= 0: 3m
+	StartupRetryBase time.Duration // <= 0: 250ms
+	StartupRetryMax  time.Duration // <= 0: 5s
 }
 
 // Deps holds injectable seams for testing serve.Run deterministically.
@@ -80,6 +86,13 @@ type agentRunner struct {
 	gen    uint64
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+type startupRetry struct {
+	pane     string
+	deadline time.Time
+	nextAt   time.Time
+	backoff  time.Duration
 }
 
 func notInstalled(err error) bool {
@@ -226,6 +239,18 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 	if cfg.AgentWaitTimeout <= 0 {
 		cfg.AgentWaitTimeout = defaultAgentWaitTimeout
+	}
+	if cfg.StartupGrace <= 0 {
+		cfg.StartupGrace = defaultStartupGrace
+	}
+	if cfg.StartupRetryBase <= 0 {
+		cfg.StartupRetryBase = defaultStartupRetryBase
+	}
+	if cfg.StartupRetryMax <= 0 {
+		cfg.StartupRetryMax = defaultStartupRetryMax
+	}
+	if cfg.StartupRetryMax < cfg.StartupRetryBase {
+		cfg.StartupRetryMax = cfg.StartupRetryBase
 	}
 
 	nowFn := deps.Now
@@ -421,8 +446,9 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		QuestionAge: cfg.QuestionAge,
 		MergeAge:    cfg.MergeAge,
 	}
-	answers := make(chan agentAnswer, 64)
+	answers := make(chan agentAnswer)
 	runners := make(map[string]*agentRunner)
+	pendingStartup := make(map[string]*startupRetry)
 	agentStopped := make(map[string]string)
 	herdrDisabled := false
 	var (
@@ -454,24 +480,60 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 				for n := range runners {
 					stopRunner(n)
 				}
+				clear(pendingStartup)
 				for n := range watch.Agents {
 					watch.Lose(n)
 				}
 			}
 		case errors.Is(ans.err, herdr.ErrNotFound):
 			stopRunner(ans.name)
-			agentStopped[ans.name] = ans.pane
-			watch.Observe(Obs{Agent: ans.name, Status: "gone"}, !ans.initial, ans.at)
+			if ans.initial {
+				ps := pendingStartup[ans.name]
+				if ps == nil || ps.pane != ans.pane {
+					ps = &startupRetry{
+						pane:     ans.pane,
+						deadline: ans.at.Add(cfg.StartupGrace),
+						backoff:  cfg.StartupRetryBase,
+					}
+					pendingStartup[ans.name] = ps
+				} else {
+					ps.backoff *= 2
+					if ps.backoff > cfg.StartupRetryMax {
+						ps.backoff = cfg.StartupRetryMax
+					}
+				}
+				if !ans.at.Before(ps.deadline) {
+					delete(pendingStartup, ans.name)
+					agentStopped[ans.name] = ans.pane
+					watch.Observe(Obs{Agent: ans.name, Status: "gone"}, false, ans.at)
+					persistWatchState(watch, stateDir, stderr)
+				} else {
+					nextAt := ans.at.Add(ps.backoff)
+					if nextAt.After(ps.deadline) {
+						nextAt = ps.deadline
+					}
+					ps.nextAt = nextAt
+				}
+			} else {
+				delete(pendingStartup, ans.name)
+				agentStopped[ans.name] = ans.pane
+				watch.Observe(Obs{Agent: ans.name, Status: "gone"}, true, ans.at)
+				persistWatchState(watch, stateDir, stderr)
+			}
 		case ans.err != nil:
 			fmt.Fprintf(stderr, "factory serve: warning: herdr failed for %s: %v\n", ans.name, ans.err)
 			stopRunner(ans.name)
+			delete(pendingStartup, ans.name)
 			agentStopped[ans.name] = ans.pane
 			watch.Lose(ans.name)
 		case ans.agent.PaneID != ans.pane:
 			stopRunner(ans.name)
+			delete(pendingStartup, ans.name)
 			agentStopped[ans.name] = ans.pane
 			watch.Observe(Obs{Agent: ans.name, Status: "gone"}, !ans.initial, ans.at)
+			persistWatchState(watch, stateDir, stderr)
 		default:
+			delete(pendingStartup, ans.name)
 			watch.Observe(Obs{
 				Agent:  ans.name,
 				Status: ans.agent.Status,
@@ -529,58 +591,108 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		logFault = false
 	}
 
-	reconcilePanes := func() {
+	reconcilePanes := func() bool {
 		panes, err := folder.Panes()
 		if err != nil {
-			return
+			return false
 		}
+		stateDirty := false
 		for name, r := range runners {
 			newPane, exists := panes[name]
 			if !exists || newPane != r.pane {
 				stopRunner(name)
 				watch.Lose(name)
+				if exists && newPane != r.pane {
+					if a := watch.Agents[name]; a != nil && a.Spell != nil {
+						a.Spell = nil
+						stateDirty = true
+					}
+				}
+			}
+		}
+		for name, ps := range pendingStartup {
+			newPane, exists := panes[name]
+			if !exists || newPane != ps.pane {
+				delete(pendingStartup, name)
+				if exists && newPane != ps.pane {
+					if a := watch.Agents[name]; a != nil && a.Spell != nil {
+						a.Spell = nil
+						stateDirty = true
+					}
+				}
 			}
 		}
 		for name, stoppedPane := range agentStopped {
 			newPane, exists := panes[name]
 			if !exists || newPane != stoppedPane {
 				delete(agentStopped, name)
+				if exists && newPane != stoppedPane {
+					if a := watch.Agents[name]; a != nil && a.Spell != nil {
+						a.Spell = nil
+						stateDirty = true
+					}
+				}
 			}
 		}
-		if herdrDisabled {
-			return
-		}
-		names := make([]string, 0, len(panes))
-		for name := range panes {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			pane := panes[name]
-			if _, running := runners[name]; running {
-				continue
+		for name, a := range watch.Agents {
+			if _, exists := panes[name]; !exists {
+				a.seen = false
+				if a.Spell != nil {
+					a.Spell = nil
+					stateDirty = true
+				}
 			}
-			if _, stopped := agentStopped[name]; stopped {
-				continue
-			}
-			nextGen++
-			gen := nextGen
-			agentCtx, agentCancel := context.WithCancel(runCtx)
-			done := make(chan struct{})
-			runners[name] = &agentRunner{
-				pane:   pane,
-				gen:    gen,
-				cancel: agentCancel,
-				done:   done,
-			}
-			calls.Add(1)
-			go func(agentName, agentPane string, g uint64, aCtx context.Context, aCancel context.CancelFunc, doneCh chan struct{}) {
-				defer calls.Done()
-				defer close(doneCh)
-				defer aCancel()
-				watchAgent(aCtx, herdrClient, agentName, agentPane, g, cfg.AgentWaitTimeout, nowFn, answers)
-			}(name, pane, gen, agentCtx, agentCancel, done)
 		}
+		if !herdrDisabled {
+			names := make([]string, 0, len(panes))
+			for name := range panes {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				pane := panes[name]
+				if _, running := runners[name]; running {
+					continue
+				}
+				if _, stopped := agentStopped[name]; stopped {
+					continue
+				}
+				if ps, waiting := pendingStartup[name]; waiting {
+					now := nowFn()
+					if !now.Before(ps.deadline) {
+						delete(pendingStartup, name)
+						agentStopped[name] = pane
+						watch.Observe(Obs{Agent: name, Status: "gone"}, false, now)
+						stateDirty = true
+						continue
+					}
+					if now.Before(ps.nextAt) {
+						continue
+					}
+				}
+				nextGen++
+				gen := nextGen
+				agentCtx, agentCancel := context.WithCancel(runCtx)
+				done := make(chan struct{})
+				runners[name] = &agentRunner{
+					pane:   pane,
+					gen:    gen,
+					cancel: agentCancel,
+					done:   done,
+				}
+				calls.Add(1)
+				go func(agentName, agentPane string, g uint64, aCtx context.Context, aCancel context.CancelFunc, doneCh chan struct{}) {
+					defer calls.Done()
+					defer close(doneCh)
+					defer aCancel()
+					watchAgent(aCtx, herdrClient, agentName, agentPane, g, cfg.AgentWaitTimeout, nowFn, answers)
+				}(name, pane, gen, agentCtx, agentCancel, done)
+			}
+		}
+		if stateDirty {
+			persistWatchState(watch, stateDir, stderr)
+		}
+		return true
 	}
 
 loop:
@@ -601,7 +713,7 @@ loop:
 		}
 
 		pollLog()
-		reconcilePanes()
+		panesOK := reconcilePanes()
 
 		var nextDue time.Time
 		if !logFault && state != nil {
@@ -633,6 +745,21 @@ loop:
 			}
 			if rem < waitDur {
 				waitDur = rem
+			}
+		}
+		if panesOK {
+			now := nowFn()
+			for name, ps := range pendingStartup {
+				if _, running := runners[name]; running {
+					continue
+				}
+				rem := ps.nextAt.Sub(now)
+				if rem < 0 {
+					rem = 0
+				}
+				if rem < waitDur {
+					waitDur = rem
+				}
 			}
 		}
 		timerCh := afterFn(waitDur)
