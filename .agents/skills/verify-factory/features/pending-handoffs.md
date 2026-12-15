@@ -40,5 +40,5 @@ Preconditions:
 - When asserting that an answered question or completed merge disappeared from `status --for assistant`, inspect only the `== Pending for assistant` section. The `== Last events` section at the bottom still prints `question <n> answered` and `merge done`.
 - `merge request` and `merge done` require `wt/<repo>/_integration` created by `bin/factory worktree integration`.
 - `merge done` requires a merge commit created with `git merge --no-ff <head>` in `wt/<repo>/_integration`; a fast-forward merge causes `merge done` to exit `1`.
-- `status --for assistant` runs as assistant (do not pass `--as`); `merge request` and `ask` require `--as orchestrator`.
+- `wait`, `inbox`, `answer`, and `merge done` act as the assistant when run without `--as`; `merge request` and `ask` require `--as orchestrator`. `status --for assistant` is read-only and works from any role.
 - `wait` advances `state/cursors/` when it consumes events; snapshot cursor bytes and mtimes after `wait` and before the two `status --for assistant` reads when proving status read-only invariance.
