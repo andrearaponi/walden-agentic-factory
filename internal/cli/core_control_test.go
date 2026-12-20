@@ -59,6 +59,55 @@ func (s *controlSession) Close() {
 	s.Session.Close()
 }
 
+// Inspect the identity boundary before Main's deferred cleanup can hide an
+// idle connector. Wait and serve have not started their event streams yet.
+func TestCoreIdentityConnectionLifetime(t *testing.T) {
+	for _, command := range []string{"wait", "serve", "note", "assign"} {
+		t.Run(command, func(t *testing.T) {
+			f := asCore(newFixture(t))
+			f.as(orch)
+			switch command {
+			case "serve":
+				f.as("")
+				f.core.Set(herdr.Terminal{Address: "t9", State: "live", Name: "shell", PID: 9})
+				t.Setenv("HC_TERMINAL_ID", "t9")
+				t.Setenv("HC_TERMINAL_SOCKET", f.at("origin"))
+			case "assign":
+				// A sender normally keeps the selected connection, but only
+				// after the caller has been verified on the origin.
+				caller := f.records[orch]
+				caller.State = "finished"
+				f.core.Set(caller)
+			}
+			t.Setenv("HC_SOCKET", "")
+			client := &controlClient{Client: f.core}
+			c := &Context{Factory: f.dir, Env: Env{Herdr: client, After: time.After}}
+			defer c.control.Close()
+			var err error
+			if command == "wait" {
+				err = c.reader()
+			} else {
+				err = c.caller(command)
+			}
+			if command == "assign" {
+				if err == nil || !strings.Contains(err.Error(), herdr.ErrUnverified.Error()) {
+					t.Fatalf("expected identity refusal, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if len(client.opened) != 2 || len(f.coreCalls("terminal.get")) != 1 || len(f.coreCalls("terminal.send")) != 0 {
+				t.Fatalf("expected two connections and only a caller get: %+v", f.core.Calls())
+			}
+			for i, s := range client.opened {
+				if !s.closed {
+					t.Errorf("identity connection %d still open after caller check", i)
+				}
+			}
+		})
+	}
+}
+
 func TestCorePromptControlConnection(t *testing.T) {
 	for _, mode := range []string{"assign", "implicit", "direct", "self", "refused", "wrong core", "missing method", "replaced", "lost reply", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
