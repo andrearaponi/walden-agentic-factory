@@ -78,7 +78,7 @@ func TestSlimReviewDepth(t *testing.T) {
 		"Cite unchanged evidence by reference only when no fresh check is due",
 		"observed discrepancy, expected result, command and relevant output, severity", "file and line, and smallest fix", "Its `owner` is the agent who should act",
 		"A round without findings is a valid round", "A follow-up rechecks every prior finding and its affected paths",
-		"Close only open IDs in `closes`; carry surviving blockers or majors into fresh findings by reference so new counts include them",
+		"Close only open IDs in `closes` (State becomes `closed @ <sha>`); carry surviving blockers or majors into fresh findings by reference so new counts include them",
 		"Corrected design or tasks return to round 0, never delta", "One that its owner and you agree to leave",
 		"Compare all commits and the full", "since the latest code verdict in every repository",
 		"Check unrelated changes and regressions: either is a finding; a verified fix alone can be clean",

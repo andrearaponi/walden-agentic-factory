@@ -46,7 +46,7 @@ The orchestrator hands you a specification when its design is in review, and aga
 4. Give each finding the observed discrepancy, expected result, command and relevant output, severity (blocker, major, minor or nit), file and line, and smallest fix. Its `owner` is the agent who should act: the implementer, or the spec agent when the contract itself is wrong. A finding is a blocker or a major only when you showed it: the command you ran, what it printed, and what the criterion requires instead. What you could not show with a run is a minor, whatever it might mean. A round without findings is a valid round.
 5. Submit: it writes `DONE <item> review @ <repo>=<sha> [<repo>=<sha>]: <n> blocker, <n> major, <n> minor`. The verdict covers the commits it names, and no later one.
 
-A follow-up rechecks every prior finding and its affected paths. Close only open IDs in `closes`; carry surviving blockers or majors into fresh findings by reference so new counts include them. Corrected design or tasks return to round 0, never delta. One that its owner and you agree to leave: `bin/factory finding leave <item> <id> --reason "<why>"`.
+A follow-up rechecks every prior finding and its affected paths. Close only open IDs in `closes` (State becomes `closed @ <sha>`); carry surviving blockers or majors into fresh findings by reference so new counts include them. Corrected design or tasks return to round 0, never delta. One that its owner and you agree to leave: `bin/factory finding leave <item> <id> --reason "<why>"`.
 
 ## Delta pass
 
