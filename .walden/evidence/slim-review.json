@@ -130,6 +130,52 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-20T20:27:54Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:2deb460f281a1ad38014ef8ae02c6f1bd0f0e37be76709861166b62ccdab52b4",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:b570e928dd03e90c7f8ea518560307d1d3ccc07726ef7624ea0efb711d9cae85"
+      },
+      "requirements_fingerprint": "sha256:eb70b59fbd8c02c1299571c647b129465e275841e8bcca35928758527222ce28",
+      "design_fingerprint": "sha256:7960c91009f1aab0f0b046a7f522ad136a122f449b33d72bd6223fac212b7579",
+      "tasks_fingerprint": "sha256:eff5361b1b1e86fd222d68aaf1afb6a26a890a4a8501f980e826614d09a7aa7c",
+      "code_identity": "sha256:b570e928dd03e90c7f8ea518560307d1d3ccc07726ef7624ea0efb711d9cae85",
+      "tree": {
+        "commit": "cf0c7a25169f65dc441b0de751f87c761ecf1c80"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR2": "sha256:09b827d9c13caebad73c998ed74e17bdc349c26efd25a8ea5dce2528ba0490e2",
+          "R4.AC1": "sha256:6f99eff9e0d6f9d37428a1164a803eed9793ce7fb70885d8d01cc49ebcdb3756"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "tests/run.sh slim-probes | awk '{print} $0==\"PASS (slim-review R4.AC1) frozen probes\"{n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9e6253066146f6c15e2e4da7700531c3ef9b672abb6b6781333df499a9a342b2",
+          "duration_ms": 461
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-20T20:31:04Z"
     }
   }
 }

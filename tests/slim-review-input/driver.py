@@ -126,7 +126,7 @@ for index,case in enumerate(CASES):
     assign('P','implementer','implementation' if index==0 else 'fixes')
     cli('implementer','done','P','--step','implementation' if index==0 else 'fixes','--commit',head,'--text','observed '+case)
     assign('P','reviewer','review',head)
-    payload=json.loads(example); payload.update(round=index+1,on='code',commits={'demo':head},closes=[] if index==0 else (['1.1','1.2'] if index==1 else ['2.1']),findings=[],text=json.dumps(obs))
+    payload=json.loads(example); payload.update(round=index+1,on='code',commits={'demo':head},closes=[] if index==0 else (['1.1','1.2'] if index==1 else ['2.1']),findings=[],text=json.dumps({'head':head,'observations':obs}))
     for defect in obs['reject']['discrepancies']:
         payload['findings'].append({'severity':'major','owner':P+'-implementer','place':'app.py:1','title':('still open: 1.1 ' if index==1 else '')+defect,'detail':json.dumps(obs['reject'])})
     path=E/('review-'+str(index+1)+'.json'); path.write_text(json.dumps(payload))
@@ -154,7 +154,7 @@ for i,review in enumerate(reviews):
     assert [f['severity'] for f in review['findings']]==['major']*len(expected['history'][i])
     assert [f['title'].split('1.1 ')[-1] for f in review['findings']]==expected['history'][i]
     assert review.get('closes',[])==submitted[i]['closes']
-    assert json.loads(review['text'])==observations[CASES[i]]
+    assert json.loads(review['text'])=={'head':heads[i],'observations':observations[CASES[i]]}
 record={'digest':check_pin(),'observations':observations,'history':[[f['title'].split('1.1 ')[-1] for f in r['findings']] for r in reviews],'heads':heads,'build':(S/'build.meta').read_text()}
 compare(record,exercise())
 (E/'comparison.json').write_text(json.dumps(record,indent=2))

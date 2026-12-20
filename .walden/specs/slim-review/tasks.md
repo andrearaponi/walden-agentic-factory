@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T20:18:12Z
-last_modified: 2026-12-20T20:27:54Z
+last_modified: 2026-12-20T20:31:04Z
 approved_fingerprint: sha256:eff5361b1b1e86fd222d68aaf1afb6a26a890a4a8501f980e826614d09a7aa7c
 source_design_approved_at: 2026-12-20T20:14:55Z
 source_design_fingerprint: sha256:7960c91009f1aab0f0b046a7f522ad136a122f449b33d72bd6223fac212b7579
@@ -41,7 +41,7 @@ For tasks 1 and 2, add the named top-level Go tests to `internal/setup/review_po
       expect_output: "--- PASS: TestSlimReviewDiagnostics ("
       covers: ["R3.AC1", "R3.AC2", "R3.AC3", "R3.AC4"]
 
-- [ ] 3. Freeze the offline inputs and prove the two probes independently
+- [x] 3. Freeze the offline inputs and prove the two probes independently
   - Requirements: `R4.AC1`, `NFR2`
   - Design: Offline exercise, Scratch workflow, Failure Modes And Tradeoffs
   - Create a self-contained input directory under `tests/` with the four application cases, local probes, managed session driver for task 4, helpers and fixed expected observations and histories. Commit that entire set and its literal SHA-256 pin outside the set before evaluating either version. Check sorted length-prefixed relative paths and raw contents before every run. Never refresh a pin during a proof. Keep benchmark inputs, browser cases, Core mutation checks and verification helper untouched.
