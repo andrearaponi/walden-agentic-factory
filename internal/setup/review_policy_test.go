@@ -161,7 +161,7 @@ func TestSlimReviewDiagnostics(t *testing.T) {
 	reviewClauses(t, integration, "count readiness for product items only, and account for standalone diagnostics separately; never merge or deliver them from a report")
 	reviewClauses(t, o, "When it already lists items, add nothing again: check recovery", "not queue setup", "Continue from boards, not Start step 4", "Completed steps need no redispatch; product work continues its pipeline, reported standalone diagnostics need no holder")
 	guide := reviewSection(t, reviewText(t, repoRoot(t), "references/running.md"), "## 10. Stopping and resuming", "## 11. Telemetry")
-	reviewReject(t, guide, "assigns each open step again", "`assign` its step again to its holder", "Assign each open step again to its holder", "Reassign every open step", "Always run resume")
+	reviewReject(t, guide, "assigns each open step again", "`assign` its step again to its holder", "until every item is ready", "Assign each open step again to its holder", "Reassign every open step", "Always run resume")
 	reviewClauses(t, guide,
 		"Preserve every registered working holder's active assignment, including implementers after usage limits; no reset or prompt",
 		"On an open unheld round do not resume; never restart a closed round",
