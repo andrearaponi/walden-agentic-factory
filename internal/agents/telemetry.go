@@ -1,20 +1,18 @@
 package agents
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/boundedexec"
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
 
@@ -75,92 +73,27 @@ func osStartServe(ctx context.Context, absFactory string, afterFn func(time.Dura
 	}
 
 	cmd := exec.Command(program, "serve", "--detach", "--factory", absFactory)
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	rOut, wOut, err := os.Pipe()
-	if err != nil {
-		return "", osErrReason(err)
-	}
-	rErr, wErr, err := os.Pipe()
-	if err != nil {
-		_ = rOut.Close()
-		_ = wOut.Close()
-		return "", osErrReason(err)
-	}
-	cmd.Stdout = wOut
-	cmd.Stderr = wErr
-
-	if err := cmd.Start(); err != nil {
-		_ = rOut.Close()
-		_ = wOut.Close()
-		_ = rErr.Close()
-		_ = wErr.Close()
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+	r := boundedexec.Run(ctx, cmd, afterFn, DaemonTimeout, boundedexec.Capture)
+	switch r.Outcome {
+	case boundedexec.TimedOut:
+		return "", "no answer in 30 s"
+	case boundedexec.StartFailed:
+		if errors.Is(r.Err, fs.ErrNotExist) || errors.Is(r.Err, exec.ErrNotFound) {
 			return "", "no bin/factory"
 		}
-		return "", osErrReason(err)
-	}
-	_ = wOut.Close()
-	_ = wErr.Close()
-
-	var outBuf, errBuf bytes.Buffer
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(&outBuf, io.LimitReader(rOut, 65536))
-	}()
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(&errBuf, io.LimitReader(rErr, 65536))
-	}()
-
-	waitDone := make(chan error, 1)
-	go func() {
-		waitDone <- cmd.Wait()
-	}()
-
-	select {
-	case waitErr := <-waitDone:
-		deadline := time.Now().Add(50 * time.Millisecond)
-		_ = rOut.SetReadDeadline(deadline)
-		_ = rErr.SetReadDeadline(deadline)
-		wg.Wait()
-		_ = rOut.Close()
-		_ = rErr.Close()
-		if waitErr == nil {
-			return outBuf.String(), ""
+	case boundedexec.Completed:
+		if r.Err == nil {
+			return r.Stdout, ""
 		}
-		if line := lastNonEmptyLine(errBuf.String()); line != "" {
+		if line := lastNonEmptyLine(r.Stderr); line != "" {
 			return "", line
 		}
 		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
+		if errors.As(r.Err, &exitErr) {
 			return "", fmt.Sprintf("exit %d", exitErr.ExitCode())
 		}
-		return "", osErrReason(waitErr)
-
-	case <-afterFn(DaemonTimeout):
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		_ = rOut.Close()
-		_ = rErr.Close()
-		wg.Wait()
-		<-waitDone
-		return "", "no answer in 30 s"
-
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		_ = rOut.Close()
-		_ = rErr.Close()
-		wg.Wait()
-		<-waitDone
-		return "", ctx.Err().Error()
 	}
+	return "", osErrReason(r.Err)
 }
 
 func lastNonEmptyLine(s string) string {

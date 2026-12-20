@@ -2,7 +2,6 @@ package closing
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,10 +14,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/boundedexec"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
@@ -239,69 +238,25 @@ func nameOpenSessions(f *round.Folder, agState agentsState, stderr io.Writer) {
 
 func runBoundedCommand(ctx context.Context, afterFn func(time.Duration) <-chan time.Time, timeout time.Duration, program string, args ...string) string {
 	cmd := exec.Command(program, args...)
-	cmd.Stdin = nil
-	cmd.Stdout = io.Discard
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	rErr, wErr, err := os.Pipe()
-	if err != nil {
-		return err.Error()
-	}
-	cmd.Stderr = wErr
-
-	if err := cmd.Start(); err != nil {
-		_ = rErr.Close()
-		_ = wErr.Close()
+	r := boundedexec.Run(ctx, cmd, afterFn, timeout, boundedexec.Discard)
+	switch r.Outcome {
+	case boundedexec.StartFailed:
 		return "no bin/factory"
-	}
-	_ = wErr.Close()
-
-	var errBuf bytes.Buffer
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(&errBuf, io.LimitReader(rErr, 65536))
-	}()
-
-	waitDone := make(chan error, 1)
-	go func() {
-		waitDone <- cmd.Wait()
-	}()
-
-	select {
-	case waitErr := <-waitDone:
-		_ = rErr.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-		wg.Wait()
-		_ = rErr.Close()
-		if waitErr == nil {
+	case boundedexec.TimedOut:
+		return fmt.Sprintf("no answer in %g s", timeout.Seconds())
+	case boundedexec.Completed:
+		if r.Err == nil {
 			return ""
 		}
-		if why := lastNonEmptyLine(errBuf.String()); why != "" {
+		if why := lastNonEmptyLine(r.Stderr); why != "" {
 			return why
 		}
 		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
+		if errors.As(r.Err, &exitErr) {
 			return fmt.Sprintf("status %d", exitErr.ExitCode())
 		}
-		return waitErr.Error()
-	case <-afterFn(timeout):
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		_ = rErr.Close()
-		wg.Wait()
-		<-waitDone
-		return fmt.Sprintf("no answer in %g s", timeout.Seconds())
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		_ = rErr.Close()
-		wg.Wait()
-		<-waitDone
-		return ctx.Err().Error()
 	}
+	return r.Err.Error()
 }
 
 func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState agentsState, opts Options) {
