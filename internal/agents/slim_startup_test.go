@@ -499,6 +499,26 @@ func TestSlimStartupReadiness(t *testing.T) {
 			})
 		}
 	}
+	t.Run("idle then blocked at recheck", func(t *testing.T) {
+		// Alpha has a role argument: no fallback send can mask a missing recheck.
+		b := newStartupBatch(t, true)
+		b.afterRun(func() { b.core.Report("t2", "blocked", 12) })
+		var block sync.Once
+		b.core.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == "terminal.get" && q.Address == "t1" {
+				block.Do(func() { b.core.Report("t1", "blocked", 11) })
+			}
+			return nil
+		}
+		_, stderr := b.command(t, 1, "up")
+		r := b.register(t)
+		a := r.Members["alpha"]
+		if len(r.Members) != 1 || a.Address != "t1" || a.Phase != round.Bound ||
+			!strings.Contains(stderr, "could not start alpha in t1: agent blocked before readiness") {
+			t.Fatalf("alpha %s %s, members %d: %s", a.Address, a.Phase, len(r.Members), stderr)
+		}
+		b.checkInputs(t, 0)
+	})
 	t.Run("only alpha ready", func(t *testing.T) {
 		b := newStartupBatch(t, true)
 		b.afterRun(func() {
