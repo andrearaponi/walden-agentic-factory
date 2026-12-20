@@ -1,0 +1,204 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "slim-startup",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:a669abdfbc32f68efb413af6d5b8756aec2ef5c8e9ea3f26e71a324868e3d5be",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+        "after_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6"
+      },
+      "requirements_fingerprint": "sha256:af8d78bb926fce706c3b55b56b3c4e1475a51ebfeea40ee0fe0b100e53af04db",
+      "design_fingerprint": "sha256:41547fceb6f19bca389f60dfdcd5bbded808e5cf7a48edb850edddbf67b0b267",
+      "tasks_fingerprint": "sha256:beb4440d2341af67c1a401115f406a27da676c14abf2f4414f7b4fd1b0c659b0",
+      "code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+      "tree": {
+        "commit": "e98df7931a2288fa8d53771e6f3323490f4bccf8",
+        "paths": {
+          "internal/agents/slim_startup_test.go": "100644:56a972d115e5300442f15519d0694ef060839631"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:27f9fbc9444452948fb0955d7bb5d23b7263fd94d5fca1e12cfb165ee9b1c6ff",
+          "NFR1": "sha256:c888ab8bfbd514885454ba82751dd5982637a3ed1f6077ef41bba69e53d0c6e9",
+          "R1.AC1": "sha256:b7e82f98ce81629a80a5ce273b5f461ddbc618756aea19bcb93a17902bbf6b9e",
+          "R1.AC2": "sha256:5e1cd82efc25d7e0e1b18fa3e94d6aede6e14762b25754ec96e1790c1d3f154c",
+          "R1.AC3": "sha256:4cbd42e893f5ab438bb2068389247c923037690e35792f0523a9157af04b2ab8"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupComparison$' ./internal/agents | awk '{print} /^--- PASS: TestSlimStartupComparison / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2ab824a10ce8aa16f890bedd88feae3e90e612de7ce24cf9d357e1f372a63f52",
+          "duration_ms": 1665
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-20T19:44:45Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:24c3a5f29312cec2b3dba7ecddbe79739c9b331a70564a8140cc53c709d45ace",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+        "after_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6"
+      },
+      "requirements_fingerprint": "sha256:af8d78bb926fce706c3b55b56b3c4e1475a51ebfeea40ee0fe0b100e53af04db",
+      "design_fingerprint": "sha256:41547fceb6f19bca389f60dfdcd5bbded808e5cf7a48edb850edddbf67b0b267",
+      "tasks_fingerprint": "sha256:beb4440d2341af67c1a401115f406a27da676c14abf2f4414f7b4fd1b0c659b0",
+      "code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+      "tree": {
+        "commit": "e98df7931a2288fa8d53771e6f3323490f4bccf8",
+        "paths": {
+          "internal/agents/slim_startup_test.go": "100644:56a972d115e5300442f15519d0694ef060839631"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR1": "sha256:c888ab8bfbd514885454ba82751dd5982637a3ed1f6077ef41bba69e53d0c6e9",
+          "R2.AC1": "sha256:b52273f1221d4aad019e092ad9f976f6408760bc5b54bba14f87dbcf3f4243b9",
+          "R2.AC2": "sha256:0000fd1ad51ff23d0c338bf468a5686c32ed29a39c6dd89582e00207c726d399",
+          "R2.AC3": "sha256:d84b23adbd6b524932a971972c21a6751fef5fcc5d91611f5f7d52ff6ec43a71",
+          "R2.AC4": "sha256:f096b988fa0ccc8f2181c724cb4d36c9ee808504f30f0ebfdbdb1c6dfb7acaf9",
+          "R2.AC5": "sha256:443fcde86f25a909c20d6f2a33a39712ceacccb72cfddef81f916d586c4e07d1"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupCollision$' ./internal/agents | awk '{print} /^--- PASS: TestSlimStartupCollision / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:09a1f78acd0f931452236a1e3c3395a9334b2608a0b5cca4ba031539767d6afa",
+          "duration_ms": 1573
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupReadiness$' ./internal/agents | awk '{print} /^--- PASS: TestSlimStartupReadiness / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e7f0a9fcf219d53202b1436165f75512b7da908db35221eb1779bdd4d8ba2380",
+          "duration_ms": 2033
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupEarlyBlock$' ./internal/agents | awk '{print} /^--- PASS: TestSlimStartupEarlyBlock / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e98898db305a11610dccbfbb317de279526ee9ca43cc0163016e9604764e32c7",
+          "duration_ms": 1635
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupSessionClose$' ./internal/agents | awk '{print} /^--- PASS: TestSlimStartupSessionClose / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2c312e0ccca577b5d47ebc18416b2493d0e03ab1026132ab693917352cd6cf43",
+          "duration_ms": 1606
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-20T19:44:45Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:b816f32fd11616a44d79cbd8dd5422b7c0fdc4bf6ddbd1bb3ce2e9f6370c0584",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+        "after_code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6"
+      },
+      "requirements_fingerprint": "sha256:af8d78bb926fce706c3b55b56b3c4e1475a51ebfeea40ee0fe0b100e53af04db",
+      "design_fingerprint": "sha256:41547fceb6f19bca389f60dfdcd5bbded808e5cf7a48edb850edddbf67b0b267",
+      "tasks_fingerprint": "sha256:beb4440d2341af67c1a401115f406a27da676c14abf2f4414f7b4fd1b0c659b0",
+      "code_identity": "sha256:1fcc563254c0460b25b2541b4270e78f6d7202daea64a1ccdff409f58f34a7c6",
+      "tree": {
+        "commit": "e98df7931a2288fa8d53771e6f3323490f4bccf8",
+        "paths": {
+          "internal/agents/slim_startup_test.go": "100644:56a972d115e5300442f15519d0694ef060839631"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:27f9fbc9444452948fb0955d7bb5d23b7263fd94d5fca1e12cfb165ee9b1c6ff",
+          "NFR1": "sha256:c888ab8bfbd514885454ba82751dd5982637a3ed1f6077ef41bba69e53d0c6e9",
+          "R2.AC4": "sha256:f096b988fa0ccc8f2181c724cb4d36c9ee808504f30f0ebfdbdb1c6dfb7acaf9",
+          "R2.AC5": "sha256:443fcde86f25a909c20d6f2a33a39712ceacccb72cfddef81f916d586c4e07d1"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestSlimStartupDisconnectRecovery$' ./internal/cli | awk '{print} /^--- PASS: TestSlimStartupDisconnectRecovery / {n++} /--- SKIP:/ {s++} END {exit (n != 1 || s != 0)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ef10e16170aae73f1f52400e56989fdfdc441aeee107fd4fd1fecefa23127dd3",
+          "duration_ms": 4477
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-20T19:44:45Z"
+    }
+  }
+}
