@@ -66,8 +66,8 @@ func waitingMinutes(now, since time.Time) int {
 	return int(d / time.Minute)
 }
 
-func buildPendingAssistant(factoryDir string, events []board.Event, state *board.State, now time.Time, zone *time.Location) *PendingAssistant {
-	if isRoundClosed(factoryDir, state) {
+func buildPendingAssistant(closed bool, events []board.Event, state *board.State, now time.Time, zone *time.Location) *PendingAssistant {
+	if closed {
 		return &PendingAssistant{State: "closed"}
 	}
 	if state != nil && state.Status == "held" {

@@ -11,9 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +21,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/watch"
 )
 
 // Deps is what a wait gets from outside.
@@ -89,7 +88,10 @@ type waiter struct {
 	prompted map[int64]bool // as read under the lock the last time
 	events   []board.Event  // the log as read the last time
 	state    *board.State
-	seen     os.FileInfo
+	log      eventlog.Poller
+	resumed  int64
+	empty    bool // no candidates for this revision and cursor
+	emptyAt  int64
 }
 
 // Run waits until something concerns the actor, prints it and returns. It
@@ -99,6 +101,8 @@ func Run(ctx context.Context, c Config, d Deps) error {
 	start := d.Now()
 	limit := d.After(c.Limit)
 
+	w.log.Dir = d.Log.Dir
+	defer w.log.Close()
 	mark, err := w.begin()
 	if err != nil {
 		return err
@@ -129,13 +133,13 @@ func Run(ctx context.Context, c Config, d Deps) error {
 	for {
 		now := d.Now()
 		passed := !now.Before(start.Add(c.Limit))
-		if err := w.look(); err != nil {
+		if err := w.look(false); err != nil {
 			return err
 		}
 		w.probe(now)
 		due, next := w.due(now)
 		cursor, err := d.Store.PeekCursor(c.Actor)
-		if passed || len(due) > 0 || err != nil || len(Fresh(For(w.events, c.Actor, c.Role), cursor, w.prompted)) > 0 {
+		if passed || len(due) > 0 || err != nil || w.hasCandidates(cursor) {
 			done, err := w.print(passed)
 			if done || err != nil {
 				return w.end(err)
@@ -213,13 +217,7 @@ func (w *waiter) due(now time.Time) ([]Report, time.Time) {
 			w.suspend(err)
 		}
 	}
-	var resumed int64
-	for _, e := range w.events {
-		if e.Type == "round.resume" {
-			resumed = e.Seq
-		}
-	}
-	w.watch.Log(w.state, resumed, now)
+	w.watch.Log(w.state, w.resumed, now)
 	return w.watch.Due(w.state, w.c, w.orchWaits, now)
 }
 
@@ -287,7 +285,7 @@ func (w *waiter) begin() (*cursors.Mark, error) {
 		return nil, err
 	}
 	cursor, cursorErr := locked.Cursor()
-	err = w.look()
+	err = w.look(false)
 	if err == nil {
 		err = CheckCursor(w.c.Actor, cursor, cursorErr, w.events)
 	}
@@ -303,40 +301,28 @@ func (w *waiter) begin() (*cursors.Mark, error) {
 	return mark, nil
 }
 
-// look reads and folds the log, when it changed since the last read.
-func (w *waiter) look() error {
-	info, err := os.Stat(filepath.Join(w.d.Log.Dir, "board", "events.jsonl"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if w.state != nil && sameFile(w.seen, info) {
-		return nil
-	}
-	if err := w.read(); err != nil {
-		return err
-	}
-	w.seen = info
-	return nil
-}
-
-func sameFile(a, b os.FileInfo) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
-}
-
-func (w *waiter) read() error {
-	events, _, err := w.d.Log.Read()
+func (w *waiter) look(force bool) error {
+	snap, changed, err := w.log.Poll(force)
 	if err != nil {
 		return &LogError{err}
 	}
-	state, err := board.Fold(events)
-	if err != nil {
-		return &LogError{err}
+	if changed {
+		w.events, w.state, w.empty = snap.Events, snap.State, false
+		if w.c.Role == Assistant || w.c.Role == Orchestrator {
+			w.resumed = watch.LastResumeSeq(w.events)
+		}
 	}
-	w.events, w.state = events, state
 	return nil
+}
+
+// A concurrent prompt can only remove candidates. A positive result always
+// goes through print, which rechecks all three inputs under the actor lock.
+func (w *waiter) hasCandidates(cursor int64) bool {
+	if !w.empty || w.emptyAt != cursor {
+		w.empty = len(Fresh(For(w.events, w.c.Actor, w.c.Role), cursor, w.prompted)) == 0
+		w.emptyAt = cursor
+	}
+	return !w.empty
 }
 
 // print shows what there is under the lock of the actor, and moves its cursor.
@@ -348,7 +334,7 @@ func (w *waiter) print(passed bool) (bool, error) {
 	}
 	defer locked.Unlock()
 	cursor, cursorErr := locked.Cursor()
-	if err := w.read(); err != nil {
+	if err := w.look(true); err != nil {
 		return false, err
 	}
 	if err := CheckCursor(w.c.Actor, cursor, cursorErr, w.events); err != nil {
@@ -360,6 +346,7 @@ func (w *waiter) print(passed bool) (bool, error) {
 	found := Fresh(For(w.events, w.c.Actor, w.c.Role), cursor, w.prompted)
 	due, _ := w.due(w.d.Now())
 	if len(found) == 0 && len(due) == 0 && !passed {
+		w.empty, w.emptyAt = true, cursor
 		return false, nil
 	}
 
