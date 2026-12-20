@@ -6,11 +6,11 @@ package wait
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/watch"
 )
 
 // Config is what the rules of a wait depend on.
@@ -28,8 +28,7 @@ type Watch struct {
 	Version   int                    `json:"version,omitempty"`
 	Agents    map[string]*AgentWatch `json:"agents"`
 	Questions map[int]bool           `json:"questions"` // reported
-	Resumed   int64                  `json:"resumed"`   // seq of the last round.resume acted on
-	Floor     time.Time              `json:"floor"`     // no measure starts earlier
+	watch.Resume
 }
 
 // AgentWatch is what is kept about one agent.
@@ -44,10 +43,9 @@ type AgentWatch struct {
 
 // Spell is a free spell.
 type Spell struct {
-	Steps          map[int64]time.Time `json:"steps"` // seq of an assignment -> start of its stall measure
-	Reported       map[int64]bool      `json:"reported"`
-	NoWait         time.Time           `json:"no_wait"` // the orchestrator: since when free with no wait
-	NoWaitReported bool                `json:"no_wait_reported"`
+	watch.Stalls
+	NoWait         time.Time `json:"no_wait"` // the orchestrator: since when free with no wait
+	NoWaitReported bool      `json:"no_wait_reported"`
 }
 
 // The kinds of report.
@@ -111,7 +109,7 @@ func ReadWatch(content []byte) (*Watch, error) {
 		if a == nil {
 			delete(w.Agents, name)
 		} else if a.Spell != nil {
-			a.Spell.init()
+			a.Spell.Init()
 		}
 	}
 	// Retain question and resume history but discard old pane change numbers.
@@ -130,15 +128,6 @@ func ReadWatch(content []byte) (*Watch, error) {
 		return nil, fmt.Errorf("unsupported watch version %d", w.Version)
 	}
 	return w, nil
-}
-
-func (s *Spell) init() {
-	if s.Steps == nil {
-		s.Steps = map[int64]time.Time{}
-	}
-	if s.Reported == nil {
-		s.Reported = map[int64]bool{}
-	}
 }
 
 func (w *Watch) agent(name string) *AgentWatch {
@@ -166,11 +155,9 @@ func (w *Watch) ObserveMember(name string, m herdr.Member) (string, bool) {
 	if old.LaunchID != next.LaunchID {
 		a.Reported = 0
 	}
-	if !next.Free() {
-		a.Spell = nil
-	} else if a.Spell == nil || !next.SameOccurrence(old) {
-		a.Spell = &Spell{}
-		a.Spell.init()
+	a.Spell = watch.FreeSpell(a.Spell, old, next)
+	if a.Spell != nil {
+		a.Spell.Init()
 	}
 	a.Observation, a.seen = &next, true
 	return next.Status, true
@@ -186,45 +173,18 @@ func (w *Watch) Lose(name string) {
 // Log takes the state of the round after a read of the log, and the seq of its
 // last round.resume. A resume that is new restarts every measure.
 func (w *Watch) Log(s *board.State, lastResume int64, now time.Time) {
-	if lastResume <= w.Resumed || s.Status != "open" {
+	if !w.Advance(s, lastResume, now) {
 		return
 	}
-	w.Resumed, w.Floor = lastResume, now
 	for _, a := range w.Agents {
 		if a.Spell == nil {
 			continue
 		}
-		for seq := range a.Spell.Steps {
-			a.Spell.Steps[seq] = now
-		}
+		a.Spell.Restart(now)
 		if !a.Spell.NoWait.IsZero() {
 			a.Spell.NoWait = now
 		}
 	}
-}
-
-type held struct {
-	scope string
-	step  *board.Step
-}
-
-// working returns the open steps that an agent holds and is working on, in the
-// order of their assignment.
-func working(s *board.State, agent string) []held {
-	var out []held
-	add := func(scope string, step *board.Step) {
-		if step != nil && step.Holder == agent && step.Status == "working" {
-			out = append(out, held{scope, step})
-		}
-	}
-	for _, item := range s.Items {
-		add(item.ID, item.Step)
-	}
-	for name, track := range s.RoundSteps {
-		add(name, track.Step)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].step.Seq < out[j].step.Seq })
-	return out
 }
 
 func (w *Watch) floor(t time.Time) time.Time {
@@ -238,17 +198,7 @@ func (w *Watch) floor(t time.Time) time.Time {
 // which one will be. orchestratorWaits is what the last probe of the wait of the
 // orchestrator found, nil before there is one.
 func (w *Watch) Due(s *board.State, c Config, orchestratorWaits *bool, now time.Time) (due []Report, next time.Time) {
-	// reached says whether a measure is complete, and keeps the earliest that is not.
-	reached := func(start time.Time, limit time.Duration) bool {
-		at := start.Add(limit)
-		if !now.Before(at) {
-			return true
-		}
-		if next.IsZero() || at.Before(next) {
-			next = at
-		}
-		return false
-	}
+	deadlines := watch.Deadlines{Now: now}
 	minutes := func(since time.Time) int { return int(now.Sub(since) / time.Minute) }
 	open := s.Status != "held"
 
@@ -265,15 +215,15 @@ func (w *Watch) Due(s *board.State, c Config, orchestratorWaits *bool, now time.
 		if a.Spell == nil || !open {
 			continue
 		}
-		for _, h := range working(s, name) {
-			start, ok := a.Spell.Steps[h.step.Seq]
+		for _, h := range watch.Working(s, name) {
+			start, ok := a.Spell.Steps[h.Seq]
 			if !ok {
 				start = w.floor(now)
-				a.Spell.Steps[h.step.Seq] = start
+				a.Spell.Steps[h.Seq] = start
 			}
-			if !a.Spell.Reported[h.step.Seq] && reached(start, c.Stall) {
-				due = append(due, Report{Kind: ReportStall, Agent: name, Minutes: minutes(start), Scope: h.scope,
-					Step: h.step.Step, Assigned: timeOf(h.step.At), seq: h.step.Seq})
+			if !a.Spell.Reported[h.Seq] && deadlines.Reached(start, c.Stall) {
+				due = append(due, Report{Kind: ReportStall, Agent: name, Minutes: minutes(start), Scope: h.Scope,
+					Step: h.Step.Step, Assigned: timeOf(h.At), seq: h.Seq})
 			}
 		}
 		if c.Role != Assistant || name != c.Orchestrator || orchestratorWaits == nil {
@@ -286,24 +236,24 @@ func (w *Watch) Due(s *board.State, c Config, orchestratorWaits *bool, now time.
 		if a.Spell.NoWait.IsZero() {
 			a.Spell.NoWait = w.floor(now)
 		}
-		if !a.Spell.NoWaitReported && reached(a.Spell.NoWait, c.Stall) {
+		if !a.Spell.NoWaitReported && deadlines.Reached(a.Spell.NoWait, c.Stall) {
 			due = append(due, Report{Kind: ReportNoWait, Agent: name, Minutes: minutes(a.Spell.NoWait)})
 		}
 	}
 
 	if c.Role != Assistant || !open {
-		return due, next
+		return due, deadlines.Next
 	}
 	for _, q := range s.Questions {
 		if q.Answered != "" || !q.Blocking || w.Questions[q.Number] {
 			continue
 		}
 		asked := timeOf(q.Asked)
-		if reached(w.floor(asked), c.QuestionAge) {
+		if deadlines.Reached(w.floor(asked), c.QuestionAge) {
 			due = append(due, Report{Kind: ReportQuestion, Question: q.Number, Minutes: minutes(asked), Audience: q.Audience})
 		}
 	}
-	return due, next
+	return due, deadlines.Next
 }
 
 // Made records the reports that a wait has printed, so that none is made twice.
