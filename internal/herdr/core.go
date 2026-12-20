@@ -169,7 +169,7 @@ func FindCore() (Client, error) {
 
 func (c connector) Open(ctx context.Context, opts OpenOptions) (Session, error) {
 	cmd := exec.Command(c.path, "connect")
-	if opts.Socket != "" && opts.Socket != os.Getenv("HC_SOCKET") {
+	if opts.Socket != "" {
 		cmd.Env = append(os.Environ(), "HC_SOCKET="+opts.Socket)
 	}
 	return openSession(ctx, cmd, opts)
