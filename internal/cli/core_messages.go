@@ -85,7 +85,7 @@ var agentsReadCommand = Command{
 // never append or mark a board event. Board prompts use the cursor path.
 func (c *Context) directAgent(command string, action func(context.Context) error) error {
 	_, err := within(c, herdrLimit, func(ctx context.Context) (struct{}, error) {
-		if err := c.useCoreActor(herdr.Identify(ctx, c.Env.Herdr, c.Factory)); err != nil {
+		if err := c.useCoreActor(c.identify(ctx, command)); err != nil {
 			return struct{}{}, err
 		}
 		if err := c.caller(command); err != nil {
@@ -131,7 +131,7 @@ func (c *Context) openRecipient(ctx context.Context, name, method string, short 
 	if !ok || l.Phase == roundpkg.Reserved {
 		return recipient{}, herdr.ErrUnverified
 	}
-	s, err := c.Env.Herdr.Open(ctx, herdr.OpenOptions{CoreID: r.CoreID, Required: []string{"terminal.get", method}})
+	s, err := c.control.Open(ctx, c.Env.Herdr, r.CoreID, []string{"terminal.get", method})
 	if err != nil {
 		return recipient{}, err
 	}

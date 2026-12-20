@@ -36,7 +36,7 @@ func init() {
 // reader resolves who reads, and refuses a factory folder that cannot hold a
 // cursor.
 func (c *Context) reader() error {
-	if err := c.resolveActor(); err != nil {
+	if err := c.resolveActor(""); err != nil {
 		return err
 	}
 	if info, err := os.Stat(filepath.Join(c.Factory, "state")); err != nil || !info.IsDir() {

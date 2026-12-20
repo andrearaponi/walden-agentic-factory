@@ -81,12 +81,13 @@ type Context struct {
 	log      appender
 	views    func(board.Event, *board.State) error // what every append writes after the event
 	actor    *actor
-	actorErr error         // a failed identity check is final for this invocation
-	coreID   string        // verified originating Core, empty for an external shell
-	show     string        // "factory show <scope>", once the log is known to have it
-	again    string        // the command that finishes a call of several writes
-	written  []board.Event // the events that the call appended
-	warnings []string      // printed on standard error when the call ends
+	actorErr error             // a failed identity check is final for this invocation
+	coreID   string            // verified originating Core, empty for an external shell
+	control  herdr.ControlLink // selected connection for a possible prompt
+	show     string            // "factory show <scope>", once the log is known to have it
+	again    string            // the command that finishes a call of several writes
+	written  []board.Event     // the events that the call appended
+	warnings []string          // printed on standard error when the call ends
 }
 
 // testHook lets a test of this package replace what a command writes with.
@@ -201,6 +202,7 @@ func Main(env Env) int {
 	if testHook != nil {
 		testHook(c)
 	}
+	defer c.control.Close()
 	err = command.Run(c)
 	for _, warning := range c.warnings {
 		fmt.Fprintln(env.Stderr, warning)

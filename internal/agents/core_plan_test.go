@@ -188,6 +188,32 @@ func TestCoreStaticPlanAndSkills(t *testing.T) {
 	}
 }
 
+func TestCoreBatchReusesSelectedConnection(t *testing.T) {
+	for _, selection := range []string{"explicit", "default"} {
+		t.Run(selection, func(t *testing.T) {
+			f := coreTeam(t, piSpec+claudeRev)
+			f.inside(t)
+			controls := 1
+			if selection == "default" {
+				t.Setenv("HC_SOCKET", "")
+				controls = 2 // origin and independently selected endpoint
+			}
+			if err := Up(context.Background(), f.o, false); err != nil {
+				t.Fatal(err)
+			}
+			hellos, subs := f.requests("hello"), f.requests("events.subscribe")
+			if len(subs) == 0 || len(hellos) != controls+len(subs) || len(f.requests("terminal.list")) != 2 {
+				t.Fatalf("unexpected batch connections: %+v", f.core.Calls())
+			}
+			for _, q := range hellos[controls:] {
+				if q.Open.CoreID != "local" || !reflect.DeepEqual(q.Open.Required, []string{"events.subscribe"}) {
+					t.Fatalf("expected separate pinned event stream: %+v", q)
+				}
+			}
+		})
+	}
+}
+
 func TestCoreBatchPreflight(t *testing.T) {
 	ctx := context.Background()
 	for _, scenario := range []string{"missing CLI", "missing hc", "incompatible", "bad list", "foreign caller", "legacy", "last conflict", "ok"} {
