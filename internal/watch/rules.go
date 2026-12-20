@@ -28,6 +28,7 @@ type Stalls struct {
 	Reported map[int64]bool      `json:"reported"`
 }
 
+// Init fills in missing maps without losing any measures or reports.
 func (s *Stalls) Init() {
 	if s.Steps == nil {
 		s.Steps = make(map[int64]time.Time)
@@ -50,6 +51,9 @@ type Resume struct {
 	Floor   time.Time `json:"floor"`
 }
 
+// Advance moves the floor only on a new resume observed in an open round.
+// Only a consumer's Log should call it: a true result requires restarting
+// that consumer's measures at now.
 func (r *Resume) Advance(state *board.State, lastResume int64, now time.Time) bool {
 	if state == nil || state.Status != "open" || lastResume <= r.Resumed {
 		return false
@@ -91,6 +95,8 @@ type Deadlines struct {
 	Now, Next time.Time
 }
 
+// Reached reports whether the deadline is at or before Now. A later
+// deadline becomes Next if it is the earliest one seen so far.
 func (d *Deadlines) Reached(start time.Time, limit time.Duration) bool {
 	at := start.Add(limit)
 	if !d.Now.Before(at) {
