@@ -855,7 +855,17 @@ func TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill(t *testing.T) {
 				var out, errBuf bytes.Buffer
 				opts := fx.opts(&out, &errBuf)
 				opts.Now = clk.Now
-				opts.After = clk.After
+				// Core startup already armed other timers. The child can report
+				// its PID before osStartServe registers its own deadline.
+				const serveLimit = 30 * time.Second // clock-bound
+				armed := make(chan struct{})
+				opts.After = func(d time.Duration) <-chan time.Time {
+					timer := clk.After(d)
+					if d == serveLimit {
+						close(armed)
+					}
+					return timer
+				}
 
 				pidCh := make(chan int, 1)
 				go func() {
@@ -872,18 +882,23 @@ func TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill(t *testing.T) {
 					}
 				}()
 
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // clock-bound
+				defer cancel()
 				done := make(chan error, 1)
-				go func() { done <- Up(context.Background(), opts, false) }()
+				go func() { done <- Up(ctx, opts, false) }()
 
 				var childPID int
 				select {
 				case childPID = <-pidCh:
-				case <-time.After(10 * time.Second): // clock-bound
+				case <-ctx.Done():
 					t.Fatal("timed out waiting for hanging binary to spawn child")
 				}
-
-				clk.BlockUntil(1)
-				clk.Advance(30 * time.Second) // clock-bound
+				select {
+				case <-armed:
+				case <-ctx.Done():
+					t.Fatalf("serve timeout not armed; timers: %v", clk.Asked())
+				}
+				clk.Advance(serveLimit)
 
 				if err := <-done; err != nil {
 					t.Fatalf("Up must exit 0 after serve timeout: %v", err)

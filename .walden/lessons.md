@@ -25,3 +25,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A stable source digest does not guarantee a stable Git status. Doctor checks both. A generic driver error can hide which check failed.
 - Guardrail: Keep the worktree stable across launch and doctor. Print the failed doctor check in the test log, inspect it, and rerun the affected proof separately without disabling freshness checks.
 
+### 2026-12-20T09:52:13Z | factory-agents | execute
+- Trigger: On Ubuntu CI, the serve timeout test advanced the fake clock after the child reported its PID. Five Core timers were already registered, but the 30-second serve timer was not. The child exited after 300 real seconds with no timeout warning.
+- Lesson: BlockUntil(1) on a shared clock can return for an unrelated timer. A child PID proves that the process started, not that the parent armed its deadline.
+- Guardrail: Wait for both the child PID and a signal sent after registering the specific timeout. Exercise both orders and give the process a separate cancellation deadline.
+
