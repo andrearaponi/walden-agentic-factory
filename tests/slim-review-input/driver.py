@@ -57,16 +57,22 @@ def finish(item,role,head,outcome):
     cli(role,'done',item,'--step','reproduction','--commit',head,'--file',path)
 
 
-def recover(ids,expected):
+def recover(ids):
     found={}
     for item in ids:
         board=show(item)
         (E/(item+'-board.md')).write_text(board)
         if 'step.done:' in board:
             assert '- Phase: reproduction\n' in board and '- Holds the worktrees: —' in board
-            for head,outcome in expected[item]:
-                assert head in board and outcome in board
-                found[item]=(head,outcome)
+            records=[]
+            for line in board.splitlines():
+                if line.startswith('> {'):
+                    record=json.loads(line[2:])
+                    if 'revision' in record and 'outcome' in record: records.append(record)
+            assert len(records)==1, (item,records)
+            record=records[0]
+            assert record['check']==record['evidence']==record['outcome'] and record['confidence']=='high' and record['limits']=='synthetic offline only'
+            found[item]=(record['revision'],record['outcome'])
     return found
 
 
@@ -92,7 +98,7 @@ for order in ['reviewer-first','implementer-before']:
         board=show(item); assert 'Scope: diagnostic-only' in board and 'Source:' in board
         assign(item,role,'reproduction')
         board=show(item); assert P+'-'+role in board and 'reproduction (reproduction)' in board
-    if order=='reviewer-first': assert recover(ids,expected)=={}
+    if order=='reviewer-first': assert recover(ids)=={}
     sequence=[0,1] if order=='reviewer-first' else [1,0]
     for n,index in enumerate(sequence):
         item=ids[index]; role=workers[index]; head,outcome=expected[item][0]
@@ -101,9 +107,10 @@ for order in ['reviewer-first','implementer-before']:
         else: assert (trees[item]/'second.txt').read_text()=='second revision\n'
         invocations.append({'item':item,'actor':P+'-'+role,'revision':head,'check':outcome})
         finish(item,role,head,outcome)
-        recovered=recover(ids,expected); assert len(recovered)==n+1
-        assert recover(ids,expected)==recovered
-    assert len(recover(ids,expected))==2
+        recovered=recover(ids); assert len(recovered)==n+1
+        assert recovered=={ids[j]:expected[ids[j]][0] for j in sequence[:n+1]}
+        assert recover(ids)==recovered
+    assert len(recover(ids))==2
     for item in ids:
         assert git(trees[item],'status','--porcelain')==''
         assert git(trees[item],'rev-parse','HEAD')==expected[item][0][0]
