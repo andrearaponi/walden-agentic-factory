@@ -39,6 +39,10 @@ func TestInstructionsPrivateTemporaryFiles(t *testing.T) {
 				if err := os.Mkdir(private, 0755); err != nil {
 					t.Fatal(err)
 				}
+				// Make the fixture world-readable even when the runner uses umask 077.
+				if err := os.Chmod(private, 0755); err != nil {
+					t.Fatal(err)
+				}
 			case "tmp symlink":
 				if err := os.Remove(filepath.Join(dir, "tmp")); err != nil { // empty fixture directory
 					t.Fatal(err)
@@ -60,9 +64,10 @@ func TestInstructionsPrivateTemporaryFiles(t *testing.T) {
 			if err := os.Symlink(dir, alias); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command("/bin/bash", "-c", "umask 000; "+recipe+" && printf '%s\\n' \"$TMPDIR\" && mktemp \"$TMPDIR/proof.XXXXXX\" && : > \"$TMPDIR/plain-file\"")
+			cmd := exec.Command("/bin/bash", "-c", "umask 000; before=$(umask); "+recipe+" && test \"$(umask)\" = \"$before\" && printf '%s\\n' \"$TMPDIR\" && mktemp \"$TMPDIR/proof.XXXXXX\" && : > \"$TMPDIR/plain-file\"")
 			cmd.Dir = alias
-			cmd.Env = append(os.Environ(), "TMPDIR="+base)
+			// Preserve the logical cwd so pwd without -P would expose the alias.
+			cmd.Env = append(os.Environ(), "TMPDIR="+base, "PWD="+alias)
 			got, runErr := cmd.CombinedOutput()
 			if mode != "new" && mode != "existing" {
 				if runErr == nil {
@@ -84,7 +89,8 @@ func TestInstructionsPrivateTemporaryFiles(t *testing.T) {
 			if len(lines) != 2 || lines[0] != canonical || filepath.Dir(lines[1]) != canonical {
 				t.Fatalf("not canonical or not private: %q, want %s", got, canonical)
 			}
-			for path, perm := range map[string]os.FileMode{canonical: 0700, lines[1]: 0600, filepath.Join(canonical, "plain-file"): 0600} {
+			// The 0700 directory protects even a file created with a permissive umask.
+			for path, perm := range map[string]os.FileMode{canonical: 0700, lines[1]: 0600, filepath.Join(canonical, "plain-file"): 0666} {
 				info, err := os.Stat(path)
 				if err != nil || info.Mode().Perm() != perm {
 					t.Fatalf("%s: want mode %o, got %v, %v", path, perm, info, err)
@@ -102,10 +108,12 @@ func TestInstructionsHandoffGuidance(t *testing.T) {
 			"Never follow an assignment with another prompt",
 			"Only if the spec agent explicitly asks",
 			"not the work, role, or rules already in PLAN.md",
-			"including its Handover. Do not fetch it both ways",
+			"with `bin/factory show <item>`, including its Handover",
+			"Reset a worker's context between items as PLAN.md says",
 			"A screen or turn end never closes a step",
 		},
 		"assets/factory/PLAN.md": {
+			"Read the current board once with `bin/factory show <item>`",
 			"Read it again after a handover or an event that changes the item",
 			"not to the running agent CLI",
 			"Pass the private path explicitly to tools that ignore it",

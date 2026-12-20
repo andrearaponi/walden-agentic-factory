@@ -119,7 +119,7 @@ For the agents that the table gives to pi. <Delete this part when no agent runs 
 
 Phases overlap across items: one item is specified while another is implemented and a third is reviewed.
 
-- **One writer per worktree.** The item's board names who holds it, and an item has one open step at a time. Read the current board once, directly or with `bin/factory show`, not both. Reuse that context within the step. Read it again after a handover or an event that changes the item.
+- **One writer per worktree.** The item's board names who holds it, and an item has one open step at a time. Read the current board once with `bin/factory show <item>`, which renders from the log rather than trusting a possibly stale file. Reuse that context within the step. Read it again after a handover or an event that changes the item.
 - **An item stays with the same implementer** until it is ready, fixes after review included. The context that implementer built is most of its speed. When an item must change hands, the Handover section of its board is filled first (`bin/factory paused`, or `bin/factory note --section handover`).
 - **Two implementers work on different repositories when they can.** Two heavy suites or builds at once make timing-sensitive tests fail.
 
@@ -175,11 +175,11 @@ A worktree that more than one agent uses, such as an integration worktree, is bu
 - **Walden:** the state comes from the CLI (`walden status`), never from the front matter. Front matter and evidence are not edited by hand. A lesson that belongs to a repository is logged with `walden lesson log`.
 - **Proofs do not change the machine.** A proof that installs a tool pins its version and installs it inside the factory folder.
 - **Times.** `bin/factory` records the time and the author of what it writes. Every time you write yourself, in a document or a log, comes from `date "+%Y-%m-%d %H:%M"`, never from memory.
-- **Temporary files and deletions.** Your temporary files go in `tmp/<your agent name>/` of this folder, never in a folder that your CLI offers. In each shell that creates them, run the private-temp command below from this factory folder, replacing `<your agent name>` with your registered name. Stop if it fails. `TMPDIR` applies only to that shell and its children, not to the running agent CLI. Pass the private path explicitly to tools that ignore it. You delete only inside that folder and in the worktree you hold. List what you will delete first. Never delete outside this factory folder.
+- **Temporary files and deletions.** Your temporary files go in `tmp/<your agent name>/` of this folder, never in a folder that your CLI offers. In each shell that creates them, run the private-temp command below from this factory folder, replacing `<your agent name>` with your registered name. Stop if it fails. `TMPDIR` applies only to that shell and its children, not to the running agent CLI. Pass the private path explicitly to tools that ignore it. The 0700 directory protects its contents. The subshell restricts only directory creation, so later commands keep their original umask. You delete only inside that folder and in the worktree you hold. List what you will delete first. Never delete outside this factory folder.
 
 ```bash
 # Private temporary files. Run from the factory folder.
-umask 077 && test ! -L tmp && test ! -L 'tmp/<your agent name>' && mkdir -p 'tmp/<your agent name>' && chmod 700 'tmp/<your agent name>' && private_tmp=$(cd 'tmp/<your agent name>' && pwd -P) && export TMPDIR="$private_tmp"
+test ! -L tmp && test ! -L 'tmp/<your agent name>' && (umask 077 && mkdir -p 'tmp/<your agent name>') && chmod 700 'tmp/<your agent name>' && private_tmp=$(cd 'tmp/<your agent name>' && pwd -P) && export TMPDIR="$private_tmp"
 ```
 
 - **Language:** talk to the operator in <language>. Specifications, code, commits and pull requests follow each repository.
