@@ -1,0 +1,4 @@
+{"type":"session_info","name":"synthetic-pi","timestamp":"2026-12-13T10:01:00Z"}
+{"type":"message","id":"u1","timestamp":"2026-12-13T10:01:01Z","message":{"role":"user","content":"Item A: synthetic offline work"}}
+{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"synthetic/model","usage":{"input":100,"output":1000,"cacheRead":20,"cost":{"total":0.25}},"content":[{"type":"toolCall","id":"p1","name":"bash","arguments":{"command":"bin/factory show A"}}]}}
+{"type":"message","timestamp":"2026-12-13T10:02:01Z","message":{"role":"toolResult","toolCallId":"p1","durationMs":1000,"isError":false,"content":"synthetic output"}}
