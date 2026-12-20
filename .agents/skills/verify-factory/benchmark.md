@@ -39,22 +39,30 @@ Artifacts:
 - `workload.json`: command count, sum of wrapper durations, stdout bytes, aggregate fake RPC counts, and explicit unknown live usage/cost fields.
 - `events.jsonl` and `fake-core-calls.jsonl`: synthetic board and fake boundary evidence only. No raw personal session content is read or reported.
 
-Elapsed command time includes the harness shell/Python isolation checks and process creation. It is not pure CLI CPU time. Startup RPC counts include the independent watcher; background scheduling can affect those totals. `serve` is stopped before subsequent per-command measurements. Use per-command RPC counts to explain connection reuse; do not infer savings by counting the whole startup window alone. These fakes have no real Core connection latency.
+The primary comparables are per-command RPC method counts, connector counts, and stdout bytes. Check these command by command. Elapsed command time includes the shell and Python isolation checks and process creation. It is not pure CLI CPU time.
+
+One macOS calibration used 15 alternating no-op and status controls. `exec -- /usr/bin/true` had a 67 ms median, with a 62 to 75 ms range. Wrapped `status` had a 101 ms median, with a 93 to 134 ms range. Thus roughly 3.2 s of a 48-command, 6.5 s run can be wrapper overhead. Do not subtract these controls as a universal correction. Collect an exec no-op control in each timing campaign under the same host and cache conditions. Report its range and median. Small CLI changes can disappear inside wrapper noise even with repetitions.
+
+Startup RPC counts include the independent watcher; background scheduling can affect those totals. `serve` is stopped before subsequent per-command measurements. Use per-command RPC counts to explain connection reuse; do not infer savings by counting the whole startup window alone. These fakes have no real Core connection latency.
+
+The frozen fake records a digest of delivered `terminal.send` text, not its byte length. Automatic hand-off prompt sizes are therefore outside this benchmark's measurements. For instruction changes, use a separate supplemental offline measurement with identical file sets/inputs at pinned and candidate commits; record the exact commits, paths, UTF-8 bytes and method. Keep that evidence separate from this frozen workload and do not infer delivered prompt length or token savings from file size. Role-instruction edits need not change automatic hand-off prompts.
 
 Stdout is bytes, not tokens. Paths, timestamps and generated identifiers can change byte counts; use equal-length scratch/prefix names and inspect raw outputs before attributing a byte delta to code. Model usage, cache reads, test cost and live USD remain unknown. Synthetic fixture usage is test input, not spend by this benchmark. Human/setup time and worker waiting time are not measured; report them separately if available.
 
 ## Repetition and comparison
 
-Use at least three successful runs per variant, sequentially and interleaved: B1 C1, C2 B2, B3 C3. Reserve the same exclusive measurement resource around each campaign, when the execution environment provides one. Keep hardware, OS, Go, cache policy, power conditions, and all workload inputs fixed. Record run order and other active load. Build/setup time stays separate from measured command time; warm caches for both variants consistently. A single pair is only a smoke test.
+For any timing comparison use at least five successful runs per variant, sequentially and interleaved: B1 C1, C2 B2, B3 C3, C4 B4, B5 C5. Three runs per side suffice only for functional harness calibration, not a timing conclusion. Reserve the same exclusive measurement resource around each campaign, when the execution environment provides one. Keep hardware, OS, Go, cache policy, power conditions, and all workload inputs fixed. Record run order and other active load. Build/setup time stays separate from measured command time; warm caches for both variants consistently. A single pair is only a smoke test.
 
 ```bash
 python3 -B .agents/skills/verify-factory/scripts/benchmark.py summarize \
   "$EVIDENCE_ROOT/baseline-01" "$EVIDENCE_ROOT/candidate-01" \
   "$EVIDENCE_ROOT/candidate-02" "$EVIDENCE_ROOT/baseline-02" \
-  "$EVIDENCE_ROOT/baseline-03" "$EVIDENCE_ROOT/candidate-03"
+  "$EVIDENCE_ROOT/baseline-03" "$EVIDENCE_ROOT/candidate-03" \
+  "$EVIDENCE_ROOT/candidate-04" "$EVIDENCE_ROOT/baseline-04" \
+  "$EVIDENCE_ROOT/baseline-05" "$EVIDENCE_ROOT/candidate-05"
 ```
 
-The summary rejects failed runs and mismatched workload hashes and prints count, range and median for measured seconds, bytes and command count. It makes no significance claim or pass/fail performance threshold. Inspect commit/environment metadata and exact command outcomes too: equal hashes are necessary but not sufficient for a fair comparison.
+The summary rejects failed runs and mismatched workload hashes and prints count, range and median for measured seconds, bytes and command count. It makes no significance claim or pass/fail performance threshold. Labels are untrusted grouping text: the frozen summarizer does not enforce commit identity or clean sources. Before using a summary, independently read each `build.meta`: require `GIT_DIRTY=0`, baseline `GIT_HEAD` equal to the pinned reference, and candidate `GIT_HEAD` equal to the declared candidate commit in every run. Report those actual heads and dirty counts with each group. The `baseline_commit` field in `run.json` names the reference, not the revision built. Inspect environment metadata and exact command outcomes too: equal hashes are necessary but not sufficient for a fair comparison.
 
 ## Acceptance remains separate
 
