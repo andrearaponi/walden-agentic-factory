@@ -108,7 +108,7 @@ func TestInstructionsHandoffGuidance(t *testing.T) {
 			"Never follow an assignment with another prompt",
 			"Only if the spec agent explicitly asks",
 			"not the work, role, or rules already in PLAN.md",
-			"with `bin/factory show <item>`, including its Handover",
+			"Read the item board once with `bin/factory show <item>`, including its Handover",
 			"Reset a worker's context between items as PLAN.md says",
 			"A screen or turn end never closes a step",
 		},
