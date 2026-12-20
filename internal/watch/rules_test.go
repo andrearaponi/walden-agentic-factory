@@ -10,7 +10,20 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
+	"github.com/andrearaponi/walden-agentic-factory/internal/watch"
 )
+
+func TestResumeRequiresOpenRound(t *testing.T) {
+	before := watch.Resume{Resumed: 2, Floor: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)}
+	now := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
+	for _, status := range []string{"held", "closed"} {
+		// The round resumed, then stopped again before the consumer read the log.
+		r := before
+		if advanced := r.Advance(&board.State{Status: status}, 5, now); advanced || r != before {
+			t.Errorf("%s: advanced=%t, got %+v, want unchanged %+v", status, advanced, r, before)
+		}
+	}
+}
 
 // Start both consumers from their own on-disk format, not a value generated
 // by the current encoder. Only wait has already reported assignment 3.
