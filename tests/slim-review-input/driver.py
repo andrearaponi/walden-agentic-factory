@@ -174,5 +174,10 @@ for i,review in enumerate(reviews):
 record={'digest':check_pin(),'observations':observations,'history':[[f['title'].split('1.1 ')[-1] for f in r['findings']] for r in reviews],'heads':heads,'build':(S/'build.meta').read_text()}
 compare(record,exercise())
 (E/'comparison.json').write_text(json.dumps(record,indent=2))
+(E/'build.meta').write_bytes((S/'build.meta').read_bytes())
+(E/'fake-core-calls.jsonl').write_bytes((S/'fake-core/calls.jsonl').read_bytes())
+(E/'terminals.json').write_bytes((R/'state/terminals.json').read_bytes())
+(E/'serve-pid.txt').write_bytes((R/'state/serve.pid').read_bytes())
+assert '#off '+P+'-tester' in (R/'team.tsv').read_text()
 cli(None,'log','verify')
 command([HELPER,'doctor','--scratch',S])

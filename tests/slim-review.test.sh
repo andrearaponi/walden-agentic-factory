@@ -20,5 +20,10 @@ test ! -e "$root/scratch"
 test -s "$evidence/comparison.json"
 test -s "$evidence/commands.jsonl"
 test -s "$evidence/events.jsonl"
+test -s "$evidence/build.meta"
+test -s "$evidence/fake-core-calls.jsonl"
+test -s "$evidence/terminals.json"
+grep -qx 'scratch_removed=yes' "$evidence/post-cleanup-check.txt"
+grep -qx 'serve_survived=no' "$evidence/post-cleanup-check.txt"
 if ! grep -q 'doctor=OK' "$evidence/doctor.txt"; then exit 1; fi
 printf '%s\n' 'PASS (slim-review R3.AC3 R3.AC4 R4.AC1 R4.AC2) scratch verdicts'
