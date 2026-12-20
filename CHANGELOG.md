@@ -6,12 +6,27 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Added
+
+- An [offline comparison protocol](.agents/skills/verify-factory/benchmark.md), a fixed 48-command scratch CLI workload, and synthetic pi and Claude Code session fixtures. The driver records command outcomes, output bytes, Core calls, build identity, and cleanup. The protocol requires interleaved runs and wrapper controls for timing comparisons. It does not measure live model usage or replace application acceptance checks.
+- Startup regression tests cover the retained per-launch subscriptions. An offline comparison rejected a round-wide startup stream. The comparison covers early events, readiness rechecks, foreign launch collisions, and partial recovery after disconnection. No startup stream replacement is enabled.
+- A [Core 0.1.23 feasibility note](tests/core-native.md) and disposable tests explain why child waits do not replace the board cursor, and template messages do not replace system role arguments. The factory keeps its current parent policy, board wait, and CLI role options.
+
 ### Changed
 
+- `wait` and `serve` share free-spell, working-step, resume, and deadline rules. They retain separate membership, thresholds, reports, alerts, and persisted state. Both reuse unchanged board observations instead of repeating derived scans. The 200 ms board check and fresh actor-locked delivery remain in place.
+- Prompt-sending commands and validated team batches reuse a checked Core control connection within one command. Origin checks, capability checks, per-action worker verification, cancellation bounds, and separate event streams remain required. Offline reports still make no Core calls.
+- Generated rounds keep full independent first review and exact-head readiness checks, but shorten review reports. Reviewer context is reused only for consecutive known same-item work. A switch, a return after another item, or unknown history requires fresh context. A delta with missing or ambiguous history falls back to full review in the same step.
+- Recovery guidance distinguishes product reproduction from authorized standalone read-only diagnostics. Diagnostics require a separate worktree, diagnostic-only scope, and a checked revision. A free reviewer handles reproduction first, otherwise a free eligible implementer. No tester substitutes for either role. Recovery preserves active workers and accounts for existing results once, without treating diagnostic reports as product readiness or delivery.
 - Round instructions use one assignment per hand-off and one read of the current board, without duplicate context or name lookups. Role, ownership, and pre-hand-off status checks remain required. The plan includes a private, canonical per-agent temporary directory recipe for tool shells. It does not change the running agent CLI's environment.
 - New rounds use Herdr Core through `hc connect`. Each worker has a persistent local terminal. The factory checks the launch before it sends work, reads a screen, or stops a worker. Use `bin/factory agents send` and `bin/factory agents read`. No graphical session is required.
 - `wait` and `serve` follow Core events. A failed watch leaves the board available. Operator alerts use local desktop tools or the bell. A blocking operator question triggers one immediate alert, separate from the later age alert.
 - Finish TUI rounds with their original binary. A round with legacy registrations refuses a binary refresh and keeps its worktrees. Historical reports still work offline. Review product template changes before the next round.
+
+### Fixed
+
+- Closed-round status now prefixes retained unfinished-work, blocking-question, and pause diagnostics with `round closed:` instead of advising an orchestrator prompt or a resume. Pause timestamps remain visible, including when a held round closes. Pending assistant output uses the same closure observation.
+- `close` no longer waits for inherited stdout EOF when a descendant of a telemetry stop or export helper keeps stdout open. Startup and close helpers use one bounded process runner. Helper timeout, cancellation, process-group cleanup, shutdown order, and caller diagnostics remain intact.
 
 ## [0.9.0] - 2026-12-14
 

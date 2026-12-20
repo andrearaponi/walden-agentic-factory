@@ -10,7 +10,7 @@ Neither `terminal.wait` with `children` nor a Core template replaces the corresp
 | --- | --- |
 | None, as launched today | Both modes end with no children. |
 | The old orchestrator, assuming the worker outlives it | Both modes still end with no children. The parent address did not change. |
-| The replacement, as a control | Startup idle satisfies `all` but gives `any` no news. Both wait during work. A fresh turn end satisfies both. |
+| The replacement, as a control | Startup idle satisfies `all` but gives `any` no news. Before any turn end, both wait during work. A fresh turn end satisfies both. |
 
 The last case still fails in both orders. A turn ends before `step.done` and the board wait stays open. In the reverse order, the board wait delivers `step.done` while the worker still reports `working`. The test advances the clock by one 200 ms board tick. In both cases the cursor reaches 4, the next inbox is empty, and `inbox --since 0` replays the event.
 
