@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T20:18:12Z
-last_modified: 2026-12-20T20:31:04Z
+last_modified: 2026-12-20T20:33:14Z
 approved_fingerprint: sha256:eff5361b1b1e86fd222d68aaf1afb6a26a890a4a8501f980e826614d09a7aa7c
 source_design_approved_at: 2026-12-20T20:14:55Z
 source_design_fingerprint: sha256:7960c91009f1aab0f0b046a7f522ad136a122f449b33d72bd6223fac212b7579
@@ -52,7 +52,7 @@ For tasks 1 and 2, add the named top-level Go tests to `internal/setup/review_po
       expect_output: "PASS (slim-review R4.AC1) frozen probes"
       covers: ["R4.AC1"]
 
-- [ ] 4. Exercise takeover and follow-up verdicts through the scratch CLI
+- [x] 4. Exercise takeover and follow-up verdicts through the scratch CLI
   - Requirements: `R3.AC3`, `R3.AC4`, `R4.AC1`, `R4.AC2`, `NFR1`, `NFR2`
   - Design: Diagnostics and takeover, Offline exercise, Scratch workflow, Testability Matrix
   - Add `tests/slim-review.test.sh` to run the pinned driver against the current worktree. Follow verify-factory's item-workflow recipe: `session` with `--worktree`, `--with-repo`, absolute `--drive`, unique prefix and fresh external scratch and evidence directories. Use the candidate harness for either target, resolve inputs beside the driver and expose a documented optional target and evidence path for comparison runs. Keep the default proof independent of checkout history or another checkout. Use only fake Core, isolated identities through helper `exec`, local Git fixtures, no tester, models or telemetry export. Keep status stable for doctor. Always clean up, even on failure.
