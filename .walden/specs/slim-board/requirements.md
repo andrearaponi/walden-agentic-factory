@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-20T17:49:21Z
-last_modified: 2026-12-20T17:49:21Z
-approved_fingerprint: sha256:f4f110441aa707d0c9b2c4757a14152fb15462c48bc89d4c875e9832752737ab
+status: in-review
+approved_at: 
+last_modified: 2026-12-20T18:36:20Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -14,17 +14,18 @@ approved_fingerprint: sha256:f4f110441aa707d0c9b2c4757a14152fb15462c48bc89d4c875
 
 `wait` and `serve` already skip reading and folding an unchanged event log. They still search the history on each check. `wait` selects events for the caller and looks for the last resume. `serve` finds that resume and rebuilds the open merge requests. A clock tick changes none of these facts. It can still make a report due.
 
-The Todo recovery trial left diagnostic items open after their steps ended. It does not identify a source of stall alerts. In a separate scratch round on 0.9.0, four idle agents and one queued item reproduced contradictory advice. After `close`, `status --for assistant` printed both `round closed: no action needed` and `the orchestrator may have stopped, prompt it`. JSON carried the same advice. `serve` was not running. Pending checked the regular file `state/closed`. Attention checked for a hold but not for closure. `close` leaves the board unchanged.
+The Todo recovery trial left diagnostic items open after their steps ended. It does not identify a source of stall alerts. In a separate scratch round on 0.9.0, four idle agents and one queued item reproduced contradictory advice. After `close`, `status --for assistant` printed both `round closed: no action needed` and `the orchestrator may have stopped, prompt it`. JSON carried the same advice. `serve` was not running. Pending checked the regular file `state/closed`. Attention checked for a hold but not for closure. `close` leaves the board unchanged. If the last round state was held, the pause timestamp survives the close marker. Attention then points to the resume instructions even though Pending says no action is needed.
 
 A board revision is the complete event history accepted by one running command. An idle check is a routine check after the first successful read, with no log change or fault. It includes checks after heartbeats but excludes the final read under the actor's cursor lock. A closed round for status has a folded `round.closed` event or a regular file `state/closed`, as in Pending.
 
-<!-- assumed: retain the required Attention facts and qualify the advice only. No change to which conditions cause reports or notifications (source: factory-status R4.AC13 and R6.AC6). -->
+<!-- assumed: retain the required Attention facts and qualify the advice only. No change to which conditions cause reports or notifications (source: factory-status R4.AC13, R6.AC5 and R6.AC6). -->
 
 ### Impact On Existing Contracts
 
 | Operation | Existing contract | Proposed effect |
 | --- | --- | --- |
 | Qualify | `factory-status#R6.AC6` | `R3` keeps the Attention line and its facts. In a closed round it describes remaining work without inferring a stall or asking for action. |
+| Preserve | `factory-status#R6.AC5`, `factory-status#R3.AC4`, `factory-status#R3.AC8` | A close marker does not change the held state, pause timestamp or suppression of quiet and stalled lines. Only the resume advice changes. A folded close still clears the timestamp. |
 | Preserve | `factory-status#R4.AC13`, `factory-close#R5.AC1`, `factory-close#R5.AC5` | The same closure evidence governs Pending and the advice. Closing does not append an event or complete an item. |
 | Preserve | `event-log#R3.AC1`, `event-log#R7.AC9`, `factory-wait#R1`, `factory-wait#R2`, `factory-wait#R3`, `factory-wait#R7`, `factory-wait#R8` | Reuse changes neither the authority of the log nor the delivery rules. |
 | Preserve | `factory-wait#R4`, `factory-wait#R5`, `factory-serve#R3`, `factory-serve#R4`, `factory-serve#R5`, `factory-herdr-core#R5` | Keep the current Core observations, independent deadlines, recovery, and deduplication. |
@@ -44,7 +45,7 @@ A board revision is the complete event history accepted by one running command. 
 3. `R1.AC3` WHILE the board revision stays the same, the system SHALL reuse the open merge requests on idle checks by `serve`.
    - Acceptance check: Repeated checks do not rebuild the request list, whether empty or populated. A recheck of a request on a new revision retains its original opening time.
 4. `R1.AC4` WHEN the log changes by append, truncation, removal, or file replacement, the system SHALL use the new valid history at the next check.
-   - Acceptance check: A completed cut line becomes visible, a resume resets the age floor, and a cancelled request disappears. Replacing the log with a different file of equal length and modification time cannot retain the old decisions.
+   - Acceptance check: A completed cut line becomes visible, a resume resets the age floor, and a cancelled request disappears. A different file of equal length and modification time invalidates the old decisions, whether renamed over the log or created after unlinking it between checks with no observed absence.
 5. `R1.AC5` WHEN an appended event becomes complete and remains new for the actor, the system SHALL return it from the running wait within 200 milliseconds of the wait's clock.
    - Acceptance check: After idle checks and an unrelated append, a complete eligible event appears on stdout with exit 0 by the next 200 ms advance, even without a Core update.
 6. `R1.AC6` WHEN a wait decides what to print, the system SHALL use the current log, cursor, and prompt records under the actor's lock.
@@ -69,14 +70,16 @@ A board revision is the complete event history accepted by one running command. 
 
 ### R3 Describe remaining work after close
 
-**User Story:** As an operator reading an archived round, I want to see unfinished work without being told to restart the orchestrator.
+**User Story:** As an operator reading an archived round, I want to see unfinished work and holds without being told to prompt the orchestrator or resume the round.
 
 #### Acceptance Criteria
 
 1. `R3.AC1` WHILE a round is closed, WHEN the idle team meets the existing stalled-factory Attention conditions, the system SHALL present the required facts as a closed-round summary without a stall diagnosis or call to act.
    - Acceptance check: With either closure source, text and format 1 JSON identify the closed round. The line reports that nobody is working with open items and no blockers, or gives the blocking-question count. Neither suggests that the orchestrator stopped or needs a prompt. Pending still says `round closed: no action needed`.
-2. `R3.AC2` WHILE a round is not closed, the system SHALL retain the existing stalled-factory Attention behavior.
-   - Acceptance check: The same idle team with an open item still gets the prompt advice or blocking count. A directory at `state/closed` does not silence the advice. A hold, working agent, or unavailable Core yields no stall line.
+2. `R3.AC2` WHILE a round is not closed, the system SHALL retain the existing paused and stalled-factory Attention behavior.
+   - Acceptance check: The same idle team with an open item still gets the prompt advice or blocking count. A directory at `state/closed` does not silence the advice. A hold still shows the pause time and resume pointer. A hold, working agent, or unavailable Core yields no stall line.
+3. `R3.AC3` WHILE the board is held and a regular `state/closed` file exists, the system SHALL present the pause as a closed-round fact without resume advice.
+   - Acceptance check: Text and format 1 JSON Attention show `round closed: the factory is paused since <time>` with the last hold's local time, even without open items. Neither includes the resume pointer, a quiet-commit line or a stall line. JSON keeps `paused_since` and assistant Pending says `round closed: no action needed`.
 
 ## Non-Functional Requirements
 
@@ -87,7 +90,8 @@ A board revision is the complete event history accepted by one running command. 
 
 - `C1` Keep the existing board check intervals, actor locks, final locked reread, read-only replay, and separate watch files. No new persistent state or writer lock for readers.
 - `C2` Keep Core identity checks, registration order, stream handling, notification paths, and opt-in telemetry. Use only the Go standard library on Linux and macOS.
-- `C3` Keep status read-only. Preserve item phases, all other Attention checks, audience filters, and the format 1 schema.
+- `C3` Keep status read-only. Preserve item phases, all Attention checks other than the advice in `R3`, audience filters, and the format 1 schema.
+- `C4` In `references/running.md` section 5, distinguish the open-round stall from `round closed:` summaries. The latter describe remaining work or a hold and require no prompt or resume.
 
 ## Out Of Scope
 
