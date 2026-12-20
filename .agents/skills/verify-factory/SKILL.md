@@ -136,7 +136,7 @@ The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (B
 
 The fake logs method, PID, address and send digest (not prompt text) in `<scratch>/fake-core/calls.jsonl`. It saves terminal records in `state.json` and changes in `events.jsonl` under the same directory. To control a test:
 
-- Create `fake-core/hold.terminal.run` before an `agents add`. Wait for `fake-core/waiting.terminal.run` to prove creation before binding. Remove the hold file to release the reply. Similarly, `hold.events` delays notifications.
+- Create `fake-core/hold.terminal.run` before an `agents add`. Wait for `fake-core/waiting.terminal.run` to prove creation before binding. Remove the hold file to release the reply. For readiness before the team's delayed notification, use `hold.team-events` and wait for `waiting.team-events`; the per-launch readiness stream remains unblocked. `hold.events` delays every subscription and cannot prove that order.
 - Create `fake-core/fail-stream` to end the event connection. Check the warning and the independent board watches, then remove the file before restarting the service.
 
 ## Feature map
