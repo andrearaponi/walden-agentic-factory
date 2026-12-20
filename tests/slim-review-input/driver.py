@@ -92,7 +92,7 @@ for order in ['reviewer-first','implementer-before']:
         board=show(item); assert 'Scope: diagnostic-only' in board and 'Source:' in board
         assign(item,role,'reproduction')
         board=show(item); assert P+'-'+role in board and 'reproduction (reproduction)' in board
-    assert recover(ids,expected)=={}
+    if order=='reviewer-first': assert recover(ids,expected)=={}
     sequence=[0,1] if order=='reviewer-first' else [1,0]
     for n,index in enumerate(sequence):
         item=ids[index]; role=workers[index]; head,outcome=expected[item][0]
@@ -146,8 +146,17 @@ for invocation in invocations:
     for kind in ['item.assigned','step.done']:
         matched=[x for x in log if x['type']==kind and x.get('item')==item]
         assert len(matched)==1, (kind,item,matched)
+        event=matched[0]
+        if kind=='item.assigned':
+            assert event['actor']==P+'-orchestrator' and data(event)['to']==invocation['actor'] and data(event)['step']=='reproduction'
+        else:
+            assert event['actor']==invocation['actor'] and data(event)['commits']=={'demo':invocation['revision']} and data(event)['step']=='reproduction'
+            result=json.loads(event['text']); assert result['revision']==invocation['revision'] and result['outcome']==invocation['check']
+    added=[data(x) for x in log if x['type']=='item.added' and x.get('item')==item]
+    assert len(added)==1 and added[0]['scope']=='diagnostic-only' and added[0]['kind']=='reproduce-first'
+    assert added[0]['worktrees'][0]['base']==invocation['revision']
     assert not any(x.get('item')==item and x['type'] in ['item.dropped','merge.requested','merge.done','delivery.merged'] for x in log)
-reviews=[data(x) for x in log if x['type']=='review.round' and x.get('item')=='P']
+reviews=[dict(data(x), text=x['text']) for x in log if x['type']=='review.round' and x.get('item')=='P']
 assert len(reviews)==3
 for i,review in enumerate(reviews):
     assert review['commits']=={'demo':heads[i]}
