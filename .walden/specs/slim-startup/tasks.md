@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T19:09:59Z
-last_modified: 2026-12-20T19:09:59Z
+last_modified: 2026-12-20T19:25:06Z
 approved_fingerprint: sha256:beb4440d2341af67c1a401115f406a27da676c14abf2f4414f7b4fd1b0c659b0
 source_design_approved_at: 2026-12-20T19:03:07Z
 source_design_fingerprint: sha256:41547fceb6f19bca389f60dfdcd5bbded808e5cf7a48edb850edddbf67b0b267
@@ -12,7 +12,7 @@ source_design_fingerprint: sha256:41547fceb6f19bca389f60dfdcd5bbded808e5cf7a48ed
 
 Add only the two test files named in the design. Keep all cases mandatory. Use private fixtures, explicit barriers and bounded waits. Mark duration literals with `// clock-bound`. Each proof prints the Go transcript, requires exactly one named top-level pass and rejects skipped cases. The race detector covers the test process, not the separately built CLI.
 
-- [ ] 1. Compare the two startup histories and report the decision
+- [x] 1. Compare the two startup histories and report the decision
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `NFR1`, `C1`
   - Design: Architecture (Startup trace, Filter comparison, Decision record), Verification Plan
   - In `internal/agents/slim_startup_test.go`, drive a successful A, B batch through `cli.Main`. Match the two ordered runs to distinct on-disk reservations and completed launch-only subscriptions on the selected Core. Check the returned addresses against the fake. Exclude control and watcher traffic.
@@ -24,7 +24,7 @@ Add only the two test files named in the design. Keep all cases mandatory. Use p
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "NFR1", "C1"]
       timeout: 5m
 
-- [ ] 2. Exercise the second worker's startup and recovery through the command entry point
+- [x] 2. Exercise the second worker's startup and recovery through the command entry point
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `NFR1`
   - Design: Verification Plan (Command cases), Failure Modes And Tradeoffs
   - Extend the same file. Disable automatic status, report A idle explicitly, omit B's role argument and enable C after B in failure cases. Check attempted operations as well as accepted ones. Never infer ordering from a delay.
@@ -50,7 +50,7 @@ Add only the two test files named in the design. Keep all cases mandatory. Use p
       covers: ["R2.AC4", "NFR1"]
       timeout: 5m
 
-- [ ] 3. Verify recovery after a real pipe disconnect in a scratch round
+- [x] 3. Verify recovery after a real pipe disconnect in a scratch round
   - Requirements: `R2.AC4`, `R2.AC5`, `NFR1`, `C1`
   - Design: Verification Plan (Compiled disconnect), Failure Modes And Tradeoffs
   - In `internal/cli/slim_startup_test.go`, follow the verify-factory round lifecycle recipe. Launch a private guarded fixture, require `doctor=OK` and empty state, and use `exec` for each compiled CLI command. Pause `agents up` before B's run with A ready and B reserved. Set working, release, then require B bound and its subscription PID live before dropping the stream.
