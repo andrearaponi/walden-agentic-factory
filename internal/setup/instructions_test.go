@@ -112,6 +112,10 @@ func TestInstructionsHandoffGuidance(t *testing.T) {
 			"Reset a worker's context between items as PLAN.md says",
 			"A screen or turn end never closes a step",
 		},
+		"references/running.md": {
+			"Read the current item board once with `bin/factory show <item>`",
+			"The command renders from the log even if the board file is stale",
+		},
 		"assets/factory/PLAN.md": {
 			"Read the current board once with `bin/factory show <item>`",
 			"Read it again after a handover or an event that changes the item",
