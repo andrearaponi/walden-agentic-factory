@@ -145,16 +145,14 @@ func (c *Core) transact(ctx context.Context, q Request, action func() error) err
 }
 
 func (c *Core) Open(ctx context.Context, o herdr.OpenOptions) (herdr.Session, error) {
+	s := &connection{c: c, closed: make(chan struct{})}
 	err := c.transact(ctx, Request{Method: "hello", Open: o}, func() error {
-		if o.CoreID != "" && o.CoreID != c.id {
-			return herdr.ErrWrongCore
-		}
-		return nil
+		return s.Require(o.CoreID, o.Required)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &connection{c: c, closed: make(chan struct{})}, nil
+	return s, nil
 }
 
 type connection struct {
@@ -167,6 +165,19 @@ type connection struct {
 
 func (s *connection) CoreID() string { return s.c.id }
 func (s *connection) Close()         { s.once.Do(func() { close(s.closed) }) }
+
+func (s *connection) Require(coreID string, methods []string) error {
+	if coreID != "" && s.CoreID() != coreID {
+		return herdr.ErrWrongCore
+	}
+	available := herdr.StartupMethods()
+	for _, method := range methods {
+		if !slices.Contains(available, method) {
+			return herdr.ErrIncompatible
+		}
+	}
+	return nil
+}
 
 func (s *connection) call(ctx context.Context, q Request, action func() error) error {
 	select {
