@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T20:05:32Z
-last_modified: 2026-12-20T20:05:32Z
+last_modified: 2026-12-20T20:13:18Z
 approved_fingerprint: sha256:c4c19b6a5986c1b009e2749b9de69c6accc611dd42c8ffebfbec053f7ba53c2e
 source_design_approved_at: 2026-12-20T19:50:34Z
 source_design_fingerprint: sha256:15f2106c3cfdb67667ce345790f21a531d236d19421d0600afdfbb0332120aa4
@@ -14,7 +14,7 @@ Keep the existing tests and proof plans intact. Put new checks in `slim_lifecycl
 
 Use the existing isolated test environment, private temporary folders, fake Core, synthetic sessions and silent notifiers. Set the endpoint, SDK switch, timeout and metadata capture explicitly with `t.Setenv`. Never rely on ambient stdin, an installed command or a prebuilt executable. Bound setup, observations and teardown separately in each case. Register cleanup before releasing gates. On failure release blocked writers, stop only identified fixtures, wait for test-owned children and check for survivors. Use wall time only as a fail-safe, not a pass threshold. Give the controlled writers a longer fail-safe than the return check. A writer that exits on its own does not count as a release. Mark test duration literals with `// clock-bound`.
 
-- [ ] 1. Replace both process loops and test each adapter against real process groups
+- [x] 1. Replace both process loops and test each adapter against real process groups
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `NFR1`, `NFR2`, `C1`, `C2`
   - Design: Architecture (One owner for a short-lived process, Caller policy), Verification Plan (Process controls, G1–G4), Simplicity And Elegance Review
   - Implement `internal/boundedexec/run.go` and use it from `internal/agents/telemetry.go` and `internal/closing/telemetry.go`. Keep argument construction, diagnostic literals and policy at the call sites. No change to watcher or daemon control. Inspect the production diff as well as the import check: both adapters must call the same runner, neither may retain a second wait, pipe or kill loop. Check partial setup and start cleanup, one direct wait, the common 50 ms read deadline and fallback close, reader joins, and nil discarded stdout without a hidden copy.
@@ -29,7 +29,7 @@ Use the existing isolated test environment, private temporary folders, fake Core
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R1.AC4", "NFR1", "NFR2", "C1", "C2"]
       timeout: 10m
 
-- [ ] 2. Check the default hand-off from a live team start
+- [x] 2. Check the default hand-off from a live team start
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R1.AC2`, `R1.AC3`
   - Design: Architecture (Contract review and boundaries, Caller policy), Verification Plan (Caller checks, G5)
   - In `internal/agents` use `Up` with the fake Core, no `StartServe` override and a round path with spaces. Run the parent in an isolated subprocess with readable sentinel stdin. In both telemetry modes check a single receipt from the actual stand-in after the last roster line in one append-only transcript. Check EOF rather than a read error or the sentinel, selected Core, inherited test value and the four separate arguments `serve`, `--detach`, `--factory`, absolute round path. Check the original output separately, including multiline relay with CRLF and a stand-in returning `serve: already running (pid unknown)`. Do not change a real watcher's PID file. Require no receipt on dry run, refusal, partial batch, add, list or remove. Retain the existing override, launch-lock, authorization and watcher-identity check.
@@ -40,7 +40,7 @@ Use the existing isolated test environment, private temporary folders, fake Core
       covers: ["R2.AC1", "R2.AC2", "R2.AC3", "R1.AC2", "R1.AC3"]
       timeout: 5m
 
-- [ ] 3. Check shutdown order and warning isolation at close
+- [x] 3. Check shutdown order and warning isolation at close
   - Requirements: `R2.AC4`, `R2.AC5`, `R2.AC6`, `R1.AC2`, `R1.AC3`
   - Design: Architecture (Contract review and boundaries, Caller policy), Verification Plan (Caller checks, G6)
   - In `internal/closing` drive `Run` using the R6 fixtures. Cross enabled and disabled with an independently held or absent daemon lock. Require exactly one `telemetry stop` only with the lock and one `telemetry export --final` only when enabled. Keep the real watcher test: both locks released before the daemon decision, no redundant stop, final export and collector receipt when enabled.
@@ -56,7 +56,7 @@ Use the existing isolated test environment, private temporary folders, fake Core
       covers: ["R2.AC4", "R2.AC5"]
       timeout: 5m
 
-- [ ] 4. Follow the watcher from the compiled hand-off to final export
+- [x] 4. Follow the watcher from the compiled hand-off to final export
   - Requirements: `R2.AC2`, `R2.AC5`, `C1`
   - Design: Verification Plan (Compiled round), Architecture (Contract review and boundaries)
   - In `internal/cli` follow verify-factory's round-lifecycle and telemetry-export recipes. Use fresh physical paths with spaces, unique prefixes and private homes, locks, sessions and fake tools. Use launch, doctor, exec and cleanup as in `slim_startup_test.go`. Verify build identity and `doctor=OK` before driving. Check empty registration and no service initially. Do not edit the tree or replace the built binary. Use default-off and separately a synthetic loopback collector with `--allow-loopback-otel`. Cover fresh start and reuse via prior `serve --detach` in a fresh round.
