@@ -120,14 +120,6 @@ func TestSlimReviewDiagnostics(t *testing.T) {
 			"separate worktree and actual branch with `worktree add ... --base <sha>`",
 			"`--kind reproduce-first --scope diagnostic-only`", "source pointing to authorization, actual worktree and branch, the same `--base <sha>` and no feature",
 			"Verify HEAD before dispatch", "Never reopen integrated work",
-			"only `paused_since` non-null with outstanding `round.hold` calls for `resume` and interrupted-work handover",
-			"On an open unheld round do not resume; never restart a closed round",
-			"A Resume prompt or worker PAUSED is not a round hold",
-			"Check boards, Handover, last assignment and closing line against roster for each item and active round step",
-			"Respect BLOCKED until resolved; resume authorized PAUSED work from handover",
-			"For every registered working holder preserve its active assignment and wait, including implementers after usage limits: no reset or prompt",
-			"Investigate uncertain status or delivery through board and inbox",
-			"Recover only confirmed loss or a confirmed free interrupted holder with no closing line or pending delivery; check surviving writers and refresh board before assigning once",
 			"Collect results before waiting and after wake", "match item, assignment, holder and full revision, including earlier completions",
 			"Report each distinct outcome and hash once; missing or mismatched evidence stays outstanding",
 			"Idle warnings alone never reopen diagnostics")
@@ -138,7 +130,42 @@ func TestSlimReviewDiagnostics(t *testing.T) {
 		reviewClauses(t, text, "Verify the pinned revision before the read-only check", "Record check, evidence, outcome or cause, confidence and limits against each full revision", "A failed launch is not success; inability to check uses `bin/factory blocked`", "--step reproduction --commit <sha> --file <record>", "commits per repository", "closes reproduction only, not the item")
 	}
 	o := reviewText(t, dir, "roles/orchestrator.md")
+	recovery := reviewSection(t, o, "## Hold and resume", "")
+	reviewClauses(t, recovery,
+		"only `paused_since` non-null with outstanding `round.hold` calls for `resume` and interrupted-work handover",
+		"On an open unheld round do not resume; never restart a closed round",
+		"A Resume prompt or worker PAUSED is not a round hold",
+		"Check boards, Handover, last assignment and closing line against roster for each item and active round step",
+		"Respect BLOCKED until resolved; resume authorized PAUSED work from handover",
+		"For every registered working holder preserve its active assignment and wait, including implementers after usage limits: no reset or prompt",
+		"Investigate uncertain status or delivery through board and inbox",
+		"Recover only confirmed loss or a confirmed free interrupted holder with no closing line or pending delivery; check surviving writers and refresh board before assigning once")
+	wait := reviewSection(t, o, "## Talking to the agents", "## Pipeline")
+	reviewClauses(t, wait, "until every product item is ready and standalone diagnostics are reported, or all remaining work waits on the operator")
+	plan := reviewText(t, dir, "PLAN.md")
+	planRecovery := reviewSection(t, plan, "**Hold and resume.**", "### On Claude Code")
+	reviewClauses(t, planRecovery,
+		"Recovery follows the orchestrator role's \"Hold and resume\", not blanket reassignment",
+		"In `status --json`, resume requires non-null `paused_since` and outstanding `round.hold`; a prompt or worker PAUSED is insufficient",
+		"Never resume an unheld round or restart a closed one",
+		"Compare each item and active round step's board, Handover, assignment and closing line with the roster",
+		"Preserve registered working holders, including after usage limits: wait without reset or prompt",
+		"Completed work is not redispatched; products continue, reported diagnostics need no holder",
+		"Keep BLOCKED pending; authorized PAUSED work uses its handover",
+		"Investigate uncertain status/delivery via board and inbox",
+		"Recovery requires confirmed loss or a free interrupted holder without a closing line or pending delivery; check surviving writers and refresh the board before one assignment",
+		"On loss record board, Walden and Git progress before replacement")
+	goal := reviewSection(t, plan, "## Goal", "An item is **ready**")
+	reviewClauses(t, goal, "product items ready or delivered as agreed; standalone diagnostic results accounted for separately", "Pending diagnostics stay outstanding or wait on the operator; their reports are not product readiness")
+	integration := reviewSection(t, plan, "## Integration and delivery", "")
+	reviewClauses(t, integration, "count readiness for product items only, and account for standalone diagnostics separately; never merge or deliver them from a report")
 	reviewClauses(t, o, "When it already lists items, add nothing again: check recovery", "not queue setup", "Continue from boards, not Start step 4", "Completed steps need no redispatch; product work continues its pipeline, reported standalone diagnostics need no holder")
 	guide := reviewSection(t, reviewText(t, repoRoot(t), "references/running.md"), "## 10. Stopping and resuming", "## 11. Telemetry")
-	reviewClauses(t, guide, "not assigning every open step again", "only `paused_since` non-null with outstanding `round.hold` calls for `resume`", "including implementers after usage limits; no reset or prompt", "it needs no holder and no redispatch", "Only plan authorization AND matching `diagnostic-only` scope AND a verified result permit reporting once and ending dispatch, not readiness, integration or delivery", "Ordinary reproduce-first product items go to specification", "close retains its own worktree and underscore worktrees, including `_main` and `_integration`", "Drop needs an authorizing decision or answered question; silence never permits it")
+	reviewReject(t, guide, "assigns each open step again", "`assign` its step again to its holder", "Assign each open step again to its holder", "Reassign every open step", "Always run resume")
+	reviewClauses(t, guide,
+		"Preserve every registered working holder's active assignment, including implementers after usage limits; no reset or prompt",
+		"On an open unheld round do not resume; never restart a closed round",
+		"Recover only confirmed loss or a confirmed free interrupted holder with no closing line or pending delivery; check surviving writers and refresh board before assigning once",
+		"Report each distinct outcome and hash once; missing or mismatched evidence stays outstanding",
+		"not assigning every open step again", "only `paused_since` non-null with outstanding `round.hold` calls for `resume`", "including implementers after usage limits; no reset or prompt", "it needs no holder and no redispatch", "Only plan authorization AND matching `diagnostic-only` scope AND a verified result permit reporting once and ending dispatch, not readiness, integration or delivery", "Ordinary reproduce-first product items go to specification", "close retains its own worktree and underscore worktrees, including `_main` and `_integration`", "Drop needs an authorizing decision or answered question; silence never permits it")
 }

@@ -124,10 +124,11 @@ role=(R/'roles/reviewer.md').read_text()
 example=re.search(r'`(\{"round": 1, "on": "code".*?\})`',role).group(1)
 expected=json.loads((ROOT/'expected.json').read_text())
 observations={}; heads=[]; submitted=[]
+probe_dir=S/'probe-stores'; probe_dir.mkdir()
 for index,case in enumerate(CASES):
     shutil.copyfile(ROOT/(case+'.json'),tree/'config.json')
     git(tree,'add','.'); git(tree,'commit','-m','test: '+case); head=git(tree,'rev-parse','HEAD'); heads.append(head)
-    obs=probe(case,E,app=tree/'app.py',config=tree/'config.json'); observations[case]=obs
+    obs=probe(case,probe_dir,app=tree/'app.py',config=tree/'config.json'); observations[case]=obs
     assert obs['reject']['discrepancies']==expected[case]
     if index==3: continue
     assign('P','implementer','implementation' if index==0 else 'fixes')

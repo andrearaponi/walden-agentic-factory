@@ -12,6 +12,24 @@ check_pin()
 PY
 root=$(mktemp -d "${TMPDIR:-/tmp}/slim-review.XXXXXX")
 evidence=${SLIM_REVIEW_EVIDENCE:-$root/evidence}
+cleanup_test_root() {
+ status=$?
+ # The managed session owns services; never delete a scratch it failed to clean.
+ if [ ! -e "$root/scratch" ]; then
+  if [ -z "${SLIM_REVIEW_EVIDENCE:-}" ]; then
+   if [ "$status" -ne 0 ] && [ -f "$evidence/drive.txt" ]; then
+    printf '%s\n' 'Failed scratch driver output:' >&2
+    head -n 80 "$evidence/drive.txt" >&2
+   fi
+   find "$root" -type f -print
+   rm -rf "$root"
+  else
+   rmdir "$root"
+  fi
+ fi
+ return "$status"
+}
+trap cleanup_test_root EXIT
 "$repo/.agents/skills/verify-factory/scripts/verify-factory.sh" session \
  --worktree "${SLIM_REVIEW_TARGET:-$repo}" --scratch "$root/scratch" \
  --evidence "$evidence" --prefix "sr$$" --with-repo \
