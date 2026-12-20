@@ -10,6 +10,17 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 )
 
+// LastResumeSeq is zero until the first resume in this history.
+func LastResumeSeq(events []board.Event) int64 {
+	var last int64
+	for _, e := range events {
+		if e.Type == "round.resume" && e.Seq > last {
+			last = e.Seq
+		}
+	}
+	return last
+}
+
 // FreeSpell preserves the consumer's spell (including its identity) only
 // across observations of the same free occurrence on the same launch.
 func FreeSpell[T any](spell *T, previous, next herdr.Observation) *T {

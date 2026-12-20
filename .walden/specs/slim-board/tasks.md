@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T19:00:32Z
-last_modified: 2026-12-20T19:00:32Z
+last_modified: 2026-12-20T19:10:26Z
 approved_fingerprint: sha256:521fdc1a09a428817906048754a06fda062a8ba5342bac0a242d23f6aa542833
 source_design_approved_at: 2026-12-20T18:51:09Z
 source_design_fingerprint: sha256:6eda63d2167b61778cdc20c88c0e93fb48e871277654af5b6d087e941e215222
@@ -14,7 +14,7 @@ Add the named tests with their changes. Never skip a case. Use isolated fixtures
 
 ## Tasks
 
-- [ ] 1. Read a revision once and keep its file identity valid until invalidation
+- [x] 1. Read a revision once and keep its file identity valid until invalidation
   - Requirements: `R1.AC4`, `C1`, `C2`
   - Design: Architecture (One revision per running command), Failure Modes And Tradeoffs, Verification Plan (Replacement and cleanup)
   - Notes: Add the reader in `internal/eventlog/poll.go`. Reuse `parse` and its fold, not a sequence-only key. Keep writes and ordinary `Log.Read` unchanged. In `TestSlimBoardRevision` check the returned events and state against worked histories after an initial absence, creation, repeat hit, cut tail, completion, truncation, removal, return, rename-over and unlink followed by recreation with no intervening poll. For both replacements verify equal length, mtime and last sequence but different recipients before checking the first new result. Change the path between open and read using the opener wrapper: a poll that sees the old file must see the new one on the next check. Observe the actual handles with `Stat` as in Replacement and cleanup, including the live handle after unlink, closure before reopening, fault disposal, forced refresh and repeated shutdown. Require no snapshot on stat/read/parse failure, and a fresh read after repair even at the last good stamp.
@@ -23,7 +23,7 @@ Add the named tests with their changes. Never skip a case. Use isolated fixtures
       expect_output: "--- PASS: TestSlimBoardRevision ("
       covers: ["R1.AC4"]
 
-- [ ] 2. Reuse wait selections and resume facts without authorizing delivery from a hint
+- [x] 2. Reuse wait selections and resume facts without authorizing delivery from a hint
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `NFR1`, `NFR2`, `C1`, `C2`
   - Design: Architecture (Wait selection, Service and live decisions), Verification Plan (Work counts, Ordering controls)
   - Notes: After 1, wire `internal/wait/run.go` and share `watch.LastResumeSeq` via `internal/watch/rules.go` and `internal/serve/watch.go`. Close on every return including failed `begin`. Keep the cursor peek, actor lock and forced path read. In `TestSlimBoardWaitWake` run five fresh CLI waits with a silent Core after initial observation. Establish several completed idle ticks, an unrelated append and a cut eligible line with no delivery. Finish it just after a new tick is armed. Require the exact new event once on stdout, exit 0 and the right cursor by one advance of 200 ms in all five runs, without advancing to another tick. Compare with the literal bound, not `logEvery`. Also replace equal-size/mtime histories between ticks so an ineligible event becomes eligible, and check an answer routed by a question before the cursor.
@@ -46,7 +46,7 @@ Add the named tests with their changes. Never skip a case. Use isolated fixtures
       covers: ["R1.AC1", "R1.AC2", "NFR1"]
       timeout: 15m
 
-- [ ] 3. Refresh service facts only on reload and keep live watches running independently
+- [x] 3. Refresh service facts only on reload and keep live watches running independently
   - Requirements: `R1.AC2`, `R1.AC3`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC4`, `R2.AC5`, `NFR1`, `NFR2`, `C1`, `C2`
   - Design: Architecture (Service and live decisions), Failure Modes And Tradeoffs, Verification Plan (Work counts, Ordering controls)
   - Notes: After 2, replace the poller in `internal/serve/run.go`, keeping `Due` and the last live check outside the reuse decision. Extend the same counts script for `SLIM_BOARD_LOOP=serve` (default without a selector: run both groups). Use the command from 2 with `-coverpkg=./internal/serve,./internal/watch,./internal/round` and package `./internal/serve`. Run `TestSlimBoardServeIdle` (no resume, no open request) and `TestSlimBoardServeIdleResume` (resume, open request) separately with nonempty histories. Drive real `serve.Run` through at least three tick checks and two heartbeats separately, using loop completion and timer barriers before stopping. Count shared `LastResumeSeq` and `round.OpenMerges` entries and ranges over the history, not the range over items. Emit the serve PASS only after both profiles pass.
@@ -64,7 +64,7 @@ Add the named tests with their changes. Never skip a case. Use isolated fixtures
       covers: ["R1.AC2", "R1.AC3", "NFR1"]
       timeout: 15m
 
-- [ ] 4. Make closed Attention consistent with Pending in both formats and in the stalls table
+- [x] 4. Make closed Attention consistent with Pending in both formats and in the stalls table
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `C3`, `C4`
   - Design: Architecture (Closed-round advice, Merge order), Verification Plan (Status precedence)
   - Notes: Share one closure observation in `internal/status/status.go` and `internal/status/pending.go`. In `TestSlimBoardStatus` render text and parse format 1 JSON from actual reads. Compare exact Attention entries with literal expectations, the 13 keys, assistant Pending section, audience filtering and unchanged log and cursor bytes and mtimes. Test both closure sources, idle with one queued item and zero or mixed-audience blockers (total count), absence, directory marker, working agent, no items and unavailable Core. Open controls keep the prompt or blocker count. Check a hold at 11:30 local with a quiet commit and idle team before and after adding a regular marker. Require the resume pointer only before, then exactly `round closed: the factory is paused since 2026-12-09 11:30`, unchanged `paused_since`, closed Pending and neither quiet nor stall lines. Repeat without items and without Core. A folded close after hold clears the timestamp.
@@ -74,7 +74,7 @@ Add the named tests with their changes. Never skip a case. Use isolated fixtures
       expect_output: "--- PASS: TestSlimBoardStatus ("
       covers: ["R3.AC1", "R3.AC2", "R3.AC3", "C3", "C4"]
 
-- [ ] 5. Prove delivery and both closing paths with the built CLI
+- [x] 5. Prove delivery and both closing paths with the built CLI
   - Requirements: `R1.AC6`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `C3`
   - Design: Verification Plan (CLI checkpoint, Status precedence), Architecture (Closed-round advice)
   - Notes: After 2–4 add `tests/slim-board-cli.test.sh` and a dedicated Bash drive script outside the `*.test.sh` glob. Follow the verify-factory round-lifecycle, pending-handoffs and serve-watches recipes. Run `.agents/skills/verify-factory/scripts/verify-factory.sh session --worktree . --scratch "$scratch" --prefix "$prefix" --evidence "$evidence" --with-repo --drive "$drive"` twice with distinct private scratch, prefix and evidence locations. Keep evidence outside scratch and the checkout. Use canonical paths, including one with spaces, private HOME, XDG, session and locks, scrubbed telemetry, inert tools and fake Core only. Do not change Git status during either run. Drive only via the helper's `exec`, using `--as orchestrator` for item and question creation. Save commands, exits, stdout, stderr, build metadata, doctor results, fake calls, serve PID, log, marker and status outputs. Surface failed steps before cleanup.
