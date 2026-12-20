@@ -2,7 +2,9 @@ package exectest
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/boundedexec"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 )
 
@@ -39,6 +42,8 @@ func Python(t *testing.T) string {
 
 func Cases(t *testing.T, limit time.Duration, capture bool, call Call) {
 	Environment(t, "")
+	t.Run("writers-started", func(t *testing.T) { checkWriters(t, capture, true) })
+	t.Run("writers-start-failed", func(t *testing.T) { checkWriters(t, capture, false) })
 	for _, scenario := range []string{"stdout-0", "stderr-0", "stdout-7", "stderr-7", "timeout", "cancel", "prefix-65536-0", "prefix-65537-0", "prefix-65536-7", "prefix-65537-7"} {
 		t.Run(scenario, func(t *testing.T) {
 			out, why := Drive(t, Python(t), t.TempDir(), scenario, limit, call)
@@ -64,6 +69,50 @@ func Cases(t *testing.T, limit time.Duration, capture bool, call Call) {
 				t.Fatalf("stdout %d bytes, reason %q; want %d bytes, %q", len(out), why, len(wantOut), wantWhy)
 			}
 		})
+	}
+}
+
+// Inspect the actual parent handles, not process-wide descriptor counts.
+// A bounded drain can hide a leaked writer even when every byte is correct.
+func checkWriters(t *testing.T, capture, start bool) {
+	program := filepath.Join(t.TempDir(), "helper")
+	if start {
+		if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(program)
+	check := func(name string, w io.Writer) {
+		f, ok := w.(*os.File)
+		if !ok || f == nil {
+			t.Errorf("missing %s pipe writer", name)
+		} else if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("parent %s writer not closed: Stat returned %v", name, err)
+			_ = f.Close()
+		}
+	}
+	checkParent := func() {
+		check("stderr", cmd.Stderr)
+		if capture {
+			check("stdout", cmd.Stdout)
+		}
+	}
+	armed := false
+	after := func(d time.Duration) <-chan time.Time {
+		armed = true
+		checkParent() // Start succeeded; the timer must not precede close.
+		return time.After(d)
+	}
+	r := boundedexec.Run(context.Background(), cmd, after, bound, boundedexec.StdoutMode(capture))
+	if start {
+		if !armed || r.Outcome != boundedexec.Completed || r.Err != nil {
+			t.Fatalf("expected successful start and wait, armed=%t result=%+v", armed, r)
+		}
+	} else {
+		if armed || r.Outcome != boundedexec.StartFailed || !errors.Is(r.Err, os.ErrNotExist) {
+			t.Fatalf("expected failed start, armed=%t result=%+v", armed, r)
+		}
+		checkParent()
 	}
 }
 
