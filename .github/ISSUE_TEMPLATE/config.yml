@@ -3,6 +3,6 @@ contact_links:
   - name: A problem with the walden CLI
     url: https://github.com/andrearaponi/walden/issues
     about: Specifications, gates, verify and the release check belong to Walden.
-  - name: A problem with Herdr
-    url: https://github.com/herdrdev/herdr/issues
-    about: Panes, the states of an agent and the herdr CLI belong to Herdr.
+  - name: A problem with Herdr Core
+    url: https://github.com/herdrdev/herdr-core/issues
+    about: Persistent terminals, status reports, and the hc CLI belong to Herdr Core.

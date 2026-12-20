@@ -30,8 +30,8 @@ body:
   - type: input
     id: tools
     attributes:
-      label: Herdr, Walden and the agent CLI
-      description: The output of `herdr --version` and of `walden version`, and the CLI of the agents with its version.
+      label: Herdr Core, Walden and the agent CLI
+      description: The output of `hc --version` and of `walden version`, and the CLI of the agents with its version.
   - type: input
     id: system
     attributes:

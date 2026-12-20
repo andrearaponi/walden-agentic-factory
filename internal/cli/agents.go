@@ -47,18 +47,19 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 }
 
 func init() {
-	register(agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand)
+	register(agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
+		agentsSendCommand, agentsReadCommand)
 }
 
 var agentsUpCommand = Command{
 	Path:    []string{"agents", "up"},
 	Usage:   "agents up [--dry-run] [--factory <folder>]",
-	Help:    "Start every enabled agent of team.tsv in Herdr panes.",
+	Help:    "Start each enabled agent of team.tsv in a Herdr Core terminal.",
 	Roles:   []string{assistant},
 	Example: `factory agents up --dry-run`,
 	Order:   390,
 	Flags: func(fs *flag.FlagSet) {
-		fs.Bool("dry-run", false, "print the Herdr commands without starting any agent")
+		fs.Bool("dry-run", false, "preview terminal names, folder and arguments without starting agents")
 	},
 	Args: [2]int{0, 0},
 	Run: func(c *Context) error {
@@ -78,7 +79,7 @@ var agentsAddCommand = Command{
 	Order:   400,
 	Flags: func(fs *flag.FlagSet) {
 		fs.String("like", "", "name of an existing agent in team.tsv to copy")
-		fs.Bool("dry-run", false, "print the Herdr command without starting the agent")
+		fs.Bool("dry-run", false, "preview the terminal name, folder and arguments without starting the agent")
 	},
 	Args: [2]int{1, 1},
 	Run: func(c *Context) error {
@@ -96,12 +97,12 @@ var agentsAddCommand = Command{
 var agentsRemoveCommand = Command{
 	Path:    []string{"agents", "remove"},
 	Usage:   "agents remove <name> [--force] [--factory <folder>]",
-	Help:    "Close an agent's recorded pane and disable its row in team.tsv.",
+	Help:    "Stop the verified terminal and disable the agent's row in team.tsv.",
 	Roles:   []string{assistant},
 	Example: `factory agents remove implementer3`,
 	Order:   410,
 	Flags: func(fs *flag.FlagSet) {
-		fs.Bool("force", false, "close the pane even if the agent is working")
+		fs.Bool("force", false, "stop a verified worker even while it is working")
 	},
 	Args: [2]int{1, 1},
 	Run: func(c *Context) error {
@@ -115,7 +116,7 @@ var agentsRemoveCommand = Command{
 var agentsListCommand = Command{
 	Path:    []string{"agents", "list"},
 	Usage:   "agents list [--factory <folder>]",
-	Help:    "List every row of team.tsv with its recorded pane and live Herdr state.",
+	Help:    "Show the registered addresses and live Core state of the team.",
 	Args:    [2]int{0, 0},
 	Roles:   []string{anyone},
 	Example: `factory agents list`,

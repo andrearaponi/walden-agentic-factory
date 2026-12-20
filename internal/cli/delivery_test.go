@@ -12,7 +12,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
 // integrateItem puts item id into phase integrated in repo using its worktree
@@ -35,7 +35,6 @@ func (f *fixture) integrateItem(id, repo, name string) string {
 func TestCommands_R2_AC11_DeliveryMergedOnlyAssistant(t *testing.T) {
 	f := newFixture(t)
 	head := f.integrateItem("A", "walden-factory", "event-log")
-	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p9"}}
 
 	for _, tc := range []struct {
 		pane, role string
@@ -53,7 +52,7 @@ func TestCommands_R2_AC11_DeliveryMergedOnlyAssistant(t *testing.T) {
 		}
 	}
 
-	r := f.refused("w9:p9", []string{"delivery", "merged", head}, "wf4-reviewer", "state/panes.tsv")
+	r := f.refused("w9:p9", []string{"delivery", "merged", head}, "identity")
 	if !strings.HasSuffix(r.stderr, "\nnext: factory --help\n") {
 		t.Errorf("foreign pane stderr:\n%s\nwant suffix next: factory --help", r.stderr)
 	}
@@ -210,6 +209,7 @@ func TestCommands_R14_AC2_DeliveryMergedPrintsDeliveredIDs(t *testing.T) {
 func TestCommands_R14_AC3_DeliveryMergedWrongHead(t *testing.T) {
 	f := newFixture(t)
 	head := f.integrateItem("A", "walden-factory", "event-log")
+	f.herdr.ResetCalls()
 	outPath := filepath.Join(t.TempDir(), "x")
 
 	for _, call := range [][]string{
@@ -400,14 +400,13 @@ func TestCommands_R10_AC6_DeliveryMergedNoPrompt(t *testing.T) {
 	f := newFixture(t)
 	head := f.integrateItem("A", "walden-factory", "event-log")
 	f.ok(noPane, "delivery", "merged", head)
-	if got := f.herdr.Sent(); len(got) != 0 {
+	if got := f.herdr.Accepted(); len(got) != 0 {
 		t.Fatalf("delivery merged sent Herdr prompts/notifications: %v", got)
 	}
 }
 
 func TestCommands_R12_AC2_DeliveryMerged(t *testing.T) {
 	f := newFixture(t)
-	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p9"}}
 	head := f.integrateItem("A", "walden-factory", "event-log")
 
 	for _, tc := range []struct {
@@ -530,7 +529,9 @@ func TestCommands_EndToEnd_DeliveryMerged(t *testing.T) {
 		}
 	}
 	writeFile(filepath.Join(factoryDir, "team.tsv"), fixtureTeam)
-	writeFile(filepath.Join(factoryDir, "state", "panes.tsv"), fixturePanes)
+	rt := herdrtest.Install(t)
+	team := herdrtest.RegisterTeam(t, factoryDir, nil)
+	rt.SeedTeam(t, team, "idle")
 	writeFile(filepath.Join(factoryDir, "factory.env"), "ROUND=\"wf-e2e-delivery\"\n")
 	writeFile(filepath.Join(factoryDir, "state", "origin"), "product: "+productDir+"\n")
 	writeFile(filepath.Join(factoryDir, "PLAN.md"), "# Plan\n\nFactory folder: `"+factoryDir+"`\n")
@@ -552,7 +553,12 @@ func TestCommands_EndToEnd_DeliveryMerged(t *testing.T) {
 		argv := append(append([]string(nil), args...), "--factory", factoryDir)
 		cmd := exec.Command(binPath, argv...)
 		cmd.Dir = otherCWD
-		cmd.Env = append(append([]string(nil), baseEnv...), "HERDR_PANE_ID="+pane)
+		cmd.Env = append(append([]string(nil), baseEnv...), "PATH="+os.Getenv("PATH"))
+		l := team.Register.Members[""]
+		if pane == pOrch {
+			l = team.Register.Members["wf-orchestrator"]
+		}
+		cmd.Env = append(cmd.Env, rt.Caller(l)...)
 		var outBuf, errBuf bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
 		if err := cmd.Run(); err != nil {

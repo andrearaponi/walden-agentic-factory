@@ -2,13 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,6 +50,7 @@ type running struct {
 	signals        chan os.Signal
 	done           chan struct{}
 	code           int
+	pulse          func()
 }
 
 // launch starts a call beside the test and returns at once.
@@ -58,12 +59,15 @@ func (f *fixture) launch(pane string, args ...string) *running {
 	if f.clock == nil {
 		f.clock = clocktest.New(fixtureNow)
 	}
-	f.t.Setenv("HERDR_PANE_ID", pane)
+	f.callerAt(pane)
 	f.t.Setenv("PATH", f.path)
 	r := &running{t: f.t, clock: f.clock, stdout: &buffer{}, stderr: &buffer{},
 		signals: make(chan os.Signal, 1), done: make(chan struct{})}
 	env := f.env(args, r.stdout, r.stderr)
 	env.Signals = r.signals
+	if args[0] == "wait" && (pane == pOrch || pane == noPane) {
+		r.pulse = func() { f.herdr.Publish(f.rig.Register.RoundID, herdr.Event{Kind: "heartbeat"}) }
+	}
 	go func() {
 		r.code = Main(env)
 		close(r.done)
@@ -93,6 +97,9 @@ func (f *fixture) start(pane string, args ...string) *running {
 	before := f.clock.Count(tick)
 	r := f.launch(pane, append([]string{"wait"}, args...)...)
 	r.ticked(before)
+	if r.pulse != nil {
+		r.ticked(before + 1)
+	}
 	return r
 }
 
@@ -129,6 +136,19 @@ func (r *running) ticked(before int) {
 // the wait has acted on it.
 func (r *running) advance(d time.Duration) {
 	r.t.Helper()
+	// Advance long business timers without simulating a dead connector.
+	for r.pulse != nil && d > 20*time.Second && !r.ended() { // clock-bound
+		before := r.clock.Count(tick)
+		r.clock.Advance(20 * time.Second) // clock-bound
+		r.ticked(before)
+		if r.ended() {
+			return
+		}
+		before = r.clock.Count(tick)
+		r.pulse()
+		r.ticked(before)
+		d -= 20 * time.Second // clock-bound
+	}
 	before := r.clock.Count(tick)
 	r.clock.Advance(d)
 	r.ticked(before)
@@ -157,9 +177,9 @@ func waiting(t *testing.T) *fixture {
 	f := newFixture(t)
 	f.zone = time.UTC
 	f.addItem("A", "event-log", "event-log", "walden-factory")
-	for name, pane := range map[string]string{orch: pOrch, "wf-spec": pSpec, "wf-implementer": pImpl,
+	for name := range map[string]string{orch: pOrch, "wf-spec": pSpec, "wf-implementer": pImpl,
 		"wf-reviewer": pRev, "wf-tester": pTester} {
-		f.herdr.Set(name, "working", 100, pane)
+		f.report(name, "working", 100)
 	}
 	return f
 }
@@ -264,41 +284,21 @@ func TestWait_R1_AC8_Wait(t *testing.T) {
 
 func TestWait_R3_AC1_StartWithEvents(t *testing.T) {
 	f := waiting(t)
-	f.write(f.at("state", "panes.tsv"), "wf-orchestrator\tw1:p1\tw1:t1\nwf-spec\tw1:p2\tw1:t1\n"+
-		"wf-implementer\tw1:p3\tw1:t1\nwf-reviewer\tw1:p4\tw1:t1\n")
 	f.done()
 	f.done()
 	f.clock = clocktest.New(fixtureNow)
 	r := f.launch(pOrch, "wait").result()
-	r.want(t, 0, "events #1..#6\n"+doneLine+"#6 12:00 wf-spec step.done A design\nfactory show A\n"+
-		"agents: wf-spec=working wf-implementer=working wf-reviewer=working\n", "")
-	calls := func() (got []string) {
-		for _, c := range f.herdr.Calls() {
-			got = append(got, c.Method+" "+strings.Join(c.Args, " "))
+	r.want(t, 0, "events #1..#6\n"+doneLine+"#6 12:00 wf-spec step.done A design\nfactory show A\n"+statuses("wf-spec", "not asked", "wf-implementer", "not asked", "wf-reviewer", "not asked", "wf-tester", "not asked"), "")
+	for _, q := range f.herdr.Calls() {
+		if q.Method == "terminal.get" && q.Address != pOrch || q.Method == "terminal.list" {
+			t.Fatalf("board read polled a worker: %v", q)
 		}
-		sort.Strings(got)
-		return got
 	}
-	want := []string{"agent get wf-implementer", "agent get wf-reviewer", "agent get wf-spec"}
-	if got := calls(); !reflect.DeepEqual(got, want) {
-		t.Errorf("calls %v", got)
-	}
-
-	// The assistant, from a pane without a row.
 	f.put(orch, "question.asked", "", map[string]any{"audience": "assistant", "blocking": false, "question": "a?"}, "")
 	f.put(orch, "question.asked", "", map[string]any{"audience": "assistant", "blocking": false, "question": "b?"}, "")
-	f.herdr = &herdrtest.Fake{}
-	for name, pane := range map[string]string{orch: pOrch, "wf-spec": pSpec, "wf-implementer": pImpl, "wf-reviewer": pRev} {
-		f.herdr.Set(name, "working", 100, pane)
-	}
-	r = f.launch("w9:p9", "wait").result()
+	r = f.launch(noPane, "wait").result()
 	if r.code != 0 || !equal(printed(r.stdout), []int64{7, 8}) {
-		t.Errorf("the assistant: %d %q %q", r.code, r.stdout, r.stderr)
-	}
-	want = []string{"agent get wf-implementer", "agent get wf-orchestrator", "agent get wf-reviewer",
-		"agent get wf-spec", "agent list "}
-	if got := calls(); !reflect.DeepEqual(got, want) {
-		t.Errorf("calls %v", got)
+		t.Fatalf("assistant: %+v", r)
 	}
 }
 
@@ -362,7 +362,7 @@ func TestWait_R3_AC4_Limit(t *testing.T) {
 	if got := f.bytesOf(f.cursorFile("wf-spec")); got != "2\n" {
 		t.Errorf("the cursor holds %q", got)
 	}
-	if calls := f.herdr.Calls(); len(calls) != 0 {
+	if calls := f.herdr.Calls(); len(calls) != 2 || calls[1].Method != "terminal.get" || calls[1].Address != pSpec {
 		t.Errorf("a wait of a spec agent called %v", calls)
 	}
 }
@@ -456,9 +456,8 @@ func TestWait_R10_AC1_BadLine(t *testing.T) {
 
 func TestWait_R10_AC2_ForeignPane(t *testing.T) {
 	f := waiting(t)
-	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p9"}}
 	for _, command := range []string{"wait", "inbox"} {
-		f.refused("w9:p9", args(command), "wf4-reviewer", "state/panes.tsv")
+		f.refused("w9:p9", args(command), "identity")
 	}
 	if _, err := os.Stat(f.at("state", "cursors")); !os.IsNotExist(err) {
 		t.Errorf("state/cursors: %v", err)
@@ -523,19 +522,25 @@ func TestWait_NFR4_Reader(t *testing.T) {
 // paneOf is the pane of an agent of the fixture.
 var paneOf = map[string]string{orch: pOrch, "wf-spec": pSpec, "wf-implementer": pImpl, "wf-reviewer": pRev, "wf-tester": pTester}
 
-// listening returns once the running wait waits for a change of an agent.
-func (f *fixture) listening(name string) {
-	f.t.Helper()
-	until(f.t, "a call that waits on "+name, func() bool { return f.herdr.Blocked(name) })
+// One created or status event per transition; the board timer is rearmed
+// only after the wait has applied the event and evaluated all measures.
+func (f *fixture) report(name, status string, ms int64) {
+	rec := f.rig.Records[name]
+	rec.Status = status
+	rec.StatusMS = uint64(ms)
+	f.herdr.Set(rec)
 }
-
-// becomes changes the status of an agent during a wait, and returns once the
-// wait has that answer.
-func (f *fixture) becomes(w *running, name, status string, change int64) {
+func (f *fixture) finish(name string) {
+	rec := f.rig.Records[name]
+	rec.State = "finished"
+	rec.FinishedMS = 1001
+	f.herdr.Set(rec)
+}
+func (f *fixture) becomes(w *running, name, status string, ms int64) {
 	f.t.Helper()
-	f.listening(name)
-	f.herdr.Set(name, status, change, paneOf[name])
-	until(f.t, "the wait to take the change of "+name, func() bool { return w.ended() || f.herdr.Blocked(name) })
+	before := w.clock.Count(tick)
+	f.report(name, status, ms)
+	w.ticked(before)
 }
 
 // statuses is the line of the statuses of a wait of the orchestrator, every
@@ -597,7 +602,7 @@ func held(t *testing.T) *fixture {
 	t.Helper()
 	f := waiting(t)
 	f.assignedAt(clockTime(20, 41), "A", "wf-spec", "design")
-	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	f.report("wf-spec", "idle", 300)
 	f.clock = clocktest.New(clockTime(20, 50))
 	return f
 }
@@ -633,25 +638,19 @@ func TestWait_R4_AC2_Gone(t *testing.T) {
 	t.Run("not found during a wait", func(t *testing.T) {
 		f := waiting(t)
 		w := f.start(pOrch)
-		f.listening("wf-reviewer")
-		f.herdr.NotFound("wf-reviewer")
+
+		f.finish("wf-reviewer")
 		w.result().want(t, 0, gone, "")
 	})
 	t.Run("not found at the start", func(t *testing.T) {
 		f := waiting(t)
-		f.herdr.NotFound("wf-reviewer")
+		f.finish("wf-reviewer")
 		f.launch(pOrch, "wait").result().want(t, 0, gone, "")
 	})
-	t.Run("in another pane", func(t *testing.T) {
-		f := waiting(t)
-		f.herdr.Set("wf-reviewer", "working", 100, "w9:p9")
-		f.launch(pOrch, "wait").result().want(t, 0, gone, "")
-	})
-	t.Run("moved during a wait", func(t *testing.T) {
+	t.Run("restarted root", func(t *testing.T) {
 		f := waiting(t)
 		w := f.start(pOrch)
-		f.listening("wf-reviewer")
-		f.herdr.Set("wf-reviewer", "idle", 101, "w9:p9")
+		f.herdr.Publish(f.rig.Register.RoundID, herdr.Event{Kind: "restarted", Seq: 1000, Address: pRev})
 		w.result().want(t, 0, gone, "")
 	})
 }
@@ -665,7 +664,7 @@ func TestWait_R4_AC3_Stall(t *testing.T) {
 	f := waiting(t)
 	f.zone = zone
 	f.assignedAt(assigned, "A", "wf-spec", "design")
-	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	f.report("wf-spec", "idle", 300)
 	f.clock = clocktest.New(clockTime(15, 0))
 	w := f.start(pOrch)
 	reportsAt(w, clockTime(15, 20), stalled)
@@ -673,7 +672,7 @@ func TestWait_R4_AC3_Stall(t *testing.T) {
 
 func TestWait_R4_AC4_NoOpenStep(t *testing.T) {
 	f := held(t)
-	f.herdr.Set("wf-implementer", "idle", 301, pImpl)
+	f.report("wf-implementer", "idle", 301)
 	f.put("wf-spec", "step.blocked", "A", map[string]any{"step": "design", "reason": "x"}, "")
 	f.ok(pOrch, "inbox")
 	f.quiet(pOrch)
@@ -692,13 +691,13 @@ func TestWait_R4_AC5_Wait(t *testing.T) {
 func TestWait_R4_AC6_OncePerChange(t *testing.T) {
 	t.Run("blocked", func(t *testing.T) {
 		f := waiting(t)
-		f.herdr.Set("wf-spec", "blocked", 410, pSpec)
+		f.report("wf-spec", "blocked", 410)
 		first := f.launch(pOrch, "wait").result()
 		if !reflect.DeepEqual(reportsOf(first.stdout), []string{"agent wf-spec: blocked"}) {
 			t.Fatalf("%q", first.stdout)
 		}
 		f.quiet(pOrch)
-		f.herdr.Set("wf-spec", "blocked", 412, pSpec)
+		f.report("wf-spec", "blocked", 412)
 		third := f.launch(pOrch, "wait").result()
 		if !reflect.DeepEqual(reportsOf(third.stdout), []string{"agent wf-spec: blocked"}) {
 			t.Fatalf("%q", third.stdout)
@@ -722,36 +721,6 @@ func TestWait_R4_AC7_StallOption(t *testing.T) {
 	f.wrong(pSpec, args("wait --stall 3"), "--stall", "usage: factory wait")
 }
 
-func TestWait_R4_AC8_TwoCalls(t *testing.T) {
-	f := waiting(t)
-	f.write(f.at("state", "panes.tsv"), "wf-orchestrator\tw1:p1\tw1:t1\nwf-spec\tw1:p2\tw1:t1\n"+
-		"wf-implementer\tw1:p3\tw1:t1\nwf-reviewer\tw1:p4\tw1:t1\n")
-	w := f.start(pOrch)
-	names := []string{"wf-spec", "wf-implementer", "wf-reviewer"}
-	for _, name := range names {
-		f.listening(name)
-	}
-	for range [59]int{} {
-		w.advance(time.Minute) // clock-bound
-	}
-	w.goesOn()
-	w.clock.Advance(time.Minute) // clock-bound
-	w.result()
-	for _, name := range names {
-		calls := f.herdr.About(name)
-		if len(calls) != 2 || calls[0].Method != "agent get" || calls[1].Method != "agent wait" {
-			t.Errorf("%s: %v", name, calls)
-		}
-		want := []string{name, "idle", "blocked", "done", "unknown"}
-		if len(calls) == 2 && !reflect.DeepEqual(calls[1].Args, want) {
-			t.Errorf("%s waits for %v", name, calls[1].Args)
-		}
-	}
-	if all := f.herdr.Calls(); len(all) != 6 {
-		t.Errorf("calls %v", all)
-	}
-}
-
 func TestWait_R4_AC9_SpellAcrossWaits(t *testing.T) {
 	for change, due := range map[int64]time.Time{300: clockTime(21, 10), 302: clockTime(21, 13)} {
 		t.Run(strconv.FormatInt(change, 10), func(t *testing.T) {
@@ -764,7 +733,7 @@ func TestWait_R4_AC9_SpellAcrossWaits(t *testing.T) {
 				t.Fatalf("the first wait: %q %q", r.stdout, r.stderr)
 			}
 			f.clock = clocktest.New(clockTime(20, 53))
-			f.herdr.Set("wf-spec", "idle", change, pSpec)
+			f.report("wf-spec", "idle", change)
 			reportsAt(f.start(pOrch), due, stalled)
 		})
 	}
@@ -776,7 +745,7 @@ func TestWait_R4_AC10_TwoSteps(t *testing.T) {
 	f.addItem("C", "board-views", "board-views", "walden-factory")
 	f.assignedAt(clockTime(20, 30), "B", "wf-spec", "design")
 	f.assignedAt(clockTime(20, 40), "C", "wf-spec", "requirements")
-	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	f.report("wf-spec", "idle", 300)
 	f.clock = clocktest.New(clockTime(20, 50))
 	reportsAt(f.start(pOrch), clockTime(21, 10),
 		"agent wf-spec: free for 20 min, holds B design since 20:30",
@@ -808,7 +777,7 @@ func TestWait_R4_AC11_Unknown(t *testing.T) {
 
 func TestWait_R4_AC12_BadWatchState(t *testing.T) {
 	f := waiting(t)
-	f.herdr.Set("wf-spec", "blocked", 410, pSpec)
+	f.report("wf-spec", "blocked", 410)
 	f.launch(pOrch, "wait").result()
 	f.write(f.at("state", "cursors", orch+".watch"), "{{")
 	r := f.launch(pOrch, "wait").result()
@@ -818,7 +787,7 @@ func TestWait_R4_AC12_BadWatchState(t *testing.T) {
 	if !strings.Contains(r.stderr, "state/cursors/wf-orchestrator.watch") {
 		t.Errorf("the warning: %q", r.stderr)
 	}
-	f.herdr.Set("wf-spec", "working", 411, pSpec)
+	f.report("wf-spec", "working", 411)
 	w := f.start(pOrch, "--limit", "60")
 	w.advance(time.Minute) // clock-bound
 	if r := w.result(); r.stderr != "" {
@@ -828,72 +797,28 @@ func TestWait_R4_AC12_BadWatchState(t *testing.T) {
 
 func TestWait_R4_AC13_GoneOncePerPlace(t *testing.T) {
 	f := waiting(t)
-	gone := []string{"agent wf-reviewer: gone"}
-	reported := func() {
-		t.Helper()
-		if r := f.launch(pOrch, "wait").result(); !reflect.DeepEqual(reportsOf(r.stdout), gone) {
-			t.Fatalf("%q %q", r.stdout, r.stderr)
+	expect := func() {
+		r := f.launch(pOrch, "wait").result()
+		if !reflect.DeepEqual(reportsOf(r.stdout), []string{"agent wf-reviewer: gone"}) {
+			t.Fatalf("gone: %+v", r)
 		}
 	}
-	calls := func(want ...string) {
-		t.Helper()
-		var got []string
-		for _, c := range f.herdr.About("wf-reviewer") {
-			got = append(got, c.Method)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("calls about wf-reviewer: %v, want %v", got, want)
-		}
-		f.forget()
+	f.finish("wf-reviewer")
+	expect()
+	f.quiet(pOrch)
+	// A new registration has its own loss even if there was no intervening wait.
+	if err := f.rig.Register.Retire("wf-reviewer", 120); err != nil {
+		t.Fatal(err)
 	}
-
-	f.herdr.NotFound("wf-reviewer")
-	reported()
-	f.forget()
-	f.herdr.NotFound("wf-reviewer")
+	f.addWorker("wf-reviewer", "reviewer", "claude", "t8")
+	f.finish("wf-reviewer")
+	expect()
 	f.quiet(pOrch)
-	calls("agent get")
-
-	// Found in its pane again, then gone again: a new report.
-	f.herdr.Set("wf-reviewer", "working", 101, pRev)
-	f.quiet(pOrch)
-	f.herdr.NotFound("wf-reviewer")
-	reported()
-
-	// Not found while a call waits for it: asked no more in that wait.
-	f.herdr.Set("wf-reviewer", "working", 102, pRev)
-	f.quiet(pOrch)
-	f.forget()
-	f.herdr.Set("wf-reviewer", "working", 102, pRev)
-	w := f.start(pOrch)
-	f.listening("wf-reviewer")
-	f.herdr.NotFound("wf-reviewer")
-	if r := w.result(); !reflect.DeepEqual(reportsOf(r.stdout), gone) {
-		t.Fatalf("%q %q", r.stdout, r.stderr)
-	}
-	calls("agent get", "agent wait")
-
-	// In another pane: once for each pane.
-	f.herdr.Set("wf-reviewer", "working", 500, "w9:p9")
-	reported()
-	f.herdr.Set("wf-reviewer", "working", 503, "w9:p9")
-	f.quiet(pOrch)
-	f.herdr.Set("wf-reviewer", "working", 504, "w9:p10")
-	reported()
-}
-
-// forget starts a fake Herdr anew, with every agent working, so that the calls
-// of one wait can be counted.
-func (f *fixture) forget() {
-	f.herdr = &herdrtest.Fake{}
-	for name, pane := range paneOf {
-		f.herdr.Set(name, "working", 100, pane)
-	}
 }
 
 func TestWait_R4_AC14_DoneToIdle(t *testing.T) {
 	f := held(t)
-	f.herdr.Set("wf-spec", "done", 300, pSpec)
+	f.report("wf-spec", "done", 300)
 	w := f.start(pOrch)
 	w.advance(10 * time.Minute) // clock-bound
 	f.becomes(w, "wf-spec", "idle", 301)
@@ -921,9 +846,9 @@ func TestWait_R6_AC2_DueReports(t *testing.T) {
 	t.Run("the orchestrator", func(t *testing.T) {
 		f := waiting(t)
 		w := f.start(pOrch)
-		f.listening("wf-reviewer")
+
 		f.done()
-		f.herdr.Set("wf-reviewer", "blocked", 101, pRev)
+		f.report("wf-reviewer", "blocked", 101)
 		w.result().want(t, 0, "events #1..#4\n"+doneLine+"factory show A\nagent wf-reviewer: blocked\n"+
 			statuses("wf-reviewer", "blocked"), "")
 		f.quiet(pOrch)
@@ -944,9 +869,11 @@ func TestWait_R6_AC2_DueReports(t *testing.T) {
 
 func TestWait_R6_AC3_StatusLine(t *testing.T) {
 	f := waiting(t)
-	f.herdr.Set("wf-reviewer", "idle", 101, pRev)
-	f.herdr.Set("wf-tester", "unknown", 102, pTester)
-	f.herdr.Fail("wf-implementer")
+	f.report("wf-reviewer", "idle", 101)
+	f.report("wf-tester", "unknown", 102)
+	unverified := f.rig.Records["wf-implementer"]
+	unverified.PID++
+	f.herdr.Set(unverified)
 	w := f.start(pOrch, "--limit", "60")
 	w.advance(time.Minute) // clock-bound
 	r := w.result()
@@ -958,119 +885,55 @@ func TestWait_R6_AC3_StatusLine(t *testing.T) {
 
 func TestWait_R9_AC4_Order(t *testing.T) {
 	f := waiting(t)
+	w := f.start(pOrch)
 	f.done()
-	f.herdr.Set("wf-spec", "blocked", 101, pSpec)
-	f.launch(pOrch, "wait").result().want(t, 0,
+	f.report("wf-spec", "blocked", 101)
+	w.result().want(t, 0,
 		"events #1..#4\n"+doneLine+"factory show A\nagent wf-spec: blocked\n"+statuses("wf-spec", "blocked"), "")
 }
 
-// recorder writes a herdr that only records that it was run.
-func recorder(t *testing.T, sh, path, record string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte("#!"+sh+"\necho \"$@\" >> '"+record+"'\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestWait_R10_AC4_HerdrFails(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, missing := range map[string]func(f *fixture) (appears string){
-		"not on PATH": func(f *fixture) string {
-			f.herdrNil = true
-			return filepath.Join(f.path, "herdr")
-		},
-		"a path that names nothing": func(f *fixture) string {
-			f.herdrPath = f.at("no-herdr")
-			return f.herdrPath
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := waiting(t)
-			path := missing(f)
-			record := f.at("record")
-			warned := func(w *running) {
-				t.Helper()
-				w.goesOn()
-				if got := w.stderr.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "Herdr") ||
-					!strings.Contains(got, "wf-spec") {
-					t.Fatalf("the warning: %q", got)
-				}
-				// The program appears after the warning: a wait that still
-				// asked would run it.
-				recorder(t, sh, path, record)
-				w.advance(time.Second) // clock-bound
-			}
-			asked := func() {
-				t.Helper()
-				if got := f.bytesOf(record); got != "(no file)" {
-					t.Fatalf("herdr was run: %q", got)
-				}
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-			}
-			w := f.start(pOrch)
-			warned(w)
-			f.done()
-			w.clock.Advance(tick)
-			r := w.result()
-			if r.code != 0 || !strings.Contains(r.stdout, doneLine) ||
-				!strings.Contains(r.stdout, "wf-spec=not asked wf-implementer=not asked") {
-				t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-			}
-			asked()
-			w = f.start(pOrch, "--limit", "60")
-			warned(w)
-			w.advance(time.Minute) // clock-bound
-			if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
-				t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-			}
-			asked()
-		})
-	}
-	t.Run("a failing call", func(t *testing.T) {
+	for _, failure := range []error{exec.ErrNotFound, herdr.ErrDisconnected} {
 		f := waiting(t)
-		f.herdr.Fail("wf-spec")
+		f.herdr.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == "events.subscribe" {
+				return failure
+			}
+			return nil
+		}
+		w := f.launch(pOrch, "wait")
+		until(t, "warning", func() bool { return strings.Contains(w.stderr.String(), "warning") })
+		f.done()
+		w.advance(tick)
+		got := w.result()
+		if got.code != 0 || !strings.Contains(got.stdout, "wf-spec=not asked") || !strings.Contains(got.stdout, doneLine) || !strings.Contains(got.stderr, "wf-spec") || strings.Count(got.stderr, "warning") != 1 {
+			t.Fatal(got)
+		}
+		n := 0
+		for _, q := range f.herdr.Calls() {
+			if q.Method == "events.subscribe" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatalf("subscriptions %d", n)
+		}
+	}
+	t.Run("bad peer does not stop other observations", func(t *testing.T) {
+		f := waiting(t)
 		w := f.start(pOrch)
-		w.goesOn()
-		if got := w.stderr.String(); !strings.Contains(got, "Herdr") || !strings.Contains(got, "wf-spec") {
-			t.Fatalf("the warning: %q", got)
-		}
-		f.becomes(w, "wf-reviewer", "blocked", 101)
-		if r := w.result(); !reflect.DeepEqual(reportsOf(r.stdout), []string{"agent wf-reviewer: blocked"}) {
-			t.Fatalf("%q %q", r.stdout, r.stderr)
-		}
-		if calls := f.herdr.About("wf-spec"); len(calls) != 1 {
-			t.Errorf("calls about wf-spec: %v", calls)
-		}
-	})
-	t.Run("a call that fails while it waits", func(t *testing.T) {
-		f := waiting(t)
-		w := f.start(pOrch, "--limit", "60")
-		f.listening("wf-spec")
-		f.herdr.Fail("wf-spec")
-		until(t, "the warning", func() bool { return strings.Contains(w.stderr.String(), "wf-spec") })
-		w.advance(time.Minute) // clock-bound
-		if r := w.result(); r.code != 0 || strings.Count(r.stderr, "\n") != 1 || !strings.Contains(r.stderr, "Herdr") {
-			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-		}
-		var got []string
-		for _, c := range f.herdr.About("wf-spec") {
-			got = append(got, c.Method)
-		}
-		if want := []string{"agent get", "agent wait", "agent get"}; !reflect.DeepEqual(got, want) {
-			t.Errorf("calls about wf-spec: %v", got)
+		f.herdr.Publish(f.rig.Register.RoundID, herdr.Event{Seq: 100, Kind: "invalid", Address: pSpec})
+		until(t, "suspension", func() bool { return strings.Contains(w.stderr.String(), "wf-spec") })
+		f.herdr.Publish(f.rig.Register.RoundID, herdr.Event{Seq: 101, Kind: "status", Address: pRev, Status: "blocked"})
+		got := w.result()
+		if got.code != 0 || !strings.Contains(got.stdout, "agent wf-reviewer: blocked") || strings.Count(got.stderr, "warning") != 1 {
+			t.Fatal(got)
 		}
 	})
 }
 
 const noWait = "agent wf-orchestrator: free for 45 min with no wait running"
 
-// asked is a fixture whose question 4, blocking, was asked at 20:00 and already
-// shown to the assistant; the clock stands there.
 func asked(t *testing.T) *fixture {
 	t.Helper()
 	f := waiting(t)
@@ -1086,27 +949,32 @@ func TestWait_R5_AC1_Stall45(t *testing.T) {
 }
 
 func TestWait_R5_AC2_OrchestratorNoWait(t *testing.T) {
-	idle := func() *fixture {
+	idle := func(t *testing.T) *fixture {
 		f := waiting(t)
-		f.herdr.Set(orch, "idle", 200, pOrch)
+		f.report(orch, "idle", 200)
 		f.clock = clocktest.New(clockTime(20, 0))
 		return f
 	}
 	t.Run("no wait of its own", func(t *testing.T) {
-		f := idle()
+		f := idle(t)
 		reportsAt(f.start(noPane), clockTime(20, 45), noWait)
 	})
 	t.Run("its wait runs", func(t *testing.T) {
-		f := idle()
+		f := idle(t)
 		its := f.start(pOrch, "--limit", "86400")
 		mine := f.start(noPane, "--limit", "3600")
-		for range [59]int{} {
+		for i := 0; i < 180; i++ {
 			before := f.clock.Count(tick)
-			f.clock.Advance(time.Minute) // clock-bound
+			f.clock.Advance(20 * time.Second) // clock-bound
 			until(t, "both waits to look again", func() bool { return mine.ended() || f.clock.Count(tick) >= before+2 })
+			if i == 179 {
+				break
+			}
 			mine.goesOn()
+			before = f.clock.Count(tick)
+			mine.pulse()
+			until(t, "both waits took heartbeat", func() bool { return f.clock.Count(tick) >= before+2 })
 		}
-		f.clock.Advance(time.Minute) // clock-bound
 		r := mine.result()
 		if r.code != 0 || len(reportsOf(r.stdout)) != 0 || !strings.HasPrefix(r.stdout, "nothing new after 3600 s\n") {
 			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
@@ -1114,15 +982,15 @@ func TestWait_R5_AC2_OrchestratorNoWait(t *testing.T) {
 		its.goesOn()
 	})
 	t.Run("measured from the end of its wait", func(t *testing.T) {
-		f := idle()
+		f := idle(t)
 		its := f.start(pOrch, "--limit", "86400")
 		mine := f.start(noPane)
 		// Ended with the clock still: the assistant has probed only at 20:00,
 		// when the wait ran.
 		its.signals <- syscall.SIGTERM
 		its.result()
-		mine.advance(10 * time.Minute) // clock-bound
-		reportsAt(mine, clockTime(20, 55), noWait)
+		mine.advance(10 * time.Second)                                 // clock-bound
+		reportsAt(mine, clockTime(20, 45).Add(10*time.Second), noWait) // clock-bound
 	})
 }
 
@@ -1139,7 +1007,7 @@ func TestWait_R5_AC4_Once(t *testing.T) {
 	})
 	t.Run("no wait running", func(t *testing.T) {
 		f := waiting(t)
-		f.herdr.Set(orch, "idle", 200, pOrch)
+		f.report(orch, "idle", 200)
 		f.clock = clocktest.New(clockTime(20, 0))
 		reportsAt(f.start(noPane), clockTime(20, 45), noWait)
 		f.quiet(noPane)
@@ -1149,7 +1017,7 @@ func TestWait_R5_AC4_Once(t *testing.T) {
 func TestWait_R5_AC5_Options(t *testing.T) {
 	f := asked(t)
 	f.assignedAt(clockTime(20, 0), "A", "wf-spec", "design")
-	f.herdr.Set("wf-spec", "idle", 300, pSpec)
+	f.report("wf-spec", "idle", 300)
 	reportsAt(f.start(noPane, "--stall", "3", "--question-age", "10"), clockTime(20, 3),
 		"agent wf-spec: free for 3 min, holds A design since 20:00")
 	reportsAt(f.start(noPane, "--stall", "3", "--question-age", "10"), clockTime(20, 10),
@@ -1163,16 +1031,16 @@ func TestWait_R5_AC5_Options(t *testing.T) {
 
 func TestWait_R5_AC6_NoBlockedNoGone(t *testing.T) {
 	f := waiting(t)
-	f.herdr.Set("wf-spec", "blocked", 410, pSpec)
-	f.herdr.NotFound("wf-reviewer")
+	f.report("wf-spec", "blocked", 410)
+	f.finish("wf-reviewer")
 	f.quiet(noPane)
 }
 
 func TestWait_R5_AC7_Held(t *testing.T) {
 	f := asked(t)
 	f.assignedAt(clockTime(20, 0), "A", "wf-spec", "design")
-	f.herdr.Set("wf-spec", "idle", 300, pSpec)
-	f.herdr.Set(orch, "idle", 200, pOrch)
+	f.report("wf-spec", "idle", 300)
+	f.report(orch, "idle", 200)
 	f.putAt(clockTime(20, 0), "assistant", "round.hold", "", map[string]any{}, "")
 	f.ok(pOrch, "inbox")
 	f.quiet(noPane)
@@ -1215,19 +1083,11 @@ func TestWait_R5_AC8_Resume(t *testing.T) {
 	})
 }
 
-// What follows needs real processes: the binary of this tree, and a herdr that
-// is a script. The script names every program by its absolute path, so it runs
-// under any PATH.
-
+// Process tests use the same fake hc as the verification recipes.
 type scripted struct {
-	f       *fixture
-	herdr   string // the script, in bin/ of the factory folder
-	binary  string
-	pids    string // "<pid> <agent>" of each `agent wait`, which then sleeps
-	prompts string // the arguments of every `agent prompt`
-	sh, ps  string
-	path    string // the PATH of the binary
-	seen    []int  // every child that waited, to leave none behind
+	f          *fixture
+	rt         *herdrtest.Runtime
+	binary, sh string
 }
 
 func programs(t *testing.T, names ...string) []string {
@@ -1245,116 +1105,36 @@ func programs(t *testing.T, names ...string) []string {
 	return out
 }
 
-// newScripted writes the herdr of a fixture. It must be made before the first call
-// of the fixture, which narrows the PATH of the test.
 func newScripted(f *fixture) *scripted {
-	f.t.Helper()
-	p := programs(f.t, "sh", "sleep", "cat", "ps")
-	sh, sleep, cat := p[0], p[1], p[2]
-	s := &scripted{f: f, herdr: f.at("bin", "herdr"), binary: f.at("bin", "factory"),
-		pids: f.at("pids"), prompts: f.at("prompts"), sh: sh, ps: p[3]}
-	s.path = strings.Join([]string{f.at("bin"), filepath.Dir(f.git), filepath.Dir(sh)}, string(os.PathListSeparator))
-
-	var panes, list []string
-	for _, name := range []string{orch, "wf-spec", "wf-implementer", "wf-reviewer", "wf-tester"} {
-		panes = append(panes, fmt.Sprintf("%s) pane=%s ;;", name, paneOf[name]))
-		list = append(list, fmt.Sprintf(`{"agent":"claude","agent_status":"working","name":%q,"pane_id":%q}`, name, paneOf[name]))
-	}
-	listed := f.write(f.at("agents.json"),
-		`{"id":"cli:agent:list","result":{"agents":[`+strings.Join(list, ",")+`],"type":"agent_list"}}`+"\n")
-	body := "#!" + sh + `
-case "$1 $2" in
-"agent get")
-	case "$3" in ` + strings.Join(panes, " ") + ` esac
-	printf '{"id":"cli:agent:get","result":{"agent":{"agent":"claude","agent_status":"working","name":"%s","pane_id":"%s","state_change_seq":100},"type":"agent_info"}}\n' "$3" "$pane" ;;
-"agent wait")
-	echo "$$ $3" >> '` + s.pids + `'
-	exec '` + sleep + `' 600 ;;
-"agent prompt")
-	echo "$@" >> '` + s.prompts + `'
-	echo '{"id":"cli:agent:prompt","result":{"type":"ok"}}' ;;
-"agent list")
-	'` + cat + `' '` + listed + `' ;;
-*) exit 1 ;;
-esac
-`
-	if err := os.WriteFile(s.herdr, []byte(body), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(func() {
-		// A killed wait leaves its children, by design.
-		for pid := range s.recorded() {
-			s.seen = append(s.seen, pid)
-		}
-		for _, pid := range s.seen {
-			if s.sleeps(pid) {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
-		}
-	})
-	return s
+	rt := herdrtest.Install(f.t)
+	rt.SeedTeam(f.t, f.rig, "working")
+	return &scripted{f: f, rt: rt, binary: f.at("bin", "factory"), sh: programs(f.t, "sh")[0]}
 }
 
-// recorded are the processes that wait for an agent, with its name.
-func (s *scripted) recorded() map[int]string {
-	content, _ := os.ReadFile(s.pids)
-	out := map[int]string{}
-	for _, line := range strings.SplitAfter(string(content), "\n") {
-		var pid int
-		var name string
-		if _, err := fmt.Sscanf(line, "%d %s\n", &pid, &name); err == nil && strings.HasSuffix(line, "\n") {
-			out[pid] = name
-		}
-	}
-	return out
-}
-
-func (s *scripted) sleeps(pid int) bool {
-	out, err := exec.Command(s.ps, "-o", "comm=", "-p", strconv.Itoa(pid)).Output()
-	return err == nil && filepath.Base(strings.TrimSpace(string(out))) == "sleep"
-}
-
-// waitingOn is the positive control before every oracle of the end of a
-// process: one process for each agent, and each of them runs sleep.
 func (s *scripted) waitingOn() map[int]string {
-	s.f.t.Helper()
-	var got map[int]string
-	until(s.f.t, "one sleeping child for each watched agent", func() bool {
-		got = s.recorded()
-		names := map[string]bool{}
-		for pid, name := range got {
-			if !s.sleeps(pid) {
-				return false
-			}
-			names[name] = true
-		}
-		return len(got) == 4 && len(names) == 4
-	})
-	for pid := range got {
-		s.seen = append(s.seen, pid)
-	}
-	return got
+	t := s.f.t
+	t.Helper()
+	p := filepath.Join(s.rt.State, "watch.pid")
+	until(t, "a live subscription", func() bool { pid := readPIDFile(p); return pid > 1 && syscall.Kill(pid, 0) == nil })
+	return map[int]string{readPIDFile(p): "round"}
 }
 
-// ended expects every process to be gone, and forgets them.
 func (s *scripted) ended(pids map[int]string) {
-	s.f.t.Helper()
-	for pid, name := range pids {
-		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-			s.f.t.Errorf("the child %d for %s lives on: %v", pid, name, err)
+	t := s.f.t
+	t.Helper()
+	for pid := range pids {
+		if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			t.Fatalf("connector %d survived", pid)
 		}
 	}
-	if err := os.Remove(s.pids); err != nil {
-		s.f.t.Fatal(err)
+	if err := os.Remove(filepath.Join(s.rt.State, "watch.pid")); err != nil {
+		t.Fatal(err)
 	}
 }
-
-// command is a call of the built binary from a pane, with an environment built
-// whole.
-func (s *scripted) command(pane string, args ...string) *exec.Cmd {
+func (s *scripted) command(address string, args ...string) *exec.Cmd {
 	cmd := exec.Command(s.binary, args...)
 	cmd.Dir = s.f.dir
-	cmd.Env = []string{"PATH=" + s.path, "HERDR_PANE_ID=" + pane, "HOME=" + s.f.dir}
+	cmd.Env = append(os.Environ(), s.rt.Caller(s.f.byAddress(address))...)
 	return cmd
 }
 
@@ -1409,42 +1189,25 @@ func processes(t *testing.T, f *fixture) *scripted {
 }
 
 func TestWait_R6_AC1_HerdrChildren(t *testing.T) {
-	f := waiting(t)
-	s := newScripted(f)
-	f.herdrPath = s.herdr
-
-	t.Run("for an event", func(t *testing.T) {
-		s.f.t = t
-		w := f.start(pOrch)
-		pids := s.waitingOn()
-		f.done()
-		w.clock.Advance(tick)
-		if r := w.result(); r.code != 0 || !strings.Contains(r.stdout, doneLine) {
-			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-		}
-		s.ended(pids)
-	})
-	t.Run("at the limit", func(t *testing.T) {
-		s.f.t = t
-		w := f.start(pOrch, "--limit", "60")
-		pids := s.waitingOn()
-		w.advance(time.Minute) // clock-bound
-		if r := w.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
-			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-		}
-		s.ended(pids)
-	})
-	t.Run("by a refusal", func(t *testing.T) {
-		s.f.t = t
-		w := f.start(pOrch)
-		pids := s.waitingOn()
-		f.appendRaw("not an event\n")
-		w.clock.Advance(tick)
-		if r := w.result(); r.code != 1 {
-			t.Fatalf("%d %q %q", r.code, r.stdout, r.stderr)
-		}
-		s.ended(pids)
-	})
+	for _, why := range []string{"event", "refusal"} {
+		t.Run(why, func(t *testing.T) {
+			f := waiting(t)
+			s := processes(t, f)
+			p, ids := s.binaryWait()
+			if why == "event" {
+				f.done()
+				if p.status() != 0 || !strings.Contains(p.stdout.String(), "wf-spec step.done A design") {
+					t.Fatal(p.stdout.String())
+				}
+			} else {
+				f.appendRaw("not an event\n")
+				if p.status() != 1 || !strings.Contains(p.stderr.String(), "log verify") {
+					t.Fatal(p.stderr.String())
+				}
+			}
+			s.ended(ids)
+		})
+	}
 }
 
 func TestWait_R6_AC1_Sigterm(t *testing.T) {
@@ -1615,8 +1378,10 @@ func TestWait_EndToEnd_Orchestrator(t *testing.T) {
 	if got := f.bytesOf(f.at("out")); !strings.Contains(got, " assistant question.answered - question 3 by assistant\n    yes\n") {
 		t.Fatalf("the wait printed %q", got)
 	}
-	if got := f.bytesOf(s.prompts); got != "(no file)" {
-		t.Fatalf("a prompt to a waiting agent: %q", got)
+	for _, q := range s.rt.Calls(t) {
+		if q.Method == "terminal.send" {
+			t.Fatal("prompt to a waiting agent", q)
+		}
 	}
 	s.ended(pids)
 
@@ -1640,11 +1405,17 @@ func TestWait_Help_WaitAndInbox(t *testing.T) {
 
 func TestWait_R6_AC3_NoAnswerInTime(t *testing.T) {
 	f := waiting(t)
-	f.herdr.Hang("wf-spec")
+	f.herdr.Before = func(ctx context.Context, q herdrtest.Request) error {
+		if q.Method == "events.subscribe" {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
 	f.clock = clocktest.New(fixtureNow)
 	w := f.launch(pOrch, "wait")
 	until(t, "the limit of the first reading", func() bool {
-		return f.clock.Count(10*time.Second) == 1 // clock-bound
+		return f.clock.Count(10*time.Second) == 2 // clock-bound
 	})
 	w.goesOn()
 	f.done()
@@ -1680,23 +1451,38 @@ func TestWait_R1_AC5_TakenAtThePrint(t *testing.T) {
 
 func TestWait_R4_AC14_NoFirstAnswer(t *testing.T) {
 	f := held(t)
-	f.herdr.Set("wf-spec", "done", 300, pSpec)
+	f.report("wf-spec", "done", 300)
 	first := f.start(pOrch)
 	first.advance(3 * time.Minute) // clock-bound
 	first.signals <- syscall.SIGTERM
 	first.result()
 
-	// It worked and stopped again between the two waits, and the second one has
-	// no first reading of it: only the call that waits for a change answers.
-	f.herdr.Set("wf-spec", "idle", 305, pSpec)
-	f.herdr.Hang("wf-spec")
+	// A higher turn in a delayed snapshot proves there was work even
+	// when this wait has not received an individual transition yet.
 	f.clock = clocktest.New(clockTime(20, 53))
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.herdr.Before = func(ctx context.Context, q herdrtest.Request) error {
+		if q.Method == "events.subscribe" {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
 	w := f.launch(pOrch, "wait")
-	until(t, "the limit of the first reading", func() bool {
-		return f.clock.Count(10*time.Second) == 1 // clock-bound
-	})
-	f.clock.Advance(10 * time.Second) // clock-bound
+	<-entered
+	rec := f.rig.Records["wf-spec"]
+	rec.Status = "idle"
+	rec.Turn = 1
+	rec.StatusMS = 305
+	f.herdr.Set(rec)
 	w.ticked(0)
-	f.listening("wf-spec")
-	reportsAt(w, clockTime(21, 13).Add(10*time.Second), stalled) // clock-bound
+	w.advance(9 * time.Second) // clock-bound
+	before := f.clock.Count(tick)
+	close(release)
+	w.ticked(before)
+	reportsAt(w, clockTime(21, 13).Add(9*time.Second), stalled) // clock-bound
 }

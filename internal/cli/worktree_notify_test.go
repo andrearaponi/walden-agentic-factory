@@ -18,14 +18,22 @@ import (
 )
 
 type cliFakeDesktop struct {
-	osaCalls  int
-	sendCalls int
-	osaErr    error
-	sendErr   error
+	title, body string
+	hang        chan struct{}
+	osaCalls    int
+	sendCalls   int
+	osaErr      error
+	sendErr     error
 }
 
-func (d *cliFakeDesktop) OSAScript(context.Context, string, string) error {
+func (d *cliFakeDesktop) OSAScript(ctx context.Context, title, body string) error {
 	d.osaCalls++
+	d.title, d.body = title, body
+	if d.hang != nil {
+		close(d.hang)
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return d.osaErr
 }
 
@@ -139,7 +147,7 @@ func TestWorktreeNotify_CLI_MissingFactory(t *testing.T) {
 		}
 		for _, argv := range calls {
 			var out, errOut bytes.Buffer
-			hf := &herdrtest.Fake{}
+			hf := herdrtest.NewCore("one")
 			df := &cliFakeDesktop{}
 			code := Main(Env{
 				Args:    argv,
@@ -248,7 +256,7 @@ func TestWorktreeNotify_R6_AC6_NoLogOrSpoolOnErrorOrHelp(t *testing.T) {
 
 	for _, tc := range cases {
 		var out, errOut bytes.Buffer
-		hf := &herdrtest.Fake{}
+		hf := herdrtest.NewCore("one")
 		df := &cliFakeDesktop{}
 		code := Main(Env{
 			Args:    tc.argv,
@@ -313,7 +321,7 @@ func TestWorktreeNotify_R7_AC1_HelpFormsAndMissingFactory(t *testing.T) {
 
 	for _, tc := range helpCases {
 		var out, errOut bytes.Buffer
-		hf := &herdrtest.Fake{}
+		hf := herdrtest.NewCore("one")
 		df := &cliFakeDesktop{}
 		code := Main(Env{
 			Args:    tc.argv,
@@ -392,7 +400,7 @@ func TestWorktreeNotify_R7_AC2_WrongCalls(t *testing.T) {
 
 	for _, tc := range cases {
 		var out, errOut bytes.Buffer
-		hf := &herdrtest.Fake{}
+		hf := herdrtest.NewCore("one")
 		df := &cliFakeDesktop{}
 		code := Main(Env{
 			Args:    tc.argv,
@@ -467,7 +475,7 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 			Now:     clk.Now,
 			Zone:    npt,
 			After:   wrappedAfter,
-			Herdr:   &herdrtest.Fake{},
+			Herdr:   herdrtest.NewCore("one"),
 			Desktop: &cliFakeDesktop{},
 		})
 		return code, out.String(), errOut.String()
@@ -518,7 +526,7 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 		t.Fatalf("worktree integration --branch = %q, want custom/int", got)
 	}
 
-	// Verify notify seam forwarding (Now, Zone, After, Herdr) via CLI.
+	// Verify notify seam forwarding (Now, Zone, After, Desktop) via CLI.
 	if code, out, errOut := run("notify", "--factory", otherFactory, "Hello", "World"); code != 0 || out != "notify: [other-r7] Hello — World\n" {
 		t.Fatalf("notify: code=%d out=%q err=%q", code, out, errOut)
 	}
@@ -545,7 +553,7 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 		Now:     clk.Now,
 		Zone:    npt,
 		After:   wrappedAfter,
-		Herdr:   &herdrtest.Fake{},
+		Herdr:   herdrtest.NewCore("one"),
 		Desktop: dfDesktop,
 	})
 	if deskCode != 0 || dfDesktop.osaCalls != 1 {
@@ -553,7 +561,7 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 	}
 
 	// Verify 1-argument `factory notify <title>` and explicit-empty `factory notify <title> ""`
-	// through internal/cli (stdout without em-dash, log ending \t\n, Herdr omitting --body, spool omitting content).
+	// through internal/cli (stdout without em-dash, log ending \t\n, empty desktop body, spool omitting content).
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	notifyFac := t.TempDir()
@@ -565,7 +573,8 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 		{"notify", "--factory", notifyFac, "Ping", ""},
 	} {
 		var nOut, nErr bytes.Buffer
-		hf := &herdrtest.Fake{}
+		hf := herdrtest.NewCore("one")
+		df := &cliFakeDesktop{}
 		nCode := Main(Env{
 			Args:    argv,
 			Stdout:  &nOut,
@@ -575,15 +584,13 @@ func TestWorktreeNotify_R7_AC3_FactoryFlagFromOtherCwd(t *testing.T) {
 			Zone:    npt,
 			After:   wrappedAfter,
 			Herdr:   hf,
-			Desktop: &cliFakeDesktop{},
+			Desktop: df,
 		})
 		if nCode != 0 || nErr.Len() != 0 || nOut.String() != "notify: [one-arg] Ping\n" {
 			t.Fatalf("%v: code=%d out=%q err=%q", argv, nCode, nOut.String(), nErr.String())
 		}
-		calls := hf.Calls()
-		if len(calls) != 1 || calls[0].Method != "notification show" || len(calls[0].Args) != 3 ||
-			calls[0].Args[0] != "[one-arg] Ping" || calls[0].Args[1] != "--sound" || calls[0].Args[2] != "request" {
-			t.Fatalf("%v: herdr calls = %+v, want title + --sound request without --body", argv, calls)
+		if len(hf.Calls()) != 0 || df.osaCalls != 1 || df.title != "[one-arg] Ping" || df.body != "" {
+			t.Fatalf("%v: desktop=%+v unexpected Herdr calls=%+v", argv, df, hf.Calls())
 		}
 	}
 	oneArgLog, err := os.ReadFile(filepath.Join(notifyFac, "state", "notifications.log"))
@@ -660,12 +667,11 @@ func TestWorktreeNotify_R7_AC4_HelpRolesAndCallerAccess(t *testing.T) {
 		}
 	}
 
-	// 3. Running worktree list and notify from implementer pane, foreign pane, and unset HERDR_PANE_ID
-	// succeeds without calling `herdr agent list`.
+	// Local worktree and notification commands do not check terminal identity.
 	t.Setenv("HERDR_ENV", "1")
 	for _, pane := range []string{pImpl, "w9:p9", noPane} {
-		t.Setenv("HERDR_PANE_ID", pane)
-		hf := &herdrtest.Fake{}
+		f.callerAt(pane)
+		hf := herdrtest.NewCore("one")
 		df := &cliFakeDesktop{}
 
 		var out1, err1 bytes.Buffer
@@ -694,10 +700,8 @@ func TestWorktreeNotify_R7_AC4_HelpRolesAndCallerAccess(t *testing.T) {
 			t.Errorf("pane=%q notify: code=%d err=%q", pane, code2, err2.String())
 		}
 
-		for _, call := range hf.Calls() {
-			if call.Method == "agent list" {
-				t.Errorf("pane=%q queried herdr agent list: %+v", pane, hf.Calls())
-			}
+		if len(hf.Calls()) != 0 {
+			t.Errorf("caller %q caused a Core request: %+v", pane, hf.Calls())
 		}
 	}
 }
@@ -726,14 +730,14 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	})
 
 	// 1. Default Env.Notify (when Env.Notify is nil) routes to in-process notify.Send
-	// with stdout/stderr discarded, ROUND prefix applied, notifications.log written,
-	// Herdr notified with --sound request, and operator.notify spooled.
+	// with no summary, ROUND prefix applied, notifications.log written,
+	// desktop notified once, and operator.notify spooled.
 	fac := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fac, "factory.env"), []byte("ROUND=wf-r7\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	hf := &herdrtest.Fake{}
+	hf := herdrtest.NewCore("one")
 	df := &cliFakeDesktop{}
 	code := Main(Env{
 		Args:    []string{"_notifyprobe", "--factory", fac},
@@ -748,8 +752,8 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	if code != 0 || out.Len() != 0 || errOut.Len() != 0 {
 		t.Fatalf("default Env.Notify: code=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
 	}
-	if calls := hf.Calls(); len(calls) != 1 || calls[0].Method != "notification show" || calls[0].Args[0] != "[wf-r7] res is dirty" {
-		t.Fatalf("default Env.Notify Herdr calls = %+v", calls)
+	if len(hf.Calls()) != 0 || df.osaCalls != 1 || df.title != "[wf-r7] res is dirty" || df.body != "post hook failed" {
+		t.Fatalf("default Env.Notify desktop=%+v Herdr=%+v", df, hf.Calls())
 	}
 	logBytes, err := os.ReadFile(filepath.Join(fac, "state", "notifications.log"))
 	if err != nil || !strings.Contains(string(logBytes), "\t[wf-r7] res is dirty\tpost hook failed\n") {
@@ -762,7 +766,7 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 
 	// 2. Explicit Env.Notify override is preserved.
 	var customTitle, customBody string
-	hf2 := &herdrtest.Fake{}
+	hf2 := herdrtest.NewCore("one")
 	code2 := Main(Env{
 		Args:    []string{"_notifyprobe", "--factory", fac},
 		Stdout:  &out,
@@ -785,7 +789,7 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	}
 	npt := time.FixedZone("NPT", 5*3600+45*60)
 	var out3, errOut3 bytes.Buffer
-	hf3 := &herdrtest.Fake{}
+	hf3 := herdrtest.NewCore("one")
 	df3 := &cliFakeDesktop{}
 	code3 := Main(Env{
 		Args:    []string{"_notifyprobe"},
@@ -800,8 +804,8 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	if code3 != 0 || out3.Len() != 0 || errOut3.Len() != 0 {
 		t.Fatalf("no---factory default Env.Notify: code=%d stdout=%q stderr=%q", code3, out3.String(), errOut3.String())
 	}
-	if calls := hf3.Calls(); len(calls) != 1 || calls[0].Method != "notification show" || calls[0].Args[0] != "[no-flag] res is dirty" {
-		t.Fatalf("no---factory Herdr calls = %+v", calls)
+	if len(hf3.Calls()) != 0 || df3.osaCalls != 1 || df3.title != "[no-flag] res is dirty" || df3.body != "post hook failed" {
+		t.Fatalf("no---factory desktop=%+v Herdr=%+v", df3, hf3.Calls())
 	}
 	logBytes3, err := os.ReadFile(filepath.Join(facNoFlag, "state", "notifications.log"))
 	if err != nil || !strings.Contains(string(logBytes3), "2026-12-10 17:45\t[no-flag] res is dirty\tpost hook failed\n") {
@@ -812,7 +816,7 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 		t.Fatalf("no---factory spool = %q, %v", string(spoolBytes3), err)
 	}
 
-	// 4. Default Env.Notify forwards Env.After timeout seam (hanging Herdr times out at 10s and falls back to Desktop).
+	// 4. Default Env.Notify forwards Env.After timeout seam (hanging osascript times out at 10s and falls back to notify-send).
 	facTimeout := t.TempDir()
 	if err := os.WriteFile(filepath.Join(facTimeout, "factory.env"), []byte("ROUND=timeout-r7\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -820,11 +824,8 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 	afterCalled := false
 	entered := make(chan struct{}, 1)
-	hfHang := &herdrtest.Fake{
-		Silent: true,
-		OnCall: func(herdrtest.Call) { entered <- struct{}{} },
-	}
-	dfHang := &cliFakeDesktop{}
+	hfHang := herdrtest.NewCore("one")
+	dfHang := &cliFakeDesktop{hang: entered}
 	var out4, errOut4 bytes.Buffer
 	done4 := make(chan int, 1)
 	go func() {
@@ -852,8 +853,8 @@ func TestWorktreeNotify_DefaultEnvNotify(t *testing.T) {
 	if !afterCalled {
 		t.Fatalf("default Env.Notify did not forward Env.After")
 	}
-	if dfHang.osaCalls != 1 {
-		t.Fatalf("expected fallback to Desktop after Herdr timeout, got osaCalls=%d", dfHang.osaCalls)
+	if dfHang.osaCalls != 1 || dfHang.sendCalls != 1 || len(hfHang.Calls()) != 0 {
+		t.Fatalf("expected fallback to notify-send after osascript timeout, got %+v Herdr=%v", dfHang, hfHang.Calls())
 	}
 	spoolBytes4, err := os.ReadFile(filepath.Join(facTimeout, "state", "telemetry", "events.jsonl"))
 	if err != nil || !strings.Contains(string(spoolBytes4), `"notify.channel":"desktop"`) {

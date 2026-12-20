@@ -198,7 +198,8 @@ func TestSetup_R7_AC4_PlaceholderRestorationEncodingAndRoundTrip(t *testing.T) {
 	origEnvBytes, _ := os.ReadFile(filepath.Join(from, "factory.env"))
 	customEnv := string(origEnvBytes)
 	customEnv = strings.Replace(customEnv, `ROUND="r-four"`, `ROUND="r-four" # custom round comment`, 1)
-	customEnv = strings.Replace(customEnv, `TAB_LABEL="r-four"`, `TAB_LABEL="custom-tab-label"`, 1)
+	// Only a round made by the old runtime has this setting.
+	customEnv += "\nTAB_LABEL=\"custom-tab-label\"\n"
 	customEnv = strings.Replace(customEnv, `AGENT_PREFIX="p4-"`, `AGENT_PREFIX="p4-" # custom prefix comment`, 1)
 	customEnv = strings.Replace(customEnv, `BRANCH_PREFIX=""`, `BRANCH_PREFIX="feat/"`, 1)
 	_ = os.WriteFile(filepath.Join(from, "factory.env"), []byte(customEnv), 0o644)

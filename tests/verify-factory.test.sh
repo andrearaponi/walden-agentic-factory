@@ -81,7 +81,7 @@ fi
 kill -KILL "$UNRELATED_PID" 2>/dev/null || true
 wait "$UNRELATED_PID" 2>/dev/null || true
 
-# ---- Finding 1.4: SIGKILLed serve leaves no stranded fake-herdr children after cleanup ----
+# ---- Finding 1.4: SIGKILLed serve leaves no stranded fake hc children after cleanup ----
 SC_KILL="$SCRATCH/t6-scratch"
 if ! "$HELPER" launch --worktree "$SKILL" --scratch "$SC_KILL" --prefix vft6 > "$SCRATCH/t6-launch.out" 2>&1; then
   fail "1.4 launch scratch" "$(cat "$SCRATCH/t6-launch.out")"
@@ -106,6 +106,25 @@ if ! "$HELPER" launch --worktree "$SKILL" --scratch "$SC_ENV" --prefix vft8 > "$
   fail "1.5/1.8 launch scratch" "$(cat "$SCRATCH/t8-launch.out")"
   finish
 fi
+
+# Neither an ambient endpoint nor the next hc on PATH may win.
+# shellcheck disable=SC2016 # Expand the variables in the isolated child.
+if HC_SESSION=host HC_SOCKET=host HC_TERMINAL_ID=t7 FACTORY_LAUNCH_ID=host \
+    "$HELPER" exec --scratch "$SC_ENV" -- sh -c '
+      test "$HC_SOCKET" = "$SCRATCH/fake-core/endpoint" &&
+      test "$HOME" = "$SCRATCH/home" && test -z "${HC_TERMINAL_ID:-}${FACTORY_LAUNCH_ID:-}" &&
+      test "$(command -v hc)" = "$SCRATCH/fake-bin/hc"'; then
+  pass "scratch Core selection replaces ambient runtime settings"
+else
+  fail "scratch Core selection replaces ambient runtime settings"
+fi
+mv "$SC_ENV/fake-bin/hc" "$SC_ENV/hc.saved"
+if "$HELPER" exec --scratch "$SC_ENV" -- true > "$SCRATCH/missing-hc.out" 2>&1; then
+  fail "exec refuses a missing fake hc"
+else
+  expect_grep "exec refuses a missing fake hc" "fake.*hc|fake runtime" "$SCRATCH/missing-hc.out"
+fi
+mv "$SC_ENV/hc.saved" "$SC_ENV/fake-bin/hc"
 
 printf 'OTEL_EXPORTER_OTLP_ENDPOINT="http://remote.example:4318"\n' >> "$SC_ENV/round/factory.env"
 if "$HELPER" exec --scratch "$SC_ENV" -- bin/factory telemetry status > "$SCRATCH/t8-status.out" 2>&1; then
@@ -205,7 +224,8 @@ SC_RL="$SCRATCH/t7-scratch"
 if "$HELPER" session --worktree "$SKILL" --scratch "$SC_RL" --evidence "$EV_RL" --prefix vft7 --round verify-t7 --feature round-lifecycle > "$SCRATCH/t7-session.out" 2>&1; then
   pass "1.7 session round-lifecycle succeeds"
 else
-  fail "1.7 session round-lifecycle succeeds" "$(cat "$SCRATCH/t7-session.out")"
+  fail "1.7 session round-lifecycle succeeds" "$(cat "$SCRATCH/t7-session.out")" \
+    "$(grep 'doctor: FAIL:' "$EV_RL"/doctor*.txt 2>/dev/null || true)"
 fi
 expect_gone "1.7 scratch removed after session" "$SC_RL"
 expect_exists "1.7 status.json preserved after cleanup" "$EV_RL/status.json"
@@ -259,4 +279,39 @@ else
   fi
 fi
 
+# Exercise both the registered hand-off and the failed-watch cleanup path.
+if "$HELPER" session --worktree "$SKILL" --scratch "$SCRATCH/item" --evidence "$SCRATCH/item-proof" \
+    --prefix vfi --feature item-workflow --with-repo > "$SCRATCH/item.out" 2>&1; then
+  expect_grep "the hand-off reached a registered implementer" "implementation" "$SCRATCH/item-proof/show-A.txt"
+  expect_grep "the scratch log verifies" "event" "$SCRATCH/item-proof/log-verify.txt"
+  expect_grep "the service exited after hand-off" "serve_survived=no" "$SCRATCH/item-proof/post-cleanup-check.txt"
+else
+  fail "item workflow with registered callers" "$(cat "$SCRATCH/item.out")" \
+    "$(grep 'doctor: FAIL:' "$SCRATCH/item-proof"/doctor*.txt 2>/dev/null || true)"
+fi
+cat > "$SCRATCH/watch-failure.sh" <<'SH'
+set -eu
+cd "$ROUND"
+bin/factory agents up
+touch "$FAKE_CORE_DIR/fail-stream"
+for _ in {1..200}; do
+  if grep -q "Core watch stopped" state/serve.log; then
+    bin/factory status --json > "$EVIDENCE/after-watch.json"
+    cp "$FAKE_CORE_DIR/calls.jsonl" "$EVIDENCE/calls.jsonl"
+    exit 37
+  fi
+  sleep 0.05
+done
+exit 38
+SH
+if "$HELPER" session --worktree "$SKILL" --scratch "$SCRATCH/broken" --evidence "$SCRATCH/broken-proof" \
+    --prefix vfb --drive "$SCRATCH/watch-failure.sh" > "$SCRATCH/broken.out" 2>&1; then
+  fail "a failed driver returns failure"
+else
+  expect_gone "failed watch and driver leave no scratch" "$SCRATCH/broken"
+  expect_eq "board remains readable after a failed subscription" "$(json_of "$SCRATCH/broken-proof/after-watch.json" 'd["format"]')" "1"
+  expect_grep "connector recorded the failed subscription" 'events.subscribe' "$SCRATCH/broken-proof/calls.jsonl"
+  expect_grep "failed driver cleanup checks children" 'no test instance survives' "$SCRATCH/broken-proof/cleanup.txt"
+fi
+if [ "$FAILED" -eq 0 ]; then pass "Core sessions use only scratch terminals and leave no children"; fi
 finish

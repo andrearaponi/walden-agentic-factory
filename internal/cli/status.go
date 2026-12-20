@@ -78,7 +78,6 @@ func runStatus(c *Context) error {
 	opts.After = c.Env.After
 	opts.Zone = c.Env.Zone
 	opts.Herdr = c.Env.Herdr
-	opts.HerdrEnv = os.Getenv("HERDR_ENV") == "1"
 	opts.CheckSeconds = checkSec
 	opts.LowDiskGB = lowDiskGB
 	opts.LockStaleMin = lockStaleMin

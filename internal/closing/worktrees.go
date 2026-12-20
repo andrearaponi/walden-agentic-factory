@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
@@ -25,9 +24,12 @@ const (
 )
 
 type agentsState struct {
-	known    bool
-	running  []string
-	recorded []string
+	known      bool
+	running    []string
+	recorded   []string
+	claude     []string // non-nil for a Core check, including an empty register
+	unresolved []string // when only some launches could not be verified
+	reason     string
 }
 
 type worktreeSummary struct {
@@ -70,72 +72,6 @@ func phaseWhere(phase string) string {
 		return "without a phase"
 	}
 	return "at " + p
-}
-
-func checkAgents(ctx context.Context, f *round.Folder, opts Options) agentsState {
-	panes, err := f.Panes()
-	if err != nil || len(panes) == 0 {
-		return agentsState{known: true}
-	}
-	recorded := make([]string, 0, len(panes))
-	for name := range panes {
-		recorded = append(recorded, name)
-	}
-	sort.Strings(recorded)
-
-	if !opts.HerdrEnv {
-		return agentsState{known: false, recorded: recorded}
-	}
-	client := opts.Herdr
-	if client == nil {
-		client = herdr.CLI{}
-	}
-	afterFn := opts.After
-	if afterFn == nil {
-		afterFn = time.After
-	}
-
-	herdrCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	type agentsResult struct {
-		agents []herdr.Agent
-		err    error
-	}
-	ch := make(chan agentsResult, 1)
-	go func() {
-		a, e := client.Agents(herdrCtx)
-		ch <- agentsResult{agents: a, err: e}
-	}()
-
-	var live []herdr.Agent
-	select {
-	case r := <-ch:
-		if r.err != nil {
-			return agentsState{known: false, recorded: recorded}
-		}
-		live = r.agents
-	case <-afterFn(herdrTimeout):
-		cancel()
-		return agentsState{known: false, recorded: recorded}
-	case <-ctx.Done():
-		cancel()
-		return agentsState{known: false, recorded: recorded}
-	}
-
-	seen := make(map[string]bool)
-	var running []string
-	for _, a := range live {
-		if a.Name == "" || seen[a.Name] {
-			continue
-		}
-		if pane, ok := panes[a.Name]; ok && pane == a.PaneID {
-			seen[a.Name] = true
-			running = append(running, a.Name)
-		}
-	}
-	sort.Strings(running)
-	return agentsState{known: true, running: running, recorded: recorded}
 }
 
 func readLockHolders(f *round.Folder) map[string]string {
@@ -535,9 +471,19 @@ func inspectAndRemoveWorktrees(
 	snap *round.Snapshot,
 	logReadable bool,
 	logReason string,
-	agState agentsState,
 	opts Options,
-) worktreeSummary {
+) (worktreeSummary, agentsState) {
+	// Exclude new launches from the live check through the final git
+	// deletion. Do not hold this lock during the archive or watcher stop.
+	var lockErr error
+	if opts.RemoveMerged {
+		var lock *round.LaunchLock
+		lock, lockErr = f.LockLaunches()
+		if lockErr == nil {
+			defer lock.Close()
+		}
+	}
+	agState := checkCoreAgents(ctx, f, opts, lockErr)
 	remote := f.Setting("REMOTE")
 	if remote == "" {
 		remote = "origin"
@@ -604,9 +550,11 @@ func inspectAndRemoveWorktrees(
 		fmt.Fprintf(opts.Stdout, "  %d worktree(s) can go: show this list to the operator, and after their OK run factory close again with --remove-merged\n", totalUnneeded)
 	case opts.RemoveMerged && !logReadable:
 		fmt.Fprintf(opts.Stdout, "  nothing was removed: %s\n", logReason)
-	case opts.RemoveMerged && !agState.known:
-		fmt.Fprintf(opts.Stdout, "  nothing was removed: state/panes.tsv has agents of this factory (%s), and Herdr could not be asked whether they run. Run this in a pane inside Herdr\n",
-			strings.Join(agState.recorded, ", "))
+	case opts.RemoveMerged && agState.reason != "":
+		fmt.Fprintf(opts.Stdout, "  nothing was removed: %s\n", agState.reason)
+		if len(agState.running) > 0 {
+			fmt.Fprintf(opts.Stdout, "  agents still running (%s): bin/factory agents remove <name>\n", strings.Join(agState.running, ", "))
+		}
 	case opts.RemoveMerged && len(agState.running) > 0:
 		fmt.Fprintf(opts.Stdout, "  nothing was removed: agents of this factory are running (%s). Stop them, bin/factory agents remove <name>, and run this again\n",
 			strings.Join(agState.running, ", "))
@@ -617,5 +565,5 @@ func inspectAndRemoveWorktrees(
 		unneeded: stillThere,
 		removed:  removed,
 		nextList: nextList,
-	}
+	}, agState
 }

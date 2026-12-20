@@ -73,13 +73,6 @@ func (f *factoryBuilder) writeEnv(content string) {
 	}
 }
 
-func (f *factoryBuilder) writePanes(content string) {
-	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.dir, "state", "panes.tsv"), []byte(content), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
 func (f *factoryBuilder) appendEvent(at, actor, typ string, item *string, data map[string]any, text string) int64 {
 	f.t.Helper()
 	f.seq++
@@ -392,16 +385,11 @@ func TestStatus_R1_AC8_ReadOnlyNoLock(t *testing.T) {
 
 func TestStatus_R2_AC1_HerdrAgents(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\nt-impl\timplementer\tpi\nt-spec\tspec\tpi\n")
-	f.writePanes("t-orch\tw1:p1\nt-impl\tw1:p3\nt-spec\tw1:p4\n")
-	fake := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-orch", PaneID: "w1:p1", Status: "working"},
-			{Name: "t-impl", PaneID: "w1:p3", Status: "idle"},
-			{Name: "t-spec", PaneID: "w1:p4", Status: ""},
-		},
-	}
+	fake := herdrtest.RegisterTeam(t, f.dir, nil).Core
+	fake.Report("t1", "working", 21)
+	fake.Report("t3", "", 22)
 	opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-	opts.HerdrEnv = true
+
 	opts.Herdr = fake
 
 	res, err := Read(context.Background(), f.dir, opts)
@@ -423,46 +411,40 @@ func TestStatus_R2_AC1_HerdrAgents(t *testing.T) {
 
 func TestStatus_R2_AC2_TakenByPane(t *testing.T) {
 	f := newFactory(t, "t-rev\treviewer\tpi\nt-unrec\tspec\tpi\n")
-	f.writePanes("t-rev\tw1:p4\n")
-	fake := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-rev", PaneID: "w9:p9", Status: "working"},
-			{Name: "t-unrec", PaneID: "w8:p8", Status: "idle"},
-		},
-	}
+	herdrtest.RegisterTeam(t, f.dir, map[string]string{"t-rev": "t4"})
+	fake := herdrtest.NewCore("one", herdr.Terminal{Name: "t-rev", Address: "t9", State: "live", Status: "working"}, herdr.Terminal{Name: "t-unrec", Address: "t8", State: "live", Status: "idle"})
 	opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-	opts.HerdrEnv = true
+
 	opts.Herdr = fake
 
 	res, err := Read(context.Background(), f.dir, opts)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if res.Data.Agents[0].Status != "not running" || res.Data.Agents[0].TakenByPane != "w9:p9" {
+	if res.Data.Agents[0].Status != "not running" || res.Data.Agents[0].TakenByPane != "t9" {
 		t.Fatalf("t-rev = %+v", res.Data.Agents[0])
 	}
-	if res.Data.Agents[1].Status != "not running" || res.Data.Agents[1].TakenByPane != "w8:p8" {
+	if res.Data.Agents[1].Status != "not running" || res.Data.Agents[1].TakenByPane != "t8" {
 		t.Fatalf("t-unrec = %+v", res.Data.Agents[1])
 	}
 	var text bytes.Buffer
 	if err := FormatText(&text, res); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text.String(), "w9:p9") {
+	if !strings.Contains(text.String(), "t9") {
 		t.Errorf("text missing taken pane note:\n%s", text.String())
 	}
 	joined := strings.Join(res.Data.Attention, "\n")
-	if !strings.Contains(joined, "t-rev: another agent of this Herdr session has this name") {
+	if !strings.Contains(joined, "t-rev: another terminal has this name") {
 		t.Errorf("Attention missing taken-by-pane warning:\n%s", joined)
 	}
 }
 
 func TestStatus_R2_AC3_AgentNotRunning(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\n")
-	f.writePanes("t-orch\tw1:p1\n")
 	opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{List: nil}
+
+	opts.Herdr = herdrtest.NewCore("one")
 
 	res, err := Read(context.Background(), f.dir, opts)
 	if err != nil {
@@ -489,10 +471,11 @@ func TestStatus_R2_AC3_AgentNotRunning(t *testing.T) {
 func TestStatus_R2_AC4_HerdrUnreachable(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\n")
 
-	t.Run("HERDR_ENV unset makes zero calls", func(t *testing.T) {
-		fake := &herdrtest.Fake{}
+	t.Run("missing Core cannot yield an empty list", func(t *testing.T) {
+		fake := herdrtest.NewCore("one")
+		fake.Before = func(context.Context, herdrtest.Request) error { return exec.ErrNotFound }
 		opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-		opts.HerdrEnv = false
+
 		opts.Herdr = fake
 		res, err := Read(context.Background(), f.dir, opts)
 		if err != nil {
@@ -501,8 +484,8 @@ func TestStatus_R2_AC4_HerdrUnreachable(t *testing.T) {
 		if res.Data.Herdr || res.Data.Agents[0].Status != "?" {
 			t.Fatalf("got herdr=%v status=%q", res.Data.Herdr, res.Data.Agents[0].Status)
 		}
-		if len(fake.Calls()) != 0 {
-			t.Fatalf("expected 0 Herdr calls, got %v", fake.Calls())
+		if len(fake.Calls()) != 1 || fake.Calls()[0].Method != "hello" {
+			t.Fatal("queried after failed hello", fake.Calls())
 		}
 		var text bytes.Buffer
 		_ = FormatText(&text, res)
@@ -513,8 +496,10 @@ func TestStatus_R2_AC4_HerdrUnreachable(t *testing.T) {
 
 	t.Run("failing fake", func(t *testing.T) {
 		opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-		opts.HerdrEnv = true
-		opts.Herdr = &herdrtest.Fake{Err: errors.New("boom")}
+
+		fake := herdrtest.NewCore("one")
+		fake.Before = func(context.Context, herdrtest.Request) error { return errors.New("boom") }
+		opts.Herdr = fake
 		res, err := Read(context.Background(), f.dir, opts)
 		if err != nil {
 			t.Fatal(err)
@@ -529,8 +514,10 @@ func TestStatus_R2_AC4_HerdrUnreachable(t *testing.T) {
 		opts := testOpts(clk.Now())
 		opts.Now = clk.Now
 		opts.After = clk.After
-		opts.HerdrEnv = true
-		opts.Herdr = &herdrtest.Fake{Silent: true}
+
+		fake := herdrtest.NewCore("one")
+		fake.Before = func(ctx context.Context, _ herdrtest.Request) error { <-ctx.Done(); return ctx.Err() }
+		opts.Herdr = fake
 
 		done := make(chan *Result, 1)
 		errCh := make(chan error, 1)
@@ -559,23 +546,22 @@ func TestStatus_R2_AC4_HerdrUnreachable(t *testing.T) {
 
 func TestStatus_R2_AC5_AgentBlocked(t *testing.T) {
 	f := newFactory(t, "t-spec\tspec\tpi\n")
-	f.writePanes("t-spec\tw1:p2\n")
 	opts := testOpts(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{
-		List: []herdr.Agent{{Name: "t-spec", PaneID: "w1:p2", Status: "blocked"}},
-	}
+
+	team := herdrtest.RegisterTeam(t, f.dir, nil)
+	team.Core.Report("t1", "blocked", 1)
+	opts.Herdr = team.Core
 	res, err := Read(context.Background(), f.dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAtt := "t-spec is blocked on a question in its pane: read it and bring it to the operator"
+	wantAtt := "t-spec is blocked: inspect it with factory agents read t-spec"
 	if !containsStr(res.Data.Attention, wantAtt) {
 		t.Fatalf("Attention = %v, want %q", res.Data.Attention, wantAtt)
 	}
 	var text bytes.Buffer
 	_ = FormatText(&text, res)
-	if !strings.Contains(text.String(), "a question or an approval waits in its pane") {
+	if !strings.Contains(text.String(), "check the terminal for a question or approval") {
 		t.Errorf("text missing blocked note:\n%s", text.String())
 	}
 }

@@ -21,9 +21,7 @@ import (
 func makeMetricsFactory(t *testing.T, logLines ...string) string {
 	t.Helper()
 	dir := makeStatusFactory(t, "wf-metrics", "wf-orchestrator\torchestrator\tpi\nwf-spec\tspec\tpi\n")
-	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-orchestrator\tw1:p1\nwf-spec\tw1:p2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	herdrtest.RegisterTeam(t, dir, nil)
 	if len(logLines) > 0 {
 		content := strings.Join(logLines, "\n") + "\n"
 		if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), []byte(content), 0o644); err != nil {
@@ -217,8 +215,8 @@ func TestMetrics_R1_AC7_LockFreeReadOnlyAndNoHerdr(t *testing.T) {
 	}()
 
 	before := snapshotTree(t, dir)
-	fakeHerdr := &herdrtest.Fake{}
-	t.Setenv("HERDR_PANE_ID", "w9:p9")
+	fakeHerdr := herdrtest.NewCore("one")
+	t.Setenv("HC_TERMINAL_ID", "w9:p9")
 
 	code, stdout, stderr := runCLI(t, Env{
 		Args:  []string{"metrics", "--factory", dir},
@@ -362,9 +360,9 @@ func TestMetrics_R4_AC7_AnyCallerPaneAllowed(t *testing.T) {
 	)
 
 	var outs []string
-	for _, pane := range []string{"w1:p1", "w9:p9", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
-		fakeHerdr := &herdrtest.Fake{}
+	for _, pane := range []string{"t1", "foreign/t9", ""} {
+		t.Setenv("HC_TERMINAL_ID", pane)
+		fakeHerdr := herdrtest.NewCore("one")
 		code, stdout, stderr := runCLI(t, Env{
 			Args:  []string{"metrics", "--factory", dir},
 			Herdr: fakeHerdr,

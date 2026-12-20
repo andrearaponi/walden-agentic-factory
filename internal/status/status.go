@@ -108,8 +108,8 @@ type Options struct {
 	Now           func() time.Time                     // nil: time.Now
 	After         func(time.Duration) <-chan time.Time // nil: time.After
 	Zone          *time.Location                       // nil: view.MachineZone()
-	Herdr         herdr.Client                         // nil: herdr.CLI{}
-	HerdrEnv      bool                                 // true only when HERDR_ENV == "1"
+	Projection    *herdr.Projection                    // supplied by serve instead of a live list
+	Herdr         herdr.Client                         // nil: lazy hc connect
 	DiskFree      func(dir string) (float64, error)    // nil: statfs bytes/1e9
 	CheckSeconds  int                                  // <= 0: default 10 (from FACTORY_CHECK_SECONDS)
 	LowDiskGB     int                                  // < 0: default 20; 0: disabled; > 0: threshold (FACTORY_LOW_DISK_GB)
@@ -197,10 +197,6 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	if zone == nil {
 		zone = view.MachineZone()
 	}
-	herdrClient := opts.Herdr
-	if herdrClient == nil {
-		herdrClient = herdr.CLI{}
-	}
 	diskFreeFn := opts.DiskFree
 	if diskFreeFn == nil {
 		diskFreeFn = statfsFreeGB
@@ -227,10 +223,6 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		return nil, err
 	}
 	team, err := f.Team()
-	if err != nil {
-		return nil, err
-	}
-	panes, err := f.Panes()
 	if err != nil {
 		return nil, err
 	}
@@ -270,45 +262,14 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 			snap.Report.Cut))
 	}
 
-	// Query Herdr if HERDR_ENV == 1.
-	herdrMap, herdrOK, err := queryHerdr(ctx, opts.HerdrEnv, herdrClient, afterFn)
-	if err != nil {
+	if err := data.coreAgents(ctx, f, team, opts, afterFn); err != nil {
 		return nil, err
 	}
-	data.Herdr = herdrOK
-
-	working := 0
-	for _, member := range team {
-		ag := Agent{Name: member.Name, Role: member.Role}
-		if !herdrOK {
-			ag.Status = "?"
-		} else if ha, found := herdrMap[member.Name]; found {
-			recPane, hasRec := panes[member.Name]
-			if hasRec && recPane == ha.PaneID {
-				st := ha.Status
-				if st == "" {
-					st = "unknown"
-				}
-				ag.Status = st
-				if st == "working" {
-					working++
-				}
-				if st == "blocked" {
-					data.Attention = append(data.Attention, fmt.Sprintf(
-						"%s is blocked on a question in its pane: read it and bring it to the operator",
-						member.Name))
-				}
-			} else {
-				ag.Status = "not running"
-				ag.TakenByPane = ha.PaneID
-				data.Attention = append(data.Attention, fmt.Sprintf(
-					"%s: another agent of this Herdr session has this name; it is not this factory's",
-					member.Name))
-			}
-		} else {
-			ag.Status = "not running"
+	idle := data.Herdr
+	for _, a := range data.Agents {
+		if a.Status == "working" || a.Status == "?" || a.Status == "unknown" {
+			idle = false
 		}
-		data.Agents = append(data.Agents, ag)
 	}
 
 	// Paused state.
@@ -461,7 +422,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		data.Attention = append(data.Attention, fmt.Sprintf(
 			"the factory is paused since %s: to resume it, see \"Stopping and resuming\" in references/running.md",
 			*data.PausedSince))
-	} else if herdrOK && working == 0 && openItems > 0 {
+	} else if idle && openItems > 0 {
 		if allBlocking > 0 {
 			data.Attention = append(data.Attention, fmt.Sprintf(
 				"nobody is working and %d blocking question(s) wait on the operator", allBlocking))
@@ -499,42 +460,6 @@ func FormatJSON(w io.Writer, data *Data) error {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	return enc.Encode(data)
-}
-
-func queryHerdr(ctx context.Context, herdrEnv bool, client herdr.Client, after func(time.Duration) <-chan time.Time) (map[string]herdr.Agent, bool, error) {
-	if !herdrEnv {
-		return nil, false, nil
-	}
-	type reply struct {
-		agents []herdr.Agent
-		err    error
-	}
-	hctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	ch := make(chan reply, 1)
-	go func() {
-		agents, err := client.Agents(hctx)
-		ch <- reply{agents: agents, err: err}
-	}()
-	select {
-	case <-ctx.Done():
-		cancel()
-		return nil, false, ctx.Err()
-	case <-after(herdrTimeout):
-		cancel()
-		return nil, false, nil
-	case r := <-ch:
-		if r.err != nil {
-			return nil, false, nil
-		}
-		byName := make(map[string]herdr.Agent, len(r.agents))
-		for _, a := range r.agents {
-			if a.Name != "" {
-				byName[a.Name] = a
-			}
-		}
-		return byName, true, nil
-	}
 }
 
 func statfsFreeGB(dir string) (float64, error) {
@@ -602,7 +527,7 @@ func quietCommits(factoryDir string, events []board.Event, state *board.State, i
 		minutes := int(now.Sub(commitAt) / time.Minute)
 		if minutes >= quietCommitMinutes {
 			out = append(out, fmt.Sprintf(
-				"%s: %s is at %s, committed at %s, and no line of the item's board follows it after %d minutes: read the pane of its holder, and hand the next step out",
+				"%s: %s is at %s, committed at %s, and no line of the item's board follows it after %d minutes: read the terminal of its holder, and hand the next step out",
 				it.ID, wt.Repo, shortHash, commitAt.In(zone).Format("15:04"), minutes))
 		}
 	}

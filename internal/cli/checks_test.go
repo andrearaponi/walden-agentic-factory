@@ -176,8 +176,8 @@ func TestChecks_R7_AC3_AnyCallerNoHerdrAndForwarding(t *testing.T) {
 	fixedNow := time.Date(2026, 12, 9, 15, 30, 0, 123456000, time.UTC)
 
 	for _, pane := range []string{pSpec, "w9:p9", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
-		fakeH := &herdrtest.Fake{}
+		f.callerAt(pane)
+		fakeH := herdrtest.NewCore("one")
 		fakeW := &waldentest.Fake{}
 		inst := &stubGoInstaller{}
 
@@ -360,8 +360,10 @@ func TestChecks_EndToEnd_Binary(t *testing.T) {
 		return code, outBuf.String(), errBuf.String()
 	}
 
+	rt := herdrtest.Install(t)
+	rt.SeedTeam(t, f.rig, "idle")
 	// 1. factory approve as holding spec with --feature (telemetry enabled).
-	code, out, errOut := runBin(baseEnv("HERDR_PANE_ID="+pSpec, "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318", "OTEL_SDK_DISABLED="),
+	code, out, errOut := runBin(append(baseEnv("OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318", "OTEL_SDK_DISABLED="), rt.Caller(f.byAddress(pSpec))...),
 		"approve", "A", "design", "--feature", "feat-rev", "--factory", f.dir)
 	if code != 0 || errOut != "" || !strings.Contains(out, "approved A (feat-rev, design); nothing was committed") {
 		t.Fatalf("binary approve: code=%d out=%q err=%q", code, out, errOut)

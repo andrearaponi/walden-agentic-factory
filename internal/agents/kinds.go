@@ -249,7 +249,20 @@ func discoverClaudeSkills() map[string]string {
 	return out
 }
 
-func applySkills(factoryDir string, row Row, tokens []string, write bool) ([]string, error) {
+// Preflight renders settings once. Publication must use those exact bytes.
+type settingsFile struct {
+	path string
+	data []byte
+}
+
+func (s settingsFile) write() error {
+	if s.path == "" {
+		return nil
+	}
+	return atomicWriteFile(s.path, s.data, 0o644)
+}
+
+func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile) ([]string, error) {
 	wanted, filtered := wantedSkills(row)
 	if !filtered {
 		return tokens, nil
@@ -355,16 +368,11 @@ func applySkills(factoryDir string, row Row, tokens []string, write bool) ([]str
 		settings["skillOverrides"] = hidden
 
 		outPath := filepath.Join(factoryDir, "state", "settings", row.Name+".json")
-		if write {
-			data, err := json.MarshalIndent(settings, "", "  ")
-			if err != nil {
-				return nil, err
-			}
-			data = append(data, '\n')
-			if err := atomicWriteFile(outPath, data, 0o644); err != nil {
-				return nil, err
-			}
+		data, err := json.MarshalIndent(settings, "", "  ")
+		if err != nil {
+			return nil, err
 		}
+		*file = settingsFile{path: outPath, data: append(data, '\n')}
 		return append(out, "--settings", outPath), nil
 
 	default:
@@ -375,43 +383,33 @@ func applySkills(factoryDir string, row Row, tokens []string, write bool) ([]str
 	}
 }
 
-func buildCommand(absFactory string, row Row, pane string, write bool) (fullCmd []string, extra []string, roleFile string, hasRole bool, err error) {
+func rowArguments(absFactory string, row Row, settings *settingsFile) (extra []string, roleFile string, hasRole bool, err error) {
 	roleFile = filepath.Join(absFactory, "roles", row.Role+".md")
 	info, statErr := os.Stat(roleFile)
 	if statErr != nil || info.IsDir() {
-		return nil, nil, "", false, fmt.Errorf("no role file %s for the agent %s", roleFile, row.Name)
+		return nil, "", false, fmt.Errorf("no role file %s for the agent %s", roleFile, row.Name)
 	}
 	if placeholderRE.MatchString(row.Args) {
-		return nil, nil, "", false, fmt.Errorf("team.tsv: fill the placeholder in the arguments of %s: %s", row.Name, row.Args)
+		return nil, "", false, fmt.Errorf("team.tsv: fill the placeholder in the arguments of %s: %s", row.Name, row.Args)
 	}
 	rawTokens, parseErr := ParseShellWords(row.Args)
 	if parseErr != nil {
-		return nil, nil, "", false, fmt.Errorf("team.tsv: bad quoting in the arguments of %s: %v", row.Name, parseErr)
+		return nil, "", false, fmt.Errorf("team.tsv: bad quoting in the arguments of %s: %v", row.Name, parseErr)
 	}
 	fill := func(text string) string {
 		r := strings.NewReplacer("{role_file}", roleFile, "{name}", row.Name, "{factory}", absFactory)
 		return r.Replace(text)
 	}
 	if err := checkKind(row, rawTokens, fill); err != nil {
-		return nil, nil, "", false, err
+		return nil, "", false, err
 	}
 	tokens := make([]string, len(rawTokens))
 	for i, tok := range rawTokens {
 		tokens[i] = fill(tok)
 	}
-	extra, err = applySkills(absFactory, row, tokens, write)
+	extra, err = applySkills(absFactory, row, tokens, settings)
 	if err != nil {
-		return nil, nil, "", false, err
+		return nil, "", false, err
 	}
-	fullCmd = []string{
-		"herdr", "agent", "start", row.Name,
-		"--kind", row.Kind,
-		"--pane", pane,
-		"--timeout", "180000",
-	}
-	if len(extra) > 0 {
-		fullCmd = append(fullCmd, "--")
-		fullCmd = append(fullCmd, extra...)
-	}
-	return fullCmd, extra, roleFile, strings.Contains(row.Args, "{role_file}"), nil
+	return extra, roleFile, strings.Contains(row.Args, "{role_file}"), nil
 }

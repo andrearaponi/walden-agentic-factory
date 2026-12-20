@@ -1,15 +1,15 @@
 ---
 name: walden-agentic-factory
-description: "Sets up and runs an agentic software factory on Herdr: a team of coding agents, each in its own pane with one role (orchestrator, Walden spec writer, implementers that scale with the queue, reviewer, tester), that takes work items across one or more repositories from Walden specifications to reviewed, integrated and tested pull requests, while one person sets the goal and takes the reserved decisions. Use it whenever the user wants several agents to work in parallel on a backlog, a release, a milestone or a batch of issues, in any language: 'set up the factory', 'put a team of agents on these issues', 'orchestrate agents on these repositories', 'add another implementer', 'scale the agents', 'where is the factory at', 'run the retrospective'. It starts by asking what to work on, in which repositories and towards which goal. Not for one feature in one session (use the walden skill) nor for delegating one task to a sub-agent. Requires Herdr (HERDR_ENV=1) and the walden CLI."
+description: "Sets up and runs an agentic software factory on Herdr Core: a team of coding agents, each in its own terminal with one role (orchestrator, Walden spec writer, implementers that scale with the queue, reviewer, tester), that takes work items across one or more repositories from Walden specifications to reviewed, integrated and tested pull requests, while one person sets the goal and takes the reserved decisions. Use it whenever the user wants several agents to work in parallel on a backlog, a release, a milestone or a batch of issues, in any language: 'set up the factory', 'put a team of agents on these issues', 'orchestrate agents on these repositories', 'add another implementer', 'scale the agents', 'where is the factory at', 'run the retrospective'. It starts by asking what to work on, in which repositories and towards which goal. Not for one feature in one session (use the walden skill) nor for delegating one task to a sub-agent. Requires hc and the walden CLI."
 license: Apache-2.0
 metadata:
-  short-description: A team of agents on Herdr that delivers a Walden backlog
+  short-description: A team of agents on Herdr Core that delivers a Walden backlog
   version: "0.9.0"
 ---
 
 # Walden Agentic Factory
 
-A factory is a small team of coding agents, each in its own Herdr pane with one role. It takes a list of work items from Walden specification to pull requests that were reviewed, integrated and tested together. One person, the operator, sets the goal and takes the decisions that are theirs.
+A factory is a small team of coding agents, each in its own Herdr Core terminal with one role. It takes a list of work items from Walden specification to pull requests that were reviewed, integrated and tested together. One person, the operator, sets the goal and takes the decisions that are theirs.
 
 You are the operator's assistant. You set the factory up, keep it moving, and are the one the operator talks to. Reply in the operator's language. Specifications, code, commits and pull requests follow each repository.
 
@@ -21,7 +21,7 @@ A factory pays for its coordination when there is parallel work: about five item
 | --- | --- | --- |
 | **Operator** (the person) | sets the goal, answers the reserved decisions, merges | |
 | **Assistant** (you) | the interview and the plan, the setup, status, carrying answers, scaling the team, every step that needs the operator's OK, the retrospective | implements items; decides for the operator |
-| **Orchestrator** | prepares each item, hands work out through Herdr, records the state of the round, raises the operator's decisions | writes specifications or code; leaves work in flight with nothing to wake it |
+| **Orchestrator** | prepares each item, hands work out with `bin/factory assign`, records the state of the round, raises the operator's decisions | writes specifications or code; leaves work in flight with nothing to wake it |
 | **Spec** | Walden requirements, design with a testability matrix, tasks; approves them by delegation | writes product code |
 | **Implementer**, one or more | executes approved tasks with their proofs, commits locally | edits approved documents; pushes |
 | **Reviewer** | reads each specification critically before its approval and before any code, reviews the code, reproduces bugs when free, checks merge resolutions | edits anything |
@@ -37,21 +37,26 @@ Why it is cut this way:
 ### 1. Preflight
 
 ```bash
-test "${HERDR_ENV:-}" = 1 && herdr agent list >/dev/null && echo "herdr: ok"
+hc --version
+hc --skill
 walden version
 command -v git
 ```
 
-When you are not inside Herdr, stop and say so: the factory needs panes that it can prompt and read. For Herdr commands this file does not show, load the `herdr` skill. The agents need the `walden` and `walden-testability` skills; the orchestrator needs `herdr`. The agents run on pi, on Claude Code, or on both in one team: [references/agent-clis.md](references/agent-clis.md) says what differs.
+Use the `herdr-core` skill and the installed `hc --skill` manual. You can work from a shell or an ordinary local Core terminal. Keep the same Core selection throughout. A live request can wake Core. You need no graphical app.
+
+Check each selected CLI with `command -v pi` or `command -v claude` and its version. Confirm root OSC 7501 status support without starting a model. Check the skills in [references/agent-clis.md](references/agent-clis.md), including `walden` and `walden-testability`. The orchestrator needs `herdr-core`. Do not use the general Core instructions to launch helpers or replace `bin/factory wait`.
+
+Finish any TUI round with its original binary. Never convert its registrations. Review product template changes with the operator before starting a new round.
 
 ### 2. Interview, plan, OK
 
 Read [references/interview.md](references/interview.md) and follow it. In short:
 
 1. Ask the two things only the operator knows: **what to work on** and **in which repositories**.
-2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the available agent CLIs (`herdr integration status`), installed and framework skills, and what already runs on the machine, other factories included.
+2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the available agent CLIs, installed and framework skills, and what already runs on the machine, other factories included.
 3. Grill what is left in focused rounds, one decision area at a time: **the goal**, **the work**, **the team (harness/CLI, model, effort/thinking, and additional skills per role)**, and **the rules of engagement and delivery**. Give every question a recommended answer, and never silently assume the current CLI, default models, effort levels, or skills.
-4. Choose the names with the operator: a short prefix for the agents and the label of their tab. Agent names are unique in a Herdr session, so look at `herdr agent list` first.
+4. Propose a short prefix for agent names. Names must be unique among live local terminals. Tell the operator before you use `hc ls` to check names because it can wake Core.
 5. Write the plan and show it on one screen: the goal, the items, the full team table (`Agent | Role | Harness (CLI) | Model | Effort | Skills`), what the agents may not do, and what you will come back to ask.
 6. Get an explicit OK before you start any agent. From that moment the round costs money.
 
@@ -83,38 +88,40 @@ The command refuses while a round of the product is not closed. It also refuses 
 Fill from the interview. What lasts is written in the product, with the operator's OK, before the factory folder is made: the repositories and their checks, the rules, the team. What is of this round is written in the factory folder: the goal, the queue, the names.
 - `PLAN.md`: every `<…>`. It is the contract that each agent reads first, so write commands, not descriptions.
 - `team.tsv`: one row per agent, with its CLI, its model and the skills it may use. [references/agent-clis.md](references/agent-clis.md) has the row of each CLI.
-- `factory.env`: the branch prefix and the tab label.
+- `factory.env`: the branch prefix and the agent prefix.
 - `hooks/`: the pre and post hooks of each exclusive resource (`hooks/README.md` has an example). They last: in the product, `factory/hooks/`.
 - `checks/`: what only this product needs to see or to refuse. `bin/factory status` puts the lines of a status check under Attention, and `bin/factory preflight` lets a delivery check refuse a head (`checks/README.md` has an example of each). They last too: `factory/checks/`.
 - `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, which the product keeps in `rounds/`, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
 
-Several factories can work on one machine, in the same Herdr session. Each has its own folder, its own tab and its own agent names: `<prefix>-orchestrator`, `<prefix>-spec` and so on. `bin/factory agents` refuses a name that another agent of the session already uses, and treats as its own only the agents it started. What the factories share is the machine: its capacity, and the locks of the exclusive resources, which are machine-wide.
+Each round has its own folder and launch register. Names can include a prefix such as `wf-`. Never infer ownership from a name or address. Use the round's `bin/factory` for every read, send and removal. Rounds share machine capacity and exclusive resource locks.
 
-Then start:
+Preview first. A shell preview leaves names unchecked. Inside Core the preview checks live names. Do not run the live start before the operator's OK.
 
 ```bash
 bin/factory worktree main <repo> <checkout>  # once per repository: a clean checkout of the base
-bin/factory agents up --dry-run              # the commands it will run, and that the names are free
-bin/factory agents up                        # a new Herdr tab with the team, and bin/factory serve detached
-bin/factory agents list                      # the names to use with herdr
-herdr agent prompt <prefix>-orchestrator "Read <factory-dir>/PLAN.md and start."
+bin/factory agents up --dry-run
+bin/factory agents up                        # also starts or reuses the detached watcher
+bin/factory agents list
+bin/factory agents send orchestrator --text 'Read PLAN.md and start.'
 ```
 
 `bin/factory agents up` starts `bin/factory serve` detached whether telemetry is enabled or disabled. It watches for stalled holders, waiting blocking questions, and open merge requests, and runs the telemetry export loop when telemetry is enabled.
+
+If startup fails, inspect `bin/factory agents list` and `bin/factory agents read <name>`. Do not retry an uncertain launch or a prompt. Check the board and ask the operator to resolve any dialog. A person can watch a verified address with `hc attach --observe <address>` on the same Core. See [references/running.md](references/running.md) for recovery.
 
 ### 4. Run the round
 
 The factory now works by itself. Its state is a log of events, `board/events.jsonl`, which only `bin/factory` writes: `board/STATUS.md` and the item boards are views of it, and neither you nor an agent edits them. [references/running.md](references/running.md) has the details of what follows.
 
 - **Status.** When the operator asks, run `bin/factory status` and answer in their language: a short table of the items by state, each blocking question with its options and your recommendation, an estimate, whether `bin/factory serve` is running, and whatever the command lists under Attention.
-- **A page for the operator.** When they want to look themselves: `bin/factory view --open`, in a pane inside Herdr, shows the same in the browser and reads it again by itself. Name the folders of the other factories of the machine after it, and one page has them all. It only shows: an answer still comes to you.
+- **A page for the operator.** When they want to look themselves: `bin/factory view --open` shows the same in the browser and reads it again by itself. Name the folders of the other factories of the machine after it, and one page has them all. It only shows: an answer still comes to you.
 - **Wait for what is yours.** Run `bin/factory wait` in the background: it returns for a question, a merge request, or an agent that has stopped with its step open. `bin/factory inbox` prints what is new without waiting. Run `bin/factory status --for assistant` when a wait returns or times out to list open local merge requests and unanswered blocking assistant questions.
 - **Check before you ask.** Before a question reaches the operator, verify what you can verify yourself, and say what you found. A recommendation with its evidence gets a one-word answer.
 - **Record the answers.** `bin/factory answer <n> --text "<the answer>" --by operator`, with `--changed` when it is not the recommended one. The command tells the orchestrator.
 - **Approve through the command.** When the plan gives you the phase approvals: `bin/factory approve <item> <phase>`. It approves a design or a task plan only after the reviewer's round 0, and only the text that round 0 read. When it refuses, the phase goes to the reviewer first.
 - **Scale the team.** When items with an approved specification wait for an implementer: `bin/factory agents add implementer3 --like implementer`, then tell the orchestrator. When implementers wait for specifications: `bin/factory agents add spec2 --like spec`. `bin/factory agents remove <name>` when its queue is empty. The command takes the names with or without the factory's prefix.
-- **Watch for stalls.** Nobody working while items are open means the orchestrator ended its turn with no wait running: prompt it with what has finished. An agent in the `blocked` state has a question in its pane: read it and bring it to the operator. `bin/factory serve` also notifies the operator independently when an agent stays free with an open step or a blocking question or merge request waits past its limit; if it stopped, `bin/factory serve --detach` starts it again.
-- **Stop and resume.** To stop the factory, for the night, a restart or a budget that is reached, have the orchestrator hold: the workers leave a `wip:` commit and a Handover on the item's board. After a stop of any kind, start the agents that are not running, and have the orchestrator resume from the boards. After a usage limit of the session the workers go on by themselves at the reset; the orchestrator, when its turn ended there, needs that prompt.
+- **Watch for stalls.** If nobody works while items remain open, inspect the orchestrator before you send a reminder. For `blocked` or `error`, use `bin/factory agents read <name>`. Never answer a dialog. A blocking operator question already causes one local alert. Do not call `bin/factory notify` for it too. The separate age alerts come from `bin/factory serve`. If the service stopped, run `bin/factory serve --detach`.
+- **Stop and resume.** Use `bin/factory agents send orchestrator --text "Hold: finish the current step or pause it."` for a planned stop: the workers leave a `wip:` commit and a Handover on the item's board. After a stop of any kind, start the agents that are not running, check the roster, then use `bin/factory agents send orchestrator --text "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` After a usage limit of the session the workers go on by themselves at the reset; the orchestrator, when its turn ended there, needs that prompt.
 - **Change the process only by a decision of the operator.** Update `PLAN.md`, record it with `bin/factory decide --by operator` and `bin/factory signal`, and tell the orchestrator.
 
 ### 5. Integrate and test
@@ -169,7 +176,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 
 | Script | Used by | What it does |
 | --- | --- | --- |
-| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--by` and `--since`), tool-call reports (`tools`), review rework reports (`rework`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
+| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`, `send`, `read`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--by` and `--since`), tool-call reports (`tools`), review rework reports (`rework`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
 
 Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`. Sending it to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator, as rule 8 says. [references/running.md](references/running.md), section 11, has the settings, the daemon, and every name that a round exports.
 

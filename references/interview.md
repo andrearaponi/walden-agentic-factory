@@ -2,7 +2,7 @@
 
 The interview turns "I want these things done" into `PLAN.md`. Every question you do not settle now comes back during the round as a blocking question, while agents wait for the answer.
 
-Treat the interview as a focused grilling, not a checkbox rush. Explore the repositories and the machine before you ask, never ask what code or commands already answer, and walk each high-leverage decision branch (scope, team harness/models/effort/skills, safety boundaries) with a concrete recommendation until every branch is resolved. Save "yes to all" bundling for low-risk defaults (prefix, tab label, reversible worktree choices, delivery mechanics), and never silently assume the current CLI, default models, effort levels, or skills.
+Treat the interview as a focused grilling, not a checkbox rush. Explore the repositories and the machine before you ask, never ask what code or commands already answer, and walk each high-leverage decision branch (scope, team harness/models/effort/skills, safety boundaries) with a concrete recommendation until every branch is resolved. Save "yes to all" bundling for low-risk defaults (prefix, reversible worktree choices, delivery mechanics), and never silently assume the current CLI, default models, effort levels, or skills.
 
 Contents:
 1. Start with two questions
@@ -47,12 +47,12 @@ For the work:
 - Note what you could not tell: those are your questions.
 
 For the machine:
-- **What already runs in Herdr:** `herdr agent list` and `herdr tab list --workspace "$HERDR_WORKSPACE_ID"`. Another factory may be at work. Note the agent names and the tab labels in use, because names are unique in a session, and count the agents, because they share the machine with yours.
+- **Other local teams.** Tell the operator that `hc ls` can wake the selected Core. Check current terminal names and machine capacity with their agreement. A name must be free on that Core. Do not reserve an address such as `t7` as a name.
 - **Whether another factory works on the same repositories, or uses the same exclusive resources.** The locks are machine-wide, so the runs will queue behind each other; items that change the same files will meet at delivery.
 - What of the operator's is running that builds and tests could disturb: a development environment, containers, databases, ports.
 - Which commands use something that exists once on the machine. An end-to-end command that rebuilds images with the tags the operator's environment uses is the typical case.
 - Free disk, cores and memory: they limit how many implementers can run suites at once.
-- **The agent CLIs the team can run on.** Run `herdr integration status` and note every CLI that is installed and integrated (`pi`, `claude`, others), along with which providers or models the operator has available in those CLIs. Do not assume the team will run on whichever CLI you happen to be in. For a CLI on a subscription with a usage limit, read the usage with the operator now, on Claude Code with `/usage`: what is left of the session and of the week, and when each resets. [agent-clis.md](agent-clis.md) has what differs between the CLIs.
+- **The agent CLIs the team can run on.** Check `hc --version`, `hc --skill` and the installed `herdr-core` skill. Check which interactive CLIs are available with `command -v pi` and `command -v claude`. Verify OSC 7501 support from their versions and release notes without starting a model. Record the CLIs, along with which providers or models the operator has available in those CLIs. Do not assume the team will run on whichever CLI you happen to be in. For a CLI on a subscription with a usage limit, read the usage with the operator now, on Claude Code with `/usage`: what is left of the session and of the week, and when each resets. [agent-clis.md](agent-clis.md) has what differs between the CLIs.
 
 For an interface, when an item changes what a person sees:
 - **The longest values.** Read in the code the limit of each thing the page shows: the length of a name, the longest message that a failure can bring. A fixture has short names, and a layout that holds them says nothing about the longest one.
@@ -94,14 +94,14 @@ Walk the rounds in order, one focused topic per turn. Give every question the an
 Stop here and grill these four choices explicitly. Never skip this round by assuming the CLI you are running in, default models, omitted effort flags, or base skills alone.
 
 First, show what discovery found in two short blocks:
-- **Available harnesses (CLIs):** the output of `herdr integration status` (`pi`, `claude`, or others) and any permission/usage caveat.
+- **Available CLIs.** Give the executable, version, OSC 7501 support and any permission or usage limits.
 - **Detected frameworks and skills:** the frameworks found in repository manifests, the skills already installed on the machine (`~/.agents/skills/`, `~/.pi/agent/skills/`, `~/.claude/skills/`), the repository skills, any candidate skills found on `skills.sh` (who wrote each, what it ships, what the plan overrides), and which frameworks have no skill yet.
 
 Then propose an explicit table and grill each column:
 
 | Role | Count | Harness (CLI) | Model | Effort / Thinking | Skills |
 | --- | --- | --- | --- | --- | --- |
-| Orchestrator | 1 | `<cli>` | `<model>` | `<medium>` | `herdr` |
+| Orchestrator | 1 | `<cli>` | `<model>` | `<medium>` | `herdr-core` |
 | Spec | 1 | `<cli>` | `<strongest model>` | `<high>` | `walden`, `walden-testability`, `<extra>` |
 | Implementer | 2 | `<cli>` | `<model>` | `<high>` | `walden`, `<extra>` |
 | Reviewer | 1 | `<cli>` | `<different model family>` | `<high>` | `walden`, `walden-testability`, `<extra>` |
@@ -121,7 +121,7 @@ The defaults below are safe to approve in one line ("yes to all") or adjust item
 15. **Delegated approval.** Who approves the Walden phases: the spec agent, you, or the operator. Recommend the spec agent: the testability matrix and the reviewer's critical reading replace the gate, and the reserved decisions stay with the operator. With the operator, every item stops three times for an approval. For a spec agent on Claude Code in `auto`, read [agent-clis.md](agent-clis.md) first: in one round its classifier refused that approval, and you approved in its place. Whoever approves, a design and a task plan are approved after the reviewer's round 0, with `bin/factory approve`.
 16. **The operator's environment.** What must never be touched. Whether anything may read it, for a measurement or a reproduction, and with which limits.
 17. **Availability.** The operator's hours, and how to reach them. What the factory does while they are away. Recommend: go on with everything that is not blocked, and raise the foreseeable decisions before they leave.
-18. **The names.** A short prefix for the agents, and the label of their tab. Propose them from the round's name, after checking that no live agent uses the prefix. Say the names in full: `<prefix>-orchestrator`, `<prefix>-spec`, `<prefix>-implementer`, `<prefix>-implementer2`, `<prefix>-reviewer`, later `<prefix>-tester`. The operator will look for these names among the panes of every factory they run, so let them choose. Without other factories in the session the prefix can be empty.
+18. **The names.** Propose a prefix based on the round name. Show the full names, including the tester and any monitor. Have the operator check them against other teams on the same Core. The prefix may be empty if the names are free.
 19. **Integration and the manual test.** Recommend: integrate as soon as two items are ready, then daily; test the integrated build with a tester agent. Where the manual test runs: a disposable environment, or the operator's own after a backup. For a repository without a verify skill, where the new one lives. Recommend the repository itself, in `.agents/skills/verify-<app>/`, delivered with a pull request like any other change: every agent that works there then finds it. In a repository that belongs to someone else its owner decides; until then it stays in the factory folder, and lasts for the round.
 20. **Delivery.** One pull request per repository from the integration branch, or one per item. How to merge: recommend a merge commit, so that each item can be reverted alone. Who merges: the operator, always. What the repository still gets before the pull request, such as documentation and screenshots, and who commits it: all of it, with the reviewer's reading of it and its fixes, comes before the final verify. What proves the base branch after the merge. Which release procedure the round hands over to.
 21. **Languages.** The operator's, and each repository's.
@@ -163,7 +163,7 @@ Start from this, and adjust to the queue:
 - **Check host prerequisites before starting workers.** Confirm the installed toolchain meets each repository's minimum version, free disk has headroom for builds, and — when the round verifies a GUI or Keychain-backed application live — that the agents' session can reach an unlocked display and Keychain (an SSH `Background` session on macOS cannot write to a locked login Keychain).
 - **Copy the goal** into `RETRO.md`, "Goal and cost", and what the round has to judge into "To judge in this round": the actions of the last retrospective, the rules of `references/lessons.md`, section 12, and each skill that the operator added for a framework, with the agents that have it. The number that judges a skill is how many times its agents loaded it. On Claude Code, a session records the load of an installed skill as a call of the Skill tool.
 
-Then fill `team.tsv`, with one row per agent, its CLI, its model and its skills, and `factory.env`, with the branch prefix and the tab label. `bin/factory agents up --dry-run`, run inside Herdr, confirms that the names are free and that each CLI finds the skills of its rows, before anything starts.
+Then fill `team.tsv` with the agreed CLI, model, effort, and skills for each role. Set the branch and agent prefixes in `factory.env`. Run `bin/factory agents up --dry-run`. A shell preview checks the rows but leaves live names unchecked. A preview in a Core terminal also checks the names. Live startup checks again. Get the operator's explicit OK before starting any agent.
 
 ## 6. The OK
 
@@ -171,7 +171,7 @@ Show one screen, in the operator's language:
 
 - the goal and what "done" means;
 - the items, as a table;
-- the full team table (`Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills`), the tab name, any skills still to install, and what the round is likely to cost;
+- the full team table (`Agent | Role | Harness (CLI) | Model | Effort / Thinking | Skills`), the agent prefix, any skills still to install, and what the round is likely to cost;
 - what the agents will never do, and the decisions that come back to the operator;
 - when you will next report.
 

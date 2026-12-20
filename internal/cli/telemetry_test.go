@@ -35,7 +35,7 @@ func clearTelemetryEnv(t *testing.T) {
 	}
 }
 
-func runCLI(args []string, exe string, now func() time.Time, zone *time.Location, h *herdrtest.Fake) (int, string, string) {
+func runCLI(args []string, exe string, now func() time.Time, zone *time.Location, h *herdrtest.Core) (int, string, string) {
 	var stdout, stderr bytes.Buffer
 	env := cli.Env{
 		Args:   args,
@@ -591,7 +591,7 @@ func TestTelemetry_R7_AC16_FactoryFlagAndNoHerdrOrTeamTSV(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	writeCLISpool(t, dir, `{"kind":"span","name":"no-team","start":10,"end":11}`+"\n")
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	for _, pane := range []string{"%42", "%999", ""} {
 		t.Setenv("HERDR_PANE_ID", pane)
 		code, _, stderr := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join("/other", "bin", "factory"), nil, time.UTC, fake)

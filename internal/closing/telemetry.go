@@ -74,20 +74,6 @@ func expandHome(p string) string {
 	return p
 }
 
-func claudeAgents(f *round.Folder) []string {
-	members, err := f.Team()
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, m := range members {
-		if len(m.Columns) >= 3 && m.Kind == "claude" && m.Name != "" {
-			names = append(names, m.Name)
-		}
-	}
-	return names
-}
-
 func claudeFolders(f *round.Folder) []string {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config != "" {
@@ -212,22 +198,27 @@ func scanSessionFile(path string) (agent string, ended bool, ok bool) {
 }
 
 func nameOpenSessions(f *round.Folder, agState agentsState, stderr io.Writer) {
-	claude := claudeAgents(f)
+	// Use the same launch kinds as the deletion fence, even if the team
+	// changes before the final export or the row was never published.
+	claude := agState.claude
 	if len(claude) == 0 {
 		return
 	}
 	if !agState.known {
-		recSet := make(map[string]bool, len(agState.recorded))
-		for _, n := range agState.recorded {
+		unknown := agState.unresolved
+		if len(unknown) == 0 {
+			unknown = agState.recorded
+		}
+		recSet := make(map[string]bool, len(unknown))
+		for _, n := range unknown {
 			recSet[n] = true
 		}
 		for _, n := range claude {
 			if recSet[n] {
 				fmt.Fprintf(stderr, "close: Herdr could not be asked which agents run: the cost of sessions still running may be missing from the export\n")
-				return
+				break
 			}
 		}
-		return
 	}
 
 	runSet := make(map[string]bool, len(agState.running))

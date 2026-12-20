@@ -2,6 +2,7 @@ package serve_test
 
 import (
 	"encoding/json"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -260,11 +261,15 @@ func TestServeWatch_R3_AC2_NonStalledAgentsProduceNoAlert(t *testing.T) {
 
 	w := serve.NewWatchState()
 	// wf-impl free with no open step; wf-spec free with blocked + paused steps; wf-rev non-free statuses.
-	w.Observe(serve.Obs{Agent: "wf-impl", Status: "idle", Change: 1}, false, t0)
-	w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 2}, false, t0)
+	w.ObserveMember("wf-impl", herdr.Member{LaunchID: "wf-impl", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
+	w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(2)})
 
 	for i, status := range []string{"working", "blocked", "unknown", "gone"} {
-		w.Observe(serve.Obs{Agent: "wf-rev", Status: status, Change: int64(10 + i)}, i > 0, t0)
+		presence := herdr.Live
+		if status == "gone" {
+			presence = herdr.Absent
+		}
+		w.ObserveMember("wf-rev", herdr.Member{LaunchID: "wf-rev", Presence: presence, Status: status, StatusMS: uint64(10 + i)})
 		due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 		if len(due) != 0 {
 			t.Fatalf("status=%s produced unexpected alerts: %+v", status, due)
@@ -286,12 +291,12 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st, evs := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0); len(due) != 0 {
 			t.Fatalf("unexpected alert at t0: %+v", due)
 		}
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "working", Change: 2}, true, t0.Add(40*time.Minute))            // clock-bound
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(41*time.Minute))               // clock-bound
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "working", StatusMS: uint64(2)})
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(3)})
 		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(41*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 41m: %+v", due)
 		}
@@ -316,10 +321,10 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st, evs := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0)
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "unknown", Change: 2}, true, t0.Add(40*time.Minute))            // clock-bound
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 3}, true, t0.Add(40*time.Minute))               // clock-bound
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "unknown", StatusMS: uint64(2)})
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(3)})
 		w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(40*time.Minute))                               // clock-bound
 		if due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(45*time.Minute)); len(due) != 0 { // clock-bound
 			t.Fatalf("unexpected alert at 45m: %+v", due)
@@ -339,7 +344,7 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st1, evs1 := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
 		eb.stepDone(t0.Add(40*time.Minute), "wf-spec", "A", "design") // clock-bound
@@ -358,7 +363,7 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st1, evs1 := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
 		eb.stepBlocked(t0.Add(40*time.Minute), "wf-spec", "A", "design", "spec gap") // clock-bound
@@ -389,7 +394,7 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st1, evs1 := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
 		eb.stepPaused(t0.Add(40*time.Minute), "wf-spec", "A", "design") // clock-bound
@@ -419,7 +424,7 @@ func TestServeWatch_R3_AC3_AllSixMidSpellResets(t *testing.T) {
 		st1, evs1 := eb.fold()
 
 		w := serve.NewWatchState()
-		w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 		w.Due(st1, serve.OpenMerges(evs1, st1), defaultThresholds, t0)
 
 		eb.assign(t0.Add(40*time.Minute), "A", "wf-spec2", "design") // clock-bound
@@ -452,8 +457,8 @@ func TestServeWatch_R3_AC6_MultipleOpenStepsTrackedIndependently(t *testing.T) {
 	st, evs := eb.fold()
 
 	w := serve.NewWatchState()
-	w.Observe(serve.Obs{Agent: "wf-spec2", Status: "idle", Change: 5}, false, t0.Add(10*time.Minute)) // clock-bound
-	w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(10*time.Minute))                   // clock-bound
+	w.ObserveMember("wf-spec2", herdr.Member{LaunchID: "wf-spec2", Presence: herdr.Live, Status: "idle", StatusMS: uint64(5)})
+	w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(10*time.Minute)) // clock-bound
 
 	due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(55*time.Minute)) // clock-bound
 	if len(due) != 2 {
@@ -483,7 +488,7 @@ func TestServeWatch_R3_AC11_HeldAndClosedRoundSuppressStall(t *testing.T) {
 			st, evs := eb.fold()
 
 			w := serve.NewWatchState()
-			w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+			w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 			due, _ := w.Due(st, serve.OpenMerges(evs, st), defaultThresholds, t0.Add(90*time.Minute)) // clock-bound
 			if len(due) != 0 {
 				t.Fatalf("%s round must suppress stall alerts, got %+v", kind, due)
@@ -502,7 +507,7 @@ func TestServeWatch_R3_AC12_RoundResumeRestartsStallMeasure(t *testing.T) {
 	stOpen1, evsOpen1 := eb.fold()
 
 	w := serve.NewWatchState()
-	w.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, t0)
+	w.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 	w.Due(stOpen1, serve.OpenMerges(evsOpen1, stOpen1), defaultThresholds, t0)
 
 	eb.hold(t0.Add(5 * time.Minute))    // clock-bound
@@ -528,7 +533,7 @@ func TestServeWatch_R3_AC12_RoundResumeRestartsStallMeasure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w2.Observe(serve.Obs{Agent: "wf-spec", Status: "idle", Change: 1}, false, resumeObserved.Add(45*time.Minute))               // clock-bound
+	w2.ObserveMember("wf-spec", herdr.Member{LaunchID: "wf-spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(1)})
 	w2.Log(stResumed, serve.LastResumeSeq(evsResumed), resumeObserved.Add(45*time.Minute))                                      // clock-bound
 	due, _ := w2.Due(stResumed, serve.OpenMerges(evsResumed, stResumed), defaultThresholds, resumeObserved.Add(45*time.Minute)) // clock-bound
 	if len(due) != 1 || due[0].Kind != serve.AlertStall || due[0].Minutes != 45 {

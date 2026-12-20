@@ -8,7 +8,7 @@ func init() {
 	register(Command{
 		Path:    []string{"notify"},
 		Usage:   "notify <title> [<body>] [--factory <folder>]",
-		Help:    "Notify the operator through Herdr, desktop notification, or bell.",
+		Help:    "Notify the operator by desktop notification or terminal bell.",
 		Args:    [2]int{1, 2},
 		Roles:   []string{orchestrator, assistant},
 		Example: `factory notify "A: decision needed" "Choose option A or B"`,
@@ -31,7 +31,6 @@ func init() {
 				Now:     c.Env.Now,
 				Zone:    c.Env.Zone,
 				After:   c.Env.After,
-				Herdr:   c.Env.Herdr,
 				Desktop: c.Env.Desktop,
 			})
 			if err != nil {

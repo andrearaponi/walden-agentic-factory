@@ -113,7 +113,7 @@ func costsSnapshot(t *testing.T, root string) map[string]costsFileSnap {
 	return out
 }
 
-func runCostsCLI(exe string, zone *time.Location, fakeHerdr *herdrtest.Fake, argv ...string) (int, string, string) {
+func runCostsCLI(exe string, zone *time.Location, fakeHerdr *herdrtest.Core, argv ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
 	env := Env{
 		Args:   argv,
@@ -175,7 +175,7 @@ func TestCosts_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	exe := filepath.Join(exeFactory, "bin", "factory")
 
 	// 1. --cwd overrides --factory and Exe parent; --pi-sessions and --claude-projects expand ~/.
-	code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"costs", "--factory", flagFactory, "--cwd", cwdTarget,
 		"--pi-sessions", "~/tilde-pi", "--claude-projects", "~/tilde-claude")
 	if code != 0 || errOut != "" {
@@ -193,7 +193,7 @@ func TestCosts_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	}
 
 	// 2. --cwd also expands leading ~/ and bare ~.
-	code, out, errOut = runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut = runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"costs", "--cwd", "~/tilde-cwd",
 		"--pi-sessions", "~/tilde-pi", "--claude-projects", "~/tilde-claude")
 	if code != 0 || errOut != "" {
@@ -207,7 +207,7 @@ func TestCosts_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	costsWriteFile(t, filepath.Join(tildePi, costsEncodePi(home), "p3.jsonl"),
 		`{"type":"session_info","name":"bare-tilde-agent"}`+"\n"+
 			`{"type":"message","timestamp":"2026-11-20T13:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":1500,"cost":{"total":0.5}},"content":[]}}`+"\n")
-	code, out, errOut = runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut = runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"costs", "--cwd", "~",
 		"--pi-sessions", "~/tilde-pi", "--claude-projects", "~/tilde-claude")
 	if code != 0 || errOut != "" {
@@ -261,7 +261,7 @@ func TestCosts_R1_AC5_NoSessionsRefusal(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		code, out, errOut := runCostsCLI(filepath.Join(factory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+		code, out, errOut := runCostsCLI(filepath.Join(factory, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 			"costs", "--pi-sessions", piBase, "--claude-projects", claudeBase)
 		if code != 1 || out != "" {
 			t.Fatalf("code=%d stdout=%q stderr=%q, want code=1 empty stdout", code, out, errOut)
@@ -295,7 +295,7 @@ func TestCosts_R1_AC5_NoSessionsRefusal(t *testing.T) {
 			`{"type":"agent-name","agentName":"empty-claude"}`+"\n"+
 				`{"type":"cost-state","totalCostUSD":1.0}`+"\n")
 
-		code, out, errOut := runCostsCLI(filepath.Join(factory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+		code, out, errOut := runCostsCLI(filepath.Join(factory, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 			"costs", "--pi-sessions", piBase, "--claude-projects", claudeBase)
 		if code != 1 || out != "" {
 			t.Fatalf("code=%d stdout=%q stderr=%q, want code=1 empty stdout", code, out, errOut)
@@ -320,7 +320,7 @@ func TestCosts_R1_AC5_NoSessionsRefusal(t *testing.T) {
 			`{"type":"session_info","name":"old-pi"}`+"\n"+
 				`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":1000,"cost":{"total":1.0}},"content":[]}}`+"\n")
 
-		code, out, errOut := runCostsCLI(filepath.Join(root, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+		code, out, errOut := runCostsCLI(filepath.Join(root, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 			"costs", "--cwd", target, "--pi-sessions", piBase, "--claude-projects", claudeBase,
 			"--since", "2026-11-20 12:00")
 		if code != 1 || out != "" {
@@ -358,7 +358,7 @@ func TestCosts_R1_AC7_ReadOnlyOfflineZeroSideEffects(t *testing.T) {
 
 	collector := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
-	fakeHerdr := &herdrtest.Fake{}
+	fakeHerdr := herdrtest.NewCore("one")
 
 	beforeFactory := costsSnapshot(t, factory)
 	beforePi := costsSnapshot(t, piBase)
@@ -408,7 +408,7 @@ func TestCosts_R3_AC5_InvalidSinceExits2(t *testing.T) {
 		"2026-11-20  12:30",
 	}
 	for _, val := range badValues {
-		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--since", val)
+		code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), "costs", "--since", val)
 		if code != 2 || out != "" {
 			t.Errorf("--since %q: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", val, code, out, errOut)
 			continue
@@ -519,12 +519,12 @@ func TestCosts_R4_AC7_MachineZoneAndTZIndependence(t *testing.T) {
 		rome = time.FixedZone("CET", 3600)
 	}
 	exe := filepath.Join(factory, "bin", "factory")
-	code, outInUTC, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, outInUTC, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"costs", "--pi-sessions", piBase, "--claude-projects", claudeBase)
 	if code != 0 || errOut != "" {
 		t.Fatalf("in-process UTC: code=%d stderr=%q", code, errOut)
 	}
-	code, outInRome, errOut := runCostsCLI(exe, rome, &herdrtest.Fake{},
+	code, outInRome, errOut := runCostsCLI(exe, rome, herdrtest.NewCore("one"),
 		"costs", "--pi-sessions", piBase, "--claude-projects", claudeBase)
 	if code != 0 || errOut != "" {
 		t.Fatalf("in-process Rome: code=%d stderr=%q", code, errOut)
@@ -537,7 +537,7 @@ func TestCosts_R4_AC7_MachineZoneAndTZIndependence(t *testing.T) {
 	}
 
 	// --since "2026-11-20 13:00" in Rome matches 12:00Z (same as "2026-11-20 12:00" in UTC).
-	code, outSinceRome, errOut := runCostsCLI(exe, rome, &herdrtest.Fake{},
+	code, outSinceRome, errOut := runCostsCLI(exe, rome, herdrtest.NewCore("one"),
 		"costs", "--pi-sessions", piBase, "--claude-projects", claudeBase, "--since", "2026-11-20 13:00")
 	if code != 0 || errOut != "" {
 		t.Fatalf("in-process Rome --since: code=%d stderr=%q", code, errOut)
@@ -552,7 +552,7 @@ func TestCosts_R4_AC7_MachineZoneAndTZIndependence(t *testing.T) {
 		`{"type":"session_info","name":"no-ts"}`,
 		`{"type":"message","message":{"role":"assistant","model":"big","usage":{"output":50000,"cost":{"total":0.1}},"content":[]}}`,
 	}, "\n")+"\n")
-	code, outNoTS, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, outNoTS, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"costs", "--cwd", noTSFactory, "--pi-sessions", piBase, "--claude-projects", claudeBase)
 	if code != 0 || errOut != "" {
 		t.Fatalf("no-ts run: code=%d stderr=%q", code, errOut)
@@ -581,7 +581,7 @@ func TestCosts_R5_AC1_FactoryFlagOverridesBinaryParent(t *testing.T) {
 		`{"type":"session_info","name":"from-factory-flag"}`+"\n"+
 			`{"type":"message","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"assistant","model":"big","usage":{"output":2000,"cost":{"total":1.0}},"content":[]}}`+"\n")
 
-	code, out, errOut := runCostsCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+	code, out, errOut := runCostsCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 		"costs", "--factory", otherFactory)
 	if code != 0 || errOut != "" {
 		t.Fatalf("code=%d stderr=%q stdout=%q", code, errOut, out)
@@ -596,7 +596,7 @@ func TestCosts_R5_AC2_HelpFlags(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "nonexistent", "bin", "factory")
 
 	for _, flagArg := range []string{"--help", "-h"} {
-		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", flagArg)
+		code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), "costs", flagArg)
 		if code != 0 || errOut != "" {
 			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
@@ -630,7 +630,7 @@ func TestCosts_R5_AC3_WrongCallsExit2(t *testing.T) {
 		{name: "empty_claude_projects", argv: []string{"costs", "--claude-projects", ""}, wantErr: "--claude-projects"},
 	}
 	for _, tc := range cases {
-		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, tc.argv...)
+		code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), tc.argv...)
 		if code != 2 || out != "" {
 			t.Errorf("%s: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", tc.name, code, out, errOut)
 			continue
@@ -681,8 +681,8 @@ func TestCosts_R5_AC5_AnyCallerZeroHerdrCalls(t *testing.T) {
 	panes := []string{pImpl, "w9:p9", ""}
 	var firstOut string
 	for i, pane := range panes {
-		t.Setenv("HERDR_PANE_ID", pane)
-		fakeHerdr := &herdrtest.Fake{}
+		f.callerAt(pane)
+		fakeHerdr := herdrtest.NewCore("one")
 		code, out, errOut := runCostsCLI(filepath.Join(f.dir, "bin", "factory"), time.UTC, fakeHerdr,
 			"costs", "--factory", f.dir, "--pi-sessions", piBase, "--claude-projects", claudeBase)
 		if code != 0 || errOut != "" {
@@ -704,7 +704,7 @@ func TestCosts_R5_AC2_HelpIncludesBy(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "nonexistent", "bin", "factory")
 
 	for _, flagArg := range []string{"--help", "-h"} {
-		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", flagArg)
+		code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), "costs", flagArg)
 		if code != 0 || errOut != "" {
 			t.Fatalf("costs %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
@@ -720,7 +720,7 @@ func TestCosts_R5_AC2_HelpIncludesBy(t *testing.T) {
 	}
 
 	// Missing --by value exits 2 with empty stdout and usage on stderr (R5.AC3).
-	code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--by")
+	code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), "costs", "--by")
 	if code != 2 || out != "" {
 		t.Fatalf("costs --by: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", code, out, errOut)
 	}
@@ -774,7 +774,7 @@ func TestCosts_R6_AC1_CLIByFlagOfflineAndCursorImmutable(t *testing.T) {
 
 	collector := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
-	fakeHerdr := &herdrtest.Fake{}
+	fakeHerdr := herdrtest.NewCore("one")
 
 	// 1. Pre-existing state/telemetry/cursors.json stays byte- and mtime-identical.
 	root := t.TempDir()
@@ -923,7 +923,7 @@ func TestCosts_R6_AC2_CLIByInvalidExits2(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 
 	for _, bad := range []string{"", "agent", "item,unknown", ",", "item,"} {
-		code, out, errOut := runCostsCLI(exe, time.UTC, &herdrtest.Fake{}, "costs", "--by", bad)
+		code, out, errOut := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"), "costs", "--by", bad)
 		if code != 2 || out != "" {
 			t.Errorf("--by %q: code=%d stdout=%q stderr=%q, want exit 2 and empty stdout", bad, code, out, errOut)
 			continue
@@ -956,7 +956,7 @@ func TestCosts_R6_AC6_CLIAbsentAndUnreadableContext(t *testing.T) {
 	verifyRun := func(t *testing.T, factory, piBase, claudeBase, wantStatus string) {
 		t.Helper()
 		exe := filepath.Join(factory, "bin", "factory")
-		code, outAll, errAll := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+		code, outAll, errAll := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 			"costs", "--factory", factory, "--pi-sessions", piBase, "--claude-projects", claudeBase, "--by", "all")
 		if code != 0 || errAll != "" {
 			t.Fatalf("status=%s --by all: code=%d stderr=%q stdout=%q", wantStatus, code, errAll, outAll)
@@ -977,7 +977,7 @@ func TestCosts_R6_AC6_CLIAbsentAndUnreadableContext(t *testing.T) {
 		}
 
 		// --by model must not print spurious context notes.
-		code, outModel, errModel := runCostsCLI(exe, time.UTC, &herdrtest.Fake{},
+		code, outModel, errModel := runCostsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 			"costs", "--factory", factory, "--pi-sessions", piBase, "--claude-projects", claudeBase, "--by", "model")
 		if code != 0 || errModel != "" {
 			t.Fatalf("status=%s --by model: code=%d stderr=%q", wantStatus, code, errModel)

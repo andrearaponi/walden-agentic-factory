@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -30,7 +29,7 @@ type Env struct {
 	Exe            string // the path of the executable, for the default factory folder
 	Now            func() time.Time
 
-	Herdr  herdr.Client                         // nil: herdr.CLI{}
+	Herdr  herdr.Client                         // nil: lazy hc connect
 	Walden walden.Client                        // nil: walden.CLI{}
 	After  func(time.Duration) <-chan time.Time // the clock of the time limits; nil: time.After
 
@@ -82,6 +81,8 @@ type Context struct {
 	log      appender
 	views    func(board.Event, *board.State) error // what every append writes after the event
 	actor    *actor
+	actorErr error         // a failed identity check is final for this invocation
+	coreID   string        // verified originating Core, empty for an external shell
 	show     string        // "factory show <scope>", once the log is known to have it
 	again    string        // the command that finishes a call of several writes
 	written  []board.Event // the events that the call appended
@@ -172,15 +173,7 @@ func Main(env Env) int {
 	if *factory == "" {
 		*factory = filepath.Dir(filepath.Dir(env.Exe))
 	}
-	if env.Herdr == nil {
-		// Found once: a wait calls the same program from its start to its end.
-		// Without one, each call looks it up and fails.
-		path, err := exec.LookPath("herdr")
-		if err != nil {
-			path = ""
-		}
-		env.Herdr = herdr.CLI{Path: path}
-	}
+	env.Herdr = herdr.Default(env.Herdr)
 	if env.Walden == nil {
 		env.Walden = walden.CLI{}
 	}
@@ -194,12 +187,10 @@ func Main(env Env) int {
 				Factory: factoryDir,
 				Title:   title,
 				Body:    body,
-				Stdout:  io.Discard,
-				Stderr:  io.Discard,
+				Stderr:  env.Stderr,
 				Now:     env.Now,
 				Zone:    env.Zone,
 				After:   env.After,
-				Herdr:   env.Herdr,
 				Desktop: env.Desktop,
 			})
 		}

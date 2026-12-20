@@ -34,8 +34,7 @@ type Options struct {
 	Now            func() time.Time                                      // nil: time.Now
 	After          func(time.Duration) <-chan time.Time                  // nil: time.After
 	Zone           *time.Location                                        // nil: view.MachineZone()
-	Herdr          herdr.Client                                          // nil: herdr.CLI{}
-	HerdrEnv       bool                                                  // true only when HERDR_ENV == "1"
+	Herdr          herdr.Client                                          // nil: lazy hc connect
 	Metrics        func(ctx context.Context, dir string) (string, error) // nil: returns error
 	Fetch          func(ctx context.Context, dir, remote string) error   // nil: git.Fetch
 	WorktreeRemove func(checkout, path string) error                     // nil: git.WorktreeRemove
@@ -276,8 +275,7 @@ func Run(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 
 	// Steps 7-8: inspect wt/ worktrees and optionally remove confirmed ones.
-	agState := checkAgents(ctx, f, opts)
-	wtSummary := inspectAndRemoveWorktrees(ctx, f, snap, logReadable, logReason, agState, opts)
+	wtSummary, agState := inspectAndRemoveWorktrees(ctx, f, snap, logReadable, logReason, opts)
 
 	// Step 9: atomically record state/close.list, state/closed, and update <product>/.open-rounds.
 	var listBuf strings.Builder

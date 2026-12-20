@@ -13,7 +13,7 @@
 # Claude Code looks in ~/.claude/skills/: the script puts a link there when ~/.claude
 # exists. --claude makes the link in any case, and --no-claude never.
 #
-# It installs nothing else: not Herdr, not the walden CLI, not the skills that the agents
+# It installs nothing else: not Herdr Core, not the walden CLI, not the skills that the agents
 # of a factory need. README.md, "Check what you need", lists those.
 #
 # It refuses, and replaces nothing, what somebody arranged on purpose:

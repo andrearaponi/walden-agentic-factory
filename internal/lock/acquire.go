@@ -97,11 +97,9 @@ func (r *runner) acquire() (exitCode int, acquired bool) {
 				}
 			}
 			// Wait behind a live or unsigned (<= 60s) holder: record first holder once for telemetry.
-			if !r.contended {
+			if r.telOn && !r.contended {
 				r.contended = true
-				r.holderRoot = readFirstLine(filepath.Join(r.lockPath, "root"))
-				r.holderHead = readFirstLine(filepath.Join(r.lockPath, "head"))
-				r.holderPane = readFirstLine(filepath.Join(r.lockPath, "pane"))
+				r.observeHolder()
 			}
 		}
 

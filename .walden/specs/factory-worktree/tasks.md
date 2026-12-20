@@ -1,14 +1,24 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T00:05:36Z
-last_modified: 2026-12-12T01:31:26Z
-approved_fingerprint: sha256:88818047f0ad4661b1c505a03b7b18d627180b38b409e6973e558dc840f477c6
+approved_at: 2026-12-19T18:04:14Z
+last_modified: 2026-12-19T18:04:14Z
+approved_fingerprint: sha256:dc828eb4d91f9b0eb2809a35e7146388dcaab82227a916d17c4974f1df07ef53
 source_design_approved_at: 2026-12-11T23:10:57Z
 source_design_fingerprint: sha256:320d26df154525dbb6216df20f27202d4fa1c397f339441e6d9643ccc98e0dd4
 ---
 
 # Implementation Plan
+
+## Core regression checks
+
+For Core rounds, the [migration requirements](../factory-herdr-core/requirements.md) and [implementation plan](../factory-herdr-core/tasks.md) replace the original TUI instructions for the transferred behavior. The original implementation notes below describe the earlier delivery. Keep the other regression checks.
+
+Task 4 checks delivery through local notifiers rather than the removed sound option. Task 5 verifies the operator alert and keeps the title, log, argument, silent-mode, fallback, and telemetry checks. Task 7 still checks the compiled workflow, command safety, timing, and hygiene. Its file list covers the Core boundary and the local notifier. All worktree checks remain unchanged.
+
+The transferred statements are `R5.AC1`, `C2`. The new selectors check their successors. They do not claim proof of superseded behavior in this file. Check coverage with `walden trace factory-worktree`. The Core selectors require their corresponding migration tasks before re-verification.
+
+## Original plan and current verification steps
 
 Conventions of every task below:
 
@@ -108,10 +118,11 @@ Conventions of every task below:
   - Design: Architecture ("Herdr extension (`internal/herdr`)"), Options Considered (2)
   - Notes: Add `NotifySound(ctx context.Context, title, body, sound string) error` to `herdr.Client` and `herdr.CLI` in `internal/herdr/herdr.go` (passing `notification show <title>`, appending `--body <body>` only when `body != ""`, and appending `--sound <sound>` only when `sound != ""`), keeping existing `Notify(ctx, title, body)` and `TestCommands_C3_HerdrCLI` untouched (`C2`). Implement matching `Fake.NotifySound` in `internal/herdr/herdrtest/fake.go` recording `Call{Method: "notification show", Args: ...}` (honoring `Silent`, `Err`, and `OnCall`, visible in both `Calls()` and `Sent()`). Add `TestWorktree_HerdrCLI_NotifySound` in `internal/herdr/herdr_test.go` (proving exact fake-`herdr` argv with non-empty body, empty body omitting `--body`, failing `herdr`, and cancelled context) and `TestWorktree_HerdrFake_NotifySound` in `internal/herdr/herdrtest/fake_test.go`.
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^(TestWorktree_HerdrCLI_NotifySound$|TestCommands_C3_HerdrCLI$)", "./internal/herdr"]
-      expect_output: "--- PASS: TestWorktree_HerdrCLI_NotifySound"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^(TestWorktree_HerdrFake_NotifySound$|TestCommands_NFR2_HerdrFake$)", "./internal/herdr/herdrtest"]
-      expect_output: "--- PASS: TestWorktree_HerdrFake_NotifySound"
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreLocalNotificationCascade$", "./internal/notify"]
+      expect_output: "--- PASS: TestCoreLocalNotificationCascade ("
+      covers: ["NFR2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreBlockingQuestionAlert$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreBlockingQuestionAlert ("
 
 - [x] 5. Implement `internal/notify` formatting, channel cascade, `FACTORY_NOTIFY_SILENT`, and `operator.notify` spool emission (after merging `factory-lock` for `internal/spool`)
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `NFR1`, `NFR2`, `NFR3`, `NFR4`, `NFR5`, `C1`, `C4`
@@ -135,9 +146,9 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestNotify_R4_AC5_", "./internal/notify"]
       expect_output: "--- PASS: TestNotify_R4_AC5_"
       covers: ["R4.AC5"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestNotify_R5_AC1_", "./internal/notify"]
-      expect_output: "--- PASS: TestNotify_R5_AC1_"
-      covers: ["R5.AC1"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreLocalNotificationCascade$", "./internal/notify"]
+      expect_output: "--- PASS: TestCoreLocalNotificationCascade ("
+      covers: ["R5.AC2", "R5.AC3", "R5.AC4", "NFR4"]
     - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestNotify_R5_AC2_", "./internal/notify"]
       expect_output: "--- PASS: TestNotify_R5_AC2_"
       covers: ["R5.AC2"]
@@ -207,7 +218,7 @@ Conventions of every task below:
       expect_output: "worktree-notify gofmt and go vet: clean"
     - command: ["sh", "-c", "! grep -qE '^[[:space:]]*require([[:space:]]|$)' go.mod || { echo 'go.mod has require'; exit 1; }; cmd_deps=$(go list -deps ./cmd/factory) || exit 1; for pkg in internal/worktree internal/notify internal/spool; do printf '%s\\n' \"$cmd_deps\" | grep -qx \"github.com/andrearaponi/walden-agentic-factory/$pkg\" || { echo \"cmd/factory does not depend on $pkg\"; exit 1; }; done; out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/worktree ./internal/notify ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'worktree-notify: standard library only'"]
       expect_output: "worktree-notify: standard library only"
-    - command: ["sh", "-c", "files='internal/git/worktree_test.go internal/worktree internal/herdr/herdr_test.go internal/herdr/herdrtest/fake_test.go internal/notify internal/cli/worktree_notify_test.go internal/cli/help_test.go internal/cli/cli_split_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; if [ -f internal/lock/interop_test.go ]; then files=\"$files internal/lock/interop_test.go\"; fi; sleeps=$(grep -rn 'time\\.Sleep' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$sleeps\" ]; then printf '%s\\n' \"$sleeps\"; exit 1; fi; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; prod='internal/git/worktree.go internal/worktree internal/notify internal/cli/worktree.go internal/cli/notify.go'; for p in $prod; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; rawref=$(grep -rnE 'worktree[.]sh|notify[.]sh|telemetry-hook[.]sh' --include='*.go' $prod); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; badref=$(printf '%s\\n' \"$rawref\" | grep -v '_test\\.go:' | grep -v '^$'); if [ -n \"$badref\" ]; then printf '%s\\n' \"$badref\"; exit 1; fi; tracked=$(git ls-files) || exit 1; if printf '%s\\n' \"$tracked\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'worktree-notify timing and hygiene: clean'"]
+    - command: ["sh", "-c", "files='internal/git/worktree_test.go internal/worktree internal/herdr internal/notify internal/cli/worktree_notify_test.go internal/cli/help_test.go internal/cli/cli_split_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; if [ -f internal/lock/interop_test.go ]; then files=\"$files internal/lock/interop_test.go\"; fi; sleeps=$(grep -rn 'time\\.Sleep' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$sleeps\" ]; then printf '%s\\n' \"$sleeps\"; exit 1; fi; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; prod='internal/git/worktree.go internal/worktree internal/notify internal/cli/worktree.go internal/cli/notify.go'; for p in $prod; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; rawref=$(grep -rnE 'worktree[.]sh|notify[.]sh|telemetry-hook[.]sh' --include='*.go' $prod); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; badref=$(printf '%s\\n' \"$rawref\" | grep -v '_test\\.go:' | grep -v '^$'); if [ -n \"$badref\" ]; then printf '%s\\n' \"$badref\"; exit 1; fi; tracked=$(git ls-files) || exit 1; if printf '%s\\n' \"$tracked\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'worktree-notify timing and hygiene: clean'"]
       expect_output: "worktree-notify timing and hygiene: clean"
     - command: ["sh", "-c", "for p in internal/git/worktree.go internal/worktree internal/notify internal/cli/worktree.go internal/cli/notify.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: ", 0 failed"

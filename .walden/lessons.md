@@ -15,3 +15,13 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A guard over the whole repository that lives only in the proofs of two features does not run during the verify of items that touch neither feature.
 - Guardrail: Run any repository-wide guard in the checks of every item, not only in the proofs of individual features.
 
+### 2026-12-19T18:30:09Z | factory-herdr-core | execute
+- Trigger: Repeated race runs of TestCoreServeRegistrationOrders sometimes missed the replacement stall after the test advanced its clock on snapshot publication.
+- Lesson: Seeing a published status does not prove the board loop has started the corresponding timer.
+- Guardrail: Before advancing a controlled clock, observe the expected launch and state at the end of the loop that evaluated its deadlines, then wait for the timer to be armed.
+
+### 2026-12-19T20:16:28Z | factory-herdr-core | execute
+- Trigger: During concurrent verification, verify-factory doctor refused a costs run because the Git dirty count changed between launch and doctor. The Walden code identity had not changed. The same proof passed on a separate run.
+- Lesson: A stable source digest does not guarantee a stable Git status. Doctor checks both. A generic driver error can hide which check failed.
+- Guardrail: Keep the worktree stable across launch and doctor. Print the failed doctor check in the test log, inspect it, and rerun the affected proof separately without disabling freshness checks.
+

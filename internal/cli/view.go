@@ -88,7 +88,6 @@ func runView(c *Context) error {
 		if limErr != nil {
 			return Refuse("view: %v", limErr)
 		}
-		herdrEnv := os.Getenv("HERDR_ENV") == "1"
 		herdrClient := c.Env.Herdr
 		nowFn := c.Env.Now
 		afterFn := c.Env.After
@@ -99,7 +98,6 @@ func runView(c *Context) error {
 			opts.LowDiskGB = lowDiskGB
 			opts.LockStaleMin = lockStaleMin
 			opts.Herdr = herdrClient
-			opts.HerdrEnv = herdrEnv
 			opts.Now = nowFn
 			opts.After = afterFn
 			opts.Zone = zone

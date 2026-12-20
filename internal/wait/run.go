@@ -13,10 +13,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -24,6 +22,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/cursors"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 // Deps is what a wait gets from outside.
@@ -31,10 +30,10 @@ type Deps struct {
 	Now            func() time.Time
 	After          func(time.Duration) <-chan time.Time
 	Herdr          herdr.Client
+	Register       *round.Register
 	Store          *cursors.Store
 	Log            *eventlog.Log
 	Closing        func(board.Event) string // the closing line of a review round
-	Panes          map[string]string        // the pane of each agent of state/panes.tsv
 	Stdout, Stderr io.Writer
 	Signals        <-chan os.Signal
 	Zone           *time.Location // of every local time that a wait prints
@@ -43,14 +42,7 @@ type Deps struct {
 const (
 	logEvery  = 200 * time.Millisecond // between two checks of the log
 	probeEach = 10 * time.Second       // between two probes of the orchestrator's wait
-	readLimit = 10 * time.Second       // for the first reading of an agent
-	// A call that waits for an agent ends with its wait. Its own time limit,
-	// past that of the wait, ends the child of a wait that was killed.
-	afterTheWait = time.Minute
 )
-
-// every is the statuses of Herdr.
-var every = []string{"idle", "working", "blocked", "done", "unknown"}
 
 // RunningError is the refusal of a second wait of an actor.
 type RunningError struct {
@@ -84,12 +76,10 @@ type waiter struct {
 	c Config
 	d Deps
 
+	feed     *herdr.Feed
 	watch    *Watch            // nil for an actor that watches no agent
 	statuses map[string]string // what to print of each watched agent
-	herdrSaw map[string]string // the status that Herdr last gave it
 	stopped  map[string]bool   // the agents that this wait asks nothing more about
-	answers  chan answer       // what the calls that wait for a change say
-	calls    sync.WaitGroup
 
 	// For the assistant: whether the orchestrator had a wait running at the
 	// last probe, nil before one, and when to probe again.
@@ -105,7 +95,7 @@ type waiter struct {
 // Run waits until something concerns the actor, prints it and returns. It
 // returns nil after a print, Stopped after a signal, and otherwise the refusal.
 func Run(ctx context.Context, c Config, d Deps) error {
-	w := &waiter{c: c, d: d, statuses: map[string]string{}, herdrSaw: map[string]string{}, stopped: map[string]bool{}, answers: make(chan answer)}
+	w := &waiter{c: c, d: d, statuses: map[string]string{}, stopped: map[string]bool{}}
 	start := d.Now()
 	limit := d.After(c.Limit)
 
@@ -120,21 +110,21 @@ func Run(ctx context.Context, c Config, d Deps) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
-		w.calls.Wait()
+		if w.feed != nil {
+			w.feed.Close()
+		}
 	}()
 
 	if c.Role == Orchestrator || c.Role == Assistant {
 		w.readWatch()
-		if err := w.readAgents(ctx); err != nil {
-			return w.end(err)
+		if len(c.Watched) > 0 && d.Register != nil {
+			w.feed = herdr.Follow(ctx, herdr.Default(d.Herdr), d.Register, d.Now, d.After)
 		}
 	}
 
 	var (
 		tick, deadline <-chan time.Time
 		armed          time.Time // what deadline waits for
-		following      bool
-		ack            chan struct{}
 	)
 	for {
 		now := d.Now()
@@ -151,19 +141,11 @@ func Run(ctx context.Context, c Config, d Deps) error {
 				return w.end(err)
 			}
 		}
-		if !following {
-			following = true
-			w.follow(ctx)
-		}
 		if !next.IsZero() && !next.Equal(armed) {
 			armed, deadline = next, d.After(next.Sub(now))
 		}
 		if tick == nil {
 			tick = d.After(logEvery)
-		}
-		if ack != nil {
-			close(ack)
-			ack = nil
 		}
 		select {
 		case <-tick:
@@ -172,10 +154,9 @@ func Run(ctx context.Context, c Config, d Deps) error {
 			deadline = nil
 		case <-limit:
 			limit = nil
-		case a := <-w.answers:
-			// Without a first reading, this is the first answer about it.
-			w.take(a, w.herdrSaw[a.name] != "")
-			ack = a.done
+		case u, ok := <-w.feed.Updates():
+			w.update(u, ok)
+			tick = nil // The board is rechecked after every update, including heartbeats.
 		case signal := <-d.Signals:
 			return w.end(stoppedBy(signal))
 		case <-ctx.Done():
@@ -226,6 +207,11 @@ func (w *waiter) writeWatch() {
 func (w *waiter) due(now time.Time) ([]Report, time.Time) {
 	if w.watch == nil {
 		return nil, time.Time{}
+	}
+	if w.feed != nil {
+		if err := w.feed.Err(); err != nil {
+			w.suspend(err)
+		}
 	}
 	var resumed int64
 	for _, e := range w.events {
@@ -419,159 +405,41 @@ func (w *waiter) statusLine() string {
 	return "agents: " + strings.Join(parts, " ")
 }
 
-// answer is what Herdr said of an agent, and when.
-type answer struct {
-	name  string
-	agent herdr.Agent
-	err   error
-	at    time.Time
-	done  chan struct{} // closed by Run after handling this answer and arming deadlines
-}
-
-// notInstalled says that there is no herdr to run.
-func notInstalled(err error) bool {
-	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
-}
-
-// take gives the watch an answer. inWait says that this wait had one before
-// about the same agent.
-func (w *waiter) take(a answer, inWait bool) {
-	if a.name == w.c.Orchestrator { // what the last probe found is old now
-		w.orchWaits, w.nextProbe = nil, time.Time{}
-	}
-	o := Obs{Agent: a.name, Status: a.agent.Status, Change: a.agent.Change}
-	switch {
-	case errors.Is(a.err, herdr.ErrNotFound):
-		// Herdr answers this at once: asking again would run it back to back.
-		w.stopped[a.name] = true
-		o = Obs{Agent: a.name, Status: statusGone}
-	case a.err != nil:
-		w.stopped[a.name] = true
-		w.watch.Lose(a.name)
-		w.warn("Herdr failed for %s, so this wait asks nothing more about it: %v", a.name, a.err)
+// Process one update per iteration so that even a busy connector cannot
+// starve the board, a signal or a deadline. There is no next poll to schedule.
+func (w *waiter) update(u herdr.Update, ok bool) {
+	changed, err := w.feed.Apply(u, ok, w.d.Register)
+	if err != nil {
+		w.suspend(err)
 		return
-	case a.agent.PaneID != w.d.Panes[a.name]:
-		o.Status, o.Place = statusGone, a.agent.PaneID
 	}
-	w.statuses[a.name], w.herdrSaw[a.name] = o.Status, a.agent.Status
-	w.watch.Observe(o, inWait, a.at)
-}
-
-// readAgents reads each watched agent once, all at the same time.
-func (w *waiter) readAgents(ctx context.Context) error {
-	if len(w.c.Watched) == 0 {
-		return nil
+	if !changed {
+		return
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	results := make(chan answer, len(w.c.Watched))
+	view, err := w.feed.View(w.d.Register)
+	if err != nil {
+		w.suspend(err)
+		return
+	}
 	for _, name := range w.c.Watched {
-		go func(name string) {
-			agent, err := w.d.Herdr.AgentGet(ctx, name)
-			results <- answer{name: name, agent: agent, err: err, at: w.d.Now()}
-		}(name)
-	}
-	late := w.d.After(readLimit)
-	got := map[string]answer{}
-	var stopped error
-	for left := len(w.c.Watched); left > 0; {
-		select {
-		case a := <-results:
-			left--
-			if ctx.Err() == nil {
-				got[a.name] = a
-			}
-		case <-late: // no answer by now: the calls end with their context
-			cancel()
-		case signal := <-w.d.Signals:
-			stopped = stoppedBy(signal)
-			cancel()
-		}
-	}
-	if stopped != nil {
-		return stopped
-	}
-	var missing error
-	for _, name := range w.c.Watched {
-		a, answered := got[name]
-		switch {
-		case !answered:
-		case notInstalled(a.err):
-			missing = a.err
-		default:
-			w.take(a, false)
-		}
-	}
-	if missing != nil {
-		for _, name := range w.c.Watched {
+		word, valid := w.watch.ObserveMember(name, view.Member(name))
+		if !valid && !w.stopped[name] {
 			w.stopped[name] = true
+			w.warn("Herdr Core: cannot verify %s; suspending its watch", name)
 		}
-		w.warn("Herdr is not installed, so this wait does not watch %s: %v", strings.Join(w.c.Watched, ", "), missing)
+		if name == w.c.Orchestrator && word != w.statuses[name] {
+			w.orchWaits, w.nextProbe = nil, time.Time{}
+		}
+		w.statuses[name] = word
 	}
-	return nil
 }
 
-// follow waits for the changes of each agent that is still asked about.
-func (w *waiter) follow(ctx context.Context) {
+func (w *waiter) suspend(err error) {
+	w.feed.Close()
+	w.feed = nil
+	w.warn("Herdr Core watch stopped for %s: %v", strings.Join(w.c.Watched, ", "), err)
 	for _, name := range w.c.Watched {
-		if w.stopped[name] {
-			continue
-		}
-		w.calls.Add(1)
-		go func(name, pane, last string) {
-			defer w.calls.Done()
-			w.changes(ctx, name, pane, last)
-		}(name, w.d.Panes[name], w.herdrSaw[name])
-	}
-}
-
-// changes calls Herdr to wait for each next status of an agent, and sends the
-// answers to the loop, until the wait ends or the agent cannot be asked about.
-func (w *waiter) changes(ctx context.Context, name, pane, last string) {
-	for {
-		var until []string
-		for _, status := range every {
-			if status != last {
-				until = append(until, status)
-			}
-		}
-		agent, err := w.d.Herdr.AgentWait(ctx, name, until, w.c.Limit+afterTheWait)
-		if ctx.Err() != nil || errors.Is(err, herdr.ErrTimeout) {
-			return
-		}
-		if err != nil && !errors.Is(err, herdr.ErrNotFound) {
-			// One more call tells a gone agent from a Herdr that fails.
-			got, again := w.d.Herdr.AgentGet(ctx, name)
-			switch {
-			case errors.Is(again, herdr.ErrNotFound):
-				err = again
-			case again == nil && got.PaneID != pane:
-				agent, err = got, nil
-			}
-			if ctx.Err() != nil {
-				return
-			}
-		}
-		var done chan struct{}
-		if err == nil {
-			done = make(chan struct{})
-		}
-		select {
-		case w.answers <- answer{name: name, agent: agent, err: err, at: w.d.Now(), done: done}:
-		case <-ctx.Done():
-			return
-		}
-		if err != nil {
-			return
-		}
-		select {
-		case <-done:
-			if ctx.Err() != nil {
-				return
-			}
-		case <-ctx.Done():
-			return
-		}
-		last = agent.Status
+		w.watch.Lose(name)
+		delete(w.statuses, name)
 	}
 }

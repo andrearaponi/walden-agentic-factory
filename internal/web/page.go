@@ -493,7 +493,7 @@ func renderPanel(index int, entry Entry, home string) string {
 		fmt.Fprintf(&b, `<p class="note">Paused since %s.</p>`, esc(*d.PausedSince))
 	}
 	if !d.Herdr {
-		b.WriteString(`<p class="note">Herdr could not be asked what the agents are doing: start factory view in a pane inside Herdr.</p>`)
+		b.WriteString(`<p class="note">Agent status is unavailable. Check the selected Herdr session.</p>`)
 	}
 
 	b.WriteString(`<div class="blocks">`)
@@ -678,13 +678,15 @@ func renderAgents(found []status.Agent) string {
 		case "working":
 			kind, said = "working", "working"
 		case "blocked":
-			kind, said = "blocked", "blocked: a question waits in its pane"
+			kind, said = "blocked", "blocked: check the terminal for a question or approval"
+		case "error":
+			kind, said = "blocked", "error: inspect the terminal"
 		case "idle", "done":
-			kind, said = "free", "free"
+			kind, said = "free", st+" (free)"
 		}
 		if ag.TakenByPane != "" {
 			kind = "off"
-			said = fmt.Sprintf("not running: another agent has its name, in pane %s", ag.TakenByPane)
+			said = fmt.Sprintf("not running: another agent has its name, in terminal %s", ag.TakenByPane)
 		}
 		fmt.Fprintf(&b, `<li class="%s"><b>%s</b> <span>%s</span> <span class="st">%s</span></li>`,
 			kind, esc(ag.Name), esc(ag.Role), esc(said))

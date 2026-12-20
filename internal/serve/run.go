@@ -7,11 +7,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
-	"sync"
 	"syscall"
 	"time"
 
@@ -19,39 +16,30 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/notify"
-	"github.com/andrearaponi/walden-agentic-factory/internal/round"
-	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
 const (
-	defaultInterval         = 5 * time.Second
-	defaultSampleInterval   = 60 * time.Second
-	defaultStall            = 45 * time.Minute
-	defaultQuestionAge      = 30 * time.Minute
-	defaultMergeAge         = 30 * time.Minute
-	defaultLogInterval      = 200 * time.Millisecond
-	defaultAgentWaitTimeout = 24 * time.Hour
-	defaultStartupGrace     = 3 * time.Minute
-	defaultStartupRetryBase = 250 * time.Millisecond
-	defaultStartupRetryMax  = 5 * time.Second
+	defaultInterval       = 5 * time.Second
+	defaultSampleInterval = 60 * time.Second
+	defaultStall          = 45 * time.Minute
+	defaultQuestionAge    = 30 * time.Minute
+	defaultMergeAge       = 30 * time.Minute
+	defaultLogInterval    = 200 * time.Millisecond
 )
 
 // Config configures one factory serve run.
 type Config struct {
-	Factory          string
-	Interval         time.Duration // <= 0: 5s
-	SampleInterval   time.Duration // <= 0: 60s
-	Stall            time.Duration // <= 0: 45m
-	QuestionAge      time.Duration // <= 0: 30m
-	MergeAge         time.Duration // <= 0: 30m
-	LogInterval      time.Duration // <= 0: 200ms
-	AgentWaitTimeout time.Duration // <= 0: 24h
-	StartupGrace     time.Duration // <= 0: 3m
-	StartupRetryBase time.Duration // <= 0: 250ms
-	StartupRetryMax  time.Duration // <= 0: 5s
+	Factory        string
+	Interval       time.Duration // <= 0: 5s
+	SampleInterval time.Duration // <= 0: 60s
+	Stall          time.Duration // <= 0: 45m
+	QuestionAge    time.Duration // <= 0: 30m
+	MergeAge       time.Duration // <= 0: 30m
+	LogInterval    time.Duration // <= 0: 200ms
+
 }
 
 // Deps holds injectable seams for testing serve.Run deterministically.
@@ -69,120 +57,6 @@ type Deps struct {
 	RunTelemetry func(ctx context.Context, factoryDir string, opts lifecycle.LoopOptions) error
 	OnReady      func()
 	OnLoop       func()
-}
-
-type agentAnswer struct {
-	name    string
-	pane    string
-	gen     uint64
-	initial bool
-	agent   herdr.Agent
-	err     error
-	at      time.Time
-}
-
-type agentRunner struct {
-	pane   string
-	gen    uint64
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
-type startupRetry struct {
-	pane     string
-	deadline time.Time
-	nextAt   time.Time
-	backoff  time.Duration
-}
-
-func notInstalled(err error) bool {
-	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
-}
-
-func untilExcluding(st string) []string {
-	all := []string{"idle", "working", "blocked", "done", "unknown"}
-	out := make([]string, 0, len(all))
-	for _, s := range all {
-		if s != st {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func watchAgent(
-	ctx context.Context,
-	client herdr.Client,
-	name, pane string,
-	gen uint64,
-	waitTimeout time.Duration,
-	nowFn func() time.Time,
-	answers chan<- agentAnswer,
-) {
-	send := func(ans agentAnswer) bool {
-		select {
-		case answers <- ans:
-			return true
-		case <-ctx.Done():
-			return false
-		}
-	}
-
-	agent, err := client.AgentGet(ctx, name)
-	if ctx.Err() != nil {
-		return
-	}
-	if !send(agentAnswer{
-		name:    name,
-		pane:    pane,
-		gen:     gen,
-		initial: true,
-		agent:   agent,
-		err:     err,
-		at:      nowFn(),
-	}) {
-		return
-	}
-	if err != nil || agent.PaneID != pane {
-		return
-	}
-
-	last := agent.Status
-	for {
-		next, err := client.AgentWait(ctx, name, untilExcluding(last), waitTimeout)
-		if ctx.Err() != nil {
-			return
-		}
-		if errors.Is(err, herdr.ErrTimeout) {
-			continue
-		}
-		if err != nil && !errors.Is(err, herdr.ErrNotFound) && !notInstalled(err) {
-			got, getErr := client.AgentGet(ctx, name)
-			if ctx.Err() != nil {
-				return
-			}
-			if errors.Is(getErr, herdr.ErrNotFound) {
-				err = getErr
-			} else if getErr == nil && got.PaneID != pane {
-				next, err = got, nil
-			}
-		}
-		if !send(agentAnswer{
-			name:    name,
-			pane:    pane,
-			gen:     gen,
-			initial: false,
-			agent:   next,
-			err:     err,
-			at:      nowFn(),
-		}) {
-			return
-		}
-		if err != nil || next.PaneID != pane {
-			return
-		}
-		last = next.Status
-	}
 }
 
 func loadWatchState(stateDir string, stderr io.Writer) *WatchState {
@@ -237,22 +111,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	if cfg.LogInterval <= 0 {
 		cfg.LogInterval = defaultLogInterval
 	}
-	if cfg.AgentWaitTimeout <= 0 {
-		cfg.AgentWaitTimeout = defaultAgentWaitTimeout
-	}
-	if cfg.StartupGrace <= 0 {
-		cfg.StartupGrace = defaultStartupGrace
-	}
-	if cfg.StartupRetryBase <= 0 {
-		cfg.StartupRetryBase = defaultStartupRetryBase
-	}
-	if cfg.StartupRetryMax <= 0 {
-		cfg.StartupRetryMax = defaultStartupRetryMax
-	}
-	if cfg.StartupRetryMax < cfg.StartupRetryBase {
-		cfg.StartupRetryMax = cfg.StartupRetryBase
-	}
-
 	nowFn := deps.Now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -277,11 +135,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	herdrClient := deps.Herdr
-	if herdrClient == nil {
-		path, _ := exec.LookPath("herdr")
-		herdrClient = herdr.CLI{Path: path}
-	}
 	notifyFn := deps.Notify
 	if notifyFn == nil {
 		notifyFn = func(title, body string) {
@@ -289,12 +142,10 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 				Factory: cfg.Factory,
 				Title:   title,
 				Body:    body,
-				Stdout:  io.Discard,
 				Stderr:  stderr,
 				Now:     nowFn,
 				Zone:    zone,
 				After:   afterFn,
-				Herdr:   herdrClient,
 				Desktop: deps.Desktop,
 			})
 		}
@@ -356,6 +207,10 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		<-sigWatcherDone
 	}()
 
+	live := &teamWatch{ctx: runCtx, dir: cfg.Factory, client: herdr.Default(deps.Herdr), now: nowFn, after: afterFn, stderr: stderr,
+		state: watch, suspended: make(map[string]bool), warned: make(map[string]bool)}
+	defer live.close()
+
 	var telDone chan error
 	if telEnabled {
 		runTel := deps.RunTelemetry
@@ -369,9 +224,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 			After:     afterFn,
 			Zone:      zone,
 		}
-		if deps.Herdr != nil {
-			sampleOpts.StatusOpts = &status.Options{Herdr: deps.Herdr}
-		}
+		sampleOpts.Snapshot = live.snapshot
 		loopOpts := lifecycle.LoopOptions{
 			Interval:       cfg.Interval,
 			SampleInterval: cfg.SampleInterval,
@@ -446,104 +299,8 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		QuestionAge: cfg.QuestionAge,
 		MergeAge:    cfg.MergeAge,
 	}
-	answers := make(chan agentAnswer)
-	runners := make(map[string]*agentRunner)
-	pendingStartup := make(map[string]*startupRetry)
-	agentStopped := make(map[string]string)
-	herdrDisabled := false
-	var (
-		calls         sync.WaitGroup
-		nextGen       uint64
-		daemonRefusal error
-	)
-
-	stopRunner := func(name string) {
-		r, ok := runners[name]
-		if !ok {
-			return
-		}
-		r.cancel()
-		<-r.done
-		delete(runners, name)
-	}
-
-	handleAnswer := func(ans agentAnswer) {
-		r, ok := runners[ans.name]
-		if !ok || r.gen != ans.gen {
-			return
-		}
-		switch {
-		case notInstalled(ans.err):
-			if !herdrDisabled {
-				herdrDisabled = true
-				fmt.Fprintf(stderr, "factory serve: warning: herdr not available: %v\n", ans.err)
-				for n := range runners {
-					stopRunner(n)
-				}
-				clear(pendingStartup)
-				for n := range watch.Agents {
-					watch.Lose(n)
-				}
-			}
-		case errors.Is(ans.err, herdr.ErrNotFound):
-			stopRunner(ans.name)
-			if ans.initial {
-				ps := pendingStartup[ans.name]
-				if ps == nil || ps.pane != ans.pane {
-					ps = &startupRetry{
-						pane:     ans.pane,
-						deadline: ans.at.Add(cfg.StartupGrace),
-						backoff:  cfg.StartupRetryBase,
-					}
-					pendingStartup[ans.name] = ps
-				} else {
-					ps.backoff *= 2
-					if ps.backoff > cfg.StartupRetryMax {
-						ps.backoff = cfg.StartupRetryMax
-					}
-				}
-				if !ans.at.Before(ps.deadline) {
-					delete(pendingStartup, ans.name)
-					agentStopped[ans.name] = ans.pane
-					watch.Observe(Obs{Agent: ans.name, Status: "gone"}, false, ans.at)
-					persistWatchState(watch, stateDir, stderr)
-				} else {
-					nextAt := ans.at.Add(ps.backoff)
-					if nextAt.After(ps.deadline) {
-						nextAt = ps.deadline
-					}
-					ps.nextAt = nextAt
-				}
-			} else {
-				delete(pendingStartup, ans.name)
-				agentStopped[ans.name] = ans.pane
-				watch.Observe(Obs{Agent: ans.name, Status: "gone"}, true, ans.at)
-				persistWatchState(watch, stateDir, stderr)
-			}
-		case ans.err != nil:
-			fmt.Fprintf(stderr, "factory serve: warning: herdr failed for %s: %v\n", ans.name, ans.err)
-			stopRunner(ans.name)
-			delete(pendingStartup, ans.name)
-			agentStopped[ans.name] = ans.pane
-			watch.Lose(ans.name)
-		case ans.agent.PaneID != ans.pane:
-			stopRunner(ans.name)
-			delete(pendingStartup, ans.name)
-			agentStopped[ans.name] = ans.pane
-			watch.Observe(Obs{Agent: ans.name, Status: "gone"}, !ans.initial, ans.at)
-			persistWatchState(watch, stateDir, stderr)
-		default:
-			delete(pendingStartup, ans.name)
-			watch.Observe(Obs{
-				Agent:  ans.name,
-				Status: ans.agent.Status,
-				Change: ans.agent.Change,
-			}, !ans.initial, ans.at)
-		}
-	}
-
+	var daemonRefusal error
 	logReader := &eventlog.Log{Dir: cfg.Factory}
-	folder := &round.Folder{Dir: cfg.Factory}
 	var (
 		logInfo   os.FileInfo
 		logLoaded bool
@@ -591,129 +348,26 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		logFault = false
 	}
 
-	reconcilePanes := func() bool {
-		panes, err := folder.Panes()
-		if err != nil {
-			return false
-		}
-		stateDirty := false
-		for name, r := range runners {
-			newPane, exists := panes[name]
-			if !exists || newPane != r.pane {
-				stopRunner(name)
-				watch.Lose(name)
-				if exists && newPane != r.pane {
-					if a := watch.Agents[name]; a != nil && a.Spell != nil {
-						a.Spell = nil
-						stateDirty = true
-					}
-				}
-			}
-		}
-		for name, ps := range pendingStartup {
-			newPane, exists := panes[name]
-			if !exists || newPane != ps.pane {
-				delete(pendingStartup, name)
-				if exists && newPane != ps.pane {
-					if a := watch.Agents[name]; a != nil && a.Spell != nil {
-						a.Spell = nil
-						stateDirty = true
-					}
-				}
-			}
-		}
-		for name, stoppedPane := range agentStopped {
-			newPane, exists := panes[name]
-			if !exists || newPane != stoppedPane {
-				delete(agentStopped, name)
-				if exists && newPane != stoppedPane {
-					if a := watch.Agents[name]; a != nil && a.Spell != nil {
-						a.Spell = nil
-						stateDirty = true
-					}
-				}
-			}
-		}
-		for name, a := range watch.Agents {
-			if _, exists := panes[name]; !exists {
-				a.seen = false
-				if a.Spell != nil {
-					a.Spell = nil
-					stateDirty = true
-				}
-			}
-		}
-		if !herdrDisabled {
-			names := make([]string, 0, len(panes))
-			for name := range panes {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				pane := panes[name]
-				if _, running := runners[name]; running {
-					continue
-				}
-				if _, stopped := agentStopped[name]; stopped {
-					continue
-				}
-				if ps, waiting := pendingStartup[name]; waiting {
-					now := nowFn()
-					if !now.Before(ps.deadline) {
-						delete(pendingStartup, name)
-						agentStopped[name] = pane
-						watch.Observe(Obs{Agent: name, Status: "gone"}, false, now)
-						stateDirty = true
-						continue
-					}
-					if now.Before(ps.nextAt) {
-						continue
-					}
-				}
-				nextGen++
-				gen := nextGen
-				agentCtx, agentCancel := context.WithCancel(runCtx)
-				done := make(chan struct{})
-				runners[name] = &agentRunner{
-					pane:   pane,
-					gen:    gen,
-					cancel: agentCancel,
-					done:   done,
-				}
-				calls.Add(1)
-				go func(agentName, agentPane string, g uint64, aCtx context.Context, aCancel context.CancelFunc, doneCh chan struct{}) {
-					defer calls.Done()
-					defer close(doneCh)
-					defer aCancel()
-					watchAgent(aCtx, herdrClient, agentName, agentPane, g, cfg.AgentWaitTimeout, nowFn, answers)
-				}(name, pane, gen, agentCtx, agentCancel, done)
-			}
-		}
-		if stateDirty {
-			persistWatchState(watch, stateDir, stderr)
-		}
-		return true
-	}
-
 loop:
 	for {
 		if runCtx.Err() != nil {
 			break loop
 		}
 
-		// Drain any pending Herdr answers before evaluating due alerts.
+		// Limit the burst so even a continuously readable connector cannot
+		// starve the board, telemetry shutdown or signal handling.
 	drain:
-		for {
+		for i := 0; i < 32 && runCtx.Err() == nil; i++ {
 			select {
-			case ans := <-answers:
-				handleAnswer(ans)
+			case update, ok := <-live.updates():
+				live.take(update, ok)
 			default:
 				break drain
 			}
 		}
 
 		pollLog()
-		panesOK := reconcilePanes()
+		live.reconcile()
 
 		var nextDue time.Time
 		if !logFault && state != nil {
@@ -724,6 +378,12 @@ loop:
 			due, nextDue = watch.Due(state, openMerges, thresholds, now)
 			if len(due) > 0 {
 				for _, a := range due {
+					if runCtx.Err() != nil {
+						break loop
+					}
+					if a.Kind == AlertStall && !live.stillDue(a) {
+						continue
+					}
 					title, body := AlertMessage(a, zone)
 					notifyFn(title, body)
 					watch.MarkNotified(a)
@@ -747,21 +407,6 @@ loop:
 				waitDur = rem
 			}
 		}
-		if panesOK {
-			now := nowFn()
-			for name, ps := range pendingStartup {
-				if _, running := runners[name]; running {
-					continue
-				}
-				rem := ps.nextAt.Sub(now)
-				if rem < 0 {
-					rem = 0
-				}
-				if rem < waitDur {
-					waitDur = rem
-				}
-			}
-		}
 		timerCh := afterFn(waitDur)
 
 		select {
@@ -777,14 +422,13 @@ loop:
 			if err != nil {
 				fmt.Fprintf(stderr, "factory serve: warning: telemetry loop stopped: %v\n", err)
 			}
-		case ans := <-answers:
-			handleAnswer(ans)
+		case update, ok := <-live.updates():
+			live.take(update, ok)
 		case <-timerCh:
 		}
 	}
 
 	cancelRun()
-	calls.Wait()
 	if telDone != nil {
 		err := <-telDone
 		telDone = nil

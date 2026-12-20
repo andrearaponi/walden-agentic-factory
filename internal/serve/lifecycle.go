@@ -165,7 +165,12 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 	cmd.Stdin = nil
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	cmd.Env = stripEnvVar(os.Environ(), "HERDR_PANE_ID")
+	// The CLI verified the caller before detaching. The service is not
+	// that worker; keep only the selection (HC_SOCKET/HC_SESSION) intact.
+	cmd.Env = os.Environ()
+	for _, key := range []string{"HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "FACTORY_LAUNCH_ID"} {
+		cmd.Env = stripEnvVar(cmd.Env, key)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
 	if err := cmd.Start(); err != nil {

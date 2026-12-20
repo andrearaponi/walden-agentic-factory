@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 	"github.com/andrearaponi/walden-agentic-factory/internal/web"
@@ -310,7 +309,6 @@ func TestView_R8_AC9_NoOpenFlag(t *testing.T) {
 
 func TestView_CLI_EnvAndDefaultReader(t *testing.T) {
 	f1 := makeStatusFactory(t, "env-view", "t-orch\torchestrator\tpi\n")
-	_ = os.WriteFile(filepath.Join(f1, "state", "panes.tsv"), []byte("t-orch\tw1:p1\n"), 0o644)
 
 	t.Run("invalid FACTORY_VIEW_* and FACTORY_* refused with exit 1", func(t *testing.T) {
 		for _, tc := range []struct{ key, val string }{
@@ -341,7 +339,8 @@ func TestView_CLI_EnvAndDefaultReader(t *testing.T) {
 		t.Setenv("FACTORY_LOCK_STALE_MIN", "0")
 		t.Setenv("FACTORY_VIEW_KEEP", "0")
 		clk := clocktest.New(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
-		fake := &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "working"}}}
+		fake := herdrtest.RegisterTeam(t, f1, nil).Core
+		fake.Report("t1", "working", 1)
 
 		_, baseURL, stop := startViewCLI(t, Env{
 			Args:  []string{"view", "--port", "0"},

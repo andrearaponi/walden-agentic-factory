@@ -10,15 +10,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -41,8 +42,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -57,8 +58,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:866d814a38e91a9ca5f76feaa648c84c74860c928b48c84994f08bf061e1f7e6",
-          "duration_ms": 276
+          "output_digest": "sha256:43be3954f40e71aecb3bebca930e039b620e0382078280761182fbfe7b5b117d",
+          "duration_ms": 559
         },
         {
           "command": [
@@ -72,8 +73,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:9baa47f00b61f61e519fd5f0db07e64002eaf5d671f7d0ba3e2575c09dec646e",
-          "duration_ms": 271
+          "output_digest": "sha256:def123338e184b34a0a0d7ea5c6e388359e3b1a5fd4fe5a51ba0926f2c5b25b2",
+          "duration_ms": 452
         },
         {
           "command": [
@@ -87,8 +88,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:0580aecaf3d7f1cedbe321a800a4225f8fa93e04eb2f2974fc40d2820778786c",
-          "duration_ms": 270
+          "output_digest": "sha256:7af15044419a57743cb09939217f57fa2aa195791dcf9a537fe6c6d45489b628",
+          "duration_ms": 467
         },
         {
           "command": [
@@ -102,8 +103,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:158c1af1f1991d03ae90be284b1b2b3da4e68773a63f32fae5e2ea23fc4ddea4",
-          "duration_ms": 270
+          "output_digest": "sha256:e4af2b97eac76ab6c5d9e36ceea99424a1a3d93b66c9e7764b14060b174b2f9f",
+          "duration_ms": 469
         },
         {
           "command": [
@@ -117,8 +118,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:6f155c1a1e0d638a87a20a7aea6c9afe01fa497aabe8279396ee3c4b5c6dc7c0",
-          "duration_ms": 266
+          "output_digest": "sha256:ec9499ed91224140606256186ebcc212aa337609fba29141991330e15687cdff",
+          "duration_ms": 444
         },
         {
           "command": [
@@ -132,8 +133,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:efd94831cf35c775605ecc76200fe37cae8e17c5064522a744ca46f584308192",
-          "duration_ms": 272
+          "output_digest": "sha256:f2f982ed1cf2c0ec1551608cfd9257a7b2c48b721ca32a4ea57548364e6052a8",
+          "duration_ms": 536
         },
         {
           "command": [
@@ -147,8 +148,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:29503b192995e281efbdcaed99186a221c5e54346c8292e793902088288ce692",
-          "duration_ms": 266
+          "output_digest": "sha256:d86224f2a075baba773c2459b7fb2d85372d5a681b10d858eca9258ea9ba9b7c",
+          "duration_ms": 491
         },
         {
           "command": [
@@ -162,8 +163,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:660681702e2402c6ba3455405a61729f0b8fc4d5bb1470e5bff8841a0069fae6",
-          "duration_ms": 262
+          "output_digest": "sha256:5ec2cf2f9181eba82cc98c2e25da1d9de43ed7ad08d2fc22ea529995a616a3e2",
+          "duration_ms": 495
         },
         {
           "command": [
@@ -177,8 +178,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:de11783898cc1b7065f4b2dae34fa6f7a6c88d78d5b39fe7f7c71ec36afc17ca",
-          "duration_ms": 265
+          "output_digest": "sha256:8b3f0dcb1dfb93db110864725e835a7601a15860e36ab03ed19212d46cda2b51",
+          "duration_ms": 504
         },
         {
           "command": [
@@ -192,8 +193,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:2903097e152528067009622caded28374f464469a43c93e99d8274c4f3572086",
-          "duration_ms": 274
+          "output_digest": "sha256:ceb262953841e4a09deb14e2976e9d721925813b2c77c5109f06ddd094673ecd",
+          "duration_ms": 466
         },
         {
           "command": [
@@ -207,30 +208,31 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:218cc09fa5655b4ee0eea5a02e1679fec8878b946df2c55be75c7f72f8192cdb",
-          "duration_ms": 267
+          "output_digest": "sha256:7382c757583c86fbb34e187442258293b22b71da8fe3acfcdea5bcf00234acbd",
+          "duration_ms": 535
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "10": {
-      "task_fingerprint": "sha256:258901a7a492ef76a6573471698017f78082b7821842c77e427c3a322959671e",
+      "task_fingerprint": "sha256:0be768c5f9cf9ff4c323ee041f333278b45d0288cb958b8c6cd391bc02cc4bc7",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
         "origin": "verify",
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -247,8 +249,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -259,46 +261,63 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServeCLI_R3_AC13_StartupRaceRealProcess$",
+            "^TestCoreLiveMembershipOrders$",
             "./internal/cli"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:906c2910202d3ae35233a4a99f3c4b6c6c71b3a88409e55f1bdad9296b3b58b8",
-          "duration_ms": 2595
+          "output_digest": "sha256:a60d386e1c5033e4686c943f7c9b74622c6cb02509b04bea73cee6e4533437eb",
+          "duration_ms": 4115
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-race",
+            "-count=5",
+            "-v",
+            "-run",
+            "^TestCoreProcessShutdownOrders$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a1fc0ba83ae0a0dee4341f9024447675637f9f38032ebe2f8fc43dbd9e472d96",
+          "duration_ms": 28546
         },
         {
           "command": [
             "sh",
             "-c",
-            "set -eu; grep -Eq '^[[:space:]]*answers := make\\(chan agentAnswer\\)' internal/serve/run.go || { echo 'answers channel must be unbuffered in internal/serve/run.go'; exit 1; }; cli_out=$(go test -race -count=1 -v -run '^(TestServeCLI_R1_AC4_RealProcessShutdown|TestServeCLI_R1_AC8_DetachAndStopRealProcess|TestCommandRegistration_060Contract)$' ./internal/cli 2\u003e\u00261) || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC4_RealProcessShutdown' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC8_DetachAndStopRealProcess' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestCommandRegistration_060Contract' || { printf '%s\\n' \"$cli_out\"; exit 1; }; dep_out=$(go test -race -count=1 -v ./internal/agents ./internal/closing 2\u003e\u00261) || { printf '%s\\n' \"$dep_out\"; exit 1; }; printf '%s\\n' \"$dep_out\" | grep -Fq -- '--- PASS: Test' || { printf '%s\\n' \"$dep_out\"; exit 1; }; out=$(gofmt -l .); [ -z \"$out\" ] || { printf '%s\\n' \"$out\"; exit 1; }; go vet ./internal/serve/... ./internal/agents/... ./internal/closing/... ./internal/cli/... ./cmd/factory; GOOS=darwin go build -o /dev/null ./cmd/factory; [ -f go.mod ] || { echo 'missing go.mod'; exit 1; }; if grep -qE '^[[:space:]]*require([[:space:]]|\\()' go.mod; then echo 'go.mod has require'; exit 1; fi; set +e; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/serve internal/cli/serve_test.go); rc=$?; set -e; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$' || true); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; bash tests/lint.sh"
+            "set -eu; cli_out=$(go test -race -count=1 -v -run '^(TestServeCLI_R1_AC4_RealProcessShutdown|TestServeCLI_R1_AC8_DetachAndStopRealProcess|TestCommandRegistration_060Contract)$' ./internal/cli 2\u003e\u00261) || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC4_RealProcessShutdown' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC8_DetachAndStopRealProcess' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestCommandRegistration_060Contract' || { printf '%s\\n' \"$cli_out\"; exit 1; }; dep_out=$(go test -race -count=1 -v ./internal/agents ./internal/closing 2\u003e\u00261) || { printf '%s\\n' \"$dep_out\"; exit 1; }; printf '%s\\n' \"$dep_out\" | grep -Fq -- '--- PASS: Test' || { printf '%s\\n' \"$dep_out\"; exit 1; }; out=$(gofmt -l .); [ -z \"$out\" ] || { printf '%s\\n' \"$out\"; exit 1; }; go vet ./internal/serve/... ./internal/agents/... ./internal/closing/... ./internal/cli/... ./cmd/factory; GOOS=darwin go build -o /dev/null ./cmd/factory; [ -f go.mod ] || { echo 'missing go.mod'; exit 1; }; if grep -qE '^[[:space:]]*require([[:space:]]|\\()' go.mod; then echo 'go.mod has require'; exit 1; fi; set +e; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/serve internal/cli/serve_test.go); rc=$?; set -e; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$' || true); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; bash tests/lint.sh"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:ff8c0191209319339aea56f64fed32a637713770aedcca527a0d5abbf37be6a1",
-          "duration_ms": 13362
+          "output_digest": "sha256:949b02c0fecf4aaab72d3c3d7becd92d077787fe590b12042e795be0b46ef664",
+          "duration_ms": 38832
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "11": {
-      "task_fingerprint": "sha256:24018449d41d5596884c060fdf0d6fbf727969be44885a5b5b108178299bf1ed",
+      "task_fingerprint": "sha256:240ebd8333c58a3997ef0c747304f261fcaa45db9832bc737c027268ef38df48",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
         "origin": "verify",
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -310,42 +329,42 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
           "command": [
-            "sh",
-            "-c",
-            "set -eu; grep -Fq 'if ans.initial {' internal/serve/run.go || { echo 'missing initial retry branch in internal/serve/run.go'; exit 1; }; grep -Fq 'if panesOK {' internal/serve/run.go || { echo 'missing panesOK gate in internal/serve/run.go'; exit 1; }; grep -Fq 'if _, exists := panes[name]; !exists {' internal/serve/run.go || { echo 'missing absence spell-clear sweep in internal/serve/run.go'; exit 1; }; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; cp -R go.mod skill.go SKILL.md cmd internal \"$tmp/\"; run_mut() { pkg=\"$1\"; tst=\"$2\"; file=\"$3\"; orig=\"$4\"; mut=\"$5\"; want=\"$6\"; base=$(cd \"$tmp\" \u0026\u0026 GOWORK=off go test -race -count=1 -v -run \"^${tst}$\" \"$pkg\" 2\u003e\u00261) || { echo \"baseline failed: $tst\"; printf '%s\\n' \"$base\"; exit 1; }; printf '%s\\n' \"$base\" | grep -Fq -- \"--- PASS: $tst\" || { echo \"baseline did not run $tst\"; exit 1; }; if printf '%s\\n' \"$base\" | grep -Fq -- \"$want\"; then echo \"baseline already contains diagnostic $want: $tst\"; printf '%s\\n' \"$base\"; exit 1; fi; python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding=\"utf-8\"); assert s.count(sys.argv[2]) == 1, f\"expected 1 match for {sys.argv[2]!r} in {p}\"; p.write_text(s.replace(sys.argv[2], sys.argv[3], 1), encoding=\"utf-8\")' \"$tmp/$file\" \"$orig\" \"$mut\"; set +e; out=$(cd \"$tmp\" \u0026\u0026 GOWORK=off go test -race -count=1 -v -run \"^${tst}$\" \"$pkg\" 2\u003e\u00261); mrc=$?; set -e; [ \"$mrc\" -ne 0 ] || { echo \"mutation survived: $tst\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- \"--- FAIL: $tst\" || { echo \"did not reach FAIL in $tst:\"; printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- \"$want\" || { echo \"missing expected diagnostic $want in $tst:\"; printf '%s\\n' \"$out\"; exit 1; }; cp \"$file\" \"$tmp/$file\"; }; run_mut ./internal/serve TestServe_R3_AC13_AgentsUpAndAddStartupRace internal/serve/run.go 'if ans.initial {' 'if false \u0026\u0026 ans.initial {' 'stall alert'; run_mut ./internal/serve TestServe_R3_AC14_StartupWindowExpiry internal/serve/run.go 'if panesOK {' 'if true || panesOK {' 'hot spin'; run_mut ./internal/serve TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval internal/serve/run.go 'if _, exists := panes[name]; !exists {' 'if _, exists := panes[name]; false \u0026\u0026 !exists {' 'stale spell'; echo 'proof sensitivity: 3/3 mutations caught'"
+            "bash",
+            "tests/core-sensitivity.sh"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:03d22bd70b4034ef68e40f4c77319b4559983ef618d7f0d1f5da4b9ff1d08c2f",
-          "duration_ms": 10164
+          "output_digest": "sha256:815970582467afccba6c1da31f64101e05c502074960cbbc01abd2691b2f5c59",
+          "duration_ms": 15908
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "2": {
-      "task_fingerprint": "sha256:13d0dc39b3935bb85d37bcdb784a84c5e1ae2240cf2730c9c6e787506a405bb4",
+      "task_fingerprint": "sha256:1f00193a6fc25abb638e88a7af17df88c336a2c6726e5ed34ebac7c7ab41cc8c",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
         "origin": "verify",
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -377,8 +396,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -393,8 +412,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:f315bb22e137a17ebf009a9e729139bc0232f21d2f7d6e4385fb1c6526559520",
-          "duration_ms": 302
+          "output_digest": "sha256:936ec044166859d23d85e51cccc29b3239a549a079e946e26e02148f3451a3d4",
+          "duration_ms": 509
         },
         {
           "command": [
@@ -408,8 +427,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:de878a1651a01960ca34ee3f6cc4ecdc4c8bc1849e28c3ee4da9dc081a2951c4",
-          "duration_ms": 294
+          "output_digest": "sha256:18e25711f2b2648f398f73662d1e59698be28dd95a4bc44aeead6a5a29a1cc57",
+          "duration_ms": 758
         },
         {
           "command": [
@@ -423,53 +442,56 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:067b52b443e48b11ec4739815e918951888a96b63da76331a080d6d4697af0ac",
-          "duration_ms": 306
+          "output_digest": "sha256:46d9bb625e541b13ab974e92369d8e2ab534c94ef3dc947be1fbc108a184a5df",
+          "duration_ms": 590
         },
         {
           "command": [
             "go",
             "test",
+            "-race",
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC7_",
+            "^TestCoreServeRegistrationOrders$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:3326a9b8d439b4c0d1f1150a749248ba09a6e03aafc55d66e3862a72393d775d",
-          "duration_ms": 282
+          "output_digest": "sha256:a87f2e5f71e165d05b054d830f624916614326f1cca82dea19b364ce62965d7e",
+          "duration_ms": 2325
         },
         {
           "command": [
             "go",
             "test",
+            "-race",
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC8_",
+            "^TestCoreServeReplacementSpells$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:fc164eb198da15f66e549e7ba3659fe2876e8efa3283d0990254ff546a9e9500",
-          "duration_ms": 293
+          "output_digest": "sha256:4e03d8337f1fc455d1682ba4ac54b05e6360a71c9715b9a45c1fd411574b7fc1",
+          "duration_ms": 1616
         },
         {
           "command": [
             "go",
             "test",
+            "-race",
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC9_",
+            "^TestCoreServeSnapshotReplacement$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:25cdd2cfea8164d56b18d156f14e13450b03c6bdd0ccd803afdb72be054a03be",
-          "duration_ms": 297
+          "output_digest": "sha256:1cc0fe9f01820477c12572f396a22b0b51f6805d5faa9537829e3446798b6be7",
+          "duration_ms": 1638
         },
         {
           "command": [
@@ -483,8 +505,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:af7e9ff6ccbe6f5d3cbb7728dfa5d212e719f8ea029510da14ee0afdecceaf1c",
-          "duration_ms": 506
+          "output_digest": "sha256:0366d8b187d44ab7ab67cfd3764ac2fb6c43a78bafbacd7df79a05f02f1cd928",
+          "duration_ms": 694
         },
         {
           "command": [
@@ -498,8 +520,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:739dbac47f606dacf49c0e94324074b9dc03999e8582580f4e98d43c8553206c",
-          "duration_ms": 292
+          "output_digest": "sha256:65e19ef719e65d38b464c1c77513ccfb3cbb5f137c6e110e3caa703f5fee97aa",
+          "duration_ms": 520
         },
         {
           "command": [
@@ -513,8 +535,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:aa16532f1dbdbbc0675f861b436dfbb507f088012a08be11d76718a5ef426d7d",
-          "duration_ms": 305
+          "output_digest": "sha256:efb52aca816cf201b4344d743acdb77629de0d9c235289c1feb2e27b7ad5daef",
+          "duration_ms": 508
         },
         {
           "command": [
@@ -528,8 +550,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:139f5e6e8888e3f89434106884f1c3585e68028a33cb1ea82f1b85c914527ecd",
-          "duration_ms": 278
+          "output_digest": "sha256:797516986837e2209c896d907e8499573f5a21299b1b0fe7c47da94b12375e4e",
+          "duration_ms": 508
         },
         {
           "command": [
@@ -543,8 +565,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:d114697919abfe66ebf68d6c770e8db16fa0ee67f0a0bc454a7caaf064472c2f",
-          "duration_ms": 280
+          "output_digest": "sha256:5b3fc03b7b30332edae828eca56021479ce7c188494b0f26e70af0e3d187cfe5",
+          "duration_ms": 555
         },
         {
           "command": [
@@ -558,8 +580,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:215f8420172897bc5f8d5d2edf67b2759abaada2cf7d49c8b1ebcfdd9c9dfe9f",
-          "duration_ms": 289
+          "output_digest": "sha256:8d76f20bdb6866cd2cdcd94a8fcab4c8a140c8696813d205ad50e85d5d240d41",
+          "duration_ms": 582
         },
         {
           "command": [
@@ -573,8 +595,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a584f6d0807e7b80d095e49ca61832313797c9be3a3173edf6001dd5fb5ff32a",
-          "duration_ms": 278
+          "output_digest": "sha256:15e463f710b00e359e624ff91591a009e9debe07b7e363d437aa224c2edccbfb",
+          "duration_ms": 460
         },
         {
           "command": [
@@ -588,8 +610,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:752893725a38df84398f19ebbae8e1ac8da7469756d011845e6a0f343517fd23",
-          "duration_ms": 293
+          "output_digest": "sha256:1d84fa064f9ceae72fe33b7e6e811c6a71e9200696a4bc0347234aee577087c9",
+          "duration_ms": 458
         },
         {
           "command": [
@@ -603,8 +625,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:488f47ebdaa7eeeab92956a7bd30fc9008c93789e5e1fa9ec8f234693a4cbe03",
-          "duration_ms": 271
+          "output_digest": "sha256:0d413c8be984c19efd96fecc8f8d2de9d147e8aeeda5aa2d05841af5280cb0d4",
+          "duration_ms": 495
         },
         {
           "command": [
@@ -618,8 +640,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:b423c7f888e09e6bd4e672ca0514d9eefcd42aa106f9f1c1811d5779f46569ad",
-          "duration_ms": 305
+          "output_digest": "sha256:9aa67f47ab48fac1c4bb80aa26064ddcfc6a54d4a776d482767e5740da891877",
+          "duration_ms": 576
         },
         {
           "command": [
@@ -633,8 +655,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a19bbe182d09539b4e2f71ccb7ea8eea711116e68a64be2cfa3af0f18386dd91",
-          "duration_ms": 312
+          "output_digest": "sha256:16f35c0f387c6f7458fb483619df5cd31565d6d09ce4e5d0cad570b19b70fc4a",
+          "duration_ms": 584
         },
         {
           "command": [
@@ -648,8 +670,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:89f4c6135db942d7ebdabcbd566ae876903ee529b5d9108fa65df2df284a8030",
-          "duration_ms": 318
+          "output_digest": "sha256:f21f11172211ffa0165950208178ddd8dfb89574ff4506af8033c820beabad44",
+          "duration_ms": 500
         },
         {
           "command": [
@@ -663,12 +685,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:642d113e75b4bbde85a4a943a778dc6be29261207ba1b0aa943c80d91620af33",
-          "duration_ms": 285
+          "output_digest": "sha256:40e4e4769213ec4fcb9759603065858af7fb6717b50199aa5f8d1723d8523500",
+          "duration_ms": 463
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "3": {
       "task_fingerprint": "sha256:ce1eb430c08eb5654d1de955f631a42228ff13e1fc31ead05895caffe797b7b7",
@@ -678,15 +700,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -701,8 +724,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -717,8 +740,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:0adb256718b91c1b245e18c79e317610a0b8ad5d51abc3f6a916c6607a2d3f22",
-          "duration_ms": 382
+          "output_digest": "sha256:69c75a2cec46e815ada4e27d6b129b53b1c3aca4d85192eb27365abb8fbedf3f",
+          "duration_ms": 718
         },
         {
           "command": [
@@ -732,8 +755,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:8973eca1bdfb6cec5ddf0655a5a91f9d5401ea7d65b2f7deddb177a9d7416845",
-          "duration_ms": 369
+          "output_digest": "sha256:476acb72afa6f122a1665086453992006047d5fcc6fdec19ff0b2160866b1b52",
+          "duration_ms": 554
         },
         {
           "command": [
@@ -747,8 +770,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:cda050f03e61d5a1c32fec81da5e6874a65e1557f5d30db127fe287f86e25d7d",
-          "duration_ms": 296
+          "output_digest": "sha256:5f2e747fae5a51fd149f41da818b7f99a4bcc0b712e025d4508229daa4097e8c",
+          "duration_ms": 602
         },
         {
           "command": [
@@ -762,12 +785,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:0e7b841d6de1a4fb79a968d892e909032f8720cf2c08f135a9cc91189814e1ea",
-          "duration_ms": 379
+          "output_digest": "sha256:ef45dd5474d0116b8d931ff95d2a9ddc1c2b24d319e68f5381cb21214a1b347d",
+          "duration_ms": 610
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "4": {
       "task_fingerprint": "sha256:a71369a45b8bc46c9720ae6247fb66517c92b2f2af9db533108538e7934db949",
@@ -777,15 +800,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -805,8 +829,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -821,8 +845,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a2f7250d344f86fd57fc9d76fa47c020cc4e4babee77821849493f7537dd31dc",
-          "duration_ms": 762
+          "output_digest": "sha256:3e60704f37090cb79a84f4486028cb737425004ff87c33501fed126ef44fa923",
+          "duration_ms": 1327
         },
         {
           "command": [
@@ -836,8 +860,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a96fb9ef5214bd004a41f9f6b8040607f8750e28f9a86a088b62967f09ad3f83",
-          "duration_ms": 750
+          "output_digest": "sha256:4fb8072a41c04b51d80bf6804b3b3b91717ff9cf215b58a0ad25c25fb39be0d6",
+          "duration_ms": 1198
         },
         {
           "command": [
@@ -851,8 +875,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:c1bfdc886ab6fdcb3eff8326f1938b22d147dbc014df9bc5d7c195498560f2a5",
-          "duration_ms": 803
+          "output_digest": "sha256:749f7ff91eacb9ef3d2a254be3575dfd125bccccf8f50e6bc99836905d9d6947",
+          "duration_ms": 1299
         },
         {
           "command": [
@@ -866,8 +890,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:7a4c114a01912fa44e248d0944d926a534061d14f44040a1416b54ff948b2cd5",
-          "duration_ms": 854
+          "output_digest": "sha256:2ddc26b64fffc42d1197b2bd5ed145d8e6f0387b54a4687537d4d65ad9d49913",
+          "duration_ms": 1781
         },
         {
           "command": [
@@ -881,8 +905,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:9e0a1926da0cb9d3b1fc1e154a352a555b70e688f16ae129d7234baefd963f4e",
-          "duration_ms": 359
+          "output_digest": "sha256:6c0fa930834602c9488e9556babe1bdc651681085d25cf5a93766421d662f6b3",
+          "duration_ms": 695
         },
         {
           "command": [
@@ -896,8 +920,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:135961059eb17c1ff15f82589ac72286671273ab7aa59c4410d9acdbce52040c",
-          "duration_ms": 350
+          "output_digest": "sha256:b6f8e15d5c416a25084aadf727503900b1a416572c775e6078a8669548eeba8b",
+          "duration_ms": 493
         },
         {
           "command": [
@@ -911,30 +935,31 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:6697614514f9f74573c90ae431c63d6a54821aed74b708383d54e65dbeb82b9d",
-          "duration_ms": 433
+          "output_digest": "sha256:a4c030e3ffeba7e66577db5cb9d5f4fa6ebe400b8d532527c0a601d61bce701e",
+          "duration_ms": 964
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "5": {
-      "task_fingerprint": "sha256:e5e7fa02ed710602b4cd48e0839785c8897fdce726af92aaeca1523ac89870c0",
+      "task_fingerprint": "sha256:f55294d7c4fb8f2d1cbadcc0acb9099f3fbf4f17f1d680fad288c3d16a080c96",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
         "origin": "verify",
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -955,8 +980,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -970,8 +995,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:75b56a42fe894f0751e7b39943a60c6ab7328271044ab53e65fafd326687936d",
-          "duration_ms": 5394
+          "output_digest": "sha256:b417c13547da74c92eae0253614761df01235f3da6fceda873859e8e3a71e407",
+          "duration_ms": 6641
         },
         {
           "command": [
@@ -986,8 +1011,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:7e4c101f3c8481f807c5360c26efbedf1af814204c0f4e471d58b2ab2e3f3fed",
-          "duration_ms": 6471
+          "output_digest": "sha256:308f522e05ba6d1f477219514e7bd3b9f645fc2f837f177a08018d275cfef460",
+          "duration_ms": 8714
         },
         {
           "command": [
@@ -997,12 +1022,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:ff8c0191209319339aea56f64fed32a637713770aedcca527a0d5abbf37be6a1",
-          "duration_ms": 2056
+          "output_digest": "sha256:949b02c0fecf4aaab72d3c3d7becd92d077787fe590b12042e795be0b46ef664",
+          "duration_ms": 2668
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "6": {
       "task_fingerprint": "sha256:14147c00917744dd34396578a73f145f8fc99fa56f3d86af7d8cdf4efc0fcced",
@@ -1012,15 +1037,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -1040,8 +1066,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -1057,8 +1083,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:575eafa08532067e870e782bc714a9c3623c2a03856abe727cb98a4b9381e86e",
-          "duration_ms": 2478
+          "output_digest": "sha256:84c4ad5834c025791c8bb00a05757da2100efc9825c800c76cd84db1b28d5dc9",
+          "duration_ms": 2844
         },
         {
           "command": [
@@ -1073,8 +1099,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:71c37e290a9110e64b16573fb2597c171f44682feacfd85d00ce248b0bfc71b9",
-          "duration_ms": 1633
+          "output_digest": "sha256:7d160d0159ace0a9e5e3d1decde4b48a97a62d54db1ab9ef258f8ed6f13f9d34",
+          "duration_ms": 1887
         },
         {
           "command": [
@@ -1089,8 +1115,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:7fcdca734bcdb941bef466e1595f66552b011b9ceef18c07c6b2439edfc851d6",
-          "duration_ms": 1381
+          "output_digest": "sha256:13992d7ccfa7a30e0f84e2b63a163c6be228afc1c7e98980df953fd556dc6011",
+          "duration_ms": 1574
         },
         {
           "command": [
@@ -1105,12 +1131,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:97b15fc47a22356c90255061fa07fe2bb0bb2c58bdfc09022efcad576221e0d6",
-          "duration_ms": 1454
+          "output_digest": "sha256:e77b7ffee8931510aaffdbda8c1def14b5672a42e509ba294468d7f26753fde4",
+          "duration_ms": 1648
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "7": {
       "task_fingerprint": "sha256:3177fafbc16f0d4cdcebc02a6bcdd3afbd3181b40a760b53c3b8c1227f0589c9",
@@ -1120,15 +1146,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -1149,8 +1176,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -1165,8 +1192,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:45d0021b2f6ddbc6100b0bf4e1bfa85a8069b6b5283767fa300a286d17729341",
-          "duration_ms": 371
+          "output_digest": "sha256:840fca35f40f4aeefc0e57e5d929433f2759932177757579331abdd8e33c9626",
+          "duration_ms": 546
         },
         {
           "command": [
@@ -1180,8 +1207,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a17e49c9c5086833537fefa2446d1309dbb61ad14dcd0f2c483c222ee8df990f",
-          "duration_ms": 362
+          "output_digest": "sha256:0c522d4d494f4ea46ce3398c340b4c2505b25bec6e40882265dc33f3ac92f2ee",
+          "duration_ms": 532
         },
         {
           "command": [
@@ -1196,8 +1223,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:fbd210174c15c49c27f9b45a7c3e71caa4bcebc215cf33a3572ca5a3d8ef60aa",
-          "duration_ms": 2122
+          "output_digest": "sha256:977bef1a3f3baff6def4e805cde84e570ff8faa53cf749c1c6f122d4b31ce8fe",
+          "duration_ms": 2840
         },
         {
           "command": [
@@ -1211,8 +1238,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:aab2567fe8074e85968f80b89c4cee4a4997d6aea24f59c091d5584448e20e22",
-          "duration_ms": 789
+          "output_digest": "sha256:d220ed4ca18fdefb00eb01e9600337f1b5b2e6c02da371859e2c846c77c6c937",
+          "duration_ms": 1192
         },
         {
           "command": [
@@ -1226,8 +1253,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:00714938f5862f36f731e350bfa3da024d535df60b23bcbe6bfbf63509a3393e",
-          "duration_ms": 841
+          "output_digest": "sha256:2806bbd1cc7b4fceee3d49043c8309eee467fa9b7493407109855549bf1fea0e",
+          "duration_ms": 1253
         },
         {
           "command": [
@@ -1241,8 +1268,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:dbaddc04ad5a76a15d9e3a74ccc54e43d5a1851d71619dfa167d88fc97f16b48",
-          "duration_ms": 716
+          "output_digest": "sha256:8e97728c2a742622d66bc2bb93a8b0b15a9c29e46eaf4c003d455dee542a63fc",
+          "duration_ms": 1059
         },
         {
           "command": [
@@ -1256,12 +1283,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:b983851239bfdf5ebcc84beb77ea6f9e0a23498bd100b6cc5c0edc2a94f25191",
-          "duration_ms": 366
+          "output_digest": "sha256:0bd4284027d7f638dc6cbc1dd9ca5fc06ccb5ec7511cd8c03d86219e2b377acc",
+          "duration_ms": 544
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "8": {
       "task_fingerprint": "sha256:57339db53b6d8c283936e6dd6633c55c734ae53f18840066ad5c2f2550743d8a",
@@ -1271,15 +1298,16 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -1294,8 +1322,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -1306,8 +1334,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:ff8c0191209319339aea56f64fed32a637713770aedcca527a0d5abbf37be6a1",
-          "duration_ms": 1506
+          "output_digest": "sha256:949b02c0fecf4aaab72d3c3d7becd92d077787fe590b12042e795be0b46ef664",
+          "duration_ms": 1937
         },
         {
           "command": [
@@ -1317,8 +1345,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:a69e9c88c560b39e843c6bca527ad843a7f4be271e3f03774630a1cab71e56ec",
-          "duration_ms": 4556
+          "output_digest": "sha256:9999fb1f088ab5fcb40927adb871a182106605c5a79199e0765c8b4c42208732",
+          "duration_ms": 10463
         },
         {
           "command": [
@@ -1328,8 +1356,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:ff8c0191209319339aea56f64fed32a637713770aedcca527a0d5abbf37be6a1",
-          "duration_ms": 1548
+          "output_digest": "sha256:949b02c0fecf4aaab72d3c3d7becd92d077787fe590b12042e795be0b46ef664",
+          "duration_ms": 1575
         },
         {
           "command": [
@@ -1340,29 +1368,30 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:758f9b2bf84b4bef6e0e03db6dc02b28f0069c9be2855f8c579d6363c5a3ff56",
-          "duration_ms": 550
+          "duration_ms": 624
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     },
     "9": {
-      "task_fingerprint": "sha256:bafe8df63f1ff66562310f6a030de97bee24a52b5a26a1fae2f75de79023162b",
+      "task_fingerprint": "sha256:ec96577b90c6e0e32dd6e7f296ec7a5c3500df4b51b1f3100157c1728bf82202",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
         "origin": "verify",
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
-        "after_code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0"
+        "before_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
+        "after_code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f"
       },
       "requirements_fingerprint": "sha256:16c8453c5eeb116656e2335d2570b7c3648c59584cdd6965e33e9bceff82eae6",
       "design_fingerprint": "sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af",
-      "tasks_fingerprint": "sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb",
-      "code_identity": "sha256:5d81636c58ab4be5da4684d1b69dbbb6d9b54de5c800dfc6b031388a41d529c0",
+      "tasks_fingerprint": "sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591",
+      "code_identity": "sha256:b0ca01746f73ba0a0cca52346d0a4033ddccf06653d68c23ed38be2752c54d5f",
       "tree": {
-        "commit": "0e0199c980c4892d7e9dcf0a5874cfbe91a9ee88"
+        "commit": "8ccae637e734ab313ca23e4c384bf6e9391a30d4",
+        "paths_omitted": 204
       },
       "statements": {
         "scheme": "walden/statement-block/v1",
@@ -1386,8 +1415,8 @@
         }
       },
       "profile": {
-        "platform": "linux/amd64",
-        "walden": "v0.16.1"
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
       },
       "steps": [
         {
@@ -1398,13 +1427,13 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC10_EmptyResponseDuringStartup$",
+            "^TestCoreServeIndependentAlertsAndExport$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:c293c325f00ec4073a3fa73d38c0fb49ddc797525eca542f930fea44299446e7",
-          "duration_ms": 1542
+          "output_digest": "sha256:ee25ad3906e1478fd124a16b1327cfa2c61d598a9d95e235626053df2e2be5c0",
+          "duration_ms": 2414
         },
         {
           "command": [
@@ -1414,13 +1443,13 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC13_AgentsUpAndAddStartupRace$",
+            "^TestCoreServeRegistrationOrders$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:cf686cd6121fcba800bd60e29f003a72d4d9ab49adfc632b99960b84da973637",
-          "duration_ms": 1438
+          "output_digest": "sha256:d99f550dc7b70edc3403ec31d647f1de27b88930f30ec2de09ff1e108c1d0f8b",
+          "duration_ms": 1762
         },
         {
           "command": [
@@ -1430,13 +1459,13 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC14_StartupWindowExpiry$",
+            "^TestCoreServeSnapshotReplacement$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:d179c1a9ee76d8d0895322adcb1076a61a90de46f2bde50326016406e89c0b43",
-          "duration_ms": 1557
+          "output_digest": "sha256:c50114ebffd328deab98b0c6a8bc98a97ef2badbd88846ee175a76a71cda005c",
+          "duration_ms": 1649
         },
         {
           "command": [
@@ -1446,13 +1475,13 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup$",
+            "^TestCoreServeReplacementSpells$",
             "./internal/serve"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:c3c043054fd7cda8e628210d3f00bdd1f884630d80b1ead1b46f631f5da93e87",
-          "duration_ms": 1534
+          "output_digest": "sha256:bb7b17c74d9e0bb183ded58d11bf9978d6bff4969bc1dbce1e44726f9e235808",
+          "duration_ms": 1676
         },
         {
           "command": [
@@ -1462,60 +1491,28 @@
             "-count=1",
             "-v",
             "-run",
-            "^TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch$",
-            "./internal/serve"
+            "^TestCoreStreamFailureAndRelease$",
+            "./internal/herdr"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:0be92458aca52a2c4383c78ab3045b1209e48eb073c8cbb78bf9d2f0f345c7da",
-          "duration_ms": 1534
-        },
-        {
-          "command": [
-            "go",
-            "test",
-            "-race",
-            "-count=1",
-            "-v",
-            "-run",
-            "^TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval$",
-            "./internal/serve"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:989b0c9e8132e33f162647ef828a9317fbc495fc2cd9f569de57feca7be757fa",
-          "duration_ms": 1550
-        },
-        {
-          "command": [
-            "go",
-            "test",
-            "-race",
-            "-count=1",
-            "-v",
-            "-run",
-            "^TestServe_R3_AC18_StoppedRowPersistsAcrossPanesRewrite$",
-            "./internal/serve"
-          ],
-          "expected_exit": 0,
-          "actual_exit": 0,
-          "output_digest": "sha256:fb597d81f40aa0827bb9313f5feacc870aafb29b25ec794d6e0a216cf625cfba",
-          "duration_ms": 1442
+          "output_digest": "sha256:9323a65728c922c88592b5c5b4dacd4c77b879bc5c9951f13d6b1809f54db4cf",
+          "duration_ms": 1479
         },
         {
           "command": [
             "sh",
             "-c",
-            "set -eu; grep -Fq 'pendingStartup' internal/serve/run.go || { echo 'missing pendingStartup in internal/serve/run.go'; exit 1; }; if grep -Eq 'pendingStartup|StartupGrace' internal/serve/watch.go; then echo 'watch.go must remain untouched by S'; exit 1; fi; out=$(go test -race -count=1 -v ./internal/serve/... 2\u003e\u00261) || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC7_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC8_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC10_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC13_AgentsUpAndAddStartupRace' || { printf '%s\\n' \"$out\"; exit 1; }; echo 'internal/serve startup-race regression: pass'"
+            "set -eu; out=$(go test -race -count=1 -v ./internal/serve/... 2\u003e\u00261) || { printf '%s\\n' \"$out\"; exit 1; }; for name in TestCoreServeRegistrationOrders TestCoreServeIndependentAlertsAndExport TestCoreServeSnapshotReplacement TestCoreServeReplacementSpells; do printf '%s\\n' \"$out\" | grep -Fq -- \"--- PASS: $name (\" || exit 1; done; echo 'Core watcher regressions passed'"
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:6271a32741cb312a938d1b6467aeddd02b020e9d3d1db65f4ccefc2a91d90704",
-          "duration_ms": 4671
+          "output_digest": "sha256:8fc6f3e2ce3d21dc0852e674354eeff2d6291a674d1cc02e5026011b4bade886",
+          "duration_ms": 6572
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-15T06:40:40Z"
+      "verified_at": "2026-12-19T20:09:58Z"
     }
   }
 }

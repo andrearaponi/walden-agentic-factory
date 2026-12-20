@@ -109,7 +109,7 @@ func toolsSnapshot(t *testing.T, root string) map[string]toolsFileSnap {
 	return out
 }
 
-func runToolsCLI(exe string, zone *time.Location, fakeHerdr *herdrtest.Fake, argv ...string) (int, string, string) {
+func runToolsCLI(exe string, zone *time.Location, fakeHerdr *herdrtest.Core, argv ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
 	env := Env{
 		Args:   argv,
@@ -172,7 +172,7 @@ func TestCLITools_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 		sampleClaudeSession("override-claude", "2026-12-13T10:00:00.000Z", "2026-12-13T10:00:02.000Z", "git diff"))
 
 	exe := filepath.Join(exeFactory, "bin", "factory")
-	code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"tools",
 		"--factory", flagFactory,
 		"--cwd", plainCwd,
@@ -196,7 +196,7 @@ func TestCLITools_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	// Verify leading ~/ expansion on --cwd ~/tilde-cwd as well (ResolvePaths ExpandTilde).
 	toolsWriteFile(t, filepath.Join(tildePi, toolsEncodePi(tildeCwd), "tc.jsonl"),
 		samplePiSession("tilde-cwd-agent", "2026-12-13T10:00:00.000Z", "walden status", 500))
-	code2, out2, errOut2 := runToolsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code2, out2, errOut2 := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"tools",
 		"--cwd", "~/tilde-cwd",
 		"--pi-sessions", "~/tilde-pi",
@@ -212,7 +212,7 @@ func TestCLITools_R1_AC4_FlagOverridesAndTildeExpansion(t *testing.T) {
 	// Verify bare "~" (without trailing "/") expands to HOME as well (R1.AC4).
 	toolsWriteFile(t, filepath.Join(tildePi, toolsEncodePi(home), "bare-tilde.jsonl"),
 		samplePiSession("bare-tilde-agent", "2026-12-13T10:00:00.000Z", "git status", 500))
-	code3, out3, errOut3 := runToolsCLI(exe, time.UTC, &herdrtest.Fake{},
+	code3, out3, errOut3 := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"tools",
 		"--cwd", "~",
 		"--pi-sessions", "~/tilde-pi",
@@ -237,7 +237,7 @@ func TestCLITools_R1_AC5_NoSessionsRefusal(t *testing.T) {
 	wantClFolder := filepath.Join(home, ".claude", "projects", toolsEncodeClaude(factoryDir))
 
 	// Case 1: empty session folders.
-	code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools")
+	code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools")
 	if code != 1 || out != "" {
 		t.Fatalf("empty folders: code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
@@ -252,7 +252,7 @@ func TestCLITools_R1_AC5_NoSessionsRefusal(t *testing.T) {
 	toolsWriteFile(t, filepath.Join(wantPiFolder, "zero-resp.jsonl"),
 		`{"type":"session_info","name":"silent"}`+"\n"+
 			`{"type":"message","timestamp":"2026-12-13T10:00:00.000Z","message":{"role":"user","content":"hello"}}`+"\n")
-	code2, out2, errOut2 := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools")
+	code2, out2, errOut2 := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools")
 	if code2 != 1 || out2 != "" || !strings.Contains(errOut2, "no session with a response in:") {
 		t.Fatalf("zero-response file: code=%d stdout=%q stderr=%q", code2, out2, errOut2)
 	}
@@ -260,7 +260,7 @@ func TestCLITools_R1_AC5_NoSessionsRefusal(t *testing.T) {
 	// Case 3: --since after every response -> stderr adds "since then".
 	toolsWriteFile(t, filepath.Join(wantPiFolder, "older.jsonl"),
 		samplePiSession("old-agent", "2026-12-13T10:00:00.000Z", "git status", 100))
-	code3, out3, errOut3 := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools", "--since", "2026-12-13 11:00")
+	code3, out3, errOut3 := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools", "--since", "2026-12-13 11:00")
 	if code3 != 1 || out3 != "" {
 		t.Fatalf("--since after all: code=%d stdout=%q stderr=%q", code3, out3, errOut3)
 	}
@@ -300,7 +300,7 @@ func TestCLITools_R1_AC7_ReadOnlyOfflineNoCursorReadOrNetwork(t *testing.T) {
 	beforeFactory := toolsSnapshot(t, factoryDir)
 	beforeHome := toolsSnapshot(t, home)
 
-	fakeHerdr := &herdrtest.Fake{}
+	fakeHerdr := herdrtest.NewCore("one")
 	code, out, errOut := runToolsCLI(exe, time.UTC, fakeHerdr, "tools")
 	if code != 0 || errOut != "" {
 		t.Fatalf("read-only run: code=%d stderr=%q stdout=%q", code, errOut, out)
@@ -442,8 +442,8 @@ func TestCLITools_R2_AC7_SinceTimezoneIndependenceAndZoneSeam(t *testing.T) {
 	}, "\n")+"\n")
 
 	zoneExe := filepath.Join(zoneFactory, "bin", "factory")
-	cRome, outRome, errRome := runToolsCLI(zoneExe, rome, &herdrtest.Fake{}, "tools", "--since", "2026-01-15 10:00")
-	cUTC, outZoneUTC, errZoneUTC := runToolsCLI(zoneExe, time.UTC, &herdrtest.Fake{}, "tools", "--since", "2026-01-15 10:00")
+	cRome, outRome, errRome := runToolsCLI(zoneExe, rome, herdrtest.NewCore("one"), "tools", "--since", "2026-01-15 10:00")
+	cUTC, outZoneUTC, errZoneUTC := runToolsCLI(zoneExe, time.UTC, herdrtest.NewCore("one"), "tools", "--since", "2026-01-15 10:00")
 	if cRome != 0 || errRome != "" || cUTC != 0 || errZoneUTC != "" {
 		t.Fatalf("zone seam failed: rome=(%d,%q) utc=(%d,%q)", cRome, errRome, cUTC, errZoneUTC)
 	}
@@ -494,7 +494,7 @@ func TestCLITools_R2_AC7_SinceTimezoneIndependenceAndZoneSeam(t *testing.T) {
 		toolsWriteFile(t, filepath.Join(clDir, "claude-since.jsonl"), strings.Join(clLines, "\n")+"\n")
 
 		clExe := filepath.Join(clFactory, "bin", "factory")
-		code, out, errOut := runToolsCLI(clExe, time.UTC, &herdrtest.Fake{}, "tools", "--since", "2026-01-15 12:00")
+		code, out, errOut := runToolsCLI(clExe, time.UTC, herdrtest.NewCore("one"), "tools", "--since", "2026-01-15 12:00")
 		if code != 0 || errOut != "" {
 			t.Fatalf("Claude --since failed: code=%d stderr=%q stdout=%q", code, errOut, out)
 		}
@@ -510,7 +510,7 @@ func TestCLITools_R2_AC8_InvalidSinceExit2(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 	badValues := []string{"yesterday", "2026-12-13", "2026-02-30 10:00", "2026-12-13  10:00", ""}
 	for _, val := range badValues {
-		code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools", "--since", val)
+		code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools", "--since", val)
 		if code != 2 || out != "" {
 			t.Errorf("--since %q: code=%d stdout=%q stderr=%q, want code=2 empty stdout", val, code, out, errOut)
 		}
@@ -539,7 +539,7 @@ func TestCLITools_R5_AC1_FactoryFlagOverridesBinaryParent(t *testing.T) {
 		samplePiSession("other-agent", "2026-12-13T10:00:00.000Z", "go test ./...", 2000))
 
 	exe := filepath.Join(binFactory, "bin", "factory")
-	code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools", "--factory", otherFactory)
+	code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools", "--factory", otherFactory)
 	if code != 0 || errOut != "" {
 		t.Fatalf("--factory override: code=%d stderr=%q stdout=%q", code, errOut, out)
 	}
@@ -552,7 +552,7 @@ func TestCLITools_R5_AC2_HelpFlagsNoSessionRead(t *testing.T) {
 	toolsIsolateEnv(t)
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 	for _, flagArg := range []string{"--help", "-h"} {
-		code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "tools", flagArg)
+		code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "tools", flagArg)
 		if code != 0 || errOut != "" {
 			t.Fatalf("tools %s: code=%d stderr=%q", flagArg, code, errOut)
 		}
@@ -579,7 +579,7 @@ func TestCLITools_R5_AC3_WrongCallsExit2(t *testing.T) {
 		{"tools", "extra"},
 	}
 	for _, argv := range cases {
-		code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, argv...)
+		code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), argv...)
 		if code != 2 || out != "" {
 			t.Errorf("argv %v: code=%d stdout=%q stderr=%q, want code=2 empty stdout", argv, code, out, errOut)
 		}
@@ -594,7 +594,7 @@ func TestCLITools_R5_AC4_RegistrationAndHelpContracts(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 
 	// factory --help lists tools.
-	code, out, errOut := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "--help")
+	code, out, errOut := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "--help")
 	if code != 0 || errOut != "" {
 		t.Fatalf("factory --help: code=%d stderr=%q", code, errOut)
 	}
@@ -604,7 +604,7 @@ func TestCLITools_R5_AC4_RegistrationAndHelpContracts(t *testing.T) {
 
 	// factory help <role> lists tools with a valid example for all 6 roles.
 	for _, role := range []string{"orchestrator", "spec", "implementer", "reviewer", "tester", "assistant"} {
-		rc, hout, herr := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, "help", role)
+		rc, hout, herr := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), "help", role)
 		if rc != 0 || herr != "" {
 			t.Fatalf("factory help %s: code=%d stderr=%q", role, rc, herr)
 		}
@@ -623,7 +623,7 @@ func TestCLITools_R5_AC4_RegistrationAndHelpContracts(t *testing.T) {
 		t.Fatalf("unexpected tools example %q", cmd.Example)
 	}
 	helpArgs := append(fields[1:], "--help")
-	rc, _, herr := runToolsCLI(exe, time.UTC, &herdrtest.Fake{}, helpArgs...)
+	rc, _, herr := runToolsCLI(exe, time.UTC, herdrtest.NewCore("one"), helpArgs...)
 	if rc != 0 || herr != "" {
 		t.Fatalf("example %q --help failed: code=%d stderr=%q", cmd.Example, rc, herr)
 	}
@@ -635,20 +635,26 @@ func TestCLITools_R5_AC5_AnyoneAccessZeroHerdrCalls(t *testing.T) {
 	if err := os.MkdirAll(factoryDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Create state/panes.tsv so a registered agent pane exists.
-	toolsWriteFile(t, filepath.Join(factoryDir, "state", "panes.tsv"), "wf-impl\timplementer\tp-impl\n")
+	toolsWriteFile(t, filepath.Join(factoryDir, "team.tsv"), "wf-impl\timplementer\tpi\n")
+	team := herdrtest.RegisterTeam(t, factoryDir, nil)
 	toolsWriteFile(t, filepath.Join(home, ".pi", "agent", "sessions", toolsEncodePi(factoryDir), "a.jsonl"),
 		samplePiSession("wf-impl", "2026-12-13T10:00:00.000Z", "git status", 1000))
 
 	exe := filepath.Join(factoryDir, "bin", "factory")
-	fakeHerdr := &herdrtest.Fake{}
+	fakeHerdr := herdrtest.NewCore("one")
 
 	var outputs []string
-	for _, pane := range []string{"p-impl", "p-foreign", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
+	for _, pane := range []string{"wf-impl", "foreign", ""} {
+		team.As(t, "")
+		if pane == "foreign" {
+			t.Setenv("HC_TERMINAL_ID", "t5")
+			t.Setenv("FACTORY_LAUNCH_ID", "foreign")
+		} else {
+			team.As(t, pane)
+		}
 		code, out, errOut := runToolsCLI(exe, time.UTC, fakeHerdr, "tools")
 		if code != 0 || errOut != "" {
-			t.Fatalf("HERDR_PANE_ID=%q: code=%d stderr=%q stdout=%q", pane, code, errOut, out)
+			t.Fatalf("caller=%q: code=%d stderr=%q stdout=%q", pane, code, errOut, out)
 		}
 		outputs = append(outputs, out)
 	}
@@ -895,7 +901,7 @@ func TestCLITools_E2E_VerifyFactory(t *testing.T) {
 	if !reflect.DeepEqual(beforeClaude, toolsSnapshot(t, claudeBase)) {
 		t.Fatalf("claude fixtures changed during Sub-run (a)")
 	}
-	herdrLog := filepath.Join(scratch, "fake-herdr", "calls.log")
+	herdrLog := filepath.Join(scratch, "fake-core", "calls.jsonl")
 	if data, err := os.ReadFile(herdrLog); err == nil && len(bytes.TrimSpace(data)) > 0 {
 		t.Fatalf("expected zero fake-Herdr calls, got:\n%s", string(data))
 	}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
@@ -73,9 +72,7 @@ func TestChecks_R1_AC2_SpecNotHolderRefused(t *testing.T) {
 	teamPath := f.at("team.tsv")
 	rawTeam, _ := os.ReadFile(teamPath)
 	f.write(teamPath, string(rawTeam)+"wf-spec2\tspec\tpi\n")
-	panesPath := f.at("state", "panes.tsv")
-	rawPanes, _ := os.ReadFile(panesPath)
-	f.write(panesPath, string(rawPanes)+"wf-spec2\tw1:p99\n")
+	f.addWorker("wf-spec2", "spec", "pi", "t99")
 	f.assigned("A", "wf-spec2", "tasks", "")
 	before = f.logBytes()
 	f.refused(pSpec, args("approve A design"), "wf-spec2", "next: factory show A")
@@ -89,13 +86,10 @@ func TestChecks_R1_AC3_OtherRolesRefused(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	f, dir := approvable(t)
 	f.readRound("design", at(f.head(dir)))
-	// Add an agent pane in state/panes.tsv with no row in team.tsv.
-	panesPath := f.at("state", "panes.tsv")
-	rawPanes, _ := os.ReadFile(panesPath)
-	f.write(panesPath, string(rawPanes)+"wf-ghost\tw1:p88\n")
+	f.addWorker("wf-ghost", "spec", "pi", "t88") // no enabled row
 
 	before := f.logBytes()
-	for _, pane := range []string{pOrch, pImpl, pRev, pTester, "w1:p88"} {
+	for _, pane := range []string{pOrch, pImpl, pRev, pTester, "t88"} {
 		f.refused(pane, args("approve A design"))
 	}
 	noWalden(t, f)
@@ -108,10 +102,9 @@ func TestChecks_R1_AC4_ForeignPaneRefused(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	f, dir := approvable(t)
 	f.readRound("design", at(f.head(dir)))
-	f.herdr.List = []herdr.Agent{{Name: "wf4-spec", PaneID: "w9:p9"}}
 	before := f.logBytes()
 
-	f.refused("w9:p9", args("approve A design"), "wf4-spec", "state/panes.tsv")
+	f.refused("w9:p9", args("approve A design"), "identity")
 	noWalden(t, f)
 	if f.logBytes() != before {
 		t.Fatal("log changed on foreign pane refusal")
@@ -147,7 +140,7 @@ func TestChecks_R1_AC6_SpecNoAnswerNoPrompt(t *testing.T) {
 	if last := f1.last(); last.Type != "approval" {
 		t.Fatalf("spec approve last event = %q, want approval (no question.answered)", last.Type)
 	}
-	if sent := f1.herdr.Sent(); len(sent) != 0 {
+	if sent := f1.herdr.Accepted(); len(sent) != 0 {
 		t.Fatalf("spec approve sent prompts: %+v", sent)
 	}
 
@@ -159,7 +152,7 @@ func TestChecks_R1_AC6_SpecNoAnswerNoPrompt(t *testing.T) {
 	if last := f2.last(); last.Type != "question.answered" {
 		t.Fatalf("assistant approve last event = %q, want question.answered", last.Type)
 	}
-	if sent := f2.herdr.Sent(); len(sent) != 1 || sent[0].Args[0] != "wf-orchestrator" {
+	if sent := f2.herdr.Accepted(); len(sent) != 1 || sent[0].Address != pOrch {
 		t.Fatalf("assistant approve prompts = %+v", sent)
 	}
 }
@@ -318,7 +311,7 @@ func TestChecks_R2_AC2_UnderscoreAndOutsideWorktreeRefused(t *testing.T) {
 	if err := os.Symlink(f.dir, symFac); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HERDR_PANE_ID", pSpec)
+	f.callerAt(pSpec)
 	code, stdout, stderr := runCLI(t, Env{
 		Args:   []string{"approve", "A", "design", "--factory", symFac},
 		Exe:    filepath.Join(symFac, "bin", "factory"),
@@ -517,7 +510,7 @@ func TestChecks_R2_AC8_WaldenStatusTimeoutAndErrors(t *testing.T) {
 	f3.readRound("design", at(f3.head(dir3)))
 	f3.assigned("A", "wf-spec", "design", "")
 	f3.walden.Silent = map[string]bool{dir3: true}
-	t.Setenv("HERDR_PANE_ID", pSpec)
+	f3.callerAt(pSpec)
 	t.Setenv("PATH", f3.path)
 	done := make(chan result, 1)
 	go func() {
@@ -525,8 +518,8 @@ func TestChecks_R2_AC8_WaldenStatusTimeoutAndErrors(t *testing.T) {
 		code := Main(f3.env([]string{"approve", "A", "design"}, &outBuf, &errBuf))
 		done <- result{code, outBuf.String(), errBuf.String()}
 	}()
-	f3.clock.BlockUntil(1)
-	f3.clock.Advance(30 * time.Second) // clock-bound
+	until(t, "Walden timeout", func() bool { return f3.clock.Count(30*time.Second) == 1 }) // clock-bound
+	f3.clock.Advance(30 * time.Second)                                                     // clock-bound
 	select {
 	case r = <-done:
 		if r.code != 2 || len(f3.walden.Approvals()) != 0 {

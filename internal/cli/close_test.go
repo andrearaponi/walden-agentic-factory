@@ -15,7 +15,6 @@ import (
 	_ "time/tzdata"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
@@ -131,13 +130,10 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), []byte(validLog), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-impl\tw1:p2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	fixedNow := func() time.Time { return time.Date(2026, 12, 9, 12, 15, 0, 0, time.UTC) }
 	t.Setenv("HERDR_ENV", "1")
-	runningHerdr := &herdrtest.Fake{List: []herdr.Agent{{Name: "wf-impl", PaneID: "w1:p2"}}}
+	runningHerdr := herdrtest.RegisterTeam(t, dir, map[string]string{"wf-impl": "t2"}).Core
 
 	// Run 1: lists wt/app/feat-a, writes numbers.txt and state/closed in customZone (+05:45).
 	code, stdout, stderr = runCLI(t, Env{
@@ -171,7 +167,7 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 		t.Fatalf("state/closed did not format c.Env.Now in c.Env.Zone (+05:45):\n%s", string(closedBytes))
 	}
 
-	// Finding 0.5 (a): with recorded pane, HERDR_ENV=1, and herdrtest.Fake listing wf-impl in w1:p2,
+	// Finding 0.5 (a): with a verified live launch in t2,
 	// --remove-merged blocks removal naming the running agent (NOT Herdr-unreachable).
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir, "--remove-merged"},
@@ -189,8 +185,8 @@ func TestClose_CLI_WiringAndRefusals(t *testing.T) {
 		t.Fatalf("worktree removed while wf-impl was running: %v", err)
 	}
 
-	// Once herdrtest.Fake omits wf-impl's pane, --remove-merged removes wt/app/feat-a!
-	stoppedHerdr := &herdrtest.Fake{}
+	// Once Core confirms wf-impl's absence, --remove-merged removes wt/app/feat-a!
+	stoppedHerdr := herdrtest.NewCore("one")
 	code, stdout, stderr = runCLI(t, Env{
 		Args:  []string{"close", "--factory", dir, "--remove-merged"},
 		Now:   fixedNow,
@@ -358,8 +354,8 @@ func TestClose_R7_AC4_HelpRolesAndAnyPaneAccess(t *testing.T) {
 	}
 
 	// Any caller pane (agent pane, foreign pane, unset HERDR_PANE_ID) runs factory close cleanly.
-	for _, pane := range []string{"w1:p1", "w9:p9", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
+	for _, pane := range []string{"t1", "foreign/t9", ""} {
+		t.Setenv("HC_TERMINAL_ID", pane)
 		code, stdout, stderr := runCLI(t, Env{
 			Args: []string{"close", "--factory", dir},
 		})
@@ -588,7 +584,7 @@ func TestClose_R6_AC2_Exit1And2LeaveServeRunning(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	stateDir := filepath.Join(dir, "state")
-	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin, "FACTORY_NOTIFY_SILENT=1")
 
 	startCmd := exec.Command(bin, "serve", "--detach", "--factory", dir)

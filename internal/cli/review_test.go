@@ -192,8 +192,8 @@ func TestCommands_R6_AC6_LeaveAFinding(t *testing.T) {
 // secondReviewer adds a reviewer with a pane of its own to the team.
 func (f *fixture) secondReviewer() (pane string) {
 	f.write(f.at("team.tsv"), fixtureTeam+"wf-reviewer2\treviewer\tclaude\tnone\t-\n")
-	f.write(f.at("state", "panes.tsv"), fixturePanes+"wf-reviewer2\tw1:p6\tw1:t1\n")
-	return "w1:p6"
+	f.addWorker("wf-reviewer2", "reviewer", "claude", "t6")
+	return "t6"
 }
 
 func TestCommands_R2_AC10_OnlyTheHolder(t *testing.T) {

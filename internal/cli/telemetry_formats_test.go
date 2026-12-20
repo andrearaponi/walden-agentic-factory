@@ -162,7 +162,7 @@ type r5Env struct {
 	wt      string
 	sha     string
 	roundID string
-	herdr   *herdrtest.Fake
+	team    *herdrtest.Team
 	col     *telemetrytest.Collector
 }
 
@@ -207,20 +207,12 @@ func newR5Env(t *testing.T) *r5Env {
 	if err := os.WriteFile(filepath.Join(factory, "team.tsv"), []byte(team), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	panes := "t-orchestrator\tw1:p1\tw1:t1\n" +
-		"t-spec\tw1:p2\tw1:t1\n" +
-		"t-implementer\tw1:p3\tw1:t1\n" +
-		"t-reviewer\tw1:p4\tw1:t1\n" +
-		"t-tester\tw1:p5\tw1:t1\n"
-	if err := os.WriteFile(filepath.Join(factory, "state", "panes.tsv"), []byte(panes), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	wt := filepath.Join(factory, "wt", "app", "feat-a")
 	sha := otelInitGitRepo(t, wt)
 
 	exe := filepath.Join(factory, "bin", "factory")
-	h := &herdrtest.Fake{}
+	h := herdrtest.RegisterTeam(t, factory, nil)
 	e := &r5Env{
 		root:    root,
 		home:    home,
@@ -230,11 +222,11 @@ func newR5Env(t *testing.T) *r5Env {
 		wt:      wt,
 		sha:     sha,
 		roundID: otelOracleRoundID(t, factory, "r5-round"),
-		herdr:   h,
+		team:    h,
 		col:     col,
 	}
 	tInit := time.Date(2026, 11, 20, 9, 50, 0, 0, time.UTC)
-	e.mustRun(t, "w1:p1", func() time.Time { return tInit }, "item", "add", "A1",
+	e.mustRun(t, "t-orchestrator", func() time.Time { return tInit }, "item", "add", "A1",
 		"--title", "Feature A1",
 		"--kind", "feature",
 		"--source", "plan",
@@ -249,11 +241,7 @@ func (e *r5Env) mustRun(t *testing.T, pane string, now func() time.Time, args ..
 	if now == nil {
 		now = time.Now
 	}
-	if pane != "" {
-		t.Setenv("HERDR_PANE_ID", pane)
-	} else {
-		_ = os.Unsetenv("HERDR_PANE_ID")
-	}
+	e.team.As(t, pane)
 	var stdout, stderr bytes.Buffer
 	code := cli.Main(cli.Env{
 		Args:   args,
@@ -263,7 +251,7 @@ func (e *r5Env) mustRun(t *testing.T, pane string, now func() time.Time, args ..
 		Exe:    e.exe,
 		Now:    now,
 		Zone:   time.UTC,
-		Herdr:  e.herdr,
+		Herdr:  e.team.Core,
 		Notify: func(string, string) {},
 	})
 	if code != 0 {
@@ -286,7 +274,7 @@ func TestOtelDocs_R5_AC1_RolePromptAttribution(t *testing.T) {
 	}
 	var promptTpl string
 	for _, line := range strings.Split(string(roleBytes), "\n") {
-		if strings.Contains(line, "herdr agent prompt {{PREFIX}}spec") {
+		if strings.Contains(line, "bin/factory agents send {{PREFIX}}spec --text") {
 			if first := strings.Index(line, `"`); first >= 0 {
 				if last := strings.LastIndex(line, `"`); last > first {
 					promptTpl = line[first+1 : last]
@@ -381,7 +369,7 @@ func TestOtelDocs_R5_AC2_AskQuestionLog(t *testing.T) {
 	if err := os.WriteFile(qFile, []byte(q), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.mustRun(t, "w1:p1", nil, "ask", "--file", qFile, "--item", "A1")
+	e.mustRun(t, "t-orchestrator", nil, "ask", "--file", qFile, "--item", "A1")
 	e.export(t)
 
 	wantTrace := otelOracleTraceID(e.roundID, "A1")
@@ -411,7 +399,7 @@ func TestOtelDocs_R5_AC3_DefaultQuestionLog(t *testing.T) {
 	if err := os.WriteFile(qFile, []byte(q), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.mustRun(t, "w1:p1", nil, "ask", "--file", qFile, "--item", "A1")
+	e.mustRun(t, "t-orchestrator", nil, "ask", "--file", qFile, "--item", "A1")
 	e.export(t)
 
 	found := false
@@ -438,7 +426,7 @@ func TestOtelDocs_R5_AC4_DecisionWaitSeconds(t *testing.T) {
 	}
 	tAsk := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tAns := time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC)
-	e.mustRun(t, "w1:p1", func() time.Time { return tAsk }, "ask", "--file", qFile, "--item", "A1")
+	e.mustRun(t, "t-orchestrator", func() time.Time { return tAsk }, "ask", "--file", qFile, "--item", "A1")
 	e.mustRun(t, "", func() time.Time { return tAns }, "answer", "1", "--text", "A", "--by", "operator")
 	e.export(t)
 
@@ -462,13 +450,13 @@ func TestOtelDocs_R5_AC4_DecisionWaitSeconds(t *testing.T) {
 
 func TestOtelDocs_R5_AC5_ReviewFindingLog(t *testing.T) {
 	e := newR5Env(t)
-	e.mustRun(t, "w1:p1", nil, "assign", "A1", "--to", "t-reviewer", "--step", "round0", "--on", "design")
+	e.mustRun(t, "t-orchestrator", nil, "assign", "A1", "--to", "t-reviewer", "--step", "round0", "--on", "design")
 	rFile := filepath.Join(e.root, "round0.json")
 	r := fmt.Sprintf(`{"round":0,"on":"design","commits":{"app":%q},"findings":[{"severity":"minor","owner":"t-implementer","place":"a.go:1","title":"minor check","detail":"check detail"}],"closes":[],"text":"Round 0 reading."}`, e.sha)
 	if err := os.WriteFile(rFile, []byte(r), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.mustRun(t, "w1:p4", nil, "review", "submit", "A1", "--file", rFile)
+	e.mustRun(t, "t-reviewer", nil, "review", "submit", "A1", "--file", rFile)
 	e.export(t)
 
 	found := false
@@ -497,7 +485,7 @@ func TestOtelDocs_R5_AC5_ReviewFindingLog(t *testing.T) {
 
 func TestOtelDocs_R5_AC6_SignalLog(t *testing.T) {
 	e := newR5Env(t)
-	e.mustRun(t, "w1:p2", nil, "signal", "slow proof", "--source", "board/A1")
+	e.mustRun(t, "t-spec", nil, "signal", "slow proof", "--source", "board/A1")
 	e.export(t)
 
 	found := false
@@ -695,7 +683,8 @@ func TestOtelDocs_R5_AC8_LockWorktreeTrace(t *testing.T) {
 
 	cmd := exec.Command(e.exe, "lock", "fmt", "--", "true")
 	cmd.Dir = e.wt
-	cmd.Env = append(os.Environ(), "HERDR_PANE_ID=w1:p3", "LOCK_DIR="+e.lockDir)
+	e.team.As(t, "t-implementer")
+	cmd.Env = append(os.Environ(), "LOCK_DIR="+e.lockDir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("bin/factory lock fmt -- true: %v\n%s", err, out)
 	}

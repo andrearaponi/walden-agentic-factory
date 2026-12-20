@@ -6,6 +6,8 @@
 # shellcheck disable=SC1091
 . "$(dirname "$0")/lib.sh"
 new_factory
+fake_core
+expect_eq "Core resolves inside the scratch directory" "$(command -v hc)" "$SCRATCH/fake-bin/hc"
 cp "$F/board/STATUS.md" "$SCRATCH/STATUS.template"
 if ! new_repo app feat-a; then fail "a worktree for the item"; finish; fi
 
@@ -73,9 +75,8 @@ expect_eq "the template gives a Feature cell: the name of the worktrees, then a 
 
 # --- The templates of STATUS.md: phases, columns, event line ------------------------------
 
-fake_herdr
-in_herdr() { HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
-data() { env -u HERDR_ENV "$F/bin/factory" status --json > "$SCRATCH/status.json" 2> /dev/null; }
+live_status() { "$F/bin/factory" status > "$SCRATCH/status.out" 2>&1; }
+data() { "$F/bin/factory" status --json > "$SCRATCH/status.json" 2> /dev/null; }
 json() { json_of "$SCRATCH/status.json" "$1"; }
 
 EVENT=$(given '- YYYY-MM-DD HH:MM — <event>')
@@ -98,7 +99,7 @@ awk -v row="$row" '{ print } /^\| <short name> \|/ { print row }' "$F/PLAN.md" >
 echo "- 2026-11-21 10:00 · t-orchestrator · the guide is at $SCRATCH/elsewhere/docs/guide.md · board/STATUS.md" >> "$F/RETRO.md"
 ensure_factory_bin
 "$FACTORY_BIN" init --new-product "$SCRATCH/product" --skill "$SKILL" > /dev/null 2>&1
-env -u HERDR_ENV "$F/bin/factory" close --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
+"$F/bin/factory" close --product "$SCRATCH/product" > "$SCRATCH/close.out" 2>&1
 expect_grep "bin/factory close reads the checkout of a row written that way, and takes its path out of what the product keeps" \
   'the guide is at <the checkout of docs>/guide\.md' "$SCRATCH/product/rounds/test-round/RETRO.md"
 
@@ -160,7 +161,7 @@ expect_grep "the spec agent closes the requirements whoever approves them" \
 
 # --- A round, run with what the roles give: roles, bin/factory ------------------------------
 # The commands and the two JSON files are taken from the roles, filled in, and run in a
-# factory of their own, each from the pane of its agent. What bin/factory reads
+# factory of their own, each from its registered worker. What bin/factory reads
 # is then what the binary wrote.
 
 F="$SCRATCH/commands"
@@ -170,32 +171,44 @@ fi
 if ! new_repo lib feat-b || ! "$F/bin/factory" worktree integration lib "$SCRATCH/checkout-lib" > /dev/null 2>&1; then
   fail "the worktrees of the walk"; finish
 fi
-awk -F '\t' -v OFS='\t' '{ print } $1 == "t-implementer" { $1 = "t-tester"; $2 = "tester"; print }' "$F/team.tsv" > "$SCRATCH/team.new"
+# Only use the scratch executables. Exercise the real team and role options
+# with no installed skills or model credentials.
+awk -F '\t' -v OFS='\t' '
+  /^#off t-tester/ { sub(/^#off /, "", $1) }
+  /^t-(orchestrator|spec|implementer|reviewer|tester)\t/ {
+    $4="none"; gsub(/<provider\/model>/,"stub/model",$5); print
+  }
+' "$F/team.tsv" > "$SCRATCH/team.new"
 cp "$SCRATCH/team.new" "$F/team.tsv"
-mkdir -p "$F/state"
-printf '%s\t%s\n' t-orchestrator p1 t-spec p2 t-implementer p3 t-reviewer p4 t-tester p5 > "$F/state/panes.tsv"
-cat > "$FAKE/herdr" <<'SH'
-#!/bin/sh
-if [ "$1 $2" = "agent list" ]; then echo '{"result": {"agents": []}}'; fi
-exit 0
-SH
-chmod +x "$FAKE/herdr"
-# as <pane> <command...>: bin/factory in the pane of an agent. The assistant has none.
+for worker in t-orchestrator t-spec t-implementer t-reviewer t-tester; do
+  if ! "$F/bin/factory" agents add "$worker" > "$SCRATCH/start.out" 2>&1; then
+    fail "bind $worker to Core" "$(cat "$SCRATCH/start.out")"; finish
+  fi
+done
 as() {
-  local pane=$1; shift
-  if [ "$pane" = assistant ]; then env -u HERDR_PANE_ID HERDR_ENV=1 PATH="$FAKE:$PATH" "$F/bin/factory" "$@"
-  else HERDR_ENV=1 HERDR_PANE_ID="$pane" PATH="$FAKE:$PATH" "$F/bin/factory" "$@"; fi > "$SCRATCH/cmd.out" 2>&1
+  local actor=$1 binding; shift
+  if [ "$actor" = assistant ]; then "$F/bin/factory" "$@"
+  else
+    binding=$(python3 - "$F/state/terminals.json" "$actor" <<'PY'
+import json, sys
+worker = json.load(open(sys.argv[1]))["members"][sys.argv[2]]
+assert worker["phase"] == "ready"
+print(worker["address"], worker["launch"])
+PY
+) || return 1
+    HC_TERMINAL_ID="${binding%% *}" HC_TERMINAL_SOCKET="$HC_SOCKET" FACTORY_LAUNCH_ID="${binding#* }" "$F/bin/factory" "$@"
+  fi > "$SCRATCH/cmd.out" 2>&1
 }
 # named <role file> <words that start the command>: the command that a role gives, without
 # the path of the binary.
 named() {
   grep -o -E "\`([^\` ]*/)?bin/factory $2[^\`]*\`" "$F/roles/$1.md" | head -n 1 | tr -d '`' | sed 's|^[^ ]*bin/factory ||'
 }
-# run <name> <pane> <command line>: the line a role gives, filled in, as the shell reads it.
+# run <name> <actor> <command line>: the line a role gives, filled in, as the shell reads it.
 run() {
-  local name=$1 pane=$2 line=$3
+  local name=$1 actor=$2 line=$3
   if [ -z "$line" ]; then fail "$name" "the role gives no such command"; return; fi
-  eval "as $pane $line"
+  eval "as $actor $line"
   local code=$?
   if [ "$code" -eq 0 ]; then pass "$name"; else fail "$name" "factory $line" "$(cat "$SCRATCH/cmd.out")"; fi
 }
@@ -204,31 +217,73 @@ fills() { sed -e 's/<item>/A1/g' -e 's/<id>/A1/g' -e 's/<repo>/lib/g' -e 's/<nam
 ADD=$(named orchestrator 'item add')
 add() { printf '%s\n' "$ADD" | sed -e "s/<id>/$1/" -e "s/<name>/$2/g" -e "s/<feature>/$2/g" -e 's/<repo>/lib/g' \
   -e 's/<title>/Title/' -e 's/<kind>/feature/' -e 's/<source>/PLAN.md/'; }
-run "the orchestrator's command adds an item" p1 "$(add A1 feat-b)"
-run "and one of the Queue whose worktrees are not made yet, as at Start" p1 "$(add B1 feat-later)"
+run "the orchestrator's command adds an item" t-orchestrator "$(add A1 feat-b)"
+run "and one of the Queue whose worktrees are not made yet, as at Start" t-orchestrator "$(add B1 feat-later)"
 # document <name> <status>: a document of the specification, committed.
 document() {
   mkdir -p "$WT/.walden/specs/feat-b"
   printf '%s\n' "---" "status: $2" "---" "The $1." > "$WT/.walden/specs/feat-b/$1.md"
   tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "$1 $2"
 }
-approve_b() { ( cd "$WT" && env -u HERDR_PANE_ID PATH="$SCRATCH/standin:$PATH" "$F/bin/factory" approve A1 "${1:-design}" ) > "$SCRATCH/approve.out" 2>&1; }
+approve_b() { ( cd "$WT" && PATH="$SCRATCH/standin:$PATH" "$F/bin/factory" approve A1 "${1:-design}" ) > "$SCRATCH/approve.out" 2>&1; }
 ASSIGN=$(named orchestrator 'assign <item>')
 assign() { printf '%s\n' "$ASSIGN" | fills -e "s/<agent>/$1/" -e "s/<step>/$2/"; }
 close_spec() { named spec 'done' | fills -e "s/<step>/$1/" -e "s/<sha>/$(sha)/"; }
 
 # The approvals are delegated to the spec agent: it approves, and still closes the step.
-run "and hands out a step" p1 "$(assign t-spec requirements)"
+run "and hands out a step" t-orchestrator "$(assign t-spec requirements)"
+# Extract the commands from the rendered role. Force a real ownership
+# mismatch on the same address, not just a misspelled recipient.
+core_examples() {
+  local reset read_screen code
+  reset=$(named orchestrator 'agents send <name> --control "/new"' | sed 's/<name>/spec/')
+  read_screen=$(named orchestrator 'agents read <name>' | sed 's/<name>/spec/')
+  [ "$reset" = 'agents send spec --control "/new"' ] && [ "$read_screen" = 'agents read spec' ] || return 1
+  eval "as t-orchestrator $reset" || return 1
+  eval "as t-orchestrator $read_screen" || return 1
+  grep -qx 'fixture screen' "$SCRATCH/cmd.out" || return 1
+  cp "$SCRATCH/fake-core/state.json" "$SCRATCH/owned.json" || return 1
+  python3 - "$F/state/terminals.json" "$SCRATCH/fake-core/state.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+register, path = map(Path, sys.argv[1:])
+addr = json.loads(register.read_text())["members"]["t-spec"]["address"]
+state = json.loads(path.read_text())
+state["terminals"][addr]["labels"]["factory.round"] = "foreign"
+path.write_text(json.dumps(state))
+PY
+  eval "as t-orchestrator $reset"
+  code=$?
+  mv "$SCRATCH/owned.json" "$SCRATCH/fake-core/state.json" || return 1
+  [ "$code" -eq 1 ] && grep -q 'unverified terminal ownership' "$SCRATCH/cmd.out" || return 1
+  # The assignment above was the first input. The only other input is the
+  # literal /new, never the read or the refused control.
+  python3 - "$F/state/terminals.json" "$SCRATCH/fake-core/calls.jsonl" <<'PY'
+import hashlib, json, sys
+address = json.load(open(sys.argv[1]))["members"]["t-spec"]["address"]
+calls = [q for q in map(json.loads, open(sys.argv[2])) if q["method"] in ("terminal.send", "terminal.read")]
+assert [(q["method"], q["address"]) for q in calls] == [
+    ("terminal.send", address), ("terminal.send", address), ("terminal.read", address)], calls
+assert calls[0]["literal"] and calls[1]["literal"]
+assert calls[1]["digest"] == hashlib.sha256(b"/new").hexdigest() != calls[0]["digest"]
+PY
+}
+if [ "$FAILED" -eq 0 ] && core_examples; then
+  pass "Core role examples address only registered workers"
+else
+  fail "Core role example, delivery count or ownership check" "$(tail -n 4 "$SCRATCH/cmd.out")"
+  finish
+fi
 document requirements in-review
 approve_b requirements
 expect_eq "the spec agent approves the requirements it holds" "$?" "0"
 document requirements approved
-as p2 "done" A1 --step design --text "too early"
+as t-spec "done" A1 --step design --text "too early"
 expect_eq "a design cannot be closed while the step is the requirements" "$?" "1"
-run "the spec agent's command closes the requirements" p2 "$(close_spec requirements)"
-run "the orchestrator assigns the design" p1 "$(assign t-spec design)"
+run "the spec agent's command closes the requirements" t-spec "$(close_spec requirements)"
+run "the orchestrator assigns the design" t-orchestrator "$(assign t-spec design)"
 document design in-review
-run "and the same command closes it" p2 "$(close_spec design)"
+run "and the same command closes it" t-spec "$(close_spec design)"
 expect_grep "the board that the command wrote has its closing line, with the commit" "^DONE A1 design @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 
 # The reviewer's round file, filled in.
@@ -244,23 +299,23 @@ print(json.dumps(d))' "$@" > "$SCRATCH/round.json"
 }
 SUBMIT=$(named reviewer 'review submit <item>' | fills -e "s|<round.json>|$SCRATCH/round.json|")
 
-run "the orchestrator hands the design to the reviewer" p1 "$(assign t-reviewer round0) --on design"
+run "the orchestrator hands the design to the reviewer" t-orchestrator "$(assign t-reviewer round0) --on design"
 round_file 0 design "" all
-run "the reviewer's command takes the round file of the role" p4 "$SUBMIT"
+run "the reviewer's command takes the round file of the role" t-reviewer "$SUBMIT"
 expect_grep "it writes the closing line of a critical reading as the role gives it" \
   "^DONE A1 round 0 @ lib=$(sha): 0 blocker, 1 major, 0 minor$" "$F/board/A1-feat-b.md"
 approve_b
 expect_eq "bin/factory approve reads the round 0 and refuses the major" "$?" "1"
-run "a second reading is handed out" p1 "$(assign t-reviewer round0) --on design"
+run "a second reading is handed out" t-orchestrator "$(assign t-reviewer round0) --on design"
 round_file 0 design "0.1" none
-run "it closes the finding" p4 "$SUBMIT"
+run "it closes the finding" t-reviewer "$SUBMIT"
 expect_grep "whose state becomes the one the role gives" "^\| 0\.1 \| major \| .* \| t-spec \| closed @ $(sha) \|$" "$F/board/A1-feat-b.md"
 approve_b
 expect_eq "and bin/factory approve approves the design" "$?" "0"
 
 QUESTION_JSON=$(grep -o '`{"audience": [^`]*}`' "$F/roles/orchestrator.md" | head -n 1 | tr -d '`')
 printf '%s\n' "$QUESTION_JSON" > "$SCRATCH/question.json"
-run "the orchestrator's command takes the question file of the role" p1 \
+run "the orchestrator's command takes the question file of the role" t-orchestrator \
   "$(named orchestrator 'ask --file' | fills -e "s|<question.json>|$SCRATCH/question.json|")"
 data
 expect_eq "bin/factory status reads the question that the binary wrote, and who it is for" \
@@ -269,13 +324,13 @@ run "the assistant answers it" assistant 'answer 1 --text "A" --by operator'
 "$F/bin/factory" metrics > "$SCRATCH/metrics.out" 2>&1
 expect_grep "bin/factory metrics reads the decision" '^- Operator: 1 decisions recorded: 1 as recommended, 0 changed\.' "$SCRATCH/metrics.out"
 
-run "the orchestrator's command holds the round" p1 "$(named orchestrator hold | sed 's/<why>/the budget is reached/')"
-in_herdr
+run "the orchestrator's command holds the round" t-orchestrator "$(named orchestrator hold | sed 's/<why>/the budget is reached/')"
+live_status
 expect_grep "bin/factory status reads the line of the hold" '^  ! the factory is paused since ' "$SCRATCH/status.out"
-run "and resumes it" p1 "$(named orchestrator resume)"
-in_herdr
+run "and resumes it" t-orchestrator "$(named orchestrator resume)"
+live_status
 expect_no_grep "bin/factory status reads the line of the resume" 'the factory is paused' "$SCRATCH/status.out"
-run "the orchestrator's command records a signal" p1 "$(named orchestrator signal | sed -e 's/<fact>/a proof could not run/' -e 's/<source>/board of A1/')"
+run "the orchestrator's command records a signal" t-orchestrator "$(named orchestrator signal | sed -e 's/<fact>/a proof could not run/' -e 's/<source>/board of A1/')"
 expect_grep "RETRO.md has it, in the shape of the template" '^- [0-9-]+ [0-9:]+ · t-orchestrator · a proof could not run · board of A1$' "$F/RETRO.md"
 
 printf 'The record.\n' > "$SCRATCH/record"
@@ -286,49 +341,49 @@ stopped() {
     -e "s|<what you found>|$SCRATCH/record|" -e "s|<the options and the one you recommend>|$SCRATCH/record|" \
     -e "s|<handover>|$SCRATCH/record|"
 }
-run "a step is handed to the spec agent" p1 "$(assign t-spec tasks)"
-run "its command says that it is blocked" p2 "$(stopped spec blocked)"
+run "a step is handed to the spec agent" t-orchestrator "$(assign t-spec tasks)"
+run "its command says that it is blocked" t-spec "$(stopped spec blocked)"
 expect_grep "which the board shows" '^BLOCKED A1 which contract$' "$F/board/A1-feat-b.md"
-run "its command pauses the step" p2 "$(stopped spec paused)"
+run "its command pauses the step" t-spec "$(stopped spec paused)"
 expect_grep "which the board shows too" "^PAUSED A1 tasks @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 
-run "an implementation is handed out" p1 "$(assign t-implementer implementation)"
-run "the implementer's command says that it is blocked" p3 "$(stopped implementer blocked)"
+run "an implementation is handed out" t-orchestrator "$(assign t-implementer implementation)"
+run "the implementer's command says that it is blocked" t-implementer "$(stopped implementer blocked)"
 expect_grep "with its reason on the board" '^BLOCKED A1 a proof cannot run$' "$F/board/A1-feat-b.md"
-run "it is handed out again" p1 "$(assign t-implementer implementation)"
-run "the implementer's command pauses it" p3 "$(stopped implementer paused)"
+run "it is handed out again" t-orchestrator "$(assign t-implementer implementation)"
+run "the implementer's command pauses it" t-implementer "$(stopped implementer paused)"
 expect_grep "with the commit to go on from" "^PAUSED A1 implementation @ lib=$(sha)$" "$F/board/A1-feat-b.md"
-run "and handed out once more" p1 "$(assign t-implementer implementation)"
+run "and handed out once more" t-orchestrator "$(assign t-implementer implementation)"
 echo "the change" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the change"
-run "the implementer's command closes it" p3 "$(named implementer 'done <item> --step implementation' |
+run "the implementer's command closes it" t-implementer "$(named implementer 'done <item> --step implementation' |
   fills -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
-run "its review is handed out" p1 "$(assign t-reviewer review)"
-run "the reviewer's command pauses it" p4 "$(stopped reviewer paused)"
+run "its review is handed out" t-orchestrator "$(assign t-reviewer review)"
+run "the reviewer's command pauses it" t-reviewer "$(stopped reviewer paused)"
 expect_grep "as a pause of the review" "^PAUSED A1 review @ lib=$(sha)$" "$F/board/A1-feat-b.md"
-run "the review is handed out again" p1 "$(assign t-reviewer review)"
+run "the review is handed out again" t-orchestrator "$(assign t-reviewer review)"
 round_file 1 code "" all
-run "the reviewer submits a round with a major" p4 "$SUBMIT"
-run "the fixes are handed out" p1 "$(assign t-implementer fixes)"
+run "the reviewer submits a round with a major" t-reviewer "$SUBMIT"
+run "the fixes are handed out" t-orchestrator "$(assign t-implementer fixes)"
 echo "the fix" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the fix"
-run "and closed" p3 "$(named implementer 'done <item> --step implementation' |
+run "and closed" t-implementer "$(named implementer 'done <item> --step implementation' |
   fills -e 's/--step implementation/--step fixes/' -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
-run "a delta pass is handed out" p1 "$(assign t-reviewer delta)"
+run "a delta pass is handed out" t-orchestrator "$(assign t-reviewer delta)"
 # The key of a delta pass is the one the role gives, in its words.
 DELTA_KEY=$(grep -o '`"delta[^`]*`' "$F/roles/reviewer.md" | head -n 1 | tr -d '`')
 round_file 2 code "1.1" none
 sed "s/^{/{$DELTA_KEY, /" "$SCRATCH/round.json" > "$SCRATCH/round.new" && mv "$SCRATCH/round.new" "$SCRATCH/round.json"
-run "the reviewer submits it with the key of the role" p4 "$SUBMIT"
+run "the reviewer submits it with the key of the role" t-reviewer "$SUBMIT"
 expect_grep "which writes the closing line of a delta pass as the role gives it" "^DONE A1 delta @ lib=$(sha): clean$" "$F/board/A1-feat-b.md"
-run "the orchestrator's command asks for the merge" p1 "$(named orchestrator 'merge request' | fills)"
+run "the orchestrator's command asks for the merge" t-orchestrator "$(named orchestrator 'merge request' | fills)"
 data
 expect_eq "bin/factory status reads the item as ready" "$(json 'd["items"][0]["step"]')" "ready"
-expect_no_grep "and finds the reviewed commit at the head of the worktree" '^  ! A1' <(env -u HERDR_ENV "$F/bin/factory" status 2>&1)
+expect_no_grep "and finds the reviewed commit at the head of the worktree" '^  ! A1' <("$F/bin/factory" status 2>&1)
 
-run "the orchestrator hands out the manual test" p1 'assign --to t-tester --step test'
-run "the tester's command pauses it" p5 "$(named tester 'paused --step test' | sed 's/<the next step>/step 3/')"
-run "the test is handed out again" p1 'assign --to t-tester --step test'
-run "the tester's command closes it" p5 "$(named tester 'done --step test' | sed 's|<passed>/<failed>/<not tested>|3/0/1|')"
-as p1 show --step test
+run "the orchestrator hands out the manual test" t-orchestrator 'assign --to t-tester --step test'
+run "the tester's command pauses it" t-tester "$(named tester 'paused --step test' | sed 's/<the next step>/step 3/')"
+run "the test is handed out again" t-orchestrator 'assign --to t-tester --step test'
+run "the tester's command closes it" t-tester "$(named tester 'done --step test' | sed 's|<passed>/<failed>/<not tested>|3/0/1|')"
+as t-orchestrator show --step test
 expect_grep "its board has the lines of every other step" '^DONE test test$' "$SCRATCH/cmd.out"
 expect_grep "the pause too" '^PAUSED test test' "$SCRATCH/cmd.out"
 

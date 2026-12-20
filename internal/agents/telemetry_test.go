@@ -21,6 +21,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -110,31 +111,6 @@ func validateSpoolWithGo(t *testing.T, factoryDir string, exportOnce bool) (logs
 	return logs
 }
 
-func writeFakeHerdrSH(t *testing.T) string {
-	t.Helper()
-	binDir := t.TempDir()
-	script := filepath.Join(binDir, "herdr")
-	body := `#!/bin/sh
-if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
-  printf '{"result":{"agents":[]}}\n'
-  exit 0
-fi
-if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
-  printf '{"result":{"agent":{"name":"%s","pane_id":"p1","agent_status":"working","state_change_seq":1}}}\n' "$3"
-  exit 0
-fi
-if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
-  exec sleep 60
-fi
-printf '{"result":{"agents":[]}}\n'
-exit 0
-`
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return binDir
-}
-
 func isServeLockHeld(stateDir string) bool {
 	f, err := os.OpenFile(filepath.Join(stateDir, "serve.lock"), os.O_RDONLY, 0)
 	if err != nil {
@@ -191,7 +167,14 @@ func TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newTestFixture(t)
 			t.Setenv("HERDR_ENV", "1")
-			t.Setenv("PATH", "")
+			// Only inert agent executables; no telemetry program can be found.
+			bin := t.TempDir()
+			for _, name := range []string{"pi", "claude"} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 97\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin)
 			if tc.envFile != "" {
 				fx.writeEnv(t, tc.envFile)
 			}
@@ -262,7 +245,9 @@ func TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe(t *testing.T) {
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 		t.Setenv("OTEL_SDK_DISABLED", "")
-		fakeHerdr := writeFakeHerdrSH(t)
+		rt := herdrtest.Install(t)
+		rt.Seed(t)
+		fakeHerdr := rt.Bin
 		isolateServeEnv(t, fakeHerdr)
 
 		binPath := filepath.Join(fx.dir, "bin", "factory")
@@ -296,6 +281,20 @@ func TestAgents_R6_AC1_DisabledTelemetryNoStateWithServe(t *testing.T) {
 	})
 }
 
+// Rendering a lifecycle diagnostic itself never needs the agent CLI, hc or
+// a telemetry executable. Live preflight has its own inert executables.
+func TestAgents_R6_AC2_LocalEmissionWithEmptyPath(t *testing.T) {
+	fx := newTestFixture(t)
+	t.Setenv("PATH", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+	emitLifecycle(fx.dir, Options{}, "start", "INFO", "t-spec", &Row{Role: "spec", Kind: "pi"}, "t2")
+	records := readSpoolLines(t, fx.dir)
+	if len(records) != 1 || records[0]["attrs"].(map[string]any)["agent.pane"] != "t2" {
+		t.Fatalf("local lifecycle: %+v", records)
+	}
+	validateSpoolWithGo(t, fx.dir, false)
+}
+
 func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -303,7 +302,14 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 	}
 	fx := newTestFixture(t)
 	t.Setenv("HERDR_ENV", "1")
-	t.Setenv("PATH", "")
+	// Only inert agent executables; no telemetry program can be found.
+	bin := t.TempDir()
+	for _, name := range []string{"pi", "claude"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 97\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
 
 	var httpHits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -343,10 +349,7 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 		t.Fatalf("expected 0 bin/factory telemetry calls, got: %s", string(data))
 	}
 
-	panes, err := LoadPanes(fx.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := registered(t, fx.dir)
 	recs := readSpoolLines(t, fx.dir)
 	if len(recs) != 3 {
 		t.Fatalf("expected 3 spool records, got %d: %+v", len(recs), recs)
@@ -378,8 +381,8 @@ func TestAgents_R6_AC2_StartLifecycleSpoolRecords(t *testing.T) {
 			attrs["agent.name"] != want.name ||
 			attrs["agent.role"] != want.role ||
 			attrs["agent.kind"] != want.kind ||
-			attrs["agent.pane"] != panes[want.name].Pane {
-			t.Errorf("rec[%d] attrs = %+v, want %+v pane=%s", i, attrs, want, panes[want.name].Pane)
+			attrs["agent.pane"] != reg.Members[want.name].Address {
+			t.Errorf("rec[%d] attrs = %+v, want %+v pane=%s", i, attrs, want, reg.Members[want.name].Address)
 		}
 	}
 
@@ -397,25 +400,16 @@ func TestAgents_R6_AC3_StartFailedSpoolRecord(t *testing.T) {
 
 	clk := clocktest.New(time.Date(2026, 12, 10, 15, 31, 0, 0, time.UTC))
 	fx.writeTeam(t, "t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
-	fx.fake.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
-		return errors.New("boom")
-	}
+	fx.fake.InitialStatus = "blocked"
 
 	opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
 	opts.Now = clk.Now
 	opts.After = clk.After
 
-	done := make(chan error, 1)
-	go func() { done <- Up(context.Background(), opts, false) }()
-	for i := 0; i < 3; i++ {
-		clk.BlockUntil(1)
-		clk.Advance(3 * time.Second) // clock-bound
-	}
-	if err := <-done; err == nil {
+	if err := Up(context.Background(), opts, false); err == nil {
 		t.Fatal("expected Up failure")
 	}
-
-	panes, _ := LoadPanes(fx.dir)
+	reg := registered(t, fx.dir)
 	recs := readSpoolLines(t, fx.dir)
 	if len(recs) != 1 {
 		t.Fatalf("expected 1 start-failed record, got %d: %+v", len(recs), recs)
@@ -433,7 +427,7 @@ func TestAgents_R6_AC3_StartFailedSpoolRecord(t *testing.T) {
 		attrs["agent.name"] != "t-spec" ||
 		attrs["agent.role"] != "spec" ||
 		attrs["agent.kind"] != "pi" ||
-		attrs["agent.pane"] != panes["t-spec"].Pane {
+		attrs["agent.pane"] != reg.Members["t-spec"].Address {
 		t.Fatalf("attrs unexpected: %+v", attrs)
 	}
 	if _, hasItemID := attrs["factory.item.id"]; hasItemID {
@@ -449,10 +443,7 @@ func TestAgents_R6_AC4_RemoveLifecycleSpoolRecord(t *testing.T) {
 
 	clk := clocktest.New(time.Date(2026, 12, 10, 15, 32, 0, 500000000, time.UTC))
 	fx.writeTeam(t, "t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
-	if err := SavePanes(fx.dir, map[string]PaneRecord{"t-spec": {Pane: "p7", Tab: "t1"}}); err != nil {
-		t.Fatal(err)
-	}
-	fx.fake.List = []herdr.Agent{{Name: "t-spec", PaneID: "p7", Status: "idle"}}
+	fx.fake = herdrtest.RegisterTeam(t, fx.dir, map[string]string{"t-spec": "t7"}).Core
 
 	opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
 	opts.Now = clk.Now
@@ -475,7 +466,7 @@ func TestAgents_R6_AC4_RemoveLifecycleSpoolRecord(t *testing.T) {
 	if attrs["event.name"] != "agent.lifecycle" ||
 		attrs["agent.action"] != "remove" ||
 		attrs["agent.name"] != "t-spec" ||
-		attrs["agent.pane"] != "p7" {
+		attrs["agent.pane"] != "t7" {
 		t.Fatalf("attrs unexpected: %+v", attrs)
 	}
 	for _, forbidden := range []string{"agent.role", "agent.kind", "factory.item.id"} {
@@ -499,7 +490,7 @@ func TestAgents_R6_AC5_ReadOnlyDryRunAndRefusalsWriteZeroSpool(t *testing.T) {
 	// Refusals:
 	_ = Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-missing", "", false)
 	_ = Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-	fx.fake.AddStranger("t-orch", "working")
+	fx.fake.Set(herdr.Terminal{Address: "t1", Name: "t-orch", State: "live", Status: "working"})
 	_ = Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false)
 
 	if _, err := os.Stat(filepath.Join(fx.dir, "state", "telemetry")); err == nil {
@@ -577,7 +568,7 @@ func TestAgents_R6_AC7_UpStartsServeBothModes(t *testing.T) {
 			binPath := filepath.Join(fx.dir, "bin", "factory")
 			mustMkdirAll(t, filepath.Dir(binPath))
 			body := "#!" + sh + "\n" +
-				"printf 'args=%s HERDR_ENV=%s\\n' \"$*\" \"$HERDR_ENV\" > '" + envCheckFile + "'\n" +
+				"printf 'args=%s HC_SESSION=%s\\n' \"$*\" \"$HC_SESSION\" > '" + envCheckFile + "'\n" +
 				"printf '" + tc.stubOut + "\\n'\n"
 			if err := os.WriteFile(binPath, []byte(body), 0o755); err != nil {
 				t.Fatal(err)
@@ -598,7 +589,7 @@ func TestAgents_R6_AC7_UpStartsServeBothModes(t *testing.T) {
 				t.Fatalf("read serve env check: %v", err)
 			}
 			absDir, _ := filepath.Abs(fx.dir)
-			wantEnv := fmt.Sprintf("args=serve --detach --factory %s HERDR_ENV=1\n", absDir)
+			wantEnv := fmt.Sprintf("args=serve --detach --factory %s HC_SESSION=%s\n", absDir, os.Getenv("HC_SESSION"))
 			if string(envGot) != wantEnv {
 				t.Fatalf("serve env = %q, want %q", string(envGot), wantEnv)
 			}
@@ -622,7 +613,9 @@ func TestAgents_R6_AC7_RealBinaryGoServe(t *testing.T) {
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 		t.Setenv("OTEL_SDK_DISABLED", "")
-		fakeHerdr := writeFakeHerdrSH(t)
+		rt := herdrtest.Install(t)
+		rt.Seed(t)
+		fakeHerdr := rt.Bin
 		isolateServeEnv(t, fakeHerdr)
 
 		binPath := filepath.Join(fx.dir, "bin", "factory")
@@ -654,7 +647,9 @@ func TestAgents_R6_AC7_RealBinaryGoServe(t *testing.T) {
 	t.Run("telemetry_enabled", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "1")
-		fakeHerdr := writeFakeHerdrSH(t)
+		rt := herdrtest.Install(t)
+		rt.Seed(t)
+		fakeHerdr := rt.Bin
 		isolateServeEnv(t, fakeHerdr)
 
 		col := telemetrytest.NewCollector(t)
@@ -741,22 +736,10 @@ func TestAgents_R6_AC8_OnlyLiveUpStartsServe(t *testing.T) {
 				t.Fatalf("Remove: %v", err)
 			}
 
-			// Failed up (4 failed start attempts).
+			// A failed launch never starts the service.
 			fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-			clk := clocktest.New(time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC))
-			fx.fake.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
-				return errors.New("fail")
-			}
-			opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
-			opts.Now = clk.Now
-			opts.After = clk.After
-			done := make(chan error, 1)
-			go func() { done <- Up(context.Background(), opts, false) }()
-			for i := 0; i < 3; i++ {
-				clk.BlockUntil(1)
-				clk.Advance(3 * time.Second) // clock-bound
-			}
-			if err := <-done; err == nil {
+			fx.fake.InitialStatus = "blocked"
+			if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err == nil {
 				t.Fatal("expected failed Up")
 			}
 
@@ -797,8 +780,8 @@ func TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill(t *testing.T) {
 				if errBuf.String() != want {
 					t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 				}
-				if len(fx.fake.List) != 1 {
-					t.Fatalf("team should still be started: %+v", fx.fake.List)
+				if len(registered(t, fx.dir).Members) != 1 {
+					t.Fatalf("team should still be started: %+v", registered(t, fx.dir).Members)
 				}
 			})
 

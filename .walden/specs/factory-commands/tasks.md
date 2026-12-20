@@ -1,14 +1,24 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T11:59:03Z
-last_modified: 2026-12-12T13:02:29Z
-approved_fingerprint: sha256:3ec0bfe2b28635e996f12593c43f017e1a14c40600015db285033a3ae535e68c
+approved_at: 2026-12-19T18:04:13Z
+last_modified: 2026-12-19T18:04:13Z
+approved_fingerprint: sha256:faed6594fc2737344237bb61b11a98f6c19228f0bbe6f57cbbd0fe96eeb38016
 source_design_approved_at: 2026-12-12T11:37:52Z
 source_design_fingerprint: sha256:770970925d823ea39e31937cf289b4a77a408e18ecc0da9b86474eb01df1fa79
 ---
 
 # Implementation Plan
+
+## Core regression checks
+
+For Core rounds, the [migration requirements](../factory-herdr-core/requirements.md) and [implementation plan](../factory-herdr-core/tasks.md) replace the original TUI instructions for the transferred behavior. The original implementation notes below describe the earlier delivery. Keep the other regression checks.
+
+Tasks 1 and 2 now check the Core wire, its independent fake, signed event actors, and refusal on an uncertain identity. A failed identity check cannot confer assistant rights. Task 5 checks the numbered local alert, not a TUI notification. Keep the checks for git, Walden, long text, role permissions, append order, and recipients. The existing end-to-end handover still has to run, with the new terminal fixture at cutover.
+
+The transferred statements are `R1.AC1`, `R1.AC2`, `R1.AC6`, `R1.AC7`, `NFR5`, `R10.AC4`. The new selectors check their successors. They do not claim proof of superseded behavior in this file. Check coverage with `walden trace factory-commands`. The Core selectors require their corresponding migration tasks before re-verification.
+
+## Original plan and current verification steps
 
 Conventions of every task below:
 
@@ -39,12 +49,16 @@ Conventions of every task below:
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_Git_", "./internal/git"]
       expect_output: "--- PASS: TestCommands_Git_"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_C3_HerdrCLI", "./internal/herdr"]
-      expect_output: "--- PASS: TestCommands_C3_HerdrCLI"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreWireGenerationOne$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreWireGenerationOne ("
+      covers: ["C3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreProtocolRefusals$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreProtocolRefusals ("
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_C3_WaldenCLI", "./internal/walden"]
       expect_output: "--- PASS: TestCommands_C3_WaldenCLI"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_NFR2_HerdrFake", "./internal/herdr/herdrtest"]
-      expect_output: "--- PASS: TestCommands_NFR2_HerdrFake"
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreFakeIndependentSessions$", "./internal/herdr/herdrtest"]
+      expect_output: "--- PASS: TestCoreFakeIndependentSessions ("
+      covers: ["NFR2"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_NFR2_WaldenFake", "./internal/walden/waldentest"]
       expect_output: "--- PASS: TestCommands_NFR2_WaldenFake"
     - command: ["sh", "-c", "out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/git ./internal/herdr/... ./internal/walden/...) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'outside programs: standard library only'"]
@@ -54,18 +68,11 @@ Conventions of every task below:
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC6`, `R1.AC7`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R5.AC1`, `R5.AC2`, `R5.AC4`, `R12.AC1`, `NFR2`, `NFR3`, `NFR5`, `C1`
   - Design: Architecture ("What this feature adds to `internal/cli`", "The actor", "Text, files and commits", "The commands"), Verification Plan ("The fixture")
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC1_", "./internal/cli"]
-      expect_output: "--- PASS: TestCommands_R1_AC1_"
-      covers: ["R1.AC1"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC2_", "./internal/cli"]
-      expect_output: "--- PASS: TestCommands_R1_AC2_"
-      covers: ["R1.AC2"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC6_", "./internal/cli"]
-      expect_output: "--- PASS: TestCommands_R1_AC6_"
-      covers: ["R1.AC6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R1_AC7_", "./internal/cli"]
-      expect_output: "--- PASS: TestCommands_R1_AC7_"
-      covers: ["R1.AC7"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreWorkerAndAssistantActors$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreWorkerAndAssistantActors ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreRefuseUncertainActor$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreRefuseUncertainActor ("
+      covers: ["NFR2"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R4_AC8_", "./internal/cli"]
       expect_output: "--- PASS: TestCommands_R4_AC8_"
       covers: ["R4.AC8"]
@@ -249,9 +256,8 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC2_", "./internal/cli"]
       expect_output: "--- PASS: TestCommands_R10_AC2_"
       covers: ["R10.AC2"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R10_AC4_", "./internal/cli"]
-      expect_output: "--- PASS: TestCommands_R10_AC4_"
-      covers: ["R10.AC4"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreBlockingQuestionAlert$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreBlockingQuestionAlert ("
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestCommands_R13_AC1_", "./internal/cli"]
       expect_output: "--- PASS: TestCommands_R13_AC1_"
       covers: ["R13.AC1"]

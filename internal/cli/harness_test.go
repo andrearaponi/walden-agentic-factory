@@ -19,18 +19,18 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/walden/waldentest"
 )
 
-// The panes of the team of the fixture.
+// The addresses of the team of the fixture.
 const (
-	pOrch   = "w1:p1"
-	pSpec   = "w1:p2"
-	pImpl   = "w1:p3"
-	pRev    = "w1:p4"
-	pTester = "w1:p5"
+	pOrch   = "t1"
+	pSpec   = "t2"
+	pImpl   = "t3"
+	pRev    = "t4"
+	pTester = "t5"
 	noPane  = ""
 )
 
@@ -42,11 +42,6 @@ const (
 		"wf-reviewer\treviewer\tclaude\tnone\t-\n" +
 		"wf-tester\ttester\tclaude\tnone\t-\n" +
 		"#off wf-off\treviewer\tclaude\tnone\t-\n"
-	fixturePanes = "wf-orchestrator\tw1:p1\tw1:t1\n" +
-		"wf-spec\tw1:p2\tw1:t1\n" +
-		"wf-implementer\tw1:p3\tw1:t1\n" +
-		"wf-reviewer\tw1:p4\tw1:t1\n" +
-		"wf-tester\tw1:p5\tw1:t1\n"
 )
 
 var fixtureNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
@@ -54,7 +49,8 @@ var fixtureNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 type fixture struct {
 	t      *testing.T
 	dir    string // the factory folder
-	herdr  *herdrtest.Fake
+	rig    *herdrtest.Team
+	herdr  *herdrtest.Core
 	walden *waldentest.Fake
 	after  func(time.Duration) <-chan time.Time
 	stdin  string
@@ -66,8 +62,6 @@ type fixture struct {
 	zone      *time.Location
 	lockHooks LockHooks
 	signals   <-chan os.Signal
-	herdrPath string // the real herdr.CLI with this executable, not the fake
-	herdrNil  bool   // no client: Main resolves herdr on the PATH of the call
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -78,8 +72,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	root := t.TempDir()
 	f := &fixture{t: t, dir: filepath.Join(root, "factory"), git: git, path: filepath.Join(root, "path"),
-		herdr: &herdrtest.Fake{}, walden: &waldentest.Fake{},
-		after: func(time.Duration) <-chan time.Time { return nil }}
+		walden: &waldentest.Fake{},
+		after:  func(time.Duration) <-chan time.Time { return nil }}
 	for _, folder := range []string{f.path, f.at("bin"), f.at("board"), f.at("state"), f.at("repos")} {
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatal(err)
@@ -93,7 +87,8 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	f.write(f.at("team.tsv"), fixtureTeam)
-	f.write(f.at("state", "panes.tsv"), fixturePanes)
+	f.rig = herdrtest.RegisterTeam(t, f.dir, nil)
+	f.herdr = f.rig.Core
 	f.write(f.at("factory.env"), "ROUND=\"wf-test\"\n")
 	return f
 }
@@ -119,10 +114,56 @@ func (f *fixture) file(name, content string) string {
 	return f.write(filepath.Join(filepath.Dir(f.dir), "files", name), content)
 }
 
-// run runs the command line as the agent of a pane would.
+func (f *fixture) byAddress(address string) roundpkg.Launch {
+	for _, l := range f.rig.Register.Members {
+		if l.Address == address {
+			return l
+		}
+	}
+	return roundpkg.Launch{Address: address}
+}
+
+func (f *fixture) callerAt(address string) {
+	f.t.Helper()
+	l := f.byAddress(address)
+	origin := ""
+	if address != "" {
+		origin = f.at("endpoint")
+	}
+	f.t.Setenv("HC_SOCKET", origin)
+	f.t.Setenv("HC_TERMINAL_SOCKET", origin)
+	f.t.Setenv("HC_TERMINAL_ID", address)
+	f.t.Setenv("FACTORY_LAUNCH_ID", l.ID)
+}
+
+func (f *fixture) addWorker(name, role, kind, address string) {
+	f.t.Helper()
+	r := f.rig.Register
+	l, err := r.Reserve(name, role, kind, "/tools/"+kind)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	l.Phase, l.Address, l.CreatedMS, l.VerifiedMS, l.PID = roundpkg.Ready, address, 100, 110, 150
+	r.Members[name] = l
+	lk, err := f.rig.Folder.LockLaunches()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer lk.Close()
+	if err := lk.Save(r); err != nil {
+		f.t.Fatal(err)
+	}
+	record := f.rig.Records["wf-spec"]
+	record.Name, record.Address, record.PID, record.Program = name, address, l.PID, l.Program
+	record.Labels = map[string]string{"factory.round": r.RoundID, "factory.launch": l.ID}
+	f.herdr.Set(record)
+	f.rig.Records[name] = record
+}
+
+// run runs the command line as the agent of a terminal would.
 func (f *fixture) run(pane string, args ...string) result {
 	f.t.Helper()
-	f.t.Setenv("HERDR_PANE_ID", pane)
+	f.callerAt(pane)
 	f.t.Setenv("PATH", f.path)
 	var stdout, stderr bytes.Buffer
 	code := Main(f.env(args, &stdout, &stderr))
@@ -139,12 +180,6 @@ func (f *fixture) env(args []string, stdout, stderr io.Writer) Env {
 	}
 	if f.clock != nil {
 		env.Now, env.After = f.clock.Now, f.clock.After
-	}
-	if f.herdrPath != "" {
-		env.Herdr = herdr.CLI{Path: f.herdrPath}
-	}
-	if f.herdrNil {
-		env.Herdr = nil
 	}
 	return env
 }

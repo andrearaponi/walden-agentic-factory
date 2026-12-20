@@ -365,8 +365,7 @@ func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
 			"t-rev\treviewer\tclaude\n"+
 			"t-stopped\timplementer\tclaude\n"+
 			"t-pi\torchestrator\tpi\n")
-	writeTestFile(t, filepath.Join(f.dir, "state", "panes.tsv"),
-		"t-impl\tw1:p1\nt-spec\tw1:p2\nt-rev\tw1:p3\nt-stopped\tw1:p4\nt-pi\tw1:p5\n")
+	team := herdrtest.RegisterTeam(t, f.dir, nil)
 	installStandinTelemetry(t, f.dir, "exit 0\n")
 
 	// Set HOME and CLAUDE_CONFIG_DIR with leading ~/ to verify tilde expansion.
@@ -410,18 +409,11 @@ func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
 
 	beforeSess := snapshotDir(t, sessDir)
 
-	fakeHerdr := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-impl", PaneID: "w1:p1"},
-			{Name: "t-spec", PaneID: "w1:p2"},
-			{Name: "t-rev", PaneID: "w1:p3"},
-			{Name: "t-pi", PaneID: "w1:p5"},
-		},
-	}
+	fakeHerdr := herdrtest.NewCore("one", team.Records["t-impl"], team.Records["t-spec"], team.Records["t-rev"], team.Records["t-pi"])
 
 	var stdout, stderr bytes.Buffer
 	opts := f.defaultOpts(&stdout, &stderr)
-	opts.HerdrEnv = true
+
 	opts.Herdr = fakeHerdr
 	if _, err := Run(context.Background(), f.dir, opts); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -442,13 +434,13 @@ func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
 		}
 	}
 
-	// Single Herdr check (<= 1 agent list call) and zero prompts.
+	// Single Herdr check (<= 1 terminal list call) and zero prompts.
 	listCalls, promptCalls := 0, 0
 	for _, c := range fakeHerdr.Calls() {
-		if c.Method == "agent list" {
+		if c.Method == "terminal.list" {
 			listCalls++
 		}
-		if c.Method == "agent prompt" {
+		if c.Method == "terminal.send" {
 			promptCalls++
 		}
 	}
@@ -477,16 +469,16 @@ func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
 
-	// Case 1: claude agent recorded in panes.tsv, outside Herdr -> warning printed AND --final still runs.
+	// Case 1: claude agent registered in Core, outside Herdr -> warning printed AND --final still runs.
 	f1 := newTestFixture(t, "wf-r6-ac7-claude")
 	writeTestFile(t, filepath.Join(f1.dir, "team.tsv"), "t-impl\timplementer\tclaude\n")
-	writeTestFile(t, filepath.Join(f1.dir, "state", "panes.tsv"), "t-impl\tw1:p1\n")
+	herdrtest.RegisterTeam(t, f1.dir, nil)
 	calls1 := filepath.Join(t.TempDir(), "calls1.log")
 	installStandinTelemetry(t, f1.dir, "printf '%s\\n' \"$*\" >> '"+calls1+"'\n")
 
 	var stdout, stderr bytes.Buffer
 	opts1 := f1.defaultOpts(&stdout, &stderr)
-	opts1.HerdrEnv = false
+
 	if _, err := Run(context.Background(), f1.dir, opts1); err != nil {
 		t.Fatalf("outside Herdr claude Run: %v", err)
 	}
@@ -503,8 +495,10 @@ func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) 
 	// Case 2: failing fake Herdr with claude agent -> warning printed once AND telemetry export --final still runs.
 	stderr.Reset()
 	writeTestFile(t, calls1, "")
-	opts1.HerdrEnv = true
-	opts1.Herdr = &herdrtest.Fake{Err: errors.New("herdr unavailable")}
+
+	failed := herdrtest.NewCore("one")
+	failed.Before = func(context.Context, herdrtest.Request) error { return herdr.ErrDisconnected }
+	opts1.Herdr = failed
 	if _, err := Run(context.Background(), f1.dir, opts1); err != nil {
 		t.Fatalf("failing Herdr claude Run: %v", err)
 	}
@@ -515,16 +509,16 @@ func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) 
 		t.Fatal("telemetry export --final did not run after failing Herdr")
 	}
 
-	// Case 3: only pi agent recorded in panes.tsv -> NO Herdr-unreachable cost warning, telemetry export --final runs.
+	// Case 3: only pi agent registered in Core -> NO Herdr-unreachable cost warning, telemetry export --final runs.
 	f2 := newTestFixture(t, "wf-r6-ac7-pi")
 	writeTestFile(t, filepath.Join(f2.dir, "team.tsv"), "t-pi\torchestrator\tpi\n")
-	writeTestFile(t, filepath.Join(f2.dir, "state", "panes.tsv"), "t-pi\tw1:p1\n")
+	herdrtest.RegisterTeam(t, f2.dir, nil)
 	calls2 := filepath.Join(t.TempDir(), "calls2.log")
 	installStandinTelemetry(t, f2.dir, "printf '%s\\n' \"$*\" >> '"+calls2+"'\n")
 	stdout.Reset()
 	stderr.Reset()
 	opts2 := f2.defaultOpts(&stdout, &stderr)
-	opts2.HerdrEnv = false
+
 	if _, err := Run(context.Background(), f2.dir, opts2); err != nil {
 		t.Fatalf("pi-only Run: %v", err)
 	}

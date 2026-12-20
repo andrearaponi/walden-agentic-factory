@@ -1,8 +1,7 @@
 package cli
 
-// Who runs a command: the agent of the pane of the caller, or the assistant.
-// The two files are read at each call. The guard is against mistakes, not
-// against an agent that sets HERDR_PANE_ID to another pane.
+// Identify the caller once per command. This prevents mistakes, not forgery
+// by another process with the same account.
 
 import (
 	"context"
@@ -42,6 +41,8 @@ func within[T any](c *Context, limit time.Duration, call func(context.Context) (
 		value T
 		err   error
 	}
+	// Arm the budget before the first RPC, even on a controlled clock.
+	late := c.Env.After(limit)
 	done := make(chan answer, 1)
 	go func() {
 		value, err := call(ctx)
@@ -50,7 +51,7 @@ func within[T any](c *Context, limit time.Duration, call func(context.Context) (
 	select {
 	case a := <-done:
 		return a.value, a.err
-	case <-c.Env.After(limit):
+	case <-late:
 		cancel()
 		<-done
 		var none T
@@ -96,15 +97,28 @@ func (c *Context) team() ([]member, error) {
 
 // resolveActor finds who runs the command, and keeps it.
 func (c *Context) resolveActor() error {
-	name, err := c.paneAgent()
-	if err != nil {
-		return err
+	if c.actor != nil || c.actorErr != nil {
+		return c.actorErr
 	}
-	role, err := c.roleOf(name)
-	if err != nil {
-		return err
+
+	if !herdr.InTerminal() {
+		return c.useCoreActor(herdr.Caller{}, nil)
 	}
-	c.actor = &actor{name: name, role: role}
+	return c.useCoreActor(within(c, herdrLimit, func(ctx context.Context) (herdr.Caller, error) {
+		return herdr.Identify(ctx, c.Env.Herdr, c.Factory)
+	}))
+}
+
+func (c *Context) useCoreActor(who herdr.Caller, err error) error {
+	if err != nil {
+		c.actorErr = RefuseNext("factory --help", "factory: cannot verify Core caller identity: %v", err)
+		return c.actorErr
+	}
+	c.coreID = who.CoreID
+	if who.Name == "" {
+		who.Name, who.Role = assistant, assistant
+	}
+	c.actor = &actor{name: who.Name, role: who.Role}
 	return nil
 }
 
@@ -124,44 +138,4 @@ func (c *Context) roleOf(name string) (string, error) {
 		}
 	}
 	return "", nil
-}
-
-// rowOfPane is the agent that state/panes.tsv names for a pane, or nothing.
-func (c *Context) rowOfPane(pane string) (string, error) {
-	rows, err := c.rows("state", "panes.tsv")
-	if err != nil {
-		return "", err
-	}
-	for _, row := range rows {
-		if len(row) >= 2 && row[1] == pane && row[0] != "" {
-			return row[0], nil
-		}
-	}
-	return "", nil
-}
-
-// paneAgent is the name of the agent of the pane of the caller. A pane that no
-// row of state/panes.tsv names is the assistant's, unless Herdr names an agent
-// in it: another factory's, or one whose row is stale.
-func (c *Context) paneAgent() (string, error) {
-	pane := os.Getenv("HERDR_PANE_ID")
-	if pane == "" {
-		return assistant, nil
-	}
-	if name, err := c.rowOfPane(pane); err != nil || name != "" {
-		return name, err
-	}
-	agents, err := within(c, herdrLimit, func(ctx context.Context) ([]herdr.Agent, error) {
-		return c.Env.Herdr.Agents(ctx)
-	})
-	if err != nil {
-		return assistant, nil
-	}
-	for _, a := range agents {
-		if a.PaneID == pane && a.Name != "" {
-			return "", RefuseNext("factory --help",
-				"factory: this pane runs %s, which state/panes.tsv does not name: it is not an agent of this factory", a.Name)
-		}
-	}
-	return assistant, nil
 }

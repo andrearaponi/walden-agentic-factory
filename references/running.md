@@ -16,9 +16,13 @@ Contents:
 
 ## 1. Your part
 
-After `bin/factory agents up` the factory works by itself. You are not the orchestrator: you do not hand out items and you do not review them.
+After `bin/factory agents up`, check `bin/factory agents list` and run `bin/factory agents send orchestrator --text 'Read PLAN.md and start.'` once. You are not the orchestrator: you do not hand out items and you do not review them.
 
-The state of the round is a log of events, `board/events.jsonl`. Only `bin/factory` writes it, and `board/STATUS.md`, the item boards and the signals of `RETRO.md` are views that each command writes again: never edit them. `bin/factory help assistant` lists your commands, and `bin/factory show <item>` prints a board. The command takes you for the assistant when you run it outside the panes of the factory; it refuses a pane in which Herdr names an agent that is not of this factory. A refused command changes nothing, and says what is wrong.
+The state of the round is a log of events, `board/events.jsonl`. Only `bin/factory` writes it, and `board/STATUS.md`, the item boards and the signals of `RETRO.md` are views that each command writes again: never edit them. `bin/factory help assistant` lists your commands, and `bin/factory show <item>` prints a board. Use a plain shell or a verified ordinary Core terminal as the assistant. A registered worker must match the current launch and an enabled team row. An incomplete or foreign worker identity grants no assistant rights. A refused command changes nothing, and says what is wrong.
+
+Use the round's binary for messages and inspection. It checks the selected Core and the current registration in `state/terminals.json`. A name or an address alone is not proof of ownership. Run `bin/factory agents list` before acting. For `?`, check Core availability, not the worker. A person can watch a verified address with `hc attach --observe <address>` on the same Core. Only the operator decides whether to attach interactively with `hc attach <address>` and dismiss a dialog. Never send keys to approve or dismiss anything.
+
+The orchestrator uses `bin/factory assign` to hand over work. It records the event and sends one prompt unless a wait will deliver it. When a prompt is unconfirmed, check the board and have the recipient check its inbox. The text may already have arrived. Do not resend automatically. Use `bin/factory agents send <name> --text "<instruction>"` for a direct instruction, not to change the board.
 
 You act when:
 
@@ -74,7 +78,7 @@ Estimate: about three hours, from the time the last items of that size took.
 The operator answers fast when the question is cheap to answer.
 
 - **Bring only what the operator alone can decide.** What you or the factory can still verify or do is not a question. A choice that can be undone inside the worktrees is taken by default when the plan says so, and listed at the end.
-- **Ask in your message, not in a dialog, while items are still in flight.** A blocking input dialog holds you until the person answers, and nothing can wake you meanwhile, even when `bin/factory wait` returns. While any item is not integrated, ask in your message, call `bin/factory notify` when a question blocks, and keep `bin/factory wait` running. Keep dialogs for delivery approvals, when no merge request can arrive. In one round, a dialog for two non-blocking questions held the assistant for 3 h 52 min while three merge requests waited.
+- **Ask in your message, not in a dialog, while items are still in flight.** A blocking input dialog holds you until the person answers, and nothing can wake you meanwhile, even when `bin/factory wait` returns. While any item is not integrated, ask in your message, let `bin/factory ask` alert the operator once for a blocking operator question, and keep `bin/factory wait` running. Keep dialogs for delivery approvals, when no merge request can arrive. In one round, a dialog for two non-blocking questions held the assistant for 3 h 52 min while three merge requests waited.
 - **Read the whole question** in `board/STATUS.md` before you bring it to the operator. The line the status script prints is cut.
 - **Verify what you can** before you ask. Does anything else read this endpoint? Search the consumers. Is this version what it claims? Look at how it was published. Which component raised this error? Read its log. Say what you found, and how far you proved it: said, pointed at the line, shown unreachable, ran it, reproduced it. `skills/blast-radius/SKILL.md` has that scale, and says how to look where a search stops. A recommendation with evidence gets a one-word answer.
 - **Present each question the same way:** what is asked and why now, the options with their effects, the one you recommend and why, its risk even when it is small, and who waits behind it. Your message alone must be enough to decide: never point to STATUS.md in place of the question.
@@ -92,7 +96,7 @@ Add an implementer when three or more items have an approved specification and n
 ```bash
 bin/factory agents add implementer3 --like implementer  # names with or without the factory's prefix
 bin/factory agents list                                 # the full names
-herdr agent prompt <prefix>-orchestrator "<prefix>-implementer3 is running, same role as <prefix>-implementer. <how to split the queue>"
+bin/factory agents send orchestrator --text "<prefix>-implementer3 is running, same role as <prefix>-implementer. <how to split the queue>"
 ```
 
 Tell the orchestrator how to split the queue:
@@ -118,25 +122,25 @@ What limits the size:
 
 | What you see | What it means | What you do |
 | --- | --- | --- |
-| Nobody works, items are open, nothing waits on the operator | The orchestrator ended its turn with no wait running | Prompt it: who finished what, and to start `bin/factory wait` again |
-| An agent is `blocked` | An approval or a question waits in its pane | `herdr agent read <name> --source visible --lines 40`, then bring it to the operator |
-| An agent on Claude Code is `blocked` on an approval, or on a dialog of Claude Code itself | A command that Claude Code could not check, usually a script given to `sh -c` with an `rm` in it, or a default that the row of `team.tsv` did not settle | Read the pane, and never answer it. An approval declines by itself after two minutes, and the agent goes on with a script file: it is a signal, not a question for the operator. A dialog that stays is the operator's. [agent-clis.md](agent-clis.md), section 3 |
-| Every agent on Claude Code stops at once, and the panes show a usage limit | The account reached its limit of the session, or of the week | At the limit of a session the workers resume by themselves at the reset. The orchestrator may not: when its turn ended at the limit, prompt it after the reset to resume from the boards. The week is another matter: [agent-clis.md](agent-clis.md), "Usage limits" |
+| Nobody works, items are open, nothing waits on the operator | The orchestrator ended its turn with no wait running | Check `bin/factory agents read orchestrator`. If needed, use `bin/factory agents send orchestrator --text "Check the board and start your wait again."` |
+| An agent is `blocked` or in `error` | A dialog or failure may need attention | `bin/factory agents read <name>`, then bring it to the operator |
+| An agent on Claude Code is `blocked` on an approval, or on a dialog of Claude Code itself | A command that Claude Code could not check, usually a script given to `sh -c` with an `rm` in it, or a default that the row of `team.tsv` did not settle | Read the terminal, and never answer it. An approval declines by itself after two minutes, and the agent goes on with a script file: it is a signal, not a question for the operator. A dialog that stays is the operator's. [agent-clis.md](agent-clis.md), section 3 |
+| Every agent on Claude Code stops at once, and the terminals show a usage limit | The account reached its limit of the session, or of the week | At the limit of a session the workers resume by themselves at the reset. The orchestrator may not: when its turn ended at the limit, prompt it after the reset to resume from the boards. The week is another matter: [agent-clis.md](agent-clis.md), "Usage limits" |
 | A board says BLOCKED and nothing followed | The orchestrator did not act on it | Tell the orchestrator the item and the line |
-| Your wait says that an agent is free and holds a step | It ended its turn without the command that closes the step | Read its pane, then tell the orchestrator |
+| Your wait says that an agent is free and holds a step | It ended its turn without the command that closes the step | Read its terminal, then tell the orchestrator |
 | A command of `bin/factory` is refused, and says that the log has a line that is not an event | Something other than the command wrote `board/events.jsonl` | `bin/factory log verify` names the line and what to do. Nobody edits the log by hand without the operator's OK |
 | A command warns that an event is in the log and files could not be written | A view is behind the log | Do not run the command again: the event is there. Fix what the warning names; the next command writes the views |
-| An agent works for very long and its board does not move | A long suite, or a loop | Read its pane before you interrupt: long runs are normal |
-| Everything waits on a question | The operator is the queue | Say it plainly, with the time since when, and notify |
+| An agent works for very long and its board does not move | A long suite, or a loop | Read its terminal before you interrupt: long runs are normal |
+| Everything waits on a question | The operator is the queue | Say it plainly, with the time since when, and check which questions are still open. Do not repeat the automatic alert |
 | `bin/factory status` says that a worktree is at a commit that the last review did not see | Commits were made after the verdict: the pass of minor fixes, or a fix after integration | Tell the orchestrator to hand the reviewer the delta. The item is ready again when a `review` or `delta` line names the new commit |
 | `bin/factory status` says that the last rounds of an item each found a blocker or a major | The fixes may rest on something that nobody tested | Tell the orchestrator to hand out no further fix, and to ask the reviewer what the fixes assume and how to check it |
-| `bin/factory status` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without the command that closes its step, or ran it before the commit. No event tells the orchestrator | Read the pane of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
+| `bin/factory status` says that a worktree has a commit that no line of the item's board follows | A worker committed and ended without the command that closes its step, or ran it before the commit. No event tells the orchestrator | Read the terminal of the item's holder, then tell the orchestrator what was committed, and to hand the next step out |
 | `bin/factory status` shows a resource as dirty, or an agent stopped on exit 76 | A holder of that resource stopped before its post hook finished: the shared state may not have been put back | Look at what the resource protects. With the operator's OK when it is theirs: `bin/factory lock <resource> --recover`, or put the state back by hand and then `--clear`. Then tell the orchestrator |
 | `bin/factory lock` waits, or exits 75, with `is held by process group <g> of a holder that is gone` | A call was killed (`SIGKILL`) while its command ran under `--run-timeout`, and processes of that command still run: they keep the lock, and have no time limit | `pgrep -l -g <g>` shows them. With the operator's OK, when the command is theirs: `kill -- -<g>` ends them. The next call then frees the lock, or marks the resource dirty when a post hook was owed (the row above) |
 | `bin/factory lock` waits, or exits 75, with `<resource> is free; … the first is <pid> <factory folder> (<file>)`, and the line stays for longer than the `--poll` of the first call (30 s by default) | The first call in the queue does not take its turn. A call that was killed leaves its turn behind, and the turn stays when the system has given its process id to another process | `ps -o args= -p <pid>` shows what runs under that id. If it is not `factory lock <resource>`, remove `<file>`, and `.<resource>.queue.<pid>` in the folder above the one of `<file>`. The calls that wait go on at their next try |
 | `bin/factory approve` refuses an approval | The reviewer has not read that text: there is no round 0, the last one found a blocker or a major, or a sentence changed after it | Do not approve by hand. Tell the orchestrator to hand the phase to the reviewer, at the commit that the refusal names |
 | `bin/factory status` says that a worktree moved while a command holds a lock there | Somebody merged or committed in a worktree while a suite ran in it. In one round a merge moved an integration worktree a minute after the end-to-end suite had started there | What that run reports is about a tree that changed under it: have it run again when it ends. Merge into an integration worktree only when the status shows no holder in it |
-| `bin/factory status` says that a lock has been held for many minutes | A test or build holding the exclusive resource may have hung, blocking every other waiter | Read the holder's pane and inspect the child PID; send `SIGTERM` only to the hung child so `bin/factory lock`'s post hook still runs without dirtying the lock (or pass `--run-timeout` on future calls) |
+| `bin/factory status` says that a lock has been held for many minutes | A test or build holding the exclusive resource may have hung, blocking every other waiter | Read the holder's terminal and inspect the child PID; send `SIGTERM` only to the hung child so `bin/factory lock`'s post hook still runs without dirtying the lock (or pass `--run-timeout` on future calls) |
 | The orchestrator's context was compacted | Nothing, usually: its state is in the board | Check on the next report that it resumed |
 
 ## 6. Changes of plan
@@ -179,18 +183,18 @@ Write facts. "The reviewer found two major problems before any code" is a signal
 
 ## 9. Several factories on one machine
 
-An operator can run more than one factory at a time, in the same Herdr session. Each factory is separate in what it owns, and shares what the machine has once.
+An operator can run more than one factory at a time, on the same Core. Each factory is separate in what it owns, and shares what the machine has once.
 
 Its own:
 - its folder, with its plan, its board and its worktrees;
-- its tab, and its agent names with their prefix. `bin/factory` counts an agent as its own only when it runs in a pane that this factory started;
+- the launch register and the team prefix. Only a match with this round and the registered launch lets the factory control a terminal.
 - its assistant: you answer for one factory. Run the scripts of the factory you are asked about, from its folder.
 
 Shared:
 - **the exclusive resources.** Their locks are machine-wide. The calls that wait for a lock get it first come, first served, whichever factory they come from. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn. A factory from before the queue protocol does not join the queue and can take the lock before the calls that wait. `bin/factory status` shows who holds each one, this factory or another, and which one a dead holder left dirty: a dirty resource stops every factory that uses it;
 - **the capacity.** Suites and builds of every factory run on the same cores and the same disk;
 - **the repositories,** when two factories work on the same ones. `bin/factory worktree` refuses a branch name already in use; items that change the same files will meet at delivery;
-- **the operator.** Their attention is one. The notifications of `bin/factory notify` carry the round's name, so that they know which factory asks. The one that `bin/factory ask` shows by itself for a blocking question does not, which is why the orchestrator calls `bin/factory notify` too.
+- **The operator.** `bin/factory ask` logs a blocking operator question and sends one local alert with its number and the round name. Do not call `bin/factory notify` again for that question. A later age alert from `bin/factory serve` is a separate reminder. Alerts go to `state/notifications.log` first. Delivery tries `osascript`, then `notify-send`, then the bell. `FACTORY_NOTIFY_SILENT=1` suppresses delivery, not the log.
 
 Before starting a second factory, tell the operator what the first one is using.
 
@@ -199,19 +203,23 @@ Before starting a second factory, tell the operator what the first one is using.
 A factory stops for the night, for a restart, when the budget of the plan is reached, or because a provider or a quota stopped every agent at once, you included. Nothing is lost when the boards are current: an agent that starts again remembers nothing, and the board is its memory.
 
 **A planned stop.**
-1. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Hold: <why>."` It hands out nothing new, and passes the hold to the agents that are working. The tester is yours: prompt it yourself.
+1. Run `bin/factory agents send orchestrator --text "Hold: finish the current step or pause it."` The orchestrator stops assignments and passes the hold to its workers. If the tester is working for you, use `bin/factory agents send tester --text "Hold: finish the current step or pause it."` A hold can reach a working agent, but never force it through a block.
 2. Each worker finishes the step in hand or backs out of it, commits unfinished work as `wip: <item> <what is half done>`, and pauses with `bin/factory paused`, whose handover fills the Handover section of the item's board and writes `PAUSED <item> <phase>`.
 3. The orchestrator runs `bin/factory hold --text "<why>"`, which logs `factory paused`, and ends its turn. From then on `bin/factory status` says that the factory is paused, in place of its warning about an orchestrator that stopped.
-4. Only then close panes, or stop Herdr.
+4. Only then use `bin/factory agents remove <name>` for each worker you want to stop. The row becomes disabled. Keep Core running. Never use `--force` to bypass an uncertain identity.
 
 **An unplanned stop.** Nothing was written on the way down. What is true is on disk: the boards, `walden task status <feature>`, `git status` and `git log` in each worktree, and the locks. A usage limit of the session is the mildest case: the workers go on by themselves at the reset, and the orchestrator, whose turn ended, needs the Resume prompt below. Before you prompt anyone:
 - run `bin/factory status`: a resource that was left dirty comes first (section 5);
 - make sure that no command of an agent that is gone still writes in a worktree.
 
 **Resuming.**
-1. `bin/factory agents list` shows who is running. After Herdr restarted, `bin/factory agents up` starts the team and `bin/factory serve` again. `bin/factory agents add <name>` starts one agent whose pane was lost, and `bin/factory serve --detach` starts `bin/factory serve` again if it stopped on its own. When `bin/factory serve` is already running during `bin/factory agents up` or `bin/factory agents add`, it retries initial `agent not found` answers for up to 3 minutes while agents finish starting. After a Herdr failure warning in `state/serve.log`, `serve` does not reconnect automatically. Run `bin/factory serve --stop` then `bin/factory serve --detach` (with the same watch and interval flags, if any) to re-establish agent watches without duplicating alerts.
-2. Prompt the orchestrator: `herdr agent prompt <prefix>-orchestrator "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` It runs `bin/factory resume`, which logs `factory resumed`, and assigns each open step again.
+1. Run `bin/factory agents list` on the same Core. Keep the workers that are running. Use `bin/factory agents add <name>` for each confirmed loss or disabled row that you need again. When the entire enabled team has stopped, preview it with `bin/factory agents up --dry-run` and use `bin/factory agents up` after the operator's OK. This starts or reuses one watcher. If it stopped, use `bin/factory serve --detach`.
+2. Run `bin/factory agents send orchestrator --text "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` The orchestrator runs `bin/factory resume` if the round was held and assigns each open step again.
 3. On your next report, check that each open item has a holder at work, and that no `wip:` commit is left under an item that says DONE.
+
+**A failed start.** A worker must report `idle` or `done` through OSC 7501 within 180 seconds. A block, an error or an exit can stop startup sooner. Check `bin/factory agents list` and use `bin/factory agents read <name>` for a bound worker. An incomplete launch has no permission to work. After the operator resolves any dialog, remove the verified launch with `bin/factory agents remove <name>`. Then use `bin/factory agents add <name>` if the row exists, or repeat the original `--like` command for an unpublished clone. Keep an unresolved reservation if no unique terminal matches. Do not delete the register, guess from a name, or start a duplicate.
+
+**A failed watch.** Check `state/serve.log`. A failed stream does not reconnect for the same launch. Board events, question and merge alerts, and exports continue. Fix the cause, then use `bin/factory serve --stop` and `bin/factory serve --detach` with the same flags. A missing status never proves that a worker stopped. `bin/factory close --remove-merged` keeps worktrees if any launch is live or uncertain. Finish older TUI rounds with their original binary.
 
 **An item that changes hands.** The agent that leaves it fills the Handover first. When that agent is gone, the orchestrator records there what the board, `walden task status` and `git log` show. The agent that takes the item starts from the Handover, and does not redo what it records as verified.
 
@@ -238,7 +246,7 @@ A setting in the environment wins over its line in `factory.env`, even an empty 
 
 **What it sends.** In `metadata` and in `full`, the folder of the factory becomes `<factory>` and the home folder becomes `~`, and a secret becomes `[REDACTED]`. The folder of any user under `/home/` or `/Users/` becomes `<user>`. The user name also becomes `<user>` where it is a whole word, if it has 3 characters or more. The names of session folders, which write a path with `-`, get the same replacements for the factory and the users. The arguments of a tool call, `gen_ai.tool.call.arguments`, and its result, `gen_ai.tool.call.result`, are cut at 4 KB. The thinking, `factory.thinking`, is cut at 2 KB. Every other text is cut at 64 KB. A span or a log with a cut text gets `truncated` set to `true`. When a cut text is an attribute, `factory.attr.truncated_fields` lists its name, and `factory.attr.<name>.original_bytes` gives its size in bytes before the cut. Only `full` sends the content: prompts, completions, tool arguments and results, command lines, the first line of each commit message, and the texts of questions, decisions, findings and signals. A record that the collector refused is sent again, and a spool that is not exported yet waits on disk.
 
-**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. The root of the trace of an item is `factory.item`, with a link to `factory.round`, the root of the trace of the round. Under a root are one `agent.session` for each session file that worked on it, under that its `agent.turn` spans, and under each turn the `gen_ai.chat` of the model and its `agent.tool_call` spans. The spans of the commands and the `item.phase` spans are children of the root too. A span is sent once and never changed, so the parents arrive after their children, the roots last. Each `agent.turn` of an item has a link to `factory.round`. An `agent.session` has a link to the `agent.tool_call` that sent it a prompt with `herdr agent prompt`. Every span carries `factory.scope`: `item`, `round`, or `integration` for the work of the tester and of the `_integration` worktrees. Every record carries `factory.round.id`, which tells two rounds apart. A command finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item. A record of an item carries `factory.item.id`, whatever wrote it: a command, a sample, an event-log record or a session.
+**Traces.** Each item of `## Items` has a trace of its own. A record that belongs to no item is in the trace of the round. The root of the trace of an item is `factory.item`, with a link to `factory.round`, the root of the trace of the round. Under a root are one `agent.session` for each session file that worked on it, under that its `agent.turn` spans, and under each turn the `gen_ai.chat` of the model and its `agent.tool_call` spans. The spans of the commands and the `item.phase` spans are children of the root too. A span is sent once and never changed, so the parents arrive after their children, the roots last. Each `agent.turn` of an item has a link to `factory.round`. When a work dispatch matches the receiving session and prompt time, `agent.session` links to the sending `agent.tool_call`. The factory checks the launch interval for Core dispatches. Historical TUI session links still work. The existing `agent.pane` attribute holds the Core address when known. Every span carries `factory.scope`: `item`, `round`, or `integration` for the work of the tester and of the `_integration` worktrees. Every record carries `factory.round.id`, which tells two rounds apart. A command finds the item of its record by the worktree it runs in, and a session by the prompt, by the path of a tool call or by the holder of the item. A record of an item carries `factory.item.id`, whatever wrote it: a command, a sample, an event-log record or a session.
 
 **The phase of an item.** The exporter folds each item's phase transitions directly from `board/events.jsonl`, at the exact timestamps of the events. The phase is one of `queued`, `preparation`, `reproduction`, `spec`, `round_0`, `implementation`, `review`, `delta`, `ready`, `integrated`, `delivered`, `merged`, `done` and `dropped`, or `other`. A step inside one phase, such as moving from requirements to design inside `spec`, starts no new phase. The phase on a record comes from `board/events.jsonl` at the time of the record, never from the current phase when the record is exported. A span of a session of an item carries `factory.item.phase`, the phase of the item when the span started. The board logs from `board/events.jsonl` are `operator.question`, `operator.decision`, `review.finding.opened` and `review.finding.closed`. One that names an item carries `factory.item.id` and `factory.item.phase`, the phase at the event timestamp. Its `spanId` is that of the `item.phase` span of that phase, which is sent when the item leaves the phase. A span or a log whose timestamp is before the item was added in `board/events.jsonl` has no phase, and such a log has no `spanId`. An `item.phase` span carries `factory.item.phase`, `factory.item.next_phase` and `factory.item.phase.entry_seen`, which is `true` because the exporter reads every entry event from `board/events.jsonl`.
 
@@ -262,7 +270,7 @@ On the spans of sessions, `gen_ai.usage.input_tokens` counts every input token: 
 | `factory.item` | span | `bin/factory telemetry export --final`; the root of the trace of an item | the item |
 | `factory.round` | span | `bin/factory telemetry export --final`; the root of the trace of the round | the round |
 | `lock.incident` | log | `bin/factory lock` | the trace of its `lock.run`; the round for `--recover` and `--clear` |
-| `operator.notify` | log | `bin/factory notify` | the round |
+| `operator.notify` | log | `bin/factory notify` and automatic local alerts | the round |
 | `agent.lifecycle` | log | `bin/factory agents` | the round |
 | `round.closed` | log | `bin/factory close` | the round |
 | `operator.question` | log | `bin/factory telemetry export`, from `board/events.jsonl` | its item when present, else the round |
@@ -315,7 +323,7 @@ The points of the two `factory.lock.*.duration` histograms and of the three `fac
 
 ## 12. Local reports
 
-`bin/factory costs`, `bin/factory tools`, and `bin/factory rework` print Markdown reports from the session files of pi and Claude Code. All three are read-only and work offline with telemetry disabled. They never read or advance `state/telemetry/cursors.json`, never write to disk, and make no Herdr call. Any role may run them.
+`bin/factory costs`, `bin/factory tools`, and `bin/factory rework` print Markdown reports from the session files of pi and Claude Code. All three are read-only and work offline with telemetry disabled. They never read or advance `state/telemetry/cursors.json`, never write to disk, and contact neither Core nor the TUI. Any role may run them.
 
 **Shared options.** All three commands take the same window and discovery options:
 
@@ -349,7 +357,7 @@ Only completed tool calls with a matching result enter the counts, failures, and
 The report prints up to four Markdown tables:
 
 - `## By agent` groups calls by agent name and CLI.
-- `## By command kind` groups shell tool calls by `factory.cmd.kind`: `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, and `other`.
+- `## By command kind` groups shell tool calls by `factory.cmd.kind`: `wait`, `lock`, `poll`, `proofs`, `test`, `walden`, `herdr`, `git`, and `other`. The `herdr` group includes `hc`, `herdr-core`, historical TUI commands, and `factory agents send` and `read`.
 - `## By tool` groups all calls by tool name.
 - `## Failures` appears when at least one call failed and groups failed calls by metadata `error.type`.
 

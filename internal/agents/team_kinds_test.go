@@ -2,16 +2,11 @@ package agents
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
 func TestAgents_TeamAndShellWords(t *testing.T) {
@@ -68,7 +63,7 @@ func TestAgents_TeamAndShellWords(t *testing.T) {
 			{"--skill", "--skill"},
 			{"/tmp/fac/state/settings/t-spec.json", "/tmp/fac/state/settings/t-spec.json"},
 			{"a_b@c%d+e=f:g,h.i/j-k", "a_b@c%d+e=f:g,h.i/j-k"},
-			{"<pane>", "'<pane>'"},
+			{"<worker>", "'<worker>'"},
 			{"has space", "'has space'"},
 			{"it's", `'it'\''s'`},
 		}
@@ -112,114 +107,6 @@ func TestAgents_TeamAndShellWords(t *testing.T) {
 			if strings.HasPrefix(e.Name(), ".tmp-") {
 				t.Fatalf("leftover temp file %s", e.Name())
 			}
-		}
-	})
-}
-
-func TestAgents_PanesAndSplitGeometry(t *testing.T) {
-	t.Run("SavePanes and LoadPanes 3-column invariant", func(t *testing.T) {
-		dir := t.TempDir()
-		empty, err := LoadPanes(dir)
-		if err != nil || len(empty) != 0 {
-			t.Fatalf("missing LoadPanes = (%v, %v), want empty map", empty, err)
-		}
-		want := map[string]PaneRecord{
-			"t-spec": {Pane: "p2", Tab: "t1"},
-			"t-orch": {Pane: "p1", Tab: "t1"},
-		}
-		if err := SavePanes(dir, want); err != nil {
-			t.Fatalf("SavePanes: %v", err)
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, "state", "panes.tsv"))
-		if err != nil {
-			t.Fatalf("read panes.tsv: %v", err)
-		}
-		wantFile := "t-orch\tp1\tt1\nt-spec\tp2\tt1\n"
-		if string(raw) != wantFile {
-			t.Fatalf("panes.tsv =\n%q\nwant:\n%q", string(raw), wantFile)
-		}
-		// Append a malformed 2-column line and verify LoadPanes ignores it.
-		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), append(raw, []byte("short\tp9\n")...), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		got, err := LoadPanes(dir)
-		if err != nil {
-			t.Fatalf("LoadPanes: %v", err)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("LoadPanes = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("SplitDirection boundaries", func(t *testing.T) {
-		cases := []struct {
-			w, h int
-			want string
-		}{
-			{240, 60, "right"}, // 240 >= 132 && >= 80
-			{132, 60, "right"}, // exact 2.2 * 60 = 132
-			{131, 60, "down"},  // < 2.2*60, height >= 30
-			{79, 30, "down"},   // width < 80, height >= 30
-			{80, 29, "right"},  // height < 30, width >= 80
-			{79, 29, ""},       // too small in both dimensions
-		}
-		for _, tc := range cases {
-			if got := SplitDirection(tc.w, tc.h); got != tc.want {
-				t.Errorf("SplitDirection(%d, %d) = %q, want %q", tc.w, tc.h, got, tc.want)
-			}
-		}
-	})
-
-	t.Run("allocatePane splits largest and opens overflow tab", func(t *testing.T) {
-		t.Setenv("HERDR_WORKSPACE_ID", "ws-1")
-		ctx := context.Background()
-		dir := t.TempDir()
-		fake := &herdrtest.Fake{DefaultRect: herdr.Rect{Width: 160, Height: 40}}
-
-		tab, err := fake.TabCreate(ctx, "ws-1", dir, "r7", true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		panes := map[string]PaneRecord{"t-1": {Pane: tab.RootPaneID, Tab: tab.TabID}}
-
-		// 160x40 -> 160 >= 88 -> split right -> two 80x40 panes.
-		p2, t2, err := allocatePane(ctx, fake, dir, "r7", panes)
-		if err != nil {
-			t.Fatalf("allocatePane 1: %v", err)
-		}
-		if t2 != tab.TabID {
-			t.Fatalf("split 1 tab = %q, want %q", t2, tab.TabID)
-		}
-		panes["t-2"] = PaneRecord{Pane: p2, Tab: t2}
-
-		// Largest panes are 80x40 (< 2.2*40=88, height >= 30) -> split down -> 80x20.
-		p3, t3, err := allocatePane(ctx, fake, dir, "r7", panes)
-		if err != nil {
-			t.Fatalf("allocatePane 2: %v", err)
-		}
-		if t3 != tab.TabID {
-			t.Fatalf("split 2 tab = %q, want %q", t3, tab.TabID)
-		}
-		panes["t-3"] = PaneRecord{Pane: p3, Tab: t3}
-
-		// Force overflow: fake with unsplittable 70x20 pane opens "r7 +" tab.
-		small := &herdrtest.Fake{DefaultRect: herdr.Rect{Width: 70, Height: 20}}
-		st, err := small.TabCreate(ctx, "ws-1", dir, "r7", true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		smallPanes := map[string]PaneRecord{"t-1": {Pane: st.RootPaneID, Tab: st.TabID}}
-		op, ot, err := allocatePane(ctx, small, dir, "r7", smallPanes)
-		if err != nil {
-			t.Fatalf("overflow allocatePane: %v", err)
-		}
-		if ot == st.TabID || op == "" {
-			t.Fatalf("expected overflow tab, got pane=%q tab=%q (orig=%q)", op, ot, st.TabID)
-		}
-		calls := small.Calls()
-		last := calls[len(calls)-1]
-		if last.Method != "tab create" || !strings.Contains(strings.Join(last.Args, " "), "r7 +") {
-			t.Fatalf("expected overflow tab create 'r7 +', got %+v", last)
 		}
 	})
 }

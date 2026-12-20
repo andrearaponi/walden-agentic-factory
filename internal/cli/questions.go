@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 const operator = "operator"
@@ -120,8 +121,14 @@ func ask(c *Context) error {
 	}
 	fmt.Fprintf(c.Env.Stdout, "question %d\n", asked.Number)
 	if asked.Audience == operator && asked.Blocking {
-		c.notify(operator, fmt.Sprintf("factory: question %d blocks the round", asked.Number),
-			fmt.Sprintf("Question %d for the operator: %s", asked.Number, asked.Question))
+		title := fmt.Sprintf("factory: question %d blocks the round", asked.Number)
+		// notify adds the configured round prefix. Without that setting use
+		// the same log or folder fallback as status.
+		f := roundpkg.Folder{Dir: c.Factory}
+		if f.Setting("ROUND") == "" {
+			title = "[" + f.Round(state) + "] " + title
+		}
+		c.Env.Notify(title, asked.Question)
 	}
 	return nil
 }

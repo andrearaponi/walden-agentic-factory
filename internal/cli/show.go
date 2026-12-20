@@ -61,7 +61,7 @@ func show(c *Context) error {
 			found = found || item.ID == id
 		}
 		if !found {
-			return RefuseNext(c.helpOfPane(), "factory show: no item %q. The items of the log are: %s",
+			return RefuseNext(c.localHelp(), "factory show: no item %q. The items of the log are: %s",
 				id, strings.Join(ids, ", "))
 		}
 	}
@@ -74,7 +74,7 @@ func show(c *Context) error {
 	)
 	switch {
 	case errors.As(err, &none), errors.As(err, &path):
-		return RefuseNext(c.helpOfPane(), "factory show: %v", err)
+		return RefuseNext(c.localHelp(), "factory show: %v", err)
 	case err != nil:
 		return RefuseNext("factory log verify", "factory show: %v", err)
 	}

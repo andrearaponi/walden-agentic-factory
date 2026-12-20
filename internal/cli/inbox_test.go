@@ -298,8 +298,12 @@ func TestWait_R8_AC1_Inbox(t *testing.T) {
 	f.assigned("A", "wf-spec", "design", "")
 	f.assigned("B", "wf-spec", "requirements", "")
 	f.put("assistant", "item.assigned", "A", map[string]any{"to": "wf-spec", "step": "tasks"}, "")
-	f.after = func(time.Duration) <-chan time.Time {
-		t.Error("an inbox asked the clock")
+	deadlines := 0
+	f.after = func(d time.Duration) <-chan time.Time {
+		deadlines++
+		if d != herdrLimit || deadlines > 1 {
+			t.Error("inbox armed a wait timer")
+		}
 		return nil
 	}
 	r := f.ok(pSpec, "inbox")
@@ -322,17 +326,18 @@ func TestWait_R8_AC2_NothingNew(t *testing.T) {
 func TestWait_R8_AC3_NoHerdr(t *testing.T) {
 	f := nine(t)
 	f.put(orch, "question.asked", "", map[string]any{"audience": "operator", "blocking": true, "question": "q?"}, "")
-	f.herdr.Set("wf-spec", "blocked", 410, pSpec)
+	f.report("wf-spec", "blocked", 410)
 	f.clock = clocktest.New(fixtureNow.Add(time.Hour)) // clock-bound
 
 	f.ok(pOrch, "inbox").want(t, 0, "events #1..#10\n"+line4+line7+"factory show A\n", "")
-	if calls := f.herdr.Calls(); len(calls) != 0 {
+	if calls := f.herdr.Calls(); len(calls) != 2 || calls[1].Method != "terminal.get" || calls[1].Address != pOrch {
 		t.Errorf("the orchestrator's inbox called %v", calls)
 	}
-	// From a pane without a row: only the call that tells it from a foreign one.
-	f.ok("w9:p9", "inbox").want(t, 0,
+	// An external assistant opens no connection at all.
+	f.herdr.ResetCalls()
+	f.ok(noPane, "inbox").want(t, 0,
 		"events #1..#10\n#10 12:00 wf-orchestrator question.asked - question 1 for operator blocking\n    q?\n", "")
-	if calls := f.herdr.Calls(); len(calls) != 1 || calls[0].Method != "agent list" {
+	if calls := f.herdr.Calls(); len(calls) != 0 {
 		t.Errorf("the assistant's inbox called %v", calls)
 	}
 }
@@ -499,8 +504,8 @@ func TestWait_R9_AC1_ReviewRound(t *testing.T) {
 		t.Fatalf("inbox: %q, want a line with %q", got, want)
 	}
 	// The same event, new again, for a wait, which no agent gives a report.
-	for name, pane := range paneOf {
-		f.herdr.Set(name, "working", 100, pane)
+	for name := range paneOf {
+		f.report(name, "working", 100)
 	}
 	if err := os.Remove(f.cursorFile(orch)); err != nil {
 		t.Fatal(err)

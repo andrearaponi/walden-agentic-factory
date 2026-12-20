@@ -31,7 +31,7 @@ TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
 PASSED=0; FAILED=0
-SCRATCH=""; F=""; LOCKS=""; WT=""; FAKE=""; BG_PIDS=""; FACTORY_BIN_DIR=""; FACTORY_BIN=""
+SCRATCH=""; F=""; LOCKS=""; WT=""; BG_PIDS=""; FACTORY_BIN_DIR=""; FACTORY_BIN=""
 
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s\n' "$1"; }
 
@@ -117,7 +117,29 @@ ensure_factory_bin() {
 # and $TMPDIR are links, and the scripts compare paths as text.
 scratch() {
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/factory-test.XXXXXX") || exit 1
-  SCRATCH=$(cd "$SCRATCH" && pwd -P)
+  SCRATCH=$(cd "$SCRATCH" && pwd -P) || exit 1
+  local key tool
+  for key in "${!HC_@}" "${!HERDR_@}" "${!OTEL_@}"; do unset "$key"; done
+  unset FACTORY_LAUNCH_ID PI_CODING_AGENT_DIR CLAUDE_CONFIG_DIR
+  mkdir -p "$SCRATCH"/{guard,home,config,run,state,cache,data,locks} || exit 1
+  for tool in hc herdr herdr-core herdr-app pi claude osascript notify-send; do
+    printf '#!/bin/sh\nexit 97\n' > "$SCRATCH/guard/$tool" || exit 1
+    chmod 700 "$SCRATCH/guard/$tool" || exit 1
+  done
+  export PATH="$SCRATCH/guard:$PATH" HOME="$SCRATCH/home" LOCK_DIR="$SCRATCH/locks"
+  export XDG_CONFIG_HOME="$SCRATCH/config" XDG_RUNTIME_DIR="$SCRATCH/run" XDG_STATE_HOME="$SCRATCH/state"
+  export XDG_CACHE_HOME="$SCRATCH/cache" XDG_DATA_HOME="$SCRATCH/data"
+  export HC_SESSION="${SCRATCH##*/}" HC_SOCKET="$SCRATCH/fake-core/endpoint"
+}
+
+# Use the same non-executing Core as the scratch verification skill.
+fake_core() {
+  local fake="$TESTS/../.agents/skills/verify-factory/scripts/fake-hc.py"
+  mkdir -p "$SCRATCH/fake-core" "$SCRATCH/fake-bin" || exit 1
+  cp "$fake" "$SCRATCH/fake-bin/hc" || exit 1
+  chmod 700 "$SCRATCH/fake-bin/hc" || exit 1
+  export PATH="$SCRATCH/fake-bin:$PATH"
+  [ "$(command -v hc)" = "$SCRATCH/fake-bin/hc" ] || exit 1
 }
 
 # new_factory: a factory in $F, made by the tree under test. Its locks are in $LOCKS.
@@ -154,20 +176,6 @@ new_repo() {
   "$F/bin/factory" worktree add "$repo" "$checkout" "$feature" > /dev/null || return 1
   # shellcheck disable=SC2034  # for the test that called new_repo
   WT="$F/wt/$repo/$feature"
-}
-
-# fake_herdr: a stand-in for herdr, for the scripts that ask it who is working. It answers
-# that the session has no agents, so the tests never talk to a real Herdr. Run a script
-# with it as: HERDR_ENV=1 PATH="$FAKE:$PATH" <script>.
-fake_herdr() {
-  FAKE="$SCRATCH/fake"
-  mkdir -p "$FAKE"
-  cat > "$FAKE/herdr" <<'EOF'
-#!/bin/sh
-if [ "$1 $2" = "agent list" ]; then echo '{"result": {"agents": []}}'; exit 0; fi
-exit 1
-EOF
-  chmod +x "$FAKE/herdr"
 }
 
 # stand_in_command <folder> <word>: the source of a small factory command in that folder,

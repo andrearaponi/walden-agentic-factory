@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
@@ -150,28 +151,41 @@ func TestSpool_TelemetryEnabledAndGuards(t *testing.T) {
 		t.Errorf("ItemOfWorktree(_integration) = %q, want empty", got)
 	}
 
-	// PaneAgent: missing file, unmatched, single match, sorted-first on duplicate panes.
-	if got := PaneAgent(dir, "w1:p1"); got != "" {
-		t.Errorf("PaneAgent without panes.tsv = %q, want empty", got)
+	if got := HolderAgent(dir, "t1"); got != "" {
+		t.Fatal("missing register returned", got)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), []byte("wf-impl\timplementer\tpi\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	panesContent := "# header\nwf-z\tw1:p2\nwf-a\tw1:p2\nwf-impl\tw1:p3\n"
-	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte(panesContent), 0o644); err != nil {
+	team := herdrtest.RegisterTeam(t, dir, map[string]string{"wf-impl": "t3"})
+	id := team.Register.Members["wf-impl"].ID
+	if LaunchAgent(dir, "t3", id) != "wf-impl" || HolderAgent(dir, "t3") != "wf-impl" {
+		t.Fatal("missing attribution")
+	}
+	if LaunchAgent(dir, "t3", "wrong") != "" || LaunchAgent(dir, "t3", "") != "" || HolderAgent(dir, "t1") != "" || HolderAgent(dir, "") != "" {
+		t.Fatal("invalid caller or holder accepted")
+	}
+	// Duplicate addresses invalidate the register; never guess by sort order.
+	file := filepath.Join(dir, "state", "terminals.json")
+	content, err := os.ReadFile(file)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := PaneAgent(dir, ""); got != "" {
-		t.Errorf("PaneAgent empty paneID = %q, want empty", got)
+	var data map[string]any
+	if err := json.Unmarshal(content, &data); err != nil {
+		t.Fatal(err)
 	}
-	if got := PaneAgent(dir, "w1:p9"); got != "" {
-		t.Errorf("PaneAgent unknown paneID = %q, want empty", got)
+	members := data["members"].(map[string]any)
+	members["wf-other"] = members["wf-impl"]
+	bad, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := PaneAgent(dir, "w1:p3"); got != "wf-impl" {
-		t.Errorf("PaneAgent(w1:p3) = %q, want wf-impl", got)
+	if err := os.WriteFile(file, bad, 0600); err != nil {
+		t.Fatal(err)
 	}
-	if got := PaneAgent(dir, "w1:p2"); got != "wf-a" {
-		t.Errorf("PaneAgent(w1:p2) = %q, want wf-a (sorted first)", got)
+	if HolderAgent(dir, "t3") != "" {
+		t.Fatal("accepted duplicate holder")
 	}
 }
 

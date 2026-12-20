@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,8 +30,8 @@ const answeredLine = "#6 12:00 assistant question.answered - question 3 by assis
 // promptsTo are the prompts that the fake Herdr was asked to send to an agent.
 func promptsTo(f *fixture, agent string) int {
 	n := 0
-	for _, c := range f.herdr.Sent() {
-		if c.Method == "agent prompt" && c.Args[0] == agent {
+	for _, c := range f.herdr.Accepted() {
+		if c.Method == "terminal.send" && c.Address == f.rig.Register.Members[agent].Address {
 			n++
 		}
 	}
@@ -81,7 +82,7 @@ func TestWait_R7_AC4_PromptWithoutWait(t *testing.T) {
 				t.Fatalf("%d prompts", n)
 			}
 			want := "factory: question 3 is answered by assistant. The answer: yes"
-			if got := f.herdr.Sent()[0].Args[1]; got != want {
+			if got := f.herdr.Accepted()[0].Text; got != want {
 				t.Errorf("the prompt: %q", got)
 			}
 		})
@@ -103,12 +104,12 @@ func TestWait_R7_AC5_Delivered(t *testing.T) {
 	})
 	t.Run("a prompt that Herdr refuses", func(t *testing.T) {
 		f := asking(t)
-		f.herdr.Err = os.ErrPermission
+		f.herdr.Before = func(context.Context, herdrtest.Request) error { return os.ErrPermission }
 		r := f.ok(noPane, answerThree...)
 		if !strings.Contains(r.stderr, "warning") {
 			t.Errorf("stderr %q", r.stderr)
 		}
-		f.herdr.Err = nil
+		f.herdr.Before = nil
 		if got := f.record(orch); got != "(no file)" {
 			t.Fatalf("the record: %q", got)
 		}
@@ -121,8 +122,8 @@ func TestWait_R7_AC5_Delivered(t *testing.T) {
 		f, dir := approvable(t)
 		f.zone = time.UTC
 		f.readRound("design", at(f.head(dir)))
-		for name, pane := range paneOf {
-			f.herdr.Set(name, "working", 100, pane)
+		for name := range paneOf {
+			f.report(name, "working", 100)
 		}
 		f.ok(pOrch, "inbox")
 		f.ok(pOrch, "ask", "--approval", "A", "design")
@@ -235,7 +236,7 @@ func TestWait_R7_AC9_Fallback(t *testing.T) {
 	t.Run("state/cursors cannot hold files", func(t *testing.T) {
 		f := asking(t)
 		f.write(f.at("state", "cursors"), "")
-		f.herdr = &herdrtest.Fake{}
+		f.herdr.ResetCalls()
 		r := f.ok(noPane, answerThree...)
 		lock := filepath.Join("state", "cursors", orch+".lock")
 		record := filepath.Join("state", "cursors", orch+".prompted")

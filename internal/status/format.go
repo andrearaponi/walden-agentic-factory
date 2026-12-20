@@ -19,11 +19,13 @@ func FormatText(w io.Writer, res *Result) error {
 	for _, ag := range d.Agents {
 		note := ""
 		if ag.TakenByPane != "" {
-			note = fmt.Sprintf("  <- the name is used by another agent, in pane %s", ag.TakenByPane)
+			note = fmt.Sprintf("  <- the name is used by another agent in terminal %s", ag.TakenByPane)
 		} else {
 			switch ag.Status {
 			case "blocked":
-				note = "  <- a question or an approval waits in its pane"
+				note = "  <- check the terminal for a question or approval"
+			case "error":
+				note = "  <- inspect the terminal for the error"
 			case "idle", "done":
 				note = "  (free)"
 			}
@@ -33,7 +35,7 @@ func FormatText(w io.Writer, res *Result) error {
 		}
 	}
 	if !d.Herdr {
-		if _, err := fmt.Fprintln(w, "  (Herdr is not reachable from here: run this from a pane inside Herdr)"); err != nil {
+		if _, err := fmt.Fprintln(w, "  (Herdr is not reachable from here: check the selected session and factory agents list)"); err != nil {
 			return err
 		}
 	}

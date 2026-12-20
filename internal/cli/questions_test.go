@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
 // asked appends a question of the orchestrator for an audience.
@@ -227,33 +225,30 @@ func TestCommands_R10_AC2_PromptTheAsker(t *testing.T) {
 	f.asked("A", "assistant", true, "Go on?")
 	f.asked("", "assistant", true, "And the release?")
 	f.ok(noPane, "answer", "1", "--text", "Yes.")
-	wantSent(t, f, sent("agent prompt", "wf-orchestrator",
+	wantSent(t, f, sent("wf-orchestrator",
 		"factory: question 1 is answered by assistant. Read it with: factory show A"))
-	f.herdr = &herdrtest.Fake{}
+	f.herdr.ResetCalls()
 	f.ok(noPane, "answer", "2", "--text", "Tomorrow.\nNot today.", "--by", "operator")
-	wantSent(t, f, sent("agent prompt", "wf-orchestrator",
+	wantSent(t, f, sent("wf-orchestrator",
 		"factory: question 2 is answered by operator. The answer: Tomorrow."))
 }
 
 func TestCommands_R10_AC4_NotifyTheOperator(t *testing.T) {
 	f := newFixture(t)
+	t.Setenv("FACTORY_NOTIFY_SILENT", "1")
 	ask := func(audience string, blocking bool) result {
 		return f.ok(pOrch, "ask", "--file", f.questionFile(question(audience, blocking)))
 	}
 	ask("operator", false)
 	ask("assistant", true)
-	wantSent(t, f)
+	log := f.at("state", "notifications.log")
+	if f.bytesOf(log) != "(no file)" {
+		t.Fatal("unexpected notification")
+	}
 	ask("operator", true)
-	wantSent(t, f, sent("notification show", "factory: question 3 blocks the round",
-		"Question 3 for the operator: Go on?"))
-
-	f.herdr = &herdrtest.Fake{Silent: true}
-	clock := holdClock(f)
-	r, _ := clock.pass(t, func() result {
-		return f.run(pOrch, "ask", "--file", f.questionFile(question("operator", true)))
-	})
-	if r.code != 0 || !strings.Contains(r.stderr, "operator") || !strings.Contains(r.stderr, "Question 4") {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	wantSent(t, f)
+	if got := f.bytesOf(log); !strings.HasSuffix(got, "\t[wf-test] factory: question 3 blocks the round\tGo on?\n") || strings.Count(got, "\n") != 1 {
+		t.Fatalf("operator notification: %q", got)
 	}
 }
 

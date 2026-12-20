@@ -18,7 +18,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
 
-func emitLifecycle(absFactory string, opts Options, action, severity, name string, row *Row, pane string) {
+func emitLifecycle(absFactory string, opts Options, action, severity, name string, row *Row, address string) {
 	attrs := map[string]any{
 		"agent.action": action,
 		"agent.name":   name,
@@ -27,8 +27,8 @@ func emitLifecycle(absFactory string, opts Options, action, severity, name strin
 		attrs["agent.role"] = row.Role
 		attrs["agent.kind"] = row.Kind
 	}
-	if pane != "" {
-		attrs["agent.pane"] = pane
+	if address != "" {
+		attrs["agent.pane"] = address
 	}
 	spool.EmitLog(absFactory, spool.Log{
 		EventName: "agent.lifecycle",

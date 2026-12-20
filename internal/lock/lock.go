@@ -60,7 +60,6 @@ type Options struct {
 	PIDAlive   func(int) bool
 	PGIDAlive  func(int) bool
 	Cwd        string
-	PaneID     string // empty: read os.Getenv("HERDR_PANE_ID")
 	BeforeEmit func() // test seam called after masking signals, before writing lock.run
 }
 
@@ -76,16 +75,16 @@ type runner struct {
 	prePath     string
 	postPath    string
 
-	pid       int
-	cwd       string
-	paneID    string
-	now       func() time.Time
-	after     func(time.Duration) <-chan time.Time
-	pidAlive  func(int) bool
-	pgidAlive func(int) bool
-	stdin     io.Reader
-	stdout    io.Writer
-	stderr    io.Writer
+	pid            int
+	cwd            string
+	agent, address string
+	now            func() time.Time
+	after          func(time.Duration) <-chan time.Time
+	pidAlive       func(int) bool
+	pgidAlive      func(int) bool
+	stdin          io.Reader
+	stdout         io.Writer
+	stderr         io.Writer
 
 	sigCh    <-chan os.Signal
 	ownSigCh chan os.Signal
@@ -93,20 +92,19 @@ type runner struct {
 	turn int
 
 	// Telemetry state for run mode (used by telemetry.go).
-	telOn       bool
-	spanID      string
-	t0          time.Time
-	t1          time.Time
-	acquired    bool
-	worktree    string
-	commitSHA   string
-	contended   bool
-	holderRoot  string
-	holderHead  string
-	holderPane  string
-	timedOut    bool
-	interrupted bool
-	emitOnce    sync.Once
+	telOn                   bool
+	spanID                  string
+	t0                      time.Time
+	t1                      time.Time
+	acquired                bool
+	worktree                string
+	commitSHA               string
+	contended               bool
+	holderAgent, holderItem string
+	otherFactory            bool
+	timedOut                bool
+	interrupted             bool
+	emitOnce                sync.Once
 }
 
 // Execute runs factory lock in the configured mode and returns the process exit code.
@@ -147,10 +145,6 @@ func newRunner(opts Options) *runner {
 	cwd := opts.Cwd
 	if cwd == "" {
 		cwd, _ = os.Getwd()
-	}
-	paneID := opts.PaneID
-	if paneID == "" {
-		paneID = os.Getenv("HERDR_PANE_ID")
 	}
 	nowFn := opts.Now
 	if nowFn == nil {
@@ -193,7 +187,6 @@ func newRunner(opts Options) *runner {
 		postPath:    filepath.Join(absFactory, "hooks", opts.Resource+".post.sh"),
 		pid:         pid,
 		cwd:         cwd,
-		paneID:      paneID,
 		now:         nowFn,
 		after:       afterFn,
 		pidAlive:    pidAlive,
@@ -240,6 +233,10 @@ func (r *runner) runMode() int {
 	r.t0 = r.now()
 	if r.telOn {
 		r.spanID = spool.NewSpanID()
+		address := os.Getenv("HC_TERMINAL_ID")
+		if name := spool.LaunchAgent(r.absFactory, address, os.Getenv("FACTORY_LAUNCH_ID")); name != "" {
+			r.agent, r.address = name, address
+		}
 		if top, err := git.TopLevel(r.cwd); err == nil && top != "" {
 			r.worktree = top
 			if head, err := git.Head(r.cwd); err == nil {
@@ -265,8 +262,8 @@ func (r *runner) runMode() int {
 }
 
 func (r *runner) writeJournal() {
-	if r.telOn && r.paneID != "" {
-		_ = os.WriteFile(filepath.Join(r.lockPath, "pane"), []byte(r.paneID+"\n"), 0o644)
+	if r.telOn && r.address != "" {
+		_ = os.WriteFile(filepath.Join(r.lockPath, "pane"), []byte(r.address+"\n"), 0o644)
 	}
 	ownerLine := fmt.Sprintf("%d %s %s %s\n", r.pid, r.utcNow(), r.cwd, strings.Join(r.opts.Command, " "))
 	_ = os.WriteFile(filepath.Join(r.lockPath, "owner"), []byte(ownerLine), 0o644)

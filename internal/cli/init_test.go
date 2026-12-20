@@ -50,7 +50,7 @@ func TestInit_R1_AC1_Help(t *testing.T) {
 	tmp := t.TempDir()
 
 	for _, flag := range []string{"--help", "-h"} {
-		code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", flag)
+		code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", flag)
 		if code != 0 {
 			t.Fatalf("init %s: exit %d, stderr=%q", flag, code, stderr)
 		}
@@ -94,7 +94,7 @@ func TestInit_R1_AC2_BadFlagsAndEmptyValues(t *testing.T) {
 		{"init", target, filepath.Join(tmp, "second")},
 	}
 	for _, call := range badCalls {
-		code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, call...)
+		code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), call...)
 		if code != 2 {
 			t.Fatalf("%v: exit %d, want 2 (stderr=%q)", call, code, stderr)
 		}
@@ -136,7 +136,7 @@ func TestInit_R1_AC3_ModeCombinations(t *testing.T) {
 		{"init", "--update", d1},
 	}
 	for _, call := range badModes {
-		code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, call...)
+		code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), call...)
 		if code != 2 {
 			t.Fatalf("%v: exit %d, want 2 (stderr=%q)", call, code, stderr)
 		}
@@ -167,7 +167,7 @@ func TestInit_R1_AC4_NameAndPrefixValidation(t *testing.T) {
 		{"init", "--skill", skill, "--prefix", "abcdefghijklm", filepath.Join(tmp, "p4")},
 	}
 	for _, call := range badCalls {
-		code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, call...)
+		code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), call...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "usage: factory init") {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", call, code, stdout, stderr)
 		}
@@ -179,11 +179,11 @@ func TestInit_R1_AC4_NameAndPrefixValidation(t *testing.T) {
 
 	// Valid empty prefix and valid 5-char prefix succeed.
 	okEmpty := filepath.Join(tmp, "ok-empty")
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--prefix", "", okEmpty); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--prefix", "", okEmpty); code != 0 {
 		t.Fatalf("empty prefix failed: code=%d stderr=%q", code, stderr)
 	}
 	okValid := filepath.Join(tmp, "ok-wf-r7")
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--prefix", "wf-r7", okValid); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--prefix", "wf-r7", okValid); code != 0 {
 		t.Fatalf("wf-r7 prefix failed: code=%d stderr=%q", code, stderr)
 	}
 }
@@ -206,7 +206,7 @@ func TestInit_R1_AC5_SkillResolution(t *testing.T) {
 
 	// 1. Direct <skill>/scripts/factory without --skill.
 	r1 := filepath.Join(t.TempDir(), "r-direct")
-	if code, _, stderr := runInitCLI(t, directExe, &herdrtest.Fake{}, "init", r1); code != 0 {
+	if code, _, stderr := runInitCLI(t, directExe, herdrtest.NewCore("one"), "init", r1); code != 0 {
 		t.Fatalf("direct skill resolution failed: code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(r1, "PLAN.md")); err != nil {
@@ -219,7 +219,7 @@ func TestInit_R1_AC5_SkillResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2 := filepath.Join(t.TempDir(), "r-symlink")
-	if code, _, stderr := runInitCLI(t, symExe, &herdrtest.Fake{}, "init", r2); code != 0 {
+	if code, _, stderr := runInitCLI(t, symExe, herdrtest.NewCore("one"), "init", r2); code != 0 {
 		t.Fatalf("symlink skill resolution failed: code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(r2, "PLAN.md")); err != nil {
@@ -229,7 +229,7 @@ func TestInit_R1_AC5_SkillResolution(t *testing.T) {
 	// 3. Standalone binary with explicit --skill.
 	standalone := fakeCLIExe(t)
 	r3 := filepath.Join(t.TempDir(), "r-flag")
-	if code, _, stderr := runInitCLI(t, standalone, &herdrtest.Fake{}, "init", "--skill", skill, r3); code != 0 {
+	if code, _, stderr := runInitCLI(t, standalone, herdrtest.NewCore("one"), "init", "--skill", skill, r3); code != 0 {
 		t.Fatalf("--skill resolution failed: code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(r3, "PLAN.md")); err != nil {
@@ -242,7 +242,7 @@ func TestInit_R1_AC6_MissingSkillTemplates(t *testing.T) {
 	emptySkill := t.TempDir()
 	dst := filepath.Join(t.TempDir(), "no-round")
 
-	code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", emptySkill, dst)
+	code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", emptySkill, dst)
 	if code != 1 {
 		t.Fatalf("missing assets/factory exit = %d, want 1", code)
 	}
@@ -272,7 +272,7 @@ func TestInit_R1_AC7_LeadingDashPaths(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
 	// Create product in `-dashed`.
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--new-product", "-dashed"); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--new-product", "-dashed"); code != 0 {
 		t.Fatalf("--new-product -dashed failed: code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(work, "-dashed", "factory", "PLAN.md")); err != nil {
@@ -298,12 +298,12 @@ func TestInit_R1_AC7_LeadingDashPaths(t *testing.T) {
 	gitCmd("add", ".")
 	gitCmd("commit", "-q", "-m", "init")
 
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", "-dashed"); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--update-product", "-dashed"); code != 0 {
 		t.Fatalf("--update-product -dashed failed: code=%d stderr=%q", code, stderr)
 	}
 
 	// Create round in `-- -round`.
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--", "-round"); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--", "-round"); code != 0 {
 		t.Fatalf("init -- -round failed: code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(work, "-round", "PLAN.md")); err != nil {
@@ -316,34 +316,34 @@ func TestInit_R1_AC8_HelpAndCallerAccess(t *testing.T) {
 	skill := cliRepoRoot(t)
 
 	// 1. factory --help lists init.
-	code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "--help")
+	code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "--help")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "  init ") {
 		t.Fatalf("factory --help: code=%d stderr=%q stdout=\n%s", code, stderr, stdout)
 	}
 
 	// 2. factory help assistant lists init; other 5 roles omit it.
-	code, stdout, _ = runInitCLI(t, exe, &herdrtest.Fake{}, "help", "assistant")
+	code, stdout, _ = runInitCLI(t, exe, herdrtest.NewCore("one"), "help", "assistant")
 	if code != 0 || !strings.Contains(stdout, "factory init ") {
 		t.Fatalf("help assistant should list init:\n%s", stdout)
 	}
 	for _, role := range []string{"orchestrator", "spec", "implementer", "reviewer", "tester"} {
-		code, stdout, _ = runInitCLI(t, exe, &herdrtest.Fake{}, "help", role)
+		code, stdout, _ = runInitCLI(t, exe, herdrtest.NewCore("one"), "help", role)
 		if code != 0 || strings.Contains(stdout, "factory init ") {
 			t.Fatalf("help %s should omit init:\n%s", role, stdout)
 		}
 	}
 
-	// 3. Running factory init with foreign HERDR_PANE_ID and unset HERDR_PANE_ID both succeed with 0 Herdr calls.
-	h := &herdrtest.Fake{}
-	t.Setenv("HERDR_PANE_ID", "w99:p99")
+	// 3. Running factory init with foreign HC_TERMINAL_ID and unset HC_TERMINAL_ID both succeed with 0 Herdr calls.
+	h := herdrtest.NewCore("one")
+	t.Setenv("HC_TERMINAL_ID", "w99:p99")
 	r1 := filepath.Join(t.TempDir(), "r-pane")
 	if code, _, stderr := runInitCLI(t, exe, h, "init", "--skill", skill, r1); code != 0 {
-		t.Fatalf("init with foreign HERDR_PANE_ID failed: code=%d stderr=%q", code, stderr)
+		t.Fatalf("init with foreign HC_TERMINAL_ID failed: code=%d stderr=%q", code, stderr)
 	}
-	t.Setenv("HERDR_PANE_ID", "")
+	t.Setenv("HC_TERMINAL_ID", "")
 	r2 := filepath.Join(t.TempDir(), "r-nopane")
 	if code, _, stderr := runInitCLI(t, exe, h, "init", "--skill", skill, r2); code != 0 {
-		t.Fatalf("init with unset HERDR_PANE_ID failed: code=%d stderr=%q", code, stderr)
+		t.Fatalf("init with unset HC_TERMINAL_ID failed: code=%d stderr=%q", code, stderr)
 	}
 	if len(h.Calls()) != 0 {
 		t.Fatalf("init should not call Herdr, got %v", h.Calls())
@@ -375,7 +375,7 @@ func TestInit_UpdateProductExitCode(t *testing.T) {
 	}
 
 	prod := filepath.Join(t.TempDir(), "prod-conflict")
-	if code, _, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--new-product", prod); code != 0 {
+	if code, _, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--new-product", prod); code != 0 {
 		t.Fatalf("--new-product failed: code=%d stderr=%q", code, stderr)
 	}
 
@@ -408,7 +408,7 @@ func TestInit_UpdateProductExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, stdout, stderr := runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	code, stdout, stderr := runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--update-product", prod)
 	if code != 1 {
 		t.Fatalf("--update-product conflict exit = %d, want 1 (stdout=%q stderr=%q)", code, stdout, stderr)
 	}
@@ -422,7 +422,7 @@ func TestInit_UpdateProductExitCode(t *testing.T) {
 	// Commit the conflicted file and re-run: STILL IN CONFLICT must also exit 1 with empty stderr.
 	gitCmd("add", ".")
 	gitCmd("commit", "-q", "-m", "commit conflict")
-	code, stdout, stderr = runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	code, stdout, stderr = runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--update-product", prod)
 	if code != 1 || stderr != "" || !strings.Contains(stdout, "STILL IN CONFLICT:") {
 		t.Fatalf("--update-product pending conflict: code=%d stderr=%q stdout=\n%s", code, stderr, stdout)
 	}
@@ -436,7 +436,7 @@ func TestInit_UpdateProductExitCode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tpl, "PLAN.md"), v1Plan, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr = runInitCLI(t, exe, &herdrtest.Fake{}, "init", "--skill", skill, "--update-product", prod)
+	code, stdout, stderr = runInitCLI(t, exe, herdrtest.NewCore("one"), "init", "--skill", skill, "--update-product", prod)
 	if code != 1 || stderr != "" || !strings.Contains(stdout, "OLDER SKILL for:") {
 		t.Fatalf("--update-product older skill: code=%d stderr=%q stdout=\n%s", code, stderr, stdout)
 	}

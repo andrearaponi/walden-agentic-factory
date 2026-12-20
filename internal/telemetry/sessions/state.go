@@ -139,7 +139,7 @@ func (a *AskEntry) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DispatchRun records [agent, digestOrNull] for one herdr agent prompt call.
+// DispatchRun records [target, digestOrNull] until the tool result is known.
 type DispatchRun struct {
 	Agent  string
 	Digest string

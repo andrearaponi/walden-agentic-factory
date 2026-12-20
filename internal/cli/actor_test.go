@@ -1,55 +1,19 @@
 package cli
 
 import (
-	"errors"
-	"os"
+	"context"
 	"testing"
 	"time"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
-func TestCommands_R1_AC1_ActorFromPane(t *testing.T) {
+func TestCommands_R1_AC1_ActorFromTerminal(t *testing.T) {
 	f := newFixture(t)
 	f.ok(pSpec, "note", "--text", "signed: wf-reviewer", "--section", "log")
 	if got := f.last().Actor; got != "wf-spec" {
 		t.Fatalf("actor %q, want wf-spec", got)
 	}
-}
-
-func TestCommands_R1_AC2_Assistant(t *testing.T) {
-	for name, prepare := range map[string]func(f *fixture) string{
-		"no pane": func(f *fixture) string { return noPane },
-		"a pane with no row and no name in Herdr": func(f *fixture) string {
-			f.herdr.List = []herdr.Agent{{PaneID: "w1:p6"}, {Name: "wf4-spec", PaneID: "w2:p1"}}
-			return "w1:p6"
-		},
-		"no state/panes.tsv": func(f *fixture) string {
-			if err := os.Remove(f.at("state", "panes.tsv")); err != nil {
-				t.Fatal(err)
-			}
-			return pSpec
-		},
-		"a Herdr that fails": func(f *fixture) string {
-			f.herdr.Err = errors.New("no server")
-			return "w1:p6"
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			f.ok(prepare(f), "note", "--text", "x")
-			if got := f.last().Actor; got != "assistant" {
-				t.Fatalf("actor %q, want assistant", got)
-			}
-		})
-	}
-}
-
-func TestCommands_R1_AC6_ForeignPane(t *testing.T) {
-	f := newFixture(t)
-	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p1"}}
-	f.refused("w9:p1", []string{"note", "--text", "x"}, "wf4-reviewer", "state/panes.tsv", "next: factory --help")
 }
 
 // heldClock is the clock of the time limits, held by the test: asked receives
@@ -91,13 +55,13 @@ func (c heldClock) pass(t *testing.T, call func() result) (result, time.Duration
 
 func TestCommands_R1_AC7_HerdrDoesNotAnswer(t *testing.T) {
 	f := newFixture(t)
-	f.herdr = &herdrtest.Fake{Silent: true}
+	f.herdr.Before = func(ctx context.Context, _ herdrtest.Request) error { <-ctx.Done(); return ctx.Err() }
 	clock := holdClock(f)
-	r, limit := clock.pass(t, func() result { return f.run("w1:p6", "note", "--text", "x") })
+	r, limit := clock.pass(t, func() result { return f.run(pSpec, "note", "--text", "x") })
 	if limit != 10*time.Second { // clock-bound
 		t.Errorf("limit %v", limit)
 	}
-	if r.code != 0 || f.last().Actor != "assistant" || f.last().Type != "note" {
+	if r.code != 1 || f.logBytes() != "" {
 		t.Fatalf("exit %d, %s; last event %+v", r.code, r.stderr, f.last())
 	}
 }

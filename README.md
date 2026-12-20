@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/andrearaponi/walden-agentic-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/andrearaponi/walden-agentic-factory/actions/workflows/tests.yml)
 
-Walden Agentic Factory is a skill for a coding agent. With it, the agent sets up and runs a factory. A factory is a team of coding agents on [Herdr](https://herdr.dev), each in its own pane with one role. The team takes a list of work items from [Walden](https://github.com/andrearaponi/walden) specifications to pull requests that were reviewed, integrated, and tested together.
+Walden Agentic Factory is a skill for a coding agent. With it, the agent sets up and runs a factory. A factory is a team of coding agents on [Herdr Core](https://github.com/herdrdev/herdr-core), each in its own persistent terminal with one role. The team takes a list of work items from [Walden](https://github.com/andrearaponi/walden) specifications to pull requests that were reviewed, integrated, and tested together.
 
 You are the operator. You set the goal, you answer the decisions that are yours, and you merge. The agent you talk to is your assistant. It interviews you, starts the team, reports to you, and takes every step that needs your OK.
 
@@ -15,14 +15,14 @@ This page is for the operator. [SKILL.md](SKILL.md) is what the assistant reads.
 To have your coding agent install everything, give this prompt to pi or to Claude Code, the two CLIs that a factory runs on.
 
 ```text
-Install the Walden Agentic Factory skill on this machine, with what a factory needs: Herdr, the walden CLI, three more skills, and Herdr's integration for the agent CLI that you are.
+Install the Walden Agentic Factory skill on this machine. Check Herdr Core (hc), the walden CLI, the three required skills, and the status support of the agent CLI.
 
 1. Check that git, python3, go and npx run. If one is missing, stop and tell me: install none of them yourself.
 2. Read "Before you start" and "Getting started" in the README of https://github.com/andrearaponi/walden-agentic-factory (fetch it directly or clone it if you need to read it locally).
 3. Check what "Check what you need" and "Install the skill" list. Make the list of what is missing, each with the exact command that installs it, including npx skills add andrearaponi/walden-agentic-factory --global --agent <your-cli> --yes (where <your-cli> is pi or claude-code, matching the CLI that you are) and the matching npx skills add commands for the three required skills. Show me the list and wait for my OK. Run no command that needs sudo: give it to me, and wait until I say that it is done.
 4. After my OK, install everything on the list. If a command refuses, change nothing and tell me what it said.
-5. Check it: ~/.agents/skills/walden-agentic-factory/SKILL.md exists with its version, and ~/.agents/skills/walden-agentic-factory/tests/run.sh ends with the line tests: all green. That takes about a minute.
-6. Start no factory, no agent and no Herdr session. End with what you installed, what is still missing, what "Before you start" says a factory can do on my machine, and how "Start a round" says I begin.
+5. Check it: ~/.agents/skills/walden-agentic-factory/SKILL.md exists with its version, and ~/.agents/skills/walden-agentic-factory/tests/run.sh ends with the line tests: all green. Allow time for the Go and shell checks.
+6. Start no factory, no agent and no Core server. End with what you installed, what is still missing, what "Before you start" says a factory can do on my machine, and how "Start a round" says I begin.
 ```
 
 The agent installs nothing that [Getting started](#getting-started) does not list, and nothing of it before you have seen the list. [Before you start](#before-you-start) is still yours to read.
@@ -56,7 +56,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 | --- | --- |
 | Operator, you | sets the goal, answers the reserved decisions, merges |
 | Assistant, the session you talk to | the interview and the plan, the setup, the status reports, carrying your answers, scaling the team, every step that needs your OK, the retrospective |
-| Orchestrator | prepares each item, hands the work out through Herdr, keeps the board, raises your decisions |
+| Orchestrator | prepares each item, hands the work out on the board, keeps the board, raises your decisions |
 | Spec | writes the Walden requirements, the design with its testability matrix, and the tasks |
 | Implementer, one or more | executes the approved tasks with their proofs, and commits locally |
 | Reviewer | reads each specification critically before its approval and before any code, reviews the code, and checks the merge resolutions |
@@ -74,7 +74,7 @@ flowchart TB
         OP <-->|"decisions & OK"| AS
     end
 
-    subgraph Factory["Herdr factory team (per item, in parallel worktrees)"]
+    subgraph Factory["Herdr Core team (per item, in parallel worktrees)"]
         OR["Orchestrator<br/>worktrees · board · dispatch"]
         SP["Spec<br/>Walden requirements, design & tasks"]
         RV["Reviewer<br/>round 0 critical reading · code review"]
@@ -108,7 +108,7 @@ flowchart TB
     AS --> RT
 ```
 
-The orchestrator prepares the worktrees and the board file of each item, hands the work out through Herdr, and keeps the board.
+The orchestrator prepares the worktrees and the board file of each item, hands the work out with `bin/factory assign`, and keeps the board.
 
 1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It runs every proof once.
 2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
@@ -126,22 +126,22 @@ Ready items are merged in a local integration branch and tested together. They l
 
 - `git` and `bash`.
 - [Go](https://go.dev/doc/install), the version that `go.mod` names or later. It builds the `factory` command of the skill from its source. The command has no dependency outside the standard library of Go.
-- Herdr, and a pane inside it when you start a round. The factory needs panes that it can prompt and read. The [install page of Herdr](https://herdr.dev/tui/docs/install/) has the commands.
+- [Herdr Core](https://github.com/herdrdev/herdr-core#install). Check `hc --version` and read `hc --skill`. The factory uses generation 1 of the public API through `hc connect`. The reference version is 0.1.23. You need neither the old TUI nor a graphical app.
 - The `walden` CLI, version 0.16.1 or later: the check before a delivery uses `walden release check`. The [README of Walden](https://github.com/andrearaponi/walden#install) says how to install it.
-- An agent CLI: [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), or both in one team. `herdr integration status` shows whether Herdr's integration is installed for each kind, `pi` and `claude` among them. `herdr integration install <kind>` installs one, and changes the settings of that CLI.
-- Three more skills where that CLI finds them: `walden` and `walden-testability` for the agents, and `herdr` for the orchestrator.
+- [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), or both. Check that each interactive CLI reports its own status through OSC 7501. Check the installed versions, not a paid model run. See [The agent CLIs](references/agent-clis.md).
+- Three more skills where that CLI finds them: `walden` and `walden-testability` for the agents, and `herdr-core` for the orchestrator.
 
 The three skills install with the [Skills CLI](https://skills.sh), which needs Node.js for `npx`. Install them for your user, with `--global`, and not for one project. The agents start in the factory folder, which is outside every repository.
 
 ```bash
 npx skills add andrearaponi/walden --skill walden --global
 npx skills add andrearaponi/walden --skill walden-testability --global
-npx skills add herdrdev/herdr --skill herdr --global
+npx skills add herdrdev/herdr-core --skill herdr-core --global
 ```
 
 The CLI asks what these commands do not say. `--agent <name>` says which CLI gets the skills, `pi` or `claude-code`, and `--yes` skips the confirmations. An agent that installs for you adds `--yes`: without it the command waits for an answer that nobody gives.
 
-The assistant checks Herdr, `walden`, and `git` before it asks you anything.
+The assistant checks `hc`, `walden`, and `git` before the interview. Core can start when a command first needs live terminal data. A plain shell preview does not contact it.
 
 ### 2. Install the skill
 
@@ -165,24 +165,41 @@ The script copies the three committed parts of the skill (`SKILL.md`, `assets/`,
 
 `main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.9.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
+**Existing rounds.** Finish a TUI round with its original `bin/factory`. An active or unreadable `state/panes.tsv` prevents a binary refresh and worktree removal. Do not delete that file to force an upgrade. Review changes to existing product roles and team rows with `scripts/factory init --update-product <product-dir>` before making a new round.
+
 A factory keeps the scripts it was created with. To give an existing factory the binary and scripts of the installed skill, run `~/.agents/skills/walden-agentic-factory/scripts/factory init <factory-dir> --update-scripts`. The command refreshes `bin/`, `bin/factory` among it, and overwrites nothing else. During a round it is a change of the process, so it is your decision.
 
 ### 3. Start a round
 
-1. Open your agent CLI in a pane of Herdr. This session is your assistant.
+1. Open your assistant in a shell or an ordinary local Core terminal. Keep the same Core selection for the whole round.
 2. Say what you want done, in your own words and in your language. For example: "Set up the factory for issues 12 to 20 of ~/dev/app." In Claude Code, `/walden-agentic-factory` loads the skill by its name.
 3. Answer the interview. The assistant first asks what to work on and in which repositories. It then reads the repositories and the machine, and changes nothing. It walks through four focused rounds: the goal, the work, the team (explicitly confirming harness/CLI, model, reasoning effort, and extra skills per role), and the rules of engagement. Every question has a recommended answer.
-4. Choose the names. The agents get a short prefix, because agent names are unique in a Herdr session: `<prefix>-orchestrator`, `<prefix>-spec`, and so on.
+4. Choose the names. The agents get a short prefix, because agent names are unique on the selected Core: `<prefix>-orchestrator`, `<prefix>-spec`, and so on.
 5. Read the plan. It fits on one screen: the goal and what "done" means, the items, the full team table (agent, role, CLI, model, effort, skills) with its likely cost, what the agents never do, and the decisions that come back to you.
 6. Give the OK. The assistant starts no agent before it. From that moment the round costs money.
 
-The assistant writes the plan in a factory folder that it creates outside every repository. From the second round of a product the interview is shorter: [the factory of the product](#the-factory-of-a-product) has the plan, the team and the lessons of its rounds. After your OK it starts the team in a new Herdr tab. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.
+The assistant writes the plan in a factory folder that it creates outside every repository. From the second round of a product the interview is shorter: [the factory of the product](#the-factory-of-a-product) has the plan, the team and the lessons of its rounds. After your OK it starts the team in persistent terminals. It talks to you in your language. Specifications, code, commits, and pull requests follow each repository.
 
 When agents run on Claude Code, do three things before the OK:
 
-- Start `claude` once in the factory folder and accept the trust dialog. An agent that meets that dialog waits in its pane.
+- Start `claude` once in the factory folder and accept the trust dialog. An agent that meets that dialog waits in its terminal.
 - Read `/usage` with the assistant. A subscription has a limit per session of five hours and a limit per week, and your own sessions spend the same ones. With six agents on one account, a session filled in about two hours.
 - Decide the permission mode. The row of the template starts each agent with `--permission-mode auto`, because an agent that asks before every command stops the factory. In that mode a classifier lets ordinary actions through and refuses the risky ones. [The agent CLIs](references/agent-clis.md) says what each option of the row is for.
+
+### 4. Check and run the team
+
+Run the commands in the round folder. Start with `bin/factory agents up --dry-run`. It checks arguments, roles and skills. In a plain shell it marks names as unchecked. Inside Core the preview checks live names too. Resolve any conflict and get the operator's OK before the live start.
+
+```bash
+bin/factory agents up
+bin/factory agents list
+bin/factory agents send orchestrator --text 'Read PLAN.md and start.'
+bin/factory agents read reviewer
+```
+
+Each worker must report `idle` or `done` within 180 seconds. An open terminal alone does not mean the worker is ready. If startup fails, inspect the list and the worker's screen. Never retry an uncertain send or launch blindly. A person can watch a verified local address with `hc attach --observe <address>` on the same Core. Do not answer a worker's dialog for them.
+
+Use `bin/factory agents remove <name>` for a worker that has finished. Closing the round stops its watcher, not Core or its workers. See [Running the round](references/running.md) for recovery, hold and resume.
 
 ## Your part in a round
 
@@ -198,7 +215,7 @@ A question that the interview leaves open comes back during the round as a block
 
 ### While the round runs
 
-The team works by itself. A blocking question reaches you at once, as a Herdr notification with the name of the round in its title. Each question comes with its options, the one that the assistant recommends, and who waits behind it.
+The team works by itself. A blocking question for you triggers one local alert with the round and question number. The watcher reminds you separately if it stays open. Each question comes with its options, the one that the assistant recommends, and who waits behind it.
 
 Ask the assistant for everything else:
 
@@ -208,18 +225,18 @@ Ask the assistant for everything else:
 | "35 A, 36 b" | One line answers several questions. The assistant carries the answers to the orchestrator. |
 | "Add another implementer" | The assistant starts one more agent with `bin/factory agents add`. It pays when three or more items have an approved specification and nobody to implement them. It is a cost, so the decision is yours. |
 | "I am leaving for the night" | The assistant lists the decisions that the next hours will need, so that you take them now. |
-| "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. After that you can close the panes or stop Herdr. |
+| "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. Only then can you remove the workers. Leave Core running. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
 
-To look yourself, run `bin/factory status` in the factory folder, from a pane of Herdr. `bin/factory view --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/factory status --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+To look yourself, run `bin/factory status` in the factory folder. `bin/factory view --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/factory status --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
 
 One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
 
 Some things look like a problem and are not:
 
-- **A pane that asks for an approval.** An agent on Claude Code stops when Claude Code cannot check a command. You do not have to answer. The approval declines by itself after two minutes, and the agent goes on another way. A dialog that stays is a question for you, and the assistant brings it to you.
+- **A terminal that asks for an approval.** An agent on Claude Code stops when Claude Code cannot check a command. You do not have to answer. The approval declines by itself after two minutes, and the agent goes on another way. A dialog that stays is a question for you, and the assistant brings it to you.
 - **Every agent stopped at once.** The account reached the usage limit of its session. The workers go on by themselves at the reset, and the assistant prompts the orchestrator when it does not.
-- **An agent that works for a long time.** Long suites are normal. The assistant reads the pane before anyone interrupts.
+- **An agent that works for a long time.** Long suites are normal. The assistant reads the terminal before anyone interrupts.
 
 To change the process during a round, tell the assistant. It updates `PLAN.md`, tells the orchestrator, and has the change logged for the retrospective.
 
@@ -278,7 +295,7 @@ It is the work folder of one round. `scripts/factory init <factory-dir> --produc
 | --- | --- |
 | `PLAN.md` | the contract of the round. Every agent reads it before its first item |
 | `team.tsv` | one row per agent: its role, its CLI, its model, and the skills it may use |
-| `factory.env` | the name of the round, the branch prefix, the label of the tab, and the prefix of the agent names |
+| `factory.env` | the name of the round, the branch prefix, and the prefix of the agent names |
 | `board/events.jsonl` | the state of the round, one event per line, written only by `bin/factory` |
 | `board/STATUS.md` | the state of every item, your decisions, the questions that wait on you, and the log: written from the events |
 | `board/<item>-<feature>.md` | one file per item, with a section for each phase: written from the events |
@@ -294,13 +311,13 @@ It is the work folder of one round. `scripts/factory init <factory-dir> --produc
 
 ## Several factories on one machine
 
-Each factory has its own folder, its own Herdr tab, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds. The calls that wait for a lock get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn.
+Each factory has its own folder, its own launch register, and its own agent names. The factories share the machine: its cores, its disk, and the locks of the resources that exist once. A run of one factory waits for the lock that another factory holds. The calls that wait for a lock get it first come, first served. A call that asks again after a release goes behind the calls already waiting, and a waiting call that has ended loses its turn.
 
 One page shows them all. Name the other folders after the command, `bin/factory view --open <factory-dir> <factory-dir>`, or run the binary of the installed skill with every folder: `~/.agents/skills/walden-agentic-factory/scripts/factory view --open <factory-dir> <factory-dir>`. It reads each folder from its log without changing anything there.
 
 ## Telemetry
 
-A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the panes: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts `bin/factory serve` detached with telemetry export enabled (`bin/factory agents up` always starts `bin/factory serve` for operator watches, `bin/factory close` stops it in both cases, and `bin/factory telemetry daemon` remains available for standalone export without watches). `bin/factory telemetry` uses only the Go standard library, works with any collector that speaks OTLP/HTTP JSON, needs no external package, and costs nothing while it is off.
+A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the terminals: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts `bin/factory serve` detached with telemetry export enabled (`bin/factory agents up` always starts `bin/factory serve` for operator watches, `bin/factory close` stops it in both cases, and `bin/factory telemetry daemon` remains available for standalone export without watches). `bin/factory telemetry` uses only the Go standard library, works with any collector that speaks OTLP/HTTP JSON, needs no external package, and costs nothing while it is off.
 
 `FACTORY_OTEL_CAPTURE` chooses what leaves the machine. `metadata`, the default, sends names, times, numbers and identifiers. `full` also sends prompts, completions, tool calls, the first line of each commit message and the texts of the boards. In both, a secret becomes `[REDACTED]`, the folder of the factory becomes `<factory>`, your home folder becomes `~`, and the folder of any user under `/home/` or `/Users/` becomes `<user>`, as does your user name where it is a whole word of 3 characters or more. Long texts are cut: the arguments and the result of a tool call at 4 KB, the thinking at 2 KB, every other text at 64 KB. A collector that is not on your machine, and `full`, are your decisions: the assistant asks before it uses either. [Running the round](references/running.md), section 11, has every setting and every name that is exported.
 
@@ -321,7 +338,7 @@ The documents of the skill are written for the assistant. They are also the full
 
 ## What no round has tried yet
 
-Most rules of the skill come from rounds that ran, and [the lessons](references/lessons.md) keep their evidence. The lessons also mark each rule that no round has judged yet. Rounds have run on pi alone, on Claude Code alone, and on both in one team.
+Most rules of the skill come from rounds that ran, and [the lessons](references/lessons.md) keep their evidence. The lessons also mark each rule that no round has judged yet. Earlier rounds used the TUI with pi alone, Claude Code alone, and both in one team. The Core migration uses simulated workers for its end-to-end checks.
 
 No round has tried these yet:
 
@@ -330,7 +347,7 @@ No round has tried these yet:
 - Several factories running active rounds at the same time on one machine. The names and the locks are made for it.
 - Two spec writers in one round.
 - An agent CLI other than pi and Claude Code. [The agent CLIs](references/agent-clis.md) says what to find out first.
-- A round on Linux. The checks of this repository pass on Ubuntu and macOS, and every round so far has run on macOS.
+- A round on Linux. CI targets Ubuntu and macOS. Every live round so far has run on macOS.
 
 Section 10 of the lessons has the whole list.
 

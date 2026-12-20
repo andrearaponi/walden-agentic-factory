@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 	"github.com/andrearaponi/walden-agentic-factory/internal/wait"
 )
@@ -81,28 +82,11 @@ func waitFor(c *Context) error {
 	age, _ := c.number("question-age", 30, 1440)
 	config.Stall, config.QuestionAge = time.Duration(stall)*time.Minute, time.Duration(age)*time.Minute
 
-	panes := map[string]string{}
-	rows, err := c.rows("state", "panes.tsv")
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if len(row) < 2 || row[0] == "" {
-			continue
-		}
-		panes[row[0]] = row[1]
-		if watches && row[0] != config.Actor {
-			config.Watched = append(config.Watched, row[0])
-		}
-	}
-	team, err := c.team()
-	if err != nil {
-		return err
-	}
-	for _, m := range team {
-		if m.role == wait.Orchestrator {
-			config.Orchestrator = m.name
-			break
+	var reg *roundpkg.Register
+	if watches {
+		reg, err = c.waitTeam(&config)
+		if err != nil {
+			fmt.Fprintf(c.Env.Stderr, "factory: warning: cannot watch Core workers: %v\n", err)
 		}
 	}
 
@@ -116,7 +100,8 @@ func waitFor(c *Context) error {
 	}
 	err = wait.Run(context.Background(), config, wait.Deps{
 		Now: c.Env.Now, After: c.Env.After, Herdr: c.Env.Herdr, Store: c.store(),
-		Log: &eventlog.Log{Dir: c.Factory}, Closing: view.ClosingLine, Panes: panes,
+		Register: reg,
+		Log:      &eventlog.Log{Dir: c.Factory}, Closing: view.ClosingLine,
 		Stdout: c.Env.Stdout, Stderr: c.Env.Stderr, Signals: signals, Zone: c.zone(),
 	})
 
@@ -137,4 +122,34 @@ func waitFor(c *Context) error {
 		return cursorError(cursor)
 	}
 	return err
+}
+
+// A wait follows the other ready launches at entry. Unlike serve it never
+// starts following a replacement just because the new worker has the same name.
+func (c *Context) waitTeam(config *wait.Config) (*roundpkg.Register, error) {
+	f, err := roundpkg.Open(c.Factory)
+	if err != nil {
+		return nil, err
+	}
+	r, err := f.Terminals()
+	if err != nil || r == nil {
+		return nil, err
+	}
+	if c.coreID != "" && r.CoreID != c.coreID {
+		return nil, errors.New("round belongs to a different Core")
+	}
+	team, err := f.Team()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range team {
+		if m.Name == config.Actor || !r.ReadyMember(m) {
+			continue
+		}
+		config.Watched = append(config.Watched, m.Name)
+		if m.Role == wait.Orchestrator && config.Orchestrator == "" {
+			config.Orchestrator = m.Name
+		}
+	}
+	return r, nil
 }

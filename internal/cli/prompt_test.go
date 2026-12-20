@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"reflect"
@@ -12,14 +13,23 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
-func sent(method string, args ...string) herdrtest.Call {
-	return herdrtest.Call{Method: method, Args: args}
-}
+type expectedInput struct{ agent, text string }
 
-func wantSent(t *testing.T, f *fixture, want ...herdrtest.Call) {
+func sent(agent, text string) expectedInput { return expectedInput{agent, text} }
+func wantSent(t *testing.T, f *fixture, want ...expectedInput) {
 	t.Helper()
-	if got := f.herdr.Sent(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("sent %q\nwant %q", got, want)
+	var got []expectedInput
+	for _, q := range f.herdr.Accepted() {
+		name := ""
+		for n, l := range f.rig.Register.Members {
+			if l.Address == q.Address {
+				name = n
+			}
+		}
+		got = append(got, expectedInput{name, q.Text})
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sent %+v, want %+v", got, want)
 	}
 }
 
@@ -27,13 +37,13 @@ func TestCommands_R10_AC1_PromptOfAnAssignment(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
 	f.ok(pOrch, args("assign A --to wf-reviewer --step round0 --on design")...)
-	wantSent(t, f, sent("agent prompt", "wf-reviewer",
+	wantSent(t, f, sent("wf-reviewer",
 		"factory: A round0 is assigned to you by wf-orchestrator. Read it with: factory show A"))
 
 	f.worktree("walden-factory", "_integration")
-	f.herdr = &herdrtest.Fake{}
+	f.herdr.ResetCalls()
 	f.ok(pOrch, args("assign --to wf-tester --step test")...)
-	wantSent(t, f, sent("agent prompt", "wf-tester",
+	wantSent(t, f, sent("wf-tester",
 		"factory: test test is assigned to you by wf-orchestrator. Read it with: factory show --step test"))
 }
 
@@ -41,7 +51,7 @@ func TestCommands_R10_AC1_VerifyPrompt(t *testing.T) {
 	f := newFixture(t)
 	f.worktree("walden-factory", "_integration")
 	f.ok(pOrch, args("assign --to wf-implementer --step verify")...)
-	wantSent(t, f, sent("agent prompt", "wf-implementer",
+	wantSent(t, f, sent("wf-implementer",
 		"factory: verify verify is assigned to you by wf-orchestrator. Read it with: factory show --step verify"))
 }
 
@@ -51,17 +61,21 @@ func TestCommands_R10_AC5_AfterTheLockIsReleased(t *testing.T) {
 	var locked error
 	var seen []string
 	calls := 0
-	f.herdr = &herdrtest.Fake{OnCall: func(herdrtest.Call) {
+	f.herdr.Before = func(_ context.Context, q herdrtest.Request) error {
+		if q.Method != "terminal.send" {
+			return nil
+		}
 		calls++
 		lock, err := os.OpenFile(f.at("state", "events.lock"), os.O_WRONLY, 0)
 		if err != nil {
 			locked = err
-			return
+			return err
 		}
 		defer lock.Close()
 		locked = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		seen = f.types(0)
-	}}
+		return nil
+	}
 	f.ok(pOrch, args("assign A --to wf-spec --step design")...)
 	if calls != 1 || locked != nil {
 		t.Fatalf("%d calls; the lock: %v", calls, locked)
@@ -84,20 +98,38 @@ func TestCommands_R10_AC7_HerdrCannotSend(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			f.itemA()
-			f.herdr = &herdrtest.Fake{Err: err}
+			f.herdr.Before = func(_ context.Context, q herdrtest.Request) error {
+				if q.Method == "terminal.send" {
+					return err
+				}
+				return nil
+			}
 			check(t, f, f.run(pOrch, call...))
 		})
 	}
 	t.Run("it never answers", func(t *testing.T) {
 		f := newFixture(t)
 		f.itemA()
-		f.herdr = &herdrtest.Fake{Silent: true}
-		clock := holdClock(f)
-		r, limit := clock.pass(t, func() result { return f.run(pOrch, call...) })
-		if limit != 10*time.Second { // clock-bound
-			t.Errorf("limit %v", limit)
+		atSend := make(chan struct{})
+		f.herdr.Before = func(ctx context.Context, q herdrtest.Request) error {
+			if q.Method == "terminal.send" {
+				close(atSend)
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
 		}
-		check(t, f, r)
+		clock := holdClock(f)
+		done := make(chan result, 1)
+		go func() { done <- f.run(pOrch, call...) }()
+		<-atSend
+		for i := 0; i < 2; i++ {
+			if d := <-clock.asked; d != 10*time.Second { // clock-bound
+				t.Fatalf("limit %v", d)
+			}
+		}
+		clock.fire <- time.Time{}
+		check(t, f, <-done)
 	})
 }
 
@@ -106,7 +138,7 @@ func TestCommands_R10_AC8_NoPromptToOneself(t *testing.T) {
 	f.addItem("C", "board-views", "board-views", "walden-factory")
 	f.ok(pOrch, args("assign C --to wf-orchestrator --step preparation")...)
 	wantType(t, f, "item.assigned")
-	if got := f.herdr.Calls(); len(got) != 0 {
+	if got := f.herdr.Calls(); len(got) != 2 || got[1].Method != "terminal.get" || got[1].Address != pOrch {
 		t.Fatalf("calls %v", got)
 	}
 }

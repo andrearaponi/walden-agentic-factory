@@ -18,6 +18,10 @@ copy() {
   fi
   # The page for the operator, the files that it links to, and the script that installs the
   # skill: a tree older than them has none. cp -p keeps the script executable.
+  if [ -d "$SKILL/.agents/skills/verify-factory" ]; then
+    mkdir -p "$TREE/.agents/skills"
+    cp -R "$SKILL/.agents/skills/verify-factory" "$TREE/.agents/skills/"
+  fi
   local f
   for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md install.sh; do
     if [ -f "$SKILL/$f" ]; then cp -p "$SKILL/$f" "$TREE/"; fi

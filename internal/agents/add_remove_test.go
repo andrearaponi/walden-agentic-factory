@@ -5,15 +5,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 func TestAgents_R1_AC2_TeamParsingAndCommentPreservation(t *testing.T) {
@@ -92,7 +90,14 @@ func TestAgents_R4_AC1_AgentPrefixResolution(t *testing.T) {
 			t.Fatalf("Up: %v", err)
 		}
 		// Lose implementer2 and revive using unprefixed name.
-		fx.fake.Lose("t-implementer2")
+		session, err := fx.fake.Open(context.Background(), herdr.OpenOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := session.Kill(context.Background(), "t3"); err != nil {
+			t.Fatal(err)
+		}
+		session.Close()
 		if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "implementer2", "", false); err != nil {
 			t.Fatalf("Add implementer2: %v", err)
 		}
@@ -129,7 +134,7 @@ func TestAgents_R4_AC1_AgentPrefixResolution(t *testing.T) {
 		if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "spec", "orch", false); err != nil {
 			t.Fatalf("Add spec: %v", err)
 		}
-		panes, _ := LoadPanes(fx.dir)
+		panes := registered(t, fx.dir).Members
 		if _, ok := panes["spec"]; !ok {
 			t.Fatalf("expected verbatim 'spec' in panes: %+v", panes)
 		}
@@ -150,7 +155,7 @@ func TestAgents_R4_AC2_AddExistingDisabledAndCloneRows(t *testing.T) {
 	if err := Add(context.Background(), fx.opts(&out, &bytes.Buffer{}), "usage", "implementer", true); err != nil {
 		t.Fatalf("Add usage --dry-run: %v", err)
 	}
-	if !strings.Contains(out.String(), "--kind claude") || !strings.Contains(out.String(), "roles/monitor.md") {
+	if !strings.Contains(out.String(), "claude --") || !strings.Contains(out.String(), "roles/monitor.md") {
 		t.Fatalf("expected existing #off claude monitor row, got:\n%s", out.String())
 	}
 
@@ -243,60 +248,28 @@ func TestAgents_R4_AC3_AddRefusalsPreserveDiskAndHerdr(t *testing.T) {
 			t.Fatalf("already-running err = %v", err)
 		}
 		for _, c := range fx.fake.Calls()[callsBefore:] {
-			if c.Method == "pane split" || c.Method == "tab create" || c.Method == "agent start" {
+			if c.Method != "hello" && c.Method != "terminal.list" {
 				t.Fatalf("unexpected mutating Herdr call: %+v", c)
 			}
 		}
 		// Foreign clash.
-		fp := fx.fake.AddStranger("t-spec2", "idle")
+		fx.fake.Set(herdr.Terminal{Name: "t-spec2", Status: "idle", Address: "t8", State: "live"})
 		err = Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-spec2", "t-spec", false)
-		if err == nil || !strings.Contains(err.Error(), "t-spec2 in pane "+fp) {
+		if err == nil || !strings.Contains(err.Error(), "t-spec2 is in use by another terminal t8") {
 			t.Fatalf("foreign clash err = %v", err)
 		}
 		assertFileEqual(t, filepath.Join(fx.dir, "team.tsv"), teamText)
 	})
 }
 
-func TestAgents_R4_AC4_AddDryRun(t *testing.T) {
-	for _, in := range []bool{false, true} {
-		fx := newTestFixture(t)
-		if in {
-			t.Setenv("HERDR_ENV", "1")
-		}
-		fx.writeEnv(t, "AGENT_PREFIX=t-\n")
-		teamText := "t-implementer\timplementer\tpi\tall\t--append-system-prompt {role_file}\n" +
-			"#off t-usage\tmonitor\tclaude\tall\t--append-system-prompt-file {role_file}\n"
-		fx.writeTeam(t, teamText)
-
-		var out bytes.Buffer
-		if err := Add(context.Background(), fx.opts(&out, &bytes.Buffer{}), "usage", "", true); err != nil {
-			t.Fatalf("in=%v add usage --dry-run: %v", in, err)
-		}
-		if !strings.HasPrefix(out.String(), "would split the largest pane of the factory and run:\n  herdr agent start t-usage ") {
-			t.Fatalf("unexpected dry-run stdout:\n%s", out.String())
-		}
-		out.Reset()
-		if err := Add(context.Background(), fx.opts(&out, &bytes.Buffer{}), "implementer3", "implementer", true); err != nil {
-			t.Fatalf("in=%v add implementer3 --dry-run: %v", in, err)
-		}
-		if !strings.Contains(out.String(), "herdr agent start t-implementer3 ") {
-			t.Fatalf("unexpected clone dry-run stdout:\n%s", out.String())
-		}
-		assertFileEqual(t, filepath.Join(fx.dir, "team.tsv"), teamText)
-		if _, err := os.Stat(filepath.Join(fx.dir, "state")); err == nil {
-			t.Fatal("dry-run should not create state/")
-		}
-	}
-}
-
 func TestAgents_R4_AC5_LiveAddBehaviorAndFailurePreservesTeam(t *testing.T) {
-	t.Run("outside Herdr refused", func(t *testing.T) {
+	t.Run("plain shell accepted", func(t *testing.T) {
 		fx := newTestFixture(t)
 		t.Setenv("HERDR_ENV", "")
 		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
 		err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", "", false)
-		if err == nil || !strings.Contains(err.Error(), "HERDR_ENV") {
-			t.Fatalf("err = %v, want HERDR_ENV refusal", err)
+		if err != nil || len(registered(t, fx.dir).Members) != 1 {
+			t.Fatalf("err = %v, want one owned launch", err)
 		}
 	})
 
@@ -323,21 +296,27 @@ func TestAgents_R4_AC5_LiveAddBehaviorAndFailurePreservesTeam(t *testing.T) {
 			t.Fatalf("Add missing started line:\n%s", out.String())
 		}
 
-		// Clone t-impl2 --like t-impl and verify panes.tsv saved before agent start.
-		sawPaneBeforeStart := false
-		fx.fake.OnCall = func(c herdrtest.Call) {
-			if c.Method == "agent start" && len(c.Args) > 0 && c.Args[0] == "t-impl2" {
-				panes, _ := LoadPanes(fx.dir)
-				if rec, ok := panes["t-impl2"]; ok && rec.Pane != "" && rec.Tab != "" {
-					sawPaneBeforeStart = true
+		// Reservation must be durable before the request.
+		sawReservation := false
+		fx.fake.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == "terminal.run" && q.Run.Name == "t-impl2" {
+				f, err := round.Open(fx.dir)
+				if err != nil {
+					return err
 				}
+				reg, err := f.Terminals()
+				if err != nil {
+					return err
+				}
+				sawReservation = reg != nil && reg.Members["t-impl2"].Phase == round.Reserved && reg.Members["t-impl2"].ID == q.Run.LaunchID
 			}
+			return nil
 		}
 		if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-impl2", "t-impl", false); err != nil {
 			t.Fatalf("Add t-impl2: %v", err)
 		}
-		if !sawPaneBeforeStart {
-			t.Fatal("state/panes.tsv was not saved before agent start")
+		if !sawReservation {
+			t.Fatal("reservation was not saved before terminal.run")
 		}
 		raw, _ := os.ReadFile(filepath.Join(fx.dir, "team.tsv"))
 		if !strings.HasSuffix(string(raw), "t-impl2\timplementer\tpi\twalden\t--append-system-prompt {role_file}\n") {
@@ -356,273 +335,16 @@ func TestAgents_R4_AC5_LiveAddBehaviorAndFailurePreservesTeam(t *testing.T) {
 		if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
 			t.Fatalf("Up: %v", err)
 		}
-		clk := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
-		fx.fake.StartFunc = func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
-			return errors.New("start refused")
+		fx.fake.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == "terminal.run" {
+				return errors.New("start refused")
+			}
+			return nil
 		}
-		opts := fx.opts(&bytes.Buffer{}, &bytes.Buffer{})
-		opts.Now = clk.Now
-		opts.After = clk.After
-
-		done := make(chan error, 1)
-		go func() { done <- Add(context.Background(), opts, "t-spec", "t-orch", false) }()
-		for i := 0; i < 3; i++ {
-			clk.BlockUntil(1)
-			clk.Advance(3 * time.Second) // clock-bound
-		}
-		if err := <-done; err == nil {
+		if err := Add(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-spec", "t-orch", false); err == nil {
 			t.Fatal("expected start failure")
 		}
 		assertFileEqual(t, filepath.Join(fx.dir, "team.tsv"), teamText)
-	})
-}
-
-func TestAgents_R4_AC6_RemovePreCheckRefusals(t *testing.T) {
-	t.Run("outside Herdr", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		_ = SavePanes(fx.dir, map[string]PaneRecord{"t-orch": {Pane: "p1", Tab: "t1"}})
-		err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-		if err == nil || !strings.Contains(err.Error(), "HERDR_ENV") {
-			t.Fatalf("err = %v", err)
-		}
-	})
-
-	t.Run("unrecorded agent name", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-		if err == nil || !strings.Contains(err.Error(), "state/panes.tsv") {
-			t.Fatalf("err = %v", err)
-		}
-		if len(fx.fake.Calls()) != 0 {
-			t.Fatalf("expected 0 Herdr calls, got %+v", fx.fake.Calls())
-		}
-	})
-
-	t.Run("missing or malformed team.tsv refused before closing pane", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		_ = SavePanes(fx.dir, map[string]PaneRecord{"t-orch": {Pane: "p1", Tab: "t1"}})
-		err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-		if err == nil || !strings.Contains(err.Error(), "team.tsv") {
-			t.Fatalf("missing team.tsv err = %v", err)
-		}
-		fx.writeTeam(t, "broken-row\n")
-		err = Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-		if err == nil || !strings.Contains(err.Error(), "line 1") {
-			t.Fatalf("malformed team.tsv err = %v", err)
-		}
-		if len(fx.fake.Calls()) != 0 {
-			t.Fatalf("expected 0 Herdr calls, got %+v", fx.fake.Calls())
-		}
-	})
-
-	t.Run("working agent refused without --force", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		teamText := "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"
-		fx.writeTeam(t, teamText)
-		_ = SavePanes(fx.dir, map[string]PaneRecord{"t-orch": {Pane: "p1", Tab: "t1"}})
-		fx.fake.List = []herdr.Agent{{Name: "t-orch", PaneID: "p1", Status: "working"}}
-
-		err := Remove(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), "t-orch", false)
-		if err == nil || !strings.Contains(err.Error(), "working") || !strings.Contains(err.Error(), "--force") {
-			t.Fatalf("err = %v", err)
-		}
-		for _, c := range fx.fake.Calls() {
-			if c.Method == "pane close" {
-				t.Fatalf("must not close pane of working agent: %+v", c)
-			}
-		}
-		assertFileEqual(t, filepath.Join(fx.dir, "team.tsv"), teamText)
-		panes, _ := LoadPanes(fx.dir)
-		if _, ok := panes["t-orch"]; !ok {
-			t.Fatal("panes.tsv should still contain t-orch")
-		}
-	})
-}
-
-func TestAgents_R4_AC7_RemoveIdleAndForceWorking(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status string
-		force  bool
-	}{
-		{"idle without force", "idle", false},
-		{"working with force", "working", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fx := newTestFixture(t)
-			t.Setenv("HERDR_ENV", "1")
-			fx.writeEnv(t, "AGENT_PREFIX=t-\n")
-			fx.writeTeam(t, "t-impl\timplementer\tpi\tall\t--append-system-prompt {role_file}\n")
-			if err := Up(context.Background(), fx.opts(&bytes.Buffer{}, &bytes.Buffer{}), false); err != nil {
-				t.Fatalf("Up: %v", err)
-			}
-			for i := range fx.fake.List {
-				if fx.fake.List[i].Name == "t-impl" {
-					fx.fake.List[i].Status = tc.status
-				}
-			}
-
-			var out, errBuf bytes.Buffer
-			if err := Remove(context.Background(), fx.opts(&out, &errBuf), "impl", tc.force); err != nil {
-				t.Fatalf("Remove: %v", err)
-			}
-			closed := false
-			for _, c := range fx.fake.Calls() {
-				if c.Method == "pane close" {
-					closed = true
-				}
-			}
-			if !closed {
-				t.Fatal("expected pane close call")
-			}
-			panes, _ := LoadPanes(fx.dir)
-			if len(panes) != 0 {
-				t.Fatalf("panes should be empty, got %+v", panes)
-			}
-			rawTeam, _ := os.ReadFile(filepath.Join(fx.dir, "team.tsv"))
-			if !strings.HasPrefix(string(rawTeam), "#off t-impl\t") {
-				t.Fatalf("team.tsv not disabled:\n%s", string(rawTeam))
-			}
-			wantOut := "removed  t-impl (its row in team.tsv is off; `factory agents add t-impl` brings it back)\n"
-			if out.String() != wantOut {
-				t.Fatalf("stdout = %q, want %q", out.String(), wantOut)
-			}
-		})
-	}
-}
-
-func TestAgents_R4_AC8_RemoveForeignTakenDoesNotClosePane(t *testing.T) {
-	fx := newTestFixture(t)
-	t.Setenv("HERDR_ENV", "1")
-	fx.writeTeam(t, "t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
-	if err := SavePanes(fx.dir, map[string]PaneRecord{"t-spec": {Pane: "p2", Tab: "t1"}}); err != nil {
-		t.Fatal(err)
-	}
-	fx.fake.List = []herdr.Agent{{Name: "t-spec", PaneID: "p99", Status: "working"}}
-
-	var out, errBuf bytes.Buffer
-	if err := Remove(context.Background(), fx.opts(&out, &errBuf), "t-spec", false); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	for _, c := range fx.fake.Calls() {
-		if c.Method == "pane close" {
-			t.Fatalf("must send zero pane close calls when foreign owns name: %+v", c)
-		}
-	}
-	wantErr := "agents: the name t-spec now belongs to another agent (pane p99): nothing is closed\n"
-	if errBuf.String() != wantErr {
-		t.Fatalf("stderr = %q, want %q", errBuf.String(), wantErr)
-	}
-	panes, _ := LoadPanes(fx.dir)
-	if len(panes) != 0 {
-		t.Fatalf("panes should be cleaned: %+v", panes)
-	}
-	rawTeam, _ := os.ReadFile(filepath.Join(fx.dir, "team.tsv"))
-	if !strings.HasPrefix(string(rawTeam), "#off t-spec\t") {
-		t.Fatalf("team.tsv should be disabled:\n%s", string(rawTeam))
-	}
-	if !strings.Contains(out.String(), "removed  t-spec ") {
-		t.Fatalf("missing removed line on stdout: %q", out.String())
-	}
-}
-
-func TestAgents_R5_AC2_MissingHerdrRefused(t *testing.T) {
-	runCases := func(t *testing.T, mkClient func(t *testing.T) herdr.Client) {
-		t.Helper()
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		_ = SavePanes(fx.dir, map[string]PaneRecord{"t-orch": {Pane: "p1", Tab: "t1"}})
-
-		opts := Options{Factory: fx.dir, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Herdr: mkClient(t)}
-
-		for _, tc := range []struct {
-			name string
-			fn   func() error
-		}{
-			{"list", func() error { return List(context.Background(), opts) }},
-			{"up", func() error { return Up(context.Background(), opts, false) }},
-			{"add", func() error { return Add(context.Background(), opts, "t-orch", "", false) }},
-			{"remove", func() error { return Remove(context.Background(), opts, "t-orch", false) }},
-		} {
-			err := tc.fn()
-			if err == nil || !strings.Contains(strings.ToLower(err.Error()), "herdr") {
-				t.Errorf("%s: err = %v, want refusal naming herdr", tc.name, err)
-			}
-		}
-	}
-
-	t.Run("fake AgentsErr exec.ErrNotFound", func(t *testing.T) {
-		runCases(t, func(t *testing.T) herdr.Client {
-			return &herdrtest.Fake{AgentsErr: exec.ErrNotFound}
-		})
-	})
-
-	t.Run("real CLI with empty PATH", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
-		runCases(t, func(t *testing.T) herdr.Client {
-			return herdr.CLI{}
-		})
-	})
-}
-
-func TestAgents_R5_AC4_TabCreateAndPaneSplitStdoutFallback(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	longMsg := strings.Repeat("E", 500)
-
-	t.Run("tab create failure in Up", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		fx.writeTeam(t, "t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n")
-		herdrPath := filepath.Join(t.TempDir(), "herdr")
-		script := "#!" + sh + "\n" +
-			`case "$1:$2" in` + "\n" +
-			`  agent:list) printf '{"result":{"agents":[]}}\n' ;;` + "\n" +
-			`  tab:create) printf '` + longMsg + `\n'; exit 1 ;;` + "\n" +
-			`esac` + "\n"
-		if err := os.WriteFile(herdrPath, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		opts := Options{Factory: fx.dir, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Herdr: herdr.CLI{Path: herdrPath}}
-		err := Up(context.Background(), opts, false)
-		want := "herdr tab create failed: " + strings.Repeat("E", 400)
-		if err == nil || err.Error() != want {
-			t.Fatalf("err = %v, want %q", err, want)
-		}
-	})
-
-	t.Run("pane split failure in Add", func(t *testing.T) {
-		fx := newTestFixture(t)
-		t.Setenv("HERDR_ENV", "1")
-		fx.writeTeam(t,
-			"t-orch\torchestrator\tpi\tall\t--append-system-prompt {role_file}\n"+
-				"t-spec\tspec\tpi\tall\t--append-system-prompt {role_file}\n")
-		_ = SavePanes(fx.dir, map[string]PaneRecord{"t-orch": {Pane: "p1", Tab: "t1"}})
-		herdrPath := filepath.Join(t.TempDir(), "herdr")
-		script := "#!" + sh + "\n" +
-			`case "$1:$2" in` + "\n" +
-			`  agent:list) printf '{"result":{"agents":[{"name":"t-orch","pane_id":"p1","agent_status":"idle"}]}}\n' ;;` + "\n" +
-			`  pane:layout) printf '{"result":{"layout":{"panes":[{"pane_id":"p1","rect":{"width":240,"height":60}}]}}}\n' ;;` + "\n" +
-			`  pane:split) printf '` + longMsg + `\n'; exit 1 ;;` + "\n" +
-			`esac` + "\n"
-		if err := os.WriteFile(herdrPath, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		opts := Options{Factory: fx.dir, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Herdr: herdr.CLI{Path: herdrPath}}
-		err := Add(context.Background(), opts, "t-spec", "", false)
-		want := "herdr pane split failed: " + strings.Repeat("E", 400)
-		if err == nil || err.Error() != want {
-			t.Fatalf("err = %v, want %q", err, want)
-		}
 	})
 }
 
@@ -635,4 +357,17 @@ func assertFileEqual(t *testing.T, path, want string) {
 	if string(got) != want {
 		t.Fatalf("%s modified:\ngot:\n%q\nwant:\n%q", path, string(got), want)
 	}
+}
+
+func registered(t *testing.T, dir string) *round.Register {
+	t.Helper()
+	f, err := round.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.Terminals()
+	if err != nil || r == nil {
+		t.Fatalf("registration: %v", err)
+	}
+	return r
 }

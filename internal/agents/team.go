@@ -1,18 +1,14 @@
 // Package agents implements `factory agents` — managing the factory team's
-// Herdr panes, team.tsv, skill filtering, and agent.lifecycle telemetry.
+// Core terminals, team.tsv, skill filtering, and agent.lifecycle telemetry.
 package agents
 
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 )
 
 const offPrefix = "#off "
@@ -125,6 +121,56 @@ func LoadTeam(factoryDir string) (*Team, error) {
 		}
 	}
 	return &Team{Lines: lines, Rows: rows}, nil
+}
+
+// addRow prepares an edit without changing the parsed team or its source.
+func (team *Team) addRow(name, like, prefix string) (Row, []string, error) {
+	byName := make(map[string]Row, len(team.Rows))
+	for _, r := range team.Rows {
+		byName[r.Name] = r
+	}
+	name = fullName(name, byName, prefix)
+
+	lines := append([]string(nil), team.Lines...)
+	var row Row
+	if existing, ok := byName[name]; ok {
+		row = existing
+		if row.Off {
+			row.Off = false
+			lines[row.Line] = RowText(row)
+		}
+	} else {
+		if like == "" {
+			return Row{}, nil, fmt.Errorf("no agent %s in team.tsv: add a row for it, or copy one with --like OTHER", name)
+		}
+		like = fullName(like, byName, prefix)
+		src, ok := byName[like]
+		if !ok {
+			return Row{}, nil, fmt.Errorf("no agent %s in team.tsv to copy", like)
+		}
+		if !ValidName(name) {
+			return Row{}, nil, fmt.Errorf("bad agent name '%s' (use [a-z][a-z0-9_-]*, 32 characters at most)", name)
+		}
+		var skillsCopy *string
+		if src.Skills != nil {
+			s := *src.Skills
+			skillsCopy = &s
+		}
+		row = Row{
+			Name:   name,
+			Role:   src.Role,
+			Kind:   src.Kind,
+			Skills: skillsCopy,
+			Args:   src.Args,
+			Off:    false,
+		}
+		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		lines = append(lines, RowText(row), "")
+	}
+
+	return row, lines, nil
 }
 
 // RowText formats row as a TAB-separated team.tsv line (4 columns when Skills is
@@ -275,34 +321,4 @@ func ShellQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func isHerdrNotFound(err error) bool {
-	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
-}
-
-func formatHerdrDetail(err error) string {
-	if err == nil {
-		return ""
-	}
-	var ce *herdr.CommandError
-	raw := ""
-	if errors.As(err, &ce) && ce.Output != "" {
-		raw = ce.Output
-	} else {
-		raw = err.Error()
-	}
-	raw = strings.TrimSpace(raw)
-	runes := []rune(raw)
-	if len(runes) > 400 {
-		raw = string(runes[:400])
-	}
-	return raw
-}
-
-func formatHerdrSubcmdErr(subcmd string, err error) error {
-	if isHerdrNotFound(err) {
-		return errors.New("herdr is not installed or not in PATH")
-	}
-	return fmt.Errorf("herdr %s failed: %s", subcmd, formatHerdrDetail(err))
 }

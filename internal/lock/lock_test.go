@@ -269,6 +269,7 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
 
+	lockTeam(t, fac).As(t, "wf-impl")
 	// Sync files so the test inspects the held lock with status.Read before the command exits.
 	readyFile := filepath.Join(t.TempDir(), "ready")
 	releaseFile := filepath.Join(t.TempDir(), "release")
@@ -281,7 +282,6 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 			Factory:  fac,
 			Resource: "journal",
 			Cwd:      wtDir,
-			PaneID:   "w1:p2",
 			Stderr:   &errOut,
 			Command: []string{"sh", "-c",
 				`{
@@ -322,7 +322,7 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 		_ = os.WriteFile(releaseFile, []byte("go"), 0o644)
 		t.Fatalf("ReadLocks = %+v", locks)
 	}
-	st, err := status.Read(context.Background(), fac, status.Options{Herdr: &herdrtest.Fake{}})
+	st, err := status.Read(context.Background(), fac, status.Options{Herdr: herdrtest.NewCore("one")})
 	if err != nil {
 		_ = os.WriteFile(releaseFile, []byte("go"), 0o644)
 		t.Fatalf("status.Read: %v", err)
@@ -342,7 +342,7 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(raw)
-	if !strings.Contains(got, "PANE=w1:p2\n") {
+	if !strings.Contains(got, "PANE=t2\n") {
 		t.Errorf("missing pane in journal:\n%s", got)
 	}
 	if !strings.Contains(got, "ROOT="+absFac+"\n") {
@@ -364,7 +364,6 @@ func TestLock_R2_AC3_JournalAndStatus(t *testing.T) {
 		Factory:  fac,
 		Resource: "nogit",
 		Cwd:      nonGitDir,
-		PaneID:   "w1:p2",
 		Stdout:   &out,
 		Stderr:   &errOut,
 		Command: []string{"sh", "-c", `

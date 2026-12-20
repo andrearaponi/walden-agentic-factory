@@ -41,7 +41,7 @@ func reworkIsolateEnv(t *testing.T) string {
 	return home
 }
 
-func runReworkCLI(exe string, zone *time.Location, fake *herdrtest.Fake, argv ...string) (int, string, string) {
+func runReworkCLI(exe string, zone *time.Location, fake *herdrtest.Core, argv ...string) (int, string, string) {
 	var outBuf, errBuf bytes.Buffer
 	code := Main(Env{
 		Args:   argv,
@@ -141,7 +141,7 @@ func TestRework_R1_AC2_ReadOnlyOfflineAndCursorImmutable(t *testing.T) {
 	}, "\n")+"\n")
 
 	before1 := reworkSnapshotTree(t, root1)
-	fake1 := &herdrtest.Fake{}
+	fake1 := herdrtest.NewCore("one")
 	code, out, errOut := runReworkCLI(filepath.Join(factory1, "bin", "factory"), time.UTC, fake1,
 		"rework", "--pi-sessions", piBase1, "--claude-projects", clBase1)
 	if code != 0 || errOut != "" {
@@ -168,7 +168,7 @@ func TestRework_R1_AC2_ReadOnlyOfflineAndCursorImmutable(t *testing.T) {
 	}, "\n")+"\n")
 
 	before2 := reworkSnapshotTree(t, root2)
-	fake2 := &herdrtest.Fake{}
+	fake2 := herdrtest.NewCore("one")
 	code, _, errOut = runReworkCLI(filepath.Join(factory2, "bin", "factory"), time.UTC, fake2,
 		"rework", "--pi-sessions", piBase2, "--claude-projects", clBase2)
 	if code != 0 || errOut != "" {
@@ -196,7 +196,7 @@ func TestRework_R1_AC3_NoIncludedSessionsRefusal(t *testing.T) {
 	exe := filepath.Join(factory, "bin", "factory")
 
 	// 1. Empty session folders
-	code, out, errOut := runReworkCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut := runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase)
 	if code != 1 || out != "" {
 		t.Fatalf("empty folders: code=%d stdout=%q stderr=%q, want exit 1 empty stdout", code, out, errOut)
@@ -213,7 +213,7 @@ func TestRework_R1_AC3_NoIncludedSessionsRefusal(t *testing.T) {
 		`{"type":"session_info","name":"impl1"}`,
 		`{"type":"message","id":"u1","timestamp":"2026-12-13T10:00:00Z","message":{"role":"user","content":"hi"}}`,
 	}, "\n")+"\n")
-	code, out, errOut = runReworkCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut = runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase)
 	if code != 1 || out != "" || !strings.Contains(errOut, "no session with a response in:") {
 		t.Fatalf("zero-response file: code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -224,7 +224,7 @@ func TestRework_R1_AC3_NoIncludedSessionsRefusal(t *testing.T) {
 		`{"type":"session_info","name":"impl1"}`,
 		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:00:00Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":100,"cost":{"total":0.01}},"content":[]}}`,
 	}, "\n")+"\n")
-	code, out, errOut = runReworkCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, out, errOut = runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase, "--since", "2026-12-13 12:00")
 	if code != 1 || out != "" {
 		t.Fatalf("since after all: code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -332,14 +332,14 @@ func TestRework_R1_AC5_CLIMachineZoneAndTZ(t *testing.T) {
 	exe := filepath.Join(factory, "bin", "factory")
 
 	// "2026-12-13 10:05" in UTC = 10:05Z -> only fixes (0.05) included; fixes opened at 10:04Z before cutoff still classifies a2!
-	code, outInUTC, errOut := runReworkCLI(exe, time.UTC, &herdrtest.Fake{},
+	code, outInUTC, errOut := runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase, "--since", "2026-12-13 10:05")
 	if code != 0 || errOut != "" || outInUTC != wantSinceMachine {
 		t.Fatalf("in-process UTC --since 10:05: code=%d stderr=%q\n%s", code, errOut, outInUTC)
 	}
 
 	// "2026-12-13 10:05" in Europe/Rome = 09:05Z -> includes BOTH responses (0.30).
-	code, outInRome, errOut := runReworkCLI(exe, rome, &herdrtest.Fake{},
+	code, outInRome, errOut := runReworkCLI(exe, rome, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase, "--since", "2026-12-13 10:05")
 	if code != 0 || errOut != "" {
 		t.Fatalf("in-process Rome --since 10:05: code=%d stderr=%q", code, errOut)
@@ -349,7 +349,7 @@ func TestRework_R1_AC5_CLIMachineZoneAndTZ(t *testing.T) {
 	}
 
 	// "2026-12-13 11:05" in Europe/Rome = 10:05Z -> matches UTC 10:05 (only fixes 0.05).
-	code, outInRome1105, errOut := runReworkCLI(exe, rome, &herdrtest.Fake{},
+	code, outInRome1105, errOut := runReworkCLI(exe, rome, herdrtest.NewCore("one"),
 		"rework", "--pi-sessions", piBase, "--claude-projects", clBase, "--since", "2026-12-13 11:05")
 	if code != 0 || errOut != "" || outInRome1105 != wantSinceMachine {
 		t.Fatalf("in-process Rome --since 11:05 mismatch: code=%d stderr=%q\n%s", code, errOut, outInRome1105)
@@ -361,7 +361,7 @@ func TestRework_R1_AC6_InvalidSinceExits2(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "bin", "factory")
 
 	for _, bad := range []string{"yesterday", "2026-12-13", "2026-02-30 10:00", ""} {
-		code, out, errOut := runReworkCLI(exe, time.UTC, &herdrtest.Fake{}, "rework", "--since", bad)
+		code, out, errOut := runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"), "rework", "--since", bad)
 		if code != 2 || out != "" {
 			t.Errorf("--since %q: code=%d stdout=%q stderr=%q, want exit 2 empty stdout", bad, code, out, errOut)
 			continue
@@ -398,7 +398,7 @@ func TestRework_R5_AC1_FactoryFlagOverridesBinaryParent(t *testing.T) {
 		`{"type":"message","id":"a9","timestamp":"2026-12-13T10:04:20Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":500,"cost":{"total":9.99}},"content":[]}}`,
 	}, "\n")+"\n")
 
-	code, out, errOut := runReworkCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+	code, out, errOut := runReworkCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 		"rework", "--factory", otherFactory, "--pi-sessions", piBase, "--claude-projects", clBase)
 	if code != 0 || errOut != "" {
 		t.Fatalf("code=%d stderr=%q stdout=%q", code, errOut, out)
@@ -419,7 +419,7 @@ func TestRework_R5_AC1_FactoryFlagOverridesBinaryParent(t *testing.T) {
 		`{"type":"message","id":"a1","timestamp":"2026-12-13T10:02:00Z","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":700,"cost":{"total":0.17}},"content":[]}}`,
 	}, "\n")+"\n")
 
-	code, outCwd, errOut := runReworkCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, &herdrtest.Fake{},
+	code, outCwd, errOut := runReworkCLI(filepath.Join(exeFactory, "bin", "factory"), time.UTC, herdrtest.NewCore("one"),
 		"rework", "--factory", otherFactory, "--cwd", cwdTarget, "--pi-sessions", piBase, "--claude-projects", clBase)
 	if code != 0 || errOut != "" {
 		t.Fatalf("--cwd run: code=%d stderr=%q stdout=%q", code, errOut, outCwd)
@@ -438,7 +438,7 @@ func TestRework_R5_AC2_HelpFlagsWithoutReadingDisk(t *testing.T) {
 	exe := filepath.Join(missing, "bin", "factory")
 
 	for _, flagArg := range []string{"--help", "-h"} {
-		code, out, errOut := runReworkCLI(exe, time.UTC, &herdrtest.Fake{}, "rework", flagArg)
+		code, out, errOut := runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"), "rework", flagArg)
 		if code != 0 || errOut != "" {
 			t.Fatalf("rework %s: code=%d stderr=%q stdout=%q", flagArg, code, errOut, out)
 		}
@@ -471,7 +471,7 @@ func TestRework_R5_AC3_WrongCallsExit2(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		code, out, errOut := runReworkCLI(exe, time.UTC, &herdrtest.Fake{}, tc.argv...)
+		code, out, errOut := runReworkCLI(exe, time.UTC, herdrtest.NewCore("one"), tc.argv...)
 		if code != 2 || out != "" {
 			t.Errorf("%s: code=%d stdout=%q stderr=%q, want exit 2 empty stdout", tc.name, code, out, errOut)
 			continue
@@ -534,13 +534,13 @@ func TestRework_R5_AC5_AnyoneAccessNoHerdrCalls(t *testing.T) {
 
 	var firstOut string
 	for _, tc := range panes {
-		t.Setenv("HERDR_PANE_ID", tc.pane)
+		f.callerAt(tc.pane)
 		if tc.unset {
-			if err := os.Unsetenv("HERDR_PANE_ID"); err != nil {
+			if err := os.Unsetenv("HC_TERMINAL_ID"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		fake := &herdrtest.Fake{}
+		fake := herdrtest.NewCore("one")
 		code, out, errOut := runReworkCLI(filepath.Join(f.dir, "bin", "factory"), time.UTC, fake,
 			"rework", "--pi-sessions", piBase, "--claude-projects", clBase)
 		if code != 0 || errOut != "" {
@@ -765,11 +765,11 @@ func TestRework_E2E_VerifyFactory(t *testing.T) {
 		`{"type":"cost-state","totalCostUSD":1.25}`,
 	}, "\n")+"\n")
 
-	// Snapshot round, session files, and fake-herdr calls log before running offline commands.
+	// Snapshot round, session files, and fake Core calls log before running offline commands.
 	roundSnapBefore := reworkSnapshotTree(t, roundDir)
 	homeSnapBefore := reworkSnapshotTree(t, synthHome)
 	claudeSnapBefore := reworkSnapshotTree(t, synthClaude)
-	herdrLogPath := filepath.Join(scratch, "fake-herdr", "calls.log")
+	herdrLogPath := filepath.Join(scratch, "fake-core", "calls.jsonl")
 	herdrLogBefore, _ := os.ReadFile(herdrLogPath)
 
 	offlineEnv := filterEnv(baseEnv, map[string]string{
@@ -857,7 +857,7 @@ func TestRework_E2E_VerifyFactory(t *testing.T) {
 	reworkAssertSnapshotUnchanged(t, "synthClaude", claudeSnapBefore, reworkSnapshotTree(t, synthClaude))
 	herdrLogAfter, _ := os.ReadFile(herdrLogPath)
 	if !bytes.Equal(herdrLogBefore, herdrLogAfter) {
-		t.Fatalf("fake-herdr/calls.log changed during offline rework/costs:\nbefore=%q\nafter=%q", herdrLogBefore, herdrLogAfter)
+		t.Fatalf("fake Core/calls.log changed during offline rework/costs:\nbefore=%q\nafter=%q", herdrLogBefore, herdrLogAfter)
 	}
 
 	// Save outputs to <evidence> and run Step 5 cleanup.
@@ -1180,7 +1180,7 @@ func TestRework_R4_AC5_CLIRoundingOracleAndReconciliation(t *testing.T) {
 	// Recording fake herdr on PATH to verify zero external Herdr calls from compiled binary.
 	fakeBinDir := t.TempDir()
 	herdrLog := filepath.Join(fakeBinDir, "herdr-calls.log")
-	fakeHerdr := filepath.Join(fakeBinDir, "herdr")
+	fakeHerdr := filepath.Join(fakeBinDir, "hc")
 	costsWriteFile(t, fakeHerdr, "#!/bin/sh\necho \"$@\" >> \""+herdrLog+"\"\nexit 0\n")
 	if err := os.Chmod(fakeHerdr, 0o755); err != nil {
 		t.Fatal(err)
@@ -1284,10 +1284,10 @@ func TestRework_R4_AC5_CLIRoundingOracleAndReconciliation(t *testing.T) {
 			}
 
 			if tc.checkRO {
-				// Also verify in-process cli.Main makes zero calls to herdrtest.Fake.
+				// Also verify in-process cli.Main makes zero calls to the simulated Core.
 				t.Setenv("HOME", home)
 				t.Setenv("CLAUDE_CONFIG_DIR", "")
-				fake := &herdrtest.Fake{}
+				fake := herdrtest.NewCore("one")
 				code, _, stderr := runReworkCLI(filepath.Join(factory, "bin", "factory"), time.UTC, fake, "rework")
 				if code != 0 || stderr != "" || len(fake.Calls()) != 0 {
 					t.Fatalf("%s cli.Main code=%d stderr=%q herdrCalls=%d", tc.name, code, stderr, len(fake.Calls()))

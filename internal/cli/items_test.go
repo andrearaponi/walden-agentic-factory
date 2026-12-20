@@ -479,7 +479,7 @@ func TestCommands_R4_AC15_IntegrationDoneAndReview(t *testing.T) {
 	f.ok(pOrch, args("assign --to wf-implementer --step integration")...)
 	wantEvent(t, f.last(), "item.assigned", "wf-orchestrator", "", `{"to":"wf-implementer","step":"integration"}`)
 
-	sentBefore := len(f.herdr.Sent())
+	sentBefore := len(f.herdr.Accepted())
 	f.ok(pImpl, "done", "--step", "integration", "--commit", head[:7], "--text", "final verify ok")
 	e := f.last()
 	wantEvent(t, e, "step.done", "wf-implementer", "",
@@ -487,7 +487,7 @@ func TestCommands_R4_AC15_IntegrationDoneAndReview(t *testing.T) {
 	if e.Text != "final verify ok" {
 		t.Fatalf("text = %q, want %q", e.Text, "final verify ok")
 	}
-	if sentAfter := len(f.herdr.Sent()); sentAfter != sentBefore {
+	if sentAfter := len(f.herdr.Accepted()); sentAfter != sentBefore {
 		t.Fatalf("done sent %d Herdr prompt(s), want 0", sentAfter-sentBefore)
 	}
 
@@ -526,7 +526,7 @@ func TestCommands_R4_AC15_VerifyRoundStep(t *testing.T) {
 	wantEvent(t, f.last(), "step.paused", "wf-implementer", "",
 		`{"step":"verify","commits":{"walden-factory":"`+release+`"}}`)
 
-	sentBefore := len(f.herdr.Sent())
+	sentBefore := len(f.herdr.Accepted())
 	f.ok(pImpl, "done", "--step", "verify", "--commit", release[:7], "--text", "all 19 features green")
 	e := f.last()
 	wantEvent(t, e, "step.done", "wf-implementer", "",
@@ -534,7 +534,7 @@ func TestCommands_R4_AC15_VerifyRoundStep(t *testing.T) {
 	if e.Text != "all 19 features green" {
 		t.Fatalf("text = %q, want %q", e.Text, "all 19 features green")
 	}
-	if sentAfter := len(f.herdr.Sent()); sentAfter != sentBefore {
+	if sentAfter := len(f.herdr.Accepted()); sentAfter != sentBefore {
 		t.Fatalf("done sent %d Herdr prompt(s), want 0", sentAfter-sentBefore)
 	}
 

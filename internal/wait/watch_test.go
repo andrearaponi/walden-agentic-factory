@@ -2,6 +2,7 @@ package wait
 
 import (
 	"encoding/json"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"reflect"
 	"testing"
 	"time"
@@ -31,18 +32,16 @@ func lines(w *Watch, s *board.State, c Config, now time.Time) []string {
 	return out
 }
 
-func idle(change int64) Obs { return Obs{Agent: "wf-spec", Status: "idle", Change: change} }
-
 func TestWait_R4_AC5_Watch(t *testing.T) {
 	t.Run("working again starts the measure again", func(t *testing.T) {
 		w, s := NewWatch(), holding("working")
-		w.Observe(idle(300), false, at(20, 0))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
 		if got := lines(w, s, orchestratorConfig, at(20, 0)); len(got) != 0 {
 			t.Fatalf("at once: %q", got)
 		}
-		w.Observe(Obs{Agent: "wf-spec", Status: "working", Change: 301}, true, at(20, 15))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "working", StatusMS: 301})
 		lines(w, s, orchestratorConfig, at(20, 15))
-		w.Observe(idle(302), true, at(20, 16))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(302)})
 		_, next := w.Due(s, orchestratorConfig, nil, at(20, 16))
 		if !next.Equal(at(20, 36)) {
 			t.Errorf("next deadline = %v, want 20:36", next)
@@ -60,7 +59,7 @@ func TestWait_R4_AC5_Watch(t *testing.T) {
 	})
 	t.Run("a step assigned anew has a measure of its own", func(t *testing.T) {
 		w, s := NewWatch(), holding("working")
-		w.Observe(idle(300), false, at(20, 0))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
 		lines(w, s, orchestratorConfig, at(20, 0))
 		s.Items[0].Step.Seq = 9
 		lines(w, s, orchestratorConfig, at(20, 15))
@@ -74,7 +73,7 @@ func TestWait_R4_AC5_Watch(t *testing.T) {
 	t.Run("no report for a closed, blocked or paused step", func(t *testing.T) {
 		for _, s := range []*board.State{holding("blocked"), holding("paused"), {Status: "open"}} {
 			w := NewWatch()
-			w.Observe(idle(300), false, at(20, 0))
+			w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
 			lines(w, s, orchestratorConfig, at(20, 0))
 			if got := lines(w, s, orchestratorConfig, at(23, 0)); len(got) != 0 {
 				t.Errorf("%q", got)
@@ -83,7 +82,7 @@ func TestWait_R4_AC5_Watch(t *testing.T) {
 	})
 	t.Run("the spell survives the watch file", func(t *testing.T) {
 		w, s := NewWatch(), holding("working")
-		w.Observe(idle(300), false, at(20, 50))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
 		lines(w, s, orchestratorConfig, at(20, 50))
 		b, err := json.Marshal(w)
 		if err != nil {
@@ -94,14 +93,14 @@ func TestWait_R4_AC5_Watch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next.Observe(idle(change), false, at(20, 53))
+			next.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(change)})
 			_, deadline := next.Due(s, orchestratorConfig, nil, at(20, 53))
 			if !deadline.Equal(due) {
 				t.Errorf("change %d: next deadline %v, want %v", change, deadline, due)
 			}
 		}
 	})
-	t.Run("done to idle keeps the spell only inside a wait", func(t *testing.T) {
+	t.Run("done to idle keeps the spell across waits", func(t *testing.T) {
 		s := holding("working")
 		for _, c := range []struct {
 			first, second string
@@ -109,13 +108,23 @@ func TestWait_R4_AC5_Watch(t *testing.T) {
 			due           time.Time
 		}{
 			{"done", "idle", true, at(20, 20)},
-			{"done", "idle", false, at(20, 30)},
+			{"done", "idle", false, at(20, 20)},
 			{"idle", "done", true, at(20, 30)},
 		} {
 			w := NewWatch()
-			w.Observe(Obs{Agent: "wf-spec", Status: c.first, Change: 300}, false, at(20, 0))
+			w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: c.first, StatusMS: 300})
 			lines(w, s, orchestratorConfig, at(20, 0))
-			w.Observe(Obs{Agent: "wf-spec", Status: c.second, Change: 301}, c.inWait, at(20, 10))
+			if !c.inWait {
+				data, err := json.Marshal(w)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w, err = ReadWatch(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: c.second, StatusMS: 301})
 			_, deadline := w.Due(s, orchestratorConfig, nil, at(20, 10))
 			if !deadline.Equal(c.due) {
 				t.Errorf("%s to %s, in wait %v: next deadline %v, want %v", c.first, c.second, c.inWait, deadline, c.due)
@@ -133,7 +142,7 @@ func TestWait_R4_AC3_ReportLine(t *testing.T) {
 	s := holding("working")
 	s.Items[0].Step.At = "2026-12-07T14:56:00.000Z"
 	w := NewWatch()
-	w.Observe(idle(300), false, at(15, 0))
+	w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
 	w.Due(s, orchestratorConfig, nil, at(15, 0))
 	due, _ := w.Due(s, orchestratorConfig, nil, at(15, 20))
 	if len(due) != 1 || !due[0].Assigned.Equal(assigned) {
@@ -161,8 +170,8 @@ func TestWait_R5_AC8_Watch(t *testing.T) {
 	s.Questions = []*board.Question{{Number: 4, Blocking: true, Audience: "operator", Asked: "2026-12-07T20:00:00.000Z"}}
 	notRunning := false
 	observe := func(w *Watch, now time.Time) {
-		w.Observe(idle(300), false, now)
-		w.Observe(Obs{Agent: "wf-orchestrator", Status: "idle", Change: 200}, false, now)
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "idle", StatusMS: uint64(300)})
+		w.ObserveMember("wf-orchestrator", herdr.Member{LaunchID: "wf-orchestrator", Presence: herdr.Live, Status: "idle", StatusMS: 200})
 	}
 	deadlines := func(w *Watch, now time.Time) []string {
 		due, _ := w.Due(s, assistant, &notRunning, now)
@@ -193,7 +202,7 @@ func TestWait_R5_AC8_Watch(t *testing.T) {
 		if due, _ := w.Due(&held, assistant, &notRunning, at(23, 0)); len(due) != 0 {
 			t.Errorf("held: %+v", due)
 		}
-		w.Observe(Obs{Agent: "wf-spec", Status: "blocked", Change: 301}, true, at(23, 0))
+		w.ObserveMember("wf-spec", herdr.Member{LaunchID: "spec", Presence: herdr.Live, Status: "blocked", StatusMS: 301})
 		if due, _ := w.Due(&held, orchestratorConfig, nil, at(23, 0)); len(due) != 1 || due[0].Kind != ReportBlocked {
 			t.Errorf("held, blocked: %+v", due)
 		}

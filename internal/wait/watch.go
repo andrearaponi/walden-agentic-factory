@@ -10,36 +10,22 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 )
 
 // Config is what the rules of a wait depend on.
 type Config struct {
 	Actor, Role  string
-	Watched      []string // the other agents of state/panes.tsv, in the order of its rows
+	Watched      []string // other registered workers at entry, in team order
 	Orchestrator string
 	Limit        time.Duration
 	Stall        time.Duration
 	QuestionAge  time.Duration
 }
 
-// The statuses of an agent: those of Herdr, and gone.
-const (
-	statusIdle    = "idle"
-	statusDone    = "done"
-	statusBlocked = "blocked"
-	statusGone    = "gone"
-)
-
-// Obs is one answer of Herdr about an agent.
-type Obs struct {
-	Agent  string
-	Status string // as Herdr says it, or "gone"
-	Change int64  // its change number
-	Place  string // of a gone agent: the other pane, or "" for nowhere
-}
-
 // Watch is the watch state of an actor, kept from one wait to the next.
 type Watch struct {
+	Version   int                    `json:"version,omitempty"`
 	Agents    map[string]*AgentWatch `json:"agents"`
 	Questions map[int]bool           `json:"questions"` // reported
 	Resumed   int64                  `json:"resumed"`   // seq of the last round.resume acted on
@@ -48,20 +34,16 @@ type Watch struct {
 
 // AgentWatch is what is kept about one agent.
 type AgentWatch struct {
-	Blocked int64           `json:"blocked"` // the change number of the last blocked report
-	Gone    map[string]bool `json:"gone"`    // the places reported since it was last in its pane
-	Spell   *Spell          `json:"spell"`   // the free spell, nil when not free
-	Last    string          `json:"last"`    // the last status seen
+	Observation *herdr.Observation `json:"observation,omitempty"`
+	Reported    uint64             `json:"reported,omitempty"` // last block, error or loss
+	Spell       *Spell             `json:"spell"`              // the free spell, nil when not free
 
 	// What this wait saw. A report is made only about an agent that it saw.
-	seen   bool
-	change int64
-	place  string
+	seen bool
 }
 
 // Spell is a free spell.
 type Spell struct {
-	Changes        []int64             `json:"changes"`
 	Steps          map[int64]time.Time `json:"steps"` // seq of an assignment -> start of its stall measure
 	Reported       map[int64]bool      `json:"reported"`
 	NoWait         time.Time           `json:"no_wait"` // the orchestrator: since when free with no wait
@@ -71,6 +53,7 @@ type Spell struct {
 // The kinds of report.
 const (
 	ReportBlocked  = "blocked"
+	ReportError    = "error"
 	ReportGone     = "gone"
 	ReportStall    = "stall"
 	ReportNoWait   = "no-wait"
@@ -87,8 +70,7 @@ type Report struct {
 	Question    int
 	Audience    string
 
-	change, seq int64
-	place       string
+	seq int64
 }
 
 // ReportLine is the line of a report, with its time in loc.
@@ -106,7 +88,7 @@ func ReportLine(r Report, loc *time.Location) string {
 
 // NewWatch returns an empty watch state.
 func NewWatch() *Watch {
-	return &Watch{Agents: map[string]*AgentWatch{}, Questions: map[int]bool{}}
+	return &Watch{Version: 1, Agents: map[string]*AgentWatch{}, Questions: map[int]bool{}}
 }
 
 // ReadWatch decodes a watch state. No content is an empty one.
@@ -115,6 +97,7 @@ func ReadWatch(content []byte) (*Watch, error) {
 	if content == nil {
 		return w, nil
 	}
+	w.Version = 0
 	if err := json.Unmarshal(content, w); err != nil {
 		return NewWatch(), err
 	}
@@ -131,6 +114,21 @@ func ReadWatch(content []byte) (*Watch, error) {
 			a.Spell.init()
 		}
 	}
+	// Retain question and resume history but discard old pane change numbers.
+	switch w.Version {
+	case 0:
+		w.Agents = map[string]*AgentWatch{}
+		w.Version = 1
+	case 1:
+		for name, a := range w.Agents {
+			if a.Observation == nil || !a.Observation.Valid() || a.Reported > a.Observation.Occurrence ||
+				(a.Spell != nil && !a.Observation.Free()) {
+				return nil, fmt.Errorf("invalid observation for %s", name)
+			}
+		}
+	default:
+		return nil, fmt.Errorf("unsupported watch version %d", w.Version)
+	}
 	return w, nil
 }
 
@@ -143,15 +141,6 @@ func (s *Spell) init() {
 	}
 }
 
-func (s *Spell) took(change int64) bool {
-	for _, c := range s.Changes {
-		if c == change {
-			return true
-		}
-	}
-	return false
-}
-
 func (w *Watch) agent(name string) *AgentWatch {
 	a := w.Agents[name]
 	if a == nil {
@@ -161,29 +150,38 @@ func (w *Watch) agent(name string) *AgentWatch {
 	return a
 }
 
-// Observe takes one answer of Herdr. inWait says that this wait already had an
-// answer about the agent, so it saw the change.
-func (w *Watch) Observe(o Obs, inWait bool, now time.Time) {
-	a := w.agent(o.Agent)
-	if o.Status != statusGone {
-		a.Gone = nil // found in its own pane
+// ObserveMember consumes the same launch transitions as the service.
+// The timers, reports and actor cursor remain private to this wait.
+func (w *Watch) ObserveMember(name string, m herdr.Member) (string, bool) {
+	var old herdr.Observation
+	if a := w.Agents[name]; a != nil && a.Observation != nil {
+		old = *a.Observation
 	}
-	switch {
-	case o.Status != statusIdle && o.Status != statusDone:
+	next, ok := m.Observe(old)
+	if !ok {
+		w.Lose(name)
+		return "", false
+	}
+	a := w.agent(name)
+	if old.LaunchID != next.LaunchID {
+		a.Reported = 0
+	}
+	if !next.Free() {
 		a.Spell = nil
-	case a.Spell != nil && a.Spell.took(o.Change):
-	case a.Spell != nil && inWait && a.Last == statusDone && o.Status == statusIdle:
-		// Herdr marks a completion as seen: no turn happened.
-		a.Spell.Changes = append(a.Spell.Changes, o.Change)
-	default:
-		a.Spell = &Spell{Changes: []int64{o.Change}}
+	} else if a.Spell == nil || !next.SameOccurrence(old) {
+		a.Spell = &Spell{}
 		a.Spell.init()
 	}
-	a.Last, a.seen, a.change, a.place = o.Status, true, o.Change, o.Place
+	a.Observation, a.seen = &next, true
+	return next.Status, true
 }
 
 // Lose forgets what this wait saw of an agent that it can no longer ask about.
-func (w *Watch) Lose(name string) { w.agent(name).seen = false }
+func (w *Watch) Lose(name string) {
+	if a := w.Agents[name]; a != nil {
+		a.seen = false
+	}
+}
 
 // Log takes the state of the round after a read of the log, and the seq of its
 // last round.resume. A resume that is new restarts every measure.
@@ -259,12 +257,9 @@ func (w *Watch) Due(s *board.State, c Config, orchestratorWaits *bool, now time.
 		if a == nil || !a.seen {
 			continue
 		}
-		if c.Role == Orchestrator {
-			if a.Last == statusBlocked && a.change != a.Blocked {
-				due = append(due, Report{Kind: ReportBlocked, Agent: name, change: a.change})
-			}
-			if a.Last == statusGone && !a.Gone[a.place] {
-				due = append(due, Report{Kind: ReportGone, Agent: name, place: a.place})
+		if o := a.Observation; c.Role == Orchestrator && o != nil {
+			if a.Reported != o.Occurrence && (o.Status == ReportBlocked || o.Status == ReportError || o.Status == ReportGone) {
+				due = append(due, Report{Kind: o.Status, Agent: name})
 			}
 		}
 		if a.Spell == nil || !open {
@@ -319,14 +314,11 @@ func (w *Watch) Made(reports []Report) {
 			continue
 		}
 		a := w.agent(r.Agent)
+		if a.Observation != nil && (r.Kind == ReportBlocked || r.Kind == ReportError || r.Kind == ReportGone) {
+			a.Reported = a.Observation.Occurrence
+			continue
+		}
 		switch r.Kind {
-		case ReportBlocked:
-			a.Blocked = r.change
-		case ReportGone:
-			if a.Gone == nil {
-				a.Gone = map[string]bool{}
-			}
-			a.Gone[r.place] = true
 		case ReportStall:
 			if a.Spell != nil {
 				a.Spell.Reported[r.seq] = true

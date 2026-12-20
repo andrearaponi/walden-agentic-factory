@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
@@ -22,13 +23,14 @@ const defaultSampleTimeout = 60 * time.Second
 
 // LiveSampleOptions configures an in-process live machine status sample.
 type LiveSampleOptions struct {
+	Snapshot   func() herdr.Projection                                                            // nil: standalone status read; non-nil: serve's latest snapshot
 	LookupEnv  func(string) (string, bool)                                                        // nil: os.LookupEnv
 	Now        func() time.Time                                                                   // nil: time.Now
 	After      func(time.Duration) <-chan time.Time                                               // nil: time.After
 	Zone       *time.Location                                                                     // nil: view.MachineZone()
 	Timeout    time.Duration                                                                      // <= 0: 60s
 	StatusRead func(ctx context.Context, dir string, opts status.Options) (*status.Result, error) // nil: status.Read
-	StatusOpts *status.Options                                                                    // optional overrides (Herdr, DiskFree, HerdrEnv, Audience)
+	StatusOpts *status.Options                                                                    // optional overrides (Herdr, DiskFree, Projection, Audience)
 }
 
 func formatTimeNanoJSON(nano uint64) json.Number {
@@ -187,24 +189,17 @@ func RunSample(ctx context.Context, factoryDir string, opts LiveSampleOptions) (
 	statusOpts.CheckSeconds = checkSec
 	statusOpts.LowDiskGB = lowDiskGB
 	statusOpts.LockStaleMin = lockStaleMin
-	statusOpts.HerdrEnv = getenv("HERDR_ENV") == "1"
 	statusOpts.WithTelemetry = false
 	statusOpts.Now = func() time.Time { return moment }
 	statusOpts.After = afterFn
 	statusOpts.Zone = zone
-	if opts.StatusOpts != nil {
-		if opts.StatusOpts.Herdr != nil {
-			statusOpts.Herdr = opts.StatusOpts.Herdr
-		}
-		if opts.StatusOpts.DiskFree != nil {
-			statusOpts.DiskFree = opts.StatusOpts.DiskFree
-		}
-		if opts.StatusOpts.Audience != "" {
-			statusOpts.Audience = opts.StatusOpts.Audience
-		}
-		if opts.StatusOpts.HerdrEnv {
-			statusOpts.HerdrEnv = true
-		}
+	if o := opts.StatusOpts; o != nil {
+		statusOpts.Herdr, statusOpts.Projection = o.Herdr, o.Projection
+		statusOpts.DiskFree, statusOpts.Audience = o.DiskFree, o.Audience
+	}
+	if opts.Snapshot != nil {
+		p := opts.Snapshot()
+		statusOpts.Projection = &p
 	}
 
 	timeout := opts.Timeout

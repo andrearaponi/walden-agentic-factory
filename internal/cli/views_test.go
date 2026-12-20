@@ -39,10 +39,11 @@ func wantHolds(t *testing.T, text string, holds []string, lacks ...string) {
 func TestCommands_R2_AC6_AnyoneNotesAndReads(t *testing.T) {
 	f := newFixture(t)
 	f.itemA()
-	f.write(f.at("state", "panes.tsv"), fixturePanes+"wf-stranger\tw1:p9\tw1:t1\n")
+	f.write(f.at("team.tsv"), fixtureTeam+"wf-stranger\tobserver\tpi\n")
+	f.addWorker("wf-stranger", "observer", "pi", "t9")
 	for _, caller := range []struct{ pane, actor string }{
 		{pOrch, "wf-orchestrator"}, {pSpec, "wf-spec"}, {pImpl, "wf-implementer"}, {pRev, "wf-reviewer"},
-		{pTester, "wf-tester"}, {"w1:p9", "wf-stranger"}, {noPane, "assistant"},
+		{pTester, "wf-tester"}, {"t9", "wf-stranger"}, {noPane, "assistant"},
 	} {
 		f.ok(caller.pane, "note", "A", "--text", "seen")
 		wantEvent(t, f.last(), "note", caller.actor, "A", `{"section":"log"}`)
@@ -272,9 +273,9 @@ func TestCommands_R12_AC6_ViewError(t *testing.T) {
 
 	warned(pSpec, args("note A --text x"), "note")
 	warned(noPane, args("approve A design"), "approval", "question.answered")
-	prompts := len(f.herdr.Sent())
+	prompts := len(f.herdr.Accepted())
 	warned(pOrch, args("assign A --to wf-reviewer --step round0 --on design"), "item.assigned")
-	if got := f.herdr.Sent(); len(got) != prompts+1 || got[prompts].Method != "agent prompt" || got[prompts].Args[0] != "wf-reviewer" {
+	if got := f.herdr.Accepted(); len(got) != prompts+1 || got[prompts].Method != "terminal.send" || got[prompts].Address != pRev {
 		t.Errorf("the prompt of the assignment: %v", got[prompts:])
 	}
 

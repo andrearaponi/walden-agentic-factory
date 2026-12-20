@@ -1,14 +1,24 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-14T19:38:26Z
-last_modified: 2026-12-14T19:57:12Z
-approved_fingerprint: sha256:15771f9e36f6b4c66642620ef0f0c7cbbc11db9c77a23672898e035447c76dcb
+approved_at: 2026-12-19T18:04:14Z
+last_modified: 2026-12-19T18:04:14Z
+approved_fingerprint: sha256:0563c6807f762d1d2cb9c8ae1ad9383249ecfb236d5a26c1872f1fb823a50591
 source_design_approved_at: 2026-12-14T18:34:43Z
 source_design_fingerprint: sha256:a938eb06d55859ffaa0ed629b894e28678de25cb1aa3d4997331c2dc47ed27af
 ---
 
 # Implementation Plan
+
+## Core regression checks
+
+For Core rounds, the [migration requirements](../factory-herdr-core/requirements.md) and [implementation plan](../factory-herdr-core/tasks.md) replace the original TUI instructions for the transferred behavior. The original implementation notes below describe the earlier delivery. Keep the other regression checks.
+
+Tasks 2 and 5 retain the stall, log, export, and persistence tests. In tasks 9 to 11 the relevant race is now creation versus registration. Check both orders, dropped events, changed launch IDs, and stalled consumers. Keep the compiled shutdown, dependency, race, and platform gates. The new negative controls must fail the intended test for each broken behavior, never on a compile error. The old source searches, retry-window instructions, and literal channel and branch mutations no longer define those proofs.
+
+The transferred statements are `R3.AC7`, `R3.AC8`, `R3.AC9`, `R3.AC13`, `R3.AC14`, `R3.AC15`, `R3.AC16`, `R3.AC17`, `R3.AC18`, `NFR6`. The new selectors check their successors. They do not claim proof of superseded behavior in this file. Check coverage with `walden trace factory-serve`. The Core selectors require their corresponding migration tasks before re-verification.
+
+## Original plan and current verification steps
 
 Conventions for all tasks below:
 
@@ -96,15 +106,14 @@ Conventions for all tasks below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestServe_R3_AC5_", "./internal/serve"]
       expect_output: "--- PASS: TestServe_R3_AC5_"
       covers: ["R3.AC5"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServe_R3_AC7_", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC7_"
-      covers: ["R3.AC7", "NFR6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServe_R3_AC8_", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC8_"
-      covers: ["R3.AC8"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestServe_R3_AC9_", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC9_"
-      covers: ["R3.AC9"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeRegistrationOrders$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeRegistrationOrders ("
+      covers: ["C3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeReplacementSpells$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeReplacementSpells ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeSnapshotReplacement$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeSnapshotReplacement ("
+      covers: ["NFR5"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestServe_R3_AC10_", "./internal/serve"]
       expect_output: "--- PASS: TestServe_R3_AC10_"
       covers: ["R3.AC10", "NFR4"]
@@ -208,7 +217,7 @@ Conventions for all tasks below:
   - Verification:
     - command: ["go", "test", "-race", "-count=1", "-v", "./internal/serve/..."]
       expect_output: "--- PASS: TestServe_R5_AC5_"
-      covers: ["NFR1", "NFR3", "NFR4", "NFR5", "NFR6"]
+      covers: ["NFR1", "NFR3", "NFR4", "NFR5"]
     - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^(TestServeCLI_.*|TestCommandRegistration_060Contract|TestCommands_R11_AC4_HelpWithExamples|TestCommands_R11_AC5_OnlyWhatTheRoleMayRun)$", "./internal/cli"]
       expect_output: "--- PASS: TestServeCLI_R1_AC4_"
       covers: ["NFR2", "NFR7"]
@@ -324,30 +333,23 @@ Conventions for all tasks below:
       - `TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval`: structures all 5 subcases as separate `t.Run` subtests (avoiding `stale spell` in subtest names or passing logs) testing observed absence + re-add on same pane `w1:p5` reusing `state_change_seq: 1` with delayed start — (a) watched row with prior free time `< --stall`, (b) watched row after prior stall notification, (c) `R3.AC10`-stopped row (`EmptyResponse` via `scriptedHerdr` so delayed re-add returns `ErrNotFound`), (d) `R3.AC14` expiry, and (e) different agent `wf-impl2` reusing `w1:p5` — including `stale spell` in the spell-leak failure diagnostics for subcases (a), (b), and (c), plus a subtest confirming `R3.AC4` still preserves `Spell` for rows retained across restarts.
       - `TestServe_R3_AC18_StoppedRowPersistsAcrossPanesRewrite`: stops `wf-spec\tw1:p1` via `R3.AC10` (`EmptyResponse`) and in a second run via `R3.AC14` (startup expiry), rewrites `state/panes.tsv` keeping `wf-spec\tw1:p1` and appending `wf-tester\tw1:p5`, and asserts `wf-tester` is watched and alerts while `wf-spec` receives 0 additional Herdr calls.
   - Verification:
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC10_EmptyResponseDuringStartup$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC10_EmptyResponseDuringStartup"
-      covers: ["R3.AC10"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC13_AgentsUpAndAddStartupRace$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC13_AgentsUpAndAddStartupRace"
-      covers: ["R3.AC13", "NFR4", "NFR5", "NFR6", "C3"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC14_StartupWindowExpiry$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC14_StartupWindowExpiry"
-      covers: ["R3.AC14", "NFR6"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC15_RemovalAndPaneChangeDuringStartup"
-      covers: ["R3.AC15", "NFR2"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC16_PostLiveNotFoundAndPaneMismatch"
-      covers: ["R3.AC16"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval"
-      covers: ["R3.AC17"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServe_R3_AC18_StoppedRowPersistsAcrossPanesRewrite$", "./internal/serve"]
-      expect_output: "--- PASS: TestServe_R3_AC18_StoppedRowPersistsAcrossPanesRewrite"
-      covers: ["R3.AC18"]
-    - command: ["sh", "-c", "set -eu; grep -Fq 'pendingStartup' internal/serve/run.go || { echo 'missing pendingStartup in internal/serve/run.go'; exit 1; }; if grep -Eq 'pendingStartup|StartupGrace' internal/serve/watch.go; then echo 'watch.go must remain untouched by S'; exit 1; fi; out=$(go test -race -count=1 -v ./internal/serve/... 2>&1) || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC7_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC8_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC10_' || { printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- '--- PASS: TestServe_R3_AC13_AgentsUpAndAddStartupRace' || { printf '%s\\n' \"$out\"; exit 1; }; echo 'internal/serve startup-race regression: pass'"]
-      expect_output: "internal/serve startup-race regression: pass"
-      covers: ["R3.AC7", "R3.AC8", "R3.AC10", "NFR1", "C6"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeIndependentAlertsAndExport$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeIndependentAlertsAndExport ("
+      covers: ["R3.AC10", "NFR4"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeRegistrationOrders$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeRegistrationOrders ("
+      covers: ["C3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeSnapshotReplacement$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeSnapshotReplacement ("
+      covers: ["NFR5"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreServeReplacementSpells$", "./internal/serve"]
+      expect_output: "--- PASS: TestCoreServeReplacementSpells ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreStreamFailureAndRelease$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreStreamFailureAndRelease ("
+      covers: ["NFR2"]
+    - command: ["sh", "-c", "set -eu; out=$(go test -race -count=1 -v ./internal/serve/... 2>&1) || { printf '%s\\n' \"$out\"; exit 1; }; for name in TestCoreServeRegistrationOrders TestCoreServeIndependentAlertsAndExport TestCoreServeSnapshotReplacement TestCoreServeReplacementSpells; do printf '%s\\n' \"$out\" | grep -Fq -- \"--- PASS: $name (\" || exit 1; done; echo 'Core watcher regressions passed'"]
+      expect_output: "Core watcher regressions passed"
+      covers: ["R3.AC10", "NFR1"]
 
 - [x] 10. Prove real-process compiled-binary `serve` + `agents up` + `agents add tester` startup-race recovery, clean `SIGTERM` shutdown, compatibility, and tree hygiene (`internal/cli/serve_test.go`) (revision `startup-race`)
   - Requirements: `R3.AC13`, `R1.AC4`, `NFR1`, `NFR2`, `NFR4`, `NFR6`, `C3`, `C5`, `C6`
@@ -358,11 +360,15 @@ Conventions for all tasks below:
     - Starts real `bin/factory serve` with `FAKE_HERDR_CALLER=serve`, waits for `serve: running (pid <N>)`, then runs real `bin/factory agents up` and `bin/factory agents add tester` with `FAKE_HERDR_CALLER=agents`.
     - Waits for every started agent (including `wf-tester`) to reach `agent wait` (`.waitpid` present), sends `SIGTERM` to `bin/factory serve`, and asserts: exit 0, zero surviving fake `herdr` child processes (`kill(pid, 0) == ESRCH`), every started agent received `>= 1` `agent_not_found` followed by live `agent get` and `agent wait`, zero `serve agent list` lines in the call log, zero Herdr warnings on `serve` stderr, and valid `state/serve-watch.json` recording `last: "idle"` and non-nil `spell` for every started agent including `wf-tester`. Mark every non-waited `time.(Second|Minute|Hour)` literal with `// clock-bound`.
   - Verification:
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestServeCLI_R3_AC13_StartupRaceRealProcess$", "./internal/cli"]
-      expect_output: "--- PASS: TestServeCLI_R3_AC13_StartupRaceRealProcess"
-      covers: ["R3.AC13", "R1.AC4", "NFR2", "NFR6", "C3"]
-      timeout: 5m
-    - command: ["sh", "-c", "set -eu; grep -Eq '^[[:space:]]*answers := make\\(chan agentAnswer\\)' internal/serve/run.go || { echo 'answers channel must be unbuffered in internal/serve/run.go'; exit 1; }; cli_out=$(go test -race -count=1 -v -run '^(TestServeCLI_R1_AC4_RealProcessShutdown|TestServeCLI_R1_AC8_DetachAndStopRealProcess|TestCommandRegistration_060Contract)$' ./internal/cli 2>&1) || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC4_RealProcessShutdown' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC8_DetachAndStopRealProcess' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestCommandRegistration_060Contract' || { printf '%s\\n' \"$cli_out\"; exit 1; }; dep_out=$(go test -race -count=1 -v ./internal/agents ./internal/closing 2>&1) || { printf '%s\\n' \"$dep_out\"; exit 1; }; printf '%s\\n' \"$dep_out\" | grep -Fq -- '--- PASS: Test' || { printf '%s\\n' \"$dep_out\"; exit 1; }; out=$(gofmt -l .); [ -z \"$out\" ] || { printf '%s\\n' \"$out\"; exit 1; }; go vet ./internal/serve/... ./internal/agents/... ./internal/closing/... ./internal/cli/... ./cmd/factory; GOOS=darwin go build -o /dev/null ./cmd/factory; [ -f go.mod ] || { echo 'missing go.mod'; exit 1; }; if grep -qE '^[[:space:]]*require([[:space:]]|\\()' go.mod; then echo 'go.mod has require'; exit 1; fi; set +e; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/serve internal/cli/serve_test.go); rc=$?; set -e; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$' || true); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; bash tests/lint.sh"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreLiveMembershipOrders$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreLiveMembershipOrders ("
+      covers: ["NFR2", "C3"]
+      timeout: 15m
+    - command: ["go", "test", "-race", "-count=5", "-v", "-run", "^TestCoreProcessShutdownOrders$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreProcessShutdownOrders ("
+      covers: ["R1.AC4", "NFR2"]
+      timeout: 25m
+    - command: ["sh", "-c", "set -eu; cli_out=$(go test -race -count=1 -v -run '^(TestServeCLI_R1_AC4_RealProcessShutdown|TestServeCLI_R1_AC8_DetachAndStopRealProcess|TestCommandRegistration_060Contract)$' ./internal/cli 2>&1) || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC4_RealProcessShutdown' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestServeCLI_R1_AC8_DetachAndStopRealProcess' || { printf '%s\\n' \"$cli_out\"; exit 1; }; printf '%s\\n' \"$cli_out\" | grep -Fq -- '--- PASS: TestCommandRegistration_060Contract' || { printf '%s\\n' \"$cli_out\"; exit 1; }; dep_out=$(go test -race -count=1 -v ./internal/agents ./internal/closing 2>&1) || { printf '%s\\n' \"$dep_out\"; exit 1; }; printf '%s\\n' \"$dep_out\" | grep -Fq -- '--- PASS: Test' || { printf '%s\\n' \"$dep_out\"; exit 1; }; out=$(gofmt -l .); [ -z \"$out\" ] || { printf '%s\\n' \"$out\"; exit 1; }; go vet ./internal/serve/... ./internal/agents/... ./internal/closing/... ./internal/cli/... ./cmd/factory; GOOS=darwin go build -o /dev/null ./cmd/factory; [ -f go.mod ] || { echo 'missing go.mod'; exit 1; }; if grep -qE '^[[:space:]]*require([[:space:]]|\\()' go.mod; then echo 'go.mod has require'; exit 1; fi; set +e; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' internal/serve internal/cli/serve_test.go); rc=$?; set -e; [ \"$rc\" -le 1 ] || exit 2; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$' || true); [ -z \"$bad\" ] || { printf '%s\\n' \"$bad\"; exit 1; }; bash tests/lint.sh"]
       expect_output: ", 0 failed"
       covers: ["NFR1", "NFR2", "C5", "C6"]
       timeout: 5m
@@ -372,7 +378,7 @@ Conventions for all tasks below:
   - Design: Verification Plan, Testability Matrix (`R3.AC13`, `R3.AC14`, `R3.AC17`)
   - Notes: Portable read-only negative-control check before the first code review: copies `go.mod`, `skill.go`, `SKILL.md`, `cmd`, and `internal` into a temporary directory outside the worktree (leaving the worktree byte-identical), runs with `GOWORK=off`, confirms baseline `--- PASS: <Test>` and that baseline output does not already contain the expected diagnostic string for each named test, and applies three single-literal UTF-8 mutations to `internal/serve/run.go` verifying each named test fails at its expected behavioral assertion: (1) `if ans.initial {` -> `if false && ans.initial {` fails `TestServe_R3_AC13_AgentsUpAndAddStartupRace` (startup retries disabled, reproducing the original miss with diagnostic naming `stall alert`); (2) `if panesOK {` -> `if true || panesOK {` fails `TestServe_R3_AC14_StartupWindowExpiry` (unreadable `panes.tsv` hot-spin guard disabled, diagnostic naming `hot spin`); (3) `if _, exists := panes[name]; !exists {` -> `if _, exists := panes[name]; false && !exists {` fails `TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval` (universal absence spell-clear disabled, diagnostic naming `stale spell`).
   - Verification:
-    - command: ["sh", "-c", "set -eu; grep -Fq 'if ans.initial {' internal/serve/run.go || { echo 'missing initial retry branch in internal/serve/run.go'; exit 1; }; grep -Fq 'if panesOK {' internal/serve/run.go || { echo 'missing panesOK gate in internal/serve/run.go'; exit 1; }; grep -Fq 'if _, exists := panes[name]; !exists {' internal/serve/run.go || { echo 'missing absence spell-clear sweep in internal/serve/run.go'; exit 1; }; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; cp -R go.mod skill.go SKILL.md cmd internal \"$tmp/\"; run_mut() { pkg=\"$1\"; tst=\"$2\"; file=\"$3\"; orig=\"$4\"; mut=\"$5\"; want=\"$6\"; base=$(cd \"$tmp\" && GOWORK=off go test -race -count=1 -v -run \"^${tst}$\" \"$pkg\" 2>&1) || { echo \"baseline failed: $tst\"; printf '%s\\n' \"$base\"; exit 1; }; printf '%s\\n' \"$base\" | grep -Fq -- \"--- PASS: $tst\" || { echo \"baseline did not run $tst\"; exit 1; }; if printf '%s\\n' \"$base\" | grep -Fq -- \"$want\"; then echo \"baseline already contains diagnostic $want: $tst\"; printf '%s\\n' \"$base\"; exit 1; fi; python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding=\"utf-8\"); assert s.count(sys.argv[2]) == 1, f\"expected 1 match for {sys.argv[2]!r} in {p}\"; p.write_text(s.replace(sys.argv[2], sys.argv[3], 1), encoding=\"utf-8\")' \"$tmp/$file\" \"$orig\" \"$mut\"; set +e; out=$(cd \"$tmp\" && GOWORK=off go test -race -count=1 -v -run \"^${tst}$\" \"$pkg\" 2>&1); mrc=$?; set -e; [ \"$mrc\" -ne 0 ] || { echo \"mutation survived: $tst\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- \"--- FAIL: $tst\" || { echo \"did not reach FAIL in $tst:\"; printf '%s\\n' \"$out\"; exit 1; }; printf '%s\\n' \"$out\" | grep -Fq -- \"$want\" || { echo \"missing expected diagnostic $want in $tst:\"; printf '%s\\n' \"$out\"; exit 1; }; cp \"$file\" \"$tmp/$file\"; }; run_mut ./internal/serve TestServe_R3_AC13_AgentsUpAndAddStartupRace internal/serve/run.go 'if ans.initial {' 'if false && ans.initial {' 'stall alert'; run_mut ./internal/serve TestServe_R3_AC14_StartupWindowExpiry internal/serve/run.go 'if panesOK {' 'if true || panesOK {' 'hot spin'; run_mut ./internal/serve TestServe_R3_AC17_PaneIDReuseAfterObservedRemoval internal/serve/run.go 'if _, exists := panes[name]; !exists {' 'if _, exists := panes[name]; false && !exists {' 'stale spell'; echo 'proof sensitivity: 3/3 mutations caught'"]
-      expect_output: "proof sensitivity: 3/3 mutations caught"
-      covers: ["R3.AC13", "R3.AC14", "R3.AC17"]
-      timeout: 5m
+    - command: ["bash", "tests/core-sensitivity.sh"]
+      expect_output: "Core sensitivity: 3/3 mutations detected"
+      covers: ["NFR2"]
+      timeout: 20m

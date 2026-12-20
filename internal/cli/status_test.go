@@ -24,7 +24,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
@@ -146,7 +145,6 @@ func TestStatus_R1_AC7_FactoryFlag(t *testing.T) {
 
 func TestStatus_CLI_WiringAndRefusals(t *testing.T) {
 	dir := makeStatusFactory(t, "cli-wire", "t-orch\torchestrator\tpi\n")
-	_ = os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("t-orch\tw1:p1\n"), 0o644)
 	logLines := marshalEvent(t, 1, "2026-12-09T09:00:00.000Z", "factory", "log.opened", nil, map[string]any{
 		"format": 1, "round": "cli-wire", "version": "0.5.0",
 	}) + "\n" +
@@ -162,7 +160,8 @@ func TestStatus_CLI_WiringAndRefusals(t *testing.T) {
 		t.Setenv("HERDR_ENV", "1")
 		t.Setenv("FACTORY_LOW_DISK_GB", "1000000000")
 		t.Setenv("FACTORY_LOCK_STALE_MIN", "0")
-		fake := &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "working"}}}
+		fake := herdrtest.RegisterTeam(t, dir, nil).Core
+		fake.Report("t1", "working", 1)
 
 		code, stdout, stderr := runCLI(t, Env{
 			Args:  []string{"status", "--json", "--for", "assistant", "--factory", dir},
@@ -392,10 +391,11 @@ func TestStatus_R11_AC2_HelpAndAccess(t *testing.T) {
 	// Any caller (agent pane, foreign pane, no pane) may run factory status.
 	t.Setenv("HERDR_ENV", "")
 	for _, pane := range []string{pSpec, "w9:p9", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
+		f.callerAt(pane)
 		code, stdout, stderr := runCLI(t, Env{
-			Args: []string{"status", "--json", "--factory", f.dir},
-			Exe:  f.at("bin", "factory"),
+			Args:  []string{"status", "--json", "--factory", f.dir},
+			Herdr: f.herdr,
+			Exe:   f.at("bin", "factory"),
 		})
 		if code != 0 || stderr != "" || !strings.Contains(stdout, `"format": 1`) {
 			t.Errorf("pane %q: code=%d stderr=%q stdout=%q", pane, code, stderr, stdout)
@@ -957,28 +957,9 @@ func extractCLISection(out, heading string) ([]string, bool) {
 func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 	bin := buildFactoryBinary(t, filepath.Join(t.TempDir(), "factory"))
 	dir := makeStatusFactory(t, "e2e-pending", "t-orch\torchestrator\tpi\n")
-	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("t-orch\tw1:p1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Fake herdr on PATH (outside factory folder) logging every invocation.
-	fakeBinDir := t.TempDir()
-	herdrLog := filepath.Join(t.TempDir(), "herdr-calls.log")
-	fakeHerdrScript := "#!/bin/sh\n" +
-		"printf '%s\\n' \"$*\" >> \"" + herdrLog + "\"\n" +
-		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"list\" ]; then\n" +
-		"  printf '{\"result\":{\"agents\":[{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\"}]}}\\n'\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"if [ \"$1\" = \"agent\" ] && [ \"$2\" = \"get\" ]; then\n" +
-		"  printf '{\"result\":{\"agent\":{\"name\":\"t-orch\",\"pane_id\":\"w1:p1\",\"agent_status\":\"idle\",\"state_change_seq\":1}}}\\n'\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"exit 0\n"
-	if err := os.WriteFile(filepath.Join(fakeBinDir, "herdr"), []byte(fakeHerdrScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
+	rt := herdrtest.Install(t)
+	rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, nil), "idle")
+	fakeBinDir, herdrLog := rt.Bin, filepath.Join(rt.State, "calls.jsonl")
 	buildEnv := func() []string {
 		base := make([]string, 0, len(os.Environ())+8)
 		for _, kv := range os.Environ() {
@@ -1085,11 +1066,9 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 	if waitStderr != "" {
 		t.Fatalf("wait unexpected stderr: %q", waitStderr)
 	}
-	if raw, err := os.ReadFile(herdrLog); err == nil {
-		for _, ln := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-			if ln != "" && ln != "agent list" && !strings.HasPrefix(ln, "agent get ") {
-				t.Fatalf("wait: unexpected fake herdr call %q", ln)
-			}
+	for _, call := range rt.Calls(t) {
+		if call.Method != "hello" && call.Method != "events.subscribe" {
+			t.Fatal("unexpected wait call", call)
 		}
 	}
 	cursorBytes, err := os.ReadFile(filepath.Join(dir, "state", "cursors", "assistant"))
@@ -1174,18 +1153,18 @@ func TestStatus_R4_AC12_PendingAssistant_EndToEnd(t *testing.T) {
 	}
 	checkHerdrOnlyAgentList := func(label string) {
 		t.Helper()
-		raw, err := os.ReadFile(herdrLog)
-		if err != nil {
-			t.Fatalf("%s: reading fake herdr log: %v", label, err)
-		}
-		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		if len(lines) == 0 {
-			t.Fatalf("%s: expected fake herdr agent list calls, got 0", label)
-		}
-		for _, ln := range lines {
-			if ln != "agent list" {
-				t.Fatalf("%s: unexpected fake herdr call %q (only 'agent list' allowed)", label, ln)
+		lists := 0
+		for _, call := range rt.Calls(t) {
+			switch call.Method {
+			case "hello":
+			case "terminal.list":
+				lists++
+			default:
+				t.Fatalf("%s unexpected status call %+v", label, call)
 			}
+		}
+		if lists == 0 {
+			t.Fatalf("%s: no live reads", label)
 		}
 	}
 	checkHerdrOnlyAgentList("without checks")

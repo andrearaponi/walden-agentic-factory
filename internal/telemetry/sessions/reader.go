@@ -65,16 +65,18 @@ func snapshotHooks() (
 
 // Context holds per-export-cycle metadata read once for every session file.
 type Context struct {
-	Full       bool
-	Cleaner    *telemetry.Cleaner
-	RoundID    string
-	RoundTrace string
-	RoundSpan  string
-	Items      map[string]ItemInfo
-	Roles      map[string]string
-	Panes      map[string]string
-	PhaseAt    func(item string, startNano uint64) string
-	Dispatches []telemetry.Dispatch
+	Full                 bool
+	Cleaner              *telemetry.Cleaner
+	RoundID              string
+	RoundTrace           string
+	RoundSpan            string
+	Items                map[string]ItemInfo
+	Roles                map[string]string
+	Panes                map[string]string // historical TUI-only rounds
+	launches             *launches
+	factory, realFactory string
+	PhaseAt              func(item string, startNano uint64) string
+	Dispatches           []telemetry.Dispatch
 }
 
 // NewContext builds a Context for one export pass from cfg.
@@ -84,7 +86,7 @@ func NewContext(cfg *telemetry.Config) *Context {
 	if phaseHook != nil {
 		phaseAt = phaseHook(cfg.Factory)
 	}
-	return &Context{
+	c := &Context{
 		Full:       cfg.CaptureFull,
 		Cleaner:    cfg.Cleaner,
 		RoundID:    cfg.RoundID,
@@ -92,10 +94,11 @@ func NewContext(cfg *telemetry.Config) *Context {
 		RoundSpan:  telemetry.RoundSpanID(cfg.RoundID),
 		Items:      ReadItems(cfg.Factory, cfg.RealFactory),
 		Roles:      ReadRoles(cfg.Factory),
-		Panes:      ReadPanes(cfg.Factory),
 		PhaseAt:    phaseAt,
 		Dispatches: []telemetry.Dispatch{},
 	}
+	c.readLaunches(cfg)
+	return c
 }
 
 type callReading struct {
@@ -210,6 +213,9 @@ func (r *Reader) Feed(start int64, raw []byte) {
 	if r.Kind == "claude" {
 		_, queued = QueuedPromptText(obj)
 	}
+	if moment != nil && !queued && r.S.First == nil {
+		r.S.First = strPtr(FormatDecimal(moment))
+	}
 	if r.Kind == "pi" {
 		r.piLine(start, obj, moment)
 	} else {
@@ -218,10 +224,6 @@ func (r *Reader) Feed(start int64, raw []byte) {
 	if moment != nil && !queued {
 		formatted := FormatDecimal(moment)
 		r.S.Time = &formatted
-		if r.S.First == nil {
-			f2 := formatted
-			r.S.First = &f2
-		}
 	}
 }
 
@@ -506,11 +508,15 @@ func (r *Reader) agentAttrs() map[string]any {
 	if name := r.S.agentString(); name != "" {
 		attrs["agent.name"] = name
 		attrs["gen_ai.agent.name"] = name
-		if role, ok := r.Ctx.Roles[name]; ok {
-			attrs["agent.role"] = role
-		}
-		if pane, ok := r.Ctx.Panes[name]; ok {
-			attrs["agent.pane"] = pane
+		if l, ok := r.receivingLaunch(); ok {
+			attrs["agent.role"], attrs["agent.pane"] = l.Role, l.Address
+		} else if r.Ctx.launches == nil {
+			if role, ok := r.Ctx.Roles[name]; ok {
+				attrs["agent.role"] = role
+			}
+			if pane, ok := r.Ctx.Panes[name]; ok {
+				attrs["agent.pane"] = pane
+			}
 		}
 	}
 	return attrs
@@ -536,7 +542,11 @@ func (r *Reader) scope(item string, names map[string]bool) string {
 	if item != "" {
 		return "item"
 	}
-	if name := r.S.agentString(); name != "" && r.Ctx.Roles[name] == "tester" {
+	role := r.Ctx.Roles[r.S.agentString()]
+	if l, ok := r.receivingLaunch(); ok {
+		role = l.Role
+	}
+	if r.S.agentString() != "" && role == "tester" {
 		return "integration"
 	}
 	if names != nil && names["_integration"] {
@@ -583,12 +593,26 @@ func (r *Reader) sessionLinks(asks []AskEntry, dispatches []telemetry.Dispatch) 
 	if agent == "" {
 		return nil
 	}
+	var firstMS, lastMS uint64
+	if r.Ctx.launches != nil {
+		l, ok := r.receivingLaunch()
+		if !ok {
+			return nil
+		}
+		firstMS, lastMS = l.CreatedMS, l.FinishedMS
+		agent = launchKey(l)
+	}
 	var links []telemetry.Link
 	seen := map[string]bool{}
 	for _, ask := range asks {
 		var ran []telemetry.Dispatch
 		for _, d := range dispatches {
-			if d.Agent == agent && d.StartNano <= ask.TimeNano && ask.TimeNano <= d.EndNano {
+			// A later pass may have learned the end of a previously open
+			// launch. Do not extend a dispatch into a replacement's time.
+			if d.Agent != agent || d.StartNano/1_000_000 < firstMS || (lastMS != 0 && d.EndNano/1_000_000 > lastMS) {
+				continue
+			}
+			if d.StartNano <= ask.TimeNano && ask.TimeNano <= d.EndNano {
 				ran = append(ran, d)
 			}
 		}
@@ -910,9 +934,8 @@ func (r *Reader) readCall(name string, rawArgs any) callReading {
 		cmd = argsMap["command"]
 	}
 	shell := name == shellToolName(r.Kind)
-	cmdStr, isCmdStr := cmd.(string)
 	var tokens []string
-	if shell || (isCmdStr && strings.Contains(cmdStr, "herdr")) {
+	if shell {
 		tokens = CommandTokens(cmd)
 	}
 	var kindPtr *string
@@ -921,7 +944,7 @@ func (r *Reader) readCall(name string, rawArgs any) callReading {
 		kindPtr = &k
 	}
 	return callReading{
-		dispatch: DispatchRuns(tokens, r.S.cwdString()),
+		dispatch: dispatchRuns(tokens, r.S.cwdString(), r.Ctx.factory, r.Ctx.realFactory),
 		kind:     kindPtr,
 		skills:   CallSkills(r.Kind, name, argsMap, tokens),
 	}
@@ -1155,12 +1178,16 @@ func (r *Reader) emitCall(call PendingCall, end *big.Rat, failure *FailureInfo, 
 	if r.S.Turn != nil && r.S.Turn.Span == call.Parent {
 		r.S.Turn.Skills = mergeSkills(r.S.Turn.Skills, call.Skills, MaxSkills)
 	}
-	if len(call.Dispatch) > 0 {
+	if failure == nil && len(call.Dispatch) > 0 {
 		trace := telemetry.TraceID(r.Ctx.RoundID, item)
 		dispatches := make([]telemetry.Dispatch, 0, len(call.Dispatch))
 		for _, run := range call.Dispatch {
+			key := r.Ctx.dispatchKey(run, sNano, eNano)
+			if key == "" {
+				continue
+			}
 			dispatches = append(dispatches, telemetry.Dispatch{
-				Agent:     run.Agent,
+				Agent:     key,
 				Digest:    run.Digest,
 				StartNano: sNano,
 				EndNano:   eNano,

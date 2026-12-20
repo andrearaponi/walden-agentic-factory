@@ -130,6 +130,20 @@ func filterRoleHelp(out string, known060 map[string]bool) string {
 	return b.String()
 }
 
+// The historical reference is unchanged. Only these specific descriptions
+// differ: the transport, preview, verified stop and notification channels.
+func coreHelp(baseline string) string {
+	return strings.NewReplacer(
+		"Notify the operator through Herdr, desktop notification, or bell.", "Notify the operator by desktop notification or terminal bell.",
+		"Start every enabled agent of team.tsv in Herdr panes.", "Start each enabled agent of team.tsv in a Herdr Core terminal.",
+		"print the Herdr commands without starting any agent", "preview terminal names, folder and arguments without starting agents",
+		"print the Herdr command without starting the agent", "preview the terminal name, folder and arguments without starting the agent",
+		"Close an agent's recorded pane and disable its row in team.tsv.", "Stop the verified terminal and disable the agent's row in team.tsv.",
+		"close the pane even if the agent is working", "stop a verified worker even while it is working",
+		"List every row of team.tsv with its recorded pane and live Herdr state.", "Show the registered addresses and live Core state of the team.",
+	).Replace(baseline)
+}
+
 func check060Contract(t *testing.T) {
 	t.Helper()
 	dir := filepath.Join("testdata", "0.6.0")
@@ -141,19 +155,21 @@ func check060Contract(t *testing.T) {
 	known060 := make(map[string]bool, len(cmdSections))
 	for _, sec := range cmdSections {
 		known060[sec.name] = true
+		sec.body = coreHelp(sec.body)
 		got := runHelpArgs(t, append(strings.Fields(sec.name), "--help")...)
 		if got != sec.body {
 			t.Errorf("factory %s --help differs from 0.6.0:\ngot:\n%s\nwant:\n%s", sec.name, got, sec.body)
 		}
 	}
 
-	wantTop := readFile(t, filepath.Join(dir, "top-help.txt"))
+	wantTop := coreHelp(readFile(t, filepath.Join(dir, "top-help.txt")))
 	gotTop := filterGroupHelp(runHelpArgs(t, "--help"), known060)
 	if gotTop != wantTop {
 		t.Errorf("factory --help differs from 0.6.0:\ngot:\n%s\nwant:\n%s", gotTop, wantTop)
 	}
 
 	for _, sec := range parseHelpSections(t, filepath.Join(dir, "group-help.txt")) {
+		sec.body = coreHelp(sec.body)
 		got := filterGroupHelp(runHelpArgs(t, append(strings.Fields(sec.name), "--help")...), known060)
 		if got != sec.body {
 			t.Errorf("factory %s --help differs from 0.6.0:\ngot:\n%s\nwant:\n%s", sec.name, got, sec.body)

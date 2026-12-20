@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/closing"
@@ -37,10 +36,10 @@ func runClose(c *Context) error {
 		After:        c.Env.After,
 		Zone:         c.Env.Zone,
 		Herdr:        c.Env.Herdr,
-		HerdrEnv:     os.Getenv("HERDR_ENV") == "1",
-		Metrics:      runMetricsInProcess(c.Env),
-		Stdout:       c.Env.Stdout,
-		Stderr:       c.Env.Stderr,
+
+		Metrics: runMetricsInProcess(c.Env),
+		Stdout:  c.Env.Stdout,
+		Stderr:  c.Env.Stderr,
 	}
 	if _, err := closing.Run(context.Background(), c.Factory, opts); err != nil {
 		return Refuse("close: %v", err)
@@ -59,7 +58,8 @@ func runMetricsInProcess(env Env) func(context.Context, string) (string, error) 
 			Exe:    env.Exe,
 			Now:    env.Now,
 			Herdr:  env.Herdr,
-			Zone:   env.Zone,
+
+			Zone: env.Zone,
 		}
 		if code := Main(subEnv); code != 0 {
 			msg := strings.TrimSpace(errBuf.String())

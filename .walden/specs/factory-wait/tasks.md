@@ -1,14 +1,24 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T12:32:28Z
-last_modified: 2026-12-12T13:05:29Z
-approved_fingerprint: sha256:f683939397c6e4c589f1ec0dbf5ae58171f870ed0d7f67db2479035a94b88108
+approved_at: 2026-12-19T18:04:13Z
+last_modified: 2026-12-19T18:04:13Z
+approved_fingerprint: sha256:257827e3e68a93acaa90a02b96a125050b31d6f75b7a7010e4afcb61f13dcf42
 source_design_approved_at: 2026-12-12T12:29:41Z
 source_design_fingerprint: sha256:d3877f9af98cb3769a48da3ed487c83960fa733d5edabe94e1da4553bde8feb3
 ---
 
 # Implementation Plan
+
+## Core regression checks
+
+For Core rounds, the [migration requirements](../factory-herdr-core/requirements.md) and [implementation plan](../factory-herdr-core/tasks.md) replace the original TUI instructions for the transferred behavior. The original implementation notes below describe the earlier delivery. Keep the other regression checks.
+
+Task 4 checks subscription, cancellation, and the wire instead of repeated agent waits. Tasks 6 and 7 exercise the foreign caller refusal and a single subscription per watching command. Task 10 still checks actual child processes. Task 11 checks the current boundary files. Task 12 keeps all four cold-process runs of 100 each. Provoke block, loss, and free-spell transitions before and after the timer is armed. Test cancellation on log error, while printing, and while receiving. No private wait-and-ack channel is required.
+
+The transferred statements are `C3`, `R4.AC8`. The new selectors check their successors. They do not claim proof of superseded behavior in this file. Check coverage with `walden trace factory-wait`. The Core selectors require their corresponding migration tasks before re-verification.
+
+## Original plan and current verification steps
 
 Conventions of every task below:
 
@@ -107,14 +117,16 @@ Conventions of every task below:
   - Requirements: `NFR2`, `NFR5`, `C3`
   - Design: Architecture ("Herdr"), Verification Plan (`internal/herdr`)
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_C3_AgentGet$", "./internal/herdr"]
-      expect_output: "--- PASS: TestWait_C3_AgentGet"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_C3_AgentWait$", "./internal/herdr"]
-      expect_output: "--- PASS: TestWait_C3_AgentWait"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_C3_HerdrPath$", "./internal/herdr"]
-      expect_output: "--- PASS: TestWait_C3_HerdrPath"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_NFR5_HerdrFake$", "./internal/herdr/herdrtest"]
-      expect_output: "--- PASS: TestWait_NFR5_HerdrFake"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreWireGenerationOne$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreWireGenerationOne ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreSubscriptionTranscript$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreSubscriptionTranscript ("
+      covers: ["NFR2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreConnectorCancellation$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreConnectorCancellation ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreFakeIndependentSessions$", "./internal/herdr/herdrtest"]
+      expect_output: "--- PASS: TestCoreFakeIndependentSessions ("
+      covers: ["NFR5"]
 - [x] 5. Add `factory inbox` with the cursor of the actor, and the fields of `Env` and of the fixture
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC6`, `R1.AC9`, `R2.AC1`, `R8.AC1`, `R8.AC2`, `R8.AC3`, `R8.AC4`, `R9.AC1`, `R9.AC3`, `NFR3`
   - Design: Architecture ("`factory inbox [--since <seq>]`", "What a wait and an inbox print"), Verification Plan
@@ -195,8 +207,8 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R10_AC1_BadLine$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R10_AC1_BadLine"
       covers: ["R10.AC1"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R10_AC2_ForeignPane$", "./internal/cli"]
-      expect_output: "--- PASS: TestWait_R10_AC2_ForeignPane"
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreRefuseUncertainActor$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreRefuseUncertainActor ("
       covers: ["R10.AC2"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R10_AC3_NoState$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R10_AC3_NoState"
@@ -231,9 +243,9 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R4_AC7_StallOption$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R4_AC7_StallOption"
       covers: ["R4.AC7"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R4_AC8_TwoCalls$", "./internal/cli"]
-      expect_output: "--- PASS: TestWait_R4_AC8_TwoCalls"
-      covers: ["R4.AC8"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreWaitAndInboxSubscriptions$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreWaitAndInboxSubscriptions ("
+      covers: ["NFR2"]
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R4_AC9_SpellAcrossWaits$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R4_AC9_SpellAcrossWaits"
       covers: ["R4.AC9"]
@@ -326,10 +338,10 @@ Conventions of every task below:
   - Requirements: `R3.AC7`, `R6.AC1`, `R6.AC4`, `R7.AC2`, `R7.AC4`, `R7.AC7`, `NFR3`
   - Design: Verification Plan ("The built binary", "A positive control before every oracle of a process's end", "The end-to-end proof")
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R6_AC1_HerdrChildren$", "./internal/cli"]
-      expect_output: "--- PASS: TestWait_R6_AC1_HerdrChildren"
+    - command: ["go", "test", "-race", "-count=5", "-v", "-run", "^TestCoreProcessShutdownOrders$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreProcessShutdownOrders ("
       covers: ["R6.AC1"]
-      timeout: 15m
+      timeout: 25m
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R6_AC1_Sigterm$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R6_AC1_Sigterm"
       covers: ["R6.AC1"]
@@ -368,7 +380,7 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestWait_R9_AC1_ReviewRound$", "./internal/cli"]
       expect_output: "--- PASS: TestWait_R9_AC1_ReviewRound"
       covers: ["R9.AC1"]
-    - command: ["sh", "-c", "files='internal/clocktest internal/cursors internal/wait internal/herdr/agent_test.go internal/herdr/herdrtest/agent_test.go internal/cli/inbox_test.go internal/cli/deliver_test.go internal/cli/wait_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
+    - command: ["sh", "-c", "files='internal/clocktest internal/cursors internal/wait internal/herdr internal/cli/inbox_test.go internal/cli/deliver_test.go internal/cli/wait_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no test waits whole seconds'"]
       expect_output: "no test waits whole seconds"
     - command: ["sh", "-c", "for f in internal/cli/wait.go internal/cli/inbox.go; do [ -f \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; hits=$(grep -rlE 'wait-state\\.json|wait\\.py' --include='*.go' internal cmd); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '_test\\.go$' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'no Go file of the binary names the fallback of the wait'"]
       expect_output: "no Go file of the binary names the fallback of the wait"
@@ -384,15 +396,19 @@ Conventions of every task below:
     - `TestWait_R4_AC15_HandshakeBeforeNextAgentWait`: five subtests using wrapped `herdr.Client` and wrapped `Deps.After` / `clock.Asked()` proving (a) `deadline_before_tick_at_startup`: `Deps.After(20 * time.Minute)` is called strictly before `Deps.After(200 * time.Millisecond)` (`[1h0m0s 10s 20m0s 200ms]`); (b) `R4_AC15_idle_to_done` (starts `idle` at 20:50, advances 10 min to 21:00, then `idle -> done`, asserting second `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at 21:20); (c) `R4_AC5_working_to_idle` (starts `working`, transitions `working -> idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m); (d) `R4_AC11_unknown_to_idle` (starts `unknown`, transitions `unknown -> idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m); (e) `R4_AC14_no_first_answer` (`AgentGet` hangs past 10 s timeout, first `AgentWait` returns `idle`, asserting `Deps.After(20m)` already armed at entry to `AgentWait` #2 and report fires at +20m).
     - `TestWait_R6_AC1_HandshakeCancelNoDeadlock`: three subtests under `-race` proving clean exit and zero leaked goroutines while `changes()` awaits `<-done` / `<-ctx.Done()`: (a) `log_error_before_ack` (corrupt `board/events.jsonl` before a non-terminal status change so `w.look()` returns `*LogError` before `close(ack)`); (b) `sigterm_in_print_lock_before_ack` (hold `<a>.lock` with `Store.BeforeLock` and trigger a due `blocked` report before sending `SIGTERM` so `w.lock()` exits with `Stopped(143)` before `close(ack)`); (c) `ctx_cancel_in_after20m_before_ack` (cancel `ctx` inside wrapped `Deps.After(20 * time.Minute)` before `close(ack)`, asserting `context.Canceled`, zero leaked goroutines, and exactly 1 `AgentWait` call).
   - Verification:
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R4_AC1_NoSpuriousWaitAfterBlocked$", "./internal/wait"]
-      expect_output: "--- PASS: TestWait_R4_AC1_NoSpuriousWaitAfterBlocked"
-      covers: ["R4.AC1", "R4.AC2"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R4_AC15_HandshakeBeforeNextAgentWait$", "./internal/wait"]
-      expect_output: "--- PASS: TestWait_R4_AC15_HandshakeBeforeNextAgentWait"
-      covers: ["R4.AC5", "R4.AC11", "R4.AC14", "R4.AC15", "NFR2", "NFR5"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestWait_R6_AC1_HandshakeCancelNoDeadlock$", "./internal/wait"]
-      expect_output: "--- PASS: TestWait_R6_AC1_HandshakeCancelNoDeadlock"
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreWaitOccurrencesAndSpells$", "./internal/wait"]
+      expect_output: "--- PASS: TestCoreWaitOccurrencesAndSpells ("
+      covers: ["R4.AC1", "R4.AC2", "R4.AC5", "R4.AC11", "R4.AC14", "R4.AC15", "NFR5"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreWaitAndInboxSubscriptions$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreWaitAndInboxSubscriptions ("
+      covers: ["NFR2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreWaitBoardProgressAndCancellation$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreWaitBoardProgressAndCancellation ("
       covers: ["R6.AC1"]
+    - command: ["go", "test", "-race", "-count=5", "-v", "-run", "^TestCoreProcessShutdownOrders$", "./internal/cli"]
+      expect_output: "--- PASS: TestCoreProcessShutdownOrders ("
+      covers: ["R6.AC1"]
+      timeout: 25m
     - command: ["sh", "-c", "tmp=$(mktemp -d) || exit 1; trap 'rm -rf \"$tmp\"' EXIT; go test -c -o \"$tmp/cli.test\" ./internal/cli || exit 1; for name in TestWait_R4_AC15_IdleToDone TestWait_R4_AC5_Wait TestWait_R4_AC11_Unknown TestWait_R4_AC14_NoFirstAnswer; do i=0; while [ \"$i\" -lt 100 ]; do i=$((i + 1)); out=$(\"$tmp/cli.test\" -test.count=1 -test.v -test.run \"^${name}$\" 2>&1); rc=$?; if [ \"$rc\" -ne 0 ] || ! printf '%s\\n' \"$out\" | grep -Fq -- \"--- PASS: $name\"; then printf 'FAIL %s run %d/100 (rc=%d)\\n%s\\n' \"$name\" \"$i\" \"$rc\" \"$out\"; exit 1; fi; done; printf 'PASS %s 100/100\\n' \"$name\"; done; echo 'cold-process wait tests: 400/400 passed'"]
       expect_output: "cold-process wait tests: 400/400 passed"
       covers: ["R4.AC5", "R4.AC11", "R4.AC14", "R4.AC15"]

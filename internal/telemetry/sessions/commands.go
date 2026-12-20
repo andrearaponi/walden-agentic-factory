@@ -3,6 +3,7 @@ package sessions
 import (
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
@@ -794,6 +796,9 @@ func simpleKind(words []string) string {
 			break
 		}
 	}
+	if name == "hc" || name == "herdr-core" || name == "factory" && len(words) > at+2 && words[at+1] == "agents" && (words[at+2] == "send" || words[at+2] == "read") {
+		return "herdr"
+	}
 	if name == "walden" || name == "herdr" || name == "git" {
 		return name
 	}
@@ -904,58 +909,161 @@ func shellStep(words []string, table map[string]string) {
 	}
 }
 
-// DispatchRuns extracts up to MaxRuns herdr agent prompt invocations from
-// shell tokens, tracking local PWD (via cd) and variable assignments without
-// consulting the process environment.
+// DispatchRuns only inspects simple commands at their executable position.
+// Never interpret a mention of a command in another program's arguments.
 func DispatchRuns(tokens []string, pwd string) []DispatchRun {
-	var commands [][]string
-	var words []string
-	for _, tok := range tokens {
-		if isPunctuationToken(tok) {
-			commands = append(commands, words)
-			words = nil
-		} else {
-			words = append(words, tok)
-		}
-	}
-	commands = append(commands, words)
+	return dispatchRuns(tokens, pwd, pwd, pwd)
+}
 
+func dispatchRuns(tokens []string, pwd, factory, realFactory string) []DispatchRun {
 	table := map[string]string{}
 	if pwd != "" {
 		table["PWD"] = pwd
 	}
 	runs := []DispatchRun{}
-	for _, cmd := range commands {
-		if len(cmd) == 0 {
-			continue
-		}
-		for i := 0; i <= len(cmd)-3; i++ {
-			if (cmd[i] == "herdr" || strings.HasSuffix(cmd[i], "/herdr")) && cmd[i+1] == "agent" && cmd[i+2] == "prompt" {
-				var given []string
-				for _, w := range cmd[i+3:] {
-					if !strings.HasPrefix(w, "-") {
-						given = append(given, w)
-					}
-				}
-				if len(given) > 0 {
-					if agent, ok := expandVar(given[0], table); ok && agent != "" {
-						digest := ""
-						if len(given) > 1 {
-							if text, ok := expandVar(given[1], table); ok {
-								digest = telemetry.SHA(strings.TrimSpace(text), 16)
-							}
-						}
-						runs = append(runs, DispatchRun{Agent: agent, Digest: digest})
-					}
+	for _, cmd := range SimpleCommands(tokens) {
+		if at, ok := Program(cmd); ok {
+			if run, ok := dispatch(cmd, at, table, factory, realFactory); ok {
+				runs = append(runs, run)
+				if len(runs) == MaxRuns {
+					break
 				}
 			}
 		}
 		shellStep(cmd, table)
 	}
-	if len(runs) > MaxRuns {
-		runs = runs[:MaxRuns]
-	}
 	return runs
+}
+
+var localTarget = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func dispatch(cmd []string, at int, table map[string]string, factory, realFactory string) (DispatchRun, bool) {
+	var run DispatchRun
+	program := programName(cmd[at])
+	args := cmd[at+1:]
+	var mode string
+	switch program {
+	case "herdr":
+		if len(args) < 2 || args[0] != "agent" || args[1] != "prompt" {
+			return run, false
+		}
+		args = args[2:]
+	case "hc", "herdr-core":
+		if len(args) > 0 && args[0] == "--json" {
+			args = args[1:]
+		}
+		if len(args) < 1 || args[0] != "send" {
+			return run, false
+		}
+		mode, args = "hc:", args[1:]
+	case "factory":
+		if len(args) < 2 || args[0] != "agents" || args[1] != "send" {
+			return run, false
+		}
+		mode, args = "factory:", args[2:]
+	default:
+		return run, false
+	}
+	if mode != "" {
+		for _, key := range []string{"HC_SOCKET", "HC_SESSION"} {
+			if _, set := table[key]; set {
+				return run, false
+			}
+			for _, w := range cmd[:at] {
+				if strings.HasPrefix(w, key+"=") {
+					return run, false
+				}
+			}
+		}
+	}
+	var positional []string
+	var text string
+	seen := map[string]bool{}
+	flags := true
+	for len(args) > 0 {
+		w := args[0]
+		args = args[1:]
+		if flags && w == "--" {
+			flags = false
+			continue
+		}
+		if !flags || !strings.HasPrefix(w, "-") {
+			positional = append(positional, w)
+			continue
+		}
+		key, value, eq := strings.Cut(w, "=")
+		if seen[key] {
+			return run, false
+		}
+		seen[key] = true
+		switch {
+		case mode == "" && key == "--wait", mode == "hc:" && (key == "--json" || key == "--wait" || key == "--force"):
+			if eq {
+				return run, false
+			}
+		case mode == "factory:" && (key == "--text" || key == "--factory"), mode == "hc:" && (key == "--timeout" || key == "--if"):
+			if !eq {
+				if len(args) == 0 {
+					return run, false
+				}
+				value, args = args[0], args[1:]
+			}
+			switch key {
+			case "--text":
+				text = value
+			case "--factory":
+				dir, ok := expandVar(value, table)
+				if !ok || dir == "" {
+					return run, false
+				}
+				if !filepath.IsAbs(dir) {
+					if table["PWD"] == "" {
+						return run, false
+					}
+					dir = filepath.Join(table["PWD"], dir)
+				}
+				if filepath.Clean(dir) != factory && filepath.Clean(dir) != realFactory {
+					return run, false
+				}
+			case "--if":
+				if value != "working" && value != "idle" {
+					return run, false
+				}
+			case "--timeout":
+				if n, err := strconv.ParseFloat(value, 64); err != nil || !(n > 0) || math.IsInf(n, 0) {
+					return run, false
+				}
+			}
+		default:
+			return run, false
+		}
+	}
+	if mode == "factory:" {
+		if len(positional) != 1 || !seen["--text"] {
+			return run, false
+		}
+	} else if len(positional) == 2 {
+		text = positional[1]
+	} else if mode != "" || len(positional) != 1 {
+		return run, false
+	}
+	target, ok := expandVar(positional[0], table)
+	if !ok || !localTarget.MatchString(target) || (mode == "factory:" && round.AddressShaped(target)) {
+		return run, false
+	}
+	if expanded, ok := expandVar(text, table); ok {
+		message := strings.TrimSpace(expanded)
+		if strings.HasPrefix(message, "/") || mode != "" && message == "" {
+			return run, false
+		}
+		if message != "" {
+			run.Digest = telemetry.SHA(message, 16)
+		}
+	} else if mode != "" {
+		return run, false
+	}
+	run.Agent = mode + target
+	return run, true
 }
 
 // ---------------------------------------------------------------- skills and queued prompts

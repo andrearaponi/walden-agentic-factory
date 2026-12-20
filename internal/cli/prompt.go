@@ -1,6 +1,6 @@
 package cli
 
-// The prompts and notifications through Herdr. They are sent after the append
+// Prompts are sent after the append
 // has returned, so after the lock of the log is released. The event stands
 // whatever happens to them: a Herdr that cannot send gives a warning.
 //
@@ -18,8 +18,7 @@ import (
 const cursorLimit = 10 * time.Second
 
 // deliver sends the prompt for the events of this call to an agent that they
-// concern. The text starts with a fixed word, so Herdr cannot read it as an
-// option.
+// concern. The event is already durable.
 func (c *Context) deliver(to, text string) {
 	store := c.store()
 	locked, err := store.Lock(to, cursorLimit, c.Env.After)
@@ -29,8 +28,11 @@ func (c *Context) deliver(to, text string) {
 			return
 		}
 	}
-	sent := c.send(fmt.Sprintf("prompt %s with %q", to, text), func(ctx context.Context) error {
-		return c.Env.Herdr.Prompt(ctx, to, text)
+	// Keep the original board message in the sender's local warning.
+	// Core may have received it even when we have no confirmation.
+	what := fmt.Sprintf("confirm prompt to %s with %q (check factory inbox before resending)", to, text)
+	sent := c.send(what, func(ctx context.Context) error {
+		return c.corePrompt(ctx, to, text, boardPrompt)
 	})
 
 	// Without the lock the prompt is sent all the same: an agent that gets an
@@ -44,6 +46,8 @@ func (c *Context) deliver(to, text string) {
 		}
 	}
 	switch {
+	case err != nil && !sent:
+		c.warn("could not lock %s for the prompt to %s: %v", store.LockFile(to), to, err)
 	case err != nil && record != nil:
 		c.warn("the prompt to %s went without the lock %s (%v), and %s could not be written: %v",
 			to, store.LockFile(to), err, store.PromptedFile(to), record)
@@ -52,13 +56,6 @@ func (c *Context) deliver(to, text string) {
 	case record != nil:
 		c.warn("%s could not be written, so %s will be shown these events again: %v", store.PromptedFile(to), to, record)
 	}
-}
-
-// notify shows a notification for someone who has no pane to prompt.
-func (c *Context) notify(who, title, body string) {
-	c.send(fmt.Sprintf("notify %s of %q", who, body), func(ctx context.Context) error {
-		return c.Env.Herdr.Notify(ctx, title, body)
-	})
 }
 
 // send makes a call to Herdr and says whether Herdr took it.

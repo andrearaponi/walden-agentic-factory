@@ -2,11 +2,39 @@ package lock
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 )
+
+// Snapshot the first holder while contended. Do not resolve its address
+// after release, when the original launch or board mapping may be gone.
+func (r *runner) observeHolder() {
+	info, err := os.Stat(r.lockPath)
+	if err != nil {
+		return
+	}
+	root := readFirstLine(filepath.Join(r.lockPath, "root"))
+	if root == "" {
+		return
+	}
+	if resolveRealPath(root) != r.realFactory {
+		r.otherFactory = true
+		return
+	}
+	addr := readFirstLine(filepath.Join(r.lockPath, "pane"))
+	head := readFirstLine(filepath.Join(r.lockPath, "head"))
+	again, err := os.Stat(r.lockPath)
+	if err != nil || !os.SameFile(info, again) {
+		return
+	}
+	r.holderAgent = spool.HolderAgent(r.absFactory, addr)
+	if head != "" {
+		r.holderItem = spool.ItemOfWorktree(r.absFactory, r.realFactory, head)
+	}
+}
 
 func (r *runner) emitRunSpan(exitCode int) {
 	r.emitOnce.Do(func() {
@@ -67,29 +95,18 @@ func (r *runner) emitRunSpan(exitCode int) {
 				attrs["commit_sha"] = r.commitSHA
 			}
 		}
-		if r.paneID != "" {
-			if agent := spool.PaneAgent(r.absFactory, r.paneID); agent != "" {
-				attrs["agent.name"] = agent
-			}
+		if r.agent != "" {
+			attrs["agent.name"] = r.agent
+			attrs["agent.pane"] = r.address
 		}
-		// R7.AC3 / finding 0.9: guard holder attribution on non-empty holderRoot
-		// so unsigned or pre-journal locks never emit lock.holder.other_factory=true.
-		if r.contended && r.holderRoot != "" {
-			realHolder := resolveRealPath(r.holderRoot)
-			if realHolder != r.realFactory {
-				attrs["lock.holder.other_factory"] = true
-			} else {
-				if r.holderPane != "" {
-					if ha := spool.PaneAgent(r.absFactory, r.holderPane); ha != "" {
-						attrs["lock.holder.agent"] = ha
-					}
-				}
-				if r.holderHead != "" {
-					if hi := spool.ItemOfWorktree(r.absFactory, r.realFactory, r.holderHead); hi != "" {
-						attrs["lock.holder.item"] = hi
-					}
-				}
-			}
+		if r.otherFactory {
+			attrs["lock.holder.other_factory"] = true
+		}
+		if r.holderAgent != "" {
+			attrs["lock.holder.agent"] = r.holderAgent
+		}
+		if r.holderItem != "" {
+			attrs["lock.holder.item"] = r.holderItem
 		}
 
 		var content map[string]string

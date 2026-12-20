@@ -60,7 +60,7 @@ What happened:
 Why: nothing notified the operator, foreseeable decisions were asked when they became urgent, and the operator did not know that anything was waiting.
 
 What the factory does now:
-- a blocking question notifies at once (`bin/factory notify`), and the status view says when everything waits on the operator;
+- a blocking question notifies at once (`bin/factory ask` for the operator), and the status view says when everything waits on the operator;
 - every question carries its options and a recommendation;
 - the decisions that the next hours will need are raised before the operator leaves;
 - non-blocking questions are decided by default and listed at the end;
@@ -318,7 +318,7 @@ When a round shows that a rule was broken, look at its row first. A rule that wa
 
 | Rule of `SKILL.md` | Held by | Text only | Backlog, or why no check can hold it |
 | --- | --- | --- | --- |
-| 1. The operator's answers are the critical path | `bin/factory notify` tells the operator at once. `bin/factory status` says when nobody works and questions wait. `bin/factory metrics` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/factory metrics` show the result |
+| 1. The operator's answers are the critical path | `bin/factory ask` alerts the operator at once for a blocking operator question. `bin/factory status` says when nobody works and questions wait. `bin/factory metrics` times the answers, and counts how many were as recommended | sorting a question before it is written; raising decisions before the operator leaves | No check: whether a choice can be undone, and what the night will need, are judgments. The numbers of `bin/factory metrics` show the result |
 | 2. The team is sized on the queue | nothing | all of it | Backlog 1 |
 | 3. A specification is read critically before any code | `bin/factory approve` approves a design or a task plan only after a round 0 of the reviewer that found no blocker and no major, and only the text that round 0 read | the reading itself: two agents run every proof by hand; approving through the command, and not with Walden's own command | Backlog 2. No check for the last: Walden's command stays within reach of every agent |
 | 4. One writer per worktree, and never the operator's checkouts | `bin/factory worktree` starts from the fetched base, refuses a branch name in use, and sets no upstream | the holder named in the board; no `git stash`; no plain copy of a worktree | Backlog 3, for the stash. For the holder, no check: git does not record which agent wrote |

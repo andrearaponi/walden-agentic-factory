@@ -405,29 +405,6 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	_ = daemon.Wait()
 }
 
-func writeFakeHerdr(t *testing.T, binDir string) {
-	t.Helper()
-	script := `#!/bin/sh
-if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
-  name="$3"
-  printf '{"result":{"agent":{"name":"%s","pane_id":"w1:p1","agent_status":"working","state_change_seq":1}}}\n' "$name"
-  exit 0
-fi
-if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
-  if [ -n "$FAKE_HERDR_PID_FILE" ]; then
-    printf '%d\n' "$$" > "${FAKE_HERDR_PID_FILE}.tmp" && mv "${FAKE_HERDR_PID_FILE}.tmp" "$FAKE_HERDR_PID_FILE"
-  fi
-  exec sleep 60
-fi
-printf '{"result":{"agents":[]}}\n'
-exit 0
-`
-	p := filepath.Join(binDir, "herdr")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake herdr: %v", err)
-	}
-}
-
 func readPIDFile(path string) int {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -443,8 +420,6 @@ func readPIDFile(path string) int {
 func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 	serveScrubEnv(t)
 	bin := buildServeBinary(t)
-	fakeBin := t.TempDir()
-	writeFakeHerdr(t, fakeBin)
 
 	for _, sigCase := range []struct {
 		name string
@@ -453,8 +428,8 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 		{name: "SIGTERM", sig: syscall.SIGTERM},
 		{name: "SIGINT", sig: syscall.SIGINT},
 	} {
-		// Order A: block in-flight /v1/logs export, wait for BOTH <-logStarted AND fake herdr PID file,
-		// send signal, wait for fake herdr PID to exit (ESRCH), THEN close Release -> verify committed export.
+		// Order A: block in-flight /v1/logs export, wait for BOTH <-logStarted AND fake hc PID file,
+		// send signal, wait for fake hc PID to exit (ESRCH), THEN close Release -> verify committed export.
 		t.Run(sigCase.name+"_orderA_inflight_export", func(t *testing.T) {
 			dir := newServeCLIFactory(t)
 			// Append a signal event so lifecycle emits a /v1/logs batch advancing lifecycle.json last_seq,
@@ -475,9 +450,8 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(telDir, "events.jsonl"), []byte(spoolLine), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			rt := herdrtest.Install(t)
+			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 
 			col := telemetrytest.NewCollector(t)
 			logStarted := make(chan struct{}, 1)
@@ -496,11 +470,10 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 				}
 			})
 
-			pidFile := filepath.Join(t.TempDir(), "herdr-wait.pid")
+			pidFile := filepath.Join(rt.State, "watch.pid")
 			cmd := exec.Command(bin, "serve", "--factory", dir)
 			cmd.Env = serveChildEnv(
-				"PATH="+fakeBin+":"+os.Getenv("PATH"),
-				"FAKE_HERDR_PID_FILE="+pidFile,
+				"PATH="+rt.Bin+":"+os.Getenv("PATH"),
 				"OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL,
 			)
 			stdout, err := cmd.StdoutPipe()
@@ -525,7 +498,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 
 			_ = readFirstLine(t, stdout)
 
-			// Wait for BOTH <-logStarted AND fake herdr PID file before signaling (finding 0.9).
+			// Wait for BOTH <-logStarted AND fake hc PID file before signaling (finding 0.9).
 			select {
 			case <-logStarted:
 			case <-time.After(10 * time.Second): // clock-bound
@@ -535,17 +508,17 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			serveWaitUntil(t, func() bool {
 				herdrPID = readPIDFile(pidFile)
 				return herdrPID > 0
-			}, "fake herdr agent wait PID file")
+			}, "fake hc subscription PID file")
 
 			// Send signal while /v1/logs is still blocked!
 			if err := cmd.Process.Signal(sigCase.sig); err != nil {
 				t.Fatalf("send %s: %v", sigCase.name, err)
 			}
 
-			// Wait for fake herdr child PID to exit (ESRCH) BEFORE closing Release (proving signal received while HTTP blocked).
+			// Wait for fake hc child PID to exit (ESRCH) BEFORE closing Release (proving signal received while HTTP blocked).
 			serveWaitUntil(t, func() bool {
 				return errors.Is(syscall.Kill(herdrPID, 0), syscall.ESRCH)
-			}, "fake herdr child ESRCH before closing collector Release")
+			}, "fake hc child ESRCH before closing collector Release")
 
 			// Now allow the in-flight export batch to finish cleanly.
 			unblock()
@@ -634,16 +607,14 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 		// Order B: unblocked collector, send signal immediately after reading startup line from stdout.
 		t.Run(sigCase.name+"_orderB_immediate_signal", func(t *testing.T) {
 			dir := newServeCLIFactory(t)
-			if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			rt := herdrtest.Install(t)
+			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 			col := telemetrytest.NewCollector(t)
-			pidFile := filepath.Join(t.TempDir(), "herdr-wait-b.pid")
+			pidFile := filepath.Join(rt.State, "watch.pid")
 
 			cmd := exec.Command(bin, "serve", "--factory", dir)
 			cmd.Env = serveChildEnv(
-				"PATH="+fakeBin+":"+os.Getenv("PATH"),
-				"FAKE_HERDR_PID_FILE="+pidFile,
+				"PATH="+rt.Bin+":"+os.Getenv("PATH"),
 				"OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL,
 			)
 			stdout, err := cmd.StdoutPipe()
@@ -676,7 +647,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			if p := readPIDFile(pidFile); p > 0 {
 				serveWaitUntil(t, func() bool {
 					return errors.Is(syscall.Kill(p, 0), syscall.ESRCH)
-				}, "fake herdr child ESRCH in order B")
+				}, "fake hc child ESRCH in order B")
 			}
 			rawWatch, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
 			if err != nil {
@@ -704,13 +675,11 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
 	serveScrubEnv(t)
 
 	// 1. Agent's pane (wf-spec) -> exit 1 naming wf-spec, zero files touched.
-	t.Run("agent_pane", func(t *testing.T) {
+	t.Run("registered_worker", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
-		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		team := herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"})
+		team.As(t, "wf-spec")
 		before := snapshotTree(t, dir)
-		t.Setenv("HERDR_PANE_ID", "w1:p1")
 
 		var out, errOut bytes.Buffer
 		code := Main(Env{
@@ -718,7 +687,7 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
 			Stdout:  &out,
 			Stderr:  &errOut,
 			Exe:     filepath.Join(dir, "bin", "factory"),
-			Herdr:   &herdrtest.Fake{},
+			Herdr:   team.Core,
 			Signals: make(chan os.Signal, 1),
 		})
 		if code != 1 || !strings.Contains(errOut.String(), "wf-spec") {
@@ -729,15 +698,14 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
 		}
 	})
 
-	// 2. Foreign pane -> exit 1 naming state/panes.tsv, zero files touched.
-	t.Run("foreign_pane", func(t *testing.T) {
+	// 2. Foreign pane -> exit 1 naming state/terminals.json, zero files touched.
+	t.Run("foreign_worker", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
 		before := snapshotTree(t, dir)
-		t.Setenv("HERDR_PANE_ID", "w9:p9")
-
-		fk := &herdrtest.Fake{
-			List: []herdr.Agent{{Name: "other-agent", PaneID: "w9:p9", Status: "idle"}},
-		}
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		t.Setenv("HC_TERMINAL_SOCKET", os.Getenv("HC_SOCKET"))
+		t.Setenv("FACTORY_LAUNCH_ID", "foreign")
+		fk := herdrtest.NewCore("one")
 		var out, errOut bytes.Buffer
 		code := Main(Env{
 			Args:    []string{"serve", "--factory", dir},
@@ -747,8 +715,8 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
 			Herdr:   fk,
 			Signals: make(chan os.Signal, 1),
 		})
-		if code != 1 || !strings.Contains(errOut.String(), "state/panes.tsv") {
-			t.Fatalf("foreign pane: code=%d stderr=%q, want 1 naming state/panes.tsv", code, errOut.String())
+		if code != 1 || !strings.Contains(errOut.String(), "state/terminals.json") {
+			t.Fatalf("foreign pane: code=%d stderr=%q, want 1 naming state/terminals.json", code, errOut.String())
 		}
 		if !reflect.DeepEqual(before, snapshotTree(t, dir)) {
 			t.Fatalf("foreign pane refusal modified factory folder")
@@ -767,7 +735,7 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusals(t *testing.T) {
 			Stdout:  &out,
 			Stderr:  &errOut,
 			Exe:     filepath.Join(dir, "bin", "factory"),
-			Herdr:   &herdrtest.Fake{},
+			Herdr:   herdrtest.NewCore("one"),
 			Signals: make(chan os.Signal, 1),
 		})
 		if code != 1 || !strings.Contains(errOut.String(), "state/") {
@@ -907,13 +875,10 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "board", "events.jsonl"), rawLog.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		team := herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"})
 
 		clk := clocktest.New(t0)
-		fk := &herdrtest.Fake{}
-		fk.Set("wf-spec", "idle", 1, "w1:p1")
+		fk := team.Core
 		sigCh := make(chan os.Signal, 1)
 
 		var (
@@ -961,9 +926,7 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 			})
 		}()
 
-		if !fk.Waiting("wf-spec") {
-			t.Fatalf("wf-spec did not reach blocked AgentWait")
-		}
+		serveWaitUntil(t, func() bool { return clk.Count(200*time.Millisecond) >= 2 }, "initial snapshot and alert loop")
 		// Prove custom --interval 7 (not default 5s) reached lifecycle.RunLoop!
 		serveWaitUntil(t, func() bool {
 			return clk.Count(7*time.Second) >= 1 && clk.Count(200*time.Millisecond) >= 1 && countMetrics() >= 1 // clock-bound
@@ -980,22 +943,34 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 			return countMetrics() > metricsBefore && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "custom --sample-interval 25s live sample")
 
+		advance := func(d time.Duration) {
+			for d > 0 {
+				step := min(d, 20*time.Second) // clock-bound
+				before := clk.Count(200 * time.Millisecond)
+				fk.Publish(team.Register.RoundID, herdr.Event{Kind: "heartbeat"})
+				serveWaitUntil(t, func() bool { return clk.Count(200*time.Millisecond) > before }, "heartbeat")
+				before = clk.Count(200 * time.Millisecond)
+				clk.Advance(step)
+				serveWaitUntil(t, func() bool { return clk.Count(200*time.Millisecond) > before }, "board tick")
+				d -= step
+			}
+		}
 		// At +2m25s total: stall (2m) fires; question (5m) and merge (10m) have NOT fired.
 		beforeWatch = clk.Count(200 * time.Millisecond)
-		clk.Advance(2 * time.Minute) // clock-bound
+		advance(2 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool {
 			return len(snapshotAlerts()) == 1 && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "stall alert at 2m")
 
 		// At +5m25s total (+3m more): blocking question (5m) fires; merge (10m) has NOT fired.
 		beforeWatch = clk.Count(200 * time.Millisecond)
-		clk.Advance(3 * time.Minute) // clock-bound
+		advance(3 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool {
 			return len(snapshotAlerts()) == 2 && clk.Count(200*time.Millisecond) > beforeWatch
 		}, "question alert at 5m")
 
 		// At +10m25s total (+5m more): merge request (10m) fires.
-		clk.Advance(5 * time.Minute) // clock-bound
+		advance(5 * time.Minute) // clock-bound
 		serveWaitUntil(t, func() bool { return len(snapshotAlerts()) == 3 }, "merge alert at 10m")
 
 		sigCh <- syscall.SIGTERM
@@ -1067,37 +1042,6 @@ func isolatedServeChildEnv(t *testing.T, fakeBin string, extra ...string) []stri
 	return serveChildEnv(base...)
 }
 
-func writeFakeHerdrForDetach(t *testing.T, logPath, waitPIDFile string) string {
-	t.Helper()
-	binDir := t.TempDir()
-	script := filepath.Join(binDir, "herdr")
-	body := fmt.Sprintf(`#!/bin/sh
-if [ -n %q ]; then
-  printf '%%s\n' "$*" >> %q
-fi
-if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
-  printf '{"result":{"agents":[]}}\n'
-  exit 0
-fi
-if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
-  printf '{"result":{"agent":{"name":"%%s","pane_id":"w1:p1","agent_status":"working","state_change_seq":1}}}\n' "$3"
-  exit 0
-fi
-if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
-  if [ -n %q ]; then
-    printf '%%d\n' "$$" > %q.tmp && mv %q.tmp %q
-  fi
-  exec sleep 60
-fi
-printf '{"result":{"agents":[]}}\n'
-exit 0
-`, logPath, logPath, waitPIDFile, waitPIDFile, waitPIDFile, waitPIDFile)
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return binDir
-}
-
 func parseServeLinePID(t *testing.T, line, prefix string) int {
 	t.Helper()
 	trimmed := strings.TrimSpace(line)
@@ -1115,13 +1059,11 @@ func parseServeLinePID(t *testing.T, line, prefix string) int {
 func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
 	serveScrubEnv(t)
 
-	t.Run("agent_pane_refused_all_modes", func(t *testing.T) {
+	t.Run("registered_worker_refused_all_modes", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
-		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p2\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		team := herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"})
+		team.As(t, "wf-spec")
 		before := snapshotDirEntries(t, dir)
-		t.Setenv("HERDR_PANE_ID", "w1:p2")
 
 		for _, args := range [][]string{
 			{"serve", "--factory", dir},
@@ -1134,7 +1076,7 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
 				Stdout: &out,
 				Stderr: &errOut,
 				Exe:    filepath.Join(dir, "bin", "factory"),
-				Herdr:  &herdrtest.Fake{},
+				Herdr:  team.Core,
 			})
 			if code != 1 {
 				t.Fatalf("args=%v exit=%d, want 1 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
@@ -1151,16 +1093,14 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
 		}
 	})
 
-	t.Run("foreign_pane_refused_all_modes", func(t *testing.T) {
+	t.Run("foreign_worker_refused_all_modes", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
-		if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("wf-spec\tw1:p2\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"})
 		before := snapshotDirEntries(t, dir)
-		t.Setenv("HERDR_PANE_ID", "w9:p9")
-		fk := &herdrtest.Fake{
-			List: []herdr.Agent{{Name: "other-agent", PaneID: "w9:p9", Status: "working"}},
-		}
+		t.Setenv("HC_TERMINAL_ID", "t9")
+		t.Setenv("HC_TERMINAL_SOCKET", os.Getenv("HC_SOCKET"))
+		t.Setenv("FACTORY_LAUNCH_ID", "foreign")
+		fk := herdrtest.NewCore("one")
 
 		for _, args := range [][]string{
 			{"serve", "--factory", dir},
@@ -1181,8 +1121,8 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
 			if out.Len() != 0 {
 				t.Fatalf("args=%v expected empty stdout, got %q", args, out.String())
 			}
-			if !strings.Contains(errOut.String(), "state/panes.tsv") {
-				t.Fatalf("args=%v stderr=%q, want mention of state/panes.tsv", args, errOut.String())
+			if !strings.Contains(errOut.String(), "state/terminals.json") {
+				t.Fatalf("args=%v stderr=%q, want mention of state/terminals.json", args, errOut.String())
 			}
 			if after := snapshotDirEntries(t, dir); !reflect.DeepEqual(before, after) {
 				t.Fatalf("args=%v modified factory files", args)
@@ -1204,7 +1144,7 @@ func TestServeCLI_R1_AC5_CallerAndStateRefusalsAllModes(t *testing.T) {
 				Stdout: &out,
 				Stderr: &errOut,
 				Exe:    filepath.Join(dir, "bin", "factory"),
-				Herdr:  &herdrtest.Fake{},
+				Herdr:  herdrtest.NewCore("one"),
 			})
 			if code != 1 {
 				t.Fatalf("args=%v exit=%d, want 1 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
@@ -1242,7 +1182,7 @@ func TestServeCLI_R1_AC7_StopFlagConflicts(t *testing.T) {
 			Stdout: &out,
 			Stderr: &errOut,
 			Exe:    filepath.Join(dir, "bin", "factory"),
-			Herdr:  &herdrtest.Fake{},
+			Herdr:  herdrtest.NewCore("one"),
 		})
 		if code != 2 {
 			t.Fatalf("args=%v exit=%d, want 2 (stdout=%q stderr=%q)", args, code, out.String(), errOut.String())
@@ -1266,7 +1206,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 	t.Run("telemetry_disabled_detach_stop_and_restart", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
 		stateDir := filepath.Join(dir, "state")
-		fakeBin := writeFakeHerdrForDetach(t, "", "")
+		fakeBin := herdrtest.Install(t).Bin
 		env := isolatedServeChildEnv(t, fakeBin)
 
 		runCmd := func(args ...string) (string, string, error) {
@@ -1364,9 +1304,8 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(telDir, "events.jsonl"), []byte(spoolLine), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(stateDir, "panes.tsv"), []byte("wf-spec\tw1:p1\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		rt := herdrtest.Install(t)
+		rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 
 		col := telemetrytest.NewCollector(t)
 		logStarted := make(chan struct{}, 1)
@@ -1385,8 +1324,8 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 			}
 		})
 
-		waitPIDFile := filepath.Join(t.TempDir(), "herdr-wait.pid")
-		fakeBin := writeFakeHerdrForDetach(t, "", waitPIDFile)
+		waitPIDFile := filepath.Join(rt.State, "watch.pid")
+		fakeBin := rt.Bin
 		env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
 
 		startCmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
@@ -1422,7 +1361,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		serveWaitUntil(t, func() bool {
 			herdrPID = readPIDFile(waitPIDFile)
 			return herdrPID > 0
-		}, "fake herdr wait pid")
+		}, "fake hc wait pid")
 
 		stopDone := make(chan struct{})
 		var (
@@ -1438,10 +1377,10 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 			stopRunErr = cmd.Run()
 		}()
 
-		// SIGTERM from serve --stop kills fake herdr child while /v1/logs is still held.
+		// SIGTERM from serve --stop kills fake hc child while /v1/logs is still held.
 		serveWaitUntil(t, func() bool {
 			return errors.Is(syscall.Kill(herdrPID, 0), syscall.ESRCH)
-		}, "fake herdr child exit while /v1/logs held")
+		}, "fake hc child exit while /v1/logs held")
 
 		// serve --stop must still be waiting for the in-flight export to finish.
 		select {
@@ -1480,11 +1419,12 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		}
 	})
 
-	t.Run("assistant_pane_herdr_pane_id_stripped", func(t *testing.T) {
+	t.Run("ordinary_caller_identity_stripped", func(t *testing.T) {
 		dir := newServeCLIFactory(t)
-		herdrLog := filepath.Join(t.TempDir(), "herdr.log")
-		fakeBin := writeFakeHerdrForDetach(t, herdrLog, "")
-		env := isolatedServeChildEnv(t, fakeBin, "HERDR_PANE_ID=w1:p0")
+		rt := herdrtest.Install(t)
+		fakeBin := rt.Bin
+		rt.Seed(t, herdr.Terminal{Address: "t9", Name: "shell", CWD: dir, State: "live", Program: "/bin/sh", CreatedMS: 1, PID: 44})
+		env := isolatedServeChildEnv(t, fakeBin, "HC_TERMINAL_ID=t9", "HC_TERMINAL_SOCKET="+os.Getenv("HC_SOCKET"))
 
 		cmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
 		cmd.Env = env
@@ -1499,18 +1439,9 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		})
 
-		rawLog, err := os.ReadFile(herdrLog)
-		if err != nil {
-			t.Fatalf("read herdr log: %v", err)
-		}
-		listCalls := 0
-		for _, line := range strings.Split(strings.TrimSpace(string(rawLog)), "\n") {
-			if strings.HasPrefix(line, "agent list") {
-				listCalls++
-			}
-		}
-		if listCalls != 1 {
-			t.Fatalf("expected exactly 1 'agent list' call (parent caller check only), got %d:\n%s", listCalls, string(rawLog))
+		calls := rt.Calls(t)
+		if len(calls) != 2 || calls[0].Method != "hello" || calls[1].Method != "terminal.get" || calls[1].Address != "t9" {
+			t.Fatalf("expected only the parent identity check: %+v", calls)
 		}
 
 		stopCmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
@@ -1526,7 +1457,7 @@ func TestServeCLI_R1_AC9_DetachIdempotent(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	stateDir := filepath.Join(dir, "state")
-	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin)
 
 	runCmd := func(args ...string) (string, string, error) {
@@ -1590,7 +1521,7 @@ func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	telDir := filepath.Join(stateDir, "telemetry")
 	col := telemetrytest.NewCollector(t)
-	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
 
 	runCmd := func(args ...string) (string, string, error) {
@@ -1638,7 +1569,7 @@ func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
 func TestServeCLI_R1_AC12_StopNotRunningCLI(t *testing.T) {
 	serveScrubEnv(t)
 	bin := buildServeBinary(t)
-	fakeBin := writeFakeHerdrForDetach(t, "", "")
+	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin)
 
 	runStop := func(dir string) (string, string, error) {
@@ -1709,7 +1640,7 @@ func TestServeCLI_R1_AC13_StopUnreadablePIDCLI(t *testing.T) {
 		Stdout: &out,
 		Stderr: &errOut,
 		Exe:    filepath.Join(dir, "bin", "factory"),
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 	})
 	if code != 1 {
 		t.Fatalf("exit=%d, want 1 (stdout=%q stderr=%q)", code, out.String(), errOut.String())
@@ -1719,301 +1650,5 @@ func TestServeCLI_R1_AC13_StopUnreadablePIDCLI(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "unknown") {
 		t.Fatalf("stderr=%q, want mention of unknown pid", errOut.String())
-	}
-}
-
-func TestServeCLI_R3_AC13_StartupRaceRealProcess(t *testing.T) {
-	serveScrubEnv(t)
-	bin := buildServeBinary(t)
-
-	dir := newServeCLIFactory(t)
-	if err := os.MkdirAll(filepath.Join(dir, "roles"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, role := range []string{"orchestrator", "spec", "tester"} {
-		if err := os.WriteFile(filepath.Join(dir, "roles", role+".md"), []byte("# "+role+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	team := strings.Join([]string{
-		"wf-orchestrator\torchestrator\tpi",
-		"wf-spec\tspec\tpi",
-		"#off wf-tester\ttester\tpi",
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), []byte(team), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "factory.env"), []byte("AGENT_PREFIX=wf-\nTAB_LABEL=wf-cli-race\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(bin, filepath.Join(dir, "bin", "factory")); err != nil {
-		t.Fatal(err)
-	}
-
-	fakeBin := t.TempDir()
-	fakeState := t.TempDir()
-	callLog := filepath.Join(t.TempDir(), "herdr-calls.log")
-	isolatedHome := t.TempDir()
-
-	fakeHerdrScript := `#!/bin/sh
-s="$FAKE_HERDR_STATE"
-caller="${FAKE_HERDR_CALLER:-unknown}"
-if [ -n "${FAKE_HERDR_LOG:-}" ]; then
-  printf '%s %s\n' "$caller" "$*" >> "$FAKE_HERDR_LOG"
-fi
-
-if [ "$1" = "agent" ] && [ "$2" = "list" ]; then
-  printf '{"result":{"agents":['
-  first=1
-  for lf in "$s"/*.live; do
-    [ -f "$lf" ] || continue
-    aname=$(basename "$lf" .live)
-    apane=$(cat "$lf")
-    if [ "$first" -eq 0 ]; then
-      printf ','
-    fi
-    first=0
-    printf '{"name":"%s","pane_id":"%s","agent_status":"idle","state_change_seq":1}' "$aname" "$apane"
-  done
-  printf ']}}\n'
-  exit 0
-fi
-
-if [ "$1" = "tab" ] && [ "$2" = "create" ]; then
-  printf '1\n' > "$s/pane.seq"
-  printf 'w1:p1\n' > "$s/panes.list"
-  printf '{"result":{"tab":{"tab_id":"t1"},"root_pane":{"pane_id":"w1:p1"}}}\n'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "layout" ]; then
-  printf '{"result":{"layout":{"panes":['
-  first=1
-  if [ -f "$s/panes.list" ]; then
-    while IFS= read -r pid; do
-      [ -n "$pid" ] || continue
-      if [ "$first" -eq 0 ]; then
-        printf ','
-      fi
-      first=0
-      printf '{"pane_id":"%s","rect":{"width":240,"height":60}}' "$pid"
-    done < "$s/panes.list"
-  fi
-  printf ']}}}\n'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "split" ]; then
-  seq=1
-  if [ -f "$s/pane.seq" ]; then
-    seq=$(cat "$s/pane.seq")
-  fi
-  seq=$((seq + 1))
-  printf '%d\n' "$seq" > "$s/pane.seq"
-  newpane="w1:p$seq"
-  printf '%s\n' "$newpane" >> "$s/panes.list"
-  printf '{"result":{"pane":{"pane_id":"%s"}}}\n' "$newpane"
-  exit 0
-fi
-
-if [ "$1" = "agent" ] && [ "$2" = "get" ]; then
-  name="$3"
-  if [ -f "$s/$name.live" ]; then
-    pane=$(cat "$s/$name.live")
-    printf '{"result":{"agent":{"name":"%s","pane_id":"%s","agent_status":"idle","state_change_seq":1}}}\n' "$name" "$pane"
-    exit 0
-  fi
-  printf '1\n' > "$s/$name.notfound.tmp" && mv "$s/$name.notfound.tmp" "$s/$name.notfound"
-  printf '{"error":{"code":"agent_not_found"}}\n' >&2
-  exit 1
-fi
-
-if [ "$1" = "agent" ] && [ "$2" = "start" ]; then
-  name="$3"
-  shift 3
-  pane=""
-  while [ "$#" -gt 0 ]; do
-    if [ "$1" = "--pane" ] && [ "$#" -ge 2 ]; then
-      pane="$2"
-      shift 2
-      continue
-    fi
-    shift
-  done
-  i=0
-  while [ ! -f "$s/$name.notfound" ] && [ "$i" -lt 400 ]; do
-    sleep 0.02
-    i=$((i + 1))
-  done
-  if [ ! -f "$s/$name.notfound" ]; then
-    printf 'barrier timed out waiting for %s.notfound\n' "$name" >&2
-    exit 1
-  fi
-  printf '%s\n' "$pane" > "$s/$name.live.tmp" && mv "$s/$name.live.tmp" "$s/$name.live"
-  exit 0
-fi
-
-if [ "$1" = "agent" ] && [ "$2" = "wait" ]; then
-  name="$3"
-  printf '%d\n' "$$" > "$s/$name.waitpid.tmp" && mv "$s/$name.waitpid.tmp" "$s/$name.waitpid"
-  exec sleep 60
-fi
-
-if [ "$1" = "agent" ] && [ "$2" = "prompt" ]; then
-  exit 0
-fi
-
-printf '{"result":{}}\n'
-exit 0
-`
-	if err := os.WriteFile(filepath.Join(fakeBin, "herdr"), []byte(fakeHerdrScript), 0o755); err != nil {
-		t.Fatalf("write fake herdr: %v", err)
-	}
-
-	baseEnv := func(caller string, extra ...string) []string {
-		args := []string{
-			"PATH=" + fakeBin + ":" + os.Getenv("PATH"),
-			"HOME=" + isolatedHome,
-			"CLAUDE_CONFIG_DIR=",
-			"FAKE_HERDR_STATE=" + fakeState,
-			"FAKE_HERDR_LOG=" + callLog,
-			"FAKE_HERDR_CALLER=" + caller,
-			"OTEL_SDK_DISABLED=true",
-			"FACTORY_NOTIFY_SILENT=1",
-		}
-		args = append(args, extra...)
-		return serveChildEnv(args...)
-	}
-
-	// Start real compiled bin/factory serve.
-	serveCmd := exec.Command(bin, "serve", "--factory", dir)
-	serveCmd.Env = baseEnv("serve")
-	serveStdout, err := serveCmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var serveStderr serveSafeBuf
-	serveCmd.Stderr = &serveStderr
-	if err := serveCmd.Start(); err != nil {
-		t.Fatalf("start serve: %v", err)
-	}
-	wantAgents := []string{"wf-orchestrator", "wf-spec", "wf-tester"}
-	t.Cleanup(func() {
-		if serveCmd.Process != nil {
-			_ = serveCmd.Process.Kill()
-			_ = serveCmd.Wait()
-		}
-		for _, name := range wantAgents {
-			if p := readPIDFile(filepath.Join(fakeState, name+".waitpid")); p > 0 {
-				_ = syscall.Kill(p, syscall.SIGKILL)
-			}
-		}
-	})
-
-	startLine := readFirstLine(t, serveStdout)
-	if !strings.HasPrefix(startLine, "serve: running (pid ") {
-		t.Fatalf("unexpected serve startup line: %q (stderr=%q)", startLine, serveStderr.String())
-	}
-
-	// Run real bin/factory agents up with FAKE_HERDR_CALLER=agents.
-	upCmd := exec.Command(bin, "agents", "up", "--factory", dir)
-	upCmd.Env = baseEnv("agents", "HERDR_ENV=1", "HERDR_WORKSPACE_ID=ws-1")
-	if out, err := upCmd.CombinedOutput(); err != nil {
-		t.Fatalf("agents up failed: %v\noutput:\n%s\nserve stderr:\n%s", err, string(out), serveStderr.String())
-	}
-
-	// Run real bin/factory agents add tester with FAKE_HERDR_CALLER=agents.
-	addCmd := exec.Command(bin, "agents", "add", "tester", "--factory", dir)
-	addCmd.Env = baseEnv("agents", "HERDR_ENV=1", "HERDR_WORKSPACE_ID=ws-1")
-	if out, err := addCmd.CombinedOutput(); err != nil {
-		t.Fatalf("agents add tester failed: %v\noutput:\n%s\nserve stderr:\n%s", err, string(out), serveStderr.String())
-	}
-
-	// Wait for every started agent (including wf-tester) to reach herdr agent wait.
-	waitPIDs := make(map[string]int, len(wantAgents))
-	for _, name := range wantAgents {
-		wpPath := filepath.Join(fakeState, name+".waitpid")
-		serveWaitUntil(t, func() bool {
-			p := readPIDFile(wpPath)
-			if p > 0 {
-				waitPIDs[name] = p
-				return true
-			}
-			return false
-		}, "fake herdr agent wait PID for "+name)
-	}
-
-	// Send SIGTERM to serve and verify clean exit 0.
-	if err := serveCmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("send SIGTERM to serve: %v", err)
-	}
-	if err := serveCmd.Wait(); err != nil {
-		t.Fatalf("serve exit after SIGTERM: %v (stderr=%q)", err, serveStderr.String())
-	}
-
-	// Verify zero surviving fake herdr child processes.
-	for _, name := range wantAgents {
-		pid := waitPIDs[name]
-		serveWaitUntil(t, func() bool {
-			return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
-		}, fmt.Sprintf("fake herdr child %s (pid %d) ESRCH", name, pid))
-	}
-
-	// Verify zero Herdr warnings on serve stderr.
-	if got := serveStderr.String(); got != "" {
-		t.Fatalf("expected empty serve stderr, got %q", got)
-	}
-
-	// Inspect tagged fake herdr call log.
-	logRaw, err := os.ReadFile(callLog)
-	if err != nil {
-		t.Fatalf("read herdr call log: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(logRaw)), "\n")
-	serveGets := make(map[string]int)
-	serveWaits := make(map[string]int)
-	for _, line := range lines {
-		if strings.HasPrefix(line, "serve agent list") {
-			t.Fatalf("unexpected serve agent list call in log:\n%s", string(logRaw))
-		}
-		fields := strings.Fields(line)
-		if len(fields) >= 4 && fields[0] == "serve" && fields[1] == "agent" {
-			switch fields[2] {
-			case "get":
-				serveGets[fields[3]]++
-			case "wait":
-				serveWaits[fields[3]]++
-			}
-		}
-	}
-	for _, name := range wantAgents {
-		if _, err := os.Stat(filepath.Join(fakeState, name+".notfound")); err != nil {
-			t.Fatalf("agent %s did not hit initial agent_not_found barrier: %v", name, err)
-		}
-		if serveGets[name] < 2 {
-			t.Fatalf("expected >= 2 serve agent get calls (notfound + live) for %s, got %d\nlog:\n%s", name, serveGets[name], string(logRaw))
-		}
-		if serveWaits[name] < 1 {
-			t.Fatalf("expected >= 1 serve agent wait call for %s, got %d\nlog:\n%s", name, serveWaits[name], string(logRaw))
-		}
-	}
-
-	// Verify state/serve-watch.json records last: "idle" and non-nil spell for every started agent including wf-tester.
-	rawWatch, err := os.ReadFile(filepath.Join(dir, "state", "serve-watch.json"))
-	if err != nil {
-		t.Fatalf("read state/serve-watch.json: %v", err)
-	}
-	ws, err := serve.ReadWatchState(rawWatch)
-	if err != nil {
-		t.Fatalf("parse state/serve-watch.json: %v\nraw=%s", err, string(rawWatch))
-	}
-	for _, name := range wantAgents {
-		ag := ws.Agents[name]
-		if ag == nil || ag.Last != "idle" || ag.Spell == nil {
-			t.Fatalf("expected last=idle and non-nil spell for %s in serve-watch.json, got %+v\nraw=%s", name, ag, string(rawWatch))
-		}
 	}
 }

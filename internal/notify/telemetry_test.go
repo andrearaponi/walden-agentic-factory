@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -132,7 +131,6 @@ func TestNotify_R6_AC1_SpoolRecordInProcessAndGoContract(t *testing.T) {
 		Stdout: &stdout, Stderr: &stderr,
 		Now:     func() time.Time { return fixedNow },
 		Zone:    time.UTC,
-		Herdr:   &herdrtest.Fake{},
 		Desktop: &fakeDesktop{},
 	}); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -166,7 +164,7 @@ func TestNotify_R6_AC1_SpoolRecordInProcessAndGoContract(t *testing.T) {
 		t.Fatalf("operator.notify must omit item, got %+v", rec)
 	}
 	attrs := rec["attrs"].(map[string]any)
-	if attrs["event.name"] != "operator.notify" || attrs["notify.channel"] != "herdr" {
+	if attrs["event.name"] != "operator.notify" || attrs["notify.channel"] != "desktop" {
 		t.Fatalf("unexpected attrs: %+v", attrs)
 	}
 	if _, hasItemAttr := attrs["factory.item.id"]; hasItemAttr {
@@ -195,7 +193,6 @@ func TestNotify_R6_AC2_ContentBodyOnlyAndCaptureModes(t *testing.T) {
 			Factory: fac, Title: "title", Body: marker,
 			Now:     func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) },
 			Zone:    time.UTC,
-			Herdr:   &herdrtest.Fake{},
 			Desktop: &fakeDesktop{},
 		}); err != nil {
 			t.Fatalf("Send(%s): %v", mode, err)
@@ -241,7 +238,6 @@ func TestNotify_R6_AC3_EmptyBodyOmitsContentKey(t *testing.T) {
 			Factory: fac, Title: "title", Body: tc.body,
 			Now:     func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) },
 			Zone:    time.UTC,
-			Herdr:   &herdrtest.Fake{},
 			Desktop: &fakeDesktop{},
 		}); err != nil {
 			t.Fatalf("Send(%s): %v", tc.name, err)
@@ -305,7 +301,7 @@ func TestNotify_R6_AC4_DisabledTelemetryNoOp(t *testing.T) {
 			}
 			if err := Send(Options{
 				Factory: fac1, Title: "t", Body: "b",
-				Herdr: &herdrtest.Fake{}, Desktop: &fakeDesktop{},
+				Desktop: &fakeDesktop{},
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -332,7 +328,7 @@ func TestNotify_R6_AC4_DisabledTelemetryNoOp(t *testing.T) {
 			}
 			if err := Send(Options{
 				Factory: fac2, Title: "t", Body: "b",
-				Herdr: &herdrtest.Fake{}, Desktop: &fakeDesktop{},
+				Desktop: &fakeDesktop{},
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -353,7 +349,7 @@ func TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero(t *testing.T) {
 	var wantOut bytes.Buffer
 	if err := Send(Options{
 		Factory: facDisabled, Title: "t", Body: "b",
-		Stdout: &wantOut, Herdr: &herdrtest.Fake{}, Desktop: &fakeDesktop{},
+		Stdout: &wantOut, Desktop: &fakeDesktop{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +367,7 @@ func TestNotify_R6_AC5_SpoolWriteErrorPreservesStdoutAndExitZero(t *testing.T) {
 	if err := Send(Options{
 		Factory: facBroken, Title: "t", Body: "b",
 		Stdout: &gotOut, Stderr: &gotErr,
-		Herdr: &herdrtest.Fake{}, Desktop: &fakeDesktop{},
+		Desktop: &fakeDesktop{},
 	}); err != nil {
 		t.Fatalf("Send returned error %v, want nil (exit 0)", err)
 	}

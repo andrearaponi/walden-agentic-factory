@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -96,102 +98,6 @@ func writeRoundStandins(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	// Pure POSIX sh stand-in for herdr (zero python3 execution).
-	herdrScript := `#!/bin/sh
-set -eu
-STATE="${FAKE_HERDR_DIR:?}"
-mkdir -p "$STATE"
-[ -f "$STATE/next" ] || echo 1 > "$STATE/next"
-[ -f "$STATE/panes" ] || : > "$STATE/panes"
-[ -f "$STATE/agents" ] || : > "$STATE/agents"
-
-next_id() {
-  n=$(cat "$STATE/next")
-  echo $((n + 1)) > "$STATE/next"
-  echo "$n"
-}
-
-opt_val() {
-  want="$1"
-  shift
-  while [ "$#" -gt 0 ]; do
-    if [ "$1" = "$want" ] && [ "$#" -ge 2 ]; then
-      printf '%s\n' "$2"
-      return 0
-    fi
-    shift
-  done
-  return 1
-}
-
-cmd="${1:-} ${2:-}"
-case "$cmd" in
-  "agent list")
-    printf '{"result":{"agents":['
-    first=1
-    while IFS='	' read -r name pane st; do
-      [ -n "$name" ] || continue
-      if [ "$first" -eq 0 ]; then printf ','; fi
-      first=0
-      printf '{"name":"%s","pane_id":"%s","agent_status":"%s"}' "$name" "$pane" "$st"
-    done < "$STATE/agents"
-    printf ']}}\n'
-    exit 0
-    ;;
-  "tab create")
-    tid="t$(next_id)"
-    pid="p$(next_id)"
-    printf '%s\t%s\t240\t60\n' "$pid" "$tid" >> "$STATE/panes"
-    printf '{"result":{"tab":{"tab_id":"%s"},"root_pane":{"pane_id":"%s"}}}\n' "$tid" "$pid"
-    exit 0
-    ;;
-  "pane layout")
-    target=$(opt_val --pane "$@")
-    tab=$(awk -F '\t' -v p="$target" '$1 == p { print $2; exit }' "$STATE/panes")
-    [ -n "$tab" ] || exit 1
-    printf '{"result":{"layout":{"panes":['
-    first=1
-    while IFS='	' read -r pid tid w h; do
-      [ "$tid" = "$tab" ] || continue
-      if [ "$first" -eq 0 ]; then printf ','; fi
-      first=0
-      printf '{"pane_id":"%s","rect":{"width":%s,"height":%s}}' "$pid" "$w" "$h"
-    done < "$STATE/panes"
-    printf ']}}}\n'
-    exit 0
-    ;;
-  "pane split")
-    target=$(opt_val --pane "$@")
-    tab=$(awk -F '\t' -v p="$target" '$1 == p { print $2; exit }' "$STATE/panes")
-    [ -n "$tab" ] || exit 1
-    pid="p$(next_id)"
-    printf '%s\t%s\t120\t60\n' "$pid" "$tab" >> "$STATE/panes"
-    printf '{"result":{"pane":{"pane_id":"%s"}}}\n' "$pid"
-    exit 0
-    ;;
-  "agent start")
-    name="$3"
-    pane=$(opt_val --pane "$@")
-    printf '%s\t%s\tidle\n' "$name" "$pane" >> "$STATE/agents"
-    printf '{}\n'
-    exit 0
-    ;;
-  "pane close")
-    pane="$3"
-    awk -F '\t' -v p="$pane" '$1 != p' "$STATE/panes" > "$STATE/panes.tmp" && mv "$STATE/panes.tmp" "$STATE/panes"
-    awk -F '\t' -v p="$pane" '$2 != p' "$STATE/agents" > "$STATE/agents.tmp" && mv "$STATE/agents.tmp" "$STATE/agents"
-    printf '{}\n'
-    exit 0
-    ;;
-  "agent prompt"|"notification show")
-    printf '{}\n'
-    exit 0
-    ;;
-  *)
-    exit 1
-    ;;
-esac
-`
 	waldenScript := `#!/bin/sh
 case "${1:-}" in
   status)
@@ -214,7 +120,6 @@ esac
 `
 	noopScript := "#!/bin/sh\nexit 0\n"
 	files := map[string]string{
-		"herdr":       herdrScript,
 		"walden":      waldenScript,
 		"osascript":   noopScript,
 		"notify-send": noopScript,
@@ -300,11 +205,11 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	claudeDir := filepath.Join(homeDir, "claude")
 	locksDir := filepath.Join(root, "locks")
 	standinDir := filepath.Join(root, "standin")
-	herdrStateDir := filepath.Join(root, "herdr-state")
+	runtime := herdrtest.Install(t)
 	productDir := filepath.Join(root, "product")
 	factoryDir := filepath.Join(root, "factory")
 
-	for _, d := range []string{homeDir, claudeDir, locksDir, herdrStateDir} {
+	for _, d := range []string{homeDir, claudeDir, locksDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			res.err = err
 			return res
@@ -319,15 +224,14 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	res.factoryDir = factoryDir
 
 	baseOverrides := map[string]string{
-		"HOME":               homeDir,
-		"CLAUDE_CONFIG_DIR":  claudeDir,
-		"LOCK_DIR":           locksDir,
-		"TZ":                 "UTC",
-		"NO_PROXY":           "127.0.0.1",
-		"no_proxy":           "127.0.0.1",
-		"PATH":               standinDir + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"FAKE_HERDR_DIR":     herdrStateDir,
-		"HERDR_WORKSPACE_ID": "w1",
+		"HOME":              homeDir,
+		"CLAUDE_CONFIG_DIR": claudeDir,
+		"LOCK_DIR":          locksDir,
+		"TZ":                "UTC",
+		"NO_PROXY":          "127.0.0.1",
+		"no_proxy":          "127.0.0.1",
+		"PATH":              standinDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"HC_SOCKET":         filepath.Join(runtime.State, "endpoint"),
 	}
 
 	runCmd := func(dir string, extra map[string]string, name string, args ...string) (string, int) {
@@ -499,32 +403,6 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 
 	factoryBin := filepath.Join(factoryDir, "bin", "factory")
 
-	// Seed items A and B via temporary panes.tsv.
-	if err := os.MkdirAll(filepath.Join(factoryDir, "state"), 0o755); err != nil {
-		res.err = err
-		return res
-	}
-	if err := os.WriteFile(filepath.Join(factoryDir, "state", "panes.tsv"), []byte("t-orch\tw0:orch\tw0:t1\n"), 0o644); err != nil {
-		res.err = err
-		return res
-	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": "w0:orch"}, factoryBin,
-		"item", "add", "A", "--title", "Item A", "--kind", "feature", "--source", "test", "--worktree", "app=wt/app/feat", "--feature", "feat"); rc != 0 {
-		res.err = fmt.Errorf("item add A rc=%d: %s", rc, out)
-		return res
-	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": "w0:orch"}, factoryBin,
-		"assign", "A", "--to", "t-spec", "--step", "spec"); rc != 0 {
-		res.err = fmt.Errorf("assign A spec rc=%d: %s", rc, out)
-		return res
-	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": "w0:orch"}, factoryBin,
-		"item", "add", "B", "--title", "Item B", "--kind", "feature", "--source", "test", "--worktree", "app=wt/app/other", "--feature", "other"); rc != 0 {
-		res.err = fmt.Errorf("item add B rc=%d: %s", rc, out)
-		return res
-	}
-	_ = os.Remove(filepath.Join(factoryDir, "state", "panes.tsv"))
-
 	// Step 1: agents up and Go telemetry daemon.
 	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_ENV": "1"}, factoryBin, "agents", "up"); rc != 0 {
 		res.err = fmt.Errorf("agents up rc=%d: %s", rc, out)
@@ -560,22 +438,34 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		res.daemonPID = daemonPID
 	}
 
-	// Read agent pane IDs.
-	panesBytes, err := os.ReadFile(filepath.Join(factoryDir, "state", "panes.tsv"))
+	// Seed board events with the real launch identities after the team is ready.
+	folder, err := round.Open(factoryDir)
 	if err != nil {
-		res.err = fmt.Errorf("read panes.tsv: %v", err)
+		res.err = err
 		return res
 	}
-	panes := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(panesBytes)), "\n") {
-		cols := strings.Split(line, "\t")
-		if len(cols) >= 2 {
-			panes[cols[0]] = cols[1]
-		}
+	reg, err := folder.Terminals()
+	if err != nil || reg == nil {
+		res.err = fmt.Errorf("launch register: %v", err)
+		return res
 	}
-	orchPane, specPane, revPane := panes["t-orch"], panes["t-spec"], panes["t-reviewer"]
-	if orchPane == "" || specPane == "" || revPane == "" {
-		res.err = fmt.Errorf("missing panes from panes.tsv: %v", panes)
+	worker := func(name string) map[string]string {
+		l := reg.Members[name]
+		return map[string]string{"HC_TERMINAL_ID": l.Address, "HC_TERMINAL_SOCKET": baseOverrides["HC_SOCKET"], "FACTORY_LAUNCH_ID": l.ID}
+	}
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin,
+		"item", "add", "A", "--title", "Item A", "--kind", "feature", "--source", "test", "--worktree", "app=wt/app/feat", "--feature", "feat"); rc != 0 {
+		res.err = fmt.Errorf("item add A rc=%d: %s", rc, out)
+		return res
+	}
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin,
+		"assign", "A", "--to", "t-spec", "--step", "spec"); rc != 0 {
+		res.err = fmt.Errorf("assign A spec rc=%d: %s", rc, out)
+		return res
+	}
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin,
+		"item", "add", "B", "--title", "Item B", "--kind", "feature", "--source", "test", "--worktree", "app=wt/app/other", "--feature", "other"); rc != 0 {
+		res.err = fmt.Errorf("item add B rc=%d: %s", rc, out)
 		return res
 	}
 
@@ -613,7 +503,7 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	}
 
 	// Step 3: approve A requirements + preflight.
-	if out, rc := runCmd(wtDir, map[string]string{"HERDR_PANE_ID": "\x00UNSET"}, factoryBin, "approve", "A", "requirements"); rc != 0 {
+	if out, rc := runCmd(wtDir, nil, factoryBin, "approve", "A", "requirements"); rc != 0 {
 		res.err = fmt.Errorf("approve A requirements rc=%d: %s", rc, out)
 		return res
 	}
@@ -653,11 +543,11 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		res.err = err
 		return res
 	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": orchPane}, factoryBin, "ask", "--item", "A", "--file", q1Path); rc != 0 {
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin, "ask", "--item", "A", "--file", q1Path); rc != 0 {
 		res.err = fmt.Errorf("ask q1 rc=%d: %s", rc, out)
 		return res
 	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": orchPane}, factoryBin, "ask", "--item", "B", "--file", q2Path); rc != 0 {
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin, "ask", "--item", "B", "--file", q2Path); rc != 0 {
 		res.err = fmt.Errorf("ask q2 rc=%d: %s", rc, out)
 		return res
 	}
@@ -673,12 +563,12 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		return res
 	}
 	headA := strings.TrimSpace(headOut)
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": orchPane}, factoryBin,
+	if out, rc := runCmd(factoryDir, worker("t-orch"), factoryBin,
 		"assign", "A", "--to", "t-reviewer", "--step", "round0", "--on", "design", "--commit", "app="+headA); rc != 0 {
 		res.err = fmt.Errorf("assign A round0 rc=%d: %s", rc, out)
 		return res
 	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": "\x00UNSET"}, factoryBin,
+	if out, rc := runCmd(factoryDir, nil, factoryBin,
 		"answer", "1", "--by", "operator", "--text", "A "+mkDecision); rc != 0 {
 		res.err = fmt.Errorf("answer 1 rc=%d: %s", rc, out)
 		return res
@@ -696,11 +586,11 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		res.err = err
 		return res
 	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": revPane}, factoryBin, "review", "submit", "A", "--file", roundPath); rc != 0 {
+	if out, rc := runCmd(factoryDir, worker("t-reviewer"), factoryBin, "review", "submit", "A", "--file", roundPath); rc != 0 {
 		res.err = fmt.Errorf("review submit A rc=%d: %s", rc, out)
 		return res
 	}
-	if out, rc := runCmd(factoryDir, map[string]string{"HERDR_PANE_ID": specPane}, factoryBin,
+	if out, rc := runCmd(factoryDir, worker("t-spec"), factoryBin,
 		"signal", "the round was told "+mkSignal, "--source", "board/A"); rc != 0 {
 		res.err = fmt.Errorf("signal rc=%d: %s", rc, out)
 		return res

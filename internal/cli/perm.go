@@ -6,6 +6,9 @@ package cli
 import (
 	"os"
 	"strings"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 const (
@@ -63,18 +66,24 @@ func (c *Context) caller(command string) error {
 	return RefuseNext(c.help(), "factory %s: only %s runs it, and you are %s", command, who, c.actor.name)
 }
 
-// helpOfPane is help for a command that only reads, which does not resolve the
-// actor and so never asks Herdr: the role comes from the two files, and a pane
-// that no row names has none.
-func (c *Context) helpOfPane() string {
-	name := assistant
-	if pane := os.Getenv("HERDR_PANE_ID"); pane != "" {
-		found, err := c.rowOfPane(pane)
-		if err != nil || found == "" {
-			return "factory --help"
-		}
-		name = found
+// localHelp suggests a role without making an identity RPC or granting authority.
+func (c *Context) localHelp() string {
+	if !herdr.InTerminal() {
+		return "factory help assistant"
 	}
+	f, err := roundpkg.Open(c.Factory)
+	if err != nil {
+		return "factory --help"
+	}
+	r, err := f.Terminals()
+	if err != nil {
+		return "factory --help"
+	}
+	worker, ok := r.Worker(os.Getenv("HC_TERMINAL_ID"), os.Getenv(herdr.LaunchEnv))
+	if !ok || worker == assistant {
+		return "factory --help"
+	}
+	name := worker
 	role, err := c.roleOf(name)
 	if err != nil || !contains(roles, role) {
 		return "factory --help"

@@ -218,270 +218,79 @@ read_meta() {
 	local meta="$scratch/build.meta"
 	[ -f "$meta" ] || die "missing build metadata: $meta (run launch first)"
 	WORKTREE=""; SCRATCH=""; PRODUCT=""; ROUND=""; PREFIX=""; ROUND_NAME=""
-	LOCK_DIR=""; FAKE_BIN=""; FAKE_HERDR_DIR=""; BINARY=""; ROUND_BINARY=""
+	LOCK_DIR=""; FAKE_BIN=""; FAKE_CORE_DIR=""; BINARY=""; ROUND_BINARY=""
 	GIT_HEAD=""; GIT_DIRTY=""; SOURCE_SHA256=""; BINARY_SHA256=""
+	RUNTIME_SHA256=""
 	SKILL_VERSION=""; FACTORY_VERSION=""; BUILD_TIME_UTC=""; GO_VERSION=""
 	# shellcheck disable=SC1090
 	. "$meta"
 }
 
-write_fake_herdr() {
-	local fake_bin=$1 state_dir=$2
-	mkdir -p "$fake_bin" "$state_dir"
-	cat > "$fake_bin/herdr" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-STATE_DIR=${VERIFY_FAKE_HERDR_DIR:?VERIFY_FAKE_HERDR_DIR is not set}
-exec python3 -B - "$STATE_DIR" "$@" <<'PY'
-import json
-import os
-import signal
-import sys
-import time
-
-state_dir = sys.argv[1]
-args = sys.argv[2:]
-state_path = os.path.join(state_dir, "state.json")
-calls_log = os.path.join(state_dir, "calls.log")
-errors_log = os.path.join(state_dir, "errors.log")
-prompts_log = os.path.join(state_dir, "prompts.log")
-notify_log = os.path.join(state_dir, "notifications.log")
-faults_path = os.path.join(state_dir, "faults.json")
-
-os.makedirs(state_dir, exist_ok=True)
-with open(calls_log, "a", encoding="utf-8") as f:
-    f.write("herdr " + " ".join(args) + "\n")
-
-def load_state():
-    if not os.path.isfile(state_path):
-        return {"next_tab": 1, "next_pane": 1, "panes": {}, "agents": {}}
-    with open(state_path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def save_state(state):
-    tmp = f"{state_path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, sort_keys=True)
-        f.write("\n")
-    os.replace(tmp, state_path)
-
-def agent_fault(name):
-    if not os.path.isfile(faults_path):
-        return ""
-    try:
-        with open(faults_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        val = data.get(name, "")
-        return str(val) if val else ""
-    except Exception:
-        return ""
-
-def err(code, msg):
-    with open(errors_log, "a", encoding="utf-8") as f:
-        f.write("herdr " + " ".join(args) + f" -> {code}: {msg}\n")
-    sys.stderr.write(json.dumps({"error": {"code": code, "message": msg}}) + "\n")
-    sys.exit(1)
-
-if len(args) < 2:
-    err("bad_args", "missing subcommand")
-
-group, cmd = args[0], args[1]
-rest = args[2:]
-state = load_state()
-
-if group == "agent" and cmd == "list":
-    agents = [state["agents"][k] for k in sorted(state["agents"])]
-    print(json.dumps({"result": {"agents": agents}}))
-    sys.exit(0)
-
-if group == "agent" and cmd == "get":
-    if not rest:
-        err("bad_args", "missing agent name")
-    name = rest[0]
-    fault = agent_fault(name)
-    if fault:
-        err("herdr_error", fault)
-    if name not in state["agents"]:
-        err("agent_not_found", f"agent {name} not found")
-    print(json.dumps({"result": {"agent": state["agents"][name]}}))
-    sys.exit(0)
-
-if group == "agent" and cmd == "wait":
-    if not rest:
-        err("bad_args", "missing agent name")
-    name = rest[0]
-    until = []
-    timeout_ms = 5000
-    i = 1
-    while i < len(rest):
-        tok = rest[i]
-        if tok == "--until" and i + 1 < len(rest):
-            until.append(rest[i + 1])
-            i += 2
-            continue
-        if tok == "--timeout" and i + 1 < len(rest):
-            try:
-                timeout_ms = max(0, int(rest[i + 1]))
-            except ValueError:
-                timeout_ms = 5000
-            i += 2
-            continue
-        i += 1
-    fault = agent_fault(name)
-    if fault:
-        err("herdr_error", fault)
-    if name not in state["agents"]:
-        err("agent_not_found", f"agent {name} not found")
-    cur = state["agents"][name]
-    if not until or cur.get("agent_status") in until:
-        print(json.dumps({"result": {"agent": cur}}))
-        sys.exit(0)
-    parent_pid = os.getppid()
-    def _stop(_sig, _frame):
-        sys.exit(143)
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-    deadline = time.monotonic() + (timeout_ms / 1000.0)
-    while time.monotonic() < deadline:
-        time.sleep(min(0.1, max(0.01, deadline - time.monotonic())))
-        if os.getppid() != parent_pid or not os.path.isdir(state_dir) or not os.path.isfile(state_path):
-            sys.exit(0)
-        fault = agent_fault(name)
-        if fault:
-            err("herdr_error", fault)
-        latest = load_state().get("agents", {}).get(name)
-        if latest is None:
-            err("agent_not_found", f"agent {name} not found")
-        if latest.get("agent_status") in until:
-            print(json.dumps({"result": {"agent": latest}}))
-            sys.exit(0)
-    err("timeout", f"wait for {name} timed out")
-
-if group == "agent" and cmd == "start":
-    if not rest:
-        err("bad_args", "missing agent name")
-    name = rest[0]
-    kind = ""
-    pane_id = ""
-    i = 1
-    while i < len(rest):
-        tok = rest[i]
-        if tok == "--":
-            break
-        if tok == "--kind" and i + 1 < len(rest):
-            kind = rest[i + 1]
-            i += 2
-            continue
-        if tok == "--pane" and i + 1 < len(rest):
-            pane_id = rest[i + 1]
-            i += 2
-            continue
-        if tok == "--timeout" and i + 1 < len(rest):
-            i += 2
-            continue
-        i += 1
-    if not pane_id:
-        err("bad_args", "missing --pane")
-    delay_ms = 0
-    raw_delay = os.environ.get("VERIFY_FAKE_HERDR_START_DELAY_MS", "").strip()
-    if raw_delay:
-        try:
-            delay_ms = max(0, int(raw_delay))
-        except ValueError:
-            delay_ms = 0
-    if delay_ms > 0:
-        time.sleep(delay_ms / 1000.0)
-        state = load_state()
-    prev = state["agents"].get(name, {})
-    seq = int(prev.get("state_change_seq", 0)) + 1
-    state["agents"][name] = {
-        "name": name,
-        "pane_id": pane_id,
-        "kind": kind,
-        "agent_status": "idle",
-        "state_change_seq": seq,
-    }
-    save_state(state)
-    print(json.dumps({"result": {"ok": True, "agent": state["agents"][name]}}))
-    sys.exit(0)
-
-if group == "agent" and cmd == "prompt":
-    if len(rest) < 2:
-        err("bad_args", "missing target or prompt text")
-    with open(prompts_log, "a", encoding="utf-8") as f:
-        f.write(f"{rest[0]}\t{rest[1]}\n")
-    print(json.dumps({"result": {"ok": True}}))
-    sys.exit(0)
-
-if group == "tab" and cmd == "create":
-    tab_id = f"tab-{state['next_tab']}"
-    pane_id = f"pane-{state['next_pane']}"
-    state["next_tab"] += 1
-    state["next_pane"] += 1
-    state["panes"][pane_id] = {
-        "pane_id": pane_id,
-        "tab_id": tab_id,
-        "rect": {"width": 200, "height": 60},
-    }
-    save_state(state)
-    print(json.dumps({"result": {"tab": {"tab_id": tab_id}, "root_pane": {"pane_id": pane_id}}}))
-    sys.exit(0)
-
-if group == "pane" and cmd == "layout":
-    pane_id = ""
-    for i, tok in enumerate(rest):
-        if tok == "--pane" and i + 1 < len(rest):
-            pane_id = rest[i + 1]
-            break
-    tab_id = state["panes"].get(pane_id, {}).get("tab_id")
-    panes = []
-    for pid in sorted(state["panes"]):
-        p = state["panes"][pid]
-        if tab_id is None or p.get("tab_id") == tab_id:
-            panes.append({"pane_id": p["pane_id"], "rect": p["rect"]})
-    print(json.dumps({"result": {"layout": {"panes": panes}}}))
-    sys.exit(0)
-
-if group == "pane" and cmd == "split":
-    parent_pane = ""
-    for i, tok in enumerate(rest):
-        if tok == "--pane" and i + 1 < len(rest):
-            parent_pane = rest[i + 1]
-            break
-    tab_id = state["panes"].get(parent_pane, {}).get("tab_id", "tab-1")
-    pane_id = f"pane-{state['next_pane']}"
-    state["next_pane"] += 1
-    state["panes"][pane_id] = {
-        "pane_id": pane_id,
-        "tab_id": tab_id,
-        "rect": {"width": 200, "height": 60},
-    }
-    save_state(state)
-    print(json.dumps({"result": {"pane": {"pane_id": pane_id}}}))
-    sys.exit(0)
-
-if group == "pane" and cmd == "close":
-    if not rest:
-        err("bad_args", "missing pane id")
-    pane_id = rest[0]
-    state["panes"].pop(pane_id, None)
-    for name in [k for k, v in state["agents"].items() if v.get("pane_id") == pane_id]:
-        state["agents"].pop(name, None)
-    save_state(state)
-    print(json.dumps({"result": {"ok": True}}))
-    sys.exit(0)
-
-if group == "notification" and cmd == "show":
-    with open(notify_log, "a", encoding="utf-8") as f:
-        f.write(" ".join(rest) + "\n")
-    print(json.dumps({"result": {"ok": True}}))
-    sys.exit(0)
-
-err("unsupported", f"unsupported fake herdr command: {group} {cmd}")
+# Bind each tool to its scratch copy. PATH alone is not a safety check:
+# an absent copy would select an installed client later on the path.
+runtime_digest() {
+	python3 -B - "$1" <<'PY'
+import hashlib, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+digest = hashlib.sha256()
+for name in ('hc', 'herdr', 'herdr-core', 'herdr-app', 'pi', 'claude', 'osascript', 'notify-send'):
+    path = root / name
+    if root.is_symlink() or path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        sys.exit('missing or unsafe fake ' + name)
+    digest.update(name.encode() + b'\0' + hashlib.sha256(path.read_bytes()).digest())
+print(digest.hexdigest())
 PY
-EOF
-	chmod 755 "$fake_bin/herdr"
+}
+
+check_runtime() {
+	local root=$1 current
+	[ -f "$root/$SCRATCH_SENTINEL" ] && [ "$FAKE_BIN" = "$root/fake-bin" ] &&
+		[ "$ROUND" = "$root/round" ] && [ "$LOCK_DIR" = "$root/locks" ] || return 1
+	current=$(runtime_digest "$FAKE_BIN") || return 1
+	[ "$current" = "$RUNTIME_SHA256" ] || return 1
+	[ "$(PATH="$FAKE_BIN:$PATH" command -v hc)" = "$FAKE_BIN/hc" ]
+}
+
+# Preserve only the explicit loopback export options requested by a test.
+runtime_environment() {
+	local root=$1 loopback=$2 key
+	for key in "${!HC_@}" "${!HERDR_@}" "${!OTEL_@}"; do
+		case "$loopback:$key" in
+			1:OTEL_EXPORTER_OTLP_ENDPOINT|1:OTEL_EXPORTER_OTLP_COMPRESSION|1:OTEL_EXPORTER_OTLP_TIMEOUT) continue ;;
+		esac
+		unset "$key"
+	done
+	unset FACTORY_LAUNCH_ID PI_CODING_AGENT_DIR
+	if [ "$loopback" -ne 1 ]; then
+		unset FACTORY_OTEL_CAPTURE
+		export OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_SDK_DISABLED=true
+	fi
+	export PATH="$root/fake-bin:$root/guard:$PATH"
+	# The telemetry recipe opts into a different synthetic home inside scratch.
+	if [ "${HOME:-}" = "$root/fake-home" ]; then
+		export CLAUDE_CONFIG_DIR="$root/fake-home/.claude"
+	else
+		export HOME="$root/home" CLAUDE_CONFIG_DIR="$root/claude"
+	fi
+	export XDG_RUNTIME_DIR="$root/run" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state"
+	export XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" LOCK_DIR="$root/locks"
+	export HC_SESSION="vf-${root##*/}" HC_SOCKET="$root/fake-core/endpoint"
+	export FACTORY_NOTIFY_SILENT=1 FACTORY_LOW_DISK_GB=0 FACTORY_LOCK_STALE_MIN=0
+	export NO_PROXY="127.0.0.1,localhost" no_proxy="127.0.0.1,localhost"
+}
+
+install_runtime() {
+	local root=$1 tool
+	mkdir -p "$root"/{fake-core,guard,home,claude,run,config,state,cache,data} || return 1
+	chmod 700 "$root"/{fake-core,guard,home,claude,run,config,state,cache,data} || return 1
+	for tool in hc herdr herdr-core herdr-app pi claude osascript notify-send; do
+		printf '#!/bin/sh\nexit 97\n' >"$root/guard/$tool" || return 1
+		chmod 700 "$root/guard/$tool" || return 1
+		cp "$root/guard/$tool" "$root/fake-bin/$tool" || return 1
+	done
+	cp "${SCRIPT_PATH%/*}/fake-hc.py" "$root/fake-bin/hc" || return 1
+	chmod 700 "$root/fake-bin/hc" || return 1
 }
 
 seed_demo_repo() {
@@ -532,32 +341,26 @@ cmd_launch() {
 	mkdir -p "$scratch" || die "launch: cannot create scratch dir: $scratch"
 	scratch=$(resolve_existing_dir "$scratch")
 	printf 'verify-factory-scratch\n' > "$scratch/$SCRATCH_SENTINEL" || die "launch: cannot write scratch sentinel"
-	mkdir -p "$scratch/bin" "$scratch/fake-bin" "$scratch/fake-herdr" "$scratch/locks"
+	mkdir -p "$scratch/bin" "$scratch/fake-bin" "$scratch/fake-core" "$scratch/locks"
 
 	local binary="$scratch/bin/factory"
 	(cd "$worktree" && go build -o "$binary" ./cmd/factory) || die "launch: go build ./cmd/factory failed in $worktree"
 	[ -x "$binary" ] || die "launch: built binary is not executable: $binary"
 
-	write_fake_herdr "$scratch/fake-bin" "$scratch/fake-herdr"
+	install_runtime "$scratch" || die "launch: cannot isolate the test runtime"
+	local runtime_sha
+	runtime_sha=$(runtime_digest "$scratch/fake-bin") || die "launch: invalid test runtime"
 
 	local product="$scratch/product"
 	local round="$scratch/round"
 
-	env -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
-		-u OTEL_EXPORTER_OTLP_TIMEOUT -u OTEL_SERVICE_NAME -u OTEL_RESOURCE_ATTRIBUTES \
-		-u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
-		OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_SDK_DISABLED="true" \
-		FACTORY_NOTIFY_SILENT=1 \
+	(
+		runtime_environment "$scratch" 0
 		"$binary" init --new-product "$product" --skill "$worktree" > "$scratch/init-product.out" 2>&1 \
-		|| die "launch: factory init --new-product failed: $(cat "$scratch/init-product.out")"
-
-	env -u OTEL_EXPORTER_OTLP_HEADERS -u OTEL_EXPORTER_OTLP_COMPRESSION \
-		-u OTEL_EXPORTER_OTLP_TIMEOUT -u OTEL_SERVICE_NAME -u OTEL_RESOURCE_ATTRIBUTES \
-		-u FACTORY_OTEL_CAPTURE -u HERDR_PANE_ID \
-		OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_SDK_DISABLED="true" \
-		FACTORY_NOTIFY_SILENT=1 \
+			|| die "launch: factory init --new-product failed: $(cat "$scratch/init-product.out")"
 		"$binary" init "$round" --product "$product" --name "$round_name" --prefix "$prefix" --skill "$worktree" > "$scratch/init-round.out" 2>&1 \
-		|| die "launch: factory init round failed: $(cat "$scratch/init-round.out")"
+			|| die "launch: factory init round failed: $(cat "$scratch/init-round.out")"
+	) || exit 1
 
 	# Isolate locks inside scratch so machine-wide locks are never touched.
 	grep -v '^LOCK_DIR=' "$round/factory.env" > "$round/factory.env.tmp"
@@ -598,7 +401,8 @@ EOF
 		"ROUND_NAME=$round_name" \
 		"LOCK_DIR=$scratch/locks" \
 		"FAKE_BIN=$scratch/fake-bin" \
-		"FAKE_HERDR_DIR=$scratch/fake-herdr" \
+		"RUNTIME_SHA256=$runtime_sha" \
+		"FAKE_CORE_DIR=$scratch/fake-core" \
 		"BINARY=$binary" \
 		"ROUND_BINARY=$round/bin/factory" \
 		"GIT_HEAD=$git_head" \
@@ -640,6 +444,7 @@ cmd_doctor() {
 	scratch=$(resolve_existing_dir "$scratch")
 	read_meta "$scratch"
 
+	check_runtime "$scratch" || die "doctor: fake runtime missing or changed in $scratch/fake-bin"
 	local failures=0
 	check_fail() {
 		printf 'doctor: FAIL: %s\n' "$*" >&2
@@ -671,7 +476,7 @@ cmd_doctor() {
 			check_fail "round binary is not built from cmd/factory of walden-agentic-factory"
 		fi
 		local live_ver
-		live_ver=$("$ROUND_BINARY" version 2>&1 || true)
+		live_ver=$(runtime_environment "$scratch" 0; "$ROUND_BINARY" version 2>&1 || true)
 		if [ "$live_ver" != "factory $SKILL_VERSION" ]; then
 			check_fail "version mismatch: binary reports '$live_ver', SKILL.md says '$SKILL_VERSION'"
 		fi
@@ -691,10 +496,23 @@ cmd_doctor() {
 		check_fail "worktree source changed since build (built $SOURCE_SHA256, now $cur_source_sha): run cleanup then launch"
 	fi
 
-	local resolved_herdr
-	resolved_herdr=$(PATH="$FAKE_BIN:$PATH" command -v herdr || true)
-	if [ "$resolved_herdr" != "$FAKE_BIN/herdr" ]; then
-		check_fail "fake herdr is not first on PATH (resolved: ${resolved_herdr:-none})"
+	if [ -e "$ROUND/state/terminals.json" ]; then
+		python3 -B - "$ROUND" "$scratch/fake-core" <<'PY' || check_fail "registration does not match scratch Core"
+import json, sys
+from pathlib import Path
+folder, fake = map(Path, sys.argv[1:])
+reg = json.loads((folder / "state/terminals.json").read_text())
+state = json.loads((fake / "state.json").read_text())
+assert reg["version"] == 1 and reg["root"] == str(folder.resolve())
+assert reg["core_id"] == state["id"]
+for name, member in reg["members"].items():
+    if member["phase"] == "reserved":
+        continue
+    current = state["terminals"].get(member["address"])
+    if current is not None:
+        assert current["name"] == name and current["labels"]["factory.round"] == reg["round_id"]
+        assert current["labels"]["factory.launch"] == member["launch"]
+PY
 	fi
 
 	local effective_lock_dir
@@ -756,7 +574,7 @@ cmd_doctor() {
 	printf 'build_time_utc=%s\n' "$BUILD_TIME_UTC"
 	printf 'go_version=%s\n' "$GO_VERSION"
 	printf 'factory_version=%s\n' "$FACTORY_VERSION"
-	printf 'fake_herdr=%s\n' "$resolved_herdr"
+	printf 'fake_hc=%s\n' "$FAKE_BIN/hc"
 	printf 'lock_dir=%s\n' "$LOCK_DIR"
 	printf 'telemetry=%s\n' "$tel_mode"
 	printf 'serve_state=%s\n' "$serve_state"
@@ -771,47 +589,33 @@ cmd_doctor() {
 	printf 'doctor=OK\n'
 }
 
-resolve_pane_for_actor() {
-	local round=$1 prefix=$2 actor=$3
-	python3 -B - "$round" "$prefix" "$actor" <<'PY'
-import os, sys
-
-round_dir, prefix, actor = sys.argv[1:4]
-team_path = os.path.join(round_dir, "team.tsv")
-panes_path = os.path.join(round_dir, "state", "panes.tsv")
-
-panes = {}
-if os.path.isfile(panes_path):
-    with open(panes_path, encoding="utf-8") as f:
-        for line in f:
-            parts = line.rstrip("\r\n").split("\t")
-            if len(parts) >= 2 and parts[0]:
-                panes[parts[0]] = parts[1]
-
-candidates = [actor, f"{prefix}-{actor}"]
-for cand in candidates:
-    if cand in panes:
-        print(panes[cand])
-        sys.exit(0)
-
-if os.path.isfile(team_path):
-    matches = []
-    with open(team_path, encoding="utf-8") as f:
-        for line in f:
-            raw = line.rstrip("\r\n")
-            if not raw or raw.startswith("#"):
-                continue
-            parts = raw.split("\t")
-            if len(parts) >= 2 and parts[1].strip() == actor:
-                name = parts[0].strip()
-                if name in panes:
-                    matches.append(panes[name])
-    if len(matches) == 1:
-        print(matches[0])
-        sys.exit(0)
-
-sys.stderr.write(f"verify-factory: no recorded pane in state/panes.tsv for actor '{actor}'\n")
-sys.exit(1)
+resolve_worker() {
+	python3 -B - "$1" "$2" "$3" <<'PY'
+import json, sys
+from pathlib import Path
+folder, prefix, actor = sys.argv[1:]
+root = Path(folder)
+reg = json.loads((root / 'state/terminals.json').read_text())
+if reg['version'] != 1 or reg['root'] != str(root.resolve()):
+    sys.exit('verify-factory: invalid registration')
+names = {}
+for line in (root / 'team.tsv').read_text().splitlines():
+    row = [s.strip() for s in line.split('\t')]
+    if line.startswith('#') or len(row) < 3:
+        continue
+    name, role, kind = row[:3]
+    member = reg['members'].get(name)
+    if member and (member['phase'], member['role'], member['kind']) == ('ready', role, kind):
+        names[name] = role
+matches = [name for name in names if names[name] == actor]
+for candidate in (actor, prefix + '-' + actor):
+    if candidate in names:
+        matches = [candidate]
+        break
+if len(matches) != 1:
+    sys.exit('verify-factory: expected one registered worker for ' + actor)
+worker = reg['members'][matches[0]]
+print(worker['address'], worker['launch'])
 PY
 }
 
@@ -833,62 +637,27 @@ cmd_exec() {
 	scratch=$(resolve_existing_dir "$scratch")
 	read_meta "$scratch"
 
-	local pane_id=""
+	check_runtime "$scratch" || die "exec: fake runtime missing or changed in $scratch/fake-bin"
+	[ "$(read_factory_env_setting "$ROUND/factory.env" LOCK_DIR)" = "$LOCK_DIR" ] || die "exec: unsafe effective LOCK_DIR"
+	local binding=""
 	if [ -n "$as_actor" ] && [ "$as_actor" != "assistant" ]; then
-		pane_id=$(resolve_pane_for_actor "$ROUND" "$PREFIX" "$as_actor") || exit 1
+		binding=$(resolve_worker "$ROUND" "$PREFIX" "$as_actor") || exit 1
 	fi
 
-	local base_path=$PATH
 	if [ "$allow_loopback" -eq 1 ]; then
-		local effective_otel=""
-		if [ "${OTEL_EXPORTER_OTLP_ENDPOINT+x}" = "x" ]; then
-			effective_otel=$OTEL_EXPORTER_OTLP_ENDPOINT
-		else
-			effective_otel=$(read_factory_env_setting "$ROUND/factory.env" "OTEL_EXPORTER_OTLP_ENDPOINT")
-		fi
+		local effective_otel
+		effective_otel=${OTEL_EXPORTER_OTLP_ENDPOINT-$(read_factory_env_setting "$ROUND/factory.env" "OTEL_EXPORTER_OTLP_ENDPOINT")}
 		validate_loopback_endpoint "$effective_otel"
-		(
-			cd "$ROUND" || exit 1
-			unset OTEL_SDK_DISABLED
-			export PATH="$FAKE_BIN:$base_path"
-			export VERIFY_FAKE_HERDR_DIR="$FAKE_HERDR_DIR"
-			export HERDR_ENV=1
-			export HERDR_WORKSPACE_ID="ws-verify"
-			export FACTORY_NOTIFY_SILENT=1
-			export FACTORY_LOW_DISK_GB=0
-			export FACTORY_LOCK_STALE_MIN=0
-			export SCRATCH WORKTREE ROUND PRODUCT PREFIX ROUND_NAME FAKE_HERDR_DIR BINARY ROUND_BINARY
-			if [ -n "$pane_id" ]; then
-				export HERDR_PANE_ID="$pane_id"
-			else
-				unset HERDR_PANE_ID
-			fi
-			"$@"
-		)
-	else
-		(
-			cd "$ROUND" || exit 1
-			unset OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
-				OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES \
-				FACTORY_OTEL_CAPTURE
-			export OTEL_EXPORTER_OTLP_ENDPOINT=""
-			export OTEL_SDK_DISABLED="true"
-			export PATH="$FAKE_BIN:$base_path"
-			export VERIFY_FAKE_HERDR_DIR="$FAKE_HERDR_DIR"
-			export HERDR_ENV=1
-			export HERDR_WORKSPACE_ID="ws-verify"
-			export FACTORY_NOTIFY_SILENT=1
-			export FACTORY_LOW_DISK_GB=0
-			export FACTORY_LOCK_STALE_MIN=0
-			export SCRATCH WORKTREE ROUND PRODUCT PREFIX ROUND_NAME FAKE_HERDR_DIR BINARY ROUND_BINARY
-			if [ -n "$pane_id" ]; then
-				export HERDR_PANE_ID="$pane_id"
-			else
-				unset HERDR_PANE_ID
-			fi
-			"$@"
-		)
 	fi
+	(
+		cd "$ROUND" || exit 1
+		runtime_environment "$scratch" "$allow_loopback"
+		export SCRATCH WORKTREE ROUND PRODUCT PREFIX ROUND_NAME FAKE_CORE_DIR BINARY ROUND_BINARY
+		if [ -n "$binding" ]; then
+			export HC_TERMINAL_ID="${binding%% *}" FACTORY_LAUNCH_ID="${binding#* }" HC_TERMINAL_SOCKET="$HC_SOCKET"
+		fi
+		exec "$@"
+	)
 }
 
 pid_matches_needle() {
@@ -929,33 +698,6 @@ stop_recorded_pid() {
 	fi
 }
 
-stop_scratch_fake_herdr() {
-	local needle=$1
-	local pids pid
-	pids=$(python3 -B - "$needle" <<'PY'
-import os, subprocess, sys
-needle = sys.argv[1]
-self_pids = {os.getpid(), os.getppid()}
-out = subprocess.check_output(["ps", "-ww", "-eo", "pid=,args="], text=True, stderr=subprocess.DEVNULL)
-for line in out.splitlines():
-    parts = line.strip().split(None, 1)
-    if len(parts) != 2:
-        continue
-    try:
-        pid = int(parts[0])
-    except ValueError:
-        continue
-    if pid in self_pids:
-        continue
-    if needle in parts[1]:
-        print(pid)
-PY
-)
-	for pid in $pids; do
-		stop_recorded_pid "$pid" "fake-herdr" "$needle"
-	done
-}
-
 cmd_cleanup() {
 	local scratch="" evidence=""
 	while [ "$#" -gt 0 ]; do
@@ -984,8 +726,6 @@ cmd_cleanup() {
 		|| die "cleanup: refusing to remove $abs_scratch (missing $SCRATCH_SENTINEL sentinel)"
 
 	local round="$abs_scratch/round"
-	local fake_bin="$abs_scratch/fake-bin"
-	local fake_herdr="$abs_scratch/fake-herdr"
 
 	local serve_pid="" daemon_pid=""
 	if [ -f "$round/state/serve.pid" ]; then
@@ -995,30 +735,31 @@ cmd_cleanup() {
 		daemon_pid=$(tr -d ' \t\r\n' < "$round/state/telemetry/daemon.pid")
 	fi
 
-	local base_path=$PATH
-	if [ -x "$round/bin/factory" ]; then
+	if [ -x "$round/bin/factory" ] && [ -f "$abs_scratch/build.meta" ]; then
 		(
-			unset OTEL_EXPORTER_OTLP_HEADERS OTEL_EXPORTER_OTLP_COMPRESSION \
-				OTEL_EXPORTER_OTLP_TIMEOUT OTEL_SERVICE_NAME OTEL_RESOURCE_ATTRIBUTES \
-				FACTORY_OTEL_CAPTURE HERDR_PANE_ID
-			export OTEL_EXPORTER_OTLP_ENDPOINT=""
-			export OTEL_SDK_DISABLED="true"
-			export PATH="$fake_bin:$base_path"
-			export VERIFY_FAKE_HERDR_DIR="$fake_herdr"
-			export HERDR_ENV=1
-			export FACTORY_NOTIFY_SILENT=1
-			"$round/bin/factory" serve --stop --factory "$round" >/dev/null 2>&1 || true
-			"$round/bin/factory" telemetry stop --factory "$round" >/dev/null 2>&1 || true
+			read_meta "$abs_scratch"
+			check_runtime "$abs_scratch" || exit 0
+			runtime_environment "$abs_scratch" 0
+			if [ -n "$serve_pid" ] && pid_matches_needle "$serve_pid" "$round/bin/factory"; then
+				"$round/bin/factory" serve --stop --factory "$round" >/dev/null 2>&1 || true
+			fi
+			if [ -n "$daemon_pid" ] && pid_matches_needle "$daemon_pid" "$round/bin/factory"; then
+				"$round/bin/factory" telemetry stop --factory "$round" >/dev/null 2>&1 || true
+			fi
 		)
 	fi
 
 	stop_recorded_pid "$serve_pid" "serve" "$round/bin/factory"
 	stop_recorded_pid "$daemon_pid" "telemetry-daemon" "$round/bin/factory"
-	stop_scratch_fake_herdr "$fake_herdr"
+	local client
+	for client in "$abs_scratch"/fake-core/client.*; do
+		[ -f "$client" ] || continue
+		stop_recorded_pid "${client##*.}" "fake-hc" "$abs_scratch/fake-bin/hc connect"
+	done
 
-	# Confirm no surviving process still runs the scratch binary or fake herdr.
+	# Confirm no surviving process still runs the scratch binary or fake hc.
 	local survivors
-	survivors=$(python3 -B - "$abs_scratch/round/bin/factory" "$abs_scratch/fake-herdr" <<'PY'
+	survivors=$(python3 -B - "$abs_scratch/round/bin/factory" "$abs_scratch/fake-bin/hc connect" <<'PY'
 import os, subprocess, sys
 needles = sys.argv[1:]
 self_pids = {os.getpid(), os.getppid()}
@@ -1072,12 +813,9 @@ drive_round_lifecycle() {
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory agents up --dry-run \
 		|| die "drive(round-lifecycle): agents up --dry-run failed"
 
-	# Assert dry-run created no panes or serve process and did not start agents.
-	[ ! -e "$ROUND/state/panes.tsv" ] || die "drive(round-lifecycle): dry-run created state/panes.tsv"
-	[ ! -e "$ROUND/state/serve.pid" ] || die "drive(round-lifecycle): dry-run created state/serve.pid"
-	if [ -f "$FAKE_HERDR_DIR/calls.log" ] && grep -Eq '^herdr (tab create|agent start)' "$FAKE_HERDR_DIR/calls.log"; then
-		die "drive(round-lifecycle): dry-run invoked tab create or agent start in fake herdr"
-	fi
+	[ ! -e "$ROUND/state/terminals.json" ] || die "dry run created terminal registrations"
+	[ ! -e "$ROUND/state/serve.pid" ] || die "dry run started serve"
+	[ ! -s "$scratch/fake-core/calls.jsonl" ] || die "offline dry run contacted Core"
 
 	capture_step "$evidence/agents-up.txt" \
 		"$SCRIPT_PATH" exec --scratch "$scratch" -- bin/factory agents up \
@@ -1135,7 +873,7 @@ PY
 		|| die "drive(round-lifecycle): agents list after remove failed"
 
 	if ! grep -Eq "^${PREFIX}-reviewer[[:space:]]+reviewer[[:space:]]+pi[[:space:]]+-[[:space:]]+off$" "$evidence/agents-list-after-remove.txt"; then
-		die "drive(round-lifecycle): expected ${PREFIX}-reviewer to appear as off with pane - after remove"
+		die "drive(round-lifecycle): expected ${PREFIX}-reviewer to appear as off without an address after remove"
 	fi
 
 	capture_step "$evidence/close.txt" \
@@ -1171,7 +909,7 @@ PY
 	mkdir -p "$evidence/product-archive"
 	cp "$archive_dir/PLAN.md" "$archive_dir/RETRO.md" "$archive_dir/numbers.txt" "$evidence/product-archive/"
 	cp "$ROUND/state/closed" "$evidence/state-closed.txt"
-	cp "$FAKE_HERDR_DIR/calls.log" "$evidence/fake-herdr-calls.log"
+	cp "$FAKE_CORE_DIR/calls.jsonl" "$evidence/fake-core-calls.jsonl"
 	ls -la "$archive_dir" > "$evidence/product-archive-files.txt"
 	cat "$PRODUCT/.open-rounds" > "$evidence/open-rounds-after-close.txt"
 
@@ -1264,8 +1002,16 @@ drive_item_workflow() {
 		|| die "drive(item-workflow): close failed"
 
 	cp "$ROUND/board/STATUS.md" "$evidence/STATUS.md"
-	cp "$FAKE_HERDR_DIR/prompts.log" "$evidence/fake-herdr-prompts.log"
-	cp "$FAKE_HERDR_DIR/calls.log" "$evidence/fake-herdr-calls.log"
+	python3 -B - "$ROUND" "$scratch/fake-core/calls.jsonl" <<'PY' || die "wrong item hand-off"
+import json, sys
+from pathlib import Path
+folder, calls = map(Path, sys.argv[1:])
+reg = json.loads((folder / 'state/terminals.json').read_text())
+targets = [row['address'] for row in map(json.loads, calls.read_text().splitlines()) if row['method'] == 'terminal.send']
+assert targets == [next(m['address'] for m in reg['members'].values() if m['role'] == role)
+                   for role in ('implementer', 'reviewer')], targets
+PY
+	cp "$FAKE_CORE_DIR/calls.jsonl" "$evidence/fake-core-calls.jsonl"
 }
 
 cmd_session() {
@@ -1319,7 +1065,7 @@ cmd_session() {
 	SESSION_EVIDENCE=$evidence
 	session_on_exit() {
 		if [ "${SESSION_CLEANED:-0}" -eq 0 ] && [ -n "${SESSION_SCRATCH:-}" ] && [ -f "$SESSION_SCRATCH/$SCRATCH_SENTINEL" ]; then
-			"$SCRIPT_PATH" cleanup --scratch "$SESSION_SCRATCH" --evidence "${SESSION_EVIDENCE:-}" >/dev/null 2>&1 || true
+			"$SCRIPT_PATH" cleanup --scratch "$SESSION_SCRATCH" --evidence "$SESSION_EVIDENCE" >"$SESSION_EVIDENCE/cleanup.txt" 2>&1 || cat "$SESSION_EVIDENCE/cleanup.txt" >&2
 		fi
 	}
 	trap session_on_exit EXIT
@@ -1341,8 +1087,9 @@ cmd_session() {
 		[ -f "$drive_script" ] || die "session: drive script not found: $drive_script"
 		read_meta "$scratch"
 		(
+			runtime_environment "$scratch" "$allow_loopback"
 			export VERIFY_HELPER="$SCRIPT_PATH"
-			export SCRATCH WORKTREE ROUND PRODUCT PREFIX ROUND_NAME FAKE_BIN FAKE_HERDR_DIR BINARY ROUND_BINARY
+			export SCRATCH WORKTREE ROUND PRODUCT PREFIX ROUND_NAME FAKE_BIN FAKE_CORE_DIR BINARY ROUND_BINARY
 			export EVIDENCE="$evidence"
 			bash "$drive_script"
 		) > "$evidence/drive.txt" 2>&1 || die "session: drive script failed (see $evidence/drive.txt)"

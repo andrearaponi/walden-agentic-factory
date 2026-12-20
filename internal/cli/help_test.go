@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 )
 
 func TestCommands_R10_AC6_NoOtherPrompt(t *testing.T) {
@@ -19,8 +17,11 @@ func TestCommands_R10_AC6_NoOtherPrompt(t *testing.T) {
 	quiet := func(pane string, words ...string) {
 		t.Helper()
 		f.ok(pane, words...)
-		if got := f.herdr.Sent(); len(got) != 0 {
-			t.Fatalf("%v sent %q", words, got)
+		if f.bytesOf(f.at("state", "notifications.log")) != "(no file)" {
+			t.Fatalf("%v notified the operator", words)
+		}
+		if got := f.herdr.Accepted(); len(got) != 0 {
+			t.Fatalf("%v sent %+v", words, got)
 		}
 	}
 	quiet(pOrch, "item", "add", "B", "--title", "t", "--kind", "maintenance", "--source", "s",
@@ -244,7 +245,6 @@ func TestCommands_R11_AC8_ShowNamesVerify(t *testing.T) {
 
 func TestCommands_R12_AC2_TheCommandToRunInstead(t *testing.T) {
 	f := newFixture(t)
-	f.herdr.List = []herdr.Agent{{Name: "wf4-reviewer", PaneID: "w9:p9"}}
 	dir := f.itemA()
 	integration := f.worktree("walden-factory", "_integration")
 	f.specify(dir)

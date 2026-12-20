@@ -547,6 +547,10 @@ func envOfProduct(r *adoptRound, data []byte) ([]byte, int) {
 			if bytes.HasPrefix(line, key) {
 				if raw, ok := findTplLine(key); ok {
 					lines[i] = raw
+				} else if string(key) == "TAB_LABEL=" {
+					// Core templates have no label. Still strip the round's
+					// custom value when adopting an older product.
+					lines[i] = []byte(`TAB_LABEL="{{NAME}}"`)
 				}
 				break
 			}

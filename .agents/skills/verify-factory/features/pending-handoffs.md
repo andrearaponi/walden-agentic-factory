@@ -13,7 +13,7 @@ Pending hand-offs let the operator's assistant inspect every outstanding local m
 ## How to get to it (user POV)
 
 - Run `bin/factory worktree integration <repo> <checkout>` and `bin/factory worktree list`.
-- Run `bin/factory merge request <id>` and `bin/factory ask --file <question.json> [--item <id>]` from the orchestrator pane.
+- Run `bin/factory merge request <id>` and `bin/factory ask --file <question.json> [--item <id>]` from the orchestrator terminal.
 - Run `bin/factory wait --limit <seconds>`, `bin/factory inbox`, and `bin/factory inbox --since <seq>`.
 - Run `bin/factory status --for assistant`, `bin/factory status --for operator`, `bin/factory status`, and `bin/factory status --for assistant --json`.
 - Run `bin/factory note <id> --text <text>`, `bin/factory hold --text <reason>`, `bin/factory resume`, `bin/factory answer <n> --text <text>`, and `bin/factory merge done <id> [--repo <repo>]`.
@@ -24,7 +24,7 @@ Preconditions:
 
 - Scratch round is launched with `verify-factory.sh launch --worktree <worktree> --scratch <scratch> --with-repo`.
 - `verify-factory.sh doctor --scratch <scratch>` exits `0` with `doctor=OK`.
-- `verify-factory.sh exec --scratch <scratch> -- bin/factory agents up` has populated `state/panes.tsv`.
+- `verify-factory.sh exec --scratch <scratch> -- bin/factory agents up` has populated `state/terminals.json`.
 - Optional second throwaway local git repository inside `<scratch>` (for example with a long repository name) and a long item ID to verify multi-repo tracking and 80-column wrapping.
 
 - **Prepare integration and feature worktrees.** Run `verify-factory.sh exec --scratch <scratch> -- bin/factory worktree main <repo> <checkout>`, `verify-factory.sh exec --scratch <scratch> -- bin/factory worktree integration <repo> <checkout>`, `verify-factory.sh exec --scratch <scratch> -- bin/factory worktree add <repo> <checkout> <feature>`, and `verify-factory.sh exec --scratch <scratch> -- bin/factory worktree list`. All exit `0` and list `_main`, `_integration`, and `<feature>`.

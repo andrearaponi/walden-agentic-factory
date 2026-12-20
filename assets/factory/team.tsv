@@ -2,17 +2,17 @@
 #
 #   name   role   kind   skills   arguments
 #
-# name       lowercase, [a-z][a-z0-9_-]*, 32 characters at most, and unique among all the agents
-#            of the Herdr session, other factories included. The names below carry the prefix
-#            chosen at setup; `bin/factory agents up --dry-run` checks that they are free
+# name       lowercase, [a-z][a-z0-9_-]*, 32 characters at most, and unique among all
+#            live terminals on the selected Core, other factories included. The names carry the prefix
+#            chosen at setup. A shell preview does not check live names. Live startup checks again.
 # role       a file of roles/, without .md
-# kind       the agent CLI, as `herdr agent start --kind` names it (see `herdr agent start --help`).
+# kind       the interactive CLI executable. It must report root status through OSC 7501.
 #            Each row has its own: one team can run on several CLIs
 # skills     the skills that the agent's CLI may list and load by itself: `all`, `none`, or names
 #            separated by commas. It is decided at setup, with the operator. bin/factory agents turns it
 #            into what each CLI takes, and refuses a name that the CLI would not find. A skill
 #            that a role reads by its path is a file like any other: it needs no entry here
-# arguments  what that CLI receives after `--`. {role_file}, {name} and {factory} are filled in.
+# arguments  what that CLI receives as separate arguments. {role_file}, {name} and {factory} are filled in.
 #            Give the role file as system prompt when the CLI can take one; when the arguments
 #            do not use {role_file}, bin/factory agents sends the role as the agent's first prompt.
 #
@@ -31,18 +31,18 @@
 #
 # The skill's references/agent-clis.md says what each option of the Claude Code row is for,
 # and what a row may need more: the skills an agent must load (the orchestrator needs the
-# herdr skill; spec needs walden and walden-testability), the tools it should not have, its
+# herdr-core skill; spec needs walden and walden-testability), the tools it should not have, its
 # environment. A worker should not be able to start its own sub-agents: the factory is the
 # delegation.
 #
 # The rows below are written for pi. Replace <provider/model> with the model of each role.
-{{PREFIX}}orchestrator	orchestrator	pi	herdr	--name {name} --model <provider/model> --append-system-prompt {role_file}
+{{PREFIX}}orchestrator	orchestrator	pi	herdr-core	--name {name} --model <provider/model> --append-system-prompt {role_file}
 {{PREFIX}}spec	spec	pi	walden, walden-testability	--name {name} --model <provider/model> --append-system-prompt {role_file}
 {{PREFIX}}implementer	implementer	pi	walden	--name {name} --model <provider/model> --append-system-prompt {role_file}
 {{PREFIX}}implementer2	implementer	pi	walden	--name {name} --model <provider/model> --append-system-prompt {role_file}
 {{PREFIX}}reviewer	reviewer	pi	walden, walden-testability	--name {name} --model <provider/model> --append-system-prompt {role_file}
 #off {{PREFIX}}tester	tester	pi	none	--name {name} --model <provider/model> --append-system-prompt {role_file}
 #
-# A pane that never gets work. When agents run on a Claude Code subscription, the assistant
+# A terminal that never gets work. When agents run on a Claude Code subscription, the assistant
 # reads the account's usage there, with /usage. `bin/factory agents add usage` starts it.
 #off {{PREFIX}}usage	monitor	claude	none	--name {name} --model <model> --permission-mode default --strict-mcp-config --disallowedTools Agent,Workflow,EnterWorktree,Bash,Edit,Write,Read --append-system-prompt-file {role_file}

@@ -183,7 +183,8 @@ func TestClose_R4_AC3_UnreadableLogBlocksRemovalCutLineAllows(t *testing.T) {
 
 func TestClose_R4_AC4_HerdrUnavailableOrTimeoutBlocksRemoval(t *testing.T) {
 	f, _, wtPath := setupDeliveredWorktree(t, "wf-r4-ac4", "api", "feat-b")
-	writeTestFile(t, filepath.Join(f.dir, "state", "panes.tsv"), "t-impl\tw1:p1\nt-rev\tw1:p2\n")
+	writeTestFile(t, filepath.Join(f.dir, "team.tsv"), "t-impl\timplementer\tpi\nt-rev\treviewer\tpi\n")
+	team := herdrtest.RegisterTeam(t, f.dir, nil)
 
 	// Run 1: list worktree.
 	var stdout, stderr bytes.Buffer
@@ -191,12 +192,13 @@ func TestClose_R4_AC4_HerdrUnavailableOrTimeoutBlocksRemoval(t *testing.T) {
 		t.Fatalf("Run 1: %v", err)
 	}
 
-	// Case 1: outside Herdr (HerdrEnv=false).
+	// Case 1: missing Core.
 	stdout.Reset()
 	opts := f.defaultOpts(&stdout, &stderr)
 	opts.RemoveMerged = true
-	opts.HerdrEnv = false
-	fake := &herdrtest.Fake{}
+
+	fake := team.Core
+	fake.Before = func(context.Context, herdrtest.Request) error { return os.ErrNotExist }
 	opts.Herdr = fake
 	res, err := Run(context.Background(), f.dir, opts)
 	if err != nil || res.Removed != 0 {
@@ -205,14 +207,14 @@ func TestClose_R4_AC4_HerdrUnavailableOrTimeoutBlocksRemoval(t *testing.T) {
 	if !strings.Contains(stdout.String(), "t-impl, t-rev") || !strings.Contains(stdout.String(), "Herdr could not be asked") {
 		t.Fatalf("outside Herdr stdout:\n%s", stdout.String())
 	}
-	if len(fake.Calls()) != 0 {
-		t.Fatalf("expected 0 Herdr calls outside Herdr, got %v", fake.Calls())
+	if len(fake.Calls()) != 1 || fake.Calls()[0].Method != "hello" {
+		t.Fatal("expected one failed open", fake.Calls())
 	}
 
 	// Case 2: failing fake Herdr.
 	stdout.Reset()
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{Err: errors.New("herdr crashed")}
+
+	fake.Before = func(context.Context, herdrtest.Request) error { return errors.New("failed") }
 	res, err = Run(context.Background(), f.dir, opts)
 	if err != nil || res.Removed != 0 || !strings.Contains(stdout.String(), "t-impl, t-rev") {
 		t.Fatalf("failing Herdr: err=%v removed=%d\nstdout:\n%s", err, res.Removed, stdout.String())
@@ -223,8 +225,9 @@ func TestClose_R4_AC4_HerdrUnavailableOrTimeoutBlocksRemoval(t *testing.T) {
 	stdout.Reset()
 	optsTimeout := f.defaultOpts(&stdout, &stderr)
 	optsTimeout.RemoveMerged = true
-	optsTimeout.HerdrEnv = true
-	optsTimeout.Herdr = &herdrtest.Fake{Silent: true}
+
+	fake.Before = func(ctx context.Context, _ herdrtest.Request) error { <-ctx.Done(); return ctx.Err() }
+	optsTimeout.Herdr = fake
 	optsTimeout.Now = clk.Now
 	optsTimeout.After = clk.After
 	optsTimeout.Fetch = func(_ context.Context, _, _ string) error { return nil }
@@ -254,7 +257,8 @@ func TestClose_R4_AC4_HerdrUnavailableOrTimeoutBlocksRemoval(t *testing.T) {
 
 func TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval(t *testing.T) {
 	f, _, wtPath := setupDeliveredWorktree(t, "wf-r4-ac5", "api", "feat-b")
-	writeTestFile(t, filepath.Join(f.dir, "state", "panes.tsv"), "t-impl\tw1:p1\nt-rev\tw1:p2\n")
+	writeTestFile(t, filepath.Join(f.dir, "team.tsv"), "t-impl\timplementer\tpi\nt-rev\treviewer\tpi\n")
+	team := herdrtest.RegisterTeam(t, f.dir, nil)
 
 	var stdout, stderr bytes.Buffer
 	if _, err := Run(context.Background(), f.dir, f.defaultOpts(&stdout, &stderr)); err != nil {
@@ -264,14 +268,8 @@ func TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval(t *testing.T) {
 	stdout.Reset()
 	opts := f.defaultOpts(&stdout, &stderr)
 	opts.RemoveMerged = true
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-impl", PaneID: "w1:p1"},        // matches recorded pane!
-			{Name: "t-rev", PaneID: "w9:p9"},         // foreign pane -> ignored
-			{Name: "other-factory", PaneID: "w2:p1"}, // unrecorded -> ignored
-		},
-	}
+
+	opts.Herdr = herdrtest.NewCore("one", team.Records["t-impl"], herdr.Terminal{Name: "t-rev", Address: "t9", State: "live"}, herdr.Terminal{Name: "other-factory", Address: "t8", State: "live"})
 	res, err := Run(context.Background(), f.dir, opts)
 	if err != nil || res.Removed != 0 {
 		t.Fatalf("running agent: err=%v removed=%d", err, res.Removed)
@@ -291,7 +289,7 @@ func TestClose_R4_AC5_RunningRecordedAgentBlocksRemoval(t *testing.T) {
 func TestClose_R4_AC6_NoMatchingRunningAgentOrEmptyPanesPermitsRemoval(t *testing.T) {
 	// Case 1: Herdr lists only foreign pane and unrecorded agent -> removes worktree.
 	f1, _, wt1 := setupDeliveredWorktree(t, "wf-r4-ac6-a", "api", "feat-b")
-	writeTestFile(t, filepath.Join(f1.dir, "state", "panes.tsv"), "t-impl\tw1:p1\n")
+	herdrtest.RegisterTeam(t, f1.dir, map[string]string{"wf-impl": "t1"})
 	var stdout, stderr bytes.Buffer
 	if _, err := Run(context.Background(), f1.dir, f1.defaultOpts(&stdout, &stderr)); err != nil {
 		t.Fatalf("f1 Run 1: %v", err)
@@ -299,13 +297,8 @@ func TestClose_R4_AC6_NoMatchingRunningAgentOrEmptyPanesPermitsRemoval(t *testin
 	stdout.Reset()
 	opts1 := f1.defaultOpts(&stdout, &stderr)
 	opts1.RemoveMerged = true
-	opts1.HerdrEnv = true
-	opts1.Herdr = &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-impl", PaneID: "w9:p9"},        // wrong pane
-			{Name: "other-factory", PaneID: "w1:p1"}, // unrecorded name
-		},
-	}
+
+	opts1.Herdr = herdrtest.NewCore("one", herdr.Terminal{Name: "wf-impl", Address: "t9", State: "live"}, herdr.Terminal{Name: "other-factory", Address: "t8", State: "live"})
 	res1, err := Run(context.Background(), f1.dir, opts1)
 	if err != nil || res1.Removed != 1 {
 		t.Fatalf("f1 Run 2: err=%v removed=%d\nstdout:\n%s", err, res1.Removed, stdout.String())
@@ -314,12 +307,12 @@ func TestClose_R4_AC6_NoMatchingRunningAgentOrEmptyPanesPermitsRemoval(t *testin
 		t.Fatal("wt1 should have been removed")
 	}
 
-	// Case 2: empty state/panes.tsv outside Herdr -> removes worktree with 0 Herdr calls.
+	// Case 2: no registrations outside Herdr -> removes worktree with 0 Herdr calls.
 	f2, _, wt2 := setupDeliveredWorktree(t, "wf-r4-ac6-b", "api", "feat-b")
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	stdout.Reset()
 	opts2 := f2.defaultOpts(&stdout, &stderr)
-	opts2.HerdrEnv = false
+
 	opts2.Herdr = fake
 	if _, err := Run(context.Background(), f2.dir, opts2); err != nil {
 		t.Fatalf("f2 Run 1: %v", err)
@@ -331,7 +324,7 @@ func TestClose_R4_AC6_NoMatchingRunningAgentOrEmptyPanesPermitsRemoval(t *testin
 		t.Fatalf("f2 Run 2: err=%v removed=%d\nstdout:\n%s", err, res2.Removed, stdout.String())
 	}
 	if len(fake.Calls()) != 0 {
-		t.Fatalf("expected 0 Herdr calls with empty panes.tsv, got %v", fake.Calls())
+		t.Fatalf("expected 0 Herdr calls with no registrations, got %v", fake.Calls())
 	}
 	if _, err := os.Stat(wt2); !os.IsNotExist(err) {
 		t.Fatal("wt2 should have been removed")

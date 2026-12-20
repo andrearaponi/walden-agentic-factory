@@ -101,7 +101,7 @@ func TestLock_R6_AC1_DirtyRefusalAndStatusAttention(t *testing.T) {
 	}
 
 	// factory status reports killed as dirty under Attention.
-	st, err := status.Read(context.Background(), fac, status.Options{Herdr: &herdrtest.Fake{}})
+	st, err := status.Read(context.Background(), fac, status.Options{Herdr: herdrtest.NewCore("one")})
 	if err != nil {
 		t.Fatalf("status.Read: %v", err)
 	}

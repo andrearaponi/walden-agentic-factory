@@ -1,5 +1,5 @@
-// Package notify delivers operator notifications through Herdr, desktop
-// notifiers, or the terminal bell, records them in state/notifications.log,
+// Package notify delivers operator notifications through desktop notifiers
+// or the terminal bell, records them in state/notifications.log,
 // and emits the operator.notify OpenTelemetry spool record when enabled.
 package notify
 
@@ -11,13 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
-// NotifierLimit bounds each external notification attempt (Herdr, osascript, notify-send).
+// NotifierLimit bounds each external notification attempt (osascript, notify-send).
 const NotifierLimit = 10 * time.Second
 
 // Options configures one operator notification call.
@@ -25,14 +24,13 @@ type Options struct {
 	Factory string
 	Title   string
 	Body    string
-	Stdout  io.Writer
+	Stdout  io.Writer // explicit notify only; implicit alerts ring on Stderr
 	Stderr  io.Writer
 
 	// Optional seams (nil defaults to OS/production implementations).
 	Now     func() time.Time
 	Zone    *time.Location
 	After   func(time.Duration) <-chan time.Time
-	Herdr   herdr.Client
 	Desktop DesktopNotifier
 }
 
@@ -79,10 +77,6 @@ func Send(opts Options) error {
 	if after == nil {
 		after = time.After
 	}
-	herdrClient := opts.Herdr
-	if herdrClient == nil {
-		herdrClient = herdr.CLI{}
-	}
 	desktop := opts.Desktop
 	if desktop == nil {
 		desktop = OSDesktop{}
@@ -96,42 +90,24 @@ func Send(opts Options) error {
 
 	appendNotificationLog(absFactory, now.In(zone), displayed, opts.Body, stderr)
 
-	silent := os.Getenv("FACTORY_NOTIFY_SILENT") == "1"
-	sent := false
 	channel := "bell"
-
-	if !silent {
-		if os.Getenv("HERDR_ENV") == "1" {
+	if os.Getenv("FACTORY_NOTIFY_SILENT") != "1" {
+		for _, deliver := range []func(context.Context, string, string) error{desktop.OSAScript, desktop.NotifySend} {
 			err := runWithTimeout(after, NotifierLimit, func(ctx context.Context) error {
-				return herdrClient.NotifySound(ctx, displayed, opts.Body, "request")
+				return deliver(ctx, displayed, opts.Body)
 			})
 			if err == nil {
-				sent = true
-				channel = "herdr"
-			}
-		}
-		if !sent {
-			err := runWithTimeout(after, NotifierLimit, func(ctx context.Context) error {
-				return desktop.OSAScript(ctx, displayed, opts.Body)
-			})
-			if err == nil {
-				sent = true
 				channel = "desktop"
+				break
 			}
 		}
-		if !sent {
-			err := runWithTimeout(after, NotifierLimit, func(ctx context.Context) error {
-				return desktop.NotifySend(ctx, displayed, opts.Body)
-			})
-			if err == nil {
-				sent = true
-				channel = "desktop"
+		if channel == "bell" {
+			bell := stdout
+			if opts.Stdout == nil {
+				bell = stderr
 			}
+			_, _ = io.WriteString(bell, "\a")
 		}
-	}
-
-	if !silent && !sent {
-		_, _ = io.WriteString(stdout, "\a")
 	}
 	if opts.Body != "" {
 		_, _ = fmt.Fprintf(stdout, "notify: %s — %s\n", displayed, opts.Body)

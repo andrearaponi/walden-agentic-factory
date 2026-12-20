@@ -11,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -111,29 +110,45 @@ func ItemOfWorktree(absFactory, realFactory, worktreeTop string) string {
 	return ""
 }
 
-// PaneAgent returns the sorted-first agent name whose row in
-// <factoryDir>/state/panes.tsv matches paneID, or "" when paneID is empty,
-// panes.tsv is absent, or no row matches.
-func PaneAgent(factoryDir, paneID string) string {
-	if factoryDir == "" || paneID == "" {
+// LaunchAgent resolves a caller without opening Core. A worker and a
+// journal have different evidence: callers need both environment markers;
+// journals already belong to a verified local round root.
+func LaunchAgent(dir, address, marker string) string {
+	if marker == "" {
 		return ""
 	}
-	absFactory, realFactory := resolveFactory(factoryDir)
-	panes, err := (&round.Folder{Dir: absFactory, RealDir: realFactory}).Panes()
-	if err != nil || len(panes) == 0 {
+	return registeredAgent(dir, address, marker)
+}
+
+func HolderAgent(dir, address string) string { return registeredAgent(dir, address, "") }
+
+func registeredAgent(dir, address, marker string) string {
+	if dir == "" || !round.AddressShaped(address) {
 		return ""
 	}
-	var matches []string
-	for name, pane := range panes {
-		if pane == paneID {
-			matches = append(matches, name)
+	f, err := round.Open(dir)
+	if err != nil {
+		return ""
+	}
+	r, err := f.Terminals()
+	if err != nil || r == nil {
+		return ""
+	}
+	rows, err := f.Team()
+	if err != nil {
+		return ""
+	}
+	name := ""
+	for _, row := range rows {
+		l := r.Members[row.Name]
+		if l.Address == address && (marker == "" || marker == l.ID) && r.ReadyMember(row) {
+			if name != "" {
+				return ""
+			}
+			name = row.Name
 		}
 	}
-	if len(matches) == 0 {
-		return ""
-	}
-	sort.Strings(matches)
-	return matches[0]
+	return name
 }
 
 type spanRecord struct {

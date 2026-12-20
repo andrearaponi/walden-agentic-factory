@@ -425,6 +425,6 @@ func TestCommands_R10_AC3_PromptTheOrchestrator(t *testing.T) {
 	f.readRound("design", at(f.head(dir)))
 	f.write(f.at("team.tsv"), "wf-spec\tspec\tclaude\tnone\t-\n"+fixtureTeam)
 	f.ok(noPane, "approve", "A", "design")
-	wantSent(t, f, sent("agent prompt", "wf-orchestrator",
+	wantSent(t, f, sent("wf-orchestrator",
 		"factory: the design of A is approved. Read it with: factory show A"))
 }

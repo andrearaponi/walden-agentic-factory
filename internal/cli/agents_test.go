@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
@@ -46,7 +45,7 @@ func setupCLIAgentsFactory(t *testing.T) string {
 	return dir
 }
 
-func runCLIAgents(exe string, fake *herdrtest.Fake, argv ...string) (code int, stdout, stderr string) {
+func runCLIAgents(exe string, fake *herdrtest.Core, argv ...string) (code int, stdout, stderr string) {
 	var out, errBuf bytes.Buffer
 	code = Main(Env{
 		Args:   argv,
@@ -87,7 +86,7 @@ func TestAgents_R1_AC1_MissingFactoryOrTeamRefused(t *testing.T) {
 
 	for _, target := range targets {
 		for _, sub := range subcmds {
-			fake := &herdrtest.Fake{}
+			fake := herdrtest.NewCore("one")
 			argv := append(append([]string(nil), sub...), "--factory", target.path)
 			code, stdout, stderr := runCLIAgents("/unused/bin/factory", fake, argv...)
 			if code != 1 {
@@ -118,7 +117,7 @@ func TestAgents_R5_AC5_CLIKinds(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 
 	missing := filepath.Join(t.TempDir(), "nonexistent")
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 
 	code, stdout, stderr := runCLIAgents("/unused/bin/factory", fake, "agents", "kinds", "--factory", missing)
 	if code != 0 || stderr != "" {
@@ -180,7 +179,7 @@ func TestAgents_R7_AC1_HelpAndMissingFactory(t *testing.T) {
 	}
 
 	for _, tc := range helpCases {
-		fake := &herdrtest.Fake{}
+		fake := herdrtest.NewCore("one")
 		code, stdout, stderr := runCLIAgents("/unused/bin/factory", fake, tc.args...)
 		if code != 0 {
 			t.Errorf("%v: exit = %d, want 0 (stderr=%q)", tc.args, code, stderr)
@@ -207,7 +206,7 @@ func TestAgents_R7_AC1_HelpAndMissingFactory(t *testing.T) {
 		{"agents", "--factory", "--help"},
 		{"agents", "--factory", missing, "--", "--help"},
 	} {
-		fake := &herdrtest.Fake{}
+		fake := herdrtest.NewCore("one")
 		code, stdout, stderr := runCLIAgents("/unused/bin/factory", fake, bad...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "usage: factory agents") {
 			t.Errorf("negative %v: code=%d stdout=%q stderr=%q, want exit 2 + usage", bad, code, stdout, stderr)
@@ -238,7 +237,7 @@ func TestAgents_R7_AC2_WrongCallsExit2(t *testing.T) {
 	}
 
 	for _, argv := range wrongCases {
-		fake := &herdrtest.Fake{}
+		fake := herdrtest.NewCore("one")
 		code, stdout, stderr := runCLIAgents(exe, fake, argv...)
 		if code != 2 {
 			t.Errorf("%v: exit = %d, want 2 (stdout=%q stderr=%q)", argv, code, stdout, stderr)
@@ -284,7 +283,7 @@ func TestAgents_R7_AC3_FactoryFlagOverridesExeParent(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 
 	// up
 	code, stdout, stderr := runCLIAgents(fakeExe, fake, "agents", "up", "--factory", other)
@@ -315,12 +314,12 @@ func TestAgents_R7_AC3_FactoryFlagOverridesExeParent(t *testing.T) {
 		t.Fatalf("remove --factory: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
-	// Nothing created in unrelated dir; state/panes.tsv exists only in other.
+	// Nothing created in unrelated dir; state/terminals.json exists only in other.
 	if _, err := os.Stat(filepath.Join(unrelated, "state")); err == nil {
 		t.Fatal("must not write under unrelated exe directory")
 	}
-	if _, err := os.Stat(filepath.Join(other, "state", "panes.tsv")); err != nil {
-		t.Fatalf("expected state/panes.tsv under --factory dir: %v", err)
+	if _, err := os.Stat(filepath.Join(other, "state", "terminals.json")); err != nil {
+		t.Fatalf("expected state/terminals.json under --factory dir: %v", err)
 	}
 }
 
@@ -329,7 +328,7 @@ func TestAgents_R7_AC4_HelpListingCallerAccessAndLockFree(t *testing.T) {
 	exe := filepath.Join(dir, "bin", "factory")
 
 	// 1. factory --help lists all five agents subcommands.
-	code, stdout, stderr := runCLIAgents(exe, &herdrtest.Fake{}, "--help")
+	code, stdout, stderr := runCLIAgents(exe, herdrtest.NewCore("one"), "--help")
 	if code != 0 || stderr != "" {
 		t.Fatalf("factory --help: code=%d stderr=%q", code, stderr)
 	}
@@ -363,28 +362,26 @@ func TestAgents_R7_AC4_HelpListingCallerAccessAndLockFree(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("untouched\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "state", "panes.tsv"), []byte("t-impl\tp2\tt1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// 3. Run agents list, agents kinds, and agents up --dry-run from implementer pane,
-	// foreign pane, and unset HERDR_PANE_ID while state/events.lock is held.
-	fake := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-impl", PaneID: "p2", Status: "idle"},
-			{Name: "other-agent", PaneID: "p99", Status: "working"},
-		},
-	}
-	for _, pane := range []string{"p2", "p99", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
-		for _, argv := range [][]string{
-			{"agents", "list"},
-			{"agents", "kinds", "--json"},
-			{"agents", "up", "--dry-run"},
-		} {
-			code, _, stderr := runCLIAgents(exe, fake, argv...)
-			if code != 0 || stderr != "" {
-				t.Errorf("pane=%q %v: code=%d stderr=%q", pane, argv, code, stderr)
+	team := herdrtest.RegisterTeam(t, dir, map[string]string{"t-impl": "t2"})
+	for _, name := range []string{"t-impl", "foreign", ""} {
+		team.As(t, "")
+		if name == "foreign" {
+			t.Setenv("HC_TERMINAL_ID", "t9")
+			t.Setenv("HC_TERMINAL_SOCKET", os.Getenv("HC_SOCKET"))
+			t.Setenv("FACTORY_LAUNCH_ID", "foreign")
+		} else {
+			team.As(t, name)
+		}
+		for _, argv := range [][]string{{"agents", "list"}, {"agents", "kinds", "--json"}, {"agents", "add", "orch", "--dry-run"}} {
+			code, _, se := runCLIAgents(exe, team.Core, argv...)
+			if name == "foreign" && argv[1] == "add" {
+				if code != 1 || !strings.Contains(se, "identity") {
+					t.Fatalf("unchecked foreign preview: %d %s", code, se)
+				}
+				continue
+			}
+			if code != 0 || se != "" {
+				t.Errorf("%s %v: %d %s", name, argv, code, se)
 			}
 		}
 	}
@@ -400,7 +397,6 @@ func TestAgents_EndToEndBinary(t *testing.T) {
 	dir := setupCLIAgentsFactory(t)
 
 	// Compile ./cmd/factory into <dir>/bin/factory so `agents up` spawns it directly.
-	binDir := t.TempDir()
 	binPath := filepath.Join(dir, "bin", "factory")
 	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -416,89 +412,7 @@ func TestAgents_EndToEndBinary(t *testing.T) {
 		t.Fatalf("go build ./cmd/factory failed: %v\n%s", err, out)
 	}
 
-	// Stateful fake `herdr` on PATH backed by a JSON file in t.TempDir().
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	python3, err := exec.LookPath("python3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stateFile := filepath.Join(t.TempDir(), "herdr-state.json")
-	herdrPath := filepath.Join(binDir, "herdr")
-	herdrScript := "#!" + sh + "\nexec '" + python3 + "' -B - \"$@\" <<'PY'\n" + `
-import json, os, sys, time
-state_path = ` + `"` + stateFile + `"` + `
-def load():
-    if os.path.exists(state_path):
-        with open(state_path) as f:
-            return json.load(f)
-    return {"seq": 0, "panes": {}, "agents": []}
-def save(s):
-    with open(state_path, "w") as f:
-        json.dump(s, f)
-args = sys.argv[1:]
-s = load()
-cmd = tuple(args[:2])
-if cmd == ("agent", "list"):
-    print(json.dumps({"result": {"agents": s["agents"]}}))
-elif cmd == ("agent", "get"):
-    name = args[2]
-    found = next((a for a in s["agents"] if a["name"] == name), None)
-    if found is None:
-        sys.stderr.write('{"error":{"code":"not_found","message":"not found"}}\n')
-        sys.exit(1)
-    out = dict(found)
-    out.setdefault("state_change_seq", 1)
-    print(json.dumps({"result": {"agent": out}}))
-elif cmd == ("agent", "wait"):
-    time.sleep(60)
-elif cmd == ("tab", "create"):
-    s["seq"] += 1
-    tid, pid = f"t{s['seq']}", f"p{s['seq']}"
-    s["panes"][pid] = {"tab": tid, "width": 240, "height": 60}
-    save(s)
-    print(json.dumps({"result": {"tab": {"tab_id": tid}, "root_pane": {"pane_id": pid}}}))
-elif cmd == ("pane", "layout"):
-    pid = args[args.index("--pane") + 1]
-    tab = s["panes"][pid]["tab"]
-    panes = [{"pane_id": k, "rect": {"width": v["width"], "height": v["height"]}} for k, v in s["panes"].items() if v["tab"] == tab]
-    print(json.dumps({"result": {"layout": {"panes": panes}}}))
-elif cmd == ("pane", "split"):
-    pid = args[args.index("--pane") + 1]
-    d = args[args.index("--direction") + 1]
-    p = s["panes"][pid]
-    if d == "right":
-        p["width"] //= 2
-    else:
-        p["height"] //= 2
-    s["seq"] += 1
-    npid = f"p{s['seq']}"
-    s["panes"][npid] = {"tab": p["tab"], "width": p["width"], "height": p["height"]}
-    save(s)
-    print(json.dumps({"result": {"pane": {"pane_id": npid}}}))
-elif cmd == ("agent", "start"):
-    name = args[2]
-    pid = args[args.index("--pane") + 1]
-    s["agents"].append({"name": name, "pane_id": pid, "agent_status": "idle"})
-    save(s)
-    print(json.dumps({"result": {"ok": True}}))
-elif cmd == ("pane", "close"):
-    pid = args[2]
-    s["panes"].pop(pid, None)
-    s["agents"] = [a for a in s["agents"] if a["pane_id"] != pid]
-    save(s)
-    print(json.dumps({"result": {"ok": True}}))
-else:
-    sys.stderr.write("unexpected: " + " ".join(args) + "\n")
-    sys.exit(1)
-PY
-`
-	if err := os.WriteFile(herdrPath, []byte(herdrScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
+	binDir := herdrtest.Install(t).Bin
 	xdgDir := filepath.Join(t.TempDir(), "xdg")
 	lockDir := filepath.Join(t.TempDir(), "locks")
 	if err := os.MkdirAll(xdgDir, 0o755); err != nil {
@@ -555,7 +469,7 @@ PY
 
 	// 2. agents up --dry-run
 	out, stderr = run("agents", "up", "--dry-run", "--factory", dir)
-	if stderr != "" || !strings.Contains(out, "names: free in this Herdr session") {
+	if stderr != "" || !strings.Contains(out, "names: not checked") {
 		t.Fatalf("up --dry-run: out=%q stderr=%q", out, stderr)
 	}
 

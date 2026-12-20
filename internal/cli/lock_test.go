@@ -232,9 +232,9 @@ func TestLock_R1_AC7_NoRoleAndZeroHerdrCalls(t *testing.T) {
 
 	fac, _ := setupLockFactory(t)
 	// No team.tsv, no board/events.jsonl required.
-	for _, pane := range []string{"w1:p2", "foreign:p9", ""} {
-		t.Setenv("HERDR_PANE_ID", pane)
-		fakeH := &herdrtest.Fake{}
+	for _, pane := range []string{"t2", "foreign/t9", ""} {
+		t.Setenv("HC_TERMINAL_ID", pane)
+		fakeH := herdrtest.NewCore("one")
 		code, _, stderr := runLockCLI(t, fac, Env{Herdr: fakeH}, "lock", "--factory", fac, "plain", "--", "true")
 		if code != 0 {
 			t.Fatalf("pane %q: code=%d stderr=%q", pane, code, stderr)

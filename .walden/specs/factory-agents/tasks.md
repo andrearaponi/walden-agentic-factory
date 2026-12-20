@@ -1,14 +1,24 @@
 ---
 walden_schema_version: v1alpha1
 status: approved
-approved_at: 2026-12-12T12:09:01Z
-last_modified: 2026-12-12T12:33:01Z
-approved_fingerprint: sha256:15099b06a94fa097e67d66ae48c8a3e309bb4a8f581f148b368022ae62ce30b1
+approved_at: 2026-12-19T18:04:13Z
+last_modified: 2026-12-19T18:04:13Z
+approved_fingerprint: sha256:698377bc7ecc71623953dc9c387e1eeb665389fa2e313fc87e8d2e201d12a709
 source_design_approved_at: 2026-12-12T11:39:30Z
 source_design_fingerprint: sha256:0cd766d71de3d585ad8ef189fda1419fccba3d41908cd4cf05bcbc565d831f2e
 ---
 
 # Implementation Plan
+
+## Core regression checks
+
+For Core rounds, the [migration requirements](../factory-herdr-core/requirements.md) and [implementation plan](../factory-herdr-core/tasks.md) replace the original TUI instructions for the transferred behavior. The original implementation notes below describe the earlier delivery. Keep the other regression checks.
+
+Tasks 1 to 4 check the public Core protocol, durable reservation, readiness, and recovery instead of tab geometry, blind retries, and pane rows. In task 6 the hygiene and build checks follow the new files. Keep the row, setting, skill, prefix, role help, and service tests. In task 8 the no-service assertion still covers the dry run, not the retired tab preview. Verify the replacement checks on the same tree as their implementation.
+
+The transferred statements are `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R4.AC4`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC4`, `C2`, `C3`. The new selectors check their successors. They do not claim proof of superseded behavior in this file. Check coverage with `walden trace factory-agents`. The Core selectors require their corresponding migration tasks before re-verification.
+
+## Original plan and current verification steps
 
 Conventions of every task below:
 
@@ -26,12 +36,15 @@ Conventions of every task below:
   - Design: Architecture ("Herdr lifecycle extension (`internal/herdr` and `internal/herdr/herdrtest`)", "Shared files and merge order"), Options Considered (3)
   - Notes: Independent of F. In `internal/herdr/herdr.go`, append `TabCreate`, `PaneLayout`, `PaneSplit`, `AgentStart`, and `PaneClose` to `Client` after `AgentWait`; define `CommandError{Subcmd, Output string; Err error}` with `Error()` preserving the exact `"herdr <subcmd>: <err>: <output>"` (or `"herdr <subcmd>: <err>"`) format and `Unwrap() error` preserving `errors.Is(err, exec.ErrNotFound)` and `fs.ErrNotExist`. In `CLI.run`, after checking `errorCode(stderr.Bytes())` for `ErrNotFound` and `ErrTimeout`, capture `message := strings.TrimSpace(stderr.String())` falling back to `strings.TrimSpace(stdout.String())` when empty and return `&CommandError{Subcmd: args[0] + " " + args[1], Output: message, Err: err}`. Create `internal/herdr/panes.go` with `Tab`, `Rect`, `LayoutPane`, and `CLI` methods emitting exact argv (`tab create --workspace <ws> --cwd <cwd> --label <label> [--no-focus]`, `pane layout --pane <id>`, `pane split --pane <id> --direction <dir> --cwd <cwd> [--no-focus]`, `agent start <name> --kind <kind> --pane <id> --timeout <ms> [-- <extra...>]`, `pane close <id>`) and refusing empty `tab_id` or `pane_id`. In `internal/herdr/herdrtest/fake.go`, add optional fields (`DefaultRect herdr.Rect`, `AgentsErr error`, `TabCreateErr error`, `PaneSplitErr error`, `StartFunc`, plus internal `nextID` and `panes`), and return a mutex-guarded copy of `f.List` in `Agents` (checking `f.AgentsErr` after `f.receive`). Create `internal/herdr/herdrtest/panes.go` implementing stateful `TabCreate` (default `240x60`), `PaneLayout`, `PaneSplit` (halving `Width` on `"right"` or `Height` on `"down"`), `AgentStart` (`StartFunc` or default rejecting duplicate live names/unknown panes and appending an `idle` agent), `PaneClose` (deleting the pane and removing live agents in that pane), and test helpers `Restart()`, `Lose(name)`, `AddStranger(name, status)`, routing every method through `f.receive`. Leave `internal/herdr/herdr_test.go` unmodified; add `internal/herdr/panes_test.go` (`TestHerdr_PanesAndCommandError`, testing exact argv, JSON decoding, empty-ID refusal, `CommandError` stderr vs stdout fallback, and `exec.ErrNotFound` unwrapping) and `internal/herdr/herdrtest/panes_test.go` (`TestHerdrtest_PanesLifecycle`).
   - Verification:
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestHerdr_PanesAndCommandError$", "./internal/herdr"]
-      expect_output: "--- PASS: TestHerdr_PanesAndCommandError"
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestHerdrtest_PanesLifecycle$", "./internal/herdr/herdrtest"]
-      expect_output: "--- PASS: TestHerdrtest_PanesLifecycle"
-    - command: ["sh", "-c", "[ -f internal/herdr/panes.go ] && [ -f internal/herdr/herdrtest/panes.go ] || { echo 'missing panes.go'; exit 1; }; go test -count=1 -v -run '^(TestCommands_C3_HerdrCLI|TestStatus_R2_HerdrCLIStatus|TestWait_C3_AgentGet|TestWait_C3_AgentWait|TestWait_C3_HerdrPath)$' ./internal/herdr"]
-      expect_output: "--- PASS: TestStatus_R2_HerdrCLIStatus"
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreWireGenerationOne$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreWireGenerationOne ("
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreProtocolRefusals$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreProtocolRefusals ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreFakeIndependentSessions$", "./internal/herdr/herdrtest"]
+      expect_output: "--- PASS: TestCoreFakeIndependentSessions ("
+      covers: ["NFR2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreControlTargetFence$", "./internal/herdr"]
+      expect_output: "--- PASS: TestCoreControlTargetFence ("
 
 - [x] 2. Implement `internal/agents` core parsing, known CLIs, skill filtering, and pane geometry (`team.go`, `kinds.go`, `panes.go`)
   - Requirements: `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC6`, `R1.AC7`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R2.AC7`, `R3.AC5`, `R5.AC5`, `NFR1`, `NFR2`, `NFR3`, `C3`
@@ -40,8 +53,11 @@ Conventions of every task below:
   - Verification:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_TeamAndShellWords$", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_TeamAndShellWords"
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_PanesAndSplitGeometry$", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_PanesAndSplitGeometry"
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreRegisterPersistence$", "./internal/round"]
+      expect_output: "--- PASS: TestCoreRegisterPersistence ("
+      covers: ["NFR3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreRoundMutationLock$", "./internal/round"]
+      expect_output: "--- PASS: TestCoreRoundMutationLock ("
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R5_AC5_", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R5_AC5_"
       covers: ["R5.AC5"]
@@ -87,36 +103,24 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R2_AC7_", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R2_AC7_"
       covers: ["R2.AC7"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC1_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC1_"
-      covers: ["R3.AC1"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC2_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC2_"
-      covers: ["R3.AC2"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC3_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC3_"
-      covers: ["R3.AC3"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC4_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC4_"
-      covers: ["R3.AC4"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC5_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC5_"
-      covers: ["R3.AC5"]
-    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R3_AC6_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC6_"
-      covers: ["R3.AC6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC7_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC7_"
-      covers: ["R3.AC7"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R3_AC8_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R3_AC8_"
-      covers: ["R3.AC8"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R5_AC1_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R5_AC1_"
-      covers: ["R5.AC1"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R5_AC3_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R5_AC3_"
-      covers: ["R5.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreStaticPlanAndSkills$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreStaticPlanAndSkills ("
+      covers: ["R1.AC3"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreDryRunBoundaries$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreDryRunBoundaries ("
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreBatchPreflight$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreBatchPreflight ("
+      covers: ["NFR3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreOrderedLaunchAndBinding$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreOrderedLaunchAndBinding ("
+      covers: ["R1.AC5"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreReadinessAndFallback$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreReadinessAndFallback ("
+      covers: ["NFR2"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreUncertainLaunchRecovery$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreUncertainLaunchRecovery ("
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreRosterAndUnresolvedRows$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreRosterAndUnresolvedRows ("
 
 - [x] 4. Implement `Add` and `Remove` in `internal/agents/agents.go` (`R1.AC2`, `R4`, `R5.AC2`, `R5.AC4`)
   - Requirements: `R1.AC2`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R5.AC2`, `R5.AC4`, `NFR1`, `NFR2`, `NFR3`, `C3`
@@ -135,27 +139,19 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC3_", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R4_AC3_"
       covers: ["R4.AC3"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC4_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R4_AC4_"
-      covers: ["R4.AC4"]
+    - command: ["go", "test", "-count=1", "-v", "-run", "^TestCoreDryRunBoundaries$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreDryRunBoundaries ("
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC5_", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R4_AC5_"
       covers: ["R4.AC5"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC6_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R4_AC6_"
-      covers: ["R4.AC6"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC7_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R4_AC7_"
-      covers: ["R4.AC7"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R4_AC8_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R4_AC8_"
-      covers: ["R4.AC8"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R5_AC2_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R5_AC2_"
-      covers: ["R5.AC2"]
-    - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_R5_AC4_", "./internal/agents"]
-      expect_output: "--- PASS: TestAgents_R5_AC4_"
-      covers: ["R5.AC4"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreAddPublication$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreAddPublication ("
+      covers: ["R4.AC1", "R4.AC5"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreRemoveOwnershipAndForce$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreRemoveOwnershipAndForce ("
+      covers: ["NFR3"]
+    - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestCoreConfirmedRetirement$", "./internal/agents"]
+      expect_output: "--- PASS: TestCoreConfirmedRetirement ("
 
 - [x] 5. Wire `agent.lifecycle` spool records (reusing F's `internal/spool`) and bounded telemetry daemon launch (`R6`)
   - Requirements: `R6.AC1`, `R6.AC2`, `R6.AC3`, `R6.AC4`, `R6.AC5`, `R6.AC6`, `R6.AC7`, `R6.AC8`, `R6.AC9`, `NFR1`, `NFR2`, `NFR4`, `C1`, `C4`
@@ -217,11 +213,11 @@ Conventions of every task below:
     - command: ["go", "test", "-count=1", "-v", "-run", "^TestAgents_EndToEndBinary$", "./internal/cli"]
       expect_output: "--- PASS: TestAgents_EndToEndBinary"
       timeout: 2m
-    - command: ["sh", "-c", "for p in internal/herdr/panes.go internal/herdr/herdrtest/panes.go internal/agents/agents.go internal/cli/agents.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && GOOS=darwin go build -o /dev/null ./cmd/factory && echo 'agents gofmt, go vet, darwin build: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
+    - command: ["sh", "-c", "for p in internal/herdr/core.go internal/herdr/connection.go internal/herdr/herdrtest/core.go internal/round/terminals.go internal/agents/agents.go internal/cli/agents.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; out=$(gofmt -l .) && [ -z \"$out\" ] && go vet ./... && GOOS=darwin go build -o /dev/null ./cmd/factory && echo 'agents gofmt, go vet, darwin build: clean' || { printf '%s\\n' \"$out\"; exit 1; }"]
       expect_output: "agents gofmt, go vet, darwin build: clean"
     - command: ["sh", "-c", "! grep -qE '^[[:space:]]*require([[:space:]]|$)' go.mod || { echo 'go.mod has require'; exit 1; }; cmd_deps=$(go list -deps ./cmd/factory) || exit 1; printf '%s\\n' \"$cmd_deps\" | grep -qx 'github.com/andrearaponi/walden-agentic-factory/internal/agents' || { echo 'cmd/factory does not depend on internal/agents'; exit 1; }; printf '%s\\n' \"$cmd_deps\" | grep -qx 'github.com/andrearaponi/walden-agentic-factory/internal/spool' || { echo 'cmd/factory does not depend on internal/spool'; exit 1; }; out=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/herdr ./internal/agents ./cmd/factory) || exit 1; bad=$(printf '%s\\n' \"$out\" | grep -v '^github.com/andrearaponi/walden-agentic-factory' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; echo 'agents: standard library only'"]
       expect_output: "agents: standard library only"
-    - command: ["sh", "-c", "files='internal/herdr/panes_test.go internal/herdr/herdrtest/panes_test.go internal/agents internal/cli/agents_test.go internal/cli/help_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; sleeps=$(grep -rn 'time\\.Sleep' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$sleeps\" ]; then printf '%s\\n' \"$sleeps\"; exit 1; fi; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; tracked=$(git ls-files) || exit 1; if printf '%s\\n' \"$tracked\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'agents timing and hygiene: clean'"]
+    - command: ["sh", "-c", "files='internal/herdr internal/round/terminals_test.go internal/agents internal/cli/agents_test.go internal/cli/help_test.go'; for f in $files; do [ -e \"$f\" ] || { echo \"missing $f\"; exit 1; }; done; sleeps=$(grep -rn 'time\\.Sleep' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; if [ -n \"$sleeps\" ]; then printf '%s\\n' \"$sleeps\"; exit 1; fi; hits=$(grep -rnE 'time\\.(Second|Minute|Hour)' --include='*_test.go' $files); rc=$?; [ \"$rc\" -le 1 ] || { echo 'grep failed'; exit 2; }; bad=$(printf '%s\\n' \"$hits\" | grep -v '// clock-bound' | grep -v '^$'); if [ -n \"$bad\" ]; then printf '%s\\n' \"$bad\"; exit 1; fi; tracked=$(git ls-files) || exit 1; if printf '%s\\n' \"$tracked\" | grep -qxE 'factory|scripts/factory|bin/factory|cmd/factory/factory'; then echo 'a built binary is tracked'; exit 1; fi; echo 'agents timing and hygiene: clean'"]
       expect_output: "agents timing and hygiene: clean"
     - command: ["sh", "-c", "for p in internal/agents/agents.go internal/cli/agents.go; do [ -e \"$p\" ] || { echo \"missing $p\"; exit 1; }; done; bash tests/lint.sh"]
       expect_output: "0 failed"
@@ -266,7 +262,7 @@ Conventions of every task below:
       timeout: 5m
     - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC8_OnlyLiveUpStartsServe$", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R6_AC8_OnlyLiveUpStartsServe"
-      covers: ["R3.AC2", "R6.AC8"]
+      covers: ["R6.AC8"]
     - command: ["go", "test", "-race", "-count=1", "-v", "-run", "^TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill$", "./internal/agents"]
       expect_output: "--- PASS: TestAgents_R6_AC9_ServeFailureIsolationAndTimeoutKill"
       covers: ["R6.AC9", "NFR4"]

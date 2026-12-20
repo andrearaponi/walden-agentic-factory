@@ -165,10 +165,11 @@ func runServe(c *Context) error {
 	}
 
 	err := serve.Run(context.Background(), cfg, serve.Deps{
-		Now:     c.Env.Now,
-		After:   c.Env.After,
-		Zone:    c.zone(),
-		Herdr:   c.Env.Herdr,
+		Now:   c.Env.Now,
+		After: c.Env.After,
+		Zone:  c.zone(),
+		Herdr: c.Env.Herdr,
+
 		Desktop: c.Env.Desktop,
 		Notify:  c.Env.Notify,
 		Stdout:  c.Env.Stdout,

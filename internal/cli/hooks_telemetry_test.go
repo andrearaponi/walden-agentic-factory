@@ -231,7 +231,7 @@ type hooksCLIOpts struct {
 	Now     func() time.Time
 	After   func(time.Duration) <-chan time.Time
 	Zone    *time.Location
-	Herdr   *herdrtest.Fake
+	Herdr   *herdrtest.Core
 	Walden  *waldentest.Fake
 	Desktop notify.DesktopNotifier
 }
@@ -401,7 +401,7 @@ func TestHooks_R9_AC1_CloseEmitsRoundClosedInProcess(t *testing.T) {
 	code, _, _ := hf.run([]string{"close", "--factory", hf.dir}, hooksCLIOpts{
 		Now:   func() time.Time { return fixedNow },
 		Zone:  time.UTC,
-		Herdr: &herdrtest.Fake{},
+		Herdr: herdrtest.NewCore("one"),
 	})
 	if code != 0 {
 		t.Fatalf("close exited %d, want 0", code)
@@ -455,7 +455,7 @@ func TestHooks_R9_AC2_CloseWorktreeCounts(t *testing.T) {
 
 	code, _, _ := hf.run([]string{"close", "--factory", hf.dir}, hooksCLIOpts{
 		Zone:  time.UTC,
-		Herdr: &herdrtest.Fake{},
+		Herdr: herdrtest.NewCore("one"),
 	})
 	if code != 0 {
 		t.Fatalf("close exited %d, want 0", code)
@@ -483,7 +483,7 @@ func TestHooks_R9_AC3_CloseFailureNoRecord(t *testing.T) {
 	// 1. Exit 2: unknown option --bogus
 	code2, _, _ := hf.run([]string{"close", "--bogus", "--factory", hf.dir}, hooksCLIOpts{
 		Zone:  time.UTC,
-		Herdr: &herdrtest.Fake{},
+		Herdr: herdrtest.NewCore("one"),
 	})
 	if code2 != 2 {
 		t.Fatalf("--bogus exit = %d, want 2", code2)
@@ -495,7 +495,7 @@ func TestHooks_R9_AC3_CloseFailureNoRecord(t *testing.T) {
 	}
 	code1, _, _ := hf.run([]string{"close", "--factory", hf.dir}, hooksCLIOpts{
 		Zone:  time.UTC,
-		Herdr: &herdrtest.Fake{},
+		Herdr: herdrtest.NewCore("one"),
 	})
 	if code1 != 1 {
 		t.Fatalf("missing product exit = %d, want 1", code1)
@@ -682,7 +682,7 @@ func (sf *sixRunFixture) runOne(t *testing.T, which string, lockCmd []string) cm
 	}
 	opts := hooksCLIOpts{
 		Zone:   time.UTC,
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{},
 	}
 	var args []string
@@ -1643,7 +1643,7 @@ func TestHooks_R3_AC13_HolderSignalsRecordExitCode(t *testing.T) {
 		go func() {
 			done <- lock.Execute(lock.Options{
 				Factory: hf.dir, Resource: tc.res,
-				Command: []string{"sh", "-c", "echo ok > '" + readyFile + "'; sleep 60"},
+				Command: []string{"sh", "-c", "echo ok > '" + readyFile + "'; exec sleep 60"},
 				Stdout:  io.Discard, Stderr: io.Discard, Signals: sigCh, Notify: func(string, string) {},
 			})
 		}()
@@ -1800,7 +1800,7 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 	go func() {
 		d4 <- lock.Execute(lock.Options{
 			Factory: hf.dir, Resource: "o-hsig",
-			Command: []string{"sh", "-c", "echo x > '" + ready + "'; sleep 60"},
+			Command: []string{"sh", "-c", "echo x > '" + ready + "'; exec sleep 60"},
 			Stdout:  io.Discard, Stderr: io.Discard, Signals: sigH, Notify: func(string, string) {},
 		})
 	}()
@@ -1842,15 +1842,18 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 	}
 }
 
-func TestHooks_R3_AC17_LockAgentFromPanesTSV(t *testing.T) {
+func TestHooks_R3_AC17_LockAgentFromRegister(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac17")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
-	_ = os.WriteFile(filepath.Join(hf.dir, "state", "panes.tsv"), []byte("wf-impl\tp-7\n"), 0o644)
+	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t7"})
+	team.As(t, "wf-impl")
 
-	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-known", Command: []string{"true"}, PaneID: "p-7", Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
-	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-other", Command: []string{"true"}, PaneID: "p-9", Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
-	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-unset", Command: []string{"true"}, PaneID: "", Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-known", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-other", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	team.As(t, "")
+	lock.Execute(lock.Options{Factory: hf.dir, Resource: "a-unset", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
 
 	hf.export(t)
 	byRes := map[string]map[string]map[string]any{}
@@ -1872,14 +1875,15 @@ func TestHooks_R3_AC18_LockHolderAgentSameFactory(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac18")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
-	_ = os.WriteFile(filepath.Join(hf.dir, "state", "panes.tsv"), []byte("wf-impl\tp-1\nwf-rev\tp-2\n"), 0o644)
+	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1", "wf-rev": "t2"})
+	team.As(t, "wf-impl")
 
 	// 1. Uncontended wf-impl -> no lock.holder.agent
-	lock.Execute(lock.Options{Factory: hf.dir, Resource: "ha-free", Command: []string{"true"}, PaneID: "p-1", Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
-	// 2. wf-rev waits behind wf-impl (p-1) in same factory -> lock.holder.agent = wf-impl
+	lock.Execute(lock.Options{Factory: hf.dir, Resource: "ha-free", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	team.As(t, "wf-rev")
+	// 2. wf-rev waits behind wf-impl (t1) in same factory -> lock.holder.agent = wf-impl
 	runTimedLockWithClock(t, hf, "ha-wait", 500*time.Millisecond, 0, func(o *lock.Options) {
-		o.PaneID = "p-2"
-		_ = os.WriteFile(filepath.Join(hf.lockDir, "ha-wait.lock", "pane"), []byte("p-1\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(hf.lockDir, "ha-wait.lock", "pane"), []byte("t1\n"), 0o644)
 	})
 
 	hf.export(t)
@@ -1932,11 +1936,12 @@ func TestHooks_R3_AC20_LockHolderOtherFactory(t *testing.T) {
 	_ = os.MkdirAll(otherFactory, 0o755)
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
-	_ = os.WriteFile(filepath.Join(hf.dir, "state", "panes.tsv"), []byte("wf-impl\tp-1\n"), 0o644)
+	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1"})
+	team.As(t, "wf-impl")
 
 	runTimedLockWithClock(t, hf, "ho-other", 500*time.Millisecond, 0, func(o *lock.Options) {
 		_ = os.WriteFile(filepath.Join(hf.lockDir, "ho-other.lock", "root"), []byte(otherFactory+"\n"), 0o644)
-		_ = os.WriteFile(filepath.Join(hf.lockDir, "ho-other.lock", "pane"), []byte("p-1\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(hf.lockDir, "ho-other.lock", "pane"), []byte("t1\n"), 0o644)
 	})
 
 	hf.export(t)
@@ -2170,10 +2175,12 @@ func TestHooks_R10_AC3_LockHistogramPointAttributes(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	hf.addItem(t, "B", "repo", "wt/repo/feat", "feat", "wf-impl")
-	_ = os.WriteFile(filepath.Join(hf.dir, "state", "panes.tsv"), []byte("wf-impl\tp-1\n"), 0o644)
+	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1"})
+	team.As(t, "wf-impl")
 
 	// res-a attributed to item B + wf-impl; res-b unattributed.
-	lock.Execute(lock.Options{Factory: hf.dir, Resource: "res-a", Command: []string{"true"}, Cwd: wtDir, PaneID: "p-1", Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	lock.Execute(lock.Options{Factory: hf.dir, Resource: "res-a", Command: []string{"true"}, Cwd: wtDir, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
+	team.As(t, "")
 	lock.Execute(lock.Options{Factory: hf.dir, Resource: "res-b", Command: []string{"true"}, Cwd: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
 	hf.export(t)
 
@@ -2323,19 +2330,19 @@ func runThreeApproveOutcomes(t *testing.T, sf *sixRunFixture) (approvedCode, ref
 	// 1. Approved (requirements, status: in-review -> exit 0)
 	c1, _, _ := sf.hf.run([]string{"approve", "B", "requirements", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{},
 	})
 	// 2. Refused (design without round 0 -> exit 1)
 	c2, _, _ := sf.hf.run([]string{"approve", "B", "design", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{},
 	})
 	// 3. Unchecked (walden status failure on C -> exit 2)
 	c3, _, _ := sf.hf.run([]string{"approve", "C", "requirements", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:  time.UTC,
-		Herdr: &herdrtest.Fake{},
+		Herdr: herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{
 			StatusFails: map[string]error{wtC: errors.New("walden status unavailable")},
 		},
@@ -2365,7 +2372,7 @@ func TestHooks_R5_AC2_ApproveFeatureAndPhaseAttrs(t *testing.T) {
 
 	sf.hf.run([]string{"approve", "B", "design", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{},
 	})
 	sf.hf.export(t)
@@ -2420,7 +2427,7 @@ func TestHooks_R5_AC5_ApproveRefusalReason(t *testing.T) {
 
 	code, _, stderr := sf.hf.run([]string{"approve", "B", "design", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
-		Herdr:  &herdrtest.Fake{},
+		Herdr:  herdrtest.NewCore("one"),
 		Walden: &waldentest.Fake{},
 	})
 	if code != 1 {
@@ -2680,27 +2687,25 @@ func TestHooks_R7_AC3_NotifyBodyCaptureGating(t *testing.T) {
 	}
 }
 
-func TestHooks_R7_AC4_NotifyChannelHerdrVsBell(t *testing.T) {
+type deliveredDesktop struct{ failingDesktopNotifier }
+
+func (deliveredDesktop) OSAScript(context.Context, string, string) error { return nil }
+
+func TestHooks_R7_AC4_NotifyChannelDesktopVsBell(t *testing.T) {
 	hf := newHooksFactory(t, "r7ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
-	// Unset FACTORY_NOTIFY_SILENT so notify exercises real Herdr vs bell delivery!
-	_ = os.Unsetenv("FACTORY_NOTIFY_SILENT")
+	t.Setenv("FACTORY_NOTIFY_SILENT", "")
 	t.Setenv("HERDR_ENV", "1")
-
-	// 1. Working fake Herdr -> channel "herdr"
-	hf.run([]string{"notify", "h-title", "h-body", "--factory", hf.dir}, hooksCLIOpts{
-		Zone:    time.UTC,
-		Herdr:   &herdrtest.Fake{},
-		Desktop: failingDesktopNotifier{},
-	})
-	// 2. Failing fake Herdr + failing fake DesktopNotifier -> channel "bell"
-	hf.run([]string{"notify", "b-title", "b-body", "--factory", hf.dir}, hooksCLIOpts{
-		Zone:    time.UTC,
-		Herdr:   &herdrtest.Fake{Err: errors.New("herdr unavailable")},
-		Desktop: failingDesktopNotifier{},
-	})
-
+	legacy := herdrtest.NewCore("one")
+	for _, d := range []notify.DesktopNotifier{deliveredDesktop{}, failingDesktopNotifier{}} {
+		if code, _, se := hf.run([]string{"notify", "title", "body", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: legacy, Desktop: d}); code != 0 {
+			t.Fatalf("notify: %d %s", code, se)
+		}
+	}
+	if len(legacy.Calls()) != 0 {
+		t.Fatal("operator alert reached Herdr")
+	}
 	hf.export(t)
 	logs := filterLogsByEvent(col, "operator.notify")
 	if len(logs) != 2 {
@@ -2708,8 +2713,8 @@ func TestHooks_R7_AC4_NotifyChannelHerdrVsBell(t *testing.T) {
 	}
 	ch0 := telemetrytest.AttrMap(logs[0]["attributes"])["notify.channel"]["stringValue"]
 	ch1 := telemetrytest.AttrMap(logs[1]["attributes"])["notify.channel"]["stringValue"]
-	if ch0 != "herdr" || ch1 != "bell" {
-		t.Fatalf("notify.channel = (%q, %q), want (herdr, bell)", ch0, ch1)
+	if ch0 != "desktop" || ch1 != "bell" {
+		t.Fatalf("notify.channel = (%q, %q), want (desktop, bell)", ch0, ch1)
 	}
 }
 
@@ -2737,7 +2742,7 @@ func TestHooks_R8_AC1_AgentsUpAndAddEmitStartLogs(t *testing.T) {
 		"#off wf-rev\treviewer\tclaude\t--model test\n"
 	_ = os.WriteFile(filepath.Join(hf.dir, "team.tsv"), []byte(team), 0o644)
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	if code, _, se := hf.run([]string{"agents", "up", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake}); code != 0 {
 		t.Fatalf("agents up failed: %d %q", code, se)
 	}
@@ -2757,27 +2762,27 @@ func TestHooks_R8_AC1_AgentsUpAndAddEmitStartLogs(t *testing.T) {
 	}
 }
 
-func TestHooks_R8_AC2_AgentsStartAttrsMatchTeamAndPanes(t *testing.T) {
+func TestHooks_R8_AC2_AgentsStartAttrsMatchTeamAndTerminals(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("HERDR_ENV", "1")
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	if code, _, se := hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake}); code != 0 {
 		t.Fatalf("agents add failed: %d %q", code, se)
 	}
-	panesRaw, err := os.ReadFile(filepath.Join(hf.dir, "state", "panes.tsv"))
+	var reg struct {
+		Members map[string]struct{ Address string }
+	}
+	raw, err := os.ReadFile(filepath.Join(hf.dir, "state", "terminals.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantPane := ""
-	for _, line := range strings.Split(strings.TrimSpace(string(panesRaw)), "\n") {
-		parts := strings.Split(line, "\t")
-		if len(parts) >= 2 && parts[0] == "wf-impl" {
-			wantPane = parts[1]
-		}
+	if err := json.Unmarshal(raw, &reg); err != nil {
+		t.Fatal(err)
 	}
+	wantPane := reg.Members["wf-impl"].Address
 
 	hf.export(t)
 	a := telemetrytest.AttrMap(filterLogsByEvent(col, "agent.lifecycle")[0]["attributes"])
@@ -2795,7 +2800,7 @@ func TestHooks_R8_AC3_AgentsRemoveEmitsRemoveLog(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("HERDR_ENV", "1")
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake})
 	if code, _, se := hf.run([]string{"agents", "remove", "wf-impl", "--force", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake}); code != 0 {
 		t.Fatalf("agents remove failed: %d %q", code, se)
@@ -2818,17 +2823,14 @@ func TestHooks_R8_AC4_AgentsStartFailedErrorSeverity(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("HERDR_ENV", "1")
 
-	fake := &herdrtest.Fake{
-		StartFunc: func(name, kind, paneID string, timeout time.Duration, extraArgs []string) error {
+	fake := herdrtest.NewCore("one")
+	fake.Before = func(_ context.Context, q herdrtest.Request) error {
+		if q.Method == "terminal.run" {
 			return errors.New("start boom")
-		},
+		}
+		return nil
 	}
-	instantAfter := func(time.Duration) <-chan time.Time {
-		ch := make(chan time.Time, 1)
-		ch <- time.Now()
-		return ch
-	}
-	code, _, _ := hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, After: instantAfter, Herdr: fake})
+	code, _, _ := hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake})
 	if code == 0 {
 		t.Fatal("expected non-zero exit when agent start fails")
 	}
@@ -2852,7 +2854,7 @@ func TestHooks_R8_AC5_AgentsReadOnlyAndDryRunEmitZeroLogs(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("HERDR_ENV", "1")
 
-	fake := &herdrtest.Fake{}
+	fake := herdrtest.NewCore("one")
 	hf.run([]string{"agents", "list", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake})
 	hf.run([]string{"agents", "kinds", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake})
 	hf.run([]string{"agents", "up", "--dry-run", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: fake})
@@ -2917,7 +2919,7 @@ func TestHooks_R14_AC3_RoundRecordsOmitItemID(t *testing.T) {
 	// 3. notify
 	hf.run([]string{"notify", "t", "b", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC})
 	// 4. agents add
-	hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: &herdrtest.Fake{}})
+	hf.run([]string{"agents", "add", "wf-impl", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: herdrtest.NewCore("one")})
 	// 5. _integration commit
 	wtInt := filepath.Join(hf.dir, "wt", "repo", "_integration")
 	runIsolatedGit(t, checkout, "worktree", "add", "-b", "integration-r14", wtInt, "origin/main")
@@ -2925,7 +2927,7 @@ func TestHooks_R14_AC3_RoundRecordsOmitItemID(t *testing.T) {
 	runIsolatedGit(t, wtInt, "add", "int.txt")
 	runIsolatedGit(t, wtInt, "commit", "-m", "int commit")
 	// 6. close (do not reset col between close and export)
-	hf.run([]string{"close", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: &herdrtest.Fake{}})
+	hf.run([]string{"close", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Herdr: herdrtest.NewCore("one")})
 
 	hf.export(t)
 
@@ -2959,8 +2961,9 @@ func TestHooks_EndToEnd_Binary(t *testing.T) {
 		t.Fatalf("go build ../../cmd/factory: %v\n%s", err, out)
 	}
 
-	// Fake herdr & walden scripts on PATH so the compiled binary runs offline.
-	fakeBin := t.TempDir()
+	// Only isolated Core and Walden scripts are reachable.
+	rt := herdrtest.Install(t)
+	fakeBin := rt.Bin
 	fakeWalden := `#!/bin/sh
 case "$1" in
   status) printf '{"ok":true,"result":{"documents":[{"name":"requirements.md","status":"in-review","fresh":true}]}}\n' ;;
@@ -2969,20 +2972,7 @@ case "$1" in
   *) echo 'ok' ;;
 esac
 `
-	fakeHerdr := `#!/bin/sh
-case "$1:$2" in
-  agent:list) printf '{"result":{"agents":[]}}\n' ;;
-  tab:create) printf '{"result":{"tab":{"tab_id":"w1:t2"},"root_pane":{"pane_id":"w1:p10"}}}\n' ;;
-  pane:layout) printf '{"result":{"layout":{"panes":[{"pane_id":"w1:p10","rect":{"width":240,"height":60}}]}}}\n' ;;
-  pane:split) printf '{"result":{"pane":{"pane_id":"w1:p11"}}}\n' ;;
-  agent:start|pane:close|agent:prompt|notification:show) printf '{"result":{"ok":true}}\n' ;;
-  *) printf '{"result":{"ok":true}}\n' ;;
-esac
-`
 	if err := os.WriteFile(filepath.Join(fakeBin, "walden"), []byte(fakeWalden), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fakeBin, "herdr"), []byte(fakeHerdr), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3010,7 +3000,7 @@ esac
 			"CLAUDE_CONFIG_DIR=" + filepath.Join(sf.hf.homeDir, ".claude"),
 			"NO_PROXY=127.0.0.1",
 			"FACTORY_NOTIFY_SILENT=1",
-			"HERDR_ENV=1",
+			"HC_SOCKET=" + filepath.Join(rt.State, "endpoint"),
 			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 			"FACTORY_OTEL_CAPTURE=full",
 		}

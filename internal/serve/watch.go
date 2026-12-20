@@ -10,24 +10,21 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
-const watchStateVersion = 1
+const (
+	watchStateVersion = 1
+	coreWatchVersion  = 2
+)
 
 // WatchThresholds holds the age limits used by WatchState.Due.
 type WatchThresholds struct {
 	Stall       time.Duration
 	QuestionAge time.Duration
 	MergeAge    time.Duration
-}
-
-// Obs is one status observation of a watched agent from Herdr.
-type Obs struct {
-	Agent  string
-	Status string // idle, done, working, blocked, unknown, gone
-	Change int64
 }
 
 // MergeKey uniquely identifies one open merge request occurrence.
@@ -76,11 +73,13 @@ type Alert struct {
 	Item     string
 	Repo     string
 	Minutes  int
+
+	spell *Spell // identifies a stall even if an earlier notification blocked
 }
 
 // Spell tracks one free spell of a watched agent.
 type Spell struct {
-	Changes  []int64             `json:"changes"`
+	Changes  []int64             `json:"changes,omitempty"`
 	Steps    map[int64]time.Time `json:"steps"`
 	Reported map[int64]bool      `json:"reported"`
 }
@@ -94,19 +93,11 @@ func (s *Spell) init() {
 	}
 }
 
-func (s *Spell) took(change int64) bool {
-	for _, c := range s.Changes {
-		if c == change {
-			return true
-		}
-	}
-	return false
-}
-
 // AgentWatch holds per-agent status and free-spell tracking state.
 type AgentWatch struct {
-	Last  string `json:"last"`
-	Spell *Spell `json:"spell,omitempty"`
+	Observation *herdr.Observation `json:"observation,omitempty"`
+	Last        string             `json:"last,omitempty"`
+	Spell       *Spell             `json:"spell,omitempty"`
 
 	seen bool // runtime-only: must observe live Herdr status before alerting
 }
@@ -147,7 +138,7 @@ func validAgentStatus(s string) bool {
 	}
 }
 
-// ReadWatchState strictly decodes and validates a version-1 state/serve-watch.json payload.
+// ReadWatchState strictly validates both the original and Core payloads.
 func ReadWatchState(raw []byte) (*WatchState, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -164,8 +155,8 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 		return nil, err
 	}
 
-	if disk.Version != watchStateVersion {
-		return nil, fmt.Errorf("unsupported version %d (want %d)", disk.Version, watchStateVersion)
+	if disk.Version != watchStateVersion && disk.Version != coreWatchVersion {
+		return nil, fmt.Errorf("unsupported version %d", disk.Version)
 	}
 	if disk.Resumed < 0 {
 		return nil, fmt.Errorf("negative resumed seq %d", disk.Resumed)
@@ -179,7 +170,12 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 		if name == "" || a == nil {
 			return nil, errors.New("invalid agent entry")
 		}
-		if !validAgentStatus(a.Last) {
+		if disk.Version == coreWatchVersion {
+			if a.Observation == nil || !a.Observation.Valid() || a.Last != "" ||
+				a.Spell != nil && (!a.Observation.Free() || len(a.Spell.Changes) != 0) {
+				return nil, fmt.Errorf("invalid observation for agent %q", name)
+			}
+		} else if a.Observation != nil || !validAgentStatus(a.Last) {
 			return nil, fmt.Errorf("invalid status %q for agent %q", a.Last, name)
 		}
 		if a.Spell != nil {
@@ -195,8 +191,9 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 				}
 			}
 		}
-		a.seen = false
-		w.Agents[name] = a
+		if disk.Version == coreWatchVersion {
+			w.Agents[name] = a
+		}
 	}
 
 	for _, q := range disk.Questions {
@@ -216,7 +213,7 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 	return w, nil
 }
 
-// MarshalWatchState encodes w deterministically as version-1 JSON.
+// MarshalWatchState encodes w deterministically, including the schema version.
 func MarshalWatchState(w *WatchState) ([]byte, error) {
 	if w == nil {
 		w = NewWatchState()
@@ -253,7 +250,7 @@ func MarshalWatchState(w *WatchState) ([]byte, error) {
 	}
 
 	disk := watchStateDisk{
-		Version:   watchStateVersion,
+		Version:   coreWatchVersion,
 		Agents:    agents,
 		Questions: questions,
 		Merges:    merges,
@@ -276,31 +273,37 @@ func (w *WatchState) agent(name string) *AgentWatch {
 	return a
 }
 
-// Observe records one live Herdr observation for o.Agent.
-// inSession is true when this process already received an earlier observation for o.Agent.
-func (w *WatchState) Observe(o Obs, inSession bool, now time.Time) {
-	_ = now
-	a := w.agent(o.Agent)
-	switch {
-	case o.Status != "idle" && o.Status != "done":
+// ObserveMember gates timers on a verified, live occurrence. A restart can
+// restore a measure from disk only after the launch and spell match again.
+func (w *WatchState) ObserveMember(name string, m herdr.Member) {
+	var prev herdr.Observation
+	if a := w.Agents[name]; a != nil && a.Observation != nil {
+		prev = *a.Observation
+	}
+	next, ok := m.Observe(prev)
+	if !ok {
+		if m.Presence == herdr.Mismatch || m.LaunchID != prev.LaunchID {
+			delete(w.Agents, name)
+		} else {
+			w.Lose(name)
+		}
+		return
+	}
+	a := w.agent(name)
+	if !next.Free() {
 		a.Spell = nil
-	case a.Spell != nil && a.Spell.took(o.Change):
-		// Same change number (e.g. after restart): keep existing spell.
-	case a.Spell != nil && inSession && a.Last == "done" && o.Status == "idle":
-		// done -> idle keeps the same free spell.
-		a.Spell.Changes = append(a.Spell.Changes, o.Change)
-	default:
-		// New free spell (including idle -> done).
-		a.Spell = &Spell{Changes: []int64{o.Change}}
+	} else if a.Spell == nil || !next.SameOccurrence(prev) {
+		a.Spell = &Spell{}
 		a.Spell.init()
 	}
-	a.Last = o.Status
-	a.seen = true
+	a.Observation, a.seen = &next, true
 }
 
 // Lose clears runtime liveness for an agent that is no longer watched or whose Herdr watch failed.
 func (w *WatchState) Lose(name string) {
-	w.agent(name).seen = false
+	if a := w.Agents[name]; a != nil {
+		a.seen = false
+	}
 }
 
 // LastResumeSeq returns the highest Seq of any round.resume event in events, or 0 if none.
@@ -453,6 +456,7 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 				mins := int(now.Sub(start) / time.Minute)
 				due = append(due, Alert{
 					Kind:     AlertStall,
+					spell:    a.Spell,
 					Agent:    name,
 					Scope:    h.scope,
 					Step:     h.step.Step,

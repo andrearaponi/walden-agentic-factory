@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -19,44 +18,20 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/cursors"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
 const (
 	testOrch = "wf-orchestrator"
 	testSpec = "wf-spec"
-	paneSpec = "w1:p2"
 )
-
-type hookHerdr struct {
-	*herdrtest.Fake
-	mu          sync.Mutex
-	waitCalls   map[string]int
-	onAgentWait func(callNum int, name string, until []string)
-}
-
-func newHookHerdr(f *herdrtest.Fake, onAgentWait func(callNum int, name string, until []string)) *hookHerdr {
-	return &hookHerdr{Fake: f, waitCalls: map[string]int{}, onAgentWait: onAgentWait}
-}
-
-func (h *hookHerdr) AgentWait(ctx context.Context, name string, until []string, timeout time.Duration) (herdr.Agent, error) {
-	h.mu.Lock()
-	h.waitCalls[name]++
-	n := h.waitCalls[name]
-	h.mu.Unlock()
-	if h.onAgentWait != nil {
-		h.onAgentWait(n, name, until)
-	}
-	return h.Fake.AgentWait(ctx, name, until, timeout)
-}
 
 type runFixture struct {
 	dir     string
 	log     *eventlog.Log
 	store   *cursors.Store
 	clock   *clocktest.Clock
-	fake    *herdrtest.Fake
+	team    *herdrtest.Team
 	signals chan os.Signal
 	stdout  bytes.Buffer
 	stderr  bytes.Buffer
@@ -110,12 +85,15 @@ func newRunFixture(t *testing.T, start time.Time) *runFixture {
 	}
 	locked.Unlock()
 
+	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), []byte("wf-spec\tspec\tpi\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	return &runFixture{
 		dir:     dir,
 		log:     log,
 		store:   store,
 		clock:   clocktest.New(start),
-		fake:    &herdrtest.Fake{},
+		team:    herdrtest.RegisterTeam(t, dir, nil),
 		signals: make(chan os.Signal, 2),
 		tickCh:  make(chan struct{}, 64),
 	}
@@ -132,10 +110,7 @@ func (f *runFixture) config() Config {
 	}
 }
 
-func (f *runFixture) deps(h herdr.Client) Deps {
-	if h == nil {
-		h = f.fake
-	}
+func (f *runFixture) deps() Deps {
 	return Deps{
 		Now: f.clock.Now,
 		After: func(d time.Duration) <-chan time.Time {
@@ -151,15 +126,15 @@ func (f *runFixture) deps(h herdr.Client) Deps {
 			}
 			return ch
 		},
-		Herdr:   h,
-		Store:   f.store,
-		Log:     f.log,
-		Closing: func(board.Event) string { return "" },
-		Panes:   map[string]string{testSpec: paneSpec},
-		Stdout:  &f.stdout,
-		Stderr:  &f.stderr,
-		Signals: f.signals,
-		Zone:    time.UTC,
+		Herdr:    f.team.Core,
+		Store:    f.store,
+		Log:      f.log,
+		Closing:  func(board.Event) string { return "" },
+		Register: f.team.Register,
+		Stdout:   &f.stdout,
+		Stderr:   &f.stderr,
+		Signals:  f.signals,
+		Zone:     time.UTC,
 	}
 }
 
@@ -186,16 +161,6 @@ func waitResult(t *testing.T, errCh <-chan error) error {
 	}
 }
 
-func countAgentWaits(fake *herdrtest.Fake, name string) int {
-	n := 0
-	for _, c := range fake.About(name) {
-		if c.Method == "agent wait" {
-			n++
-		}
-	}
-	return n
-}
-
 func assertNoGoroutineLeak(t *testing.T, base int) {
 	t.Helper()
 	limit := time.After(5 * time.Second) // clock-bound
@@ -210,475 +175,127 @@ func assertNoGoroutineLeak(t *testing.T, base int) {
 }
 
 func TestWait_R4_AC1_NoSpuriousWaitAfterBlocked(t *testing.T) {
-	t.Run("blocked", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "working", 300, paneSpec)
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait")
+	for _, status := range []string{"blocked", "error", "gone"} {
+		f := newRunFixture(t, at(20, 0))
+		rec := f.team.Records[testSpec]
+		rec.Status = status
+		if status == "gone" {
+			rec.State = "finished"
 		}
-		f.fake.Set(testSpec, "blocked", 301, paneSpec)
-
-		if err := waitResult(t, errCh); err != nil {
-			t.Fatalf("Run error = %v, want nil", err)
+		f.team.Core.Set(rec)
+		if err := Run(context.Background(), f.config(), f.deps()); err != nil {
+			t.Fatal(err)
 		}
-		if got := f.stdout.String(); !strings.Contains(got, "agent wf-spec: blocked\n") {
-			t.Errorf("stdout = %q, want blocked report", got)
+		if !strings.HasPrefix(f.stdout.String(), "agent wf-spec: "+status+"\n") || len(f.team.Core.Calls()) != 2 {
+			t.Fatalf("status %s: %s %v", status, f.stdout.String(), f.team.Core.Calls())
 		}
-		if got := countAgentWaits(f.fake, testSpec); got != 1 {
-			t.Errorf("agent wait calls for %s = %d, want 1 (calls: %+v)", testSpec, got, f.fake.About(testSpec))
-		}
-	})
-
-	t.Run("moved_pane_gone", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "working", 300, paneSpec)
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait")
-		}
-		f.fake.Set(testSpec, "idle", 301, "w1:p99")
-
-		if err := waitResult(t, errCh); err != nil {
-			t.Fatalf("Run error = %v, want nil", err)
-		}
-		if got := f.stdout.String(); !strings.Contains(got, "agent wf-spec: gone\n") {
-			t.Errorf("stdout = %q, want gone report", got)
-		}
-		if got := countAgentWaits(f.fake, testSpec); got != 1 {
-			t.Errorf("agent wait calls for %s = %d, want 1 (calls: %+v)", testSpec, got, f.fake.About(testSpec))
-		}
-	})
+	}
 }
 
-func TestWait_R4_AC15_HandshakeBeforeNextAgentWait(t *testing.T) {
-	const wantReport = "agent wf-spec: free for 20 min, holds A design since 19:41\n"
-
-	t.Run("deadline_before_tick_at_startup", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "idle", 300, paneSpec)
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait")
-		}
-		waitTickCount(t, f.clock, f.tickCh, 1)
-
-		asked := f.clock.Asked()
-		wantPrefix := []time.Duration{
-			time.Hour,        // clock-bound
-			10 * time.Second, // clock-bound
-			20 * time.Minute, // clock-bound
-			logEvery,
-		}
-		if len(asked) < len(wantPrefix) || !reflect.DeepEqual(asked[:len(wantPrefix)], wantPrefix) {
-			t.Fatalf("clock.Asked() = %v, want prefix %v (deadline 20m before tick 200ms)", asked, wantPrefix)
-		}
-
-		f.clock.Advance(20 * time.Minute) // clock-bound
-		if err := waitResult(t, errCh); err != nil {
-			t.Fatalf("Run error = %v, want nil", err)
-		}
-		if got := f.stdout.String(); !strings.Contains(got, wantReport) {
-			t.Errorf("stdout = %q, want %q", got, wantReport)
-		}
-	})
-
-	t.Run("R4_AC15_idle_to_done", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "idle", 300, paneSpec)
-		enteredCall2 := make(chan int, 1)
-		h := newHookHerdr(f.fake, func(callNum int, name string, _ []string) {
-			if name == testSpec && callNum == 2 {
-				enteredCall2 <- f.clock.Count(20 * time.Minute) // clock-bound
+func TestWait_R4_AC15_TransitionOnBothSidesOfDeadlineArming(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		f := newRunFixture(t, at(20, 0))
+		cfg := f.config()
+		cfg.Stall = 11 * time.Second // clock-bound
+		armed, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		f.afterFn = func(d time.Duration) {
+			if d == cfg.Stall && f.clock.Count(logEvery) > 0 {
+				once.Do(func() { close(armed); <-release })
 			}
-		})
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(h)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait #1")
 		}
-		waitTickCount(t, f.clock, f.tickCh, 1)
-
-		// Advance 10 min to 21:00 so idle -> done shifts the stall deadline from 21:10 to 21:20.
-		f.clock.Advance(10 * time.Minute) // clock-bound
-		waitTickCount(t, f.clock, f.tickCh, 2)
-
-		f.fake.Set(testSpec, "done", 302, paneSpec)
-
-		var after20mAtCall2 int
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- Run(ctx, cfg, f.deps()) }()
 		select {
-		case after20mAtCall2 = <-enteredCall2:
+		case <-armed:
 		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("wf-spec did not enter AgentWait #2")
+			t.Fatal("no stall timer")
 		}
-		if after20mAtCall2 != 2 {
-			t.Fatalf("at entry to AgentWait #2: Deps.After(20m) count = %d, want 2 (asked: %v)", after20mAtCall2, f.clock.Asked())
+		f.clock.Advance(3 * time.Second) // clock-bound
+		if !early {
+			close(release)
+			waitTickCount(t, f.clock, f.tickCh, 2)
 		}
-
-		// Advancing immediately on entry to AgentWait #2 fires the stall report at 21:20, not before.
-		beforeTick := f.clock.Count(logEvery)
-		f.clock.Advance(20*time.Minute - logEvery) // clock-bound
-		waitTickCount(t, f.clock, f.tickCh, beforeTick+1)
+		f.team.Core.Report("t1", "done", 4)
+		if early {
+			close(release)
+		}
+		waitTickCount(t, f.clock, f.tickCh, 3)
+		f.clock.Advance(8 * time.Second) // clock-bound
+		waitTickCount(t, f.clock, f.tickCh, 4)
 		select {
-		case err := <-errCh:
-			t.Fatalf("wait returned early at %v: err=%v stdout=%q", f.clock.Now(), err, f.stdout.String())
+		case err := <-done:
+			t.Fatalf("old deadline ended wait: %v %s", err, f.stdout.String())
 		default:
 		}
-		f.clock.Advance(logEvery)
-		if err := waitResult(t, errCh); err != nil {
-			t.Fatalf("Run error = %v, want nil", err)
+		f.clock.Advance(3 * time.Second) // clock-bound
+		if err := waitResult(t, done); err != nil || !strings.Contains(f.stdout.String(), "holds A design") {
+			t.Fatalf("second deadline: %v %s", err, f.stdout.String())
 		}
-		if !f.clock.Now().Equal(at(21, 20)) {
-			t.Errorf("report time = %v, want 21:20", f.clock.Now())
-		}
-		if got := f.stdout.String(); !strings.Contains(got, wantReport) {
-			t.Errorf("stdout = %q, want %q", got, wantReport)
-		}
-	})
+	}
+}
 
-	for _, tc := range []struct {
-		name   string
-		status string
-	}{
-		{name: "R4_AC5_working_to_idle", status: "working"},
-		{name: "R4_AC11_unknown_to_idle", status: "unknown"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+func TestWait_R6_AC1_StreamCancellationNoDeadlock(t *testing.T) {
+	for _, mode := range []string{"bad log", "signal in print lock", "cancel before timer", "cancel after timer"} {
+		t.Run(mode, func(t *testing.T) {
+			base := runtime.NumGoroutine()
+			f := newRunFixture(t, at(20, 0))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			f := newRunFixture(t, at(20, 50))
-			f.fake.Set(testSpec, tc.status, 300, paneSpec)
-			enteredCall2 := make(chan int, 1)
-			h := newHookHerdr(f.fake, func(callNum int, name string, _ []string) {
-				if name == testSpec && callNum == 2 {
-					enteredCall2 <- f.clock.Count(20 * time.Minute) // clock-bound
+			d := f.deps()
+			cfg := f.config()
+			entered := make(chan struct{}, 4)
+			f.store.BeforeLock = func(string) { entered <- struct{}{} }
+			var release *cursors.Locked
+			if mode == "cancel before timer" {
+				f.afterFn = func(delay time.Duration) {
+					if delay == cfg.Stall {
+						cancel()
+					}
 				}
-			})
-
-			errCh := make(chan error, 1)
-			go func() { errCh <- Run(ctx, f.config(), f.deps(h)) }()
-
-			if !f.fake.Waiting(testSpec) {
-				t.Fatal("wf-spec did not enter AgentWait #1")
 			}
-			waitTickCount(t, f.clock, f.tickCh, 1)
-
-			f.fake.Set(testSpec, "idle", 301, paneSpec)
-
-			var after20mAtCall2 int
-			select {
-			case after20mAtCall2 = <-enteredCall2:
-			case <-time.After(5 * time.Second): // clock-bound
-				t.Fatal("wf-spec did not enter AgentWait #2")
+			done := make(chan error, 1)
+			go func() { done <- Run(ctx, cfg, d) }()
+			if mode != "cancel before timer" {
+				waitTickCount(t, f.clock, f.tickCh, 2)
 			}
-			if after20mAtCall2 != 1 {
-				t.Fatalf("at entry to AgentWait #2: Deps.After(20m) count = %d, want 1 (asked: %v)", after20mAtCall2, f.clock.Asked())
+			switch mode {
+			case "bad log":
+				if err := os.WriteFile(filepath.Join(f.dir, "board", "events.jsonl"), []byte("not an event\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				f.clock.Advance(logEvery)
+			case "signal in print lock":
+				held, err := f.store.Lock(testOrch, -1, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				release = held
+				f.team.Core.Report("t1", "blocked", 4)
+				select {
+				case <-entered: // wait reached its final print lock
+				case <-time.After(5 * time.Second): // clock-bound
+					held.Unlock()
+					t.Fatal("wait did not reach cursor lock")
+				}
+				f.signals <- syscall.SIGTERM
+			case "cancel after timer":
+				cancel()
 			}
-
-			beforeTick := f.clock.Count(logEvery)
-			f.clock.Advance(20*time.Minute - logEvery) // clock-bound
-			waitTickCount(t, f.clock, f.tickCh, beforeTick+1)
-			select {
-			case err := <-errCh:
-				t.Fatalf("wait returned early at %v: err=%v stdout=%q", f.clock.Now(), err, f.stdout.String())
-			default:
+			err := waitResult(t, done)
+			var logErr *LogError
+			if mode == "bad log" && !errors.As(err, &logErr) || mode == "signal in print lock" && err != Stopped(143) || strings.HasPrefix(mode, "cancel") && !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
 			}
-			f.clock.Advance(logEvery)
-			if err := waitResult(t, errCh); err != nil {
-				t.Fatalf("Run error = %v, want nil", err)
+			if f.stdout.Len() != 0 {
+				t.Fatal("a stopped wait printed events")
 			}
-			if !f.clock.Now().Equal(at(21, 10)) {
-				t.Errorf("report time = %v, want 21:10", f.clock.Now())
+			if release != nil {
+				release.Unlock()
 			}
-			if got := f.stdout.String(); !strings.Contains(got, wantReport) {
-				t.Errorf("stdout = %q, want %q", got, wantReport)
-			}
+			assertNoGoroutineLeak(t, base)
 		})
 	}
-
-	t.Run("R4_AC14_no_first_answer", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		f := newRunFixture(t, at(20, 53))
-		f.fake.Set(testSpec, "idle", 305, paneSpec)
-		f.fake.Hang(testSpec)
-		readLimitArmed := make(chan struct{}, 1)
-		f.afterFn = func(d time.Duration) {
-			if d == readLimit {
-				select {
-				case readLimitArmed <- struct{}{}:
-				default:
-				}
-			}
-		}
-		enteredCall2 := make(chan int, 1)
-		h := newHookHerdr(f.fake, func(callNum int, name string, _ []string) {
-			if name == testSpec && callNum == 2 {
-				enteredCall2 <- f.clock.Count(20 * time.Minute) // clock-bound
-			}
-		})
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(h)) }()
-
-		select {
-		case <-readLimitArmed:
-		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("readAgents did not arm 10s readLimit")
-		}
-		f.clock.Advance(10 * time.Second) // clock-bound
-
-		var after20mAtCall2 int
-		select {
-		case after20mAtCall2 = <-enteredCall2:
-		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("wf-spec did not enter AgentWait #2")
-		}
-		if after20mAtCall2 != 1 {
-			t.Fatalf("at entry to AgentWait #2: Deps.After(20m) count = %d, want 1 (asked: %v)", after20mAtCall2, f.clock.Asked())
-		}
-
-		beforeTick := f.clock.Count(logEvery)
-		f.clock.Advance(20*time.Minute - logEvery) // clock-bound
-		waitTickCount(t, f.clock, f.tickCh, beforeTick+1)
-		select {
-		case err := <-errCh:
-			t.Fatalf("wait returned early at %v: err=%v stdout=%q", f.clock.Now(), err, f.stdout.String())
-		default:
-		}
-		f.clock.Advance(logEvery)
-		if err := waitResult(t, errCh); err != nil {
-			t.Fatalf("Run error = %v, want nil", err)
-		}
-		wantAt := at(21, 13).Add(10 * time.Second) // clock-bound
-		if !f.clock.Now().Equal(wantAt) {
-			t.Errorf("report time = %v, want %v", f.clock.Now(), wantAt)
-		}
-		if got := f.stdout.String(); !strings.Contains(got, wantReport) {
-			t.Errorf("stdout = %q, want %q", got, wantReport)
-		}
-	})
-}
-
-func TestWait_R6_AC1_HandshakeCancelNoDeadlock(t *testing.T) {
-	t.Run("log_error_before_ack", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		base := runtime.NumGoroutine()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "working", 300, paneSpec)
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait #1")
-		}
-		waitTickCount(t, f.clock, f.tickCh, 1)
-
-		// Corrupt board/events.jsonl before a non-terminal status change so w.look() fails before close(ack).
-		logPath := filepath.Join(f.dir, "board", "events.jsonl")
-		file, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := file.WriteString("not-valid-json\n"); err != nil {
-			file.Close()
-			t.Fatal(err)
-		}
-		if err := file.Close(); err != nil {
-			t.Fatal(err)
-		}
-
-		f.fake.Set(testSpec, "idle", 301, paneSpec)
-
-		err = waitResult(t, errCh)
-		var logErr *LogError
-		if !errors.As(err, &logErr) {
-			t.Fatalf("Run error = %T (%v), want *LogError", err, err)
-		}
-		if got := countAgentWaits(f.fake, testSpec); got != 1 {
-			t.Errorf("agent wait calls for %s = %d, want 1", testSpec, got)
-		}
-		assertNoGoroutineLeak(t, base)
-	})
-
-	t.Run("sigterm_in_print_lock_before_ack", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		base := runtime.NumGoroutine()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "working", 300, paneSpec)
-
-		beforeLock := make(chan string, 4)
-		afterLock := make(chan string, 4)
-		f.store.BeforeLock = func(actor string) { beforeLock <- actor }
-		f.store.AfterLock = func(actor string) { afterLock <- actor }
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			t.Fatal("wf-spec did not enter AgentWait #1")
-		}
-		waitTickCount(t, f.clock, f.tickCh, 1)
-		// Drain the AfterLock from begin().
-		select {
-		case <-afterLock:
-		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("begin() did not fire AfterLock")
-		}
-
-		// Hold wf-orchestrator.lock so w.print() -> w.lock() blocks before close(ack).
-		lockFile, err := os.OpenFile(f.store.LockFile(testOrch), os.O_RDWR|os.O_CREATE, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
-			lockFile.Close()
-			t.Fatal(err)
-		}
-		released := false
-		release := func() {
-			if !released {
-				released = true
-				lockFile.Close()
-			}
-		}
-		defer release()
-
-		// Trigger a due blocked report while the lock is held.
-		f.fake.Set(testSpec, "blocked", 301, paneSpec)
-		select {
-		case <-beforeLock:
-		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("w.print() did not reach Store.BeforeLock")
-		}
-
-		f.signals <- syscall.SIGTERM
-
-		err = waitResult(t, errCh)
-		if err != Stopped(143) {
-			t.Fatalf("Run error = %v, want Stopped(143)", err)
-		}
-		if got := countAgentWaits(f.fake, testSpec); got != 1 {
-			t.Errorf("agent wait calls for %s = %d, want 1", testSpec, got)
-		}
-
-		// Release the held lock so w.lock()'s abandoned goroutine unlocks and exits cleanly.
-		release()
-		select {
-		case <-afterLock:
-		case <-time.After(5 * time.Second): // clock-bound
-			t.Fatal("abandoned w.lock() goroutine did not exit after lock release")
-		}
-		assertNoGoroutineLeak(t, base)
-	})
-
-	t.Run("ctx_cancel_in_after20m_before_ack", func(t *testing.T) {
-		base := runtime.NumGoroutine()
-		f := newRunFixture(t, at(20, 50))
-		f.fake.Set(testSpec, "working", 300, paneSpec)
-
-		ctx, cancel := context.WithCancel(context.Background())
-		f.afterFn = func(d time.Duration) {
-			if d == 20*time.Minute { // clock-bound
-				cancel()
-			}
-		}
-
-		errCh := make(chan error, 1)
-		go func() { errCh <- Run(ctx, f.config(), f.deps(nil)) }()
-
-		if !f.fake.Waiting(testSpec) {
-			cancel()
-			t.Fatal("wf-spec did not enter AgentWait #1")
-		}
-		waitTickCount(t, f.clock, f.tickCh, 1)
-
-		f.fake.Set(testSpec, "idle", 301, paneSpec)
-
-		err := waitResult(t, errCh)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Run error = %v, want context.Canceled", err)
-		}
-		if got := countAgentWaits(f.fake, testSpec); got != 1 {
-			t.Fatalf("agent wait calls for %s = %d, want 1 (spurious AgentWait #2)", testSpec, got)
-		}
-		assertNoGoroutineLeak(t, base)
-	})
-
-	t.Run("both_done_and_ctx_ready_before_select", func(t *testing.T) {
-		// Pin GOMAXPROCS(1) so cancel() and close(a.done) both complete before
-		// changes() enters select on done / ctx.Done(), ensuring both cases are
-		// simultaneously ready and killing any omission of the ctx.Err() guard
-		// on case <-done:.
-		prev := runtime.GOMAXPROCS(1)
-		defer runtime.GOMAXPROCS(prev)
-		base := runtime.NumGoroutine()
-
-		for i := 0; i < 50; i++ {
-			clock := clocktest.New(at(20, 50))
-			fake := &herdrtest.Fake{}
-			fake.Set(testSpec, "idle", 301, paneSpec)
-
-			w := &waiter{
-				c:       Config{Limit: time.Hour}, // clock-bound
-				d:       Deps{Now: clock.Now, Herdr: fake},
-				answers: make(chan answer),
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			exited := make(chan struct{})
-			go func() {
-				defer close(exited)
-				w.changes(ctx, testSpec, paneSpec, "working")
-			}()
-
-			// Let changes() run AgentWait #1 and block sending on w.answers,
-			// then receive a and close both ctx and a.done before yielding.
-			runtime.Gosched()
-			var a answer
-			select {
-			case a = <-w.answers:
-			case <-time.After(5 * time.Second): // clock-bound
-				cancel()
-				t.Fatalf("iter %d: changes() did not send answer", i)
-			}
-			if a.done == nil {
-				cancel()
-				t.Fatalf("iter %d: answer.done is nil", i)
-			}
-			cancel()
-			close(a.done)
-
-			select {
-			case <-exited:
-			case <-time.After(5 * time.Second): // clock-bound
-				t.Fatalf("iter %d: changes() did not exit", i)
-			}
-			if got := countAgentWaits(fake, testSpec); got != 1 {
-				t.Fatalf("iter %d: agent wait calls for %s = %d, want 1 (missing ctx.Err() guard on case <-done)", i, testSpec, got)
-			}
-		}
-		assertNoGoroutineLeak(t, base)
-	})
 }

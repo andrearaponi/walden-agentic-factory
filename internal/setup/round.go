@@ -12,6 +12,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/closing"
 	"github.com/andrearaponi/walden-agentic-factory/internal/git"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 var roundBaseDirs = []string{
@@ -34,6 +35,11 @@ func runRound(opts Options, skillDir string) error {
 	absDir, err := filepath.Abs(opts.Dir)
 	if err != nil {
 		return fmt.Errorf("cannot resolve factory folder %q: %w", opts.Dir, err)
+	}
+	if opts.UpdateScripts {
+		if err := round.CheckLegacy(absDir); err != nil {
+			return err
+		}
 	}
 	name := opts.Name
 	if name == "" {
@@ -166,7 +172,10 @@ func runRound(opts Options, skillDir string) error {
 	fmt.Fprintf(opts.Stdout, "Next:\n")
 	fmt.Fprintf(opts.Stdout, "  1. fill PLAN.md, team.tsv and factory.env from the interview;\n")
 	fmt.Fprintf(opts.Stdout, "  2. bin/factory worktree main <repo> <checkout>   for every repository of the round;\n")
-	fmt.Fprintf(opts.Stdout, "  3. bin/factory agents up --dry-run, then bin/factory agents up: the team in a new Herdr tab.\n")
+	fmt.Fprintln(opts.Stdout, "  3. Check hc --version, hc --skill and the agent CLIs' OSC 7501 support.")
+	fmt.Fprintln(opts.Stdout, "  4. Preview with bin/factory agents up --dry-run. A shell preview does not check names. A live check can wake Core.")
+	fmt.Fprintln(opts.Stdout, "  5. After the operator's OK, run bin/factory agents up and bin/factory agents list.")
+	fmt.Fprintln(opts.Stdout, "  6. When the team is ready: bin/factory agents send orchestrator --text 'Read PLAN.md and start.'")
 	return nil
 }
 

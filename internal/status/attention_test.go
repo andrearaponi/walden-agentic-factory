@@ -18,7 +18,6 @@ import (
 
 func TestStatus_R4_AC1_TextParityWithJSON(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\nt-rev\treviewer\tpi\nt-spec\tspec\tpi\n")
-	f.writePanes("t-orch\tw1:p1\nt-rev\tw1:p2\nt-spec\tw1:p3\n")
 	f.openLog("2026-12-09T10:00:00.000Z", "wf-r6")
 	f.addItem("2026-12-09T10:01:00.000Z", "A", "Status", "feature", "factory-status",
 		map[string]any{"repo": "walden-factory", "path": "wt/walden-factory/factory-status", "branch": "factory-status", "base": "origin/main"})
@@ -29,15 +28,11 @@ func TestStatus_R4_AC1_TextParityWithJSON(t *testing.T) {
 		"number": 2, "audience": "operator", "blocking": false, "question": "Default?", "default": "ok",
 	}, "")
 
-	fake := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-orch", PaneID: "w1:p1", Status: "idle"},
-			{Name: "t-rev", PaneID: "w1:p2", Status: "blocked"},
-			{Name: "t-spec", PaneID: "w9:p9", Status: "working"},
-		},
-	}
+	fake := herdrtest.RegisterTeam(t, f.dir, map[string]string{"t-orch": "t1", "t-rev": "t2"}).Core
+	fake.Report("t2", "blocked", 101)
+	fake.Set(herdr.Terminal{Name: "t-spec", Address: "t9", State: "live", Status: "working"})
 	opts := testOpts(time.Date(2026, 12, 9, 10, 10, 0, 0, time.UTC))
-	opts.HerdrEnv = true
+
 	opts.Herdr = fake
 
 	res, err := Read(context.Background(), f.dir, opts)
@@ -53,8 +48,8 @@ func TestStatus_R4_AC1_TextParityWithJSON(t *testing.T) {
 	for _, want := range []string{
 		"== Agents (2026-12-09 11:10)",
 		"t-orch", "(free)",
-		"t-rev", "<- a question or an approval waits in its pane",
-		"t-spec", "<- the name is used by another agent, in pane w9:p9",
+		"t-rev", "<- check the terminal for a question or approval",
+		"t-spec", "<- the name is used by another agent in terminal t9",
 		"== Items (1, 1 open)",
 		"factory-status",
 		"== Waiting on the operator: 1 blocking, 1 non-blocking",
@@ -88,7 +83,6 @@ func TestStatus_R4_AC1_TextParityWithJSON(t *testing.T) {
 
 func TestStatus_R4_AC2_AudienceFilter(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\n")
-	f.writePanes("t-orch\tw1:p1\n")
 	f.openLog("2026-12-09T10:00:00.000Z", "wf-r6")
 	f.addItem("2026-12-09T10:01:00.000Z", "A", "Status", "feature", "factory-status",
 		map[string]any{"repo": "walden-factory", "path": "wt/walden-factory/factory-status", "branch": "factory-status", "base": "origin/main"})
@@ -130,7 +124,6 @@ func TestStatus_R4_AC2_AudienceFilter(t *testing.T) {
 
 	// When only an operator question blocks and --for assistant is passed, Attention still sees all blocking questions.
 	f2 := newFactory(t, "t-orch\torchestrator\tpi\n")
-	f2.writePanes("t-orch\tw1:p1\n")
 	f2.openLog("2026-12-09T10:00:00.000Z", "wf-r6")
 	f2.addItem("2026-12-09T10:01:00.000Z", "A", "Status", "feature", "factory-status",
 		map[string]any{"repo": "walden-factory", "path": "wt/walden-factory/factory-status", "branch": "factory-status", "base": "origin/main"})
@@ -139,8 +132,8 @@ func TestStatus_R4_AC2_AudienceFilter(t *testing.T) {
 	}, "")
 	opts2 := testOpts(time.Date(2026, 12, 9, 10, 10, 0, 0, time.UTC))
 	opts2.Audience = "assistant"
-	opts2.HerdrEnv = true
-	opts2.Herdr = &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "idle"}}}
+
+	opts2.Herdr = herdrtest.RegisterTeam(t, f2.dir, nil).Core
 	res2, err := Read(context.Background(), f2.dir, opts2)
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +533,6 @@ func TestStatus_R6_AC4_QuietCommit(t *testing.T) {
 
 func TestStatus_R6_AC5_PausedSuppressesQuietAndStall(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\n")
-	f.writePanes("t-orch\tw1:p1\n")
 	_, _ = f.initGitWorktree("wt/app/a", "2026-12-09T10:10:00Z")
 
 	f.openLog("2026-12-09T09:50:00.000Z", "wf-r6")
@@ -550,8 +542,8 @@ func TestStatus_R6_AC5_PausedSuppressesQuietAndStall(t *testing.T) {
 	f.appendEvent("2026-12-09T10:30:00.000Z", "assistant", "round.hold", nil, map[string]any{}, "night")
 
 	opts := testOpts(time.Date(2026, 12, 9, 10, 45, 0, 0, time.UTC))
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "idle"}}}
+
+	opts.Herdr = herdrtest.RegisterTeam(t, f.dir, nil).Core
 
 	res, err := Read(context.Background(), f.dir, opts)
 	if err != nil {
@@ -582,12 +574,11 @@ func TestStatus_R6_AC5_PausedSuppressesQuietAndStall(t *testing.T) {
 
 func TestStatus_R6_AC6_StalledFactory(t *testing.T) {
 	f := newFactory(t, "t-orch\torchestrator\tpi\nt-impl\timplementer\tpi\n")
-	f.writePanes("t-orch\tw1:p1\nt-impl\tw1:p2\n")
 	f.openLog("2026-12-09T10:00:00.000Z", "wf-r6")
 
 	opts := testOpts(time.Date(2026, 12, 9, 10, 10, 0, 0, time.UTC))
-	opts.HerdrEnv = true
-	opts.Herdr = &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "idle"}}}
+
+	opts.Herdr = herdrtest.RegisterTeam(t, f.dir, nil).Core
 
 	// Zero open items -> no stall warning.
 	res, err := Read(context.Background(), f.dir, opts)
@@ -608,17 +599,14 @@ func TestStatus_R6_AC6_StalledFactory(t *testing.T) {
 	}
 
 	// With 1 working agent -> no stall warning.
-	opts.Herdr = &herdrtest.Fake{List: []herdr.Agent{
-		{Name: "t-orch", PaneID: "w1:p1", Status: "idle"},
-		{Name: "t-impl", PaneID: "w1:p2", Status: "working"},
-	}}
+	opts.Herdr.(*herdrtest.Core).Report("t2", "working", 202)
 	res, err = Read(context.Background(), f.dir, opts)
 	if err != nil || len(res.Data.Attention) != 0 {
 		t.Fatalf("1 working agent: att=%v err=%v", res.Data.Attention, err)
 	}
 
 	// Back to 0 working agents, add 1 blocking question -> blocking question count line.
-	opts.Herdr = &herdrtest.Fake{List: []herdr.Agent{{Name: "t-orch", PaneID: "w1:p1", Status: "idle"}}}
+	opts.Herdr.(*herdrtest.Core).Report("t2", "idle", 203)
 	f.appendEvent("2026-12-09T10:02:00.000Z", "t-orch", "question.asked", strPtr("A"), map[string]any{
 		"number": 1, "audience": "operator", "blocking": true, "question": "Go?",
 	}, "")

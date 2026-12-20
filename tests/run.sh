@@ -5,7 +5,7 @@
 #
 # Runs tests/lint.sh and then each tests/*.test.sh, or only the files whose name contains
 # one of the words. It prints one line per check, and its exit status is not zero when a
-# check failed. It needs bash, python3 and git, and uses shellcheck when it is installed.
+# check failed. It needs bash, python3, git and Go. It uses shellcheck if installed.
 #
 # The tests never touch the lock folder of the machine, and start no agent.
 set -uo pipefail

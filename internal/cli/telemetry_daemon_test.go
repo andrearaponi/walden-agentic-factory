@@ -323,7 +323,8 @@ func TestTelemetryDaemon_R2_AC8_SampleFailureExits1SingleLineNoStackTrace(t *tes
 		col := telemetrytest.NewCollector(t)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 		t.Setenv("HERDR_ENV", "1")
-		fh := &herdrtest.Fake{Silent: true} // blocks until ctx.Done()
+		fh := herdrtest.NewCore("one")
+		fh.Before = func(ctx context.Context, _ herdrtest.Request) error { <-ctx.Done(); return ctx.Err() }
 
 		var stdout, stderr bytes.Buffer
 		env := cli.Env{

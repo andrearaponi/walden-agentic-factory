@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
@@ -28,9 +27,9 @@ func (e *lcTestEnv) setLockDir(lockDir string) {
 	}
 }
 
-func (e *lcTestEnv) sampleOpts(fh *herdrtest.Fake, diskFree float64) LiveSampleOptions {
+func (e *lcTestEnv) sampleOpts(fh *herdrtest.Core, diskFree float64) LiveSampleOptions {
 	if fh == nil {
-		fh = &herdrtest.Fake{}
+		fh = herdrtest.NewCore("one")
 	}
 	return LiveSampleOptions{
 		LookupEnv: func(k string) (string, bool) {
@@ -41,7 +40,6 @@ func (e *lcTestEnv) sampleOpts(fh *herdrtest.Fake, diskFree float64) LiveSampleO
 		Zone: time.UTC,
 		StatusOpts: &status.Options{
 			Herdr:    fh,
-			HerdrEnv: true,
 			DiskFree: func(string) (float64, error) { return diskFree, nil },
 		},
 	}
@@ -78,9 +76,8 @@ func TestLifecycle_R2_AC1_LiveSampleProducesLiveGaugesAndAttention(t *testing.T)
 	createHeldLock(t, lockDir, "db", e.realFactory, "t-impl "+ownerTime+" 12345")
 	createDirtyLock(t, lockDir, "cache")
 
-	fh := &herdrtest.Fake{
-		List: []herdr.Agent{{Name: "t-spec", Status: "working"}},
-	}
+	fh := herdrtest.RegisterTeam(t, e.factory, nil).Core
+	fh.Report("t1", "working", 10)
 
 	n, dis, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 55.25))
 	if err != nil || dis || n == 0 {
@@ -241,15 +238,8 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(e.factory, "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.factory, "state", "panes.tsv"), []byte("t-spec\tp-1\t100\nt-impl\tp-2\t101\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	fh := &herdrtest.Fake{
-		List: []herdr.Agent{
-			{Name: "t-spec", PaneID: "p-1", Status: "working"},
-			{Name: "t-impl", PaneID: "p-2", Status: "idle"},
-		},
-	}
+	fh := herdrtest.RegisterTeam(t, e.factory, map[string]string{"t-spec": "t1", "t-impl": "t2"}).Core
+	fh.Report("t1", "working", 2)
 	// t-rev and t-norole not running -> "not running"
 
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
@@ -282,10 +272,7 @@ func TestLifecycle_R3_AC2_AgentsGaugeAndZeroClose(t *testing.T) {
 
 	// Switch t-spec working -> idle: next sample zero-closes working once and emits idle=1.
 	e.collector.Reset()
-	fh.List = []herdr.Agent{
-		{Name: "t-spec", PaneID: "p-1", Status: "idle"},
-		{Name: "t-impl", PaneID: "p-2", Status: "idle"},
-	}
+	fh.Report("t1", "idle", 3)
 	e.now = e.now.Add(time.Minute) // clock-bound
 	if _, _, err := RunSample(context.Background(), e.factory, e.sampleOpts(fh, 50)); err != nil {
 		t.Fatal(err)

@@ -194,9 +194,7 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 	wtInteg := filepath.Join(fac, "wt", "app", "_integration")
 	headItem := makeGitRepo(t, wtItem)
 	_ = makeGitRepo(t, wtInteg)
-	if err := os.WriteFile(filepath.Join(fac, "state", "panes.tsv"), []byte("wf-impl\tw1:p2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	lockTeam(t, fac).As(t, "wf-impl")
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
@@ -218,7 +216,6 @@ func TestLock_R7_AC2_LockRunSpanAllOutcomesAndExporterContract(t *testing.T) {
 			PID:      73002,
 			PIDAlive: func(p int) bool { return p == 73001 || p == 73002 },
 			Cwd:      wtItem,
-			PaneID:   "w1:p2",
 			Command:  []string{"sh", "-c", "echo ok"},
 		})
 	}()
@@ -422,16 +419,14 @@ func TestLock_R7_AC3_ContentionHolderAttribution(t *testing.T) {
 	facB := setupTelemetryFactory(t, lockDir)
 	wtA := filepath.Join(facA, "wt", "app", "feat-a")
 	_ = makeGitRepo(t, wtA)
-	if err := os.WriteFile(filepath.Join(facA, "state", "panes.tsv"), []byte("wf-holder\tw2:p1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	lockTeam(t, facA).As(t, "")
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
 
 	// 1. Same-factory holder with pane + head -> lock.contended=true, lock.holder.agent & item, no other_factory.
 	lpSame := seedHeldLock(t, lockDir, "samefac", 74001, facA)
-	_ = os.WriteFile(filepath.Join(lpSame, "pane"), []byte("w2:p1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(lpSame, "pane"), []byte("t1\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(lpSame, "head"), []byte(wtA+"\nabc123\n"), 0o644)
 	clk1 := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 	done1 := make(chan int, 1)
@@ -449,7 +444,7 @@ func TestLock_R7_AC3_ContentionHolderAttribution(t *testing.T) {
 
 	// 2. Other-factory holder -> lock.contended=true, lock.holder.other_factory=true, no agent/item.
 	lpOther := seedHeldLock(t, lockDir, "otherfac", 74011, facB)
-	_ = os.WriteFile(filepath.Join(lpOther, "pane"), []byte("w2:p1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(lpOther, "pane"), []byte("t1\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(lpOther, "head"), []byte(wtA+"\nabc123\n"), 0o644)
 	clk2 := clocktest.New(time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 	done2 := make(chan int, 1)
@@ -794,6 +789,8 @@ func TestLockEmitSignalHelperProcess(t *testing.T) {
 	if raw == "" {
 		return
 	}
+	// TestMain scrubbed the parent environment. Enable only this synthetic spool.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 	var spec emitHelperSpec
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		os.Exit(2)
@@ -906,6 +903,8 @@ func TestLockCoSignalHelperProcess(t *testing.T) {
 	if raw == "" {
 		return
 	}
+	// TestMain scrubbed the parent environment. Enable only this synthetic spool.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 	var spec coSignalHelperSpec
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		os.Exit(2)

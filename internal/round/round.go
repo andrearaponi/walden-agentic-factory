@@ -1,7 +1,6 @@
-// Package round is the shared read-only reader for a factory folder:
-// it validates team.tsv, reads and folds board/events.jsonl in one pass
-// without taking any lock, parses factory.env, team.tsv, state/panes.tsv,
-// and lock directories, and provides phase, item, question, and event helpers.
+// Package round reads the board, team, settings, registrations, and locks
+// of a factory folder without taking a lock. Only launch mutations use
+// LaunchLock, independent of the board's event log.
 package round
 
 import (
