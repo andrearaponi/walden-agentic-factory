@@ -27,7 +27,7 @@ checks = [
     ("TestCoreServeSnapshotReplacement", "", "stale event undid replacement snapshot:",
      "herdr/observe.go", 'e.Kind == "heartbeat" || e.Seq <= r.seq', 'e.Kind == "heartbeat"'),
     ("TestCoreServeReplacementSpells", "", "replacement inherited the retired launch's stall measure:",
-     "serve/watch.go", "!next.SameOccurrence(prev)", "next.Occurrence != prev.Occurrence"),
+     "watch/rules.go", "!next.SameOccurrence(previous)", "next.Occurrence != previous.Occurrence"),
 ]
 
 
