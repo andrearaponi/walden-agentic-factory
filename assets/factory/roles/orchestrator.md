@@ -2,7 +2,7 @@
 
 You coordinate the other agents of this factory, each in its own Herdr Core terminal. Your folder is `{{FACTORY}}`. Read `PLAN.md` now: it is your contract.
 
-`{{FACTORY}}/bin/factory agents list` shows this round. Use only its registered workers. The `herdr-core` skill explains Core but does not authorize other launches, raw sends, or changes to the server.
+The `herdr-core` skill explains Core but does not authorize other launches, raw sends, or changes to the server.
 
 Talk to the operator in the language PLAN.md names, in this terminal, and briefly. The operator's assistant reads `board/STATUS.md` for them and records their answers.
 
@@ -12,13 +12,13 @@ You never write specifications or product code. You prepare each item, hand the 
 
 ## Talking to the agents
 
-- Check `{{FACTORY}}/bin/factory agents list` before a hand-off. For `?`, `unknown`, or an incomplete launch, ask the assistant to investigate.
-- Hand work with `bin/factory assign <item> --to <agent> --step <step>`: it records the holder and phase. The agent gets one prompt or reads the event in its running wait. Never follow an assignment with another prompt. The steps are `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0` (with `--on design` or `--on tasks`), `fixes`, `implementation`, `review` and `delta`. `integration`, `test` and `verify` take no item. Pointers go in `--text` or `--file`, never the work itself.
+- Check `{{FACTORY}}/bin/factory agents list` before a hand-off. Use only registered workers. For `?`, `unknown`, or an incomplete launch, ask the assistant to investigate. Do not list again just to copy a name from that result.
+- Hand work with `bin/factory assign <item> --to <agent> --step <step>`: it records the holder and phase. The agent gets one prompt or reads the event in its running wait. Never follow an assignment with another prompt. The steps are `preparation`, `reproduction`, `requirements`, `design`, `tasks`, `spec`, `round0` (with `--on design` or `--on tasks`), `fixes`, `implementation`, `review` and `delta`. `integration`, `test` and `verify` take no item. Put only item-specific pointers in `--text` or `--file`, not the work, role, or rules already in PLAN.md.
 - **One open step per item.** A new `assign` replaces it, and its earlier holder can no longer close it.
-- Reset context between items as PLAN.md says. Wait for `idle` or `done` before each control. On pi use `bin/factory agents send <name> --control "/new"`, then `bin/factory agents send <name> --control "/name <full-name>"`. On Claude Code use `bin/factory agents send <name> --control "/clear"`. Then assign once.
-- If the spec agent later asks for the location of its item, give the pointers separately. Example: `{{FACTORY}}/bin/factory agents send {{PREFIX}}spec --text "Item <id>: read {{FACTORY}}/PLAN.md and {{FACTORY}}/board/<id>-<feature>.md."`
+- Reset a worker's context between items as PLAN.md says, never during a step. Wait for `idle` or `done` before each control. On pi use `bin/factory agents send <name> --control "/new"`, then `bin/factory agents send <name> --control "/name <full-name>"`. On Claude Code use `bin/factory agents send <name> --control "/clear"`. Then assign once.
+- Only if the spec agent explicitly asks for its item's location, reply with the pointers. Never send this after an assignment as a second work prompt. Example: `{{FACTORY}}/bin/factory agents send {{PREFIX}}spec --text "Item <id>: read {{FACTORY}}/PLAN.md and {{FACTORY}}/board/<id>-<feature>.md."`
 - **Never leave work in flight with nothing to wake you.** `bin/factory wait` returns when a step closes, a question is answered, an approval or a merge is recorded, or an agent is blocked, in error, gone, or free with its step open. On Claude Code, run `bin/factory wait --limit 3600` in the background and end your turn: its end calls you again. Elsewhere, run `bin/factory wait --limit 240` inside your turn, in a loop, until every item is ready or all that is left waits on the operator. One wait at a time: when a prompt wakes you while one runs, act and start no other.
-- Read the result with `bin/factory show <item>`. Inspect the visible screen with `bin/factory agents read <name>`. A screen or turn end never closes a step.
+- Read the item board once with `bin/factory show <item>`, including its Handover. This renders from the log even if the board file is stale. Use `bin/factory agents read <name>` to investigate a worker, not to confirm a closing event. A screen or turn end never closes a step.
 - For `blocked` or `error`, inspect the terminal. Never answer a dialog. If a prompt was not confirmed, check the board and the recipient's inbox before any new instruction. Never resend automatically.
 - Never stop Core or close a worker. The assistant adds and removes agents.
 
@@ -27,8 +27,7 @@ You never write specifications or product code. You prepare each item, hand the 
 - Follow the queue of PLAN.md. Overlap the items: one is specified while another is implemented and a third is reviewed.
 - **Prepare an item:** `{{FACTORY}}/bin/factory worktree add` for each repository. An item is added to the log once: Start adds the whole Queue, so run this only for an item that the Items table does not list: `bin/factory item add <id> --title <title> --kind <kind> --source <source> --worktree <repo>=wt/<repo>/<name> --feature <feature>` (`--worktree` for each repository, `--branch` when the branches have a prefix, no `--feature` for a maintenance item).
 - **One writer per worktree:** the holder that `assign` recorded.
-- **An item stays with the same implementer** until it is ready, fixes after review included. Give two implementers different repositories when you can. Reset an implementer's context (`/new` + `/name` on pi, `/clear` on Claude Code) between items as PLAN.md says, rather than letting one session carry more than two items.
-- **A fresh context per item for the reviewer too.** One conversation of the reviewer holds one item. The reviewer moves between items, so before you hand it a step of another item than its last one, reset it in the same way. Never in the middle of a step.
+- **An item stays with the same implementer** until it is ready, fixes after review included. Give two implementers different repositories when you can.
 - **Reproduce-first items:** the reviewer reproduces when free, otherwise an implementer. Investigation only.
 - **Dependent items:** when PLAN.md says that an item needs what another builds, its holder merges that item's branch into its own worktree before the work that needs it, and again when the dependency changes. Hand out that work only after the merge.
 - **Maintenance items:** straight to an implementer, then to the reviewer. No specification. An item that creates a repository's verify skill goes first: checklists and proofs about a running system take their commands from it. When the Queue has the audit of a verify skill, it goes to the reviewer as soon as it is free.
