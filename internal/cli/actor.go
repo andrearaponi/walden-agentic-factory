@@ -96,7 +96,7 @@ func (c *Context) team() ([]member, error) {
 }
 
 // resolveActor finds who runs the command, and keeps it.
-func (c *Context) resolveActor() error {
+func (c *Context) resolveActor(command string) error {
 	if c.actor != nil || c.actorErr != nil {
 		return c.actorErr
 	}
@@ -105,8 +105,19 @@ func (c *Context) resolveActor() error {
 		return c.useCoreActor(herdr.Caller{}, nil)
 	}
 	return c.useCoreActor(within(c, herdrLimit, func(ctx context.Context) (herdr.Caller, error) {
-		return herdr.Identify(ctx, c.Env.Herdr, c.Factory)
+		return c.identify(ctx, command)
 	}))
+}
+
+// Only senders keep a control connection across the permission check.
+// In particular, a wait or service must not hold an idle connector.
+func (c *Context) identify(ctx context.Context, command string) (herdr.Caller, error) {
+	switch command {
+	case "assign", "answer", "approve", "agents send":
+		return c.control.Identify(ctx, c.Env.Herdr, c.Factory)
+	default:
+		return herdr.Identify(ctx, c.Env.Herdr, c.Factory)
+	}
 }
 
 func (c *Context) useCoreActor(who herdr.Caller, err error) error {

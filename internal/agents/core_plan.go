@@ -101,16 +101,14 @@ func (b *batch) connect(parent context.Context, methods []string, checkCaller bo
 		if b.reg != nil {
 			pin = b.reg.CoreID
 		}
+		var control herdr.ControlLink
+		defer control.Close()
 		if checkCaller {
-			who, err := herdr.Identify(ctx, b.opts.Herdr, b.folder.Dir)
-			if err != nil {
+			if _, err := control.Identify(ctx, b.opts.Herdr, b.folder.Dir); err != nil {
 				return fmt.Errorf("cannot verify Core caller identity: %w", err)
 			}
-			if who.CoreID != "" {
-				pin = who.CoreID
-			}
 		}
-		s, err := b.opts.Herdr.Open(ctx, herdr.OpenOptions{CoreID: pin, Required: methods})
+		s, err := control.Open(ctx, b.opts.Herdr, pin, methods)
 		if err != nil {
 			return fmt.Errorf("hc connect: %w", err)
 		}

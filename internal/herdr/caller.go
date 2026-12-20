@@ -24,6 +24,41 @@ func InTerminal() bool {
 // Identify checks the originating terminal, not a namesake selected by a
 // different socket. The caller supplies one deadline for the full operation.
 func Identify(ctx context.Context, client Client, dir string) (Caller, error) {
+	var control ControlLink
+	defer control.Close()
+	return control.Identify(ctx, client, dir)
+}
+
+// ControlLink keeps the selected connection from one caller check for a later
+// action in the same command. Always defer Close before Identify: the action
+// can be skipped, refused or cancelled. Never use it for a subscription.
+type ControlLink struct{ selected Session }
+
+func (c *ControlLink) Close() {
+	if c.selected != nil {
+		c.selected.Close()
+		c.selected = nil
+	}
+}
+
+// Open transfers ownership to the action. Check its own requirements now,
+// not during identity lookup: a missing send method must not block an append.
+func (c *ControlLink) Open(ctx context.Context, client Client, coreID string, methods []string) (Session, error) {
+	s := c.selected
+	if s == nil {
+		return client.Open(ctx, OpenOptions{CoreID: coreID, Required: methods})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.Require(coreID, methods); err != nil {
+		return nil, err
+	}
+	c.selected = nil
+	return s, nil
+}
+
+func (c *ControlLink) Identify(ctx context.Context, client Client, dir string) (Caller, error) {
 	if !InTerminal() {
 		return Caller{}, nil
 	}
@@ -51,16 +86,26 @@ func Identify(ctx context.Context, client Client, dir string) (Caller, error) {
 	if err != nil {
 		return Caller{}, err
 	}
-	defer s.Close()
+	control := s // An explicit selection already matched the origin above.
 	if selected == "" {
-		// The default endpoint depends on the session, configuration, and
-		// XDG directories. Let hc resolve it rather than guessing its path.
-		check, err := client.Open(ctx, OpenOptions{CoreID: s.CoreID()})
+		// Only the origin check may override HC_SOCKET. Let hc resolve the
+		// selected endpoint independently and pin it to the same Core.
+		defer s.Close()
+		control, err = client.Open(ctx, OpenOptions{CoreID: s.CoreID()})
 		if err != nil {
 			return Caller{}, err
 		}
-		check.Close()
 	}
+	who, err := verifyCaller(ctx, s, folder, reg, address, marker)
+	if err != nil {
+		control.Close()
+		return Caller{}, err
+	}
+	c.selected = control
+	return who, nil
+}
+
+func verifyCaller(ctx context.Context, s Session, folder *round.Folder, reg *round.Register, address, marker string) (Caller, error) {
 	if marker == "" {
 		return ordinaryCaller(ctx, s, folder, address)
 	}
