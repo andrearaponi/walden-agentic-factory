@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/notify"
@@ -300,53 +299,11 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		MergeAge:    cfg.MergeAge,
 	}
 	var daemonRefusal error
-	logReader := &eventlog.Log{Dir: cfg.Factory}
-	var (
-		logInfo   os.FileInfo
-		logLoaded bool
-		logFault  bool
-		events    []board.Event
-		state     *board.State
-	)
-
-	pollLog := func() {
-		logPath := filepath.Join(cfg.Factory, "board", "events.jsonl")
-		info, statErr := os.Stat(logPath)
-		exists := statErr == nil
-		if !logFault && logLoaded {
-			if !exists && logInfo == nil {
-				return
-			}
-			if exists && logInfo != nil && info.Size() == logInfo.Size() && info.ModTime().Equal(logInfo.ModTime()) {
-				return
-			}
-		}
-		evs, _, readErr := logReader.Read()
-		if readErr != nil {
-			if !logFault {
-				fmt.Fprintf(stderr, "factory serve: warning: cannot read board/events.jsonl: %v\n", readErr)
-				logFault = true
-			}
-			return
-		}
-		st, foldErr := board.Fold(evs)
-		if foldErr != nil {
-			if !logFault {
-				fmt.Fprintf(stderr, "factory serve: warning: cannot fold board/events.jsonl: %v\n", foldErr)
-				logFault = true
-			}
-			return
-		}
-		events = evs
-		state = st
-		if exists {
-			logInfo = info
-		} else {
-			logInfo = nil
-		}
-		logLoaded = true
-		logFault = false
-	}
+	logReader := eventlog.Poller{Dir: cfg.Factory}
+	defer logReader.Close()
+	var logFault bool
+	var resumed int64
+	var openMerges []OpenMerge
 
 loop:
 	for {
@@ -366,14 +323,22 @@ loop:
 			}
 		}
 
-		pollLog()
+		snap, changed, readErr := logReader.Poll(false)
+		if readErr != nil && !logFault {
+			fmt.Fprintf(stderr, "factory serve: warning: cannot read board/events.jsonl: %v\n", readErr)
+		}
+		logFault = readErr != nil
 		live.reconcile()
 
 		var nextDue time.Time
-		if !logFault && state != nil {
+		if !logFault {
+			state := snap.State
+			if changed {
+				resumed = LastResumeSeq(snap.Events)
+				openMerges = OpenMerges(snap.Events, state)
+			}
 			now := nowFn()
-			watch.Log(state, LastResumeSeq(events), now)
-			openMerges := OpenMerges(events, state)
+			watch.Log(state, resumed, now)
 			var due []Alert
 			due, nextDue = watch.Due(state, openMerges, thresholds, now)
 			if len(due) > 0 {

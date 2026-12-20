@@ -124,7 +124,8 @@ What limits the size:
 
 | What you see | What it means | What you do |
 | --- | --- | --- |
-| Nobody works, items are open, nothing waits on the operator | The orchestrator ended its turn with no wait running | Check `bin/factory agents read orchestrator`. If needed, use `bin/factory agents send orchestrator --text "Check the board and start your wait again."` |
+| `round closed:` | Unfinished work, blocking questions or a recorded hold remain in the history | No action needed. |
+| Open round: nobody works, items are open, nothing waits on the operator | The orchestrator may have ended its turn with no wait running | Check `bin/factory agents read orchestrator`. If needed, use `bin/factory agents send orchestrator --text "Check the board and start your wait again."` |
 | An agent is `blocked` or in `error` | A dialog or failure may need attention | `bin/factory agents read <name>`, then bring it to the operator |
 | An agent on Claude Code is `blocked` on an approval, or on a dialog of Claude Code itself | A command that Claude Code could not check, usually a script given to `sh -c` with an `rm` in it, or a default that the row of `team.tsv` did not settle | Read the terminal, and never answer it. An approval declines by itself after two minutes, and the agent goes on with a script file: it is a signal, not a question for the operator. A dialog that stays is the operator's. [agent-clis.md](agent-clis.md), section 3 |
 | Every agent on Claude Code stops at once, and the terminals show a usage limit | The account reached its limit of the session, or of the week | At the limit of a session the workers resume by themselves at the reset. The orchestrator may not: when its turn ended at the limit, prompt it after the reset to resume from the boards. The week is another matter: [agent-clis.md](agent-clis.md), "Usage limits" |

@@ -296,13 +296,7 @@ func (w *WatchState) Lose(name string) {
 
 // LastResumeSeq returns the highest Seq of any round.resume event in events, or 0 if none.
 func LastResumeSeq(events []board.Event) int64 {
-	var last int64
-	for _, e := range events {
-		if e.Type == "round.resume" && e.Seq > last {
-			last = e.Seq
-		}
-	}
-	return last
+	return watch.LastResumeSeq(events)
 }
 
 // Log updates the resume floor whenever a new round.resume moves the round back to open.
