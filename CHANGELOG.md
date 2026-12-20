@@ -8,6 +8,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Changed
 
+- Round instructions use one assignment per hand-off and one read of the current board, without duplicate context or name lookups. Role, ownership, and pre-hand-off status checks remain required. The plan includes a private, canonical per-agent temporary directory recipe for tool shells. It does not change the running agent CLI's environment.
 - New rounds use Herdr Core through `hc connect`. Each worker has a persistent local terminal. The factory checks the launch before it sends work, reads a screen, or stops a worker. Use `bin/factory agents send` and `bin/factory agents read`. No graphical session is required.
 - `wait` and `serve` follow Core events. A failed watch leaves the board available. Operator alerts use local desktop tools or the bell. A blocking operator question triggers one immediate alert, separate from the later age alert.
 - Finish TUI rounds with their original binary. A round with legacy registrations refuses a binary refresh and keeps its worktrees. Historical reports still work offline. Review product template changes before the next round.

@@ -22,7 +22,9 @@ The state of the round is a log of events, `board/events.jsonl`. Only `bin/facto
 
 Use the round's binary for messages and inspection. It checks the selected Core and the current registration in `state/terminals.json`. A name or an address alone is not proof of ownership. Run `bin/factory agents list` before acting. For `?`, check Core availability, not the worker. A person can watch a verified address with `hc attach --observe <address>` on the same Core. Only the operator decides whether to attach interactively with `hc attach <address>` and dismiss a dialog. Never send keys to approve or dismiss anything.
 
-The orchestrator uses `bin/factory assign` to hand over work. It records the event and sends one prompt unless a wait will deliver it. When a prompt is unconfirmed, check the board and have the recipient check its inbox. The text may already have arrived. Do not resend automatically. Use `bin/factory agents send <name> --text "<instruction>"` for a direct instruction, not to change the board.
+The orchestrator uses `bin/factory assign` once per hand-off, with item-specific pointers in `--text` or `--file`. Do not repeat the role or PLAN.md. The command records the event and sends one prompt unless a wait will deliver it. Send no second work prompt. Read the current item board directly or with `bin/factory show`, not both. Reuse it until the item changes or a handover needs a fresh read. Keep the pre-hand-off `agents list` check, but do not repeat it just to rediscover a name. The binary still verifies ownership on each action.
+
+When a prompt is unconfirmed, check the board and have the recipient check its inbox. The text may already have arrived. Do not resend automatically. Use `bin/factory agents send <name> --text "<instruction>"` for a direct instruction, not to change the board.
 
 You act when:
 
