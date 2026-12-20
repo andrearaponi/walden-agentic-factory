@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-20T20:18:12Z
-last_modified: 2026-12-20T20:18:12Z
+last_modified: 2026-12-20T20:27:54Z
 approved_fingerprint: sha256:eff5361b1b1e86fd222d68aaf1afb6a26a890a4a8501f980e826614d09a7aa7c
 source_design_approved_at: 2026-12-20T20:14:55Z
 source_design_fingerprint: sha256:7960c91009f1aab0f0b046a7f522ad136a122f449b33d72bd6223fac212b7579
@@ -14,7 +14,7 @@ Use the approved design's examples and matrix. No runtime change. Keep the exist
 
 For tasks 1 and 2, add the named top-level Go tests to `internal/setup/review_policy_test.go`. Generate a fresh default round through `Run` in `t.TempDir()` as in `instructions_test.go`. Read each generated file and relevant section separately. Check complete conditions tied to their actions against independent literal clauses, not word lists or copies read from the template. Require each expected section, reject contradictory old directions, and fail on missing files, empty cases or skipped checks. Run the assertions directly in the named tests. Never simulate a model's choices. At review, mutate disposable copies and confirm the specific assertion fails, not just the build.
 
-- [ ] 1. Publish the review, readiness and context rules
+- [x] 1. Publish the review, readiness and context rules
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `NFR1`
   - Design: Review and readiness, Context, Published instructions, Testability Matrix
   - In `assets/factory/roles/reviewer.md` replace repeated introductory advice (3–9), round explanation (17), review and follow-up rules (37–49) and delta rule (53). Keep the read-only boundary, resource locks, shared-state and integration reviews, severity rules and all round 0 checks. In the orchestrator role replace the hand-off and verdict rules (18, 35, 37). Align `assets/factory/PLAN.md` readiness (21), shared team policy and CLI instructions (97, 106). Leave implementer resets unchanged.
@@ -28,7 +28,7 @@ For tasks 1 and 2, add the named top-level Go tests to `internal/setup/review_po
       expect_output: "--- PASS: TestSlimReviewContext ("
       covers: ["R2.AC1", "R2.AC2", "R2.AC3"]
 
-- [ ] 2. Separate product reproduction from standalone diagnostics at startup, hand-off and recovery
+- [x] 2. Separate product reproduction from standalone diagnostics at startup, hand-off and recovery
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `NFR1`
   - Design: Diagnostics and takeover, Published instructions, Testability Matrix
   - Replace the orchestrator's wait, preparation, reproduction, Start and Resume instructions (20, 28, 31, 62, 68), the plan's round goal, kind, hold, item cycle and integration language (11, 36, 82, 111–112, 225), and section 10's blanket reassignment and holder check in `references/running.md` (219–220). Replace the reviewer reproduction paragraph (57) and implementer reproduction instructions (23–25). Keep the resume prompt and verification rules.
