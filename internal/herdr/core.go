@@ -28,6 +28,7 @@ type OpenOptions struct {
 // with that caller. After Subscribe only Next and Close are legal.
 type Session interface {
 	CoreID() string
+	Require(coreID string, methods []string) error
 	List(ctx context.Context, all bool) ([]Terminal, error)
 	Get(ctx context.Context, address string) (Terminal, error)
 	Run(context.Context, RunRequest) (Terminal, error)
@@ -202,17 +203,23 @@ func openSession(ctx context.Context, cmd *exec.Cmd, opts OpenOptions) (Session,
 		s.Close()
 		return nil, ErrIncompatible
 	}
-	if opts.CoreID != "" && s.id != opts.CoreID {
+	if err := s.Require(opts.CoreID, opts.Required); err != nil {
 		s.Close()
-		return nil, ErrWrongCore
-	}
-	for _, method := range opts.Required {
-		if !s.methods[method] {
-			s.Close()
-			return nil, ErrIncompatible
-		}
+		return nil, err
 	}
 	return s, nil
+}
+
+func (s *session) Require(coreID string, methods []string) error {
+	if coreID != "" && s.id != coreID {
+		return ErrWrongCore
+	}
+	for _, method := range methods {
+		if !s.methods[method] {
+			return ErrIncompatible
+		}
+	}
+	return nil
 }
 
 func (s *session) CoreID() string { return s.id }

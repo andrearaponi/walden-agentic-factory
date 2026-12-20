@@ -71,6 +71,34 @@ printf 'private-stderr\n' >&2
 	return c, dir
 }
 
+func TestCoreControlRequiresActionMethods(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // clock-bound
+	defer cancel()
+	hello := strings.Replace(wireHello, `"terminal.run",`, "", 1)
+	ordinary := strings.Replace(wireLive, `"factory.round":"round","factory.launch":"launch"`, "", 1)
+	client, dir := scriptCore(t, resultLine(1, hello), resultLine(2, ordinary))
+	if err := os.WriteFile(filepath.Join(dir, "team.tsv"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HC_TERMINAL_SOCKET", os.Getenv("HC_SOCKET"))
+	t.Setenv("HC_TERMINAL_ID", "t7")
+	t.Setenv(LaunchEnv, "")
+	var link ControlLink
+	defer link.Close()
+	if _, err := link.Identify(ctx, client, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.Open(ctx, client, "other", StartupMethods()); !errors.Is(err, ErrWrongCore) {
+		t.Fatalf("wrong pin: %v", err)
+	}
+	if _, err := link.Open(ctx, client, "core-a", StartupMethods()); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("missing run: %v", err)
+	}
+	if calls, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || strings.Count(string(calls), "\n") != 2 {
+		t.Fatalf("expected only hello and caller get: %s %v", calls, err)
+	}
+}
+
 func TestCoreWireGenerationOne(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // clock-bound
 	defer cancel()
