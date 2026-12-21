@@ -6,6 +6,8 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-21
+
 ### Added
 
 - An [offline comparison protocol](.agents/skills/verify-factory/benchmark.md), a fixed 48-command scratch CLI workload, and synthetic pi and Claude Code session fixtures. The driver records command outcomes, output bytes, Core calls, build identity, and cleanup. The protocol requires interleaved runs and wrapper controls for timing comparisons. It does not measure live model usage or replace application acceptance checks.
