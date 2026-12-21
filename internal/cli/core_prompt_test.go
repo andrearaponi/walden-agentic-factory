@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/cursors"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
@@ -236,6 +237,26 @@ func (f *coreRound) startCoreWait(stdout io.Writer) *running {
 	return w
 }
 
+// Run a reader after the real append and view update have unlocked the log,
+// but before the command can decide whether to prompt.
+type promptBarrier struct {
+	appender
+	after func(board.Event)
+}
+
+func (l promptBarrier) Append(e board.Event, views func(board.Event, *board.State) error) (board.Event, error) {
+	written, err := l.appender.Append(e, views)
+	if err == nil {
+		l.after(written)
+	}
+	return written, err
+}
+
+func beforePrompt(t *testing.T, after func(board.Event)) {
+	testHook = func(c *Context) { c.log = promptBarrier{c.log, after} }
+	t.Cleanup(func() { testHook = nil })
+}
+
 func TestCoreRecipientCursorOrdering(t *testing.T) {
 	t.Run("prompt before wait", func(t *testing.T) {
 		f := asCore(newFixture(t))
@@ -297,6 +318,126 @@ func TestCoreRecipientCursorOrdering(t *testing.T) {
 		w.advance(tick)
 		if got := w.result(); got.code != 0 || !strings.Contains(got.stdout, answeredLine) {
 			t.Fatalf("lost answer: %+v", got)
+		}
+	})
+	// A wait can finish between the durable append and the prompt decision.
+	// Drive both orders, including a late initial snapshot with no clock tick.
+	for _, wake := range []string{"snapshot", "tick"} {
+		for _, first := range []string{"wait", "sender"} {
+			t.Run(wake+"/"+first, func(t *testing.T) {
+				f := asCore(asking(t))
+				f.as(orch)
+				snapshot := make(chan struct{})
+				f.core.Before = func(ctx context.Context, q herdrtest.Request) error {
+					if q.Method == "events.subscribe" {
+						select {
+						case <-snapshot:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+					return nil
+				}
+				w := f.coreWait()
+				wakeWait := func() { close(snapshot) }
+				if wake == "tick" {
+					close(snapshot)
+					w.ticked(1) // the initial snapshot has been processed
+					wakeWait = func() { w.clock.Advance(tick) }
+				}
+				f.as("")
+				beforePrompt(t, func(e board.Event) {
+					w.goesOn()
+					if first == "wait" {
+						wakeWait()
+						w.result() // the wait has also released its running mark
+					}
+				})
+				f.success(answerThree...)
+				if first == "sender" {
+					w.goesOn()
+					wakeWait()
+				}
+				got := w.result()
+				if got.code != 0 || strings.Count(got.stdout, answeredLine) != 1 {
+					t.Fatalf("wait: %+v", got)
+				}
+				if len(f.coreCalls("terminal.send")) != 0 || f.record(orch) != "(no file)" {
+					t.Fatal("sent a prompt for the answer printed by wait")
+				}
+				f.as(orch)
+				if f.success("inbox").stdout != "nothing new\n" || !strings.Contains(f.success("inbox", "--since", "0").stdout, answeredLine) {
+					t.Fatal("answer was repeated or could not be replayed")
+				}
+			})
+		}
+	}
+	t.Run("failed wait still needs the prompt", func(t *testing.T) {
+		f := asCore(asking(t))
+		f.as(orch)
+		w := f.startCoreWait(failedWaitOutput{})
+		w.ticked(1)
+		f.as("")
+		beforePrompt(t, func(e board.Event) {
+			w.goesOn()
+			w.clock.Advance(tick)
+			if got := w.result(); got.code != 1 || !strings.Contains(got.stderr, "cannot print wait events") {
+				t.Fatalf("expected failed wait: %+v", got)
+			}
+		})
+		f.success(answerThree...)
+		if len(f.core.Accepted()) != 1 || f.record(orch) != "6\n" {
+			t.Fatal("lost answer after failed wait")
+		}
+	})
+	t.Run("inbox already past the answer", func(t *testing.T) {
+		f := asCore(asking(t))
+		f.as("")
+		beforePrompt(t, func(e board.Event) {
+			f.put("assistant", "decision", "", map[string]any{"decision": "continue", "by": "assistant"}, "")
+			f.as(orch)
+			got := f.success("inbox")
+			if !strings.Contains(got.stdout, answeredLine) || f.bytesOf(f.cursorFile(orch)) != "7\n" {
+				t.Fatalf("inbox did not advance past the answer: %+v", got)
+			}
+			f.as("")
+		})
+		f.success(answerThree...)
+		if len(f.coreCalls("terminal.send")) != 0 || f.record(orch) != "(no file)" {
+			t.Fatal("sent a prompt for the answer printed by inbox")
+		}
+	})
+	t.Run("invalid cursor is not delivery", func(t *testing.T) {
+		for _, cursor := range []string{"bad\n", "77\n"} {
+			f := asCore(asking(t))
+			f.as("")
+			f.setCursor(orch, cursor)
+			f.success(answerThree...)
+			if len(f.core.Accepted()) != 1 || f.record(orch) != "6\n" {
+				t.Fatalf("lost prompt with cursor %q", cursor)
+			}
+		}
+	})
+	t.Run("only approval consumed before answer", func(t *testing.T) {
+		base, dir := approvable(t)
+		f := asCore(base)
+		f.readRound("design", at(f.head(dir)))
+		f.as(orch)
+		f.success("inbox")
+		f.success("ask", "--approval", "A", "design")
+		f.as("")
+		beforePrompt(t, func(e board.Event) {
+			if e.Type == "approval" {
+				f.as(orch)
+				if got := f.success("inbox"); !strings.Contains(got.stdout, "approval") {
+					t.Fatalf("missing approval: %+v", got)
+				}
+				f.as("")
+			}
+		})
+		f.success("approve", "A", "design")
+		if got := f.record(orch); len(f.core.Accepted()) != 1 || got != fmt.Sprintf("%d\n", f.seq()) {
+			t.Fatalf("expected one prompt for the remaining answer only, record %q", got)
 		}
 	})
 	t.Run("prompt before inbox", func(t *testing.T) {

@@ -77,7 +77,7 @@ Run individual CLI commands inside the isolated scratch round with `exec`:
 
 For worker commands (`item add`, `assign`, `done`, `review submit`, `ask`, `merge request`), pass `--as <role-or-agent>` after `agents up`. `exec` clears ambient Core and TUI selection and worker identity. It sets a private `HC_SESSION` and `HC_SOCKET`. With `--as` it supplies `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `FACTORY_LAUNCH_ID` from the scratch registration in `state/terminals.json`. Without `--as` it runs as the assistant.
 
-For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. `--allow-loopback-otel` clears any ambient `OTEL_SDK_DISABLED` from the caller shell so loopback export runs in environments that export `OTEL_SDK_DISABLED=true`, while still honoring `OTEL_SDK_DISABLED` in `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command. Any non-loopback endpoint in either the environment or `factory.env` is refused. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
+For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. `--allow-loopback-otel` clears any ambient `OTEL_SDK_DISABLED` from the caller shell so loopback export runs in environments that export `OTEL_SDK_DISABLED=true`, while still honoring `OTEL_SDK_DISABLED` in `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command. With `--allow-loopback-otel`, `exec` refuses a non-loopback effective endpoint: the environment wins when set (even when empty), otherwise `factory.env` supplies the value. `doctor` checks `factory.env` independently, even when the environment masks it. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
 
 For a full single-command session that launches, runs `doctor`, drives a built-in scenario or custom script, saves evidence, cleans up on exit, and verifies post-cleanup state, use `session`:
 
@@ -92,7 +92,7 @@ For a full single-command session that launches, runs `doctor`, drives a built-i
 
 ## Evidence
 
-Always pass an `--evidence <dir>` location outside `--scratch`. Do not commit verification evidence into the repository.
+Always pass a fresh `--evidence <dir>` location outside `--scratch`. Never reuse a previous evidence directory: captured board files can be read-only, and a copy failure during evidence capture does not necessarily fail the session. Preserve failed attempts and choose a new directory for the retry. Do not commit verification evidence into the repository.
 
 Proof standards for every run:
 
@@ -124,7 +124,7 @@ Run `cleanup` after failed iterations too so no detached `serve` process or scra
 
 ## Helpers
 
-The skill ships one executable Bash 3.2 script: [scripts/verify-factory.sh](scripts/verify-factory.sh).
+The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (Bash 3.2). For a frozen synthetic workload and repeated baseline/candidate measurements, use [the offline benchmark protocol](benchmark.md) and its executable Python 3.9+ driver [scripts/benchmark.py](scripts/benchmark.py). The benchmark adds no product behavior and makes no live-token or cost claim.
 
 | Subcommand | Purpose | Key flags |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ The skill ships one executable Bash 3.2 script: [scripts/verify-factory.sh](scri
 
 The fake logs method, PID, address and send digest (not prompt text) in `<scratch>/fake-core/calls.jsonl`. It saves terminal records in `state.json` and changes in `events.jsonl` under the same directory. To control a test:
 
-- Create `fake-core/hold.terminal.run` before an `agents add`. Wait for `fake-core/waiting.terminal.run` to prove creation before binding. Remove the hold file to release the reply. Similarly, `hold.events` delays notifications.
+- Create `fake-core/hold.terminal.run` before an `agents add`. Wait for `fake-core/waiting.terminal.run` to prove creation before binding. Remove the hold file to release the reply. For readiness before the team's delayed notification, use `hold.team-events` and wait for `waiting.team-events`; the per-launch readiness stream remains unblocked. `hold.events` delays every subscription and cannot prove that order.
 - Create `fake-core/fail-stream` to end the event connection. Check the warning and the independent board watches, then remove the file before restarting the service.
 
 ## Feature map

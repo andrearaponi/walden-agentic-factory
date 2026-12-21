@@ -22,7 +22,7 @@ Fixes after a review are yours too: the same item, the same rules, then close `f
 
 Investigate only: read code, logs and the attachments of the issue, run tests or a disposable environment, and try to reproduce. Change nothing. Anything that touches real services, the operator's credentials or the operator's running environment needs the operator's OK, through the orchestrator.
 
-End with `bin/factory done <item> --step reproduction --file <record>`: the cause, the evidence, your confidence, and what you could not reproduce.
+Verify the pinned revision before the read-only check. Record check, evidence, outcome or cause, confidence and limits against each full revision. A failed launch is not success; inability to check uses `bin/factory blocked`. End with `bin/factory done <item> --step reproduction --commit <sha> --file <record>` (commits per repository): closes reproduction only, not the item.
 
 ## Maintenance items
 

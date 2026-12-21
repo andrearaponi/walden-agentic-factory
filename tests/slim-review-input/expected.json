@@ -1,0 +1,23 @@
+{
+  "both": [
+    "false durability",
+    "missing warning"
+  ],
+  "warning-repaired": [
+    "false durability"
+  ],
+  "clean": [],
+  "warning-only": [
+    "missing warning"
+  ],
+  "history": [
+    [
+      "false durability",
+      "missing warning"
+    ],
+    [
+      "false durability"
+    ],
+    []
+  ]
+}

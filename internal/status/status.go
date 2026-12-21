@@ -417,19 +417,24 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		}
 	}
 
-	// Paused or stalled-factory Attention line.
-	if data.PausedSince != nil {
-		data.Attention = append(data.Attention, fmt.Sprintf(
-			"the factory is paused since %s: to resume it, see \"Stopping and resuming\" in references/running.md",
-			*data.PausedSince))
-	} else if idle && openItems > 0 {
-		if allBlocking > 0 {
-			data.Attention = append(data.Attention, fmt.Sprintf(
-				"nobody is working and %d blocking question(s) wait on the operator", allBlocking))
+	// Pending and Attention must agree even if close lands during this read.
+	closed := isRoundClosed(f.Dir, snap.State)
+	var fact, advice string
+	switch {
+	case data.PausedSince != nil:
+		fact = "the factory is paused since " + *data.PausedSince
+		advice = `: to resume it, see "Stopping and resuming" in references/running.md`
+	case idle && openItems > 0 && allBlocking > 0:
+		fact = fmt.Sprintf("nobody is working and %d blocking question(s) wait on the operator", allBlocking)
+	case idle && openItems > 0:
+		fact = fmt.Sprintf("nobody is working, %d item(s) are open and nothing waits on the operator", openItems)
+		advice = ": the orchestrator may have stopped, prompt it"
+	}
+	if fact != "" {
+		if closed {
+			data.Attention = append(data.Attention, "round closed: "+fact)
 		} else {
-			data.Attention = append(data.Attention, fmt.Sprintf(
-				"nobody is working, %d item(s) are open and nothing waits on the operator: the orchestrator may have stopped, prompt it",
-				openItems))
+			data.Attention = append(data.Attention, fact+advice)
 		}
 	}
 
@@ -443,7 +448,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant
 	if opts.Audience == "assistant" {
-		pending = buildPendingAssistant(f.Dir, snap.Events, snap.State, now, zone)
+		pending = buildPendingAssistant(closed, snap.Events, snap.State, now, zone)
 	}
 
 	return &Result{

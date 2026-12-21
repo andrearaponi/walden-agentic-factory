@@ -8,7 +8,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 
 - **Outcome:** <one sentence: what is true when the round is over>
 - **Why now:** <what depends on it>
-- **Done for the round:** <for example: every item merged on the base branch; a release candidate published>
+- **Done for the round:** <product items ready or delivered as agreed; standalone diagnostic results accounted for separately>. Pending diagnostics stay outstanding or wait on the operator; their reports are not product readiness.
 - **Release:** <none, or the version, the files that carry it, and the item of the Queue that releases it, with each specification that it revises>. In a round that releases, only the release item writes `CHANGELOG.md`. Every other item writes its changelog line in the Implementation section of its board, and the release item gathers them.
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
@@ -18,7 +18,7 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 An item is **ready** when:
 1. its tasks are complete with Walden evidence, and `walden verify <feature>` and `walden release check <feature>` pass;
 2. its end-to-end proof is green, run through the lock of the resource it uses;
-3. the last review round has no blocker and no major finding, and the reviewer's last `review` or `delta` line names the commit that each worktree is at;
+3. the latest independent code `review` or `delta` has no outstanding blocker or major and its full commit map equals every current head, including unchanged repositories. Check the event when abbreviations are insufficient. An earlier clean verdict, round 0 alone, or any missing or moved head means not ready;
 4. everything is committed locally in its worktrees. Nothing is pushed;
 5. `bin/factory preflight <worktree> <feature>` passes on each of its worktrees: no tracked file names this machine or this factory, and the evidence is the last commit. For a maintenance item, without the feature.
 
@@ -33,7 +33,7 @@ Work the items in this order, and overlap them as "Item cycle" says.
 Kinds:
 - **feature:** a new Walden feature, with the same name in every repository it touches.
 - **revision:** a change to an existing specification. Start at its earliest affected phase, with `walden reconcile`.
-- **reproduce-first:** a bug whose cause is not established. Reproduce it before the specification.
+- **reproduce-first:** ordinary product reproduction goes to specification. A standalone diagnostic instead requires plan authorization naming ID, purpose, repository and full SHA: create a separate worktree and actual branch with `worktree add ... --base <sha>`, register once with `--kind reproduce-first --scope diagnostic-only`, source pointing to authorization, actual worktree and branch, the same `--base <sha>` and no feature. Verify HEAD before dispatch and resolve scope conflicts first. Never repurpose a product item: assigning reproduction changes phase and voids a merge request; complete required work, recheck readiness and request again. Never reopen integrated work.
 - **maintenance:** work that preserves the contract (tests, documentation, tooling). No specification: an implementer, then the reviewer. It has no Walden feature: its name in the Queue is that of its worktree and its branch. In place of the first condition of "ready", the checks of its repository pass and what it built was run.
 
 ## Repositories
@@ -68,6 +68,8 @@ Each agent runs in a persistent terminal on the selected Herdr Core. Check `bin/
 
 Each agent runs in the CLI that the table names, and one team can run on several. Agents change CLI or model only between items.
 
+Reviewer context: omit reset only for consecutive steps on the same item in a known current conversation, even across its owner's fix. A switch, return after another item, or unknown history requires fresh context. Before each control and the single assignment check registration, no open step, and `idle` or `done`. Stop on uncertain readiness or delivery; never interrupt, reset the orchestrator or retry an uncertain prompt. This consolidates existing resets, not a savings claim.
+
 The assistant checks `hc --version`, `hc --skill`, the `herdr-core` skill and each CLI's OSC 7501 support without running a model. Preview with `bin/factory agents up --dry-run`. A shell preview leaves names unchecked. A live check may wake Core. Only after the operator's OK, run `bin/factory agents up`, check the list, and run `bin/factory agents send orchestrator --text "Read PLAN.md and start."` On failure, inspect the saved launch. Do not retry blindly.
 
 The orchestrator uses `bin/factory assign` once per hand-off. It sends the prompt unless the recipient is waiting. If a prompt is unconfirmed, the board event stays available through `bin/factory inbox`. A blocking operator question triggers one local alert. Do not duplicate it. The later age alert is separate.
@@ -79,7 +81,7 @@ The agents and their command lines are in `team.tsv`. The assistant adds and rem
 
 `bin/factory agents up` also starts `bin/factory serve` detached (with telemetry enabled or disabled) to run the stalled-holder, waiting-question, and waiting-merge-request watches, plus telemetry export when enabled. `bin/factory status` shows whether it is running, `bin/factory close` stops it when the round ends, and `bin/factory serve --detach` starts it again after a stop or a machine restart.
 
-**Hold and resume.** The assistant uses `bin/factory agents send orchestrator --text "Hold: finish the current step or pause it."` Wait for handovers and the board hold before using `bin/factory agents remove <name>`. Restore needed rows with `bin/factory agents add <name>`. Check the list and watcher. Then use `bin/factory agents send orchestrator --text "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."`
+**Hold and resume.** The assistant uses `bin/factory agents send orchestrator --text "Hold: finish the current step or pause it."` Wait for handovers and the board hold before using `bin/factory agents remove <name>`. Restore needed rows with `bin/factory agents add <name>`. Check the list and watcher. Then use `bin/factory agents send orchestrator --text "Resume: read PLAN.md and board/STATUS.md, then hand every open item back as your role says."` Recovery follows the orchestrator role's "Hold and resume", not blanket reassignment. In `status --json`, resume requires non-null `paused_since` and outstanding `round.hold`; a prompt or worker PAUSED is insufficient. Never resume an unheld round or restart a closed one. Compare each item and active round step's board, Handover, assignment and closing line with the roster. Preserve registered working holders, including after usage limits: wait without reset or prompt. Completed work is not redispatched; products continue, reported diagnostics need no holder. Keep BLOCKED pending; authorized PAUSED work uses its handover. Investigate uncertain status/delivery via board and inbox. Recovery requires confirmed loss or a free interrupted holder without a closing line or pending delivery; check surviving writers and refresh the board before one assignment. On loss record board, Walden and Git progress before replacement.
 
 ### On Claude Code
 
@@ -94,7 +96,7 @@ For the agents that the table gives to Claude Code. <Delete this part when no ag
 - **No delegation of your own.** No sub-agents and no workflows: the factory is the delegation. Worktrees are made only by `bin/factory worktree`.
 - **No MCP servers** are loaded in your session.
 - **Environment.** <The variables that are set for each agent, or: nothing is set.> They come from the agent's file in `settings/`, which Claude Code reads at start, so `/clear` does not lose them. Never unset or change them.
-- **A fresh context for every new item.** Before assignment, the orchestrator uses `bin/factory agents send <name> --control "/clear"` on the free worker. Check that the worker is ready again. Assign once with pointers in `--text`. Never clear the orchestrator or interrupt a step. Reset the reviewer when it changes items, even on a return to an earlier item. The role and environment survive a reset. A prompt does not.
+- **A fresh context for every new item.** Before assignment, the orchestrator uses `bin/factory agents send <name> --control "/clear"` on the free worker. Check that the worker is ready again. Assign once with pointers in `--text`. Never clear the orchestrator or interrupt a step. For the reviewer apply the shared context rule: `/clear` on switches, returns or unknown history, no reset for consecutive known same-item steps. The role and environment survive a reset. A prompt does not.
 - **Usage.** The assistant can run `bin/factory agents send usage --control "/usage"` on the free usage monitor and `bin/factory agents read usage`. Only the operator dismisses the panel.
 - **The usage limit.** <The account's limits and when each resets: per session, per week.> They are the account's: this factory, the assistant and the operator's own sessions spend the same ones. When the limit of a session is reached, every agent on Claude Code pauses until its reset and Claude Code retries by itself: that is expected. Leave the retry on, and go on after the reset. The orchestrator logs the pause and the resumption. <What happens at the limit of the week.>
 
@@ -103,13 +105,13 @@ For the agents that the table gives to Claude Code. <Delete this part when no ag
 For the agents that the table gives to pi. <Delete this part when no agent runs on it.>
 
 - **The orchestrator's wait.** `bin/factory wait --limit 240` inside the turn, in a loop: nothing is known to call a pi agent again when a background command ends.
-- **A fresh context for every new item.** Use `bin/factory agents send <name> --control "/new"`, then `bin/factory agents send <name> --control "/name <full-name>"`. The role survives a reset but the session name used for costs does not. Check for `idle` or `done` before each command and before the single assignment. Never reset the orchestrator or interrupt a step. Reset the reviewer when it changes items. If an implementer still owns an earlier item in review, record its state with `bin/factory note` and reset between steps after two items or at 60% of its context.
+- **A fresh context for every new item.** Use `bin/factory agents send <name> --control "/new"`, then `bin/factory agents send <name> --control "/name <full-name>"`. The role survives a reset but the session name used for costs does not. Check for `idle` or `done` before each command and before the single assignment. Never reset the orchestrator or interrupt a step. For the reviewer apply the shared context rule: `/new` then `/name <full-name>` with the registered name on switches, returns or unknown history; no reset for consecutive known same-item steps. If an implementer still owns an earlier item in review, record its state with `bin/factory note` and reset between steps after two items or at 60% of its context.
 - **No delegation of your own.** No sub-agents: the factory is the delegation. Worktrees are made only by `bin/factory worktree`.
 
 ## Item cycle
 
 1. **Orchestrator: preparation.** A worktree for each repository of the item (`bin/factory worktree add`), and the item in the log, which makes its board (`bin/factory item add`, once per item: the orchestrator adds the whole Queue when the round starts).
-2. **Reproduction,** for reproduce-first items. Investigation only, nothing changes. Cause, evidence and confidence close the step `reproduction`, before the specification. The reviewer does it when free, otherwise an implementer.
+2. **Reproduction:** assign a free registered reviewer first, otherwise a free eligible implementer; if neither is free leave pending. Read-only, no displacement, self-review or tester substitution. Both holder roles prescribe revision checks, evidence and blocked failures; close only reproduction with their commit-bound record, never the item. Ordinary reproduce-first product items go to specification. Only plan authorization AND matching `diagnostic-only` scope AND a verified result permit reporting once and ending dispatch, not readiness, integration or delivery. At report check existing disposition, otherwise ask once per result: keep or drop, nonblocking, default keep. Drop needs an authorizing decision or answered question; silence never permits it. The open diagnostic protects its worktree. Collect results before waiting and after wake; match item, assignment, holder and full revision, including earlier completions. Report each distinct outcome and hash once; missing or mismatched evidence stays outstanding. Idle warnings alone never reopen diagnostics.
 3. **Spec: Walden specification, one phase at a time.** Requirements, then the design with the testability matrix of the `walden-testability` skill anchored in it, then the tasks, with every proof run once. The spec agent brings a phase to review, commits, closes its step and ends its turn. Walden opens the review of a phase only when the phase before it is approved.
 4. **Reviewer: critical reading (round 0), before the approval and before any code.** Once on the design in review, and once on the tasks in review. Blocker and major findings go back to the spec agent, and the reviewer reads the correction.
 5. **Approval,** by whoever "Delegated approval" names, with `bin/factory approve <item> <phase>`. The requirements are approved when they are in review. A design and a task plan are approved after a round 0 that found no blocker and no major: the command refuses a text that round 0 did not read. Implementation starts when the tasks are approved.
@@ -119,7 +121,7 @@ For the agents that the table gives to pi. <Delete this part when no agent runs 
 
 Phases overlap across items: one item is specified while another is implemented and a third is reviewed.
 
-- **One writer per worktree.** The item's board names who holds it, and an item has one open step at a time.
+- **One writer per worktree.** The item's board names who holds it, and an item has one open step at a time. Read the current board once with `bin/factory show <item>`, which renders from the log rather than trusting a possibly stale file. Reuse that context within the step. Read it again after a handover or an event that changes the item.
 - **An item stays with the same implementer** until it is ready, fixes after review included. The context that implementer built is most of its speed. When an item must change hands, the Handover section of its board is filled first (`bin/factory paused`, or `bin/factory note --section handover`).
 - **Two implementers work on different repositories when they can.** Two heavy suites or builds at once make timing-sensitive tests fail.
 
@@ -175,7 +177,13 @@ A worktree that more than one agent uses, such as an integration worktree, is bu
 - **Walden:** the state comes from the CLI (`walden status`), never from the front matter. Front matter and evidence are not edited by hand. A lesson that belongs to a repository is logged with `walden lesson log`.
 - **Proofs do not change the machine.** A proof that installs a tool pins its version and installs it inside the factory folder.
 - **Times.** `bin/factory` records the time and the author of what it writes. Every time you write yourself, in a document or a log, comes from `date "+%Y-%m-%d %H:%M"`, never from memory.
-- **Temporary files and deletions.** Your temporary files go in `tmp/<your agent name>/` of this folder, never in a folder that your CLI offers for them. You delete only inside that folder and in the worktree you hold, and you list what you are about to delete before you delete it. Never delete anything outside this factory folder.
+- **Temporary files and deletions.** Your temporary files go in `tmp/<your agent name>/` of this folder, never in a folder that your CLI offers. In each shell that creates them, run the private-temp command below from this factory folder, replacing `<your agent name>` with your registered name. Stop if it fails. `TMPDIR` applies only to that shell and its children, not to the running agent CLI. Pass the private path explicitly to tools that ignore it. The 0700 directory protects its contents. The subshell restricts only directory creation, so later commands keep their original umask. You delete only inside that folder and in the worktree you hold. List what you will delete first. Never delete outside this factory folder.
+
+```bash
+# Private temporary files. Run from the factory folder.
+test ! -L tmp && test ! -L 'tmp/<your agent name>' && (umask 077 && mkdir -p 'tmp/<your agent name>') && chmod 700 'tmp/<your agent name>' && private_tmp=$(cd 'tmp/<your agent name>' && pwd -P) && export TMPDIR="$private_tmp"
+```
+
 - **Language:** talk to the operator in <language>. Specifications, code, commits and pull requests follow each repository.
 - **End every step with its command,** which writes the closing line on the item's board: `bin/factory done` (`DONE <item> <phase>`), `bin/factory blocked` (`BLOCKED <item> <reason>`), or `bin/factory paused` (`PAUSED <item> <phase>`) when you were told to hold. The reviewer closes a review with `bin/factory review submit`. A turn that ends without one leaves the step open.
 
@@ -216,7 +224,7 @@ Whoever approves, a design and a task plan are approved after the reviewer's rou
 
 ## Integration and delivery
 
-- **Integration:** <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery, and each merge is recorded with `bin/factory merge done <item>`. Nobody merges there while a command holds a lock in that worktree. Nothing but merges is committed there: a fix or a specification goes to an item. The integration branch is never pushed.
+- **Integration:** count readiness for product items only, and account for standalone diagnostics separately; never merge or deliver them from a report. <as soon as two items are ready, and again every day | when every item is ready>. The ready items are merged in `wt/<repo>/_integration`, in the order of delivery, and each merge is recorded with `bin/factory merge done <item>`. Nobody merges there while a command holds a lock in that worktree. Nothing but merges is committed there: a fix or a specification goes to an item. The integration branch is never pushed.
 - **Checks on the whole,** in the integration worktree: <lint, types, unit tests>, then the build and the end-to-end suite in one call of the lock: `bin/factory lock <resource> -- sh -c '<build> && <end-to-end>'`.
 - **Manual test:** <a disposable environment | the operator's environment, after a backup and only with the operator's go>. The `tester` follows `board/checklist.md`.
 - **Release branch:** made from the integration branch, in a worktree of its own ("Worktrees"). The documentation of the delivery, the fixes of its text and the final evidence are committed there.

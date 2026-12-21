@@ -30,3 +30,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: BlockUntil(1) on a shared clock can return for an unrelated timer. A child PID proves that the process started, not that the parent armed its deadline.
 - Guardrail: Wait for both the child PID and a signal sent after registering the specific timeout. Exercise both orders and give the process a separate cancellation deadline.
 
+### 2026-12-21T09:34:00Z | factory-wait | execute
+- Trigger: On Ubuntu a wait printed an answer before the sender checked the running mark. The same order on the base and the candidate also delivered the prompt.
+- Lesson: A missing wait mark does not distinguish a wait that never ran from one that already consumed the event. The recipient cursor records the difference.
+- Guardrail: Pause the sender after append. Let the wait process the first snapshot or a clock tick on each side of the prompt decision. Assert both the output and the number of terminal submissions, including a failed write and a partially read approval.
+

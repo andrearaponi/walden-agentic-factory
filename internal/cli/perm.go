@@ -48,7 +48,7 @@ func admitsRoles(admitted []string, role string) bool {
 // caller resolves who runs a command and refuses an actor whose role may not
 // run it. The commands of a holder check the holder against the state.
 func (c *Context) caller(command string) error {
-	if err := c.resolveActor(); err != nil {
+	if err := c.resolveActor(command); err != nil {
 		return err
 	}
 	admitted := rolesOf(command)
@@ -93,7 +93,7 @@ func (c *Context) localHelp() string {
 
 // help is the command that lists what the caller may run.
 func (c *Context) help() string {
-	if c.actor == nil && c.resolveActor() != nil {
+	if c.actor == nil && c.resolveActor("") != nil {
 		return "factory --help"
 	}
 	for _, role := range roles {

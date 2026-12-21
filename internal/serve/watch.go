@@ -13,6 +13,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
+	"github.com/andrearaponi/walden-agentic-factory/internal/watch"
 )
 
 const (
@@ -79,18 +80,8 @@ type Alert struct {
 
 // Spell tracks one free spell of a watched agent.
 type Spell struct {
-	Changes  []int64             `json:"changes,omitempty"`
-	Steps    map[int64]time.Time `json:"steps"`
-	Reported map[int64]bool      `json:"reported"`
-}
-
-func (s *Spell) init() {
-	if s.Steps == nil {
-		s.Steps = make(map[int64]time.Time)
-	}
-	if s.Reported == nil {
-		s.Reported = make(map[int64]bool)
-	}
+	Changes []int64 `json:"changes,omitempty"`
+	watch.Stalls
 }
 
 // AgentWatch holds per-agent status and free-spell tracking state.
@@ -107,8 +98,7 @@ type WatchState struct {
 	Agents    map[string]*AgentWatch
 	Questions map[int]bool
 	Merges    map[MergeKey]bool
-	Resumed   int64
-	Floor     time.Time
+	watch.Resume
 }
 
 type watchStateDisk struct {
@@ -179,7 +169,7 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 			return nil, fmt.Errorf("invalid status %q for agent %q", a.Last, name)
 		}
 		if a.Spell != nil {
-			a.Spell.init()
+			a.Spell.Init()
 			for seq := range a.Spell.Steps {
 				if seq <= 0 {
 					return nil, fmt.Errorf("non-positive step seq %d for agent %q", seq, name)
@@ -290,11 +280,9 @@ func (w *WatchState) ObserveMember(name string, m herdr.Member) {
 		return
 	}
 	a := w.agent(name)
-	if !next.Free() {
-		a.Spell = nil
-	} else if a.Spell == nil || !next.SameOccurrence(prev) {
-		a.Spell = &Spell{}
-		a.Spell.init()
+	a.Spell = watch.FreeSpell(a.Spell, prev, next)
+	if a.Spell != nil {
+		a.Spell.Init()
 	}
 	a.Observation, a.seen = &next, true
 }
@@ -308,29 +296,19 @@ func (w *WatchState) Lose(name string) {
 
 // LastResumeSeq returns the highest Seq of any round.resume event in events, or 0 if none.
 func LastResumeSeq(events []board.Event) int64 {
-	var last int64
-	for _, e := range events {
-		if e.Type == "round.resume" && e.Seq > last {
-			last = e.Seq
-		}
-	}
-	return last
+	return watch.LastResumeSeq(events)
 }
 
 // Log updates the resume floor whenever a new round.resume moves the round back to open.
 func (w *WatchState) Log(state *board.State, lastResume int64, now time.Time) {
-	if state == nil || lastResume <= w.Resumed || state.Status != "open" {
+	if !w.Advance(state, lastResume, now) {
 		return
 	}
-	w.Resumed = lastResume
-	w.Floor = now
 	for _, a := range w.Agents {
 		if a == nil || a.Spell == nil {
 			continue
 		}
-		for seq := range a.Spell.Steps {
-			a.Spell.Steps[seq] = now
-		}
+		a.Spell.Restart(now)
 	}
 }
 
@@ -363,36 +341,6 @@ func parseEventTime(s string) time.Time {
 	return t
 }
 
-type heldStep struct {
-	scope string
-	step  *board.Step
-}
-
-func openWorkingSteps(state *board.State, agent string) []heldStep {
-	var out []heldStep
-	add := func(scope string, step *board.Step) {
-		if step != nil && step.Holder == agent && step.Status == "working" {
-			out = append(out, heldStep{scope: scope, step: step})
-		}
-	}
-	for _, item := range state.Items {
-		if item == nil || item.Dropped {
-			continue
-		}
-		add(item.ID, item.Step)
-	}
-	for name, track := range state.RoundSteps {
-		if track == nil {
-			continue
-		}
-		add(name, track.Step)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].step.Seq < out[j].step.Seq
-	})
-	return out
-}
-
 func (w *WatchState) floorTime(t time.Time) time.Time {
 	if !w.Floor.IsZero() && t.Before(w.Floor) {
 		return w.Floor
@@ -407,16 +355,7 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 		return nil, time.Time{}
 	}
 
-	reached := func(start time.Time, limit time.Duration) bool {
-		at := start.Add(limit)
-		if !now.Before(at) {
-			return true
-		}
-		if next.IsZero() || at.Before(next) {
-			next = at
-		}
-		return false
-	}
+	deadlines := watch.Deadlines{Now: now}
 
 	// 1. Stalled holders
 	agentNames := make([]string, 0, len(w.Agents))
@@ -430,11 +369,11 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 		if a == nil || !a.seen || a.Spell == nil {
 			continue
 		}
-		a.Spell.init()
-		steps := openWorkingSteps(state, name)
+		a.Spell.Init()
+		steps := watch.Working(state, name)
 		active := make(map[int64]bool, len(steps))
 		for _, h := range steps {
-			active[h.step.Seq] = true
+			active[h.Seq] = true
 		}
 		for seq := range a.Spell.Steps {
 			if !active[seq] {
@@ -442,26 +381,26 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 			}
 		}
 		for _, h := range steps {
-			start, ok := a.Spell.Steps[h.step.Seq]
+			start, ok := a.Spell.Steps[h.Seq]
 			if !ok || start.IsZero() {
 				start = w.floorTime(now)
-				a.Spell.Steps[h.step.Seq] = start
+				a.Spell.Steps[h.Seq] = start
 			} else {
 				start = w.floorTime(start)
 			}
-			if a.Spell.Reported[h.step.Seq] {
+			if a.Spell.Reported[h.Seq] {
 				continue
 			}
-			if reached(start, cfg.Stall) {
+			if deadlines.Reached(start, cfg.Stall) {
 				mins := int(now.Sub(start) / time.Minute)
 				due = append(due, Alert{
 					Kind:     AlertStall,
 					spell:    a.Spell,
 					Agent:    name,
-					Scope:    h.scope,
-					Step:     h.step.Step,
-					Seq:      h.step.Seq,
-					Assigned: parseEventTime(h.step.At),
+					Scope:    h.Scope,
+					Step:     h.Step.Step,
+					Seq:      h.Seq,
+					Assigned: parseEventTime(h.At),
 					Minutes:  mins,
 				})
 			}
@@ -478,7 +417,7 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 			continue
 		}
 		start := w.floorTime(asked)
-		if reached(start, cfg.QuestionAge) {
+		if deadlines.Reached(start, cfg.QuestionAge) {
 			mins := int(now.Sub(start) / time.Minute)
 			due = append(due, Alert{
 				Kind:     AlertQuestion,
@@ -496,7 +435,7 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 			continue
 		}
 		start := w.floorTime(m.At)
-		if reached(start, cfg.MergeAge) {
+		if deadlines.Reached(start, cfg.MergeAge) {
 			mins := int(now.Sub(start) / time.Minute)
 			due = append(due, Alert{
 				Kind:    AlertMerge,
@@ -508,7 +447,7 @@ func (w *WatchState) Due(state *board.State, openMerges []OpenMerge, cfg WatchTh
 		}
 	}
 
-	return due, next
+	return due, deadlines.Next
 }
 
 // MarkNotified records that alert a has been delivered so it will not repeat.
@@ -516,7 +455,7 @@ func (w *WatchState) MarkNotified(a Alert) {
 	switch a.Kind {
 	case AlertStall:
 		if ag := w.Agents[a.Agent]; ag != nil && ag.Spell != nil {
-			ag.Spell.init()
+			ag.Spell.Init()
 			ag.Spell.Reported[a.Seq] = true
 		}
 	case AlertQuestion:
