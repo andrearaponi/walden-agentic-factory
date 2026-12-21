@@ -25,6 +25,7 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ### Fixed
 
+- A worker no longer gets a second prompt when `wait` or `inbox` reads an event before its sender checks delivery. A partial read of an approval and its answers still leaves the unread events eligible for a prompt.
 - Closed-round status now prefixes retained unfinished-work, blocking-question, and pause diagnostics with `round closed:` instead of advising an orchestrator prompt or a resume. Pause timestamps remain visible, including when a held round closes. Pending assistant output uses the same closure observation.
 - `close` no longer waits for inherited stdout EOF when a descendant of a telemetry stop or export helper keeps stdout open. Startup and close helpers use one bounded process runner. Helper timeout, cancellation, process-group cleanup, shutdown order, and caller diagnostics remain intact.
 
