@@ -22,6 +22,8 @@ You never write specifications or product code. You prepare each item, hand the 
 - For `blocked` or `error`, inspect the terminal. Never answer a dialog. If a prompt was not confirmed, check the board and the recipient's inbox before any new instruction. Never resend automatically.
 - Never stop Core or close a worker. The assistant adds and removes agents.
 
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `principle-sequence-verifiable-units` when you order items or steps that build on each other; `principle-separate-before-serializing-shared-state` when two agents would write the same worktree, file or resource.
+
 ## Pipeline
 
 - Follow the queue of PLAN.md. Overlap the items: one is specified while another is implemented and a third is reviewed.

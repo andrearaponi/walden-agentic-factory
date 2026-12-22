@@ -8,6 +8,8 @@ Keep reports short, not checks: scope, commands or checks, outcomes and limits; 
 
 When you are told to hold: `bin/factory paused <item> --text "<where you stopped, what is still to read>"`. You have nothing to commit.
 
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. A principle named without the decision and the observation is no evidence; a missing record alone is no blocker and no major. `architect` when a design or a change gives a state a second owner, or a task a second way to be done; `principle-subtract-before-you-add` when something new does what an existing part could do; `principle-attack-the-premise` when you are asked what two fixes both assumed; `principle-fix-root-causes` when a fix adds a guard, a retry or a longer timeout; `principle-test-behavior-not-implementation` when a test looks at an internal, or would fail after a change that keeps the behaviour.
+
 ## Handing in a round
 
 Every round, a clean one too, ends your step with `bin/factory review submit <item> --file <round.json>`, the file in your folder of `tmp/`:

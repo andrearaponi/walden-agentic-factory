@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-22T11:20:57Z
-last_modified: 2026-12-22T11:20:57Z
+last_modified: 2026-12-22T12:39:23Z
 approved_fingerprint: sha256:0e1e85df7d595165e60d1302b9bcd70b84653903b08b011dcb8dea6d6cce5565
 source_design_approved_at: 2026-12-22T11:01:42Z
 source_design_fingerprint: sha256:4622de0c4ca2d3fbb077ef61ff47d34ef1212f75be378e70398da45bc942aaab
@@ -17,7 +17,7 @@ The approved design holds the wording: the selection table, the line in a role, 
 - **What a proof cannot see** is read in the code review, with a copy of the upstream texts at commit `41e4009`: whether each row of origin covers every difference, whether a trigger is a decision of its role, and whether a text asks for more than its reader may do.
 - **Before the item is ready,** run `tests/lint.test.sh` once, about one minute: task 3 moves its helpers. The whole suite runs at integration and is the proof of no task here.
 
-- [ ] 1. Ship the eleven texts with their origin
+- [x] 1. Ship the eleven texts with their origin
   - Requirements: `R3.AC2`, `R4.AC1`, `R4.AC2`, `NFR2`, `NFR3`, `C1`, `C4`
   - Design: Selection, The texts, Origin and list by role
   - Add `assets/factory/skills/<name>/SKILL.md` for the eleven names of the selection table, from upstream `pstack/skills/<name>/SKILL.md` at the commit of `C4`. Remove `disable-model-invocation` from each front matter, make the changes to the body that "The texts" lists, and end each text with the section "In the factory". Leave `LICENSE-pstack` as it is.
@@ -51,7 +51,7 @@ The approved design holds the wording: the selection table, the line in a role, 
       expect_output: "--- PASS: TestPrinciplesR4AC2 ("
       covers: ["R4.AC2"]
 
-- [ ] 2. Give each role its entries, and the plan the limits and the record
+- [x] 2. Give each role its entries, and the plan the limits and the record
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R3.AC1`, `R5.AC1`, `R5.AC2`, `NFR1`, `NFR3`, `C2`, `C3`, `C5`
   - Design: Selection, The line in a role, The rule in the plan, Origin and list by role
   - Add the line to the five working roles, before the first section that describes the work: "Pipeline" for orchestrator, "Approvals" for spec, "Per item" for implementer, "Handing in a round" for reviewer, "Rules" for tester. Two lines for each role, the empty one included. The monitor stays as it is.
@@ -97,7 +97,7 @@ The approved design holds the wording: the selection table, the line in a role, 
       expect_output: "--- PASS: TestPrinciplesR5AC2 ("
       covers: ["R5.AC2"]
 
-- [ ] 3. Hold roles, texts, list and origins together in the document check
+- [x] 3. Hold roles, texts, list and origins together in the document check
   - Requirements: `R1.AC4`, `R3.AC3`, `R4.AC3`, `R5.AC3`, `NFR1`, `NFR2`, `C1`, `C3`
   - Design: The check, Testability Matrix (G2)
   - Add the block to `tests/lint.sh`, with the problems and the lines of the design's table. Its check is named "the principles of the roles" when it fails. Python 3.9 standard library inside Bash 3.2. The two existing checks on relative links and on `skills/<name>/SKILL.md` stay as they are, and so do the limits of the roles.
@@ -114,7 +114,7 @@ The approved design holds the wording: the selection table, the line in a role, 
       expect_output: "criterion holds (engineering-principles R5.AC3)"
       covers: ["R1.AC4", "R3.AC3", "R4.AC3", "R5.AC3"]
 
-- [ ] 4. Carry a record of each role to its board, end to end
+- [x] 4. Carry a record of each role to its board, end to end
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC4`, `NFR2`, `C2`
   - Design: The rule in the plan, Verification Plan, Testability Matrix (G3, G4)
   - Extend the walk of `tests/formats.test.sh`: registered workers on the fake Core, the commands of the roles, the real binary. No second round and no new step. Each record is a literal of the test with the five parts and a word of its own, so that a board line can only come from its own command.

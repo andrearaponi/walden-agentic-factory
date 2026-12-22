@@ -1,8 +1,10 @@
 # Borrowed skills
 
-Procedures that someone else wrote and used, adapted to the factory. Each one holds the detail that a role would otherwise carry in its own text.
+Procedures and principles that someone else wrote and used, adapted to the factory. A procedure holds the detail that a role would otherwise carry in its own text. A principle is a short text that helps with one kind of decision.
 
 A role names a skill by its path: `{{FACTORY}}/skills/<name>/SKILL.md`. When your role or `PLAN.md` sends you to one, read that file and follow it. Where a skill and your role disagree, your role and `PLAN.md` win: the skill was written for another way of working.
+
+A role names its principles on one line, `**Principles.**`. Each entry is a name and its trigger, the decision that the text is for. When a decision of yours matches a trigger, read that one text, `{{FACTORY}}/skills/<name>/SKILL.md`, before you settle it. You need not read the others.
 
 Nothing loads these skills by itself. This folder is not one of the places where an agent CLI looks for skills, so none of them is in an agent's list. An agent reads one because its role says so.
 
@@ -21,3 +23,26 @@ Each copy lost `disable-model-invocation` from its front matter. Upstream, these
 | `benchmark-checklist` | `pstack/skills/benchmark-checklist/SKILL.md` | A section "In the factory": it is for a criterion that states a measured number, the measurement runs through a lock, the numbers go in the item's board, and a proof names its threshold and its runs. The pointers to pstack's playbooks are gone. |
 | `technical-writing` | `pstack/skills/technical-writing/SKILL.md` | Its text is unchanged, but for the slash command in its description and the path of `unslop`. The repository's template wins over its shape of a pull request. |
 | `unslop` | `pstack/skills/unslop/SKILL.md` | Nothing. |
+| `architect` | `pstack/skills/architect/SKILL.md` | The slash command in its description is gone. The sentence that sent a large or contested design to `arena` now says to write both shapes down with what each costs, and to name the observation that would decide. A section "In the factory" at the end: the spec agent writes the two shapes in the design and no product code, one of them extends the part that exists, a reviewer compares and writes a finding, and neither edits the product. |
+| `principle-attack-the-premise` | `pstack/skills/principle-attack-the-premise/SKILL.md` | A section "In the factory" at the end: the one who is asked writes the sentence and the check, and the fix stays with its owner. The body is unchanged. |
+| `principle-sequence-verifiable-units` | `pstack/skills/principle-sequence-verifiable-units/SKILL.md` | A section "In the factory" at the end: the orchestrator orders what it hands out, the spec agent orders tasks, and the dependencies in the plan stay. The body is unchanged. |
+| `principle-separate-before-serializing-shared-state` | `pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md` | A section "In the factory" at the end: the orchestrator gives each agent its own worktree, file or folder, the board is written through the factory command, and the lock of an exclusive resource stays. The body is unchanged. |
+| `principle-subtract-before-you-add` | `pstack/skills/principle-subtract-before-you-add/SKILL.md` | A section "In the factory" at the end: the spec agent names what is removed, a reviewer writes a finding, no approved criterion or test goes, and a dependency that needs consent is still asked for. The body is unchanged. |
+| `principle-make-operations-idempotent` | `pstack/skills/principle-make-operations-idempotent/SKILL.md` | A section "In the factory" at the end: the spec agent writes the answers as failure modes, each with its proof, and no product code. The body is unchanged. |
+| `principle-laziness-protocol` | `pstack/skills/principle-laziness-protocol/SKILL.md` | A section "In the factory" at the end: the smallest change still meets every criterion and carries its tests. The body is unchanged. |
+| `principle-fix-root-causes` | `pstack/skills/principle-fix-root-causes/SKILL.md` | A section "In the factory" at the end: the implementer fixes inside the item and notes the same fault outside it on the board, and a reviewer writes findings and changes no product code. The body is unchanged. |
+| `principle-test-behavior-not-implementation` | `pstack/skills/principle-test-behavior-not-implementation/SKILL.md` | A section "In the factory" at the end: an approved proof is not rewritten on this advice, and a reviewer makes the two edits in a clone. The body is unchanged. |
+| `principle-prove-it-works` | `pstack/skills/principle-prove-it-works/SKILL.md` | The sentence on keeping and committing the output of a check is gone. A section "In the factory" at the end: the tester writes what it saw, repairs nothing and commits nothing, and reports a check it cannot run as not run. |
+| `principle-explain-the-number` | `pstack/skills/principle-explain-the-number/SKILL.md` | A section "In the factory" at the end: a measurement runs through the lock of its resource, the tester measures what the checklist asks and says when a number has no explanation, and an eval result is answered from the runs that exist, with no new trial or model. The body is unchanged. |
+
+## Principles by role
+
+The role is the source: its line says when to read each text. This table repeats the names, for the operator's assistant, and the document check of the repository holds the two equal.
+
+| Role | Principles |
+| --- | --- |
+| orchestrator | `principle-sequence-verifiable-units`, `principle-separate-before-serializing-shared-state` |
+| spec | `architect`, `principle-subtract-before-you-add`, `principle-make-operations-idempotent`, `principle-sequence-verifiable-units`, `principle-attack-the-premise` |
+| implementer | `principle-laziness-protocol`, `principle-fix-root-causes`, `principle-test-behavior-not-implementation` |
+| reviewer | `architect`, `principle-subtract-before-you-add`, `principle-attack-the-premise`, `principle-fix-root-causes`, `principle-test-behavior-not-implementation` |
+| tester | `principle-prove-it-works`, `principle-explain-the-number` |
