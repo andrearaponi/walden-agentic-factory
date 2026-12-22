@@ -50,3 +50,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: An approved proof can fix a behavior in its setup that the text of its criterion does not state. Reading the contracts does not find that conflict.
 - Guardrail: When a criterion changes what an existing state reports, apply the change to a scratch clone and run the approved tests before the first review of the requirements. Take a conflict with an approved proof to the operator at once.
 
+### 2026-12-22T19:40:36Z | herdr-observers | requirements
+- Trigger: In the eighth review the impact table named factory-status R6.AC6 for the attention line about nobody working, but not slim-board R3, which had changed the same line for closed rounds. The check then asked for a release in a round where Pending says that no action is needed.
+- Lesson: The impact table was built from the feature that first defined each output. A later feature can own part of the same output, and a criterion can own what a command may write.
+- Guardrail: For each output that a feature changes (a line of status, a report of a wait, a warning, a written file, a JSON key), search the criteria of every specification for that output, open, held and closed rounds included. Do it before the first review of the requirements.
+
