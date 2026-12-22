@@ -218,6 +218,8 @@ func TestSkillDiscoveryR3AC3(t *testing.T) {
 	f.good(t, "c/shadow/good", "good")
 	f.good(t, "c/repo/.agents/skills/a", "a")
 	f.good(t, "c/mods/node_modules/x", "x")
+	// pi takes a SKILL.md of that very name, also on a disk that ignores case.
+	f.put(t, "c/small/one/skill.md", "---\nname: one\ndescription: d\n---\n")
 
 	nothing := []struct{ entry, why string }{
 		{f.path("c/empty"), "it has no skill that pi reaches"},
@@ -230,6 +232,7 @@ func TestSkillDiscoveryR3AC3(t *testing.T) {
 		{f.path("c/shadow"), "~/c/shadow/SKILL.md: it has no description"},
 		{f.path("c/repo"), "it has no skill that pi reaches"},
 		{f.path("c/mods"), "it has no skill that pi reaches"},
+		{f.path("c/small"), "it has no skill that pi reaches"},
 	}
 	for _, c := range nothing {
 		shownEntry := strings.Replace(c.entry, f.home+"/", "~/", 1)
@@ -255,10 +258,25 @@ func TestSkillDiscoveryR3AC3(t *testing.T) {
 		}
 		return strings.Join(all, ", ")
 	}
+	f.good(t, "c/below/good", "below")
+	f.put(t, "c/below/sub/note.md", "---\nname: note\ndescription: d\n---\n")
+	f.put(t, "c/mixed/skill.md", "---\nname: mixed\ndescription: d\n---\n")
+	f.good(t, "c/mixed/two", "two")
+	f.skill(t, "c/q1/s", `"name": one`, "description: d")
+	f.skill(t, "c/q2/s", `"name": two`, "description: d")
 	cases := []struct {
 		label, entries string
 		want           []string
 	}{
+		{"a Markdown file below the top", p("below"), []string{"  skill ~/c/below: below, ~/c/below/good/SKILL.md"}},
+		{"skill.md in small letters is a lone file", p("mixed"), []string{
+			"  skill ~/c/mixed: mixed, ~/c/mixed/skill.md",
+			"  skill ~/c/mixed: two, ~/c/mixed/two/SKILL.md"}},
+		{"names that are not read are not compared", p("q1/s", "q2/s"), []string{
+			"  skill ~/c/q1/s: s, ~/c/q1/s/SKILL.md",
+			"  ! t-pi: not checked: ~/c/q1/s/SKILL.md has a front matter that is not read here",
+			"  skill ~/c/q2/s: s, ~/c/q2/s/SKILL.md",
+			"  ! t-pi: not checked: ~/c/q2/s/SKILL.md has a front matter that is not read here"}},
 		{"a Markdown file", p("top/guide.md"), []string{"  skill ~/c/top/guide.md: guide, ~/c/top/guide.md"}},
 		{"the folder that has it at its top", p("top"), []string{"  skill ~/c/top: guide, ~/c/top/guide.md"}},
 		{"a skill two levels below", p("two"), []string{"  skill ~/c/two: deep, ~/c/two/one/deep/SKILL.md"}},
@@ -284,6 +302,29 @@ func TestSkillDiscoveryR3AC3(t *testing.T) {
 	}
 	for _, c := range cases {
 		wantLines(t, c.label, f.look(t, "pi", c.entries, ""), c.want...)
+	}
+	if got := f.marks(t, f.path("c/small/one"))["skill"]; got != "one: ~/c/small/one/skill.md" {
+		t.Errorf("agents skill on a skill.md in small letters: %q", got)
+	}
+
+	for _, c := range []struct {
+		label, text string
+		loads       bool
+	}{
+		{"a byte order mark", "\ufeff---\nname: x\ndescription: d\n---\n", true},
+		{"lines that end in CR", "---\rname: x\rdescription: d\r---\r", true},
+		{"a list at the top level", "---\nname: x\ndescription: d\nallowed-tools:\n- Read\n- Grep\n---\n", true},
+		{"null", "---\nname: x\ndescription: null\n---\n", false},
+		{"a comment in place of a value", "---\nname: x\ndescription: # to be written\n---\n", false},
+		{"a block with nothing under it", "---\nname: x\ndescription: |\n---\n", false},
+	} {
+		f := newSkillFixture(t)
+		f.put(t, ".agents/skills/x/SKILL.md", c.text)
+		want := "  skill x: x, ~/.agents/skills/x/SKILL.md"
+		if !c.loads {
+			want = "  ! t-pi: pi would load no skill from x: ~/.agents/skills/x/SKILL.md: it has no description"
+		}
+		wantLines(t, c.label, f.look(t, "pi", "x", ""), want)
 	}
 }
 
@@ -396,6 +437,21 @@ func TestSkillDiscoveryR3AC4(t *testing.T) {
 			}
 			wantLines(t, label, f.look(t, "claude", "declared", ""), searched,
 				"  ! t-cc: not checked: ~/.claude/settings.json "+why, skillLine)
+		}
+	})
+
+	t.Run("a name that discovery read in another way", func(t *testing.T) {
+		for label, c := range map[string]struct{ text, entry, name, set string }{
+			"after the bytes that discovery reads": {"---\ndescription: " + strings.Repeat("d", 2300) + "\nname: declared\n---\n", "folder", "declared", "declared"},
+			"after a byte order mark":              {"\ufeff---\nname: declared\ndescription: d\n---\n", "folder", "declared", "declared"},
+			"cut at a quote":                       {"---\nname: kit's\ndescription: d\n---\n", "kit", "kit's", "kit"},
+		} {
+			f := newSkillFixture(t)
+			f.put(t, ".claude/skills/folder/SKILL.md", c.text)
+			f.put(t, ".claude/settings.json", overrides(c.set, "off"))
+			wantLines(t, label, f.look(t, "claude", c.entry, ""), searched,
+				"  skill "+c.entry+": "+c.name+", ~/.claude/skills/folder/SKILL.md",
+				"  ! t-cc: "+c.name+` is hidden from the agent: "`+c.set+`" is off in ~/.claude/settings.json`)
 		}
 	})
 
@@ -642,6 +698,22 @@ func TestSkillDiscoveryR3AC8Pi(t *testing.T) {
 			link(t, f, ".agents/skills/a", ".claude/skills/b")
 		}, []string{"~/.claude/skills", "-../../.claude/skills/b/SKILL.md"},
 			map[string]string{".agents/skills/a": "~/.claude/skills/b/SKILL.md"}},
+		{"read: found nowhere, the base of pi's folder", func(t *testing.T, f *skillFixture) { f.good(t, "checkout/x", "x") },
+			[]string{"-../../checkout/x"}, map[string]string{"checkout/x": "off"}},
+		{"read: found nowhere, the base of ~/.agents", func(t *testing.T, f *skillFixture) { f.good(t, "checkout/x", "x") },
+			[]string{"-../checkout/x"}, map[string]string{"checkout/x": "off"}},
+		{"read: a copy in a lone file below ~/.agents/skills", func(t *testing.T, f *skillFixture) {
+			f.good(t, "checkout/a", "shared")
+			f.put(t, ".agents/skills/sub/note.md", "---\nname: shared\ndescription: d\n---\n")
+		}, []string{"-skills/sub/note.md"}, map[string]string{"checkout/a": "~/.agents/skills/sub/note.md"}},
+		{"read: a lone file at the top of ~/.agents/skills is none", func(t *testing.T, f *skillFixture) {
+			f.good(t, "checkout/a", "shared")
+			f.put(t, ".agents/skills/top.md", "---\nname: shared\ndescription: d\n---\n")
+		}, []string{"-skills/top.md"}, map[string]string{"checkout/a": "no mark"}},
+		{"read: skill.md in small letters is no SKILL.md", func(t *testing.T, f *skillFixture) {
+			f.good(t, "checkout/a", "shared")
+			f.put(t, ".pi/agent/skills/sub/skill.md", "---\nname: shared\ndescription: d\n---\n")
+		}, []string{"-skills/sub"}, map[string]string{"checkout/a": "no mark"}},
 		{"a copy whose name is not read", func(t *testing.T, f *skillFixture) {
 			f.good(t, "checkout/a", "shared")
 			f.skill(t, ".claude/skills/b", `"name": shared`, "description: d")
@@ -674,6 +746,15 @@ func TestSkillDiscoveryR3AC8Pi(t *testing.T) {
 		if got := reports(f.look(t, "pi", f.path("checkout/a"), "")); !slices.Contains(got, "  ! t-pi: not checked: "+piFile+" "+whyNoName) {
 			t.Errorf("preview says %q", got)
 		}
+	})
+
+	t.Run("one line for a row when the settings are not read", func(t *testing.T) {
+		f := newSkillFixture(t)
+		f.good(t, ".agents/skills/a", "a")
+		f.good(t, ".agents/skills/b", "b")
+		f.piSettings(t, "!**/zz")
+		wantLines(t, "two skills", reports(f.look(t, "pi", "a, b", "")),
+			"  ! t-pi: not checked: "+piFile+" "+whyPattern)
 	})
 
 	t.Run("the folder of pi's settings", func(t *testing.T) {
@@ -757,6 +838,33 @@ func TestSkillDiscoveryR3AC8Pi(t *testing.T) {
 			f.pi(t, "listed in package.json "+inside, ".agents/skills/other", "other", "no mark")
 		}
 	}
+	// With no pi.skills pi starts from skills/, so nothing at the top of the
+	// package hides what is there.
+	for _, manifest := range []string{"", `{"name":"acme"}`} {
+		for label, lay := range map[string]func(*skillFixture){
+			"a SKILL.md at the top": func(f *skillFixture) {
+				f.good(t, "src/acme", "top")
+				f.good(t, "src/acme/skills/review", "acme-review")
+			},
+			"a lone file in skills/": func(f *skillFixture) {
+				f.put(t, "src/acme/skills/review.md", "---\nname: acme-review\ndescription: d\n---\n")
+			},
+		} {
+			f := newSkillFixture(t)
+			lay(f)
+			f.good(t, "checkout/r2", "acme-review")
+			if manifest != "" {
+				f.put(t, "src/acme/package.json", manifest)
+			}
+			packages(t, f, map[string]any{"source": "~/src/acme", "skills": []string{"-skills/review/SKILL.md"}})
+			f.pi(t, label, "checkout/r2", "acme-review", whyInPackage)
+		}
+	}
+	// A skill below the folder of the package that no walk of it lists.
+	f = pack(t, "src/acme", "skills", "")
+	f.good(t, "src/acme/.drafts/x", "draft")
+	packages(t, f, map[string]any{"source": "~/src/acme", "skills": []string{}})
+	f.pi(t, "below the folder of a package", "src/acme/.drafts/x", "draft", whyInPackage)
 	for label, c := range map[string]struct{ source, manifest string }{
 		"not found":         {"~/nowhere", ""},
 		"from git":          {"git:github.com/acme/repo", ""},
@@ -849,6 +957,17 @@ func TestSkillDiscoveryR3AC8Claude(t *testing.T) {
 		}
 		f.put(t, ".claude/settings.json", overrides("b", "off"))
 		f.claude(t, "a link with no name", ".agents/skills/a", `~/.claude/skills/b/SKILL.md is the same skill or has its name, and "b" is off in `+claudeSettingsFile)
+
+		f = newSkillFixture(t)
+		f.good(t, "checkout/x", "x")
+		f.put(t, ".claude/commands/deploy.md", "---\nname: x\ndescription: d\n---\n")
+		f.put(t, ".claude/settings.json", overrides("deploy", "off"))
+		f.claude(t, "a command", "checkout/x", `~/.claude/commands/deploy.md is the same skill or has its name, and "deploy" is off in `+claudeSettingsFile)
+
+		f.put(t, ".claude/commands/ship.md", "Ship it.\n")
+		if got := f.marks(t, f.path(".claude/commands/ship.md"))["skill"]; got != "ship: ~/.claude/commands/ship.md" {
+			t.Errorf("the name of a command: %q", got)
+		}
 	})
 
 	t.Run("the folder of Claude Code", func(t *testing.T) {
@@ -879,6 +998,12 @@ func TestSkillDiscoveryR3AC8Claude(t *testing.T) {
 			f.claude(t, value, ".claude/skills/x", notChecked(whyValue))
 		}
 
+		f.put(t, ".claude/settings.json", `{"permissions":{"deny":["Skill"]}}`)
+		f.claude(t, "a rule with no name", ".claude/skills/x", "not checked, "+claudeSettingsFile+" has a permission rule that denies skills")
+		f.good(t, ".agents/skills/z", "z")
+		f.put(t, ".claude/settings.json", `{"skillOverrides":{"z":"hidden"}}`)
+		f.claude(t, "a value for a skill of another folder", ".agents/skills/z", notChecked(whyValue))
+
 		// A front matter that is not read hides a name, here or in a copy.
 		f.good(t, ".claude/skills/b", "shared")
 		f.good(t, "checkout/plain", "shared")
@@ -886,6 +1011,9 @@ func TestSkillDiscoveryR3AC8Claude(t *testing.T) {
 		f.put(t, ".claude/settings.json", overrides("b", "off"))
 		f.claude(t, "plain", "checkout/plain", `~/.claude/skills/b/SKILL.md is the same skill or has its name, and "b" is off in `+claudeSettingsFile)
 		f.claude(t, "the asked name is not read", "checkout/a", notChecked(whyNoName))
+		f.put(t, ".claude/settings.json", overrides("elsewhere", "off"))
+		f.claude(t, "a name that no file here has can be its name", "checkout/a", notChecked(whyNoName))
+		f.put(t, ".claude/settings.json", overrides("b", "off"))
 		f.skill(t, ".claude/skills/b", `"name": shared`, "description: d")
 		f.claude(t, "the name of the copy is not read", "checkout/plain", notChecked(whyNoName))
 	})
@@ -924,7 +1052,9 @@ func TestSkillDiscoveryR3AC8Author(t *testing.T) {
 	}{
 		{"marked", []string{"name: s", "description: d", marked + ": true"}, hidden, "hidden"},
 		{"a quoted value", []string{"name: s", "description: d", marked + `: "true"`}, hidden, "hidden"},
+		{"a comment after the value", []string{"name: s", "description: d", marked + ": true # by the author"}, hidden, "hidden"},
 		{"no mark", []string{"name: s", "description: d"}, "no mark", ""},
+		{"a list at the top level", []string{"name: s", "description: d", "allowed-tools:", "- Read"}, "no mark", ""},
 		{"false", []string{"name: s", "description: d", marked + ": false"}, "no mark", ""},
 		{"a space before the colon", []string{"name: s", "description: d", marked + " : true"}, unread, "a front matter that is not read here"},
 		{"a key in quotes", []string{"name: s", "description: d", `"` + marked + `": true`}, unread, "a front matter that is not read here"},
@@ -955,6 +1085,40 @@ func TestSkillDiscoveryR3AC8Author(t *testing.T) {
 			}
 		}
 	}
+}
+
+// closed takes away the right to read a file, and skips where that does nothing.
+func closed(t *testing.T, file string) {
+	t.Helper()
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(file); err == nil {
+		t.Skip("this user reads every file")
+	}
+}
+
+func TestSkillDiscoveryR3AC8Unreadable(t *testing.T) {
+	f := newSkillFixture(t)
+	closed(t, f.good(t, ".claude/skills/x", "x"))
+	if got := f.marks(t, f.path(".claude/skills/x"))["author"]; got != "not checked, the file cannot be read" {
+		t.Errorf("author: %q", got)
+	}
+	wantLines(t, "claude", reports(f.look(t, "claude", "x", "")),
+		"  ! t-cc: not checked: ~/.claude/skills/x/SKILL.md cannot be read")
+	closed(t, f.good(t, ".agents/skills/p", "p"))
+	wantLines(t, "pi", f.look(t, "pi", "p", ""),
+		"  ! t-pi: pi would load no skill from p: ~/.agents/skills/p/SKILL.md: it cannot be read")
+
+	// A copy that cannot be read may have the name that is off.
+	f = newSkillFixture(t)
+	f.good(t, "checkout/x", "x")
+	closed(t, f.good(t, ".claude/skills/y", "x"))
+	f.put(t, ".claude/settings.json", overrides("y", "off"))
+	f.claude(t, "a copy that cannot be read", "checkout/x", "not checked, "+claudeSettingsFile+" "+whyNoName)
+	closed(t, f.good(t, ".agents/skills/y", "x"))
+	f.piSettings(t, "-skills/y")
+	f.pi(t, "a copy that cannot be read", "checkout/x", "x", whyNoName)
 }
 
 func TestSkillDiscoveryR3AC8Private(t *testing.T) {

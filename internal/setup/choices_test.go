@@ -73,11 +73,13 @@ func TestChoicesR4AC2Plan(t *testing.T) {
 
 	part := choicesPart(t, round)
 	row := oneLine(t, part, "| <technology and version, or skill> |")
-	reviewClauses(t, part, choiceHead, "Write \"none\" in a table with no row.")
+	reviewClauses(t, part, choiceHead, "Write \"none\" in a table with no row.",
+		"What a repository already uses is a fact")
 	cells := strings.Split(strings.Trim(row, "|"), "|")
 	if len(cells) != 6 {
 		t.Fatalf("%d cells in the first table, want six: %s", len(cells), row)
 	}
+	reviewClauses(t, cells[1], "<required, allowed, declined or open>")
 	reviewClauses(t, cells[5], "for a skill: each agent, with the name it sees or the path of the file",
 		"for a way around a mark, the mark and the yes to that way")
 
@@ -337,6 +339,16 @@ func TestChoicesR3AC7(t *testing.T) {
 		"A report is settled when the plan or the board has the yes to that way around that mark.",
 		"When no way is left to give an agent a confirmed skill, hidden or not, ask the operator: do not take the skill out of the row or the plan by yourself.",
 		"Name a settings file that is reported as not checked to the operator.")
+
+	// The steps that propose a skill, preview the team or start an agent lead there.
+	reviewClauses(t, oneLine(t, writingThePlan(t), "Then fill `team.tsv`"),
+		"Settle each entry that the preview reports, and run `bin/factory agents skill <path>...` on every file that an agent gets ([agent-clis.md](agent-clis.md), section 5)",
+		"a silent preview is not enough. Get the operator's explicit OK")
+	reviewClauses(t, oneLine(t, questions(t), "13. **Additional skills per role.**"),
+		"How each CLI gets a skill, and what can hide it from an agent, is in [agent-clis.md](agent-clis.md), section 5.")
+	scaling := guidePart(t, "running.md", "## 4. Scaling the team", "\n## ")
+	reviewClauses(t, oneLine(t, scaling, "Before `add` starts an agent"),
+		"run `bin/factory agents skill <path>...` on every file that it gets ([agent-clis.md](agent-clis.md), section 5).")
 }
 
 func TestChoicesR3AC8(t *testing.T) {
@@ -381,6 +393,8 @@ func TestChoicesR3AC8(t *testing.T) {
 }
 
 func TestChoicesR4AC1(t *testing.T) {
+	reviewClauses(t, oneLine(t, discovery(t), "- **What each item works in.**"),
+		"A technology in use, in its version, is a fact and not a choice: nobody asks whether a Go repository may use Go.")
 	text := questions(t)
 	queue := oneLine(t, text, "6. **The queue.**")
 	reviewClauses(t, queue,

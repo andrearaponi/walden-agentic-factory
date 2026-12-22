@@ -36,8 +36,7 @@ func SkillMarks(w io.Writer, paths []string) error {
 			return err
 		}
 		var found []skillFile
-		own := filepath.Join(abs, "SKILL.md")
-		if info, err := os.Stat(own); err == nil && info.Mode().IsRegular() {
+		if own, ok := ownSkill(abs); ok {
 			found = []skillFile{readSkill(own)}
 		} else if info, err := os.Stat(abs); err == nil && info.Mode().IsRegular() && strings.HasSuffix(abs, ".md") {
 			found = []skillFile{readSkill(abs)}
@@ -59,6 +58,8 @@ func SkillMarks(w io.Writer, paths []string) error {
 		switch {
 		case s.hidden:
 			fmt.Fprintln(w, "  author: hidden by disable-model-invocation in the file")
+		case s.problem == cannotRead:
+			fmt.Fprintln(w, "  author: not checked, the file cannot be read")
 		case s.unread:
 			fmt.Fprintln(w, "  author: not checked, the file has a front matter that is not read here")
 		case s.unclear:
@@ -199,8 +200,8 @@ func packageFolder(dir, source string) string {
 }
 
 // readPackage gives the folders where a package can have skills: its own, and
-// those that pi.skills of its package.json lists. Without that file pi takes
-// the folder skills/, which is below its own.
+// those that pi.skills of its package.json lists. With no list pi takes the
+// folder skills/.
 func readPackage(dir, source string) piPackage {
 	folder := packageFolder(dir, source)
 	if folder == filepath.Join(dir, "git") {
@@ -221,6 +222,11 @@ func readPackage(dir, source string) piPackage {
 	}
 	if err != nil {
 		return piPackage{all: true}
+	}
+	if len(listed) == 0 {
+		// Walked on its own: a SKILL.md or a lone file at the top of the package
+		// would hide what is there.
+		p.roots = append(p.roots, filepath.Join(folder, "skills"))
 	}
 	for _, e := range listed {
 		if e == "" || strings.ContainsAny(e[:1], "!+-") || strings.ContainsAny(e, "*?[]{}()") {
@@ -251,8 +257,7 @@ func piFinds(p string, agents bool) (files []string) {
 		}
 		above[real] = true
 		defer delete(above, real)
-		own := filepath.Join(dir, "SKILL.md")
-		if info, err := os.Stat(own); err == nil && info.Mode().IsRegular() {
+		if own, ok := ownSkill(dir); ok {
 			files = append(files, own)
 			return
 		}

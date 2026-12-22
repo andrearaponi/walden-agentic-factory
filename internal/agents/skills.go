@@ -29,6 +29,8 @@ type skillFile struct {
 	problem string // why pi loads nothing from it
 }
 
+const cannotRead = "it cannot be read"
+
 // skillEntry is one entry of the skills column with the path that the CLI gets for it.
 type skillEntry struct{ entry, path string }
 
@@ -104,7 +106,7 @@ func readSkill(file string) skillFile {
 	s.name = s.folder
 	raw, err := os.ReadFile(file)
 	if err != nil {
-		s.problem = "it cannot be read"
+		s.problem, s.unread = cannotRead, true
 		return s
 	}
 	head, ok := frontHead(string(raw))
@@ -131,7 +133,7 @@ func piSkills(p string) (found []skillFile, why string) {
 	info, err := os.Stat(p)
 	switch {
 	case err != nil:
-		return nil, "it cannot be read"
+		return nil, cannotRead
 	case !info.IsDir() && !strings.HasSuffix(p, ".md"):
 		return nil, "it is not a Markdown file"
 	case !info.IsDir():
@@ -156,8 +158,7 @@ func piSkills(p string) (found []skillFile, why string) {
 				why = file + ": " + s.problem
 			}
 		}
-		own := filepath.Join(dir, "SKILL.md")
-		if info, err := os.Stat(own); err == nil && info.Mode().IsRegular() {
+		if own, ok := ownSkill(dir); ok {
 			take(own)
 			return
 		}
@@ -185,6 +186,18 @@ func piSkills(p string) (found []skillFile, why string) {
 		why = "it has no skill that pi reaches"
 	}
 	return nil, why
+}
+
+// ownSkill gives the SKILL.md of a folder. pi compares the name as it is
+// written, also on a disk that ignores case.
+func ownSkill(dir string) (string, bool) {
+	entries, _ := os.ReadDir(dir)
+	if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "SKILL.md" }) {
+		return "", false
+	}
+	file := filepath.Join(dir, "SKILL.md")
+	info, err := os.Stat(file)
+	return file, err == nil && info.Mode().IsRegular()
 }
 
 func realPath(p string) string {
@@ -278,6 +291,8 @@ func previewSkills(w io.Writer, p launchPlan) {
 			warn("%s is hidden from the agent: disable-model-invocation in %s", shown(s.name), shown(s.path))
 		}
 		switch {
+		case s.problem == cannotRead:
+			warn("not checked: %s cannot be read", shown(s.path))
 		case s.unread:
 			warn("not checked: %s has a front matter that is not read here", shown(s.path))
 		case s.unclear:
@@ -351,10 +366,13 @@ func previewClaude(w io.Writer, p launchPlan, line func(string, skillFile), mark
 			file = filepath.Join(file, "SKILL.md")
 		}
 		s := readSkill(file)
-		s.name = e.entry // the name under which discovery found it
+		if s.other != "" || s.unread {
+			s.name = e.entry // a command, or a name that was not read
+		}
 		line(e.entry, s)
 		marks(s)
-		for _, n := range uniq(s.name, s.folder, s.other) {
+		// Discovery can have found it under another name than the one read here.
+		for _, n := range uniq(e.entry, s.name, s.folder, s.other) {
 			// The row's own value wins over that of the searched folder.
 			value, from := p.overrides[n], shown(p.overridesFrom)
 			if _, own := p.overrides[n]; !own {
