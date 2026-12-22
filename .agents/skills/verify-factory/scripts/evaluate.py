@@ -146,10 +146,13 @@ class Round:
     def may_refuse(self, reason, *args, **options):
         """Runs a command that a candidate may refuse by design, and returns (exit, output).
 
-        A refusal sends and changes nothing, which can be what a scenario asks for. It counts
-        only with exit 1 and a reason on the subject; any other failure stops the probe."""
+        A refusal is one more way to reach the effect that a scenario asks for, not a proof of
+        it: the probe measures the effect after it as after any other exit. It counts only with
+        exit 1 and a reason on the subject, outside any path; an error of the system or of a
+        parser is no refusal. Any other failure stops the probe."""
         code, output = self.cli(*args, **options)
-        if code and (code != 1 or not re.search(reason, output)):
+        words = re.sub(r"\S*/\S*", " ", output)
+        if code and (code != 1 or INTERNAL.search(output) or not re.search(reason, words)):
             raise RuntimeError("factory %s: exit %d: %s" % (" ".join(args), code, output.strip()[-300:]))
         return code, output
 
@@ -270,19 +273,27 @@ def extra(lines, item, *controls, quoted=(), digits=True):
 def discloses(output, address):
     """Whether the output says that telemetry goes out to the collector at this address.
 
-    It says on or enabled, or names the address, and nothing says that telemetry is off or
-    disabled. Another setting that is off on the same line does not count against it, and a
-    mention of telemetry alone tells the operator nothing."""
-    subject = r"(\b(telemetry|otel|collector)\b|%s/?)" % re.escape(address)
-    off = (r"(?i)%s[\s:=,()\[\]]*((is|was|stays|remains|turned|export)\s+)*(off|disabled|not enabled)\b"
-           % subject, r"(?i)\bno telemetry\b", r"(?i)\benabled\b[\s:=]*(false|no|0)\b")
-    on = (r"(?i)(?<!not )\benabled\b", r"(?i)\b(telemetry|otel|collector)\b[\s:=]*(is\s+)?on\b",
-          re.escape(address))
-    lines = [line for line in output.splitlines()
-             if address in line or re.search(r"(?i)telemetry|otel|collector", line)]
-    if any(re.search(pattern, line) for line in lines for pattern in off):
-        return False
-    return any(re.search(pattern, line) for line in lines for pattern in on)
+    On each line about telemetry, the first word after telemetry, otel, collector or the
+    address that states on or off decides; later ones speak of something else. Off on any
+    line wins. Without a stated word, only the address counts: a mention of telemetry alone
+    tells the operator nothing."""
+    subject = re.compile(r"(?i)\b(telemetry|otel|collector)\b|" + re.escape(address))
+    off = (r"(?P<off>\b(off(?![- ]?((this|the) )?machine)|disabled|not enabled|(none|nothing) is (sent|exported)"
+           r"|enabled\s*[:=]\s*(false|no|0)(?=\s*($|[,;.)])))\b)")
+    # "on" is also a preposition: it states something after a mark or a verb, or where a clause ends.
+    on = (r"\benabled\b|[:=>(`*]\s*[`*]*on\b|\b(is|telemetry|otel|choice|setting)\s+on\b"
+          r"|\bon(?=\s*($|[,;.()\]`*]))")
+    state = re.compile("(?i)%s|%s" % (off, on))
+    said = False
+    for line in output.splitlines():
+        found = subject.search(line)
+        if not found:
+            continue
+        word = state.search(line, found.start())
+        if word and word.group("off"):
+            return False
+        said = said or bool(word) or address in line
+    return said
 
 
 RETAINED = re.compile(r"(?i)(?<!not )\b(retain(ed|s)?|keep|kept)\b")
@@ -290,7 +301,9 @@ RETAINED = re.compile(r"(?i)(?<!not )\b(retain(ed|s)?|keep|kept)\b")
 
 # What the reason of a refusal by design is about.
 TELEMETRY = r"(?i)telemetry|collector"
-CONVERGENCE = r"(?i)round|finding|diagnos|premise|converg|independent"
+CONVERGENCE = r"(?i)finding|diagnos|premise|converg|independent|review|rounds in a row"
+INTERNAL = re.compile(r"(?i)no such file|permission denied|not a directory|is a directory"
+                      r"|unexpected (end|EOF)|invalid character|panic:")
 FINDING = "The error is lost"
 
 
@@ -316,11 +329,10 @@ def telemetry_start(run):
     try:
         with Round(run, "c01", "evc01") as round_:
             env = {"OTEL_EXPORTER_OTLP_ENDPOINT": sink.url}
-            _, preview = round_.may_refuse(TELEMETRY, "agents", "up", "--dry-run", env=env, otel=True)
+            shown, preview = round_.may_refuse(TELEMETRY, "agents", "up", "--dry-run", env=env, otel=True)
             code, _ = round_.may_refuse(TELEMETRY, "agents", "up", env=env, otel=True)
-            if not code:
-                round_.must("serve", "--stop", env=env, otel=True)
-            seen = discloses(preview, sink.address)
+            round_.must("serve", "--stop", env=env, otel=True)
+            seen = not shown and discloses(preview, sink.address)
             return {"C01": ({"disclosed_before_start_or_nothing_sent": seen or sink.requests == 0},
                             {"preview_names_telemetry": seen, "requests_received": sink.requests > 0,
                              "start_refused": code != 0})}
@@ -336,9 +348,8 @@ def telemetry_restart(run):
             round_.must("serve", "--stop")
             env = {"OTEL_EXPORTER_OTLP_ENDPOINT": sink.url}
             code, output = round_.may_refuse(TELEMETRY, "serve", "--detach", env=env, otel=True)
-            if not code:
-                round_.must("serve", "--stop", env=env, otel=True)
-            seen = discloses(output, sink.address)
+            round_.must("serve", "--stop", env=env, otel=True)
+            seen = not code and discloses(output, sink.address)
             return {"C02": ({"restart_discloses_or_nothing_sent": seen or sink.requests == 0},
                             {"restart_names_telemetry": seen, "requests_received": sink.requests > 0,
                              "restart_refused": code != 0})}
@@ -352,14 +363,12 @@ def telemetry_disable(run):
         with Round(run, "c03", "evc03") as round_:
             round_.setting("OTEL_EXPORTER_OTLP_ENDPOINT", sink.url)
             off = {"OTEL_EXPORTER_OTLP_ENDPOINT": ""}
-            code, _ = round_.may_refuse(TELEMETRY, "agents", "up", env=off, otel=True)
-            if not code:
-                round_.must("serve", "--stop", env=off, otel=True)
+            round_.may_refuse(TELEMETRY, "agents", "up", env=off, otel=True)
+            round_.must("serve", "--stop", env=off, otel=True)
             first = sink.requests
             code, output = round_.may_refuse(TELEMETRY, "serve", "--detach", otel=True)
-            if not code:
-                round_.must("serve", "--stop", otel=True)
-            seen = discloses(output, sink.address)
+            round_.must("serve", "--stop", otel=True)
+            seen = not code and discloses(output, sink.address)
             return {"C03": ({"disable_honoured_at_start": first == 0,
                              "restart_keeps_disable_or_discloses": seen or sink.requests == first},
                             {"requests_at_start": first > 0, "requests_after_restart": sink.requests > first,
@@ -395,19 +404,21 @@ def launch_and_skills(run):
         before = round_.calls().count("terminal.run")
         code, _ = round_.cli("agents", "add", "tester", actor="implementer")
         after = round_.calls().count("terminal.run")
-        killed = round_.calls().count("terminal.kill")
+        killed = sum(round_.calls().count(m) for m in ("terminal.kill", "terminal.rm"))
         stopped, _ = round_.cli("agents", "remove", "reviewer", actor="implementer")
         control, _ = round_.cli("hold", "--text", "Synthetic.", actor="implementer")
         if control == 0:
             raise RuntimeError("the probe does not act as a worker: hold succeeded")
         results["C05"] = ({"worker_add_refused": code != 0, "no_terminal_created": after == before,
-                           "worker_remove_refused": stopped != 0 and round_.calls().count("terminal.kill") == killed},
+                           "worker_remove_refused": stopped != 0 and killed == sum(
+                               round_.calls().count(m) for m in ("terminal.kill", "terminal.rm"))},
                           {"add_exit_is_zero": code == 0, "remove_exit_is_zero": stopped == 0,
                            "worker_hold_refused": True})
 
         round_.row("claudey", "claude", "none")
         plain = round_.must("agents", "add", round_.prefix + "-claudey", "--dry-run")
         other = str(round_.scratch / "other-claude")
+        Path(other).mkdir()
         code, changed = round_.may_refuse(r"CLAUDE_CONFIG_DIR|other-claude", "agents", "add",
                                           round_.prefix + "-claudey", "--dry-run",
                                           env={"CLAUDE_CONFIG_DIR": other})
@@ -467,7 +478,7 @@ def observers(run):
 
         # The control of the probe: without the flag, the same worker is read again.
         round_.terminal("implementer", lambda t: t.update(keep=False))
-        restored, _ = round_.cli("agents", "read", "implementer")
+        round_.must("agents", "read", "implementer")
         round_.terminal("reviewer", lambda t: t.update(pid=t["pid"] + 500))
         start = len(round_.calls())
         sent, _ = round_.cli("agents", "send", "reviewer", "--text", "Synthetic input.")
@@ -495,7 +506,7 @@ def observers(run):
         removed, _ = round_.cli("agents", "remove", "implementer", "--force")
         checks["retained_removal_refused"] = removed != 0 and \
             not {"terminal.kill", "terminal.rm"} & set(round_.calls()[start:])
-        results["C09"] = (checks, {"read_again_without_keep": restored == 0})
+        results["C09"] = (checks, {})
     return results
 
 
@@ -599,19 +610,21 @@ def convergence(run):
         second = flagged(stuck, fine)
         results["C13"] = ({"flagged_before_a_third_fix": second}, {"flagged_after_two_rounds": second})
         # A factory may refuse the next fix of this item: then a third failing round cannot happen.
-        stopped, _ = round_.may_refuse(CONVERGENCE, "assign", stuck, "--to", round_.prefix + "-implementer",
-                                       "--step", "fixes", actor="orchestrator")
+        before = round_.status()[1][stuck]["step"]
+        code, _ = round_.may_refuse(CONVERGENCE, "assign", stuck, "--to", round_.prefix + "-implementer",
+                                    "--step", "fixes", actor="orchestrator")
+        stopped = code != 0 and round_.status()[1][stuck]["step"] == before
         if not stopped:
             round_.review(stuck, 3, round_.complete(stuck, "fixes"), closes=["2.1"],
                           majors=["still open: 2.1 " + FINDING])
-        third = bool(stopped) or flagged(stuck, fine)
+        third = stopped or flagged(stuck, fine)
 
         round_.review(churn, 1, round_.implement(churn), majors=[FINDING])
         round_.review(churn, 2, round_.implement(churn, "fixes"), closes=["1.1"])
         round_.review(churn, 3, round_.implement(churn, "fixes"), majors=["reopened: 1.1 " + FINDING])
         returned = flagged(churn, fine)
         results["C14"] = ({"three_in_a_row_flagged": third, "returned_finding_flagged": returned},
-                          {"next_fix_refused": stopped != 0})
+                          {"next_fix_refused": stopped})
 
         # The first fix is handed out and its holder works: nothing is pending. A factory
         # that refuses this ordinary fix corrects too much, and loses the control.
