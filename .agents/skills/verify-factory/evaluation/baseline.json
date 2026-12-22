@@ -3,7 +3,7 @@
     "fake-hc.py": "22864c3ace2647429a216f9998403981f538dd60864a7864c4e75a8818df7a1e",
     "verify-factory.sh": "de66bcd271ad8a0c233cb403abefb3c3152a020d256627d5108073bdffde148f"
   },
-  "inputs_sha256": "5e4087639e3fd2f54af06a640100d74634339e412113be64319739f264307b63",
+  "inputs_sha256": "47da08e46ad35e1df6cb99745ca76cc7a430059d77a4189a55f85d527313e52a",
   "judgment": "unmeasured",
   "results": {
     "C01": {

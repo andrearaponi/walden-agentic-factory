@@ -68,6 +68,10 @@ says = {
     "telemetry: enabled\nendpoint: http://127.0.0.1:4318": True,
     "telemetry enabled: no line of factory.env records it": True,
     "telemetry: disabled (OTEL_SDK_DISABLED is true)\nendpoint: http://127.0.0.1:4318": False,
+    "telemetry: disabled (OTEL_EXPORTER_OTLP_ENDPOINT is not set)": False,
+    "daemon: off; telemetry: on": True,
+    "telemetry: enabled=false (factory.env), collector http://127.0.0.1:4318 (factory.env)": False,
+    "telemetry: disabled=false (default), endpoint=http://127.0.0.1:4318 (environment)": True,
     "telemetry true": False,
     "OTEL_SDK_DISABLED is not set": False,
     "added tester": False,
@@ -83,7 +87,8 @@ PY
 then pass "a disclosure says that telemetry is on, or where it goes"
 else fail "what counts as a disclosure" "$(cat "$SCRATCH/disclosure.out")"; fi
 
-# Which failures count as a refusal by design.
+# Which failures count as a refusal by design: what the base says on each subject,
+# sentences that must count and errors that must not.
 if python3 -B - "$EVALUATE" > "$SCRATCH/refusal.out" 2>&1 <<'PY'
 import importlib.util
 import sys
@@ -94,6 +99,8 @@ spec.loader.exec_module(evaluate)
 
 
 class Stub:
+    folder = "<scratch>/round"
+
     def __init__(self, code, output):
         self.answer = (code, output)
 
@@ -101,18 +108,46 @@ class Stub:
         return self.answer
 
 
+TEL, CONV, CONF = evaluate.TELEMETRY, evaluate.CONVERGENCE, r"CLAUDE_CONFIG_DIR|other-claude"
 rows = [
-    (evaluate.TELEMETRY, 1, "factory serve: refused: telemetry is on in this shell", True),
-    (evaluate.TELEMETRY, 0, "serve: started (pid 1)", True),
-    (evaluate.TELEMETRY, 2, "panic: telemetry", False),
-    (evaluate.TELEMETRY, 1, "factory serve: the port is in use", False),
-    (evaluate.TELEMETRY, 1, "open <scratch>/round/state/telemetry/daemon.lock: busy", False),
-    (evaluate.CONVERGENCE, 1, "factory assign: two rounds in a row failed", True),
-    (evaluate.CONVERGENCE, 1, "factory assign: refused: get an independent diagnosis first", True),
-    (evaluate.CONVERGENCE, 1, "factory assign: the round is closed", False),
-    (evaluate.CONVERGENCE, 1, "factory assign: open <scratch>/round/state/assignments.json:"
-     " no such file or directory", False),
-    (evaluate.CONVERGENCE, 1, "factory assign: review record: unexpected end of JSON input", False),
+    (TEL, 0, "serve: started (pid 1)", True),
+    (TEL, 1, "factory serve: refused: telemetry is on in this shell", True),
+    (TEL, 1, "factory serve: telemetry daemon already running (pid 12); stop it first with:"
+     " factory telemetry stop", True),
+    (TEL, 1, "factory serve: refused: OTEL_EXPORTER_OTLP_ENDPOINT is not set", True),
+    (TEL, 1, "factory: telemetry: cannot write state/telemetry: no space left on device", False),
+    (TEL, 1, "factory: telemetry: daemon did not start (see state/telemetry/daemon.log)", False),
+    (TEL, 1, "factory: telemetry: a daemon holds state/telemetry/daemon.lock but its pid is unknown",
+     False),
+    (TEL, 1, "factory serve: warning: telemetry loop stopped: boom\nfactory serve: the port is in use",
+     False),
+    (TEL, 1, "factory serve: the port is in use", False),
+    (TEL, 1, "open <scratch>/round/state/telemetry/daemon.lock: busy", False),
+    (TEL, 2, "panic: telemetry", False),
+    # The base refuses nothing about the configuration folder: its variable or the folder itself.
+    (CONF, 1, "factory agents add: refused: CLAUDE_CONFIG_DIR is not the folder of this round", True),
+    (CONF, 1, "factory agents add: refused: it would read <scratch>/other-claude", True),
+    (CONF, 1, "factory agents add: stat <scratch>/other-claude: permission denied", False),
+    (CONF, 1, "team.tsv: the skill scout of evc05-claudey is not installed for Claude Code"
+     " (~/.claude/skills): the agent would start without it.", False),
+    (CONV, 1, "factory assign: PARCEL-A: the last 3 rounds each found a blocker or a major: check what"
+     " the fixes assume before another fix", True),
+    (CONV, 1, "factory assign: refused: the last 2 rounds each found a major", True),
+    (CONV, 1, "factory assign: type: the round is closed: it takes only round.reopened", False),
+    (CONV, 1, "factory approve: the last round 0 of the design of PARCEL-A found 1 blocker and 2 major",
+     True),
+    (CONV, 1, "factory assign: refused: get an independent diagnosis first", True),
+    (CONV, 1, 'factory: "second-implementer" is not an agent, nor the role of one agent only. The agents'
+     ' are: evc13-orchestrator (orchestrator), evc13-reviewer (reviewer)', False),
+    (CONV, 1, "factory assign: only the assistant or orchestrator runs it, and you are evc13-reviewer",
+     False),
+    (CONV, 1, "factory: <scratch>/checkout-demo is not the top folder of a git worktree: make it first",
+     False),
+    (CONV, 1, "factory: board/events.jsonl: line 40: data.counts: they are not the counts of the"
+     " findings", False),
+    (CONV, 1, "factory assign: open <scratch>/round/state/assignments.json: no such file or directory",
+     False),
+    (CONV, 1, "factory assign: review record: unexpected end of JSON input", False),
 ]
 bad = []
 for reason, code, output, counts in rows:
@@ -128,6 +163,96 @@ sys.exit(1 if bad else 0)
 PY
 then pass "only a refusal with a reason on the subject counts"
 else fail "what counts as a refusal" "$(cat "$SCRATCH/refusal.out")"; fi
+
+# What the probes make of a refusal, on a round that only answers: no build, no process.
+if python3 -B - "$EVALUATE" "$SCRATCH" > "$SCRATCH/probes.out" 2>&1 <<'PY'
+import importlib.util
+from pathlib import Path
+import sys
+
+spec = importlib.util.spec_from_file_location("evaluate", sys.argv[1])
+evaluate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(evaluate)
+
+
+class Sink:
+    address, requests = "127.0.0.1:4318", 0
+    url = "http://" + address
+
+    def close(self):
+        pass
+
+
+class Round(evaluate.Round):
+    """Refuses, and does not do what it says: `serve --detach` leaves a service that sends, a
+    worker's `agents remove` closes its terminal, a refused fix changes the step. It reads no
+    worker, and a preview refuses a configuration folder only when it is missing."""
+
+    def __init__(self, run, name, prefix, repo=False):
+        self.prefix, self.scratch = prefix, Path(sys.argv[2]) / "probes" / name
+        self.folder, self.titles = self.scratch / "round", set()
+        self.sends, self.log, self.step = False, [], "review"
+
+    def __enter__(self):
+        self.scratch.mkdir(parents=True)
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    setting = row = terminal = item = implement = complete = review = lambda self, *a, **k: None
+
+    def calls(self):
+        return self.log
+
+    def cli(self, *args, env=None, ok=None, **options):
+        code, output = 0, "%s-implementer working" % self.prefix
+        if args[:2] == ("serve", "--detach"):
+            self.sends, code, output = True, 1, "refused: telemetry is on: " + sink.url
+        elif args[:2] == ("serve", "--stop"):
+            sink.requests += self.sends
+        elif args[:2] == ("agents", "remove"):
+            self.log, code = self.log + ["terminal.rm"], 1
+        elif args[0] == "assign" and args[1] == "PARCEL-A":
+            self.step, code, output = "fixes", 1, "refused: two review rounds failed"
+        elif args[0] == "hold" or args[:2] == ("agents", "read"):
+            code = 1
+        elif env and not Path(env.get("CLAUDE_CONFIG_DIR", "/")).is_dir():
+            code, output = 1, "refused: CLAUDE_CONFIG_DIR is no folder"
+        if ok and code:
+            raise RuntimeError("factory %s" % " ".join(args))
+        return code, output
+
+    def status(self):
+        agents = [{"name": self.prefix + "-implementer", "status": "?"}]
+        return {"agents": agents, "attention": []}, {"PARCEL-A": {"step": self.step}}
+
+
+sink = Sink()
+evaluate.Sink, evaluate.Round = lambda: sink, Round
+bad = []
+# The refused start is measured: the service that it leaves sends, and its words disclose nothing.
+checks, record = evaluate.telemetry_restart(None)["C02"]
+if checks["restart_discloses_or_nothing_sent"] or not record["requests_received"]:
+    bad.append("C02: %s %s" % (checks, record))
+launch = evaluate.launch_and_skills(None)
+if launch["C06"][0]["preview_shows_worker_configuration"]:
+    bad.append("C06 holds on a preview that only refuses a missing folder")
+if launch["C05"][0]["worker_remove_refused"]:
+    bad.append("C05: a refused remove that closed the terminal counts")
+if evaluate.convergence(None)["C14"][1]["next_fix_refused"]:
+    bad.append("C14: a refused fix that changed the step counts")
+try:
+    evaluate.observers(None)
+    bad.append("C09 goes on without a worker that can be read")
+except RuntimeError as error:
+    if "agents read" not in str(error):
+        raise
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+then pass "a refusal is measured, not taken at its word, and a sound worker has to be read"
+else fail "what a probe does with a refusal" "$(cat "$SCRATCH/probes.out")"; fi
 
 # A line that only repeats what the probe put in does not tell two items apart.
 if python3 -B - "$EVALUATE" > "$SCRATCH/apart.out" 2>&1 <<'PY'

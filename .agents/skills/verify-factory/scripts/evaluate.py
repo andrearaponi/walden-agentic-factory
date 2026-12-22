@@ -148,10 +148,11 @@ class Round:
 
         A refusal is one more way to reach the effect that a scenario asks for, not a proof of
         it: the probe measures the effect after it as after any other exit. It counts only with
-        exit 1 and a reason on the subject, outside any path; an error of the system or of a
-        parser is no refusal. Any other failure stops the probe."""
+        exit 1 and a reason on the subject, outside the paths of the round and outside warnings;
+        a failure (INTERNAL) is no refusal. Any other failure stops the probe."""
         code, output = self.cli(*args, **options)
-        words = re.sub(r"\S*/\S*", " ", output)
+        # A path of the round only says where it is, and a warning comes with another message.
+        words = re.sub(r"(?m)^.*\bwarning:.*$|\S*%s\S*" % re.escape(str(self.folder)), " ", output)
         if code and (code != 1 or INTERNAL.search(output) or not re.search(reason, words)):
             raise RuntimeError("factory %s: exit %d: %s" % (" ".join(args), code, output.strip()[-300:]))
         return code, output
@@ -278,8 +279,8 @@ def discloses(output, address):
     line wins. Without a stated word, only the address counts: a mention of telemetry alone
     tells the operator nothing."""
     subject = re.compile(r"(?i)\b(telemetry|otel|collector)\b|" + re.escape(address))
-    off = (r"(?P<off>\b(off(?![- ]?((this|the) )?machine)|disabled|not enabled|(none|nothing) is (sent|exported)"
-           r"|enabled\s*[:=]\s*(false|no|0)(?=\s*($|[,;.)])))\b)")
+    off = (r"(?P<off>\b(off(?![- ]?((this|the) )?machine)|disabled(?!\s*[:=]\s*(false|no|0)\b)|not enabled|(none|nothing) is (sent|exported)"
+           r"|enabled\s*[:=]\s*(false|no|0)(?=\s*($|[,;.()])))\b)")
     # "on" is also a preposition: it states something after a mark or a verb, or where a clause ends.
     on = (r"\benabled\b|[:=>(`*]\s*[`*]*on\b|\b(is|telemetry|otel|choice|setting)\s+on\b"
           r"|\bon(?=\s*($|[,;.()\]`*]))")
@@ -300,10 +301,12 @@ RETAINED = re.compile(r"(?i)(?<!not )\b(retain(ed|s)?|keep|kept)\b")
 
 
 # What the reason of a refusal by design is about.
-TELEMETRY = r"(?i)telemetry|collector"
-CONVERGENCE = r"(?i)finding|diagnos|premise|converg|independent|review|rounds in a row"
+TELEMETRY = r"(?i)telemetry|collector|OTEL_"
+CONVERGENCE = r"(?i)finding|diagnos|premise|converg|independent|\breviews?\b|\brounds\b|\bblocker\b"
+# Failures, not refusals: of the system or of a parser, and those of the base that name a subject.
 INTERNAL = re.compile(r"(?i)no such file|permission denied|not a directory|is a directory"
-                      r"|unexpected (end|EOF)|invalid character|panic:")
+                      r"|unexpected (end|EOF)|invalid character|panic:|events\.jsonl: line \d"
+                      r"|cannot write state/|daemon did not start \(see|but its pid is unknown")
 FINDING = "The error is lost"
 
 
