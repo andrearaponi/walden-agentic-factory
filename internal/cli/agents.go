@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"flag"
+	"math"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/agents"
 )
@@ -48,7 +49,7 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 
 func init() {
 	register(agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
-		agentsSendCommand, agentsReadCommand)
+		agentsSendCommand, agentsReadCommand, agentsSkillCommand)
 }
 
 var agentsUpCommand = Command{
@@ -142,6 +143,22 @@ var agentsKindsCommand = Command{
 	Args: [2]int{0, 0},
 	Run: func(c *Context) error {
 		if err := agents.Kinds(c.Env.Stdout, flagBoolVal(c.Flags, "json")); err != nil {
+			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsSkillCommand = Command{
+	Path:    []string{"agents", "skill"},
+	Usage:   "agents skill <path>... [--factory <folder>]",
+	Help:    "Show who hid a skill, for each agent CLI: its author, or the operator's settings.",
+	Roles:   []string{assistant},
+	Example: `factory agents skill ~/.agents/skills/accessibility`,
+	Order:   440,
+	Args:    [2]int{1, math.MaxInt},
+	Run: func(c *Context) error {
+		if err := agents.SkillMarks(c.Env.Stdout, c.Args); err != nil {
 			return Refuse("agents: %v", err)
 		}
 		return nil

@@ -866,4 +866,53 @@ PY
 then pass "the principles of the roles are shipped, listed and attributed: $(tail -n 1 "$SCRATCH/principles.out")"
 else fail "the principles of the roles" "$(cat "$SCRATCH/principles.out")"; fi
 
+# Requirements with a risk are read before their approval, and a maintenance item with one
+# before it is built. The list of the risks is in the plan alone, and the roles lead to it: a
+# role that lost its way there, or a sentence of the rule before this one, sends an agent past
+# the reviewer, and no command would notice.
+if python3 - > "$SCRATCH/risks.out" 2>&1 <<'PY'
+import glob, os, sys
+
+PLAN = "assets/factory/PLAN.md"
+ROLES = ["assets/factory/roles/%s.md" % role for role in ("spec", "orchestrator", "reviewer", "implementer")]
+OLD = [
+    "approved as soon as they are in review",
+    "Open the review, and approve when the approval is yours",
+    "The requirements need no reading",
+    "straight to an implementer, then to the reviewer",
+    "Implement and test directly, with no specification and no Walden step",
+    "The requirements are approved when they are in review",
+    "No specification: an implementer, then the reviewer",
+    "It goes to an implementer, and then to the reviewer",
+]
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+bad = []
+before, heading, after = read(PLAN).partition("\n### Risks\n")
+section, _, rest = after.partition("\n#")
+entries = [line for line in section.split("\n") if line.startswith("- ")]
+if not heading or not entries:
+    bad.append("%s: no list of risks under \"Risks\"" % PLAN)
+if '"Risks"' not in before + rest:
+    bad.append("%s: no way to the list of risks" % PLAN)
+for path in ROLES:
+    if 'PLAN.md, "Risks"' not in read(path):
+        bad.append("%s: no way to the list of risks" % path)
+files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+files += [page for page in ("README.md",) if os.path.isfile(page)]
+for path in files:
+    # A sentence that a line break splits is the same sentence.
+    text = " ".join(read(path).split())
+    bad.extend("%s: the old rule: %s" % (path, words) for words in OLD if words in text)
+for line in bad:
+    print(line)
+print("%d risks" % len(entries))
+sys.exit(1 if bad else 0)
+PY
+then pass "the roles and the plan lead to one list of $(tail -n 1 "$SCRATCH/risks.out")"
+else fail "the way to the list of risks" "$(cat "$SCRATCH/risks.out")"; fi
+
 finish
