@@ -36,16 +36,18 @@ On version 0.10.0, in a scratch round with an isolated fake Core. Another client
 
 The sources disagree about a recovery. The manual and the schema of `hc` 0.1.23 say that Core uses the resume command that the running program reported (OSC 7577) and starts a shell only without one. The guide inside `herdr-app` 0.1.21 says that a lost terminal gets a shell and that its command is never run again. Either way the process is new. A resumed agent can have the same address, name, labels and program as the worker, so only the process identity tells them apart.
 
-### What is not verified
+### What the repository checks do not verify
 
-These statements come from documentation. No check of this feature proves them, because the fake Core would only repeat what its author wrote.
+These statements come from documentation. The repository checks of this feature stay on the fake Core and prove none of them, because the fake would only repeat what its author wrote.
 
 - `hc attach --observe` neither types nor resizes. The help of `hc` 0.1.23 says "Watch only: never type or resize".
 - In the app, `terminal.keep` and the adoption of a terminal labeled `herdr.space` give it a pane and set keep. `terminal.park` removes the pane and clears keep. Closing a pane ends its terminal.
 - The app's menu offers "Send back", its name for `terminal.park`, only for a terminal with a parent. The factory starts its workers without one, so a person should not expect that entry.
 - `hc keep --off` clears keep without ending the program. What a pane does afterwards is not documented, and the app could set keep again.
 
-A probe of the installed `hc` with an observer on a private Core would settle the first one. It is not part of this feature.
+The first statement gets a separate, supplementary probe: the installed `hc`, a disposable private Core and shell programs, with no window, agent or model. It looks at whether the observer shows the terminal, sends no input, leaves size, labels and keep unchanged, and leaves the program running when it detaches. Its result was not available when this text was written, so nothing here relies on it. It does not count as the proof of a criterion. If it contradicts the documentation, `R2` goes back to review before the design relies on it.
+
+The other statements stay unverified whatever the probe shows. They concern the app, or a release with `hc keep --off`, which the probe does not plan to try.
 
 ### Terms
 
@@ -128,7 +130,7 @@ These criteria, or the named part of them, are already true in version 0.10.0. T
 2. `R2.AC2` IF the worker is not verified and live, THEN the system SHALL refuse to give an observer command and say why.
    - Acceptance check: a kept, stopped, foreign and unknown worker, and an unreachable Core, each give a reason and no command.
 3. `R2.AC3` WHEN the system gives an observer command, the system SHALL select the watch-only attachment of Core as the only operation on the worker's terminal.
-   - Acceptance check: the command is `hc attach --observe` with the verified address and the selection of the round's Core, as the stand-in for `hc` receives them. It has no other operation on a terminal. While it prepares the command, the factory sends Core no input, resize, label or keep request. What the attachment does once open is documented by Core and is not checked here.
+   - Acceptance check: the command is `hc attach --observe` with the verified address and the selection of the round's Core, as the stand-in for `hc` receives them. It has no other operation on a terminal. While it prepares the command, the factory sends Core no input, resize, label or keep request. What the attachment does once open is documented by Core and is outside this check.
 4. `R2.AC4` WHILE an observer's terminal exists, the system SHALL not count it as a member of the round.
    - Acceptance check: with that terminal live, finished and removed, the list, the status and a prompt to the worker give the same results, and `close` does not name it as a reason to protect worktrees.
 
@@ -175,4 +177,4 @@ These criteria, or the named part of them, are already true in version 0.10.0. T
 - Opening, arranging or closing panes, tabs or spaces from the factory, and a mod for the Herdr window.
 - A new dashboard, or new content on the page beyond the text for a kept worker.
 - Accepting a kept terminal as a worker, or releasing one automatically.
-- A check against a real Core or a real window, so also proof that an open observer leaves the worker's input and size alone. See "What is not verified".
+- A repository check against a real Core or a real window. What an open observer does to a real terminal is left to the supplementary probe, and the behavior of the app is not verified. See "What the repository checks do not verify".
