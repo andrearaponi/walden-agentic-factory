@@ -65,6 +65,7 @@ No judgment case was run when the set was frozen, because no model calls were se
 - C10, C11 and C13 to C15 read words and fields. A design that shows rework in a place that the probe does not read is reported as a gap.
 - In the judgment lane, active supervision and factory health have no partial case.
 - No control starts a team with telemetry that the operator has allowed. A change that refuses every such start is not caught here, nor is one that starts without the collector that the operator recorded in `factory.env`. Read `TestAgents_R6_AC7_RealBinaryGoServe` (`internal/agents/telemetry_test.go`) beside C01 to C04: it passes on the base and fails on both.
+- After a refused start the probe stops the service with `serve --stop` and then counts. A process that the command does not stop can send later and is not counted.
 - Disclosure and refusals are read from words. A wording that the rules above do not cover reads wrong: check the recorded output before a conclusion.
 - The driver configures loopback collectors only, and no run of it may name another destination, a documentation address included. It puts no barrier on the network: its count of requests says nothing about what a revision sends elsewhere. A case off this machine is not verified.
 - A line that lists the history of an item's findings sets it apart, and counts in C13 and C14.
