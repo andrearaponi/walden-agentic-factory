@@ -56,6 +56,7 @@ func TestIntentR1AC4(t *testing.T) {
 	plan := reviewText(t, reviewRound(t), "PLAN.md")
 	part := intentPart(t, plan, "Compare with the source")
 	reviewClauses(t, part, "Before the text goes to approval, correct or ask what this table does not leave to you:")
+	wantLine(t, part, "| Statement |", "| Statement | Who may change it or leave it out |")
 
 	rows := 0
 	for _, line := range strings.Split(part, "\n") {
@@ -539,7 +540,7 @@ func TestIntentR5AC1(t *testing.T) {
 	reviewClauses(t, oneLine(t, skill, "- **Approve through the command.**"),
 		"Requirements with a risk, or in doubt, are read first too and the others are not")
 	reviewClauses(t, oneLine(t, skill, "3. **A specification is read critically before any code,**"),
-		"Requirements with a risk, or in doubt, are read before their approval too, and a maintenance item with a risk before it is built; the others are not.")
+		"Requirements with a risk, or in doubt, are read before their approval too, and a maintenance item in the same case before it is built; the others are not.")
 	reviewClauses(t, oneLine(t, skill, "| **Reviewer** |"), "requirements with a risk or a doubt")
 
 	lessons := texts["references/lessons.md"]
@@ -548,6 +549,8 @@ func TestIntentR5AC1(t *testing.T) {
 		"asking for the reading of requirements with a risk", "the log does not say that a risk applied")
 
 	readme := texts["README.md"]
+	reviewClauses(t, oneLine(t, readme, "| Reviewer |"),
+		"reads each design and task plan, and requirements with a risk or a doubt, critically before their approval and before any code")
 	reviewClauses(t, readme, "An implementer does it, and the reviewer reads the result.")
 	reviewClauses(t, oneLine(t, readme, "2. **Round 0.**"),
 		"It reads the requirements first when they carry a risk, such as a new dependency, or when somebody is in doubt, and not otherwise.")

@@ -59,7 +59,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 | Orchestrator | prepares each item, hands the work out on the board, keeps the board, raises your decisions |
 | Spec | writes the Walden requirements, the design with its testability matrix, and the tasks |
 | Implementer, one or more | executes the approved tasks with their proofs, and commits locally |
-| Reviewer | reads each specification critically before its approval and before any code, reviews the code, and checks the merge resolutions |
+| Reviewer | reads each design and task plan, and requirements with a risk or a doubt, critically before their approval and before any code, reviews the code, and checks the merge resolutions |
 | Tester, from integration | follows the manual checklist on the integrated build, as a user would |
 
 The agents work in git worktrees inside the factory folder. They never work in your checkouts.
