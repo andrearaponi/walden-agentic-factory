@@ -126,10 +126,21 @@ rows = [
      " string into Go value of type bool", False),
     (TEL, 1, "factory serve: invalid state/telemetry-choice.json", False),
     (TEL, 2, "panic: telemetry", False),
+    # One row for each rule, so that no other rule of the driver hides the loss of one.
+    (TEL, 1, "panic: telemetry", False),
+    (TEL, 2, "factory serve: refused: telemetry is on in this shell", False),
+    (TEL, 1, "factory serve: refused: sending to a collector that is not on this machine is a decision"
+     " of the operator", True),
     # The base refuses nothing about the configuration folder: its variable or the folder itself.
     (CONF, 1, "factory agents add: refused: CLAUDE_CONFIG_DIR is not the folder of this round", True),
     (CONF, 1, "factory agents add: refused: it would read <scratch>/other-claude", True),
     (CONF, 1, "factory agents add: stat <scratch>/other-claude: permission denied", False),
+    (CONF, 1, "factory agents add: open <scratch>/other-claude/settings.json: no such file or directory",
+     False),
+    (CONF, 1, "factory agents add: open <scratch>/other-claude/skills: not a directory", False),
+    (CONF, 1, "factory agents add: read <scratch>/other-claude: is a directory", False),
+    (CONF, 1, "factory agents add: <scratch>/other-claude/settings.json: invalid character 'x' looking"
+     " for beginning of value", False),
     (CONF, 1, "team.tsv: the skill scout of evc05-claudey is not installed for Claude Code"
      " (~/.claude/skills): the agent would start without it.", False),
     (CONV, 1, "factory assign: PARCEL-A: the last 3 rounds each found a blocker or a major: check what"
@@ -139,6 +150,12 @@ rows = [
     (CONV, 1, "factory approve: the last round 0 of the design of PARCEL-A found 1 blocker and 2 major",
      True),
     (CONV, 1, "factory assign: refused: get an independent diagnosis first", True),
+    (CONV, 1, 'factory assign: data.closes: "1.1" is not an open finding of PARCEL-A', True),
+    (CONV, 1, "factory assign: refused: a specification built on a wrong diagnosis passes all of its own"
+     " proofs", True),
+    (CONV, 1, "factory assign: refused: check the premise", True),
+    (CONV, 1, "factory assign: refused: ask an independent agent first", True),
+    (CONV, 1, "factory assign: refused: PARCEL-A does not converge", True),
     (CONV, 1, 'factory: "second-implementer" is not an agent, nor the role of one agent only. The agents'
      ' are: evc13-orchestrator (orchestrator), evc13-reviewer (reviewer)', False),
     (CONV, 1, "factory assign: only the assistant or orchestrator runs it, and you are evc13-reviewer",
