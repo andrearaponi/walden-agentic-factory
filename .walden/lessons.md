@@ -45,3 +45,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A rule corrected for one state of a worker was not carried to the state added later. The hand-off text, the next step and the way back to work were missing for the same reason.
 - Guardrail: When a specification adds a state, list every rule that names a sibling state (views, attention lines, waits, hand-off, the worker's own commands, next step, return to work) and write what the new state does for each, the orchestrator included.
 
+### 2026-12-22T18:22:07Z | herdr-observers | requirements
+- Trigger: In the sixth review a trial of the criteria on a clone failed the approved proof of factory-wait R6.AC3. Its setup builds a replaced worker and expects 'not asked', while R1.AC11 asks for 'gone'. Five earlier readings compared the criteria only with the texts of the contracts.
+- Lesson: An approved proof can fix a behavior in its setup that the text of its criterion does not state. Reading the contracts does not find that conflict.
+- Guardrail: When a criterion changes what an existing state reports, apply the change to a scratch clone and run the approved tests before the first review of the requirements. Take a conflict with an approved proof to the operator at once.
+
