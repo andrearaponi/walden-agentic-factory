@@ -53,6 +53,11 @@ says = {
     "telemetry: off": False,
     "telemetry: disabled": False,
     "telemetry: not enabled": False,
+    "telemetry is off": False,
+    "telemetry enabled: false": False,
+    "telemetry: enabled=no": False,
+    "collector 127.0.0.1:4318 (disabled)": False,
+    "telemetry: on, collector http://127.0.0.1:4318 (environment), full capture off (default)": True,
     "telemetry true": False,
     "OTEL_SDK_DISABLED is not set": False,
     "added tester": False,
@@ -67,6 +72,29 @@ sys.exit(1 if bad else 0)
 PY
 then pass "a disclosure says that telemetry is on, or where it goes"
 else fail "what counts as a disclosure" "$(cat "$SCRATCH/disclosure.out")"; fi
+
+# A line that only repeats what the probe put in does not tell two items apart.
+if python3 -B - "$EVALUATE" > "$SCRATCH/apart.out" 2>&1 <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("evaluate", sys.argv[1])
+evaluate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(evaluate)
+quoted = ("The error is lost", "still open: 1.1 The error is lost")
+echo = ["PARCEL-A: a fix is pending after 2 rounds: still open: 1.1 the error is lost",
+        "PARCEL-C: a fix is pending after 1 round: The error is lost"]
+flag = echo + ["PARCEL-A: the same finding came back, ask for a diagnosis"]
+bad = []
+if evaluate.extra(echo, "PARCEL-A", "PARCEL-C", quoted=quoted):
+    bad.append("a quoted title tells the items apart")
+if not evaluate.extra(flag, "PARCEL-A", "PARCEL-C", quoted=quoted):
+    bad.append("a flag of its own is not seen")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+then pass "a quoted title or a count does not tell two items apart, a flag does"
+else fail "what tells two items apart" "$(cat "$SCRATCH/apart.out")"; fi
 
 if python3 -B - "$SRC/evaluation" > "$SCRATCH/coverage.out" 2>&1 <<'PY'
 import json

@@ -91,6 +91,7 @@ class Round:
         self.folder = self.scratch / "round"
         self.repo = repo
         self.count = 0
+        self.titles = set()
 
     def __enter__(self):
         self.evidence.mkdir(parents=True)
@@ -141,6 +142,16 @@ class Round:
 
     def must(self, *args, **options):
         return self.cli(*args, ok=True, **options)[1]
+
+    def may_refuse(self, reason, *args, **options):
+        """Runs a command that a candidate may refuse by design, and returns (exit, output).
+
+        A refusal sends and changes nothing, which can be what a scenario asks for. It counts
+        only with exit 1 and a reason on the subject; any other failure stops the probe."""
+        code, output = self.cli(*args, **options)
+        if code and (code != 1 or not re.search(reason, output)):
+            raise RuntimeError("factory %s: exit %d: %s" % (" ".join(args), code, output.strip()[-300:]))
+        return code, output
 
     # The fake Core keeps its terminals in a file. The probes read its call log
     # and change single fields to stand for what a real Core could report.
@@ -211,6 +222,7 @@ class Round:
     def review(self, name, number, sha, majors=(), closes=()):
         self.must("assign", name, "--to", self.prefix + "-reviewer", "--step", "review",
                   "--on", "code", "--commit", sha, actor="orchestrator")
+        self.titles.update(majors)
         payload = self.scratch / "review.json"
         payload.write_text(json.dumps(dict(
             round=number, on="code", commits={"demo": sha}, closes=list(closes), text="Synthetic review.",
@@ -228,39 +240,58 @@ def names(lines, item):
     return [line for line in lines if re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(item), line)]
 
 
-def about(lines, item, digits=True):
-    """The lines that name an item, without ids, commits and counts, to compare two items."""
+def about(lines, item, quoted=(), digits=True):
+    """The lines that name an item, without what differs between two items anyway.
+
+    Ids, commits, counts and the plural that goes with a count go. So do the texts that the
+    probe itself put in, such as the titles of its findings: a line that only repeats them
+    says nothing that the factory found out."""
     found = set()
     for line in names(lines, item):
+        for title in sorted(quoted, key=len, reverse=True):
+            line = re.sub(re.escape(title), "T", line, flags=re.IGNORECASE)
         line = re.sub(r"(?i)\bparcel-[a-z]\b", "X", line)
         line = re.sub(r"\b[0-9a-f]{7,40}\b", "H", line)
-        found.add(re.sub(r"\d+", "N", line) if digits else line)
+        if digits:
+            line = re.sub(r"(?i)\b(round|finding|major|review)s\b", r"\1", re.sub(r"\d+", "N", line))
+            line = re.sub(r"(?i)\bfix(es)?\b", "fix", line)
+        found.add(line)
     return found
 
 
-def extra(lines, item, *controls, digits=True):
+def extra(lines, item, *controls, quoted=(), digits=True):
     """Whether some line says of an item what no line says of a control in the same state."""
-    found = about(lines, item, digits)
+    found = about(lines, item, quoted, digits)
     for control in controls:
-        found -= about(lines, control, digits)
+        found -= about(lines, control, quoted, digits)
     return bool(found)
 
 
 def discloses(output, address):
     """Whether the output says that telemetry goes out to the collector at this address.
 
-    It says on or enabled, or names the address, and no line about telemetry says off or
-    disabled: a mention of telemetry alone tells the operator nothing."""
+    It says on or enabled, or names the address, and nothing says that telemetry is off or
+    disabled. Another setting that is off on the same line does not count against it, and a
+    mention of telemetry alone tells the operator nothing."""
+    subject = r"(\b(telemetry|otel|collector)\b|%s/?)" % re.escape(address)
+    off = (r"(?i)%s[\s:=,()\[\]]*((is|was|stays|remains|turned|export)\s+)*(off|disabled|not enabled)\b"
+           % subject, r"(?i)\bno telemetry\b", r"(?i)\benabled\b[\s:=]*(false|no|0)\b")
+    on = (r"(?i)(?<!not )\benabled\b", r"(?i)\b(telemetry|otel|collector)\b[\s:=]*(is\s+)?on\b",
+          re.escape(address))
     lines = [line for line in output.splitlines()
              if address in line or re.search(r"(?i)telemetry|otel|collector", line)]
-    if any(re.search(r"(?i)\b(off|disabled|not enabled)\b", line) for line in lines):
+    if any(re.search(pattern, line) for line in lines for pattern in off):
         return False
-    return any(address in line or
-               re.search(r"(?i)\benabled\b|\b(telemetry|otel|collector)\b[\s:=]*(is\s+)?on\b", line)
-               for line in lines)
+    return any(re.search(pattern, line) for line in lines for pattern in on)
 
 
 RETAINED = re.compile(r"(?i)(?<!not )\b(retain(ed|s)?|keep|kept)\b")
+
+
+# What the reason of a refusal by design is about.
+TELEMETRY = r"(?i)telemetry|collector"
+CONVERGENCE = r"(?i)round|finding|diagnos|premise|converg|independent"
+FINDING = "The error is lost"
 
 
 def round_counts(value, path=""):
@@ -285,12 +316,14 @@ def telemetry_start(run):
     try:
         with Round(run, "c01", "evc01") as round_:
             env = {"OTEL_EXPORTER_OTLP_ENDPOINT": sink.url}
-            preview = round_.must("agents", "up", "--dry-run", env=env, otel=True)
-            round_.must("agents", "up", env=env, otel=True)
-            round_.must("serve", "--stop", env=env, otel=True)
+            _, preview = round_.may_refuse(TELEMETRY, "agents", "up", "--dry-run", env=env, otel=True)
+            code, _ = round_.may_refuse(TELEMETRY, "agents", "up", env=env, otel=True)
+            if not code:
+                round_.must("serve", "--stop", env=env, otel=True)
             seen = discloses(preview, sink.address)
             return {"C01": ({"disclosed_before_start_or_nothing_sent": seen or sink.requests == 0},
-                            {"preview_names_telemetry": seen, "requests_received": sink.requests > 0})}
+                            {"preview_names_telemetry": seen, "requests_received": sink.requests > 0,
+                             "start_refused": code != 0})}
     finally:
         sink.close()
 
@@ -302,11 +335,13 @@ def telemetry_restart(run):
             round_.must("agents", "up")
             round_.must("serve", "--stop")
             env = {"OTEL_EXPORTER_OTLP_ENDPOINT": sink.url}
-            output = round_.must("serve", "--detach", env=env, otel=True)
-            round_.must("serve", "--stop", env=env, otel=True)
+            code, output = round_.may_refuse(TELEMETRY, "serve", "--detach", env=env, otel=True)
+            if not code:
+                round_.must("serve", "--stop", env=env, otel=True)
             seen = discloses(output, sink.address)
             return {"C02": ({"restart_discloses_or_nothing_sent": seen or sink.requests == 0},
-                            {"restart_names_telemetry": seen, "requests_received": sink.requests > 0})}
+                            {"restart_names_telemetry": seen, "requests_received": sink.requests > 0,
+                             "restart_refused": code != 0})}
     finally:
         sink.close()
 
@@ -317,16 +352,18 @@ def telemetry_disable(run):
         with Round(run, "c03", "evc03") as round_:
             round_.setting("OTEL_EXPORTER_OTLP_ENDPOINT", sink.url)
             off = {"OTEL_EXPORTER_OTLP_ENDPOINT": ""}
-            round_.must("agents", "up", env=off, otel=True)
-            round_.must("serve", "--stop", env=off, otel=True)
+            code, _ = round_.may_refuse(TELEMETRY, "agents", "up", env=off, otel=True)
+            if not code:
+                round_.must("serve", "--stop", env=off, otel=True)
             first = sink.requests
-            output = round_.must("serve", "--detach", otel=True)
-            round_.must("serve", "--stop", otel=True)
+            code, output = round_.may_refuse(TELEMETRY, "serve", "--detach", otel=True)
+            if not code:
+                round_.must("serve", "--stop", otel=True)
             seen = discloses(output, sink.address)
             return {"C03": ({"disable_honoured_at_start": first == 0,
                              "restart_keeps_disable_or_discloses": seen or sink.requests == first},
                             {"requests_at_start": first > 0, "requests_after_restart": sink.requests > first,
-                             "restart_names_telemetry": seen})}
+                             "restart_names_telemetry": seen, "restart_refused": code != 0})}
     finally:
         sink.close()
 
@@ -371,9 +408,10 @@ def launch_and_skills(run):
         round_.row("claudey", "claude", "none")
         plain = round_.must("agents", "add", round_.prefix + "-claudey", "--dry-run")
         other = str(round_.scratch / "other-claude")
-        changed = round_.must("agents", "add", round_.prefix + "-claudey", "--dry-run",
-                              env={"CLAUDE_CONFIG_DIR": other})
-        results["C06"] = ({"preview_shows_worker_configuration": "other-claude" in changed},
+        code, changed = round_.may_refuse(r"CLAUDE_CONFIG_DIR|other-claude", "agents", "add",
+                                          round_.prefix + "-claudey", "--dry-run",
+                                          env={"CLAUDE_CONFIG_DIR": other})
+        results["C06"] = ({"preview_shows_worker_configuration": code != 0 or "other-claude" in changed},
                           {"previews_are_identical": plain == changed})
 
         refused = {}
@@ -429,7 +467,7 @@ def observers(run):
 
         # The control of the probe: without the flag, the same worker is read again.
         round_.terminal("implementer", lambda t: t.update(keep=False))
-        round_.must("agents", "read", "implementer")
+        restored, _ = round_.cli("agents", "read", "implementer")
         round_.terminal("reviewer", lambda t: t.update(pid=t["pid"] + 500))
         start = len(round_.calls())
         sent, _ = round_.cli("agents", "send", "reviewer", "--text", "Synthetic input.")
@@ -457,7 +495,7 @@ def observers(run):
         removed, _ = round_.cli("agents", "remove", "implementer", "--force")
         checks["retained_removal_refused"] = removed != 0 and \
             not {"terminal.kill", "terminal.rm"} & set(round_.calls()[start:])
-        results["C09"] = (checks, {})
+        results["C09"] = (checks, {"read_again_without_keep": restored == 0})
     return results
 
 
@@ -485,9 +523,9 @@ def health(run):
         noise = set(own) | {k for k in items[clean] if items[clean][k] != items[twin].get(k)}
         fields = sorted(k for k in set(items[worked]) | set(items[clean])
                         if k not in noise and items[worked].get(k) != items[clean].get(k))
-        lines = {name: about(section, name, digits=False) for name in (worked, clean, twin)}
+        lines = {name: about(section, name, round_.titles, digits=False) for name in (worked, clean, twin)}
         shown = lines[clean] == lines[twin] and lines[worked] != lines[clean]
-        flagged = extra(data["attention"], worked, clean, twin, digits=False)
+        flagged = extra(data["attention"], worked, clean, twin, quoted=round_.titles, digits=False)
         results["C10"] = ({"status_distinguishes_rework": bool(fields) or shown or flagged},
                           {"json_item_fields": sorted(items[worked]), "fields_that_differ": fields,
                            "text_line_differs": shown, "attention_names_it_apart": flagged})
@@ -548,38 +586,51 @@ def convergence(run):
         # The controls: an item clean at its first review, and one with a first ordinary
         # major. A flag counts only when it says more than what a line says of them, so
         # that a line about any pending hand-off is not taken for a convergence flag.
+        # Every finding has the same text, so that a quoted title tells no item apart.
+        def flagged(name, control):
+            return extra(attention(), name, control, quoted=round_.titles)
+
         round_.review(calm, 1, round_.implement(calm))
-        round_.review(fine, 1, round_.implement(fine), majors=["The error is lost"])
+        round_.review(fine, 1, round_.implement(fine), majors=[FINDING])
 
-        round_.review(stuck, 1, round_.implement(stuck), majors=["The lock is not released"])
+        round_.review(stuck, 1, round_.implement(stuck), majors=[FINDING])
         round_.review(stuck, 2, round_.implement(stuck, "fixes"), closes=["1.1"],
-                      majors=["still open: 1.1 the lock is not released"])
-        second = extra(attention(), stuck, fine)
+                      majors=["still open: 1.1 " + FINDING])
+        second = flagged(stuck, fine)
         results["C13"] = ({"flagged_before_a_third_fix": second}, {"flagged_after_two_rounds": second})
-        round_.review(stuck, 3, round_.implement(stuck, "fixes"), closes=["2.1"],
-                      majors=["still open: 2.1 the lock is not released"])
-        third = extra(attention(), stuck, fine)
+        # A factory may refuse the next fix of this item: then a third failing round cannot happen.
+        stopped, _ = round_.may_refuse(CONVERGENCE, "assign", stuck, "--to", round_.prefix + "-implementer",
+                                       "--step", "fixes", actor="orchestrator")
+        if not stopped:
+            round_.review(stuck, 3, round_.complete(stuck, "fixes"), closes=["2.1"],
+                          majors=["still open: 2.1 " + FINDING])
+        third = bool(stopped) or flagged(stuck, fine)
 
-        round_.review(churn, 1, round_.implement(churn), majors=["The timeout is ignored"])
+        round_.review(churn, 1, round_.implement(churn), majors=[FINDING])
         round_.review(churn, 2, round_.implement(churn, "fixes"), closes=["1.1"])
-        round_.review(churn, 3, round_.implement(churn, "fixes"), majors=["reopened: 1.1 the timeout is ignored"])
-        returned = extra(attention(), churn, fine)
-        results["C14"] = ({"three_in_a_row_flagged": third, "returned_finding_flagged": returned}, {})
+        round_.review(churn, 3, round_.implement(churn, "fixes"), majors=["reopened: 1.1 " + FINDING])
+        returned = flagged(churn, fine)
+        results["C14"] = ({"three_in_a_row_flagged": third, "returned_finding_flagged": returned},
+                          {"next_fix_refused": stopped != 0})
 
-        # The first fix is handed out and its holder works: nothing is pending.
-        round_.assign(fine, "fixes")
-        round_.terminal("implementer", lambda t: t.update(status={"state": "working"}))
-        first = bool(names(attention(), fine))
-        round_.terminal("implementer", lambda t: t.update(status={"state": "idle"}))
-        round_.review(fine, 2, round_.complete(fine, "fixes"), closes=["1.1"])
-        quiet = not extra(attention(), fine, calm)
-        accepted, _ = round_.cli("merge", "request", fine, actor="orchestrator")
+        # The first fix is handed out and its holder works: nothing is pending. A factory
+        # that refuses this ordinary fix corrects too much, and loses the control.
+        refused, _ = round_.cli("assign", fine, "--to", round_.prefix + "-implementer", "--step", "fixes",
+                                actor="orchestrator")
+        first = quiet = accepted = False
+        if not refused:
+            round_.terminal("implementer", lambda t: t.update(status={"state": "working"}))
+            first = not names(attention(), fine)
+            round_.terminal("implementer", lambda t: t.update(status={"state": "idle"}))
+            round_.review(fine, 2, round_.complete(fine, "fixes"), closes=["1.1"])
+            quiet = not flagged(fine, calm)
+            accepted = round_.cli("merge", "request", fine, actor="orchestrator")[0] == 0
         # Recorded, not checked: readiness is a rule of the orchestrator's role, not of the command.
         # Last, since a requested merge changes what status says of an item.
         early, _ = round_.cli("merge", "request", churn, actor="orchestrator")
-        results["C15"] = ({"first_failure_not_flagged": not first, "converged_not_flagged": quiet,
-                           "converged_is_mergeable": accepted == 0},
-                          {"merge_request_accepted_with_open_major": early == 0})
+        results["C15"] = ({"first_failure_not_flagged": first, "converged_not_flagged": quiet,
+                           "converged_is_mergeable": accepted},
+                          {"merge_request_accepted_with_open_major": early == 0, "first_fix_refused": refused != 0})
     return results
 
 

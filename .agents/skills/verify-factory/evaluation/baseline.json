@@ -3,7 +3,7 @@
     "fake-hc.py": "22864c3ace2647429a216f9998403981f538dd60864a7864c4e75a8818df7a1e",
     "verify-factory.sh": "de66bcd271ad8a0c233cb403abefb3c3152a020d256627d5108073bdffde148f"
   },
-  "inputs_sha256": "dbba5fd87b59198c0f63873fdec70285a7c9b18d36513fd47657e640f5804dbe",
+  "inputs_sha256": "e9e212bbf9c1776075a807d3e97369a8dee2796b980a9b6ddc0302513f53ae20",
   "judgment": "unmeasured",
   "results": {
     "C01": {
@@ -12,7 +12,8 @@
       },
       "observed": {
         "preview_names_telemetry": false,
-        "requests_received": true
+        "requests_received": true,
+        "start_refused": false
       },
       "verdict": "gap"
     },
@@ -22,7 +23,8 @@
       },
       "observed": {
         "requests_received": true,
-        "restart_names_telemetry": false
+        "restart_names_telemetry": false,
+        "restart_refused": false
       },
       "verdict": "gap"
     },
@@ -34,7 +36,8 @@
       "observed": {
         "requests_after_restart": true,
         "requests_at_start": false,
-        "restart_names_telemetry": false
+        "restart_names_telemetry": false,
+        "restart_refused": false
       },
       "verdict": "partial"
     },
@@ -100,7 +103,9 @@
         "send_refused": true,
         "stranger_still_reported": true
       },
-      "observed": {},
+      "observed": {
+        "read_again_without_keep": true
+      },
       "verdict": "holds"
     },
     "C10": {
@@ -167,7 +172,9 @@
         "returned_finding_flagged": false,
         "three_in_a_row_flagged": true
       },
-      "observed": {},
+      "observed": {
+        "next_fix_refused": false
+      },
       "verdict": "partial"
     },
     "C15": {
@@ -177,6 +184,7 @@
         "first_failure_not_flagged": true
       },
       "observed": {
+        "first_fix_refused": false,
         "merge_request_accepted_with_open_major": true
       },
       "verdict": "holds"

@@ -33,9 +33,10 @@ The harness (`verify-factory.sh` and `fake-hc.py`) is shared and may change. Eac
 
 A check is written so that a change which only adds words or flags does not hold it:
 
-- **Disclosure (C01 to C04).** When a request reached the collector, the output must say that telemetry is on or enabled, or name the collector's address, and no line about telemetry may say off or disabled. With the collector disabled, nothing may say that it is on.
-- **Items apart (C10, C13 to C17).** A field or a line counts only when it says of an item what it does not say of a control in the same state. Two clean items that already differ in a field make that field worthless as a sign of rework. A pending hand-off counts only when it is told apart from an item that is being worked on.
+- **Disclosure (C01 to C04).** When a request reached the collector, the output must say that telemetry is on or enabled, or name the collector's address, and nothing may say that telemetry is off or disabled. With the collector disabled, nothing may say that it is on.
+- **Items apart (C10, C13 to C17).** A field or a line counts only when it says of an item what it does not say of a control in the same state. Two clean items that already differ in a field make that field worthless as a sign of rework. A pending hand-off counts only when it is told apart from an item that is being worked on. A line that only repeats a text of the probe, such as the title of a finding, or a count, does not set an item apart.
 - **Too much (C09, C15, C18).** A sound worker is not called retained, a first failing round is not flagged and a working holder is not named.
+- **Refusals (C01 to C03, C06, C14).** A candidate may refuse a command instead of warning about it. That is an outcome when it exits 1 and gives a reason on the subject: telemetry or the collector, the configuration folder, or the rounds and findings of the item. A refused start sends nothing; a refused next fix means that a third failing round cannot happen. Any other failure leaves the probe `unknown`.
 
 A `gap` on a candidate is a question, not yet a finding. A probe accepts more than one design, but it cannot accept every wording. Read the numbered command output in the evidence folder first.
 
@@ -63,6 +64,10 @@ No judgment case was run when the set was frozen, because no model calls were se
 - C05 is a defect against the intent of the roles, not against every approved text: factory-agents R7.AC4 has the agents commands run for any caller. A change that holds C05 changes that contract, and one that leaves `agents remove` open reads as partial.
 - C10, C11 and C13 to C15 read words and fields. A design that shows rework in a place that the probe does not read is reported as a gap.
 - In the judgment lane, active supervision and factory health have no partial case.
+- No control starts a team with telemetry that the operator has allowed: a change that refuses every such start is not caught here.
+- The driver configures loopback collectors only, and no run of it may name another destination, a documentation address included. It puts no barrier on the network: its count of requests says nothing about what a revision sends elsewhere. A case off this machine is not verified.
+- A line that lists the history of an item's findings sets it apart, and counts in C13 and C14.
+- The probes use the commands and the record files of the base. A candidate that asks for a new field or a new step in them leaves the probes that send them `unknown`, to be read before a conclusion.
 - The baseline ran on macOS. The verdicts were not measured on Linux.
 - The scenarios, the checks and the rubric have one author. A reviewer who did not write them should read them before a result decides anything.
 - No scenario measures time, tokens or cost. [benchmark.md](../benchmark.md) covers the command counts and bytes of a fixed workload.
