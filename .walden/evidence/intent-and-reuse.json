@@ -1,0 +1,374 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "intent-and-reuse",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:a9a7e2114bf4ab6cb39d25a99351f2a1d42405db829e5dfd33088979af1883a9",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+        "after_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639"
+      },
+      "requirements_fingerprint": "sha256:a347109ea3a1297998381937096642df9ac41c65a46d12932cbb6ffa8d52ece2",
+      "design_fingerprint": "sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2",
+      "tasks_fingerprint": "sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4",
+      "code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+      "tree": {
+        "commit": "4d196a31edd5dbe1a928ed9fca46076a0e4dbc57",
+        "paths": {
+          "README.md": "100644:6708a7c223c92dfa06708b41fc8b66f7635eaf95",
+          "SKILL.md": "100644:2bd59f39a7433813689b6d3e59f9e62a2b027529",
+          "assets/factory/PLAN.md": "100644:01f6a7b5e3ab02e60e137f84e303b0108b40f4ed",
+          "assets/factory/roles/implementer.md": "100644:3b4311a3d7e04a994d48f207e54ef84a2de4f0cb",
+          "assets/factory/roles/orchestrator.md": "100644:4234a7ffbc80a51af00cf71b2cc7cfd0505ea384",
+          "assets/factory/roles/reviewer.md": "100644:f96c2c6b6c205f1c6a9c36386b8dffad98b52388",
+          "assets/factory/roles/spec.md": "100644:5425cbcbf01a6a9974a9bf92c1dfd6dd72a26bd1",
+          "assets/factory/skills/README.md": "100644:08ea8986f5c84a0438f00f06c2f3be4a13913227",
+          "assets/factory/skills/create-verification-skill/SKILL.md": "100644:c5afb2963b735ec984b7c3e4d98d21cbceaf3f2a",
+          "internal/setup/intent_test.go": "100644:60ddec0dd307e4fb7e267235a0ba5e102d4e26f8",
+          "references/interview.md": "100644:305aa54d5e8075118b57139c44422ddae2768ae6",
+          "references/lessons.md": "100644:031ff34bae388fc0ff4dc6c755f201bd993306e1",
+          "references/running.md": "100644:e58a9c5042a58fde6b9123bc08378e989955d83f",
+          "tests/formats.test.sh": "100755:7d093421e4721657f2afaba3778bf9c811f10097",
+          "tests/intent.test.sh": "100755:c1dad83e7faf0963d221d4062d6a33876a173fdb",
+          "tests/lint.sh": "100755:3bbb65b2091b7e3e104fb63fbcd4e64b72d8844c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:675016f718eaa01985bc634819923b092e35ea0605a91c6c6647b7f2b34ccaae",
+          "C7": "sha256:28e0943f6b0ff382c01961615a1ed4f55c7b558338fd4eb7255c7896e0aac8ec",
+          "C8": "sha256:9394d1b07cddaf0370fdc8ad005ce20121a6bdf316ad174c415b20c5ee019e7d",
+          "NFR1": "sha256:2914bf9f63d969fb71e2ab0495f38a4e0e093bce28714f7c02a564dd32e7cd30",
+          "NFR3": "sha256:0dd17ea76c2eb1ed8892d8144bc238578134c15c27c636ba6952b9a2b00015b8",
+          "R1.AC2": "sha256:6fc9a664ae1ef8b5a969a5359a62a955f248f93ef9aefbe12f8acf208737e56f",
+          "R1.AC4": "sha256:9e8a77277d3b924441862867c803f724bc8650b989fb52461644eaa5a5c234fb",
+          "R1.AC5": "sha256:ed6c56d64808fc6238e76c98c912df049fb90ba1d1d3d85428e0e697cbf21b3e",
+          "R3.AC2": "sha256:1d9168065c28547f4707a0565584820ddaa2602765602b03ff262e1a1f522c44",
+          "R3.AC3": "sha256:4a5ae2ae9c80576edea309a568fde55ba6b97a0a17b9e528af4b138d4ec0dfc7",
+          "R3.AC4": "sha256:05ae327137d793fde4db87061c97213178f11e3b271707781ee8efe3e8ff8589",
+          "R4.AC7": "sha256:b7da7df371c12afa1d2cc0931fed5c6b5f23be34a7e9e169bc1ce32b5168d8bf"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestIntent(R1AC[245]|R3AC[234]|R4AC7)$' ./internal/setup | awk '{print} /^--- PASS: TestIntent(R1AC[245]|R3AC[234]|R4AC7) /{if(!seen[$3]++)n++} END{exit n!=7}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:7fef0edd1e86dd5eade7122dbf93f1d07a3147482ace111ff17d3bf301df15f4",
+          "duration_ms": 723
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-22T20:07:44Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:99ce8cd2820303ea8cb7ac758f23e04e0d8fbfc596e6469bf4c4783d94baecdf",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+        "after_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639"
+      },
+      "requirements_fingerprint": "sha256:a347109ea3a1297998381937096642df9ac41c65a46d12932cbb6ffa8d52ece2",
+      "design_fingerprint": "sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2",
+      "tasks_fingerprint": "sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4",
+      "code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+      "tree": {
+        "commit": "4d196a31edd5dbe1a928ed9fca46076a0e4dbc57",
+        "paths": {
+          "README.md": "100644:6708a7c223c92dfa06708b41fc8b66f7635eaf95",
+          "SKILL.md": "100644:2bd59f39a7433813689b6d3e59f9e62a2b027529",
+          "assets/factory/PLAN.md": "100644:01f6a7b5e3ab02e60e137f84e303b0108b40f4ed",
+          "assets/factory/roles/implementer.md": "100644:3b4311a3d7e04a994d48f207e54ef84a2de4f0cb",
+          "assets/factory/roles/orchestrator.md": "100644:4234a7ffbc80a51af00cf71b2cc7cfd0505ea384",
+          "assets/factory/roles/reviewer.md": "100644:f96c2c6b6c205f1c6a9c36386b8dffad98b52388",
+          "assets/factory/roles/spec.md": "100644:5425cbcbf01a6a9974a9bf92c1dfd6dd72a26bd1",
+          "assets/factory/skills/README.md": "100644:08ea8986f5c84a0438f00f06c2f3be4a13913227",
+          "assets/factory/skills/create-verification-skill/SKILL.md": "100644:c5afb2963b735ec984b7c3e4d98d21cbceaf3f2a",
+          "internal/setup/intent_test.go": "100644:60ddec0dd307e4fb7e267235a0ba5e102d4e26f8",
+          "references/interview.md": "100644:305aa54d5e8075118b57139c44422ddae2768ae6",
+          "references/lessons.md": "100644:031ff34bae388fc0ff4dc6c755f201bd993306e1",
+          "references/running.md": "100644:e58a9c5042a58fde6b9123bc08378e989955d83f",
+          "tests/formats.test.sh": "100755:7d093421e4721657f2afaba3778bf9c811f10097",
+          "tests/intent.test.sh": "100755:c1dad83e7faf0963d221d4062d6a33876a173fdb",
+          "tests/lint.sh": "100755:3bbb65b2091b7e3e104fb63fbcd4e64b72d8844c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:6f030292f04a1b6301927a2c7c982ba9b36a4b0aadc0f5a19925e7cc6e559210",
+          "C3": "sha256:1ed54d594680d9ab05919c492df30fec4e2cdb8b975adc4805d945ebbd8cce08",
+          "C4": "sha256:f4e0e6b943415a31fd163fbe26a9c84b374601da69b83dc6d1b37bf13da3611a",
+          "NFR1": "sha256:2914bf9f63d969fb71e2ab0495f38a4e0e093bce28714f7c02a564dd32e7cd30",
+          "NFR3": "sha256:0dd17ea76c2eb1ed8892d8144bc238578134c15c27c636ba6952b9a2b00015b8",
+          "R1.AC1": "sha256:7d8ee4e3696f4eaa0ad28cc3d8144c5d107f9361e1ca5451cfbe11b2fbf2de14",
+          "R1.AC3": "sha256:0945d385889d0735f4647d19f135dd8401117c10633ccb222f0187ec317ddef1",
+          "R1.AC6": "sha256:768926bf10ec2895c71b587e9f9c44c67ed66e91f8a8e50da59a90c52a6fb0be",
+          "R1.AC8": "sha256:4f210f4e77ffcdb04d38d793f9e1a8a223334923dae6e6e0c1e549e64d2a45fa",
+          "R2.AC1": "sha256:e133295be670d8ec6837218dd8dc182a8965655a37e5e149cc5e9bf3f708abe6",
+          "R2.AC2": "sha256:c271716e470471d165700d6a553ae58d3a1c469ca63e9614077ec4fb55207a87",
+          "R3.AC1": "sha256:25179af69dc84b93f82a7104141fb13c9bda09571338dd21a884ad37cdb024ce",
+          "R3.AC5": "sha256:46f7de4b36a491db45b49550572783199f8834d0738e0dcac2de1cfef8f83fba",
+          "R4.AC1": "sha256:2724ca42fcf378517915c635356f9ffe2ff49fccc7ab736e6fbda2a758948c02",
+          "R4.AC10": "sha256:0945b2cc4c71df6f609013b723d0bca05f182c1746c4dc6445c9eb39b2847262",
+          "R4.AC11": "sha256:af89e686c37ad03f406448b43ba7ceefe6365e15d012a92fbf8619039739141b",
+          "R4.AC2": "sha256:dc07748072e2f98c88580d1be59cdd06833157ed03219761bf126a1c8e14ed6a",
+          "R4.AC3": "sha256:f5730807fc0c6dd603a5811660a6d966f84bc1735c1c17b06643eebf2d4bcc3b",
+          "R4.AC4": "sha256:4be597e27e4a34262d2541469128514b0b77a09a87e99fb69cb57bd24eadeba6",
+          "R4.AC5": "sha256:11c95950a673f4f18f8d84c3f0207e7c801d8c3fc24774061340ba6de97e9b8a",
+          "R4.AC6": "sha256:46044379856109654effdf0856fccf7f0459db6dc919ee290834f5e4d3ff58a7",
+          "R4.AC8": "sha256:36f8ec0922a867c34d8d913fc0a7255d150f7af814653e186259f1ecf6191bec",
+          "R4.AC9": "sha256:31a4258b0c28a12d6c6c80106ff656b4e57780f7a7b9db744acdb1084e445fe7"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestIntent(R1AC[1368]|R2AC[12]|R3AC[15]|R4AC([1-6]|8|9|10|11))$' ./internal/setup | awk '{print} /^--- PASS: TestIntent(R1AC[1368]|R2AC[12]|R3AC[15]|R4AC([1-6]|8|9|10|11)) /{if(!seen[$3]++)n++} END{exit n!=18}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e3f2721c5317ce3f32431aa2dc52bedf4446ba8a0dbd5d9e6fe56d9a59fafb76",
+          "duration_ms": 1244
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-22T20:07:44Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:7893ffa297c5859d18aedaa4bc8e029c93ef9f04379b476c6b6ff8facd6a04dd",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+        "after_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639"
+      },
+      "requirements_fingerprint": "sha256:a347109ea3a1297998381937096642df9ac41c65a46d12932cbb6ffa8d52ece2",
+      "design_fingerprint": "sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2",
+      "tasks_fingerprint": "sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4",
+      "code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+      "tree": {
+        "commit": "4d196a31edd5dbe1a928ed9fca46076a0e4dbc57",
+        "paths": {
+          "README.md": "100644:6708a7c223c92dfa06708b41fc8b66f7635eaf95",
+          "SKILL.md": "100644:2bd59f39a7433813689b6d3e59f9e62a2b027529",
+          "assets/factory/PLAN.md": "100644:01f6a7b5e3ab02e60e137f84e303b0108b40f4ed",
+          "assets/factory/roles/implementer.md": "100644:3b4311a3d7e04a994d48f207e54ef84a2de4f0cb",
+          "assets/factory/roles/orchestrator.md": "100644:4234a7ffbc80a51af00cf71b2cc7cfd0505ea384",
+          "assets/factory/roles/reviewer.md": "100644:f96c2c6b6c205f1c6a9c36386b8dffad98b52388",
+          "assets/factory/roles/spec.md": "100644:5425cbcbf01a6a9974a9bf92c1dfd6dd72a26bd1",
+          "assets/factory/skills/README.md": "100644:08ea8986f5c84a0438f00f06c2f3be4a13913227",
+          "assets/factory/skills/create-verification-skill/SKILL.md": "100644:c5afb2963b735ec984b7c3e4d98d21cbceaf3f2a",
+          "internal/setup/intent_test.go": "100644:60ddec0dd307e4fb7e267235a0ba5e102d4e26f8",
+          "references/interview.md": "100644:305aa54d5e8075118b57139c44422ddae2768ae6",
+          "references/lessons.md": "100644:031ff34bae388fc0ff4dc6c755f201bd993306e1",
+          "references/running.md": "100644:e58a9c5042a58fde6b9123bc08378e989955d83f",
+          "tests/formats.test.sh": "100755:7d093421e4721657f2afaba3778bf9c811f10097",
+          "tests/intent.test.sh": "100755:c1dad83e7faf0963d221d4062d6a33876a173fdb",
+          "tests/lint.sh": "100755:3bbb65b2091b7e3e104fb63fbcd4e64b72d8844c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:6f030292f04a1b6301927a2c7c982ba9b36a4b0aadc0f5a19925e7cc6e559210",
+          "C8": "sha256:9394d1b07cddaf0370fdc8ad005ce20121a6bdf316ad174c415b20c5ee019e7d",
+          "NFR1": "sha256:2914bf9f63d969fb71e2ab0495f38a4e0e093bce28714f7c02a564dd32e7cd30",
+          "R1.AC7": "sha256:63c42a31f1834e83bb0d85ca66447772e7540444255146b8af7e18381992ddbe",
+          "R5.AC1": "sha256:7fc38c2b1a59925d050a566e00aa82ed3a557e927ca9260c89f982904ad77221",
+          "R5.AC3": "sha256:2f6b16ee9d82d88c15fc6345d5d4e90e6d2436366f6c8f2dc0bb4bbe613e9ad5"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestIntent(R1AC7|R5AC[13])$' ./internal/setup | awk '{print} /^--- PASS: TestIntent(R1AC7|R5AC[13]) /{if(!seen[$3]++)n++} END{exit n!=3}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ef44f38fdfdfa1917f6d27a1695084feca553815d15adeb2e24af2f3381bb8b7",
+          "duration_ms": 525
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-22T20:07:44Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:048ffadb06ea8d3a835d51453d0d4e497ccdd59077e332d6c7b399ecdf1c746b",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+        "after_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639"
+      },
+      "requirements_fingerprint": "sha256:a347109ea3a1297998381937096642df9ac41c65a46d12932cbb6ffa8d52ece2",
+      "design_fingerprint": "sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2",
+      "tasks_fingerprint": "sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4",
+      "code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+      "tree": {
+        "commit": "4d196a31edd5dbe1a928ed9fca46076a0e4dbc57",
+        "paths": {
+          "README.md": "100644:6708a7c223c92dfa06708b41fc8b66f7635eaf95",
+          "SKILL.md": "100644:2bd59f39a7433813689b6d3e59f9e62a2b027529",
+          "assets/factory/PLAN.md": "100644:01f6a7b5e3ab02e60e137f84e303b0108b40f4ed",
+          "assets/factory/roles/implementer.md": "100644:3b4311a3d7e04a994d48f207e54ef84a2de4f0cb",
+          "assets/factory/roles/orchestrator.md": "100644:4234a7ffbc80a51af00cf71b2cc7cfd0505ea384",
+          "assets/factory/roles/reviewer.md": "100644:f96c2c6b6c205f1c6a9c36386b8dffad98b52388",
+          "assets/factory/roles/spec.md": "100644:5425cbcbf01a6a9974a9bf92c1dfd6dd72a26bd1",
+          "assets/factory/skills/README.md": "100644:08ea8986f5c84a0438f00f06c2f3be4a13913227",
+          "assets/factory/skills/create-verification-skill/SKILL.md": "100644:c5afb2963b735ec984b7c3e4d98d21cbceaf3f2a",
+          "internal/setup/intent_test.go": "100644:60ddec0dd307e4fb7e267235a0ba5e102d4e26f8",
+          "references/interview.md": "100644:305aa54d5e8075118b57139c44422ddae2768ae6",
+          "references/lessons.md": "100644:031ff34bae388fc0ff4dc6c755f201bd993306e1",
+          "references/running.md": "100644:e58a9c5042a58fde6b9123bc08378e989955d83f",
+          "tests/formats.test.sh": "100755:7d093421e4721657f2afaba3778bf9c811f10097",
+          "tests/intent.test.sh": "100755:c1dad83e7faf0963d221d4062d6a33876a173fdb",
+          "tests/lint.sh": "100755:3bbb65b2091b7e3e104fb63fbcd4e64b72d8844c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:e6d0eac4f43d0054e8d895ec255e55a226f8020df9eb363d7eb3570adeb84c14",
+          "C3": "sha256:1ed54d594680d9ab05919c492df30fec4e2cdb8b975adc4805d945ebbd8cce08",
+          "NFR2": "sha256:3b33bc911c3bad2051a7d0e1a52c4d70448f89dbb6a4e7c1ca3faaed4ff67a4b",
+          "R5.AC2": "sha256:785b78fdf7e062000ce83c4da4bd15f021e043846ee87f827eb283a5c5165259"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "tests/intent.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a2057df80a757bf54fe93c19b88a9b793182266ee7137d61b2f7748a6a70f432",
+          "duration_ms": 27071
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-22T20:07:44Z"
+    },
+    "5": {
+      "task_fingerprint": "sha256:357ba7083367a81802cc691444aaa791dc670cf86ad6e96b6193290caa9fc929",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "verify",
+        "policy": "verify-purity/v1",
+        "assertion_result": "passed",
+        "integrity": "pure",
+        "before_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+        "after_code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639"
+      },
+      "requirements_fingerprint": "sha256:a347109ea3a1297998381937096642df9ac41c65a46d12932cbb6ffa8d52ece2",
+      "design_fingerprint": "sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2",
+      "tasks_fingerprint": "sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4",
+      "code_identity": "sha256:c307bfe074e58f8ffc4fbcc8c017065c3e428864d8ac7399536e19bd9d9f2639",
+      "tree": {
+        "commit": "4d196a31edd5dbe1a928ed9fca46076a0e4dbc57",
+        "paths": {
+          "README.md": "100644:6708a7c223c92dfa06708b41fc8b66f7635eaf95",
+          "SKILL.md": "100644:2bd59f39a7433813689b6d3e59f9e62a2b027529",
+          "assets/factory/PLAN.md": "100644:01f6a7b5e3ab02e60e137f84e303b0108b40f4ed",
+          "assets/factory/roles/implementer.md": "100644:3b4311a3d7e04a994d48f207e54ef84a2de4f0cb",
+          "assets/factory/roles/orchestrator.md": "100644:4234a7ffbc80a51af00cf71b2cc7cfd0505ea384",
+          "assets/factory/roles/reviewer.md": "100644:f96c2c6b6c205f1c6a9c36386b8dffad98b52388",
+          "assets/factory/roles/spec.md": "100644:5425cbcbf01a6a9974a9bf92c1dfd6dd72a26bd1",
+          "assets/factory/skills/README.md": "100644:08ea8986f5c84a0438f00f06c2f3be4a13913227",
+          "assets/factory/skills/create-verification-skill/SKILL.md": "100644:c5afb2963b735ec984b7c3e4d98d21cbceaf3f2a",
+          "internal/setup/intent_test.go": "100644:60ddec0dd307e4fb7e267235a0ba5e102d4e26f8",
+          "references/interview.md": "100644:305aa54d5e8075118b57139c44422ddae2768ae6",
+          "references/lessons.md": "100644:031ff34bae388fc0ff4dc6c755f201bd993306e1",
+          "references/running.md": "100644:e58a9c5042a58fde6b9123bc08378e989955d83f",
+          "tests/formats.test.sh": "100755:7d093421e4721657f2afaba3778bf9c811f10097",
+          "tests/intent.test.sh": "100755:c1dad83e7faf0963d221d4062d6a33876a173fdb",
+          "tests/lint.sh": "100755:3bbb65b2091b7e3e104fb63fbcd4e64b72d8844c"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C2": "sha256:6f030292f04a1b6301927a2c7c982ba9b36a4b0aadc0f5a19925e7cc6e559210",
+          "NFR1": "sha256:2914bf9f63d969fb71e2ab0495f38a4e0e093bce28714f7c02a564dd32e7cd30",
+          "NFR2": "sha256:3b33bc911c3bad2051a7d0e1a52c4d70448f89dbb6a4e7c1ca3faaed4ff67a4b",
+          "R3.AC1": "sha256:25179af69dc84b93f82a7104141fb13c9bda09571338dd21a884ad37cdb024ce",
+          "R4.AC10": "sha256:0945b2cc4c71df6f609013b723d0bca05f182c1746c4dc6445c9eb39b2847262",
+          "R4.AC11": "sha256:af89e686c37ad03f406448b43ba7ceefe6365e15d012a92fbf8619039739141b",
+          "R4.AC2": "sha256:dc07748072e2f98c88580d1be59cdd06833157ed03219761bf126a1c8e14ed6a",
+          "R4.AC3": "sha256:f5730807fc0c6dd603a5811660a6d966f84bc1735c1c17b06643eebf2d4bcc3b",
+          "R4.AC5": "sha256:11c95950a673f4f18f8d84c3f0207e7c801d8c3fc24774061340ba6de97e9b8a",
+          "R4.AC6": "sha256:46044379856109654effdf0856fccf7f0459db6dc919ee290834f5e4d3ff58a7",
+          "R4.AC9": "sha256:31a4258b0c28a12d6c6c80106ff656b4e57780f7a7b9db744acdb1084e445fe7"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "bash tests/formats.test.sh | awk '{print} /^ok    criterion holds [(]intent-and-reuse (R3[.]AC1|R4[.]AC(2|3|5|6|9|10|11))[)]$/{if(!seen[$0]++)n++} END{exit n!=8}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8bdd3ecae339931471bfd9fcfade39a05cd8d8e0b8f1de874600d4a279143fa1",
+          "duration_ms": 17566
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-22T20:07:44Z"
+    }
+  }
+}

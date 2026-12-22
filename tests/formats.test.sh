@@ -517,4 +517,217 @@ for criterion in R4.AC5 R4.AC9 R4.AC10 R4.AC11; do
   esac
 done
 
+# --- Items with and without a risk, through their steps (intent-and-reuse R3, R4) ---------
+# Six more items of the walk. The commands and the line on risks are those of the roles and
+# the plan, and the walk has none of its own to fall back on. A list of failures of its own:
+# skill-discovery has criteria with the same numbers.
+UNMET=""
+# meets <criterion> <command ...>: a check of that criterion.
+meets() {
+  local criterion=$1 before=$FAILED; shift
+  "$@"
+  if [ "$FAILED" -gt "$before" ]; then UNMET="$UNMET $criterion"; fi
+}
+# orders <name> <bullet> <clause>: the bullet of the orchestrator's role has the clause.
+orders() {
+  case $2 in
+    *"$3"*) pass "$1" ;;
+    *) fail "$1" "the orchestrator's role does not say: $3" ;;
+  esac
+}
+REQUIREMENTS_BULLET=$(grep '^- \*\*Requirements:\*\*' "$F/roles/orchestrator.md")
+MAINTENANCE_BULLET=$(grep '^- \*\*Maintenance items:\*\*' "$F/roles/orchestrator.md")
+ON_REQUIREMENTS=$(printf '%s\n' "$REQUIREMENTS_BULLET" | grep -o '`--on requirements`' | head -n 1 | tr -d '`')
+RISKS=$(grep -o '`Risks: none;[^`]*`' "$F/PLAN.md" | head -n 1 | tr -d '`')
+APPROVE=$(named spec 'approve <item>')
+SPEC_CLOSE=$(named spec 'done')
+READ=$(named reviewer 'review submit <item>' | sed "s|<round.json>|$SCRATCH/round.json|")
+PROPOSE=$(named implementer 'done <item> --step preparation')
+COMPARE=$(named implementer 'note <item> --section implementation --file')
+
+# item <id> <name> <kind>: its worktree, $WT, and the item, added as the orchestrator adds it.
+item() {
+  local line
+  if ! "$F/bin/factory" worktree add lib "$SCRATCH/checkout-lib" "$2" > "$SCRATCH/cmd.out" 2>&1; then
+    fail "the worktree of $1" "$(cat "$SCRATCH/cmd.out")"; return
+  fi
+  WT="$F/wt/lib/$2"
+  line=$ADD
+  if [ "$3" = maintenance ]; then line=${line% --feature <feature>}; fi
+  run "the orchestrator's command adds $1" t-orchestrator "$(printf '%s\n' "$line" |
+    sed -e "s/<id>/$1/" -e "s/<name>/$2/g" -e "s/<feature>/$2/g" -e 's/<repo>/lib/g' -e 's/<title>/Title/' \
+      -e "s/<kind>/$3/" -e 's/<source>/PLAN.md/')"
+}
+# hand <id> <agent> <step> [more words]: the orchestrator assigns the step.
+hand() {
+  run "the orchestrator assigns $3 of $1" t-orchestrator \
+    "$(printf '%s\n' "$ASSIGN" | sed -e "s/<item>/$1/" -e "s/<agent>/$2/" -e "s/<step>/$3/")${4:+ $4}"
+}
+# written <name> <document> <sentence>: a document in review of the specification, committed.
+written() {
+  mkdir -p "$WT/.walden/specs/$1"
+  printf '%s\n' "---" "status: in-review" "---" "$3" > "$WT/.walden/specs/$1/$2.md"
+  tgit -C "$WT" add .walden; tgit -C "$WT" commit -q -m "$2: $3"
+}
+# closes <id> <step> <text>: the spec agent closes its step with the command of its role.
+closes() {
+  run "the spec agent closes $2 of $1" t-spec "$(printf '%s\n' "$SPEC_CLOSE" |
+    sed -e "s/<item>/$1/" -e "s/<step>/$2/" -e "s/<sha>/$(sha)/" -e "s|<what the next reader needs>|$3|")"
+}
+# reads <id> <on> <closes> <all|none>: the reviewer's round 0, with a major or clean.
+reads() {
+  round_file 0 "$2" "$3" "$4"
+  run "the reviewer's round 0 of the $2 of $1, findings: $4" t-reviewer "$(printf '%s\n' "$READ" | sed "s/<item>/$1/")"
+}
+# approve <id> <actor>: the role's approve command, on the requirements, from the worktree.
+approve() {
+  local line code here=$PWD
+  line=$(printf '%s\n' "$APPROVE" | sed -e "s/<item>/$1/" -e 's/<phase>/requirements/')
+  if [ -z "$line" ]; then echo "the role gives no approve command" > "$SCRATCH/cmd.out"; return 9; fi
+  cd "$WT" || return 9
+  # shellcheck disable=SC2086  # the line is words
+  PATH="$SCRATCH/standin:$PATH" as "$2" $line
+  code=$?
+  cd "$here" || return 9
+  return "$code"
+}
+# approved <name> <id> <actor>, and refused <name> <id>: the exit status of the approval.
+approved() {
+  if approve "$2" "$3"; then pass "$1"; else fail "$1" "$(cat "$SCRATCH/cmd.out")"; fi
+}
+refused() {
+  if approve "$2" assistant; then fail "$1" "the approval passed" "$(cat "$SCRATCH/cmd.out")"
+  elif grep -q 'found 0 blocker and 1 major' "$SCRATCH/cmd.out"; then pass "$1"
+  else fail "$1" "refused for another reason" "$(cat "$SCRATCH/cmd.out")"; fi
+}
+# log_of <id> <approvals|rounds>: the approvals of an item in the log, each as the round that
+# it names or "none", or the numbers of its rounds in the log.
+log_of() {
+  python3 -I - "$F/board/events.jsonl" "$1" "$2" <<'PY'
+import json, sys
+path, item, what = sys.argv[1:]
+kind = {"approvals": "approval", "rounds": "review.round"}[what]
+found = [json.loads(line) for line in open(path)]
+found = [event for event in found if event["item"] == item and event["type"] == kind]
+print(" ".join(str(event["seq"] if what == "rounds" else event["ref"] or "none") for event in found))
+PY
+}
+last_round() { log_of "$1" rounds | awk '{ print $NF }'; }
+
+printf 'What is asked: a harness. Risk: a new system of verification. Comparison: the heron runner does it.\n' > "$SCRATCH/proposal"
+printf 'Comparison: the parser of the platform, or forty lines of the otter parser.\n' > "$SCRATCH/comparison"
+
+# No risk: the requirements are closed with the line of the plan and approved in the design.
+item A2 feat-clear feature
+hand A2 t-spec requirements
+written feat-clear requirements "The message says where the file is."
+meets R4.AC2 expect_grep "the plan gives the line of a specification with no risk" '^Risks: none; [^ ]' <(echo "$RISKS")
+meets R4.AC2 closes A2 requirements "$RISKS"
+meets R4.AC2 whole "the board of the item has the line on risks" "$RISKS" "$F/board/A2-feat-clear.md"
+meets R4.AC3 expect_eq "nothing is approved when the step is closed" "$(log_of A2 approvals)" ""
+hand A2 t-spec design '--text "Approve the requirements first."'
+meets R4.AC6 approved "the spec agent approves them in its step design, with no reading" A2 t-spec
+meets R4.AC6 expect_eq "and the approval names no round" "$(log_of A2 approvals)" "none"
+
+# A risk: no approval while a reading has a major, also on the corrected text.
+item A3 feat-risk feature
+hand A3 t-spec requirements
+written feat-risk requirements "The report goes through the Acme SDK."
+closes A3 requirements "Risks: a new dependency, the Acme SDK."
+meets R4.AC5 orders "the role sends a risk to a reviewer before the approval" "$REQUIREMENTS_BULLET" \
+  "With a risk or a doubt, yours or the writer's, assign \`round0\` with \`--on requirements\` to a reviewer, name the risk in \`--text\`, and ask for no approval before a round that found no blocker and no major."
+meets R4.AC5 hand A3 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC5 reads A3 requirements "" all
+meets R4.AC5 refused "a reading with a major refuses the approval" A3
+hand A3 t-spec fixes
+written feat-risk requirements "The report goes through the Acme SDK that the plan allows."
+closes A3 fixes "The finding is corrected."
+meets R4.AC5 refused "and on the corrected text too" A3
+meets R4.AC5 hand A3 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC5 reads A3 requirements "0.1" none
+meets R4.AC5 approved "a clean reading of it lets the approval pass" A3 assistant
+meets R4.AC5 expect_eq "which names that reading" "$(log_of A3 approvals)" "$(last_round A3)"
+
+# Approved too early: the late reading, fixes and a second approval.
+item A4 feat-early feature
+hand A4 t-spec requirements
+written feat-early requirements "The export keeps the old text format."
+closes A4 requirements "$RISKS"
+approved "the requirements are approved without a reading" A4 assistant
+meets R4.AC9 orders "the role gets the reading that was due before the next phase" "$REQUIREMENTS_BULLET" \
+  "Requirements that were approved without a reading that was due get it before you assign the next phase."
+meets R4.AC9 orders "and follows the last round, not the answer of the command" "$REQUIREMENTS_BULLET" \
+  "The last round decides, also when \`bin/factory approve\` still answers \"approved\"."
+meets R4.AC9 hand A4 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC9 reads A4 requirements "" all
+meets R4.AC9 approved "after a late major, the command still answers at the commit of the approval" A4 assistant
+meets R4.AC9 expect_grep "that it is approved" '^approved A4 ' "$SCRATCH/cmd.out"
+meets R4.AC9 expect_eq "and appends no second approval" "$(log_of A4 approvals)" "none"
+meets R4.AC9 hand A4 t-spec fixes
+written feat-early requirements "The export may drop the old text format."
+meets R4.AC9 closes A4 fixes "The finding is corrected."
+meets R4.AC9 refused "the corrected text is refused" A4
+meets R4.AC9 hand A4 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC9 reads A4 requirements "0.1" none
+meets R4.AC9 approved "and approved a second time after a clean reading" A4 assistant
+meets R4.AC9 expect_eq "the second approval names it" "$(log_of A4 approvals)" "none $(last_round A4)"
+
+# A risk that appears at the design: the requirements are read, approved again, then design.
+item A5 feat-late feature
+hand A5 t-spec requirements
+written feat-late requirements "The two ends exchange the state."
+closes A5 requirements "$RISKS"
+hand A5 t-spec design '--text "Approve the requirements first."'
+approved "the requirements of an item with no risk are approved" A5 t-spec
+written feat-late design "A protocol of our own carries the state."
+meets R4.AC10 closes A5 design "A risk that the requirements did not state: a protocol built by hand."
+meets R4.AC10 hand A5 t-reviewer round0 "--on design"
+meets R4.AC10 reads A5 design "" all
+meets R4.AC10 orders "the role takes a major that the round on the design found back to the requirements" "$REQUIREMENTS_BULLET" \
+  "also one that a round on the design found"
+meets R4.AC10 orders "and assigns design again after the new approval" "$REQUIREMENTS_BULLET" \
+  "After a clean round on it get a new approval, then assign \`design\`, also when it was written already."
+meets R4.AC10 hand A5 t-spec fixes
+written feat-late requirements "The two ends exchange the state by a protocol of our own."
+meets R4.AC10 closes A5 fixes "The requirements name the protocol."
+meets R4.AC10 hand A5 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC10 reads A5 requirements "0.1" none
+meets R4.AC10 approved "the requirements get a second approval" A5 assistant
+meets R4.AC10 expect_eq "that names their reading" "$(log_of A5 approvals)" "none $(last_round A5)"
+meets R4.AC10 hand A5 t-spec design
+meets R4.AC10 closes A5 design "The design stands on the new requirements."
+meets R4.AC10 hand A5 t-reviewer round0 "--on design"
+meets R4.AC10 reads A5 design "" none
+
+# Maintenance with a new part and no risk: the comparison goes on the board, with no reading.
+item A6 maint-new maintenance
+hand A6 t-implementer implementation
+meets R3.AC1 run "the implementer's command writes the comparison" t-implementer \
+  "$(printf '%s\n' "$COMPARE" | sed -e 's/<item>/A6/' -e "s|<comparison>|$SCRATCH/comparison|")"
+meets R3.AC1 whole "the board of the item has the comparison" "forty lines of the otter parser" "$F/board/A6-maint-new.md"
+meets R3.AC1 expect_eq "and no reading stood before the work" "$(log_of A6 rounds)" ""
+
+# Maintenance with a risk: the proposal is read before anything is built.
+item A7 maint-risk maintenance
+meets R4.AC11 orders "the role has the proposal of a risky maintenance item read before it is built" "$MAINTENANCE_BULLET" \
+  "assign \`preparation\` to the implementer, to write what is asked, the risk and the comparison and to build nothing; then \`round0\` with \`--on requirements\` to a reviewer. A blocker or a major goes back to the implementer as \`fixes\`"
+meets R4.AC11 hand A7 t-implementer preparation
+PROPOSAL=$(printf '%s\n' "$PROPOSE" | sed -e 's/<item>/A7/' -e "s|<comparison>|$SCRATCH/proposal|")
+meets R4.AC11 run "the implementer's command closes preparation with the proposal" t-implementer "$PROPOSAL"
+meets R4.AC11 whole "the board of the item has the proposal" "the heron runner does it" "$F/board/A7-maint-risk.md"
+meets R4.AC11 hand A7 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC11 reads A7 requirements "" all
+meets R4.AC11 hand A7 t-implementer fixes
+meets R4.AC11 run "the implementer closes the fixes of the proposal" t-implementer "${PROPOSAL/--step preparation/--step fixes}"
+meets R4.AC11 hand A7 t-reviewer round0 "$ON_REQUIREMENTS"
+meets R4.AC11 reads A7 requirements "0.1" none
+meets R4.AC11 hand A7 t-implementer implementation
+
+for criterion in R3.AC1 R4.AC2 R4.AC3 R4.AC5 R4.AC6 R4.AC9 R4.AC10 R4.AC11; do
+  case " $UNMET " in
+    *" $criterion "*) fail "criterion holds (intent-and-reuse $criterion)" "a check of it failed" ;;
+    *) pass "criterion holds (intent-and-reuse $criterion)" ;;
+  esac
+done
+
 finish

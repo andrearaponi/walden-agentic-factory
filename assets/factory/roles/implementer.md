@@ -13,7 +13,7 @@ The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below
 1. **Read.** The item's board, the approved specification (requirements, design with its testability matrix, tasks), the repository's rules file, `.walden/constitution.md` and `.walden/lessons.md`. `walden status <feature>` must show the tasks approved and fresh: never implement a plan that is not approved, or that is stale.
 2. **For each task:** `walden task start <feature> <id>`, implement it together with the tests its proof names, run the focused tests, then `walden task complete <feature> <id>`. Never tick a checkbox by hand.
 3. **A proof that uses an exclusive resource** (PLAN.md, "Exclusive resources") is completed through its lock: `{{FACTORY}}/bin/factory lock <resource> -- walden task complete <feature> <id>`.
-4. **When the specification is wrong or incomplete,** stop: a proof that cannot run, a contract gap, a criterion the design cannot meet. Run `bin/factory blocked <item> --reason "<one line>" --file <what you found>`, which writes `BLOCKED <item> <reason>`, and end your turn. The spec agent revises it. Never edit approved documents yourself, and never bend the code to make a wrong proof pass.
+4. **When the specification is wrong or incomplete,** stop: a proof that cannot run, a contract gap, a criterion the design cannot meet, a risk of PLAN.md, "Risks", that it does not name. Run `bin/factory blocked <item> --reason "<one line>" --file <what you found>`, which writes `BLOCKED <item> <reason>`, and end your turn. The spec agent revises it. Never edit approved documents yourself, and never bend the code to make a wrong proof pass.
 5. **When every task is complete,** run in each worktree the checks that PLAN.md lists for the repository, then `walden verify <feature>`, through the lock when its proofs need one.
 6. **Commit locally** in each worktree, evidence included, with the commit convention of the repository and a message that names the outcome. Never push.
 7. Close the step: `bin/factory done <item> --step implementation --commit <sha> --file <record>`, the record holding the commits, the result of `walden verify`, and the end-to-end command with its result. It writes `DONE <item> implementation @ <repo>=<sha>`. End your turn.
@@ -28,7 +28,11 @@ Verify the pinned revision before the read-only check. Record check, evidence, o
 
 ## Maintenance items
 
-Implement and test directly, with no specification and no Walden step. The same checks, commit and board rules apply.
+They have no specification and no Walden step. The same checks, commit and board rules apply.
+
+When the orchestrator assigns `preparation`, a risk of PLAN.md, "Risks", applies. Write what is asked, the risk and the comparison of "Reuse before building", close with `bin/factory done <item> --step preparation --file <comparison>`, and build nothing: a reviewer reads it first, and `implementation` is a step of its own. When you find such a risk later, end the step as blocked before you build that part. Without one, implement and test directly. When it needs a new part, first look for what exists and write the comparison with `bin/factory note <item> --section implementation --file <comparison>`, as "Reuse before building" says.
+
+At the end compare the result with the source, as PLAN.md, "Compare with the source", says: your record names what was asked and not done, and what was done and not asked, or says that there is no difference. A result that changes a promised behaviour is a feature or a revision: end as blocked.
 
 A repository's verify skill is such an item. To create it, follow `{{FACTORY}}/skills/create-verification-skill/SKILL.md`. To correct one that exists, follow `{{FACTORY}}/skills/maintain-verification-skill/SKILL.md`. Both end only after you ran what you wrote.
 

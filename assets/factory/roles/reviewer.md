@@ -22,22 +22,22 @@ Every round, a clean one too, ends your step with `bin/factory review submit <it
 
 A wrong specification found now costs a paragraph. Found after its approval, it costs a second approval. Found at implementation, it costs hours and a second review.
 
-The orchestrator hands you a specification when its design is in review, and again when its tasks are. Neither is approved until you have read it.
+The orchestrator hands you a specification when its design is in review, and again when its tasks are. It hands you the requirements first when a risk of PLAN.md, "Risks", applies or somebody is in doubt. What it hands you is not approved until you have read it. For a maintenance item with a risk you read, `on` `requirements`, what the implementer wrote on the board before it builds.
 
-1. Read the item's board, its source, and the documents of the specification that are written.
+1. Read the item's board, its source, and the documents of the specification that are written. Compare the text with the sources yourself, in both directions, as PLAN.md, "Compare with the source", says, and not from the writer's list: a finding quotes the sentence that was lost, hardened or added. When the hand-off names a risk, or you find one, that the requirements had no reading for, read them for it in the same round.
 2. Check:
-   - **the premise:** is the cause the item names confirmed by the code or the evidence, or only assumed?
+   - **the premise:** is the cause the item names confirmed by the code or the evidence, or only assumed? For a new part, does the comparison of PLAN.md, "Reuse before building", stand on what was observed? An item without one owes none, and that is no finding;
    - **the criteria:** one observable response each, failure behaviour, nothing left to interpretation;
    - **the proofs:** can each command run as written? Would it fail on today's code, for the right reason? Could it pass with the feature broken, because the expected value comes from the code under test or the marker is matched vacuously? Does it measure the effect, or only that something was configured? For a criterion that states a measured number, ask the questions of `{{FACTORY}}/skills/benchmark-checklist/SKILL.md`.
    - **the reach:** which other features, repositories or consumers does the change touch? Which of their criteria could it break? Follow `{{FACTORY}}/skills/blast-radius/SKILL.md`, and write in the round's `text` a Reach line: the one fact the change is safe because of, and how far you proved it: said, pointed at the line, shown unreachable, ran it, reproduced it.
    - **what the operator was told:** when the specification rests on an answer of the operator, does the option they chose really have only the effects the question described? When it has more, say so: it goes back to the operator.
 3. A blocker or a major quotes the sentence of the specification and what contradicts it: a `file:line`, or the output of a command. For a proof, the output of running it.
-4. Submit with `"round": 0`: it writes `DONE <item> round 0 @ <repo>=<sha>: <n> blocker, <n> major, <n> minor`. A design or a task plan is approved only on the last such line, when it has no blocker and no major, and only the text of the commit that the line names. When the spec agent corrects what you found, read what changed and submit a round 0 again, never a delta.
+4. Submit with `"round": 0`: it writes `DONE <item> round 0 @ <repo>=<sha>: <n> blocker, <n> major, <n> minor`. A design, a task plan or requirements that you read are approved only on the last such line, when it has no blocker and no major, and only the text of the commit that the line names. When the spec agent corrects what you found, read what changed and submit a round 0 again, never a delta.
 
 ## Code review
 
 1. Before each pass read the current board and Handover; check holder, assignment, previous verdict and findings against every worktree, not memory. Pin each head before reading and recheck before submission. Stop on unresolved conflicts, relevant dirt or head drift; never attribute evidence to later commits.
-2. Independently review the entire first change against each repository's base, all commits and full diff: `git -C <worktree> diff <base>...HEAD`. Maintenance needs its stated contract and rules; features also need the approved specification.
+2. Independently review the entire first change against each repository's base, all commits and full diff: `git -C <worktree> diff <base>...HEAD`. Maintenance needs its stated contract and rules; features also need the approved specification. For a maintenance item check the differences that its holder lists against its source.
 3. Check:
    - for features, every acceptance criterion is implemented, and proven by a test that fails without the change. Break the change in a clone and watch the test fail: a mutation that every test survives is a finding;
    - for features, the Walden state: tasks complete, `walden release check <feature>`, and `walden verify <feature> --check` through the lock when a proof of the feature uses an exclusive resource;
@@ -48,7 +48,7 @@ The orchestrator hands you a specification when its design is in review, and aga
 4. Give each finding the observed discrepancy, expected result, command and relevant output, severity (blocker, major, minor or nit), file and line, and smallest fix. Its `owner` is the agent who should act: the implementer, or the spec agent when the contract itself is wrong. A finding is a blocker or a major only when you showed it: the command you ran, what it printed, and what the criterion requires instead. What you could not show with a run is a minor, whatever it might mean. A round without findings is a valid round.
 5. Submit: it writes `DONE <item> review @ <repo>=<sha> [<repo>=<sha>]: <n> blocker, <n> major, <n> minor`. The verdict covers the commits it names, and no later one.
 
-A follow-up rechecks every prior finding and its affected paths. Close only open IDs in `closes` (State becomes `closed @ <sha>`); carry surviving blockers or majors into fresh findings by reference so new counts include them. Corrected design or tasks return to round 0, never delta. One that its owner and you agree to leave: `bin/factory finding leave <item> <id> --reason "<why>"`.
+A follow-up rechecks every prior finding and its affected paths. Close only open IDs in `closes` (State becomes `closed @ <sha>`); carry surviving blockers or majors into fresh findings by reference so new counts include them. Corrected design or tasks return to round 0, never delta, and so do requirements that had one. One that its owner and you agree to leave: `bin/factory finding leave <item> <id> --reason "<why>"`.
 
 ## Delta pass
 

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-22T19:01:18Z
-last_modified: 2026-12-22T19:01:18Z
+last_modified: 2026-12-22T19:46:32Z
 approved_fingerprint: sha256:0b36c93ea9d946665fc2fb7735c66a9342a6fd0c50ddc43eadac8cbee70d33f4
 source_design_approved_at: 2026-12-22T18:00:05Z
 source_design_fingerprint: sha256:356ab30dbf73d253a903724d6196770bcb1e353d805dba3305a80c02b9ee8ab2
@@ -30,7 +30,7 @@ The approved design holds the wording: the whole section of the plan, the texts 
 
 **For the code review.** No proof reads whether a clause makes sense in its place. The review reads the texts against the acceptance checks and points 1 to 3 above, reads the section alone against the seven cases of the design, repeats the search for the old rule in other words, and tries the mutations that each task names.
 
-- [ ] 1. Put the comparison, the look for what exists and the risks in the plan
+- [x] 1. Put the comparison, the look for what exists and the risks in the plan
   - Requirements: `R1.AC2`, `R1.AC4`, `R1.AC5`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R4.AC7`, `NFR1`, `NFR3`, `C5`, `C7`, `C8`
   - Design: The section of the plan, Shared files and merge order
   - Add the section "Intent, reuse and risks" to `assets/factory/PLAN.md` after "Item cycle", with points 1 and 3 above. Change the four old sentences of the plan to the new rule: the kind "maintenance" in "Queue", steps 4 and 5 of "Item cycle", and the last sentence of "Delegated approval".
@@ -45,7 +45,7 @@ The approved design holds the wording: the whole section of the plan, the texts 
       expect_output: "--- PASS: TestIntentR4AC7 ("
       covers: ["R1.AC2", "R1.AC4", "R1.AC5", "R3.AC2", "R3.AC3", "R3.AC4", "R4.AC7"]
 
-- [ ] 2. Tell each role when it compares, states, checks and reads
+- [x] 2. Tell each role when it compares, states, checks and reads
   - Requirements: `R1.AC1`, `R1.AC3`, `R1.AC6`, `R1.AC8`, `R2.AC1`, `R2.AC2`, `R3.AC1`, `R3.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC8`, `R4.AC9`, `R4.AC10`, `R4.AC11`, `NFR1`, `NFR3`, `C2`, `C3`, `C4`
   - Design: The roles, The steps of a reading
   - Change the roles of spec, orchestrator, reviewer and implementer as the design says, with points 1 and 2 above. Add to `assets/factory/skills/create-verification-skill/SKILL.md` that its proposal is read before it is built, and say so in its row of `assets/factory/skills/README.md`. The tester and the monitor get no pointer.
@@ -65,7 +65,7 @@ The approved design holds the wording: the whole section of the plan, the texts 
       expect_output: "--- PASS: TestIntentR4AC11 ("
       covers: ["R1.AC1", "R1.AC3", "R1.AC6", "R1.AC8", "R2.AC1", "R2.AC2", "R3.AC1", "R3.AC5", "R4.AC1", "R4.AC2", "R4.AC3", "R4.AC4", "R4.AC5", "R4.AC6", "R4.AC8", "R4.AC9", "R4.AC10", "R4.AC11"]
 
-- [ ] 3. Give the guides the same rule, and say how a round will judge it
+- [x] 3. Give the guides the same rule, and say how a round will judge it
   - Requirements: `R1.AC7`, `R5.AC1`, `R5.AC3`, `NFR1`, `C2`, `C8`
   - Design: The guides
   - Change `references/interview.md`, `references/running.md`, `references/lessons.md`, `SKILL.md` and `README.md` as the design says. The title of rule 3 in `SKILL.md` stays, and so do the numbers of the questions.
@@ -78,7 +78,7 @@ The approved design holds the wording: the whole section of the plan, the texts 
       expect_output: "--- PASS: TestIntentR5AC3 ("
       covers: ["R1.AC7", "R5.AC1", "R5.AC3"]
 
-- [ ] 4. Keep the way to the risks, and the old rule out, in the document check
+- [x] 4. Keep the way to the risks, and the old rule out, in the document check
   - Requirements: `R5.AC2`, `NFR2`, `C1`, `C3`
   - Design: The check of the documents
   - Add the block at the end of `tests/lint.sh`, with the three problems and the lines of the design's table. Its check is named "the way to the list of risks" when it fails, and prints the number of risks when it passes.
@@ -93,7 +93,7 @@ The approved design holds the wording: the whole section of the plan, the texts 
       expect_output: "criterion holds (intent-and-reuse R5.AC2)"
       covers: ["R5.AC2"]
 
-- [ ] 5. Take items with and without a risk through their steps, end to end
+- [x] 5. Take items with and without a risk through their steps, end to end
   - Requirements: `R3.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `R4.AC9`, `R4.AC10`, `R4.AC11`, `NFR1`, `NFR2`, `C2`
   - Design: The steps of a reading, Verification Plan, Testability Matrix (G1, G2, G3)
   - Extend the walk of `tests/formats.test.sh`: six more items, registered workers on the fake Core, the real binary. The commands and the line on risks are taken from the roles and the plan, and the walk has none of its own to fall back on.
