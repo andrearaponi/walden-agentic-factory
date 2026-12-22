@@ -21,9 +21,10 @@ The rules of `R1` to `R4` are one text, a procedure that an agent reads when it 
 | `assets/factory/PLAN.md`, "Risks" | one paragraph right below the list. The nine entries keep their words |
 | `assets/factory/skills/README.md`, `SKILL.md`, `README.md` | the procedure is listed, and is not said to come from pstack |
 | `references/lessons.md`, section 12 | the rules as not yet judged, with what will judge them |
+| `assets/factory/skills/maintain-verification-skill/SKILL.md`, "In the factory" | one point: a gap whose fix is a new harness stops first |
 | `tests/lint.sh` | one block that holds the way to the text |
 
-The orchestrator role does not change: it already goes to PLAN.md, "Risks", and the paragraph there leads on. The tester and the monitor plan no proof. `create-verification-skill` stays as it is. It says "Existing harnesses first" and has its proposal read before anything is built, and both agree with the text. The implementer that creates a verify skill reaches the text through its role.
+The orchestrator role does not change: it already goes to PLAN.md, "Risks", and the paragraph there leads on. The tester and the monitor plan no proof. `create-verification-skill` stays as it is. It says "Existing harnesses first" and has its proposal read before anything is built, and both agree with the text. The implementer that creates a verify skill reaches the text through its role. `maintain-verification-skill` does not agree by itself: its step 5 says "harness gap, fix it", and `R5.AC3` wants a stop before a new harness. One point in the section that the factory added says so. The borrowed steps keep their words.
 
 ### The text
 
@@ -119,11 +120,15 @@ At the end of the step that runs every proof once:
 
 > In the closing text say how long the proofs of the plan take together, without the wait for a lock, and which of them start the same thing, such as the same service or build. Each time is measured, estimated or unknown, and never zero for want of a measure: a run that stops early on today's code measures nothing. One line is enough when all are short, and no time refuses a plan.
 
+At the end of the paragraph on a phase that is sent back, which holds both a correction and a revision:
+
+> When a correction or a revision drops, joins or makes smaller a proof, read "Keep the coverage" of `{{FACTORY}}/skills/verification-design/SKILL.md` first, and name in the closing text what it asks for.
+
 The step `spec`, after the approval of the tasks, no longer asks "what the proofs cost": `R5.AC4` replaces that question.
 
 **Reviewer.** The bullet "the proofs" of the critical reading goes on, on the same line:
 
-> Read a design, a task plan and the proposal for a maintenance item against `{{FACTORY}}/skills/verification-design/SKILL.md`, in both directions: a harness or a proof that the text adds or changes without need and, in the whole text, a criterion that lost its proof. Report one as not needed only with the cheaper proof and the failures that it shows as well. A harness that a source requires, or proposes with no answer yet, is not reported as not needed: report that the text does not name the cheaper proof, or does not ask the question. The approved proofs that a revision keeps are not reported for their cost. An item with no new harness in its text or its sources owes no word about one, and that is no finding. On tasks, each task that the phase adds or changes ends in a thin outcome or gives what that text asks for instead: otherwise name the first task that could be observed;
+> Read a design, a task plan and the proposal for a maintenance item against `{{FACTORY}}/skills/verification-design/SKILL.md`, in both directions: a harness or a proof that the text adds or changes without need and, in the whole text, a criterion that lost its proof. Report one as not needed only with the cheaper proof and the failures that it shows as well. A harness that a source requires, or proposes with no answer yet, is not reported as not needed: what you report there is a text that does not name the cheaper proof, or does not ask the question that it owes. The approved proofs that a revision keeps are not reported for their cost. An item with no new harness in its text or its sources owes no word about one, and that is no finding. On tasks, each task that the phase adds or changes ends in a thin outcome or gives what that text asks for instead: otherwise say which is the first that can be observed, and propose an earlier one;
 
 The code review does not change. It already breaks each criterion in a clone and tries mutations for both kinds of item, and it reads the text that ends the step, where `R4.AC1` and `R5.AC3` put what it needs.
 
@@ -141,10 +146,15 @@ In step 7, on the record:
 
 In "Maintenance items", at the end of the first paragraph:
 
-> You are the writer that `{{FACTORY}}/skills/verification-design/SKILL.md` speaks of: read it when a proof has to drive or observe the product, needs something that does not exist yet, or replaces one that does.
+> You are the writer that `{{FACTORY}}/skills/verification-design/SKILL.md` speaks of: read it when a proof has to drive or observe the product or needs something that does not exist yet, and before you drop, join or make smaller one that exists.
 
 ### The other documents
 
+- **`skills/maintain-verification-skill/SKILL.md`.** One point at the end of "In the factory":
+
+  > - **A harness gap can be a new harness.** Step 5 fixes a gap. When the fix is a new harness, as `{{FACTORY}}/skills/verification-design/SKILL.md`, "What a harness is", defines it, and no proposal that a reviewer read names it, the implementer ends the step as blocked before it builds that part, as its role says.
+
+  Its row in `skills/README.md` gets the sentence "A harness gap that needs a new harness stops the step first."
 - **`skills/README.md`.** The introduction names the one procedure that was written here. The table gets its row, which the document check asks of every folder: ``| `verification-design` | written for this factory on 2026-12-22, not from pstack | Nothing: it is no copy. |``
 - **`SKILL.md`, "Borrowed skills"**, the same words in its introduction, and one row in its table. **`README.md`**, "Credits" and "License": what comes from pstack stays under MIT, and this text does not come from there.
 - **`references/lessons.md`, section 12.** One row:
@@ -169,16 +179,16 @@ A new block at the end of `tests/lint.sh`, in Python 3.9 inside Bash 3.2 like it
 
 | Other item | Shared files | Order |
 | --- | --- | --- |
-| `review-convergence` | the reviewer and implementer roles, `PLAN.md`, `skills/README.md`, `references/lessons.md`, `tests/lint.sh` | this one first, as its requirements say. It finds the reviewer role at 67 lines of 68 and the implementer at 52 of 53, as they are today. The sentence of section 12 above holds for its row too |
+| `review-convergence` | the spec, reviewer and implementer roles, `PLAN.md`, `skills/README.md`, `references/lessons.md`, `tests/lint.sh` | this one first, as its requirements say. It finds the reviewer role at 67 lines of 68 and the implementer at 52 of 53, as they are today. The sentence of section 12 above holds for its row too |
 | `launch-safety` | `PLAN.md`, `SKILL.md`, `README.md` | either order: other sections. It has no code yet, so this comes from the design of `intent-and-reuse` |
-| `herdr-observers` | `PLAN.md` (Team) | either order: other sections |
+| `herdr-observers` | `SKILL.md`, `README.md`, `tests/lint.sh`, as its design lists them | either order: other sections |
 | `factory-health`, `active-supervision` | none known: they have no design yet | after `review-convergence` |
 
 `CHANGELOG.md` is written once for the whole delivery.
 
 ## Options Considered
 
-1. **Chosen: a procedure in `assets/factory/skills/`, read at the moment of use.** It has 10,950 bytes. The spec writer reads it for each item, the reviewer at round 0, the implementer only when a proof needs something new or goes away, and the orchestrator only to decide on a maintenance item. What each holds from its start grows by 661 bytes (spec), 889 (reviewer), 761 (implementer, about) and 289 (the plan, for everybody), and by no line in a role. A missing file is already caught by the check of the skills named by path. Its cost: a skill ranks below the role and the plan, and that folder was only for texts of somebody else, so four sentences have to say which text is ours.
+1. **Chosen: a procedure in `assets/factory/skills/`, read at the moment of use.** It has 10,950 bytes. The spec writer reads it for each item, the reviewer at round 0, the implementer only when a proof needs something new or goes away, and the orchestrator only to decide on a maintenance item. What each holds from its start grows by 864 bytes (spec), 947 (reviewer), 807 (implementer) and 289 (the plan, for everybody), and by no line in a role. A missing file is already caught by the check of the skills named by path. Its cost: a skill ranks below the role and the plan, and that folder was only for texts of somebody else, so four sentences have to say which text is ours.
 2. **A part of the plan,** next to "Reuse before building", as `intent-and-reuse` did. No pointer to follow, and the rank of the plan. But every agent reads the plan before its first item. It would grow by about a quarter, also for the tester, the orchestrator and an implementer whose proofs need nothing new, against `NFR3`. For the rules of `intent-and-reuse` the balance was the other one: four roles need them for every item.
 3. **The rules in each role.** Three copies of a definition that took five readings to settle, against `R6.AC1`.
 4. **A change of `walden-testability`.** It asks the closest questions, one criterion at a time. It is not part of this repository (`C6`), and an implementer without a specification does not run it.
@@ -199,7 +209,9 @@ A throwaway prototype in a clone supports the shape: all the texts above, the bl
 - `tests/lint.sh` passed with 67 checks, one more than before. The seven copies behaved as planned: the unbroken one passed, and the other six failed on the new check with the line of their file.
 - With no change to a test, `internal/setup` passed whole, `TestIntentR4AC1` and `TestIntentR5AC3` included, and so did `tests/intent.test.sh`, `tests/principles.test.sh`, `tests/lint.test.sh` and the tests on skills, plans and roles of `internal/cli`, `internal/agents`, `internal/checks` and `internal/closing`.
 - `walden evidence status` was run on a finished feature. It printed a recorded duration for its tasks.
-- Not in the prototype: the Go tests of this feature, which belong to the implementation, and the last wording of the sentence in "Maintenance items", which was changed after the runs.
+- After the first reading of this design, its corrections went into the same clone: the sentences of the three roles, the point in `maintain-verification-skill` and its row. `tests/lint.sh`, the seven copies and the tests of `internal/setup` on roles, skills, plans and texts passed again. The other suites were not run again.
+- The whole lines that the row `R6.AC1` names, and the two sentences on the writer in `R2.AC1`, were looked for in the clone. All are there. With one of five clauses taken out at a time, the same search failed each time.
+- Not in the prototype: the Go tests of this feature, which belong to the implementation.
 
 ## Failure Modes And Tradeoffs
 
@@ -210,14 +222,16 @@ A throwaway prototype in a clone supports the shape: all the texts above, the bl
 - **An implementer stops for a harness that turns out to be small.** It costs a round. More lines, a fixed answer and a barrier do not stop it, and the role says so next to the rule.
 - **The time of the proofs is an estimate.** It is given before the code exists. It is no threshold, and the durations that Walden records later show how far off it was.
 - **A pointer that is there and says nothing.** The document check sees the path and not the sentence around it. The tests of the texts hold the sentence at each step.
-- **An existing round, or a product that took a role without the text.** A round keeps its files. A product merges the new template, and the missing file shows in that merge. It is the same for every procedure that a role names.
+- **An existing round, or a product that took a role without the text.** A round keeps its files. A product that merges the new role needs no copy of the text: its next round has it, because `init` takes from the skill each file that the product lacks. It is the same for every procedure that a role names.
+- **Nobody has shown that a reviewer reports the three synthetic texts (G2, `R5.AC1`).** A script that recognises them was rejected: it would judge the script and not the reviewer. The test holds the words of the role, and the code review reads the three texts against it.
+- **A contradiction in `create-verification-skill` that nobody foresaw passes the tests (G3, `R6.AC1`).** A list of forbidden sentences was rejected: there is no known wrong sentence to look for. The test holds the two clauses that agree, and the code review reads the rest.
 - **The words of the text go stale when `intent-and-reuse` changes.** It cites two parts of the plan by title. The test that reads the text looks both titles up in the plan of the same round.
 
 ## Verification Plan
 
 | What | Where it is observed |
 | --- | --- |
-| The text, the roles and the paragraph of the plan | new `internal/setup/verification_test.go`: a round made with the real `Run`. Each clause is a literal of the test, looked for where its reader finds it: a part of the text, a step or a bullet of a role, the line below the list. A missing file, part, step or line fails. A rule with a limit is compared as a whole line, so that a sentence next to it cannot say the opposite |
+| The text, the roles and the paragraph of the plan | new `internal/setup/verification_test.go`: a round made with the real `Run`. Each clause is a literal of the test, looked for where its reader finds it: a part of the text, a step or a bullet of a role, the line below the list. A missing file, part, step or line fails. A rule with a limit is compared as a whole line, so that a sentence next to it cannot say the opposite. So is each clause of the definition of a harness, so that a rewrite cannot lose one |
 | The way there | the same test takes the path from each role and from the plan of the round, and opens the file that it names |
 | Failures of the document check | new `tests/verification.test.sh`: seven copies of the tree, one unbroken, with the line that names the file |
 | What stays | the tests of `intent-and-reuse`, `engineering-principles` and `skill-discovery`, and the rest of `internal/setup`, unchanged |
@@ -234,7 +248,7 @@ Review of the drafted design. Go 1.22, Bash 3.2, Python 3.9. Footprint: the file
 | `R1.AC1` | the text and the spec role of a round | "End each task in a thin outcome", with the plan that passes and the one that fails; the clause of the step "Tasks" | stated by the criterion | example | inner loop | G1 |
 | `R1.AC2` | the text of a round | the three things to name, the two reasons that do not pass, the refactor, two repositories; the task that only proves, with the first outcome before the others | stated by the criterion | example | inner loop | none |
 | `R1.AC3` | the text of a round | "Cross before you widen", and that no item starts before one that it needs | stated by the criterion | example | inner loop | none |
-| `R2.AC1` | the text and the spec role | the three places; the look also for a parser or a client that is no harness; one record; the clause of the step "Design" | the criterion, and finding 0.34 | example | inner loop | none |
+| `R2.AC1` | the text, the spec role and the implementer role | the three places; the look also for a parser or a client that is no harness; one record; the clause of the step "Design"; the paragraph of the text that says who the writer is, whole, with "when you implement an item that has none"; the sentence of "Maintenance items" in the implementer role, whole | the criterion, and finding 0.34 | example | inner loop | none |
 | `R2.AC2` | the text of a round | at least one proof, the two examples, the command, what owes nothing | stated by the criterion | example | inner loop | none |
 | `R2.AC3` | the text of a round | what stays unseen, the independent example, "It is not installed", the client that would be a dependency | stated by the criterion | example | inner loop | none |
 | `R3.AC1` | the text of a round | the parts of the statement, one failure that nothing cheaper sees, the cost that is never zero | stated by the criterion | example | inner loop | none |
@@ -242,15 +256,15 @@ Review of the drafted design. Go 1.22, Bash 3.2, Python 3.9. Footprint: the file
 | `R3.AC3` | the text of a round | the smallest harness, the five signs, "decides nothing", "no approval" | the list of the criterion | example | inner loop | none |
 | `R3.AC4` | the text of a round | one fault for each kind of failure, the correct product, the script that is no harness | stated by the criterion | example | inner loop | none |
 | `R3.AC5` | the text and the reviewer role | "owes no word" in both, "no finding" in the role | stated by the criterion | example | inner loop | none |
-| `R4.AC1` | the text and the implementer role | the proof named for each criterion that still holds, "Covered elsewhere", what the item retires; the clause of step 2 | stated by the criterion | example | inner loop | none |
+| `R4.AC1` | the text, the implementer role and the spec role | the proof named for each criterion that still holds, "Covered elsewhere", what the item retires; the way to "Keep the coverage" at each place where a proof is dropped: step 2 and "before you drop, join or make smaller one that exists" in "Maintenance items" for the implementer, the paragraph on a phase that is sent back for the spec writer | stated by the criterion | example | inner loop | none |
 | `R4.AC2` | the text of a round | the six cases, the question, its only default | the list of the check | example | inner loop | none |
 | `R4.AC3` | the text of a round | the proof that stays, the exception for a source or an answer, the proof that cannot run | stated by the criterion | example | inner loop | none |
 | `R5.AC1` | the reviewer role | the three texts that it reads, both directions, the approved proofs that a revision keeps | stated by the criterion | example | inner loop | G2 |
-| `R5.AC2` | the reviewer role | the cheaper proof with its failures; what is reported for a harness that a source names | stated by the criterion | example | inner loop | none |
-| `R5.AC3` | the implementer role | the stop in step 4 with what stops nobody; the sign in the record of step 7 | stated by the criterion | example | inner loop | none |
+| `R5.AC2` | the reviewer role | the cheaper proof with its failures; for a harness that a source names, that a missing comparison or question is what is reported, and nothing else | stated by the criterion | example | inner loop | none |
+| `R5.AC3` | the implementer role; `maintain-verification-skill` of the round | the stop in step 4 with what stops nobody; the sign in the record of step 7; the point on a harness gap, in "In the factory" | stated by the criterion | example | inner loop | none |
 | `R5.AC4` | the spec role | the clause after the run of every proof; the old question is gone from the last step | stated by the criterion | example | inner loop | none |
-| `R5.AC5` | the reviewer role | the clause on the tasks that the phase adds or changes | stated by the criterion | example | inner loop | none |
-| `R6.AC1` | the three roles of a round; every document of the round | the path of each role opens the same file; the definition and the five signs stand in one file; two clauses of `create-verification-skill` | the file that the test names, and a count of one | example | inner loop | G3 |
+| `R5.AC5` | the reviewer role | the clause on the tasks that the phase adds or changes, with the first that can be observed and the proposal of an earlier one | stated by the criterion | example | inner loop | none |
+| `R6.AC1` | the three roles of a round; every document of the round | the path of each role opens the same file; the definition and the five signs stand in one file. In "What a harness is", each as a whole line: the opening sentence; what belongs to the assertion, with the question that decides; "Spelled out" and "Worked out"; the three rows of examples, on both sides; the line on additions. Two clauses of `create-verification-skill` | the file that the test names, and a count of one | example | inner loop | G3 |
 | `R6.AC2` | six broken copies of the tree and an unbroken one | the output and the exit status of the document check | file and line chosen by the test | example | checkpoint | none |
 | `R6.AC3` | section 12 of the lessons | the row: the three counts, unknown and not zero, no evidence of ours, no claim of a gain | stated by the criterion | example | inner loop | none |
 | `R6.AC4` | the plan and the orchestrator role of a round | the first line below the nine entries, the path and the part that it names, both answers; the orchestrator role leads to "Risks" and does not name the text | the criterion, and finding 0.35 | example | inner loop | none |
@@ -268,8 +282,8 @@ Whether a clause makes sense next to the text around it is a judgment too. No pr
 | `R1` | The text ("Thin outcomes"), the step "Tasks" of the spec role; `verification_test.go` |
 | `R2` | The text ("Clients and tools"), the step "Design" of the spec role; `verification_test.go` |
 | `R3` | The text ("What a harness is", "Before you build a harness"), the reviewer role; `verification_test.go` |
-| `R4` | The text ("Keep the coverage"), step 2 of the implementer role; `verification_test.go` |
-| `R5` | The roles; `verification_test.go` |
+| `R4` | The text ("Keep the coverage"), step 2 and "Maintenance items" of the implementer role, the corrections of the spec role; `verification_test.go` |
+| `R5` | The roles, the point in `maintain-verification-skill`; `verification_test.go` |
 | `R6` | The text, The paragraph of the plan, The other documents, The check of the documents; `verification_test.go`, `verification.test.sh` |
 | `NFR1` | "owes no word about harnesses" in the text and the reviewer role; no new step; one line on the cost when the proofs are short |
 | `NFR2` | Verification Plan: synthetic texts and copies of the tree, no model and no network |
