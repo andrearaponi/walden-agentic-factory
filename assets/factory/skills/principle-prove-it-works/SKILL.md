@@ -11,4 +11,4 @@ Script the check when you can. A deterministic script that reruns the comparison
 
 ## In the factory
 
-The tester writes what it saw in the outcome of its step, repairs nothing and commits nothing. A check that it cannot run is reported as not run, and not as a pass.
+The tester writes in the outcome of its step what it saw and the command that repeats the check. It writes no script, repairs nothing and commits nothing. A check that it cannot run is reported as not run, and not as a pass.

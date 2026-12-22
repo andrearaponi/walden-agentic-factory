@@ -41,8 +41,8 @@ func TestPrinciplesR3AC2(t *testing.T) {
 		"principle-make-operations-idempotent":               {"each with its proof"},
 		"principle-laziness-protocol":                        {"still meets every criterion"},
 		"principle-fix-root-causes":                          {"writes findings"},
-		"principle-test-behavior-not-implementation":         {"is not rewritten on this advice", "in a clone"},
-		"principle-prove-it-works":                           {"repairs nothing and commits nothing"},
+		"principle-test-behavior-not-implementation":         {"is not rewritten on this advice", "in a clone", "rewrites or deletes no test"},
+		"principle-prove-it-works":                           {"repairs nothing and commits nothing", "writes no script"},
 		"principle-explain-the-number":                       {"runs through the lock"},
 	}
 	if len(literals) != len(principleNames) {
@@ -138,6 +138,27 @@ const (
 	principleLeadHead = "**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `"
 	principleLeadTail = "/skills/<name>/SKILL.md`. PLAN.md, \"Rules for every agent\", says what a principle may not change and how its effect is recorded."
 	principleSentence = " A principle named without the decision and the observation is no evidence; a missing record alone is no blocker and no major."
+)
+
+// The rule of the plan and the paragraph of the page, whole: a clause that is there does not
+// stop a sentence next to it from saying the opposite.
+const (
+	principleRule = "- **Principles.** Your role names a few short texts, each with the decision it is for. " +
+		"When a decision of yours matches, read that one text before you settle it. " +
+		"When none matches, you owe nothing, and you may still read one that helps. " +
+		"A principle is advice: this plan, your role, the approved specification and the rules of the repository win over it. " +
+		"It drops no approved test or criterion, and a question for the operator stays a question: " +
+		"advice to add nothing does not forbid a dependency that needs their consent. " +
+		"When you applied one, write in the text that ends your step: the principle, the decision, the option you took, " +
+		"whether the principle changed it or left it and why, and the smallest observation that supports it. " +
+		"No separate report. " +
+		"The orchestrator, which holds no step, writes it with `bin/factory note <item> --text \"<the record>\"`, " +
+		"or with `bin/factory note --text \"<the record>\"` when it is about no single item. " +
+		"When you applied none, write nothing about principles."
+	principlePage = "A role names its principles on one line, `**Principles.**`. " +
+		"Each entry is a name and its trigger, the decision that the text is for. " +
+		"When a decision of yours matches a trigger, read that one text, `<round>/skills/<name>/SKILL.md`, before you settle it. " +
+		"You need not read the others."
 )
 
 // A name is one kebab-case word in code. The path of the texts has slashes and is not one.
@@ -275,7 +296,18 @@ func TestPrinciplesR1AC3(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := planRule(t, dir)
-	reviewClauses(t, rule, "When none matches, you owe nothing, and you may still read one that helps")
+	if rule != principleRule {
+		t.Errorf("the rule of the plan is not the one of the design: %q", rule)
+	}
+	var page []string
+	for _, line := range strings.Split(reviewText(t, dir, "skills/README.md"), "\n") {
+		if strings.HasPrefix(line, "A role names its principles") {
+			page = append(page, strings.ReplaceAll(line, dir, "<round>"))
+		}
+	}
+	if len(page) != 1 || page[0] != principlePage {
+		t.Errorf("the page does not say how a role names a principle: %q", page)
+	}
 	allowed := map[string]string{"PLAN.md": rule}
 	for _, role := range workingRoles {
 		line := principleLine(t, dir, role)

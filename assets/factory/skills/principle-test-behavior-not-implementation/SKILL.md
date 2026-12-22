@@ -16,4 +16,4 @@ Keep a test that catches the first edit and survives the second. Rewrite or dele
 
 ## In the factory
 
-An approved proof is not rewritten on this advice: the implementer ends the step as blocked, and says what the proof pins. A reviewer makes the two edits in a clone, never in the worktree of the item.
+An approved proof is not rewritten on this advice: the implementer ends the step as blocked, and says what the proof pins. A reviewer makes the two edits in a clone, never in the worktree of the item. It writes a finding, and rewrites or deletes no test.
