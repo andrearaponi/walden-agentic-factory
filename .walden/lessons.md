@@ -35,3 +35,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A missing wait mark does not distinguish a wait that never ran from one that already consumed the event. The recipient cursor records the difference.
 - Guardrail: Pause the sender after append. Let the wait process the first snapshot or a clock tick on each side of the prompt decision. Assert both the output and the number of terminal submissions, including a failed write and a partially read approval.
 
+### 2026-12-22T13:22:11Z | herdr-observers | requirements
+- Trigger: Three independent readings in a row found a major in the text that tells a person how to release or replace a worker. Two corrections gave the registered address without the Core or the window it belongs to.
+- Lesson: A Core address names a terminal only together with its Core. A command that is right in the factory's own shell can act on another terminal when a person runs it elsewhere.
+- Guardrail: For every command that a text gives to a person, check it as printed from a shell that selects another Core with a terminal at the same address. State one rule for all such commands instead of correcting them one by one.
+
