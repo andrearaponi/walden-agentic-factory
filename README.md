@@ -303,7 +303,7 @@ It is the work folder of one round. `scripts/factory init <factory-dir> --produc
 | `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
 | `checks/` | the checks that only this product needs: `bin/factory status` and `bin/factory preflight` run them |
-| `skills/` | procedures that a role reads by its path |
+| `skills/` | procedures and principles that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
 | `tmp/`, `tools/` | the temporary files of the agents, and the tools that a proof installs |
@@ -334,7 +334,7 @@ The documents of the skill are written for the assistant. They are also the full
 | the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
 | what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |
 | the plan that every agent reads first, and the role of each agent | [PLAN.md](assets/factory/PLAN.md) and [roles/](assets/factory/roles) |
-| the procedures taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
+| the procedures and principles taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
 
 ## What no round has tried yet
 
@@ -373,8 +373,8 @@ After a change, commit it and run `./install.sh` again: the script installs the 
 
 ## Credits
 
-The procedures in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
+The procedures and principles in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). The procedures in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.
+Apache-2.0. See [LICENSE](LICENSE). The procedures and principles in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.

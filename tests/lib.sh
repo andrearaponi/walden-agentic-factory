@@ -31,7 +31,7 @@ TESTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SKILL=${SKILL:-$(cd "$TESTS/.." && pwd)}
 TEST_NAME=$(basename "$0")
 PASSED=0; FAILED=0
-SCRATCH=""; F=""; LOCKS=""; WT=""; BG_PIDS=""; FACTORY_BIN_DIR=""; FACTORY_BIN=""
+SCRATCH=""; F=""; LOCKS=""; WT=""; BG_PIDS=""; FACTORY_BIN_DIR=""; FACTORY_BIN=""; TREE=""
 
 pass() { PASSED=$((PASSED + 1)); printf 'ok    %s\n' "$1"; }
 
@@ -140,6 +140,37 @@ fake_core() {
   chmod 700 "$SCRATCH/fake-bin/hc" || exit 1
   export PATH="$SCRATCH/fake-bin:$PATH"
   [ "$(command -v hc)" = "$SCRATCH/fake-bin/hc" ] || exit 1
+}
+
+# copy: the parts of the tree under test that tests/lint.sh reads, in $TREE, which the test sets.
+copy() {
+  rm -rf "$TREE"; mkdir -p "$TREE/scripts"
+  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/tests" "$TREE/"
+  if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$TREE/"; fi
+  cp -p "$FACTORY_BIN" "$TREE/scripts/factory"
+  if [ -f "$SKILL/internal/telemetry/config.go" ]; then
+    mkdir -p "$TREE/internal/telemetry"
+    cp -p "$SKILL/internal/telemetry/config.go" "$TREE/internal/telemetry/config.go"
+  fi
+  # The page for the operator, the files that it links to, and the script that installs the
+  # skill: a tree older than them has none. cp -p keeps the script executable.
+  if [ -d "$SKILL/.agents/skills/verify-factory" ]; then
+    mkdir -p "$TREE/.agents/skills"
+    cp -R "$SKILL/.agents/skills/verify-factory" "$TREE/.agents/skills/"
+  fi
+  local f
+  for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md install.sh; do
+    if [ -f "$SKILL/$f" ]; then cp -p "$SKILL/$f" "$TREE/"; fi
+  done
+}
+# lint: tests/lint.sh on the copy, its output in $SCRATCH/lint.out.
+lint() { SKILL="$TREE" bash "$TESTS/lint.sh" > "$SCRATCH/lint.out" 2>&1; }
+
+# caught <name> <start of the line of the lint that must fail>
+caught() {
+  if lint; then fail "$1" "the lint passed"
+  elif grep -q -E "^FAIL  $2" "$SCRATCH/lint.out"; then pass "$1"
+  else fail "$1" "the lint failed, but not on: $2" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
 }
 
 # new_factory: a factory in $F, made by the tree under test. Its locks are in $LOCKS.
