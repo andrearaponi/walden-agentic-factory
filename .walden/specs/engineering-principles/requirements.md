@@ -26,7 +26,7 @@ No approved specification owns the borrowed procedures or the guidance of the ro
 *A principle* is a short text that helps with one kind of decision. *Its trigger* is the situation in which a role should read it. *The working roles* are orchestrator, spec, implementer, reviewer and tester.
 
 <!-- assumed: Architect counts as one of the candidate principles, although upstream it is a skill (source: the queue row and the reference material of the round) -->
-<!-- assumed: the record uses the existing hand-off texts, with no new command, event field or board section (source: the reference material of the round, which asks for the existing hand-off and not a new report). This is a choice for this iteration, not a rule against adding one later. -->
+<!-- assumed: the record uses the existing hand-off and note texts, with no new command, event field or board section (source: the reference material of the round, which asks for the existing hand-off and not a new report). This is a choice for this iteration, not a rule against adding one later. -->
 <!-- assumed: which principles are selected, and for which role, is a choice of the design. The criteria below say what a selection must satisfy. -->
 
 ### Impact On Existing Contracts
@@ -34,7 +34,7 @@ No approved specification owns the borrowed procedures or the guidance of the ro
 | Operation | Existing contract | Proposed effect |
 | --- | --- | --- |
 | Preserve | `factory-setup#R2`, `factory-setup#R3`, `factory-setup#R6` | New rounds get the texts with the other templates. An existing round keeps its files, and a product takes the change through its usual merge. |
-| Preserve | `factory-commands#R4`, `factory-commands#R6`, `board-views#R3` | A record of a decision travels in the texts that closing a step and submitting a review already carry. |
+| Preserve | `factory-commands#R4`, `factory-commands#R6`, `board-views#R3` | A record of a decision travels in the texts that closing a step, submitting a review and writing a note already carry. |
 | Preserve | `factory-agents#R2` | The skills column of the team stays as it is. A principle is not a skill that a CLI has to find. |
 | Preserve | `slim-review#R1`, `slim-review#C1`, `slim-review#C2` | Review depth, evidence rules and the length limits of the roles stay. |
 
@@ -61,12 +61,14 @@ No approved specification owns the borrowed procedures or the guidance of the ro
 
 #### Acceptance Criteria
 
-1. `R2.AC1` WHEN an agent applies a principle to a decision, the system SHALL direct the agent to record its effect in the hand-off that ends the step.
-   - Acceptance check: the record names the principle, the decision, the option taken, whether the principle changed it or left it as it was and why, and the smallest observation that supports it. A synthetic record given to the closing command of each working role is readable on the board of the item, or of the round step for the tester. No separate report is asked for.
-2. `R2.AC2` WHILE no principle was applied in a step, the system SHALL ask for no record about principles in its hand-off.
+1. `R2.AC1` WHEN the holder of a step applies a principle to a decision, the system SHALL direct the holder to record its effect in the hand-off that ends the step.
+   - Acceptance check: the record names the principle, the decision, the option taken, whether the principle changed it or left it as it was and why, and the smallest observation that supports it. Spec, implementer, reviewer and tester each close a step of their own with a synthetic record, and it is readable on the board of the item, or of the round step for the tester. No separate report is asked for.
+2. `R2.AC2` WHILE no principle was applied, the system SHALL ask for no record about principles.
    - Acceptance check: the instructions say that nothing is owed in that case. A step closed without any mention of a principle is accepted as it is today.
-3. `R2.AC3` IF a hand-off names a principle without the decision and the observation, THEN the system SHALL direct the reviewer to give that mention no weight as evidence.
+3. `R2.AC3` IF a hand-off or a note names a principle without the decision and the observation, THEN the system SHALL direct the reviewer to give that mention no weight as evidence.
    - Acceptance check: of two synthetic hand-offs for the same decision, the one that says only "applied subtract-before-you-add" supports nothing, and the one with the option and the observation can be checked. The missing record is not by itself a blocker or a major: the reviewer judges the decision by the usual rules.
+4. `R2.AC4` WHEN the orchestrator applies a principle to a decision, the system SHALL direct it to record the effect in a note on the board that the decision concerns.
+   - Acceptance check: the orchestrator assigns steps and normally holds none, so it has no closing hand-off. While another agent holds the step of the item, a synthetic record that the orchestrator writes as a note is accepted and readable on the board of the item, with the same content as in `R2.AC1`. A record about no single item, such as the order of the queue, is readable on the status board of the round. The orchestrator does not assign itself a step to write it.
 
 ### R3 Keep the principles below the rules of the factory
 
@@ -77,9 +79,9 @@ No approved specification owns the borrowed procedures or the guidance of the ro
 1. `R3.AC1` IF a principle disagrees with the plan, the role, the approved specification or the rules of the repository, THEN the system SHALL direct the agent to follow those instead of the principle.
    - Acceptance check: two examples hold when read against the instructions. Advice to make the smallest change does not drop an approved test or criterion. Advice to add nothing does not turn a dependency that needs the operator's consent into a forbidden one: the question still goes to the operator.
 2. `R3.AC2` The system SHALL ship principle texts that ask the agent for nothing beyond its own session and role.
-   - Acceptance check: no shipped principle tells its reader to start or instruct another agent, to run several models, or to install something. Where the upstream text did, as `architect` and `guard-the-context-window` do, the shipped text gives a step that the agent does alone, or leaves the step out. A spec writer or a reviewer is not told to write product code.
+   - Acceptance check: no shipped principle tells its reader to start or instruct another agent, to run several models, or to install something. Where the upstream text did, as `architect`, `guard-the-context-window` and `build-the-lever` do, the shipped text gives a step that the agent does alone, or leaves the step out. A spec writer or a reviewer is not told to write product code.
 3. `R3.AC3` IF a shipped principle sends its reader to a file or a skill that is not shipped, THEN the repository's document check SHALL fail with a line that names the principle and the missing target.
-   - Acceptance check: a copy of the tree in which a principle points to `arena` fails and names both. The unbroken tree passes.
+   - Acceptance check: the check recognises a relative link, a path `skills/<name>/SKILL.md`, and a name in bold or in code followed by the word "skill". One broken copy for each of these forms, each with a different missing name, fails and names the principle and the target. The unbroken tree passes, with a reference to a skill that is shipped.
 
 ### R4 Keep the attribution
 
@@ -103,12 +105,14 @@ No approved specification owns the borrowed procedures or the guidance of the ro
 1. `R5.AC1` The system SHALL list the adoption among the practices that no round has judged yet, with the observation that will judge it.
    - Acceptance check: the entry names what a retrospective counts, such as the recorded decisions that a principle changed and those it left as they were. It claims no gain in quality, time or cost.
 2. `R5.AC2` The system SHALL show the operator's assistant which principles each role has.
-   - Acceptance check: the assistant's guide leads to one list by role. The entries on that list and those the roles reach are the same.
+   - Acceptance check: the assistant's guide leads to one list by role, which holds every entry of every working role.
+3. `R5.AC3` IF that list and the entries of a role differ, THEN the repository's document check SHALL fail with a line that names the role and the entry.
+   - Acceptance check: a copy of the tree with an entry added only to a role fails, and so does a copy with an entry added only to the list. The unbroken tree passes.
 
 ## Non-Functional Requirements
 
 - `NFR1` **Small context.** What a role holds from its start grows by its entries, never by the text of a principle, and the roles keep their present limits of lines. Bridges: `R1.AC2`, `R1.AC3`.
-- `NFR2` **Offline evidence.** Every criterion can be checked without a model call, a network request or a personal session. Bridges: `R1.AC4`, `R2.AC1`, `R3.AC3`, `R4.AC2`, `R4.AC3`.
+- `NFR2` **Offline evidence.** Every criterion can be checked without a model call, a network request or a personal session, with one exception. Whether a statement of `R4.AC1` covers every difference is a comparison with the upstream texts at the commit of `C4`, which the repository does not hold: whoever makes it needs a copy of them. Bridges: `R1.AC4`, `R2.AC1`, `R2.AC4`, `R3.AC3`, `R4.AC2`, `R4.AC3`, `R5.AC3`.
 - `NFR3` **Readable text.** What is added follows the repository's own writing rules and uses synthetic examples only. Bridges: `R2.AC1`, `R5.AC1`.
 
 ## Constraints And Dependencies
