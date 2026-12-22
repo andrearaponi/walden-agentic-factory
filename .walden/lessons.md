@@ -40,3 +40,8 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A Core address names a terminal only together with its Core. A command that is right in the factory's own shell can act on another terminal when a person runs it elsewhere.
 - Guardrail: For every command that a text gives to a person, check it as printed from a shell that selects another Core with a terminal at the same address. State one rule for all such commands instead of correcting them one by one.
 
+### 2026-12-22T15:02:02Z | herdr-observers | requirements
+- Trigger: A review found that the new unverified state removed the attention line about nobody working. The first review had found the same loss for the kept state, and that correction named only the kept state.
+- Lesson: A rule corrected for one state of a worker was not carried to the state added later. The hand-off text, the next step and the way back to work were missing for the same reason.
+- Guardrail: When a specification adds a state, list every rule that names a sibling state (views, attention lines, waits, hand-off, the worker's own commands, next step, return to work) and write what the new state does for each, the orchestrator included.
+
