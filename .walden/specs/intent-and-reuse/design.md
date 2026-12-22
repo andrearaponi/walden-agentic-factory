@@ -55,7 +55,7 @@ In the text that ends your step, list each statement that was lost, changed, or 
 | a proposal that is still open | only the operator. An open technology or skill, and any choice that "Decisions reserved to the operator" lists, waits for the answer. When this plan lets agents take the other choices by default, one of those goes on with the recommended option: name it in the text that ends your step, and the orchestrator asks it as a non-blocking question with its `default`. The proposal stays open: the text writes it neither as required nor as excluded |
 | what is allowed | the agent that settles the approach uses it or leaves it out, with its reason; for a skill, each agent that gets it. Only the operator turns it into an obligation or a ban, or changes its scope |
 | a rule of a repository, a rule or a boundary of this plan | only the operator. The name of a file or a command in a rules file that the work makes out of date is no rule: correct it with the item, and list it |
-| the rest of an approved specification, the one of the item included | an agent, through the usual revision or a declared impact on that specification: when a source asks for it or cannot be met without it, when the work shows that the text is wrong or incomplete, such as a proof that cannot run or a criterion that the design cannot meet, or when the operator answers. List a change that no source asks for with what you observed: a reviewer reads it, and the operator is not asked. What this plan reserves, such as a product choice that no source settles, still goes to the operator. So does what a limit written in this plan forbids, for example a change to the proofs of earlier features, whatever else is taken by default |
+| the rest of an approved specification, the one of the item included | an agent, through the usual revision or a declared impact on that specification: when a source asks for it or cannot be met without it, when the work shows that the text is wrong or incomplete, such as a proof that cannot run or a criterion that the design cannot meet, or when the operator answers. List a change that no source asks for with what you observed: a reviewer reads it, and the operator is not asked. What this plan reserves, such as a product choice that no source settles, still goes to the operator, and so does what a limit that the operator wrote in this plan forbids, whatever else is taken by default |
 | a choice that a specification marks as its writer's own | an agent, through the usual revision, with its reason. A mark whose choice comes from a source or from the operator is no such choice |
 
 ### Reuse before building
@@ -83,7 +83,7 @@ A reviewer reads the requirements of an item before their approval (round 0) whe
 
 A maintenance item is read in the same case, before anyone builds: the implementer writes what is asked, the risk and the comparison, and the reviewer reads that.
 
-**Stated, then checked.** The writer names the risks that apply, or says that none does and why: `Risks: none; no new part, no proposed dependency, no approved specification changed, all sources read`. "Low risk" says nothing. The orchestrator checks that against the sources and this list. It can add a risk, and removes none. When both find none, no reading is due.
+**Stated, then checked.** The writer names the risks that apply, or says that none does and why: `Risks: none; no new part, no proposed dependency, no approved specification changed, all sources read`. "Low risk" says nothing. The orchestrator checks that against the text of the requirements, the sources and this list. It can add a risk, and removes none. When both find none, no reading is due.
 
 **How a reading that is due ends.** Only with a round 0 of a reviewer that finds no blocker and no major. Taking the risky sentence out, explaining why the risk is small, or an answer of the operator does not end it. Nobody else reads in the reviewer's place: the text waits, and the other items go on.
 
@@ -96,7 +96,7 @@ Three points of this text settle what the reading of the requirements left to th
 - **A rules file (`R1.AC4`, finding 0.29).** A name that the work makes out of date is corrected with the item and listed. A rule is changed by the operator only. "Run `scripts/check.sh`" becomes "run `scripts/check.py`" when the item renamed the script. "Every change passes the check" does not become "most changes".
 - **An approved text that proves wrong (`R1.AC4`, findings 0.24 and 0.30).** An approval protects no text from its own correction. The operator is asked because of what the text says, such as a decision of theirs, or because the plan reserves the choice or writes a limit. The template writes none on proofs. Its reserved list names dependencies, contracts between repositories, effects outside the machine and open product choices.
 
-  The operator of one round can write such a limit, for example "no change to the proofs of earlier features". It then holds in that round, also for choices that are otherwise taken by default. It is a fact of that plan and not a rule of this section. The cases:
+  The operator of one round can write such a limit, for example "no change to the proofs of earlier features". It then holds in that round, also for choices that are otherwise taken by default. It is a fact of that plan and not a rule of this section. The section gives no example of such a limit: it stands in the plan of every round, and its reader would take the example for a limit of that plan (finding 0.37). The cases:
 
   | Case | Who |
   | --- | --- |
@@ -122,7 +122,7 @@ In the step "Requirements", "Open the review, and approve when the approval is y
 
 **Orchestrator.** `--on requirements` joins the forms of `round0`. One new bullet stands before "Round 0, then the approval", which loses its last sentence:
 
-> - **Requirements:** when the spec agent closes `requirements`, check the risks and the differences that it stated against the sources of the item and the list of PLAN.md, "Risks". You may add a risk and never remove one, and you do not judge whether the text is good. With a risk or a doubt, yours or the writer's, assign `round0` with `--on requirements` to a reviewer, name the risk in `--text`, and ask for no approval before a round that found no blocker and no major. With none, get the approval without a reading, as below, and assign `design`. While no reviewer can take a reading that is due, the requirements stay in review, nobody else reads them, and the other items go on; ask the assistant when that lasts. Requirements that were approved without a reading that was due get it before you assign the next phase. A blocker or a major in approved requirements, also one that a round on the design found, goes to `fixes`, and the corrected text to `round0` with `--on requirements`. After a clean round get a new approval, then assign `design`, also when it was written already. The last round decides, also when `bin/factory approve` still answers "approved".
+> - **Requirements:** when the spec agent closes `requirements`, open them in the worktree, and check the risks and the differences that it stated against that text, the sources of the item and the list of PLAN.md, "Risks": a dependency, a format or a limit that only the text names counts too. You may add a risk and never remove one, and you do not judge whether the text is good. With a risk or a doubt, yours or the writer's, assign `round0` with `--on requirements` to a reviewer, name the risk in `--text`, and ask for no approval before a round that found no blocker and no major. With none, get the approval without a reading, as below, and assign `design`. While no reviewer can take a reading that is due, the requirements stay in review, nobody else reads them, and the other items go on; ask the assistant when that lasts. Requirements that were approved without a reading that was due get it before you assign the next phase. A blocker or a major in approved requirements, also one that a round on the design found, goes to `fixes`, and the corrected text to `round0` with `--on requirements`. After a clean round on it get a new approval, then assign `design`, also when it was written already. The last round decides, also when `bin/factory approve` still answers "approved".
 
 The bullet on maintenance items starts:
 
@@ -131,7 +131,7 @@ The bullet on maintenance items starts:
 **Reviewer.** Six lines change and none is added:
 
 - the introduction of the critical reading: requirements are read before the design when a risk applies or somebody is in doubt, and so is the proposal for a maintenance item with a risk, with `on` `requirements`;
-- step 1: "Compare the text with the sources yourself, in both directions, as PLAN.md, "Compare with the source", says, and not from the writer's list: a finding quotes the sentence that was lost, hardened or added. When the hand-off names a risk that the requirements had no reading for, read them for it in the same round.";
+- step 1: "Compare the text with the sources yourself, in both directions, as PLAN.md, "Compare with the source", says, and not from the writer's list: a finding quotes the sentence that was lost, hardened or added. When the hand-off names a risk, or you find one, that the requirements had no reading for, read them for it in the same round.";
 - the premise: for a new part, whether the comparison stands on what was observed. An item without one owes none, and that is no finding;
 - the approval and the follow-up: what is said of a design and a task plan holds for requirements that had a reading;
 - the first pass on a maintenance item checks the differences that its holder lists against its source.
@@ -140,7 +140,7 @@ The bullet on maintenance items starts:
 
 > They have no specification and no Walden step. The same checks, commit and board rules apply.
 >
-> When the orchestrator assigns `preparation`, a risk of PLAN.md, "Risks", applies. Write what is asked, the risk and the comparison of "Reuse before building", close with `bin/factory done <item> --step preparation --file <comparison>`, and build nothing: a reviewer reads it first, and `implementation` is a step of its own. When you find such a risk later, end the step as blocked before you build that part. Without one, implement and test directly.
+> When the orchestrator assigns `preparation`, a risk of PLAN.md, "Risks", applies. Write what is asked, the risk and the comparison of "Reuse before building", close with `bin/factory done <item> --step preparation --file <comparison>`, and build nothing: a reviewer reads it first, and `implementation` is a step of its own. When you find such a risk later, end the step as blocked before you build that part. Without one, implement and test directly. When it needs a new part, first look for what exists and write the comparison with `bin/factory note <item> --section implementation --file <comparison>`, as "Reuse before building" says.
 >
 > At the end compare the result with the source, as PLAN.md, "Compare with the source", says: your record names what was asked and not done, and what was done and not asked, or says that there is no difference. A result that changes a promised behaviour is a feature or a revision: end as blocked.
 
@@ -148,11 +148,11 @@ The bullet on maintenance items starts:
 
 | Item | Steps |
 | --- | --- |
-| feature or revision, no risk | `requirements`, then `design`. The approval comes between the two: from the assistant, or from the spec agent as the first act of `design` |
-| feature or revision, with a risk or a doubt | `requirements`, `round0` with `--on requirements`, `fixes` and `round0` until a round has no blocker and no major, the approval, `design` |
+| feature, no risk | `requirements`, then `design`. The approval comes between the two: from the assistant, or from the spec agent as the first act of `design` |
+| feature with a risk or a doubt, and every revision, because it changes an approved specification | `requirements`, `round0` with `--on requirements`, `fixes` and `round0` until a round has no blocker and no major, the approval, `design` |
 | approved without a reading that was due | `round0` with `--on requirements` before the next phase. After a major: `fixes`, `round0` with `--on requirements`, a new approval |
 | a risk that appears at the design | `round0` with `--on design`, which reads the requirements for that risk too. After a major on them: `fixes`, `round0` with `--on requirements`, a new approval, `design` again, and its `round0` |
-| maintenance, no risk | `implementation`, `review` |
+| maintenance, no risk | `implementation`, `review`. A new part that is on no list, such as a parser, is compared on the board before it is built, inside `implementation` |
 | maintenance, with a risk | `preparation` to the implementer, `round0` with `--on requirements`, `fixes` and `round0` as above, `implementation`, `review` |
 
 `preparation` is a step that exists and that `bin/factory rework` counts as first-pass work. What closes it stands in the Log section of the board, which `bin/factory show` prints, so the reviewer finds it. A standalone diagnosis has no specification either, but nothing is built there, so nothing is read before it.
@@ -176,7 +176,7 @@ A new block at the end of `tests/lint.sh`, in Python 3.9 inside Bash 3.2 like it
 
 ### Shared files and merge order
 
-`engineering-principles` (at e2e1fa2) and `skill-discovery` (at 74bd58f) are merged into this branch. The second one has an approved design, a task plan in review and no code yet: its texts are assumed as that design gives them, and it is merged here again before the implementation.
+`engineering-principles` (at e2e1fa2) and `skill-discovery` (at b7b2a86) are merged into this branch. The second one has an approved design, an approved task plan and no code yet: its texts are assumed as that design gives them, and it is merged here again before the implementation.
 
 | Other item | Shared files | Order |
 | --- | --- | --- |
@@ -190,7 +190,7 @@ With the texts of `skill-discovery` in place the reviewer stays at 67 lines of 6
 
 ## Options Considered
 
-1. **Chosen: a section of the plan.** Every agent already reads the plan, and it is the text that wins over a skill and that a product can change after a retrospective. The four roles reach one list. It costs 8,269 bytes, next to the 36,211 of the plan with the texts of `skill-discovery`, also for the tester, who does not need them.
+1. **Chosen: a section of the plan.** Every agent already reads the plan, and it is the text that wins over a skill and that a product can change after a retrospective. The four roles reach one list. It costs 8,263 bytes, next to the 36,211 of the plan with the texts of `skill-discovery`, also for the tester, who does not need them.
 2. **A procedure of its own in `assets/factory/skills/`,** read at the moment of use, with a pointer in each role. The plan would grow by a few lines, and the tester would be spared. But the spec writer, the orchestrator and the reviewer need it for every item with a specification, so three of the five working roles would open one more file each time. The list of the risks decides whether an approval may be asked for, and a skill ranks below the role and the plan. That folder also holds texts of somebody else, each with its origin.
 3. **The rules in each role.** No pointer to follow. It is four copies of one list, against `R4.AC1`, and the reviewer has one line left.
 4. **A field for the risks in the log, and a refusal by `factory approve`.** The strongest hold, and the only one that a forgetful agent cannot pass. It revises `factory-commands#R8.AC2` and `factory-checks#R2.AC3`, which the requirements preserve. The count of section 12 will say whether it is needed.
@@ -210,10 +210,10 @@ A throwaway prototype in a clone supports the shape. It has all the texts above 
 
 - `tests/lint.sh` passed with the new block, which counted nine risks. The block also ran alone on Python 3.9.6.
 - The fourteen broken copies each failed on the new check with the line of their file, and the unbroken copy passed, also on Bash 3.2.57.
-- The walk passed with five more items. An item with no risk was approved with no round, by the spec agent in its step `design`. One with a risk was refused after a major, refused again on the corrected text, and approved after a clean round, with that round in the approval. One that was approved too early got the late reading, `fixes` and a second approval. One got a major on its requirements at the round of the design, and went through `fixes`, a reading of the requirements and a second approval back to `design`. The maintenance item went through `preparation`, two readings and `fixes` to `implementation`.
-- On the texts before this feature the same walk failed in six checks: the three that look for the orchestrator's instructions, the one on the line on risks, and the two on the proposal of the maintenance item. The other 150 passed.
+- The walk passed with six more items. An item with no risk was approved with no round, by the spec agent in its step `design`. One with a risk was refused after a major, refused again on the corrected text, and approved after a clean round, with that round in the approval. One that was approved too early got the late reading, `fixes` and a second approval. One got a major on its requirements at the round of the design, and went through `fixes`, a reading of the requirements and a second approval back to `design`. The maintenance item went through `preparation`, two readings and `fixes` to `implementation`. The one with a new part and no risk went straight to `implementation`, and its board had the comparison.
+- On the texts before this feature the same walk failed in eight checks: the three that look for the orchestrator's instructions, the one on the line on risks, and two on each of the maintenance items: the command of the role, and what the board shows. The other 153 passed.
 - `tests/principles.test.sh`, `tests/lint.test.sh` and the packages `setup`, `cli`, `closing`, `status`, `telemetry`, `board`, `view` and `checks` passed with no change to a test.
-- Growth in bytes: the plan 8,778, the spec role 1,158, the orchestrator 1,502, the reviewer 802, the implementer 777.
+- Growth in bytes: the plan 8,772, the spec role 1,158, the orchestrator 1,621, the reviewer 820, the implementer 965.
 - With the real Walden, on a copy of a specification with three approved phases: after a correction of the requirements `walden validate` failed. After `walden reconcile` it passed, and the review of the requirements and then of the design opened again.
 - Not in the prototype: `intent_test.go`, which belongs to the implementation.
 
@@ -221,6 +221,7 @@ A throwaway prototype in a clone supports the shape. It has all the texts above 
 
 - **Nobody notices a risk.** Neither the writer nor the orchestrator names it, and the command approves. Accepted by the requirements: the round 0 of the design compares with the sources again, and `R4.AC9` and `R4.AC10` bring the reading back.
 - **An agent does not follow the text.** Nothing fails. The evidence here shows that the texts are there, reachable and consistent, and that the commands accept the steps. It does not show that a live model follows them, or that specifications get better.
+- **The orchestrator opens the requirements of every item,** also of one without a risk. It costs the reading of one document and no step. Without it, what the writer says about its text would be compared with everything but that text, and a dependency that only the text names would pass (finding 0.35).
 - **The orchestrator asks for a reading too often.** It may add a risk and never remove one, so doubt costs a round of the reviewer. The count of section 12 shows it: readings that found nothing.
 - **The late reading and the answer "approved".** After a major, `factory approve` still answers "approved" at the commit of the earlier approval (`factory-commands#R8.AC13`). The orchestrator's bullet says that the last round decides. The command also looks only at the rounds on the requirements: after a major that a round on the design found in them, it approves the corrected text with no reading. The same bullet asks for that reading first.
 - **An old sentence in new words.** The check knows eight sentences. A ninth wording passes it, and only a reader finds it (G4).
@@ -236,7 +237,7 @@ A throwaway prototype in a clone supports the shape. It has all the texts above 
 | What | Where it is observed |
 | --- | --- |
 | Texts that a round gives its agents, and the guides | new `internal/setup/intent_test.go`: a round made with the real `Run`, as `review_policy_test.go` does, and the files of `references/`, with literal clauses. Each clause is read where its reader reads it: a part of the section, a bullet or a step of a role, a question of the interview |
-| The steps, on a board | the walk of `tests/formats.test.sh`, on the fake Core with registered workers: five more items, one for each row of "The steps of a reading" that has a specification and one maintenance item with a risk. The commands and the line on risks come from the roles and the plan |
+| The steps, on a board | the walk of `tests/formats.test.sh`, on the fake Core with registered workers: six more items, one for each row of "The steps of a reading" that has a specification, and two maintenance items: one with a risk, one with a new part and no risk. The commands and the line on risks come from the roles and the plan |
 | Failures of the document check | new `tests/intent.test.sh`: one broken copy of the tree for each case, with the line that names the file, and the unbroken copy |
 | What stays | the tests of `internal/setup`, `internal/cli`, `tests/principles.test.sh` and `tests/lint.test.sh`, unchanged |
 | Sense of the texts, other wordings of the old rule | the reading of the code review, against the acceptance checks |
@@ -252,14 +253,14 @@ Review of the drafted design. Go 1.22, Bash 3.2, Python 3.9. Footprint: the text
 | `R1.AC1` | the plan and the spec role of a round | the two directions, the places, the return to the sources and the revision; the paragraph before the three phases | stated by the criterion | example | inner loop | none |
 | `R1.AC2` | the plan of a round | the clause on state and scope, and who gives the state of a technology | stated by the criterion | example | inner loop | none |
 | `R1.AC3` | the plan and the spec role | the three parts of a difference; the line for none | stated by the criterion | example | inner loop | G1 |
-| `R1.AC4` | the plan of a round | the six rows of the table, with waiting and default and the stale name; a proof that cannot run is among the cases of an agent, and "Decisions reserved to the operator" of the same plan names no proof; the clause before the approval | the table and the check of the requirements, and findings 0.28, 0.29 and 0.30 | example | inner loop | none |
+| `R1.AC4` | the plan of a round | the six rows of the table, with waiting and default and the stale name; a proof that cannot run is among the cases of an agent, and "Decisions reserved to the operator" of the same plan names no proof; no part of the section names the proofs of earlier features; the clause before the approval | the table and the check of the requirements, and findings 0.28, 0.29, 0.30 and 0.37 | example | inner loop | none |
 | `R1.AC5` | the plan of a round | the clause on unread and disagreeing sources, with the exception of a revision | stated by the criterion | example | inner loop | none |
 | `R1.AC6` | the reviewer role | step 1 of the critical reading | stated by the criterion | example | inner loop | none |
 | `R1.AC7` | the interview and the guide for a running round | the bullet of "Writing the plan", the line of the OK, the item that joins and the row that changes | stated by the criterion | example | inner loop | none |
 | `R1.AC8` | the implementer and reviewer roles | the last paragraph on maintenance items; the first pass of the review | stated by the criterion | example | inner loop | none |
 | `R2.AC1` | the spec role and the plan | the source or the mark; the last row of the table | stated by the criterion | example | inner loop | none |
 | `R2.AC2` | the spec role | the clause on result and means | stated by the criterion | example | inner loop | none |
-| `R3.AC1` | the plan and the spec role | the five places, the three results, the private name; the pointer in the design step | stated by the criterion | example | inner loop | none |
+| `R3.AC1` | the plan, the spec role and the implementer role; the walk runs the command of the last one | the five places, the three results, the private name; the pointer in the design step, and the one for a maintenance item with a new part and no risk; the comparison on its board | stated by the criterion | example | checkpoint | G3 |
 | `R3.AC2` | the plan of a round | the four things for each option, the technologies, the one line | stated by the criterion | example | inner loop | none |
 | `R3.AC3` | the plan of a round | the reasons that pass and the two that do not | stated by the criterion | example | inner loop | none |
 | `R3.AC4` | the plan of a round | the two cases that ask, and the wait | stated by the criterion | example | inner loop | none |
@@ -267,21 +268,21 @@ Review of the drafted design. Go 1.22, Bash 3.2, Python 3.9. Footprint: the text
 | `R4.AC1` | the plan and the four roles; every document of the round | the nine entries in one place; four pointers | the list of the criterion | example | inner loop | none |
 | `R4.AC2` | the walk closes `requirements` with the line of the plan | the board of the item; the clauses of the role and the plan | the line of the plan, and stated by the criterion | example | checkpoint | G1, G3 |
 | `R4.AC3` | the walk closes `requirements` of an item with no risk | no approval in the log | stated by the criterion | example | checkpoint | G3 |
-| `R4.AC4` | the orchestrator role | the clause on the check: adds, never removes, does not judge | stated by the criterion | example | inner loop | none |
+| `R4.AC4` | the orchestrator role and the plan | the clause that sends the orchestrator to the text of the requirements, the sources and the list, in both; the clause on the check: adds, never removes, does not judge | stated by the criterion | example | inner loop | none |
 | `R4.AC5` | a reading with a major, the corrected text, a clean reading | the exit status of `approve` three times; the round that the approval names | stated by the criterion | example | checkpoint | G3 |
 | `R4.AC6` | no reading; the spec agent approves in `design` | exit status, and an approval that names no round | stated by the criterion | example | checkpoint | G3 |
 | `R4.AC7` | the plan of a round | the clause on how a reading ends | stated by the criterion | example | inner loop | none |
 | `R4.AC8` | the orchestrator role and the plan | the clause on a missing reviewer | stated by the criterion | example | inner loop | none |
 | `R4.AC9` | an approval, a late reading with a major, the correction, a clean reading | "approved" with no new event, a refusal, a second approval | stated by the criterion and by `factory-commands#R8.AC13` | example | checkpoint | G2, G3 |
-| `R4.AC10` | the plan and the four roles; the walk finds a major on the requirements at the round of the design | the clause on a later risk in each; exit status of each step, and a second approval that names its round | stated by the criterion | example | checkpoint | G3 |
+| `R4.AC10` | the plan and the four roles; the walk finds a major on the requirements at the round of the design | the clause on a later risk in each; exit status of each step, and a second approval that names its round | stated by the criterion | example | checkpoint | G2, G3 |
 | `R4.AC11` | the walk gives a maintenance item the steps of the role | exit status of each step, the proposal on the board; the clauses of two roles | stated by the criterion | example | checkpoint | G3 |
 | `R5.AC1` | every document of the skill | the eight sentences are gone; the new clause in each of the nine texts | the list of the criterion | example | inner loop | G4 |
 | `R5.AC2` | copies: five without a pointer, one without the list, eight with an old sentence; one unbroken | the output of the document check | file and sentence chosen by the test | example | checkpoint | none |
 | `R5.AC3` | section 12 of the lessons | the row, what is counted, no claim of a gain | stated by the criterion | example | inner loop | none |
 
 - **G1, observability, `R1.AC3` and `R4.AC2`:** without a form for "none" a test would use a text of its own. Change, in "The section of the plan": an example between backticks for each, and the walk takes the one on risks from the plan. Accepted.
-- **G2, controllability, `R4.AC9`:** the stand-in of Walden in the walk always answers "in review", so it cannot show that a corrected text needs its review opened again. Change considered, in Verification Plan: a stand-in that keeps states. Rejected: it would prove the stand-in. The clause of the two roles is tested, and the leg ran with the real Walden (Failure Modes).
-- **G3, observability, `R4.AC2`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `R4.AC9`, `R4.AC10` and `R4.AC11`:** the commands accept these steps today, so what they accept shows nothing about the feature. Change, in Verification Plan: each of these rows also has the clause of the role or the plan that tells an agent to do it. Accepted.
+- **G2, controllability, `R4.AC9` and `R4.AC10`:** the stand-in of Walden in the walk always answers "in review", so it cannot show that a corrected text needs its review opened again. Change considered, in Verification Plan: a stand-in that keeps states. Rejected: it would prove the stand-in. The clause of the spec role is tested, and the leg ran with the real Walden (Failure Modes).
+- **G3, observability, `R3.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC5`, `R4.AC6`, `R4.AC9`, `R4.AC10` and `R4.AC11`:** the commands accept these steps today, so what they accept shows nothing about the feature. Change, in Verification Plan: each of these rows also has the clause of the role or the plan that tells an agent to do it. Accepted.
 - **G4, oracle, `R5.AC1`:** a list of sentences cannot recognise the old rule in new words. Change considered, in "The check of the documents": a pattern on "requirements" near "approved". Rejected: true sentences match it too. The search of the tree was repeated for this design, and the code review repeats it.
 
 Whether a clause makes sense next to the text around it is a judgment. No proof covers it: the code review reads it.
