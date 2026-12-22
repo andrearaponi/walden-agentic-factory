@@ -202,9 +202,9 @@ Two more launches had nobody's consent. A registered implementer ran `agents add
 | `closing/core_test.go`, `closing/slim_lifecycle_test.go` | `TestCoreCloseWorktreeFence`, `TestSlimLifecycleShutdown` | yes |
 | `serve/core_alerts_test.go` | `TestCoreServeIndependentAlertsAndExport` | yes |
 | `agents/telemetry_test.go`, `agents/core_serve_test.go` | `TestAgents_R6_AC7_RealBinaryGoServe`, `TestCoreUpServeHandoff` | yes |
-| `cli/core_close_test.go` | `TestCoreCloseOnlyStopsWatcher` | open question |
-| `cli/core_reports_test.go` | `TestCoreOfflineCommandIsolation` | open question |
-| `cli/hooks_telemetry_test.go` | `TestHooks_` R3_AC18, R3_AC20 | open question |
+| `cli/core_close_test.go` | `TestCoreCloseOnlyStopsWatcher` | yes |
+| `cli/core_reports_test.go` | `TestCoreOfflineCommandIsolation` | yes |
+| `cli/hooks_telemetry_test.go` | `TestHooks_` R3_AC18, R3_AC20 | yes |
 
 ## Out Of Scope
 
@@ -218,6 +218,5 @@ Two more launches had nobody's consent. A registered implementer ran `agents add
 
 ## Open Questions
 
-- [decision: may four more existing tests record a synthetic yes in their set-up?] The first 56 are approved. These four were found by running every Go package on the rule without exceptions. `TestCoreCloseOnlyStopsWatcher` starts a service with a recorded collector and the untouched line of the plan. The other three export with a launch ID in a round without a yes. Recommended: yes, with no assertion changed. Otherwise the first keeps failing under any form of this rule, and `R2.AC8` has to go for the other three, so that a worker's command could still export without a yes in a round that no start of this version has touched.
 - Should live `agents up` demand proof of the operator's OK, such as a digest printed by the preview? Default: no. It would change every documented start and the approved proofs that run one.
 - When the caller has no `CLAUDE_CONFIG_DIR` and the Core server has one, the skills are checked in one folder and the worker reads another. This follows from the launch request and was not reproduced with a real CLI. Default: leave it to work on how skills are resolved.
