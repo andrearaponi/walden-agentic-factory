@@ -36,6 +36,28 @@ Kinds:
 - **reproduce-first:** ordinary product reproduction goes to specification. A standalone diagnostic instead requires plan authorization naming ID, purpose, repository and full SHA: create a separate worktree and actual branch with `worktree add ... --base <sha>`, register once with `--kind reproduce-first --scope diagnostic-only`, source pointing to authorization, actual worktree and branch, the same `--base <sha>` and no feature. Verify HEAD before dispatch and resolve scope conflicts first. Never repurpose a product item: assigning reproduction changes phase and voids a merge request; complete required work, recheck readiness and request again. Never reopen integrated work.
 - **maintenance:** work that preserves the contract (tests, documentation, tooling). No specification: an implementer, then the reviewer. It has no Walden feature: its name in the Queue is that of its worktree and its branch. In place of the first condition of "ready", the checks of its repository pass and what it built was run.
 
+### Choices
+
+A choice is the use of a technology that no repository of the round uses yet, an upgrade included, or of a skill for a technology or a need. What a repository already uses is a fact, and so are the texts of `skills/`. Write "none" in a table with no row.
+
+| Choice | State | Items | The operator's words | Source | Who gets it, and how |
+| --- | --- | --- | --- | --- | --- |
+| <technology and version, or skill> | <required, allowed, declined or open> | <ids> | <their words, with the reason only when they gave one> | <who proposed it, in which words, and where> | <for a skill: each agent, with the name it sees or the path of the file; the question it waits for; and, for a way around a mark, the mark and the yes to that way> |
+
+| Item | Need, or unknown source | Evidence |
+| --- | --- | --- |
+| <id> | <the need; or unknown, and the document that nobody could read> | <what in the item shows it, or where it is named> |
+
+Only the operator changes a state. What an agent does with a choice never does. An assignment gives the state of today, and this table can be older.
+
+- **Required:** the work uses it. When you cannot, end your step as blocked with the choice in the reason. When the operator already said what to do without it, write a note and go on that way. The orchestrator, which holds no step, asks. A required skill for an allowed technology binds only the work that uses the technology.
+- **Allowed:** use it or leave it out, and give the reason in the text that ends your step. Do not ask again, and write it neither as required nor as excluded. A technology is decided once for an item, by the spec agent in the design, or by the implementer when the item has no specification. A skill is decided by each agent for its own work.
+- **Declined:** for the items and the reason in the table, and no ban anywhere else.
+- **Open:** a question, neither required nor forbidden. Do not add it, and do not write that it is excluded. When the work reaches it, it is a decision that the operator reserved.
+- **A required skill, or an allowed one that you decide to use:** read it before the work it is for, not when you start. Load it by its name when your CLI lists it, and read the file when you have a path. When you cannot find or load it, or its way waits for the operator, install nothing and look for no other way: say which skill and where you looked, in a note when it is allowed, in the reason of the blocked step when it is required and your work needs it.
+- **A dependency:** a yes covers the one that the question named, for the items it named. Any other one to add or upgrade stays reserved.
+- **A candidate that neither this table nor the board has:** give its words and their place in the text that ends your step, or that submits your round. A note alone wakes nobody. Do not treat it as confirmed or declined.
+
 ## Repositories
 
 | Repo | Operator's checkout (never touch) | Base | Checks before an item is ready | End-to-end | CI runs | Owner |
@@ -45,7 +67,7 @@ Kinds:
 For each repository, write what an agent cannot guess:
 - its rules file (`AGENTS.md` or equivalent), `.walden/constitution.md` and `.walden/lessons.md`;
 - its verify skill: `<the path of its SKILL.md>`, or <none>. It says how to launch the application, how to check which build is running, how to drive it and what evidence to keep. When the base branch has it, the path is inside the repository: read it in the worktree you work in. When an item of this round creates it, the path is in that item's worktree until the item is merged. Do not count on your CLI to find a skill inside a worktree: this path is how you find it;
-- the skills that the operator added for its frameworks: `<the name of each, or the path of its SKILL.md>`, for <the work each is for>, or <none>. Each was written for another way of working. Where one of them and this plan disagree, this plan wins;
+- the skills that the operator chose for its work: "Choices" has them. Each was written for another way of working. Where one of them and this plan disagree, this plan wins;
 - the worst-case data of its interface, when the round changes one: <the longest value of each thing a person sees, such as a name at its limit and the longest message, and the widths the page must hold at>, or <none>. The screenshots of an item, the proofs that show the page and the checklist use this data, not the short names of the fixtures;
 - how a new worktree gets its dependencies: an install command, or a copy from the checkout when the lockfile is identical;
 - generated or vendored files, which are never edited by hand;
@@ -87,7 +109,7 @@ The agents and their command lines are in `team.tsv`. The assistant adds and rem
 
 For the agents that the table gives to Claude Code. <Delete this part when no agent runs on it.>
 
-- **Skills.** Your session lists only the skills that `team.tsv` gives you. Load the one that your role or this plan names with the Skill tool before you use it.
+- **Skills.** Your session lists only the skills that `team.tsv` gives you. Load the one that your role or this plan names with the Skill tool before you use it. One that "Choices" gives by its path is read as a file.
 - **Permissions.** You run in the permission mode <`auto`, or the one the operator chose>. When Claude Code refuses an action, do not look for a way around it: end your step with `bin/factory blocked`, saying what happened, which writes `BLOCKED <item> <reason>`.
 - **Simple shell commands.** Claude Code asks for an approval when it cannot check a command: a script given to `sh -c` or `bash -c` that removes something, a multi-line `python -c`, a long quoted script inside a pipe. Write the script to a file in your folder of `tmp/` and run the file.
 - **Approvals and dialogs.** Never answer one, yours or another agent's. An approval that nobody answers declines by itself after two minutes: go on with a script file, and say so with `bin/factory note`. The orchestrator reads the terminal and logs a signal; it raises a question only when the agent ends its step as blocked. Your session compacts by itself at <window> tokens, so no dialog should ask about that.

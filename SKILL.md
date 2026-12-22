@@ -54,7 +54,7 @@ Finish any TUI round with its original binary. Never convert its registrations. 
 Read [references/interview.md](references/interview.md) and follow it. In short:
 
 1. Ask the two things only the operator knows: **what to work on** and **in which repositories**.
-2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the available agent CLIs, installed and framework skills, and what already runs on the machine, other factories included.
+2. Discover everything else you can by reading: the repositories' rules, their checks and CI, the Walden state, the issues, the available agent CLIs, the installed skills and those for the technologies and needs of the items, and what already runs on the machine, other factories included.
 3. Grill what is left in focused rounds, one decision area at a time: **the goal**, **the work**, **the team (harness/CLI, model, effort/thinking, and additional skills per role)**, and **the rules of engagement and delivery**. Give every question a recommended answer, and never silently assume the current CLI, default models, effort levels, or skills.
 4. Propose a short prefix for agent names. Names must be unique among live local terminals. Tell the operator before you use `hc ls` to check names because it can wake Core.
 5. Write the plan and show it on one screen: the goal, the items, the full team table (`Agent | Role | Harness (CLI) | Model | Effort | Skills`), what the agents may not do, and what you will come back to ask.
@@ -91,11 +91,11 @@ Fill from the interview. What lasts is written in the product, with the operator
 - `factory.env`: the branch prefix and the agent prefix.
 - `hooks/`: the pre and post hooks of each exclusive resource (`hooks/README.md` has an example). They last: in the product, `factory/hooks/`.
 - `checks/`: what only this product needs to see or to refuse. `bin/factory status` puts the lines of a status check under Attention, and `bin/factory preflight` lets a delivery check refuse a head (`checks/README.md` has an example of each). They last too: `factory/checks/`.
-- `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, which the product keeps in `rounds/`, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill that the operator added for a framework.
+- `RETRO.md`: copy the goal into "Goal and cost". Copy into "To judge in this round" the actions of the last retrospective, which the product keeps in `rounds/`, the rules of [references/lessons.md](references/lessons.md), section 12, which no round has judged yet, and each skill of the plan's Choices.
 
 Each round has its own folder and launch register. Names can include a prefix such as `wf-`. Never infer ownership from a name or address. Use the round's `bin/factory` for every read, send and removal. Rounds share machine capacity and exclusive resource locks.
 
-Preview first. A shell preview leaves names unchecked. Inside Core the preview checks live names. Do not run the live start before the operator's OK.
+Preview first. A shell preview leaves names unchecked. Inside Core the preview checks live names. Before that OK, settle what the preview says of the skills ([references/agent-clis.md](references/agent-clis.md), section 5). Do not run the live start before the operator's OK.
 
 ```bash
 bin/factory worktree main <repo> <checkout>  # once per repository: a clean checkout of the base
@@ -176,7 +176,7 @@ Each rule is here because breaking it cost hours. [references/lessons.md](refere
 
 | Script | Used by | What it does |
 | --- | --- | --- |
-| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`, `send`, `read`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--by` and `--since`), tool-call reports (`tools`), review rework reports (`rework`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
+| `bin/factory` | every agent, you | the Go runtime of the factory: creates rounds and products (`init`, with `--product`, `--new-product`, `--from`, `--take`, `--update-product`, `--update-scripts`), manages agents (`agents up`, `add`, `remove`, `list`, `kinds`, `skill`, `send`, `read`), worktrees (`worktree main`, `add`, `integration`, `list`), machine-wide exclusive resource locks (`lock`, with pre/post hooks, FIFO queue, `--timeout`, `--run-timeout`, `--recover`, `--clear`), operator notifications (`notify`), session usage and cost summaries (`costs`, with `--by` and `--since`), tool-call reports (`tools`), review rework reports (`rework`), the long-running round service (`serve`), and OpenTelemetry export (`telemetry export`, `telemetry daemon`, `telemetry stop`, `telemetry status`, `telemetry sample`), writes the event log and generated boards (`item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `ask`, `answer`, `approve`, `merge request`, `merge done`, `delivery merged`, `signal`, and the rest), and reads it (`status`, `view`, `metrics`, `preflight`, `validate-ci`, `close`, `wait`, `inbox`, `show`). `bin/factory help <role>` lists the commands of a role |
 
 Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment or in `factory.env`. Sending it to a collector that is not on this machine, and choosing `full` capture, are decisions of the operator, as rule 8 says. [references/running.md](references/running.md), section 11, has the settings, the daemon, and every name that a round exports.
 
@@ -197,6 +197,6 @@ Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment 
 
 - [references/interview.md](references/interview.md): what to discover, what to ask, how to size the team and write the plan.
 - [references/running.md](references/running.md): status reports, the operator's questions, scaling, stalls, care of the machine, telemetry, and local reports (`costs`, `tools`, `rework`).
-- [references/agent-clis.md](references/agent-clis.md): the agent CLIs, pi and Claude Code: the row of each in `team.tsv`, what stops an agent, usage limits, and what to find out before another CLI joins.
+- [references/agent-clis.md](references/agent-clis.md): the agent CLIs, pi and Claude Code: the row of each in `team.tsv`, what stops an agent, usage limits, what to find out before another CLI joins, and how a CLI gets a skill and what can hide it.
 - [references/integration-and-delivery.md](references/integration-and-delivery.md): integration branches, the manual test, backups, pull requests, the check after the merge.
 - [references/lessons.md](references/lessons.md): what the first rounds taught, with their numbers.

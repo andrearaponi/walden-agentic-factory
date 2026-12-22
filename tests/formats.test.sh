@@ -223,7 +223,7 @@ REC_REVIEW='principle-test-behavior-not-implementation; decision: keep the test 
 REC_TEST='principle-prove-it-works; decision: pass the step on the exit status or on the page; option: the page; changed: yes, the status was 0 and the page empty; observation: finch, no row on the page.'
 REC_ITEM='principle-sequence-verifiable-units; decision: which item to hand out first; option: the one that others build on; changed: no, the queue had it first; observation: bison, two items name it.'
 REC_ROUND='principle-separate-before-serializing-shared-state; decision: one outcome file or two; option: two; changed: yes, two agents would write one; observation: walrus, both steps name the file.'
-# The criteria of engineering-principles that a check of the walk broke.
+# The criteria of engineering-principles and of skill-discovery that a check of the walk broke.
 BROKEN=""
 # under <criterion> <command ...>: a check of that criterion.
 under() {
@@ -390,6 +390,76 @@ expect_grep "which the board shows" '^BLOCKED A1 which contract$' "$F/board/A1-f
 run "its command pauses the step" t-spec "$(stopped spec paused)"
 expect_grep "which the board shows too" "^PAUSED A1 tasks @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 
+# --- A choice taken through the boards (skill-discovery R4) -------------------------------
+# On the item of the walk, with the commands that the roles give. Each text is a literal with
+# a word of its own, so that a line can only come from the command that wrote it.
+
+# R4.AC5: the assignment names the choice as the example of the orchestrator's role does.
+CHOICES=$(grep -o '`Choices: [^`]*`' "$F/roles/orchestrator.md" | head -n 1 | tr -d '`')
+under R4.AC5 expect_grep "the orchestrator's role gives an example of a choice in an assignment" '^Choices: [^ ]' <(echo "$CHOICES")
+SEEN=$(tail -n 1 "$F/board/events.jsonl" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["seq"])')
+under R4.AC5 run "the orchestrator assigns with it" t-orchestrator "$(assign t-spec tasks) --text \"$CHOICES\""
+under R4.AC5 whole "the board of the item has the example whole" "$CHOICES" "$F/board/A1-feat-b.md"
+# The prompt of the assignment consumes it: the worker reads it again from before it.
+under R4.AC5 run "the worker reads its assignment again" t-spec "inbox --since $SEEN"
+under R4.AC5 whole "and what its inbox prints has the example whole" "$CHOICES" "$SCRATCH/cmd.out"
+
+# R4.AC9: a candidate that appears in the round, asked with the question file of the role.
+printf '%s\n' "$QUESTION_JSON" | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+d["question"] = "Is the Zephyr SDK required, allowed or declined? docs/plan.md:12: we could use the Zephyr SDK"
+d["options"], d["recommended"] = ["A required", "B allowed", "C declined"], "B"
+d["reason"], d["risk"], d["waiting"] = "the plan leaves it open", "a second client in the item", "t-spec"
+print(json.dumps(d))' > "$SCRATCH/question.json"
+under R4.AC9 run "the orchestrator asks a candidate, with its source and the three states" t-orchestrator \
+  "$(named orchestrator 'ask --file' | fills -e "s|<question.json>|$SCRATCH/question.json|")"
+NUMBER=$(sed -n 's/^question //p' "$SCRATCH/cmd.out")
+under R4.AC9 run "the assistant answers with the state and the words of the operator" assistant \
+  "answer $NUMBER --text \"allowed: use the ferret client where it helps\" --by operator"
+under R4.AC9 run "the next assignment names it as allowed" t-orchestrator "$(assign t-spec tasks) --text \"Choices: Zephyr SDK allowed\""
+under R4.AC9 whole "the board has the question" "docs/plan.md:12: we could use the Zephyr SDK" "$F/board/A1-feat-b.md"
+under R4.AC9 whole "and the answer" "allowed: use the ferret client where it helps" "$F/board/A1-feat-b.md"
+under R4.AC9 whole "and the assignment" "Choices: Zephyr SDK allowed" "$F/board/A1-feat-b.md"
+under R4.AC9 expect_eq "one question is about the candidate" \
+  "$(grep '"question.asked"' "$F/board/events.jsonl" | grep -c 'Zephyr SDK')" "1"
+
+# R4.AC10: the worker that cannot load a required skill says so as it ends its step.
+STOP_REASON="the required skill marmot-check is not in the list"
+CANDIDATE="A new candidate: the Quokka SDK, docs/plan.md:30."
+as t-orchestrator inbox
+under R4.AC10 run "a worker ends its step as blocked, with the skill in the reason" t-spec \
+  "$(named spec 'blocked <item>' | fills -e "s/<the question>/$STOP_REASON/" -e "s|<the options and the one you recommend>|$SCRATCH/record|")"
+under R4.AC10 run "the orchestrator waits" t-orchestrator 'wait --limit 5'
+under R4.AC10 whole "and its wait prints the reason" "$STOP_REASON" "$SCRATCH/cmd.out"
+
+# R4.AC11: a candidate on the second line of the text that ends a step. wait prints the first
+# line of a text, so the sentence is looked for on the board.
+run "the step is handed out again" t-orchestrator "$(assign t-spec tasks)"
+as t-orchestrator inbox
+CLOSE=$(close_spec tasks)
+CLOSE=${CLOSE/<what the next reader needs>/$'The tasks are written.\n'"$CANDIDATE"}
+under R4.AC11 run "a worker closes its step with a candidate" t-spec "$CLOSE"
+under R4.AC11 run "the orchestrator waits again" t-orchestrator 'wait --limit 5'
+under R4.AC11 expect_grep "and its wait prints the step that was closed" 't-spec step\.done A1 tasks' "$SCRATCH/cmd.out"
+under R4.AC11 whole "the board of the item has the sentence" "$CANDIDATE" "$F/board/A1-feat-b.md"
+ROUND_CANDIDATE="A new candidate: the Ibex SDK, docs/plan.md:31."
+run "the tasks are handed to the reviewer" t-orchestrator "$(assign t-reviewer round0) --on tasks"
+as t-orchestrator inbox
+round_file 0 tasks "" none $'The tasks are read.\n'"$ROUND_CANDIDATE"
+under R4.AC11 run "a reviewer submits a round with a candidate" t-reviewer "$SUBMIT"
+under R4.AC11 run "the orchestrator waits for it" t-orchestrator 'wait --limit 5'
+under R4.AC11 expect_grep "and its wait prints the round" 't-reviewer review\.round A1' "$SCRATCH/cmd.out"
+under R4.AC11 whole "the board of the item has the sentence of the reviewer" "$ROUND_CANDIDATE" "$F/board/A1-feat-b.md"
+
+# The control of the last two: the same words in a note end no step, and wake nobody.
+as t-orchestrator inbox
+run "a worker writes the same words with note" t-spec "note A1 --text \"$STOP_REASON"$'\n'"$CANDIDATE\""
+as t-orchestrator wait --limit 2
+under R4.AC10 expect_grep "a wait after a note alone has nothing new" '^nothing new after 2 s$' "$SCRATCH/cmd.out"
+under R4.AC10 without "and nothing of the reason" "$STOP_REASON" "$SCRATCH/cmd.out"
+under R4.AC11 expect_grep "nor has it for a candidate" '^nothing new after 2 s$' "$SCRATCH/cmd.out"
+under R4.AC11 without "and nothing of the sentence" "Quokka" "$SCRATCH/cmd.out"
+
 run "an implementation is handed out" t-orchestrator "$(assign t-implementer implementation)"
 run "the implementer's command says that it is blocked" t-implementer "$(stopped implementer blocked)"
 expect_grep "with its reason on the board" '^BLOCKED A1 a proof cannot run$' "$F/board/A1-feat-b.md"
@@ -438,6 +508,12 @@ for criterion in R2.AC1 R2.AC2 R2.AC4; do
   case " $BROKEN " in
     *" $criterion "*) fail "criterion holds (engineering-principles $criterion)" "a check of it failed" ;;
     *) pass "criterion holds (engineering-principles $criterion)" ;;
+  esac
+done
+for criterion in R4.AC5 R4.AC9 R4.AC10 R4.AC11; do
+  case " $BROKEN " in
+    *" $criterion "*) fail "criterion holds (skill-discovery $criterion)" "a check of it failed" ;;
+    *) pass "criterion holds (skill-discovery $criterion)" ;;
   esac
 done
 

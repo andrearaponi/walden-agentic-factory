@@ -58,12 +58,18 @@ For an interface, when an item changes what a person sees:
 - **The longest values.** Read in the code the limit of each thing the page shows: the length of a name, the longest message that a failure can bring. A fixture has short names, and a layout that holds them says nothing about the longest one.
 - **The widths.** Read which widths the repository supports, in its styles or in its documentation.
 
-For the skills of the team:
-- **What the items work in.** Read the manifests of each repository. Note the frameworks that an item of the queue touches, and count a library or a tool as one.
-- **Where a skill for a framework can be.** Look in three places, in this order. Go to the next place only for a framework that has no skill yet.
+For the technologies, needs and skills of the items:
+- **What each item works in.** List the technologies in use that the item touches, each with the file that shows it, such as a manifest, and not every dependency of the repository. A library or a tool counts as one. A technology in use, in its version, is a fact and not a choice: nobody asks whether a Go repository may use Go.
+- **What a source proposes.** A candidate is a technology that no repository of the round uses yet; an upgrade or a replacement of one in use is a candidate too. List each candidate with the words of the source and their place. The issues, the linked documents and what the operator says all count as sources. "We could use the Acme SDK for this" gives a candidate, and "we could move to version 6 of this driver" gives the upgrade, while the version in use stays a fact.
+- **What the item demands.** A need is a quality or a kind of work that is no technology, such as accessibility, a data migration or concurrency. List each need with its evidence in the item, such as the form that it changes. A need with no evidence in the item is not listed.
+- **What you could not read.** When a source or a manifest cannot be read, list what it would have shown as unknown, with its name, and never as "no candidates". Ask the operator about it, with question 6: can they open it, or say what it proposes? Without an answer it goes in the plan as unknown.
+- **Where a skill can be.** Look for a skill for each technology and need, candidates and needs included, in three places, in this order, and stop at the first place that serves it.
   1. The repository: `ls <checkout>/.agents/skills/ <checkout>/.claude/skills/`, and wherever else it keeps its skills. The owner of the repository wrote those skills for this code.
-  2. The skills that the operator has installed, in the folders that [agent-clis.md](agent-clis.md) names for each CLI. The operator chose them already.
-  3. skills.sh: `npx skills find <word>`. The word leaves the machine. Search by the name of a framework, never by a name that belongs to the project, to the operator, or to a customer.
+  2. The skills that the operator has installed for the CLIs of the team, in the folders that [agent-clis.md](agent-clis.md) names for each CLI. The operator chose them already.
+  3. skills.sh: `npx skills find <word>`. The word leaves the machine. Keep a name that is not public, or that may not be, out of every search outside the machine, such as a name of the project, of the operator or of a customer, or an internal SDK: search for it on the machine only, and ask the operator whether they have a skill for it.
+
+  A need that a procedure or a principle of `skills/` already serves is still looked up in the first two places, and leads to no search outside the machine.
+- **The result of each search** is one of three: a skill found, none found, or not searched and why, such as no network. A skill that you found is no reason to adopt its technology: the technology and the skill are two choices, asked separately, and a yes to the skill does not confirm the technology.
 - **What the skill says.** Read it before you propose it. `npx skills use <owner/repo>@<skill>` prints a skill of skills.sh, and installs nothing. Note three things.
   - Who wrote it. Prefer the maintainers of the framework, whatever the order of the results. On 2026-11-27 a search for `quarkus` listed their skills seventh and eighth, with 239 and 206 installs, after four skills of one collection with about 8,700 installs each.
   - What it ships besides its text, in its repository. An agent runs a script of a skill on the operator's machine.
@@ -83,7 +89,7 @@ Walk the rounds in order, one focused topic per turn. Give every question the an
 
 ### Round B: the work
 
-6. **The queue.** Show the table you built: item, feature name, repositories, kind, order, dependencies. Ask what to change.
+6. **The queue.** Ask first about the candidates, before the queue is agreed, because an answer can change an item. For each candidate, with the dependency that it adds or upgrades: is it required, allowed or declined? Recommend one. A yes that does not say whether it is required or allowed is asked again, not interpreted. A candidate that the operator did not answer is open: nothing is inferred from silence or from a yes to another choice. Then show the table you built: item, feature name, repositories, kind, order, dependencies. Ask what to change.
 7. **Bugs to reproduce first.** For each one: may the reproduction use real services or real data, or only a disposable environment?
 8. **Repositories that belong to someone else.** Who reviews, and that the pull request will be a draft.
 9. **What must be verified by a person.** Anything an agent cannot do: a desktop application, a device, a credential that cannot be shared. It goes in the checklist as the operator's step.
@@ -95,7 +101,7 @@ Stop here and grill these four choices explicitly. Never skip this round by assu
 
 First, show what discovery found in two short blocks:
 - **Available CLIs.** Give the executable, version, OSC 7501 support and any permission or usage limits.
-- **Detected frameworks and skills:** the frameworks found in repository manifests, the skills already installed on the machine (`~/.agents/skills/`, `~/.pi/agent/skills/`, `~/.claude/skills/`), the repository skills, any candidate skills found on `skills.sh` (who wrote each, what it ships, what the plan overrides), and which frameworks have no skill yet.
+- **Technologies, needs and skills.** One line for each technology in use, candidate and need: the item, what shows it, and the result of its search: the skill found, none found, or not searched and why. For a skill that was found: where it is, who wrote it, what it ships, and what the plan overrides in it. A procedure or a principle of `skills/` that serves an entry is shown as a fact: nobody asks the operator whether it is required, allowed or declined. Question 13 is asked on this block.
 
 Then propose an explicit table and grill each column:
 
@@ -109,7 +115,7 @@ Then propose an explicit table and grill each column:
 
 11. **Harness (CLI) per role.** Confirm whether every role runs on one CLI or on a mixed team (for example mixing `pi` and Claude Code to get a different model family on the reviewer). For Claude Code confirm the permission mode (recommend `auto`); for `pi` state plainly that `pi` asks for no approval before a command.
 12. **Model and reasoning effort per role.** Confirm which providers and models the operator has available, and settle both the **model** and the **effort/thinking level** (`low`, `medium`, `high`) for every role. Recommend a different model family for the reviewer than for the implementers, strongest model on `spec`, and note the cost/quality trade-off on routine implementers (mid-tier models can cut implementer cost by more than half at comparable review quality).
-13. **Additional skills per role.** Starting from the base skills of `team.tsv`, explicitly confirm which extra skills each role gets: repository skills, skills the operator already installed, or skills from `skills.sh` (give the exact `npx skills add <owner/repo> --skill <name> --global` command for any not yet installed). Ask explicitly whether the operator has any custom, domain, or internal skills they want attached to specific roles. Recommend framework skills for implementers (and for the spec writer and reviewer when a skill states API or design rules a review can check). An agent lists no other skill: fewer descriptions in its context, and no skill written for another job, such as this one.
+13. **Additional skills per role.** For each skill ask whether it is required, allowed or declined, and recommend one. A yes that does not say which is asked again, and a skill with no answer is open. Starting from the base skills of `team.tsv`, explicitly confirm which extra skills each role gets: repository skills, skills the operator already installed, or skills from `skills.sh` (give the exact `npx skills add <owner/repo> --skill <name> --global` command for any not yet installed). Ask explicitly whether the operator has any custom, domain, or internal skills they want attached to specific roles. Recommend framework skills for implementers (and for the spec writer and reviewer when a skill states API or design rules a review can check). An agent lists no other skill: fewer descriptions in its context, and no skill written for another job, such as this one. How each CLI gets a skill, and what can hide it from an agent, is in [agent-clis.md](agent-clis.md), section 5.
 
 Wait for the operator's answers on Round C before moving to Round D.
 
@@ -155,15 +161,15 @@ Start from this, and adjust to the queue:
 - **Write what an agent cannot guess:** the environment variable that makes a suite fail, the generated file that is never edited, how a worktree gets its dependencies, the command that would erase the operator's data.
 - **Name the exclusive resources** and write their hooks.
 - **Name the verify skill of each repository** by the path of its `SKILL.md`. The agents start in the factory folder, and neither pi nor Claude Code loads a skill from the `.agents/skills/` of a worktree below it.
-- **Name each skill that the operator added for a framework** under its repository, with the work it is for. Give the name of an installed skill, and the path of the `SKILL.md` of a skill that the repository ships. Where a skill and the plan disagree, the plan wins, and its template says so.
+- **Fill "Choices":** a row for each choice of the interview, with its state, the operator's words, the source and the items, and for a skill the agents that get it and how; and a row for each need and each source that nobody could read. A skill that a row of the team already names and that its role does not need by itself, for example one that came with the product, is a choice of this round too: ask for its state in question 13 and give it a row. Without an answer it is open, and its entry leaves the row.
 - **Write the worst-case data of an interface** under its repository, when the round changes one: the longest values and the widths.
 - **Write the last repository change before the verify,** and who commits it, under "Integration and delivery". Leave the time of one verify run to the round, which measures it.
 - **For agents on Claude Code,** fill the part "On Claude Code" of the plan, write `settings/<agent>.json` when they need an environment, and have the operator trust the factory folder before the start. Delete that part, and the monitor's row of the Team table, when no agent runs on it.
 - **State the reserved decisions, what is taken by default and the delegation with their date.** Agents quote them.
 - **Check host prerequisites before starting workers.** Confirm the installed toolchain meets each repository's minimum version, free disk has headroom for builds, and — when the round verifies a GUI or Keychain-backed application live — that the agents' session can reach an unlocked display and Keychain (an SSH `Background` session on macOS cannot write to a locked login Keychain).
-- **Copy the goal** into `RETRO.md`, "Goal and cost", and what the round has to judge into "To judge in this round": the actions of the last retrospective, the rules of `references/lessons.md`, section 12, and each skill that the operator added for a framework, with the agents that have it. The number that judges a skill is how many times its agents loaded it. On Claude Code, a session records the load of an installed skill as a call of the Skill tool.
+- **Copy the goal** into `RETRO.md`, "Goal and cost", and what the round has to judge into "To judge in this round": the actions of the last retrospective, the rules of `references/lessons.md`, section 12, and each skill of the plan's Choices, with the agents that have it. The number that judges a skill is how many times its agents loaded it, or read its file when the plan gives it by path. On Claude Code, a session records the load of an installed skill as a call of the Skill tool.
 
-Then fill `team.tsv` with the agreed CLI, model, effort, and skills for each role. Set the branch and agent prefixes in `factory.env`. Run `bin/factory agents up --dry-run`. A shell preview checks the rows but leaves live names unchecked. A preview in a Core terminal also checks the names. Live startup checks again. Get the operator's explicit OK before starting any agent.
+Then fill `team.tsv` with the agreed CLI, model, effort, and skills for each role. Set the branch and agent prefixes in `factory.env`. Run `bin/factory agents up --dry-run`. A shell preview checks the rows but leaves live names unchecked. A preview in a Core terminal also checks the names. Live startup checks again. Settle each entry that the preview reports, and run `bin/factory agents skill <path>...` on every file that an agent gets ([agent-clis.md](agent-clis.md), section 5): a silent preview is not enough. Get the operator's explicit OK before starting any agent.
 
 ## 6. The OK
 
