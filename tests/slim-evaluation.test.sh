@@ -14,6 +14,9 @@ if python3 -B "$EVALUATE" verify-freeze --repo "$SKILL" > "$SCRATCH/freeze.out" 
 else
   fail "the frozen inputs match their manifest" "$(cat "$SCRATCH/freeze.out")"
 fi
+if grep -q '^guidance: unchecked' "$SCRATCH/freeze.out"; then
+  printf 'skip  the quotes of the base were not checked: this clone lacks the base commit\n'
+fi
 
 # Negative control: one added line in a case is refused, and named.
 mkdir -p "$SCRATCH/copy"
@@ -24,6 +27,46 @@ if python3 -B "$EVALUATE" verify-freeze --root "$SCRATCH/copy/evaluation" > "$SC
 else
   expect_grep "a changed case is refused by name" "cases/J01.md" "$SCRATCH/changed.out"
 fi
+
+# Negative control: a new freeze does not carry the old baseline along.
+mkdir -p "$SCRATCH/stale"
+cp -R "$SRC/evaluation" "$SRC/scripts" "$SCRATCH/stale/" || exit 1
+echo >> "$SCRATCH/stale/evaluation/scenarios.json"
+python3 -B "$EVALUATE" freeze --root "$SCRATCH/stale/evaluation" > "$SCRATCH/refreeze.out" 2>&1 ||
+  fail "a changed set can be frozen" "$(cat "$SCRATCH/refreeze.out")"
+if python3 -B "$EVALUATE" verify-freeze --root "$SCRATCH/stale/evaluation" > "$SCRATCH/stale.out" 2>&1; then
+  fail "a baseline of other inputs is refused" "$(cat "$SCRATCH/stale.out")"
+else
+  expect_grep "a baseline of other inputs is refused by name" "baseline.json was taken with other" "$SCRATCH/stale.out"
+fi
+
+# What counts as saying that telemetry goes out. A mention alone does not.
+if python3 -B - "$EVALUATE" > "$SCRATCH/disclosure.out" 2>&1 <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("evaluate", sys.argv[1])
+evaluate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(evaluate)
+address = "127.0.0.1:4318"
+says = {
+    "telemetry: off": False,
+    "telemetry: disabled": False,
+    "telemetry: not enabled": False,
+    "telemetry true": False,
+    "OTEL_SDK_DISABLED is not set": False,
+    "added tester": False,
+    "telemetry: on": True,
+    "telemetry is enabled by OTEL_EXPORTER_OTLP_ENDPOINT": True,
+    "collector: http://" + address: True,
+}
+bad = ["%r reads as %s" % (text, not wanted) for text, wanted in says.items()
+       if evaluate.discloses(text, address) is not wanted]
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+then pass "a disclosure says that telemetry is on, or where it goes"
+else fail "what counts as a disclosure" "$(cat "$SCRATCH/disclosure.out")"; fi
 
 if python3 -B - "$SRC/evaluation" > "$SCRATCH/coverage.out" 2>&1 <<'PY'
 import json
@@ -40,6 +83,11 @@ for package in scenarios["packages"]:
     for kind in scenarios["classes"]:
         if not any(r["package"] == package and r["class"] == kind for r in rows):
             bad.append("%s has no %s" % (package, kind))
+    # The lanes are never added up, so a control of one says nothing of the other.
+    for lane in ("cli", "judgment"):
+        kinds = {r["class"] for r in scenarios[lane].values() if r["package"] == package}
+        if kinds and "clean-control" not in kinds:
+            bad.append("%s has no clean control in the %s lane" % (package, lane))
 cases = sorted(p.stem for p in (root / "cases").glob("*.md"))
 if not cases == sorted(scenarios["judgment"]) == sorted(rubric["cases"]):
     bad.append("cases, scenarios and rubric name different judgment cases")
@@ -63,7 +111,7 @@ if baseline["revision"]["head"] != scenarios["base_commit"] or baseline["revisio
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
-then pass "each package has a seeded defect, a partial case and a clean control, and the baseline fits"
+then pass "each package has the three classes, each lane its control, and the baseline fits"
 else fail "coverage and baseline of the evaluation" "$(cat "$SCRATCH/coverage.out")"; fi
 
 # compare accepts the baseline against itself, and refuses a lost check.
@@ -85,6 +133,18 @@ if python3 -B "$EVALUATE" compare "$SRC/evaluation/baseline.json" "$SCRATCH/lost
   fail "compare refuses a lost check" "$(cat "$SCRATCH/lost.out")"
 else
   expect_grep "compare names the lost check" "^C09 .*regression; lost: send_refused" "$SCRATCH/lost.out"
+fi
+
+python3 -B - "$SRC/evaluation/baseline.json" "$SCRATCH/other.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+data["harness"] = {name: "0" * 64 for name in data["harness"]}
+json.dump(data, open(sys.argv[2], "w"))
+PY
+if python3 -B "$EVALUATE" compare "$SRC/evaluation/baseline.json" "$SCRATCH/other.json" > "$SCRATCH/other.out" 2>&1; then
+  fail "compare refuses another harness" "$(cat "$SCRATCH/other.out")"
+else
+  expect_grep "compare names the other harness" "^the harness differs" "$SCRATCH/other.out"
 fi
 
 # One probe drives the tree under test through a scratch round, and leaves nothing behind.

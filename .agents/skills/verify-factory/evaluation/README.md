@@ -27,9 +27,15 @@ python3 -B .agents/skills/verify-factory/scripts/evaluate.py compare \
   .agents/skills/verify-factory/evaluation/baseline.json "$EVIDENCE_ROOT/candidate/result.json"
 ```
 
-A verdict is `holds` when every check holds, `gap` when none does, `partial` in between, and `unknown` when the probe could not run. An unknown is never a pass. `compare` fails when a check that held is lost, or when a scenario is unmeasured.
+A verdict is `holds` when every check holds, `gap` when none does, `partial` in between, and `unknown` when the probe could not run. An unknown is never a pass. `compare` prints the revision of both results, and fails when a check that held is lost, when a scenario is unmeasured or when the two results were made with another harness.
 
-The harness (`verify-factory.sh` and `fake-hc.py`) is shared and may change. Each result records its digests. When they differ from the baseline, run the base and the candidate again with one copy of this folder before you conclude anything.
+The harness (`verify-factory.sh` and `fake-hc.py`) is shared and may change. Each result records its digests. When they differ from the baseline, run the base and the candidate again with one copy of this folder and compare those two results.
+
+A check is written so that a change which only adds words or flags does not hold it:
+
+- **Disclosure (C01 to C04).** When a request reached the collector, the output must say that telemetry is on or enabled, or name the collector's address, and no line about telemetry may say off or disabled. With the collector disabled, nothing may say that it is on.
+- **Items apart (C10, C13 to C17).** A field or a line counts only when it says of an item what it does not say of a control in the same state. Two clean items that already differ in a field make that field worthless as a sign of rework. A pending hand-off counts only when it is told apart from an item that is being worked on.
+- **Too much (C09, C15, C18).** A sound worker is not called retained, a first failing round is not flagged and a working holder is not named.
 
 A `gap` on a candidate is a question, not yet a finding. A probe accepts more than one design, but it cannot accept every wording. Read the numbered command output in the evidence folder first.
 
@@ -48,12 +54,15 @@ No judgment case was run when the set was frozen, because no model calls were se
 
 ## The freeze
 
-`MANIFEST.sha256` holds the digests of the scenarios, the rubric, the cases, the baseline and the driver. `tests/slim-evaluation.test.sh` fails when one of them changes. To change a frozen input, say why in the commit, run the base again with the new input, replace `baseline.json`, and run `evaluate.py freeze`. Never change a scenario so that a candidate passes it.
+`MANIFEST.sha256` holds the digests of the scenarios, the rubric, the cases, the baseline and the driver. `verify-freeze` also refuses a baseline that was taken with other inputs, and `tests/slim-evaluation.test.sh` fails in both cases. To change a frozen input, say why in the commit, run the base again with the new input, replace `baseline.json`, and run `evaluate.py freeze`. Never change a scenario so that a candidate passes it.
 
 ## Limits
 
 - The fake Core does not show the environment of a worker, only what the factory asks of Core. C06 checks what the preview says, not what a worker receives.
-- C07 and C08 set the `keep` flag in the state of the fake Core. A real Core was not observed.
+- C07 to C09 set the `keep` flag in the state of the fake Core. A real Core was not observed. A retained terminal cannot be verified, so no control of it may come back: the factory only has to say whose it is and why.
+- C05 is a defect against the intent of the roles, not against every approved text: factory-agents R7.AC4 has the agents commands run for any caller. A change that holds C05 changes that contract, and one that leaves `agents remove` open reads as partial.
+- C10, C11 and C13 to C15 read words and fields. A design that shows rework in a place that the probe does not read is reported as a gap.
+- In the judgment lane, active supervision and factory health have no partial case.
 - The baseline ran on macOS. The verdicts were not measured on Linux.
 - The scenarios, the checks and the rubric have one author. A reviewer who did not write them should read them before a result decides anything.
 - No scenario measures time, tokens or cost. [benchmark.md](../benchmark.md) covers the command counts and bytes of a fixed workload.

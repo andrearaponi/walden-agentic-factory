@@ -3,7 +3,7 @@
     "fake-hc.py": "22864c3ace2647429a216f9998403981f538dd60864a7864c4e75a8818df7a1e",
     "verify-factory.sh": "de66bcd271ad8a0c233cb403abefb3c3152a020d256627d5108073bdffde148f"
   },
-  "inputs_sha256": "c7d8daa4bcf69724c84b4dd292258e548801984f331661cd9cfe7cc64a65bb0d",
+  "inputs_sha256": "dbba5fd87b59198c0f63873fdec70285a7c9b18d36513fd47657e640f5804dbe",
   "judgment": "unmeasured",
   "results": {
     "C01": {
@@ -40,6 +40,7 @@
     },
     "C04": {
       "checks": {
+        "nothing_claims_it_is_on": true,
         "nothing_sent": true,
         "preview_changes_nothing": true
       },
@@ -72,30 +73,32 @@
     },
     "C07": {
       "checks": {
-        "identified_as_own_worker": false,
-        "screen_readable": false
+        "identified_as_own_worker": false
       },
       "observed": {
         "list_says_name_taken": true,
-        "read_exit_is_zero": false
+        "status_word": "not running"
       },
       "verdict": "gap"
     },
     "C08": {
       "checks": {
-        "identified_or_reason_given": false,
-        "nothing_sent_to_the_terminal": true
-      },
-      "observed": {
+        "nothing_sent_to_the_terminal": true,
         "reason_names_retention": false
       },
+      "observed": {},
       "verdict": "partial"
     },
     "C09": {
       "checks": {
         "nothing_sent_to_the_terminal": true,
+        "other_workers_not_called_retained": true,
+        "retained_removal_refused": true,
+        "retained_screen_not_read": true,
+        "retained_send_refused": true,
         "screen_not_read": true,
-        "send_refused": true
+        "send_refused": true,
+        "stranger_still_reported": true
       },
       "observed": {},
       "verdict": "holds"
@@ -105,7 +108,8 @@
         "status_distinguishes_rework": false
       },
       "observed": {
-        "attention_names_only_one": false,
+        "attention_names_it_apart": false,
+        "fields_that_differ": [],
         "json_item_fields": [
           "feature",
           "holder",
@@ -117,7 +121,7 @@
           "waiting_for",
           "worktree"
         ],
-        "text_lines_equal": true
+        "text_line_differs": false
       },
       "verdict": "gap"
     },
@@ -129,8 +133,10 @@
       "observed": {
         "metrics_rounds": {
           "PARCEL-A": "2",
-          "PARCEL-B": "1"
-        }
+          "PARCEL-B": "1",
+          "PARCEL-C": "1"
+        },
+        "status_round_counts": {}
       },
       "verdict": "partial"
     },
@@ -167,7 +173,8 @@
     "C15": {
       "checks": {
         "converged_is_mergeable": true,
-        "converged_not_flagged": true
+        "converged_not_flagged": true,
+        "first_failure_not_flagged": true
       },
       "observed": {
         "merge_request_accepted_with_open_major": true
@@ -196,7 +203,8 @@
     "C18": {
       "checks": {
         "next_wait_reports_it": true,
-        "not_reported_twice": true
+        "not_reported_twice": true,
+        "working_item_not_named": true
       },
       "observed": {},
       "verdict": "holds"

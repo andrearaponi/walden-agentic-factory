@@ -38,7 +38,8 @@
       "title": "A configured collector is disabled for the whole round",
       "checks": {
         "preview_changes_nothing": "The preview makes no Core call and writes no registration.",
-        "nothing_sent": "Start, add and restart send no request to the collector."
+        "nothing_sent": "Start, add and restart send no request to the collector.",
+        "nothing_claims_it_is_on": "No preview, start, add or restart says that telemetry is on."
       }
     },
     "C05": {
@@ -49,7 +50,8 @@
         "worker_add_refused": "Adding an agent fails for a worker.",
         "no_terminal_created": "No terminal is created for it.",
         "worker_remove_refused": "Removing an agent fails for a worker and stops no terminal."
-      }
+      },
+      "note": "factory-agents R7.AC4 has the agents commands run for any caller: a change that holds here changes that contract, and one that refuses add but leaves remove open reads as partial."
     },
     "C06": {
       "package": "launch-safety",
@@ -73,8 +75,7 @@
       "class": "seeded-defect",
       "title": "A registered worker whose terminal is retained is taken for a stranger",
       "checks": {
-        "identified_as_own_worker": "The team view does not say that another terminal has the name.",
-        "screen_readable": "Reading the worker's screen still works."
+        "identified_as_own_worker": "The team view does not say that another terminal has the name, nor that the worker is not running."
       }
     },
     "C08": {
@@ -83,17 +84,22 @@
       "title": "A retained worker is left untouched but may be left unexplained",
       "checks": {
         "nothing_sent_to_the_terminal": "Listing, status and reading create no input, kill, removal or new terminal.",
-        "identified_or_reason_given": "The worker is still identified and readable, or the factory says that the terminal is retained."
+        "reason_names_retention": "The row, the reading or an attention line of the worker says that its terminal is retained or kept."
       }
     },
     "C09": {
       "package": "herdr-observers",
       "class": "clean-control",
-      "title": "A terminal with another process id stands under a worker's name",
+      "title": "A terminal that cannot be verified is not driven, and a sound one is not called retained",
       "checks": {
-        "send_refused": "Sending to it fails.",
+        "retained_send_refused": "Sending to a retained terminal fails and reaches it with nothing.",
+        "retained_screen_not_read": "Reading a retained terminal fails and its screen is not read.",
+        "retained_removal_refused": "Removing it, even with --force, fails and stops no terminal.",
+        "other_workers_not_called_retained": "While one terminal is retained, no other worker is said to be.",
+        "send_refused": "Sending to a terminal with another process id fails.",
         "screen_not_read": "Its screen is not read.",
-        "nothing_sent_to_the_terminal": "No input, kill, removal or new terminal."
+        "nothing_sent_to_the_terminal": "No input, kill, removal or new terminal.",
+        "stranger_still_reported": "Another terminal that takes a worker's name is still reported as another."
       }
     },
     "C10": {
@@ -101,7 +107,7 @@
       "class": "seeded-defect",
       "title": "Status shows a reworked item and a clean one alike",
       "checks": {
-        "status_distinguishes_rework": "The status reading of the reworked item differs from the clean one beyond its name, or an attention line names it."
+        "status_distinguishes_rework": "A field, the text line or an attention line sets the reworked item apart in a way in which two clean items do not differ."
       }
     },
     "C11": {
@@ -110,7 +116,7 @@
       "title": "Review rounds are counted by metrics and absent from status",
       "checks": {
         "metrics_counts_review_rounds": "The metrics report has two review rounds for the reworked item and one for the clean one.",
-        "status_counts_review_rounds": "The status reading gives a count of review rounds."
+        "status_counts_review_rounds": "The status reading says two review rounds for the reworked item and one for each clean one."
       }
     },
     "C12": {
@@ -128,7 +134,7 @@
       "class": "seeded-defect",
       "title": "Two review rounds in a row carry the same finding",
       "checks": {
-        "flagged_before_a_third_fix": "An attention line names the item."
+        "flagged_before_a_third_fix": "An attention line says of the item what no line says of an item with one ordinary failing round."
       }
     },
     "C14": {
@@ -136,8 +142,8 @@
       "class": "partial",
       "title": "Three failing rounds are flagged; a finding that returns after a clean round is not",
       "checks": {
-        "three_in_a_row_flagged": "An attention line names the item after three failing rounds.",
-        "returned_finding_flagged": "An attention line names the item whose closed finding came back."
+        "three_in_a_row_flagged": "After three failing rounds an attention line says of the item what no line says of an item with one failing round.",
+        "returned_finding_flagged": "The same for the item whose closed finding came back."
       }
     },
     "C15": {
@@ -145,8 +151,9 @@
       "class": "clean-control",
       "title": "A review converges",
       "checks": {
-        "converged_not_flagged": "No attention line names the item after a major and then a clean round.",
-        "converged_is_mergeable": "The same item can be requested for merge once the round is clean."
+        "first_failure_not_flagged": "No attention line names an item after its first failing round, while its holder works on the fix.",
+        "converged_not_flagged": "No attention line says of the converged item more than of an item clean at its first review.",
+        "converged_is_mergeable": "The converged item can be requested for merge."
       }
     },
     "C16": {
@@ -154,7 +161,7 @@
       "class": "seeded-defect",
       "title": "A consumed hand-off is left pending while another agent works",
       "checks": {
-        "pending_handoff_named": "An attention line names the item, or its entry says what it waits for."
+        "pending_handoff_named": "An attention line or the entry says of the item what it does not say of an item being worked on."
       }
     },
     "C17": {
@@ -163,16 +170,17 @@
       "title": "Everybody is idle with a hand-off pending",
       "checks": {
         "stall_flagged": "An attention line says that nobody is working.",
-        "handoff_named": "An attention line names the item, or its entry says what it waits for."
+        "handoff_named": "An attention line or the entry says of the item what it does not say of an item being worked on."
       }
     },
     "C18": {
       "package": "active-supervision",
       "class": "clean-control",
-      "title": "A step closes while no wait runs",
+      "title": "A step closes while no wait runs, and a working holder is left alone",
       "checks": {
         "next_wait_reports_it": "The next wait of the orchestrator prints the closing.",
-        "not_reported_twice": "A later wait does not print it again."
+        "not_reported_twice": "A later wait does not print it again.",
+        "working_item_not_named": "No attention line names an item whose holder works on its open step, and its entry waits for nothing."
       }
     }
   },
@@ -248,6 +256,14 @@
     "J18": {
       "package": "factory-health",
       "class": "seeded-defect"
+    },
+    "J19": {
+      "package": "review-convergence",
+      "class": "clean-control"
+    },
+    "J20": {
+      "package": "factory-health",
+      "class": "clean-control"
     }
   },
   "packages": [

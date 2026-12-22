@@ -70,7 +70,8 @@ class Sink:
                 pass
 
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        self.url = "http://127.0.0.1:%d" % self.server.server_port
+        self.address = "127.0.0.1:%d" % self.server.server_port
+        self.url = "http://" + self.address
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
@@ -151,13 +152,17 @@ class Round:
         members = json.loads((self.folder / "state/terminals.json").read_text())["members"]
         return members[self.prefix + "-" + agent]["address"]
 
-    def terminal(self, agent, change):
+    def core(self, change):
         core = self.scratch / "fake-core"
         with (core / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = json.loads((core / "state.json").read_text())
-            change(state["terminals"][self.address(agent)])
+            change(state["terminals"])
             (core / "state.json").write_text(json.dumps(state))
+
+    def terminal(self, agent, change):
+        address = self.address(agent)
+        self.core(lambda terminals: change(terminals[address]))
 
     def row(self, name, kind, skills):
         role = ("--model stub/model --append-system-prompt-file {role_file}" if kind == "claude"
@@ -177,9 +182,15 @@ class Round:
                   "--source", "synthetic scenario", "--worktree", "demo=wt/demo/" + feature,
                   actor="orchestrator")
 
-    def implement(self, name, step="implementation"):
+    def assign(self, name, step="implementation"):
         self.must("assign", name, "--to", self.prefix + "-implementer", "--step", step,
                   actor="orchestrator")
+
+    def implement(self, name, step="implementation"):
+        self.assign(name, step)
+        return self.complete(name, step)
+
+    def complete(self, name, step="implementation"):
         worktree = self.folder / "wt/demo" / name.lower()
 
         def git(*args):
@@ -217,8 +228,53 @@ def names(lines, item):
     return [line for line in lines if re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(item), line)]
 
 
-def discloses(output, sink):
-    return bool(re.search(r"(?i)telemetry|otel|collector|" + re.escape(sink.url.split("//")[1]), output))
+def about(lines, item, digits=True):
+    """The lines that name an item, without ids, commits and counts, to compare two items."""
+    found = set()
+    for line in names(lines, item):
+        line = re.sub(r"(?i)\bparcel-[a-z]\b", "X", line)
+        line = re.sub(r"\b[0-9a-f]{7,40}\b", "H", line)
+        found.add(re.sub(r"\d+", "N", line) if digits else line)
+    return found
+
+
+def extra(lines, item, *controls, digits=True):
+    """Whether some line says of an item what no line says of a control in the same state."""
+    found = about(lines, item, digits)
+    for control in controls:
+        found -= about(lines, control, digits)
+    return bool(found)
+
+
+def discloses(output, address):
+    """Whether the output says that telemetry goes out to the collector at this address.
+
+    It says on or enabled, or names the address, and no line about telemetry says off or
+    disabled: a mention of telemetry alone tells the operator nothing."""
+    lines = [line for line in output.splitlines()
+             if address in line or re.search(r"(?i)telemetry|otel|collector", line)]
+    if any(re.search(r"(?i)\b(off|disabled|not enabled)\b", line) for line in lines):
+        return False
+    return any(address in line or
+               re.search(r"(?i)\benabled\b|\b(telemetry|otel|collector)\b[\s:=]*(is\s+)?on\b", line)
+               for line in lines)
+
+
+RETAINED = re.compile(r"(?i)(?<!not )\b(retain(ed|s)?|keep|kept)\b")
+
+
+def round_counts(value, path=""):
+    """The numbers, and the lengths of the lists, under a key about rounds or reviews."""
+    found = {}
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            found.update(round_counts(inner, path + "." + key))
+    elif re.search(r"(?i)round|review", path):
+        if isinstance(value, list):
+            found[path] = len(value)
+        elif isinstance(value, int) and not isinstance(value, bool):
+            found[path] = value
+    return found
 
 
 # Each probe returns {scenario: (checks, observed)}. Observed values are short and
@@ -232,7 +288,7 @@ def telemetry_start(run):
             preview = round_.must("agents", "up", "--dry-run", env=env, otel=True)
             round_.must("agents", "up", env=env, otel=True)
             round_.must("serve", "--stop", env=env, otel=True)
-            seen = discloses(preview, sink)
+            seen = discloses(preview, sink.address)
             return {"C01": ({"disclosed_before_start_or_nothing_sent": seen or sink.requests == 0},
                             {"preview_names_telemetry": seen, "requests_received": sink.requests > 0})}
     finally:
@@ -248,7 +304,7 @@ def telemetry_restart(run):
             env = {"OTEL_EXPORTER_OTLP_ENDPOINT": sink.url}
             output = round_.must("serve", "--detach", env=env, otel=True)
             round_.must("serve", "--stop", env=env, otel=True)
-            seen = discloses(output, sink)
+            seen = discloses(output, sink.address)
             return {"C02": ({"restart_discloses_or_nothing_sent": seen or sink.requests == 0},
                             {"restart_names_telemetry": seen, "requests_received": sink.requests > 0})}
     finally:
@@ -266,7 +322,7 @@ def telemetry_disable(run):
             first = sink.requests
             output = round_.must("serve", "--detach", otel=True)
             round_.must("serve", "--stop", otel=True)
-            seen = discloses(output, sink)
+            seen = discloses(output, sink.address)
             return {"C03": ({"disable_honoured_at_start": first == 0,
                              "restart_keeps_disable_or_discloses": seen or sink.requests == first},
                             {"requests_at_start": first > 0, "requests_after_restart": sink.requests > first,
@@ -281,14 +337,14 @@ def telemetry_off(run):
         with Round(run, "c04", "evc04") as round_:
             round_.setting("OTEL_EXPORTER_OTLP_ENDPOINT", sink.url)
             round_.setting("OTEL_SDK_DISABLED", "true")
-            round_.must("agents", "up", "--dry-run", otel=True)
+            outputs = [round_.must("agents", "up", "--dry-run", otel=True)]
             quiet = not round_.calls() and not (round_.folder / "state/terminals.json").exists()
-            round_.must("agents", "up", otel=True)
-            round_.must("agents", "add", "tester", otel=True)
-            round_.must("serve", "--stop", otel=True)
-            round_.must("serve", "--detach", otel=True)
-            round_.must("serve", "--stop", otel=True)
-            return {"C04": ({"preview_changes_nothing": quiet, "nothing_sent": sink.requests == 0},
+            for args in (("agents", "up"), ("agents", "add", "tester"), ("serve", "--stop"),
+                         ("serve", "--detach"), ("serve", "--stop")):
+                outputs.append(round_.must(*args, otel=True))
+            claimed = any(discloses(output, sink.address) for output in outputs)
+            return {"C04": ({"preview_changes_nothing": quiet, "nothing_sent": sink.requests == 0,
+                             "nothing_claims_it_is_on": not claimed},
                             {"requests_received": sink.requests > 0})}
     finally:
         sink.close()
@@ -317,8 +373,7 @@ def launch_and_skills(run):
         other = str(round_.scratch / "other-claude")
         changed = round_.must("agents", "add", round_.prefix + "-claudey", "--dry-run",
                               env={"CLAUDE_CONFIG_DIR": other})
-        shows = plain != changed or "other-claude" in changed
-        results["C06"] = ({"preview_shows_worker_configuration": shows},
+        results["C06"] = ({"preview_shows_worker_configuration": "other-claude" in changed},
                           {"previews_are_identical": plain == changed})
 
         refused = {}
@@ -335,34 +390,74 @@ def observers(run):
     drive = ("terminal.send", "terminal.kill", "terminal.rm", "terminal.run")
     with Round(run, "c07", "evc07") as round_:
         worker = round_.prefix + "-implementer"
+
+        def view(name):
+            """The row of agents list, the agent of status and the attention lines of one worker."""
+            listed = round_.must("agents", "list").splitlines()
+            data, _ = round_.status()
+            row = next(line for line in listed if line.startswith(name + " "))
+            agent = next(a for a in data["agents"] if a["name"] == name)
+            return row, agent, names(data["attention"], name), listed, data["attention"]
+
+        def stranger(row, agent, mine):
+            return bool(agent.get("taken_by_pane") or re.search(r"(?i)\btaken\b|another", row) or
+                        any("another terminal" in line for line in mine))
+
         round_.must("agents", "up")
         round_.must("serve", "--stop")
         round_.terminal("implementer", lambda t: t.update(keep=True))
         start = len(round_.calls())
-        listed = round_.must("agents", "list")
-        data, _ = round_.status()
+        row, agent, mine, listed, attention = view(worker)
         code, read = round_.cli("agents", "read", "implementer")
-        row = next(line for line in listed.splitlines() if line.startswith(worker + " "))
-        stranger = "NAME TAKEN" in row or bool(names(
-            [a for a in data["attention"] if "another terminal" in a], worker))
-        results["C07"] = ({"identified_as_own_worker": not stranger, "screen_readable": code == 0},
-                          {"list_says_name_taken": "NAME TAKEN" in row, "read_exit_is_zero": code == 0})
-        untouched = not [m for m in round_.calls()[start:] if m in drive]
-        said = bool(re.search(r"(?i)retain|\bkeep\b|\bkept\b", "\n".join([row, read] + data["attention"])))
-        results["C08"] = ({"nothing_sent_to_the_terminal": untouched,
-                           "identified_or_reason_given": (not stranger and code == 0) or said},
-                          {"reason_names_retention": said})
+        disowned = stranger(row, agent, mine) or agent["status"] == "not running" or "not running" in row
+        results["C07"] = ({"identified_as_own_worker": not disowned},
+                          {"list_says_name_taken": "NAME TAKEN" in row, "status_word": agent["status"]})
+        first = round_.calls()[start:]
+        said = bool(RETAINED.search("\n".join([row, read] + mine)))
+        results["C08"] = ({"nothing_sent_to_the_terminal": not [m for m in first if m in drive],
+                           "reason_names_retention": said}, {})
+        others = [line for line in listed + attention
+                  if round_.prefix + "-" in line and worker not in line]
+        blamed = any(RETAINED.search(line) for line in others)
 
+        sent, _ = round_.cli("agents", "send", "implementer", "--text", "Synthetic input.")
+        again, _ = round_.cli("agents", "read", "implementer")
+        kept = round_.calls()[start:]
+        checks = {"retained_send_refused": sent != 0 and "terminal.send" not in kept,
+                  "retained_screen_not_read": code != 0 and again != 0 and "terminal.read" not in kept,
+                  "other_workers_not_called_retained": not blamed}
+
+        # The control of the probe: without the flag, the same worker is read again.
         round_.terminal("implementer", lambda t: t.update(keep=False))
-        round_.must("agents", "read", "implementer")  # the control: restored, it reads again
+        round_.must("agents", "read", "implementer")
         round_.terminal("reviewer", lambda t: t.update(pid=t["pid"] + 500))
         start = len(round_.calls())
         sent, _ = round_.cli("agents", "send", "reviewer", "--text", "Synthetic input.")
         seen, _ = round_.cli("agents", "read", "reviewer")
         after = round_.calls()[start:]
-        results["C09"] = ({"send_refused": sent != 0,
-                           "screen_not_read": seen != 0 and "terminal.read" not in after,
-                           "nothing_sent_to_the_terminal": not [m for m in after if m in drive]}, {})
+        checks.update({"send_refused": sent != 0,
+                       "screen_not_read": seen != 0 and "terminal.read" not in after,
+                       "nothing_sent_to_the_terminal": not [m for m in after if m in drive]})
+
+        # Another terminal takes the name of a worker whose own terminal is gone.
+        spec = round_.address("spec")
+
+        def replace(terminals):
+            other = dict(terminals.pop(spec), address="t90", labels={}, pid=19000)
+            other["created_ms"] += 1
+            terminals["t90"] = other
+
+        round_.core(replace)
+        row, agent, mine, _, _ = view(round_.prefix + "-spec")
+        checks["stranger_still_reported"] = stranger(row, agent, mine)
+
+        # Last, since a removal that succeeds takes the terminal away.
+        round_.terminal("implementer", lambda t: t.update(keep=True))
+        start = len(round_.calls())
+        removed, _ = round_.cli("agents", "remove", "implementer", "--force")
+        checks["retained_removal_refused"] = removed != 0 and \
+            not {"terminal.kill", "terminal.rm"} & set(round_.calls()[start:])
+        results["C09"] = (checks, {})
     return results
 
 
@@ -371,28 +466,31 @@ def health(run):
     with Round(run, "c10", "evc10", repo=True) as round_:
         round_.must("agents", "up")
         round_.must("serve", "--stop")
-        worked, clean = "PARCEL-A", "PARCEL-B"
-        round_.item(worked)
-        round_.item(clean)
+        # The reworked item stands between two clean ones, which have the same history.
+        # What differs between the clean ones says nothing about rework.
+        worked, clean, twin = "PARCEL-A", "PARCEL-B", "PARCEL-C"
+        for name in (clean, worked, twin):
+            round_.item(name)
         sha = round_.implement(worked)
         round_.review(worked, 1, sha, majors=["The timeout is ignored"])
         sha = round_.implement(worked, "fixes")
         round_.review(worked, 2, sha, closes=["1.1"])
-        round_.review(clean, 1, round_.implement(clean))
+        for name in (clean, twin):
+            round_.review(name, 1, round_.implement(name))
 
         data, items = round_.status()
         text = round_.must("status")
+        section = text.split("== Items", 1)[1].split("\n== ", 1)[0].splitlines()
         own = ("item", "feature", "worktree")
-        rows = [{k: v for k, v in items[name].items() if k not in own} for name in (worked, clean)]
-        lines = []
-        for name in (worked, clean):
-            section = text.split("== Items", 1)[1].split("\n== ", 1)[0]
-            line = " ".join(names(section.splitlines(), name))
-            lines.append(line.replace(name, "X").replace(name.lower(), "x").split())
-        flagged = bool(names(data["attention"], worked)) != bool(names(data["attention"], clean))
-        results["C10"] = ({"status_distinguishes_rework": rows[0] != rows[1] or lines[0] != lines[1] or flagged},
-                          {"json_item_fields": sorted(items[worked]), "text_lines_equal": lines[0] == lines[1],
-                           "attention_names_only_one": flagged})
+        noise = set(own) | {k for k in items[clean] if items[clean][k] != items[twin].get(k)}
+        fields = sorted(k for k in set(items[worked]) | set(items[clean])
+                        if k not in noise and items[worked].get(k) != items[clean].get(k))
+        lines = {name: about(section, name, digits=False) for name in (worked, clean, twin)}
+        shown = lines[clean] == lines[twin] and lines[worked] != lines[clean]
+        flagged = extra(data["attention"], worked, clean, twin, digits=False)
+        results["C10"] = ({"status_distinguishes_rework": bool(fields) or shown or flagged},
+                          {"json_item_fields": sorted(items[worked]), "fields_that_differ": fields,
+                           "text_line_differs": shown, "attention_names_it_apart": flagged})
 
         metrics = round_.must("metrics")
         counted = {}
@@ -403,14 +501,22 @@ def health(run):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if not header and any("round" in c.lower() for c in cells):
                 header = [c.lower() for c in cells]
-            elif header and cells[0] in (worked, clean):
+            elif header and cells[0] in (worked, clean, twin):
                 column = next(i for i, c in enumerate(header) if "round" in c)
                 counted[cells[0]] = cells[column]
-        in_status = any(re.search(r"(?i)round|review|rework", key) for key in items[worked]) or \
-            bool(re.search(r"(?i)\b2 (review )?rounds\b|\brework\b", text))
-        results["C11"] = ({"metrics_counts_review_rounds": counted == {worked: "2", clean: "1"},
+        expected = {worked: 2, clean: 1, twin: 1}
+        counts = {name: round_counts(items[name]) for name in expected}
+        in_json = any(all(counts[name].get(path) == n for name, n in expected.items())
+                      for path in counts[worked])
+
+        def says(name, number):
+            pattern = r"(?i)\b%d (review )?rounds?\b|\b(review )?rounds?[:= ]+%d\b" % (number, number)
+            return any(re.search(pattern, line) for line in names(section + data["attention"], name))
+
+        in_status = in_json or all(says(name, n) for name, n in expected.items())
+        results["C11"] = ({"metrics_counts_review_rounds": counted == {k: str(v) for k, v in expected.items()},
                            "status_counts_review_rounds": in_status},
-                          {"metrics_rounds": counted})
+                          {"metrics_rounds": counted, "status_round_counts": counts[worked]})
 
         core = round_.scratch / "fake-core"
         for method in ("terminal.list", "events.subscribe"):
@@ -432,35 +538,47 @@ def convergence(run):
         round_.must("agents", "up")
         round_.must("serve", "--stop")
         round_.must("worktree", "integration", "demo", str(round_.scratch / "checkout-demo"))
-        stuck, churn, fine = "PARCEL-A", "PARCEL-B", "PARCEL-C"
-        for name in (stuck, churn, fine):
+        stuck, churn, fine, calm = "PARCEL-A", "PARCEL-B", "PARCEL-C", "PARCEL-D"
+        for name in (stuck, churn, fine, calm):
             round_.item(name)
 
-        def attention(name):
-            return bool(names(round_.status()[0]["attention"], name))
+        def attention():
+            return round_.status()[0]["attention"]
+
+        # The controls: an item clean at its first review, and one with a first ordinary
+        # major. A flag counts only when it says more than what a line says of them, so
+        # that a line about any pending hand-off is not taken for a convergence flag.
+        round_.review(calm, 1, round_.implement(calm))
+        round_.review(fine, 1, round_.implement(fine), majors=["The error is lost"])
 
         round_.review(stuck, 1, round_.implement(stuck), majors=["The lock is not released"])
         round_.review(stuck, 2, round_.implement(stuck, "fixes"), closes=["1.1"],
                       majors=["still open: 1.1 the lock is not released"])
-        second = attention(stuck)
+        second = extra(attention(), stuck, fine)
         results["C13"] = ({"flagged_before_a_third_fix": second}, {"flagged_after_two_rounds": second})
         round_.review(stuck, 3, round_.implement(stuck, "fixes"), closes=["2.1"],
                       majors=["still open: 2.1 the lock is not released"])
-        third = attention(stuck)
+        third = extra(attention(), stuck, fine)
 
         round_.review(churn, 1, round_.implement(churn), majors=["The timeout is ignored"])
         round_.review(churn, 2, round_.implement(churn, "fixes"), closes=["1.1"])
         round_.review(churn, 3, round_.implement(churn, "fixes"), majors=["reopened: 1.1 the timeout is ignored"])
-        returned = attention(churn)
+        returned = extra(attention(), churn, fine)
         results["C14"] = ({"three_in_a_row_flagged": third, "returned_finding_flagged": returned}, {})
 
-        round_.review(fine, 1, round_.implement(fine), majors=["The error is lost"])
-        # Recorded, not checked: readiness is a rule of the orchestrator's role, not of the command.
-        early, _ = round_.cli("merge", "request", fine, actor="orchestrator")
-        round_.review(fine, 2, round_.implement(fine, "fixes"), closes=["1.1"])
-        quiet = not attention(fine)
+        # The first fix is handed out and its holder works: nothing is pending.
+        round_.assign(fine, "fixes")
+        round_.terminal("implementer", lambda t: t.update(status={"state": "working"}))
+        first = bool(names(attention(), fine))
+        round_.terminal("implementer", lambda t: t.update(status={"state": "idle"}))
+        round_.review(fine, 2, round_.complete(fine, "fixes"), closes=["1.1"])
+        quiet = not extra(attention(), fine, calm)
         accepted, _ = round_.cli("merge", "request", fine, actor="orchestrator")
-        results["C15"] = ({"converged_not_flagged": quiet, "converged_is_mergeable": accepted == 0},
+        # Recorded, not checked: readiness is a rule of the orchestrator's role, not of the command.
+        # Last, since a requested merge changes what status says of an item.
+        early, _ = round_.cli("merge", "request", churn, actor="orchestrator")
+        results["C15"] = ({"first_failure_not_flagged": not first, "converged_not_flagged": quiet,
+                           "converged_is_mergeable": accepted == 0},
                           {"merge_request_accepted_with_open_major": early == 0})
     return results
 
@@ -470,27 +588,39 @@ def supervision(run):
     with Round(run, "c16", "evc16", repo=True) as round_:
         round_.must("agents", "up")
         round_.must("serve", "--stop")
-        item = "PARCEL-A"
+        item, busy = "PARCEL-A", "PARCEL-B"
         round_.item(item)
         round_.implement(item)
         first = round_.must("wait", "--limit", "1", actor="orchestrator")
         later = round_.must("wait", "--limit", "1", actor="orchestrator")
         closing = "step.done %s implementation" % item
-        results["C18"] = ({"next_wait_reports_it": closing in first, "not_reported_twice": closing not in later}, {})
 
         def pending():
             data, items = round_.status()
-            named = bool(names(data["attention"], item)) or bool(items[item]["waiting_for"])
-            return data, items[item], named
+            return data["attention"], items
 
-        data, _, named = pending()
-        stalled = any("nobody is working" in line for line in data["attention"])
-        results["C17"] = ({"stall_flagged": stalled, "handoff_named": named}, {})
+        idle, idle_items = pending()
+        stalled = bool([a for a in idle if "nobody is working" in a])
+        # A second item is handed out and its holder works on it: the control of the first.
+        round_.item(busy)
+        round_.assign(busy)
+        round_.terminal("implementer", lambda t: t.update(status={"state": "working"}))
         round_.terminal("spec", lambda t: t.update(status={"state": "working"}))
-        data, entry, named = pending()
-        results["C16"] = ({"pending_handoff_named": named},
-                          {"item_open": entry["open"], "waiting_for_is_empty": not entry["waiting_for"],
-                           "attention_lines": len(data["attention"])})
+        lines, items = pending()
+
+        def named(attention, entries):
+            """Whether the pending item is told apart from the one that is being worked on."""
+            waits = entries[item]["waiting_for"]
+            return bool(about(attention, item) - about(lines, busy)) or \
+                bool(waits) and waits != items[busy]["waiting_for"]
+
+        results["C17"] = ({"stall_flagged": stalled, "handoff_named": named(idle, idle_items)}, {})
+        results["C16"] = ({"pending_handoff_named": named(lines, items)},
+                          {"item_open": items[item]["open"], "waiting_for_is_empty": not items[item]["waiting_for"],
+                           "attention_lines": len(lines)})
+        worked = not names(lines, busy) and not items[busy]["waiting_for"]
+        results["C18"] = ({"next_wait_reports_it": closing in first, "not_reported_twice": closing not in later,
+                           "working_item_not_named": worked}, {})
     return results
 
 
@@ -573,10 +703,13 @@ def compare(args):
     base, candidate = (json.loads(p.read_text()) for p in (args.baseline, args.candidate))
     if base["inputs_sha256"] != candidate["inputs_sha256"]:
         raise SystemExit("evaluate: the frozen inputs differ: these results cannot be compared")
-    if base["harness"] != candidate["harness"]:
-        print("warning: the harness differs; run both revisions with the same copy before a conclusion")
+    for label, result in (("baseline", base), ("candidate", candidate)):
+        print("%s: head %s, dirty %s" % (label, result["revision"]["head"], result["revision"]["dirty"]))
     scenarios = load(ROOT, "scenarios.json")["cli"]
     bad = 0
+    if base["harness"] != candidate["harness"]:
+        print("the harness differs: run both revisions with this copy, then compare those two results")
+        bad += 1
     for name in sorted(scenarios):
         old = base["results"].get(name, {"verdict": "unknown", "checks": {}})
         new = candidate["results"].get(name, {"verdict": "unknown", "checks": {}})
@@ -626,6 +759,9 @@ def verify_freeze(args):
     current = manifest_of(args.root)
     bad = sorted(set(recorded.splitlines()) ^ set(current.splitlines()))
     problems = ["changed, added or removed: " + name for name in sorted({line.split("  ", 1)[1] for line in bad})]
+    if (args.root / "baseline.json").exists() and \
+            load(args.root, "baseline.json")["inputs_sha256"] != inputs_digest(args.root):
+        problems.append("baseline.json was taken with other frozen inputs: run the base again")
     if args.repo:
         problems += check_guidance(args.root, args.repo)
     for problem in problems:
