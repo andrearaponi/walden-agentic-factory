@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -261,7 +262,13 @@ func piFinds(p string, agents bool) (files []string) {
 			files = append(files, own)
 			return
 		}
-		entries, _ := os.ReadDir(dir)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			// What cannot be listed is not read: the SKILL.md of the folder
+			// stands for it, to be read or to be "not checked".
+			files = append(files, filepath.Join(dir, "SKILL.md"))
+			return
+		}
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), ".") || e.Name() == "node_modules" {
 				continue
@@ -463,6 +470,15 @@ func claudeMark(user claudeSettings, skill skillFile) (mark string, err error) {
 	for _, pattern := range []string{"skills/*/SKILL.md", "skills/synced/*/*/SKILL.md", "commands/*.md"} {
 		found, _ := filepath.Glob(filepath.Join(base, filepath.FromSlash(pattern)))
 		files = append(files, found...)
+	}
+	// Glob passes over a folder that it cannot list.
+	for _, pattern := range []string{"skills/*", "skills/synced/*/*"} {
+		folders, _ := filepath.Glob(filepath.Join(base, filepath.FromSlash(pattern)))
+		for _, dir := range folders {
+			if _, err := os.ReadDir(dir); errors.Is(err, fs.ErrPermission) {
+				files = append(files, filepath.Join(dir, "SKILL.md"))
+			}
+		}
 	}
 	for _, f := range files {
 		other := readSkill(f)
