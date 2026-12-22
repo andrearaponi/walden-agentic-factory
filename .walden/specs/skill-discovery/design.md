@@ -21,7 +21,7 @@ The assistant does the discovery from the guide, the plan holds the result, and 
 | `references/running.md` | an item or a choice that appears during the round, and the limit of the advice on ambiguous answers |
 | `assets/factory/PLAN.md` | a new part "Choices" in "Queue": two tables, and the rules for every agent. One sentence each in "Repositories" and "On Claude Code" |
 | the roles | one sentence in the four working roles, two bullets in the orchestrator's |
-| `SKILL.md`, `assets/factory/RETRO.md` | which skills the round judges, and by which number |
+| `SKILL.md`, `assets/factory/RETRO.md` | which skills the round judges, and by which number. `SKILL.md` also lists `agents skill` among the subcommands |
 | `internal/agents`, `internal/cli/agents.go` | the preview shows the skills of a row. New read-only command `agents skill <path>...` |
 
 ### The part "Choices" of the plan
@@ -73,11 +73,11 @@ A source that nobody could read gets a question of its own, with question 6 or i
 
 An installation is left for a skill that is not on the machine, or that must be in the list of the agent. It is a command that the operator runs or approves. The entry of a row can differ from the name that the agent sees: the preview shows both. Nobody has observed which of two different names Claude Code shows to an agent, and that is why such a skill goes by its path (`R4.AC5`). The bullet on moving a role says to take the entry from this table again, and to preview, before the agent starts.
 
-**Who hid a skill (`R3.AC8`, findings 0.25, 0.26 and 0.28 of the critical reading).** A mark belongs to a file and a CLI. It does not depend on how an agent gets the file, nor on what the operator said about the skill before. So there is one rule and no list of cases:
+**Who hid a skill (`R3.AC8`, findings 0.25, 0.26, 0.28 and 0.35 of the critical reading).** The author marks a file. The operator marks, for one CLI, the path or the name by which that CLI found the skill. Neither depends on how an agent gets the file, nor on what the operator said about the skill before. So there is one rule and no list of cases:
 
 > Before an agent starts, run `bin/factory agents skill <path>...` on every file that it gets, and read the line of its CLI. The files are those that the preview shows for its row, base skills included, those of a `--skill` in its arguments, and those that the plan gives it by path. Run it again when a row or the plan gets another file.
 
-One run can take the files of the whole team. Two copies of a skill are two files, so a mixed team is no special case. The command does not read the row, so an `on` that is already there hides nothing. Nor does it read the plan.
+One run can take the files of the whole team. The command itself looks for the other paths, names and copies of each skill, so a mixed team is no special case. The command does not read the row, so an `on` that is already there hides nothing. Nor does it read the plan.
 
 What counts as an answer is said next to the rule. A yes to the use of a skill, from the interview or from the table of the team, is no yes to a way around a mark. Neither is an `on` in a row, also when the row comes from the product. Only a yes to that way around that mark counts, and the plan or the board records it with the mark. A base skill with a mark gets a row in "Choices".
 
@@ -85,11 +85,15 @@ What counts as an answer is said next to the rule. A yes to the use of a skill, 
 | --- | --- |
 | the author's, on both CLIs | a path in the plan |
 | the operator's, on Claude Code | an `on` in the row's own settings, or a path in the plan. An agent that already runs is started again after an `on`: only a start writes its settings |
-| the operator's, on pi | the entry in the row, or a path in the plan. On pi a row loads a skill that the operator turned off, so the entry itself needs the yes |
+| the operator's, on pi | the entry in the row, or a path in the plan. On pi a row loads a skill that the operator turned off, so the entry itself needs the yes. An agent that already runs is started again after an entry is added: pi reads `--skill` only at the start |
 
-The question names the file and the mark, asks what to do without the skill if the answer is no, and says that the operator can also remove the mark. While it waits, the choice keeps its state. A required skill that the work of an agent needs holds the start of that agent. An allowed one is left out for that agent, which starts. The guide says this in the same paragraph as "settle each reported entry before the start", so that the two are read together (`R3.AC7`). A line "not checked" is named to the operator and is no "no mark".
+The question names the file and the mark, asks what to do without the skill if the answer is no, and says that the operator can also remove the mark. While it waits, the choice keeps its state. A required skill that the work of an agent needs holds the start of that agent. An allowed one is left out for that agent, which starts: until the answer, its entry on pi or its `on` on Claude Code is out of the row, also when it came with the product, and the choice stays in the plan. After the yes the entry goes back. From then on the preview of a pi row prints the same report at every start. A report is settled when the plan or the board has the yes to that way around that mark, and it does not open the question again. The guide says this in the same paragraph as "settle each reported entry before the start", so that the two are read together (`R3.AC7`). A line "not checked" is named to the operator and is no "no mark".
 
-When no way is left to give an agent a confirmed skill, hidden or not, the operator is asked. The assistant takes it out of neither the row nor the plan by itself.
+When no way is left to give an agent a confirmed skill, hidden or not, the operator is asked. The assistant does not give the skill up by itself, in the row or in the plan. An entry that is out of the row while a question waits is not given up.
+
+**Writing the plan.** One bullet takes the place of "Name each skill that the operator added for a framework":
+
+> **Fill "Choices":** a row for each choice of the interview, with its state, the operator's words, the source and the items, and for a skill the agents that get it and how; and a row for each need and each source that nobody could read. A skill that a row of the team already names and that its role does not need by itself, for example one that came with the product, is a choice of this round too: ask for its state in question 13 and give it a row. Without an answer it is open, and its entry leaves the row.
 
 **During the round,** in `running.md`, "Changes of plan": for an item that joins, the same discovery, the message with its lines and its unknown sources, and its rows in "Queue" and "Choices" before its first step is assigned. The assistant tells the orchestrator to point at those rows, because an agent that kept its context does not read the plan again. An open candidate goes to the orchestrator, the only one that records a question. The assistant records the answer with `bin/factory answer`, or a decision that no question asked for with `bin/factory decide`: the state, the operator's words, the items and, for a skill, the agents and how each gets it. The line on ambiguous answers gets its exception: the state of a choice is asked again and never read into a yes.
 
@@ -135,16 +139,26 @@ twin: ~/.claude/skills/twin/SKILL.md
 ```
 
 - A mark is no failure: the exit status is 0. When one of the paths has no skill the command refuses with 1, names it and prints nothing else.
-- **pi.** It reads the array `skills` of the `settings.json` in pi's agent folder (`PI_CODING_AGENT_DIR`, or `~/.pi/agent`), and applies the order of pi 1.11.0: `!pattern` turns off, `+path` turns on again, `-path` turns off for good. Paths are relative to that folder, or to `~/.agents` for a skill below it.
-- **Another copy.** The operator turns off a path on pi, and a name on Claude Code. So for pi the command also looks at each skill with the same declared name in the two folders that pi searches, a link or a copy, and says which file is the one turned off.
+- **pi.** It reads `skills` and `packages` of the `settings.json` in pi's agent folder (`PI_CODING_AGENT_DIR`, or `~/.pi/agent`). pi writes an exclusion relative to a base that depends on how it found the skill. Where the file is does not tell:
+
+  | How pi 1.11.0 finds a skill | Where its exclusion is | Its base | The command |
+  | --- | --- | --- | --- |
+  | an entry of `skills` names its folder or its file, also below `~/.agents` or through a link | `skills` | pi's agent folder | applies it |
+  | in `skills` of pi's agent folder | `skills` | pi's agent folder | applies it |
+  | in `~/.agents/skills` | `skills` | `~/.agents` | applies it |
+  | in a package from npm, from git or in a local folder | the filter of that package in `packages` | the folder of the package | not checked |
+  | in the project of the working folder | the settings of the project | the `.pi` or `.agents` folder there | not read (Failure Modes) |
+
+  The command finds the paths of the first three rows as pi does, in this order, and a path that two rows reach belongs to the first. On each path it applies the order of pi: `!pattern` turns off, `+path` turns on again, `-path` turns off for good, with the base of that path only. Two bases are never put together, because a `+path` for one would undo a `!pattern` that pi applies with the other. A file that pi finds nowhere is tried with both.
+- **Another path or copy, on both CLIs.** The operator turns off one path on pi, and one name on Claude Code. The same skill can be there under another: the same file through a link, or another file with the same declared name. For pi the command looks at every path of the table, and for Claude Code at every skill and command of the searched folder, under its declared name and the name of its folder. When one of them is turned off, the line names it.
 - **Claude Code.** It reads `skillOverrides`, under the declared name and the name of the folder. A Markdown file that is no `SKILL.md`, such as a command, is looked up under the name of the file too.
 - **Not checked,** with the file and never as "no mark":
-  - a settings file that is there and cannot be read, or is not JSON;
-  - an exclusion of pi with anything but literal characters, `*` and `?`, or with `**`, unless a `+path` or a `-path` settles that skill;
+  - a settings file that is there and cannot be read, or is not the JSON that was expected;
+  - an exclusion of pi that is more than a plain path with literal characters, `*` and `?`: with `**`, another sign of a pattern, a segment that is empty or `.`, a `..` after a name, or a `file:` URL. A `+path` or a `-path` that settles the skill is enough without it;
   - an entry of pi with `*` or `?` and no mark in front, because it leaves out what it does not match;
-  - a skill of a pi package, below `npm` or `git` in pi's agent folder, because the filters of packages are not read;
+  - a skill that a package with a filter has too: below its folder, as the same file, or under the same declared name. A filter is a `skills` list, also an empty one, or `autoload: false`. When the folder of such a package is not found, every skill is not checked. A package with no filter excludes nothing;
   - a rule on `Skill` under `permissions.deny` of Claude Code. The command says that there is one, and does not work out which skill it denies.
-- A settings file that is missing has no mark. The command never prints another key, another rule or a pattern of a settings file.
+- A settings file that is missing has no mark. The command never prints another key, another rule, a pattern or the source of a package, which can hold a token.
 
 ### Shared files and merge order
 
@@ -152,7 +166,7 @@ twin: ~/.claude/skills/twin/SKILL.md
 
 | Other item | Shared files | Order |
 | --- | --- | --- |
-| `launch-safety` | `internal/agents/core_plan.go` (`preview`), the interview (question 22) and `PLAN.md` (Telemetry) | this one first. `launch-safety` has no approved requirements yet and waits for a decision of the operator. Its telemetry lines are about the round and stand outside the block of a row. If the order turns, the second one merges two separate additions |
+| `launch-safety` | `internal/agents/core_plan.go` (`preview`), the interview (question 22) and `PLAN.md` (Telemetry) | this one first. `launch-safety` has no approved requirements and no code yet, and the operator's answer of 2026-12-22 on its tests does not change the order. Its telemetry lines are about the round and stand outside the block of a row. If the order turns, the second one merges two separate additions |
 | `herdr-observers` | the orchestrator's role, `PLAN.md` (Team), `running.md` | this one first. Other sections |
 | `intent-and-reuse` | the roles, `PLAN.md`, the interview, `running.md`, `tests/formats.test.sh` | this one first: it uses the states and the records of "Choices" |
 
@@ -173,27 +187,30 @@ No role grows beyond its limit: the reviewer stays at 67 lines of 68, and the or
 - One reader of front matter, one of `skillOverrides` and one of the exclusions of pi serve the preview and the command. Neither command knows the other.
 - No new state, event, configuration or dependency. A reader for `**` and braces was left out: "not checked" costs one question.
 - The first idea for findings 0.25 and 0.26 was a longer list of cases in the guide, and the second a check once for each confirmed skill. The second still assumed that a skill is one thing, with one mark and one yes. Finding 0.28 has three cases where it is not, so the rule is now about files, and about the yes to one way.
+- The matching for pi still assumed that a skill lives in one of two folders, and that its folder tells the base of an exclusion. Finding 0.35 shows that `pi config` writes the base of the way in which pi found the skill. So the reader now follows the ways of pi, one base for each path. Trying both bases together is shorter, but it says "no mark" for `!x` with a `+skills/x` that pi does not apply, and "turned off" for a skill that pi loads. The same assumption was in the lookup for Claude Code, where the folder of the file gave the name: a link or a copy with another folder name was missed.
+- The filters of packages are not applied: "not checked" costs one question, and an answer that was never compared with pi could be wrong in silence.
 
 A throwaway prototype in a clone supports the shape, with the texts of the plan and the roles above in place:
 
 - The packages `agents`, `setup`, `view`, `checks`, `status`, `telemetry` and `cli`, `tests/lint.sh`, `tests/formats.test.sh` and `tests/principles.test.sh` passed with no change to a test.
 - The first form of the lines broke the proof of `factory-agents#R2.AC2`, and is the reason for the `~`.
-- Against the loader of pi 1.11.0 itself, 26 synthetic paths gave the same skills, names and marks. Of 31 settings, with six skills each, 20 gave the same answer and 11 gave "not checked" for at least one skill. No "no mark" and no "turned off" was wrong. The loader ran with no network, a synthetic home, a synthetic working folder that is a repository root, and the real home closed to reading.
+- Against the loader of pi 1.11.0 itself, 26 synthetic paths gave the same skills, names and marks. Of 31 settings, with six skills each, 20 gave the same answer and 11 gave "not checked" for at least one skill. No "no mark" and no "turned off" was wrong, but none of them had an entry that `pi config` writes for a listed folder. The loader ran with no network, a synthetic home, a synthetic working folder that is a repository root, and the real home closed to reading.
+- The revised reader gives the same results on the recorded outcomes of those 31 settings. It also agrees with the seven cases of finding 0.35 that were recorded from pi, with listed folders, a link and copies. In five the skill is turned off, four of them by the entry that `pi config` itself wrote, and in two it is loaded. pi was not run again.
 - Two copies of a skill, a base skill that is turned off, a row with an `on`, a command file and a rule on `Skill` gave the lines described above. A canary value next to the keys that are read was in no output.
 - A plan with filled choices went into a product and into the next round, and no old row was left.
-- Not in the prototype: the guide in `references/`. Not compared with the loader: a pi package, which the command always reports as not checked, and a second copy of a skill.
+- Not in the prototype: the guide in `references/`. Read in the code of pi and not compared with a run of it: the filters of packages, a `+path` written for the other base, and the unusual forms of a path that give "not checked".
 
 ## Failure Modes And Tradeoffs
 
 - **The assistant does not run the command.** Nothing fails. The preview still reports a hidden skill that a row names, on both CLIs. What only the command shows is an `off` below an `on` in the row, and a skill that the plan gives by path. Accepted: the state of a choice lives in the plan, which no command reads.
 - **An agent does not follow a rule.** The texts are read in review, and `NFR3` says that a live model is not part of the evidence.
 - **A later version of pi or Claude Code changes its rules.** The preview would be wrong and would still refuse nothing. The guide names the versions that were read.
-- **What is not read:** settings of a project or an organization (`C9`), the project settings of pi, an `--agent-dir` in a row, ignore files (`C8`), the filters of pi packages, and which skill a permission rule of Claude Code denies. The guide lists them next to the command.
+- **What is not read:** settings of a project or an organization (`C9`), the project settings of pi, an `--agent-dir` in a row, a `PI_CODING_AGENT_DIR` that only the Core server has, ignore files (`C8`), what the filter of a pi package leaves out, the plugins of Claude Code and their settings, and which skill a permission rule of Claude Code denies. The guide lists them next to the command.
 - **Two equal names inside one folder:** pi takes the first in the order of the file system, and the preview in alphabetical order. The collision is reported in both cases, and the file that is kept can differ.
 - **A very large folder as an entry** makes the preview slow. pi walks the same folder at each start.
 - **A mark that appears after the check.** The preview is run again before each start, and `add --like` takes the row of another agent, so the guide asks for the command there too.
-- **A choice that outlives its round.** The plan of a product is made from the plan of a round, and the next round starts from it. An old "declined" or "required" there would be a state that nobody gave for the new work. "Choices" is part of "Queue" for this reason, and a proof takes a filled plan through a product into a new round. The price: a product that wants its own wording of the rules in "Choices" loses it at that step, as it does today for the rest of "Queue". The rows of `team.tsv` do pass on, with their skills and with an `on`, and bring no yes.
-- **One question too many.** On pi the operator can turn off one copy of a skill only to avoid a double. The command reports it for the other copy too. It costs one question.
+- **A choice that outlives its round.** The plan of a product is made from the plan of a round, and the next round starts from it. An old "declined" or "required" there would be a state that nobody gave for the new work. "Choices" is part of "Queue" for this reason, and a proof takes a filled plan through a product into a new round. The price: a product that wants its own wording of the rules in "Choices" loses it at that step, as it does today for the rest of "Queue". The rows of `team.tsv` do pass on, with their skills and with an `on`, and bring no yes and no state: the bullet of "Writing the plan" asks for both again.
+- **One question too many.** The operator can turn off one copy of a skill only to avoid a double, or another skill that has the same name. The command reports it for the other one too, on both CLIs, and a package with a filter gives "not checked" in the same way. Each costs one question.
 - **The path of a skill in a repository file.** The plan is a file of the round, and the rule of the plan against such paths in a repository stays. A design names the technology and the decision, not the file of a skill.
 - **An older round or product** keeps its texts until the usual merge. A role without the section of the plan points at nothing, as for every rule that a role takes from the plan.
 
@@ -233,10 +250,10 @@ Review of the drafted design. Go 1.22 and Bash 3.2. Footprint: `internal/agents/
 | `R3.AC4` | each value in each file, under each name; a mark in the front matter with an `on`; a missing, broken and unreadable file | the report or its absence | stated by the criterion | example | inner loop | G2 |
 | `R3.AC5` | a preview with and without the variable | the line of the folder | stated by the criterion | example | inner loop | none |
 | `R3.AC6` | the bullet on moving; a skill with two names, with the entry of the table on each CLI | the clause; two accepted previews with one declared name | the entries, written in the test | example | inner loop | none |
-| `R3.AC7` | the guide | settling, a silent preview, required and allowed in one paragraph; the question when no way is left | stated by the criterion | example | inner loop | none |
-| `R3.AC8` | `agents skill` on a skill marked by the author, on pi, on Claude Code, on both, on none; two copies, a command file, a row with an `on`, a base skill of a pi row; each "not checked"; the guide | the line of each CLI, and the report of the pi row; the rule on every file, base skills included, and the yes that counts | settings that the test wrote; for pi recorded from 1.11.0 | example | inner loop | G1, G3 |
+| `R3.AC7` | the guide | settling, a silent preview, required and allowed in one paragraph; the entry that is out of the row while an allowed skill waits; a report that a recorded yes settles; the question when no way is left | stated by the criterion | example | inner loop | none |
+| `R3.AC8` | `agents skill` on a skill marked by the author, on pi, on Claude Code, on both, on none; for pi the entry that `pi config` writes for a skill of a listed folder, of a listed `~/.agents/skills` and of a link, and a `+path` for the other base; two copies and a link with another folder name on each CLI, a command file, a row with an `on`, a base skill of a pi row; each "not checked", with a local package; the guide | the line of each CLI, and the report of the pi row; the rule on every file, base skills included, and the yes that counts | settings that the test wrote; for pi recorded from 1.11.0, and for the `+path` of the other base the reading of its code | example | inner loop | G1, G3 |
 | `R4.AC1` | the guide | the three states in both questions, a second question for a bare yes, the place before the queue, the exception in `running.md` | stated by the criterion | example | inner loop | none |
-| `R4.AC2` | the plan of a round; a filled plan taken into a product and a new round | the columns of the first table, and the bullet that fills it; no old row in the new plan | stated by the criterion | example | inner loop | none |
+| `R4.AC2` | the plan of a round; a filled plan taken into a product and a new round | the columns of the first table; the bullet of "Writing the plan" that fills it, also for a skill that a row of the team already names; no old row in the new plan | stated by the criterion | example | inner loop | none |
 | `R4.AC3` | the plan of a round | the rule on open | stated by the criterion | example | inner loop | none |
 | `R4.AC4` | the plan of a round | the rule on declined, and the reason only when given | stated by the criterion | example | inner loop | none |
 | `R4.AC5` | the orchestrator assigns with the example of its role | the board of the item; the clauses on state, two names on Claude Code, waiting and a no | the example of the role, and stated by the criterion | example | checkpoint | G4 |
@@ -264,9 +281,9 @@ Whether each clause makes sense together with the text around it is a judgment. 
 | `R1` | The guide of the assistant: discovery, the block and the questions, and during the round; `choices_test.go` |
 | `R2` | The guide of the assistant: discovery, and what the operator is shown; `choices_test.go` |
 | `R3` | The preview, The command `agents skill <path>...`, How a CLI gets a skill, Who hid a skill; `skills_test.go`, `choices_test.go` |
-| `R4` | The part "Choices" of the plan, The roles, Interview questions, During the round; `choices_test.go`, the walk of `formats.test.sh` |
+| `R4` | The part "Choices" of the plan, The roles, Interview questions, Writing the plan, During the round; `choices_test.go`, the walk of `formats.test.sh` |
 | `NFR1` | An assignment names the choices of its step only, and no agent reads every skill at its start |
-| `NFR2` | The rule on names that may be private; of a settings file only `skillOverrides`, `skills` and the presence of a rule on `Skill` are used, and nothing else is printed |
+| `NFR2` | The rule on names that may be private; of a settings file only `skillOverrides`, `skills`, `packages` and the presence of a rule on `Skill` are used, and nothing of their content is printed but the name that is off and its mark |
 | `NFR3` | Verification Plan: synthetic homes, the fake Core, no model and no network |
 | `C1`, `C2`, `C3` | Go standard library; one table for the two CLIs; the limits of the roles are unchanged |
 | `C4`, `C5`, `C6` | Shared files and merge order |
