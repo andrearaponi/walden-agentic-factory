@@ -1,42 +1,313 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
-approved_at:
-last_modified: 2026-12-22T10:11:56Z
-approved_fingerprint:
-source_requirements_approved_at:
-source_requirements_fingerprint:
+status: in-review
+approved_at: 
+last_modified: 2026-12-22T23:35:19Z
+approved_fingerprint: 
+source_requirements_approved_at: 
+source_requirements_fingerprint: 
 ---
 
 # Feature Design
 
+Language: Go 1.22, standard library only, on Linux and macOS.
+
 ## Architecture
 
-[Smallest shape that satisfies the approved requirements; relevant interfaces and data flow]
+One rule decides whether a telemetry choice may be used. It lives in `internal/round`, as a function of the round's records and of one choice. A start, a pass of the service, a worker's command, a send command and `close` all ask that function. None of them has a condition of its own.
+
+```text
+ PLAN.md, factory.env, state/          environment of the process
+        |                                        |
+        v                                        v
+     Records  ------------------------->   the rule (pure)   <---- Choice
+                                                 |
+        +------------------+-------------+-------+--------+------------------+
+        v                  v             v                v                  v
+   start gate        worker's command  service pass   send command     close: skip or run,
+ (up, add, serve)    (launch ID)       and daemon     (typed, close)   and the warning
+```
+
+### The records and the rule
+
+`internal/round/records.go` reads each record once and returns a `Records` value: the plan's answer, the recorded settings, the active choice (never stored, stored, or unreadable with its cause), whether the round is closed, and the answers at the close. It has no other effect.
+
+`internal/round/consent.go` holds the rule. It opens no file and reads no environment:
+
+- `Supported(choice)` is the definition of *Supported choice*.
+- `Exceeds(choice)` compares a choice with the active one. An unreadable active choice is always exceeded. A round that never stored one is never exceeded.
+- `MaySend(choice, export)` is the definition of *Allowed to send*. `export` is true for `telemetry export` and false for `telemetry daemon`, which has no fresh yes.
+- Each refusal is a value with the record that caused it (the Telemetry line, a named line of `factory.env`, the active choice, or its file), and one text. A start, a command, a log and a warning print that text. It gives the form of a yes and its section when the yes is missing or in conflict.
+
+`internal/round/planyes.go` reads the plan: the Telemetry line, the section `## Goal`, comments and fences. It has the one function that says whether a line reads as a yes. The rule, `close` and `init` use that same function.
+
+The collector in a `Choice` never has user information or a query. A refusal, a stored file and a preview are built from a `Choice`, so they cannot hold them. The exporter still takes the full endpoint and the headers from the settings.
+
+### Who reads which settings
+
+`Folder.TelemetrySettings` in `internal/round` becomes the only place that turns the environment and `factory.env` into settings. `telemetry.ReadSettings`, `Folder.TelemetrySetting` and `Folder.TelemetryEnabled` call it. It also returns the cause when it turns telemetry off, so `telemetry status` can name it.
+
+| Reader | The round has a stored choice, or lost it | No start stored a choice |
+| --- | --- | --- |
+| Worker's command, any use | The worker's choice while it is supported, else off. Headers, credentials and the other settings come from `factory.env` or the defaults. Off when the launch ID is not registered or a record cannot be read. | As in 0.10.0 |
+| Worker's command, `telemetry export` | The same | As in 0.10.0, and only when `Supported` |
+| Service, each export pass | The active choice while it is supported. Its endpoint keeps the credentials of the service's environment when that names the same collector, else those of the recorded line. | Nothing is sent, and the cause names the file: its own start stored a choice, so this one is lost |
+| Send command | Its own settings, and only when `MaySend` | The same |
+| Other commands of the assistant (`telemetry status`, `sample`, `lock`, `notify`) | As in 0.10.0 | As in 0.10.0 |
+
+`telemetry.SendSettings(factory, options, sender)` answers for the four ways to send: a command, a daemon pass, a service pass and a worker's command. It returns the settings to send with, or the refusal. The caller puts those settings in `telemetry.Options.Resolved`, and `ExportPass` uses them without a second read. So the choice that was checked is the choice that is sent.
+
+- `internal/cli/telemetry.go` asks before the export, and exits 1 with one line on a refusal. Telemetry that is off stays a silent exit 0. The scheme of an address is judged after the yes, by the code that judges it now.
+- `internal/cli/telemetry_daemon.go` asks before it starts or reports a daemon. The foreground loop asks again at each pass.
+- `lifecycle.RunLoop` gets one optional field, `Settings`, which it calls before each export. On a refusal it does not export. It writes the cause once in `state/telemetry/daemon.log`, again only when the cause changes, and one line when it resumes. The samples go on.
+- `internal/cli/serve.go` gives the service the same field through `serve.Deps`, and a function that writes the cause on standard error, which is `state/serve.log`.
+
+The new fields are empty for a caller that does not set them, as in the existing tests that call `ExportPass`, `RunLoop` or `serve.Run` directly (`C5`). The three commands always set them. The source test of `R3.AC13` fixes the list of callers, and each command is also driven with its yes taken back.
+
+### The stored choice
+
+The active choice is `state/telemetry-choice/active.json`: a version, on or off, the collector, the capture mode, and the source of each part. Both the folder and the file mean something:
+
+| On disk | Meaning |
+| --- | --- |
+| No folder | No start of this version stored a choice. There is nothing to exceed. |
+| The folder with a valid file | The active choice. |
+| The folder without the file; a file that is cut short, damaged, of an unknown version, unreadable or not a regular file; a path of the folder that is not a folder | The stored choice cannot be read. Every start refuses. Every send command refuses and `close` skips its export, but for a fresh yes in a closed round (`R3.AC10`). The service and the daemon pause, and a worker's command runs with telemetry off. The message names the file and the cause. |
+
+The first store writes the file in a temporary folder beside it, and then renames that folder. A later store replaces the file with a rename. A crash therefore leaves the old state or the new one, and never a folder without its file. The reader takes the whole file as one strict JSON object, with no unknown field and nothing after it, so no shorter piece of a valid file is valid.
+
+This decides one point that the requirements leave to the design. `NFR1` says that a round without a stored choice is no doubt, "because the factory cannot tell" it from one whose stored choice was deleted. With the folder, the factory can tell when only the file is lost. That round had a start, so by the definition of *Active choice* it is not a round without a stored choice: its choice cannot be read. The exception of `NFR1` is left with the case that gives its reason, a round where every trace is gone. No criterion changes, and the factory sends less than under the other reading, never more.
+
+**The limit.** When someone removes the whole folder `state/telemetry-choice`, nothing in the round says that a start ever ran. The round counts as never started, and its yes and its lines decide. A service that runs is the exception: it knows that its start stored a choice, and pauses. `C3` already excludes a person who edits the round's files.
+
+**The way out of an unreadable choice.** In an open round the refusal of a start says: put the file back, or, when the operator decides the telemetry again, stop the workers and the service, remove the folder and start. The refusal of a send command and the warning of `close` name the file, and do not suggest to remove it. In a closed round no start can store another choice, so only a fresh yes lets an export send.
+
+### The start gate
+
+`internal/cli/start_gate.go` is the check of `agents up`, `agents add` and `serve`. The checks run in this order, and a refusal ends the command before the next one:
+
+1. **The round is open.** `state/closed` or a folded `round.closed` event refuses, and names which one. This runs before any contact with Core. The test for a closed round moves from `internal/status` to `internal/round`, and both use it.
+2. **The caller is the assistant,** for a live `up` or `add`. `internal/agents` already identifies the caller on its control connection and drops the answer. It now passes it to the gate, so there is no second call to Core. The previews skip this check.
+3. **The choice is supported.** This covers `R3.AC1`, `R3.AC2` and `R3.AC6`.
+4. **The choice agrees with the round,** under the start lock below. A choice other than the active one is refused while the service runs or a registered worker is not confirmed absent. A running service without a stored choice is refused as `R4.AC7` says. Otherwise the choice is stored.
+
+`internal/agents` gets the gate through `Options`, and the commands set it. The internal start function keeps working in a closed round without it, as the approved proof of `factory-herdr-core#R6.AC5` needs.
+
+A registered worker is confirmed absent only when its presence is `Absent` or `Finished`. `up` and `add` take it from the view that they already have. `serve` reads Core only when it must know: a choice other than the stored one, or no stored choice with telemetry on, and in both cases only when the round has registrations. A `serve` with telemetry off or with the active choice makes no new call to Core.
+
+A preview runs checks 1 and 3, and compares the choices without the lock. It writes nothing.
+
+### Two starts at once
+
+The launch lock covers `up` and `add`, but not `serve`. `serve` cannot take it: it must keep working while a team starts, which can take minutes. The start lock is an advisory lock on the folder `state/`, so it needs no new file. The kernel releases it when the process ends.
+
+- A start takes the lock *shared* and reads the stored choice. If the choice is its own, it goes on and keeps the lock.
+- Otherwise it tries the lock *exclusive*, without waiting. If another start holds the lock, it waits for a shared lock and reads again: it goes on when the choice is now its own, and refuses when it is not.
+- With the exclusive lock it makes check 4, stores its choice, and changes the lock to shared. That change is not atomic, so it reads the choice once more and refuses if it is no longer its own.
+- `up` and `add` release the lock after the last launch, when the workers are registered. `serve` releases it when its process holds `state/serve.lock`. From then on the workers and the service themselves refuse another choice.
+
+The order is always launch lock, then start lock, then service lock. The only wait is for a start that is deciding, and its call to Core has a deadline.
+
+`serve` looks for `state/closed` again once it holds `state/serve.lock`, and leaves with exit 1 if the file is there. `close` writes that file before it looks for a service. So either `close` finds the service and stops it, or the service finds the file and ends.
+
+### Close
+
+`close` writes the answers at the close, `state/telemetry-answers.json`, just before `state/closed`. The file has a version, the list of collectors and capture modes, or a mark that the plan could not tell. It is written and read like the stored choice. In a round that is already closed, `close` leaves it alone. When it cannot write the new record it removes the old one, and a missing record makes no yes fresh. An old record can stay only when `state/` cannot be changed, and then `state/closed` cannot be written either.
+
+For the final export, `closeTelemetry` in `internal/closing/telemetry.go` calls `MaySend` with the choice of its environment. On a refusal it prints one warning and does not run the export. Otherwise it runs the round's program as today, and that program asks the same rule again.
+
+The warning ends with a command only when the rule has already accepted that command:
+
+1. It takes the records as they are and an environment without telemetry settings. If `MaySend` accepts a choice that is on, the command is the plain one. If not, it tries again with `FACTORY_OTEL_CAPTURE=metadata`, and adds that setting to the command only then.
+2. If neither is accepted, it does the same on a copy of the records in memory. The copy has the yes to the choice of this `close`, and the lines of `factory.env` that are missing or in conflict. If the rule accepts, the warning lists exactly what the copy added, says that the answer is the operator's, and gives the command last.
+3. If the rule still refuses, the warning gives the choice under which the round ran, and names no command.
+
+The command starts with `env -u` for each telemetry setting that this shell has, headers included. So it can be typed in the same shell, and a header of another collector does not go to the collector of the round. It never sets the endpoint and never sets `OTEL_SDK_DISABLED`. The endpoint and its credentials come from the recorded line, and the warning prints only the collector. A `close` whose own shell turns telemetry off skips in silence, as today, and is offered nothing.
+
+A fresh yes makes every later `telemetry export` allowed, not only the first one. Each run is judged again, so an export that failed can be repeated. The documents say "each time it is run", not "one export".
+
+### The preview
+
+After the names, `agents up --dry-run` and `agents add --dry-run` print:
+
+- `telemetry:` with off or on, the collector and the capture mode, each with its source: the environment, `factory.env` or the default. An off names the setting that turns it off, or says that no collector is set.
+- `plan:` with the plan's answer. For an off that is not the word `off`, it gives the form of a yes and its section.
+- When the plan has a yes and the start would send less, one line with the reason: the line that `factory.env` lacks, or the setting that narrows the choice and where it comes from. The operator sees it before the OK, while a start can still put it right.
+- When a stored choice differs or cannot be read, that choice or its file, and when a live start is refused.
+
+A live start does not print these lines: `R2.AC4` asks for them in the preview only, and `R4.AC5` has the one warning of a live start.
+
+### Init
+
+`putFile` in `internal/setup/round.go` passes the text of `PLAN.md` through one step after it fills the placeholders. The step puts a line without an answer in place of every line that reads as a yes, keeps its line end, and says so once on standard error without the setting. The new line is the Telemetry line of the skill's template when, after filling, it starts with a `<`, does not read as a yes and holds no address. In every other case it is `- **Telemetry:** off`. A plan that is already there is not opened.
+
+### Documents and templates
+
+`references/interview.md`, `references/running.md`, `README.md`, `SKILL.md`, `assets/factory/PLAN.md`, `assets/factory/factory.env`, the recipes of `.agents/skills/verify-factory` that start telemetry, and `CHANGELOG.md` say what `R5` lists. Two points come from the review of the requirements:
+
+- The untouched Telemetry line of the template holds no address and nothing after the placeholder. The form of a yes stands on another line, which does not begin with the label.
+- The running guide says to compare the plan's answer with the choice in the preview before the OK, and that a yes needs a start before the `close`.
+
+### Overlaps with other work
+
+| Feature | Shared files | Order |
+| --- | --- | --- |
+| `intent-and-reuse`, with `skill-discovery` and `engineering-principles` below it | `internal/agents/core_plan.go`, `internal/cli/agents.go`, `internal/setup` tests, `assets/factory/PLAN.md`, `references/interview.md`, `references/running.md`, `SKILL.md`, `README.md`, `tests/formats.test.sh`, `tests/lint.sh` | It is merged first: it is implemented. This feature starts from its tree. The Telemetry line under `## Goal` and the code of `init` are the same there |
+| `herdr-observers` | `internal/agents/core_plan.go`, `internal/agents/core_start.go`, `internal/serve`, `internal/cli/agents.go`, `references/running.md`, `SKILL.md` | It is merged first, as its own design says. The gate reads only `Presence`, which that design keeps. A worker that a person keeps is not absent, so it counts as live |
+| `verification-design` | `SKILL.md`, `README.md`, `tests/lint.sh` | Text only, in other sections. The second one merged resolves the conflict |
+| `review-convergence`, `factory-health`, `active-supervision` | Their designs are not written yet. Likely: `references/running.md` for all three, and `internal/status/pending.go` for `factory-health`, from which the test for a closed round moves | This feature first, because its design comes first. The move of that test is a commit of its own, so it can be taken alone |
 
 ## Options Considered
 
-[Chosen approach and a real alternative; if none is meaningful, explain why in one line]
+| Decision | Chosen | Alternative, and why not |
+| --- | --- | --- |
+| Where the rule lives | One pure function over the records | A check in each command. The requirements went through several reviews because two such checks differed. A pure function also lets `close` test the advice that it prints |
+| How a lost choice is seen | A folder made by the first store, with the file inside | A second file as a mark: a crash between two writes leaves a mark without a choice, or a choice without a mark. A field in `state/terminals.json`: version 0.10.0 refuses unknown fields there. A copy of the choice: it needs a rule for two copies that differ |
+| How two starts are ordered | A shared and exclusive lock on `state/` | The launch lock for `serve` too: `serve --detach` would fail while a team starts. A check without a lock: `up` stores its choice before its first worker is registered, and a `serve` in between would replace it |
+| How a worker learns the choice | It reads the stored one through its launch ID | Settings in the launch request: Claude Code removes `OTEL_*` from its commands, and the request must not change (`C2`) |
+| How the service is told apart | A field that the command `serve` sets | An environment variable: `C1` allows none, and a child process would inherit it |
+| The command in the warning | `env -u` with the names of the settings | "Run it from a clean shell" leaves the reader to find out which settings to remove. Setting the endpoint in the command loses the recorded credentials, and the collector rejects the export |
 
 ## Simplicity And Elegance Review
 
-[What keeps this design simple and avoids unnecessary coupling]
+- One rule, one parser of a yes and one reader of settings replace what would be a check in each of five places.
+- There is no new process, dependency, environment variable or Core call in the launch request. The new files in `state/` are the active choice and the answers at the close.
+- The start lock adds no file. The end of a process releases it, so nothing has to be cleaned after a crash.
+- `serve` asks Core only when the answer can change its decision.
+- Removed from the prototype: an environment mark for the service, a third way to build the settings for `close`, and a second copy of the comparison with the active choice in the warning.
+- Not added: a command to accept or repair a choice, a migration for rounds of 0.10.0, a message in a live start, and any switch for tests.
 
 ## Failure Modes And Tradeoffs
 
-[Relevant failure, containment, and accepted tradeoff; explain non-applicability briefly]
+| Failure or limit | What happens |
+| --- | --- |
+| The file of the active choice is lost, cut short or damaged | Nothing is sent, and a start refuses with the way out. The round's own work goes on |
+| The whole folder of the choice is removed | The round counts as never started. Its yes and its lines decide. This is the limit of the detection |
+| The process dies while it stores a choice | The old state or the new one stays. A temporary folder or file can stay in `state/`. No reader opens it |
+| `up` stores its choice and then no worker starts | The choice stays active. With nothing live, the next start can replace it |
+| Core does not answer when `serve` must know about workers | They count as not confirmed absent. Another choice is refused. Without a stored choice the start goes on with the warning of `R4.AC5` |
+| A record changes during an export | That pass finishes with the settings that were checked. The next pass asks again |
+| The token of the collector is only in the shell of `close` | The command of the warning removes it, and the collector can reject the export with an error. The records stay. This is the price of not sending a header to the wrong collector. The running guide says to record credentials in `factory.env` |
+| A custom template has an address in its placeholder | The untouched line still reads as off. At the close it holds an address and is not a yes, so no later yes is fresh. `init` never copies such a line in place of a yes |
+| A yes stood in the plan, and the round ran with less | After `close` the same yes stays refused, and so it does when the plan was missing or damaged at the close. The preview shows this before the start. A start with the full choice before the close sends everything |
+| The event log cannot be read at a start | `state/closed` alone decides, as in the status today. No telemetry depends on it |
+| A stray launch ID of another round in the assistant's shell | In a round with a stored choice, its commands run with telemetry off, and the preview names the launch ID |
+
+Rejected changes from the testability review:
+
+- `R4.AC6`, running every combination through the pure function only: rejected. The criterion asks to compare two runs of the binary, because the last defect was between two callers of one rule.
+- `R3.AC6`, one folder made by `init` for every damage: rejected for its disk use. Each case starts instead from the bytes that `init` wrote, put back in the same folder, with the state removed.
 
 ## Verification Plan
 
-[Observable checks for the requirements and the evidence needed to evaluate them]
+### Evidence before the design
+
+On a private prototype, with one built binary, one round and loopback collectors. It is evidence on the design, not on the final code.
+
+- **A lost choice.** The plan had a yes to `full` with both lines, and the last start had stored off, then `metadata`. With the file removed, `telemetry export`, `export --final`, `daemon`, `daemon --foreground` and `serve --detach` each exited 1, and `close` skipped its export, all with 0 requests. An export after that `close` was refused too. A file without its last byte was refused.
+- **Controls.** With the same records and no earlier start, the export was sent. With the whole folder removed, it was sent: this is the limit above.
+- **A short read.** Every shorter piece of a valid file, for off, `metadata` and `full`, was refused.
+- **The command of a warning.** The recorded endpoint had a user and a password, and the shell named another collector with a header. The command with `env -u` and `FACTORY_OTEL_CAPTURE=metadata` was accepted by the collector of the round. The other collector received nothing, and the password was not in the warning.
+- **The lock.** On macOS, a folder takes two shared locks together, refuses an exclusive one meanwhile, and changes from exclusive to shared.
+
+Not tried yet: the gate with live workers, two starts at once, the preview, the lock on Linux, and the final form of the warnings. The proofs below cover them.
+
+### How the proofs run
+
+- **Rule and parser.** Tests in `internal/round` with expected values written by hand.
+- **Commands with Core.** The fake Core of `internal/herdr/herdrtest` and the clocks that the commands already receive.
+- **A worker's environment.** The compiled binary runs twice for each case: with the variables of the server, and with every `OTEL_*` name removed.
+- **Orders.** The gate gets one hook for tests, called after it checks the closed round, after it stores, and after the service lock. A test stops one command there and runs the other. Nothing sleeps to get an order.
+- **A collector off the machine.** Only in process, with a transport that cannot connect and counts each attempt, and a stub in place of the service process. The built binary never gets such an address.
+- **Disk.** One binary for each variant of the source, linked into the rounds. At most eight rounds exist at a time. A case puts back the files that `init` wrote and empties `state/`, and does not install a round again. The campaign removes its rounds when it ends and keeps its results. Estimated peak: 200 MB, with two variants and eight rounds.
+
+### The states around the close
+
+The check of `R4.AC6` uses these finite sets. The expected letter of each combination stands in the check as text, and no code of the product computes it.
+
+| Part | Values |
+| --- | --- |
+| Active choice | never stored; off; `metadata`; `full`; another collector at `full`; damaged |
+| Plan | off; yes to `metadata`; yes to `full`; yes to another collector at `full`; yes with words added; yes inside a comment |
+| Lines of `factory.env` | none; the collector; the collector and `metadata`; the collector and `full`; another collector and `full`; the collector, `full` and `OTEL_SDK_DISABLED="true"` |
+| Shell | no setting; the collector and `full`; `metadata` only; another collector and `full`; the collector, `full` and `OTEL_SDK_DISABLED=false`; an empty endpoint |
+
+A first `close` has 6 x 6 x 6 x 6 = 1,296 combinations. A second one has 6 x 6 x 6 = 216: the active choice, the plan now and the plan at the first close, with the collector and `full` recorded and no setting in the shell. Each one runs `close`, then `telemetry export --final` from the same shell. Where the warning names a command, the check does what the warning asks, types that command as printed, and expects requests. The prototype ran 4,536 such pairs in 277 seconds with eight processes, so this check should take about two minutes.
+
+Named cases add what the sets do not hold: the untouched line and the word `off` at the first close, each followed by a late yes; a recorded endpoint with a user and a password; a header of another collector in the shell; a lost choice; a fresh yes whose first export fails and whose second one sends; a yes whose lines were forgotten; a launch ID in the environment of `close`.
+
+The negative control builds a second binary, where `close` has one more condition of its own, and expects the check to report differences.
+
+### Existing proofs
+
+The 157 Go tests and the shell check in the tables of `C4` get their synthetic yes from one helper in `internal/telemetry/telemetrytest`. Only set-up lines are added. The two tests that would pass for the wrong reason, `TestSessions_R11_AC6` and `TestTelemetryDaemon_R20_AC9`, are also run to see their original cause. The thirteen features of `C4` are verified again. Their packages run with and without a launch ID in the environment. If another test fails, the implementer stops and reports it before editing it.
+
+### Testability Matrix
+
+Mode: review of the drafted design. Footprint: `internal/round` (`round.go`, `terminals.go`), `internal/telemetry` (`config.go`, `export.go`, `transport.go`, `lifecycle/daemon.go`, `lifecycle/sample.go`), `internal/serve` (`run.go`, `lifecycle.go`, `lock.go`), `internal/agents` (`core_plan.go`, `core_start.go`, `telemetry.go`), `internal/closing` (`close.go`, `telemetry.go`, `core.go`), `internal/setup/round.go`, `internal/status/pending.go`, `internal/spool/spool.go`, `internal/cli` (`agents.go`, `serve.go`, `telemetry.go`, `telemetry_daemon.go`, `perm.go`, `actor.go`).
+
+"Checkpoint" means that the proof builds the binary or starts processes. "Stated" means a value that the criterion gives.
+
+| Criterion | Stimulus | Observation | Oracle | Proof | Loop | Gap |
+| --- | --- | --- | --- | --- | --- | --- |
+| `R1.AC1` | A registered caller on the fake Core runs `up` and `add` | Exit, Core requests, bytes of the files | Stated | example | inner loop | G1 |
+| `R1.AC2` | The same preview from both callers | Output and exit | Invariant: equal | differential | inner loop | none |
+| `R1.AC3` | `close`, the event alone, a folder; both orders | Exit, text, Core calls | Stated | example | inner loop | G2 |
+| `R1.AC4` | `serve` around a `close`, both orders | Exit, process and lock left | Stated | example | checkpoint | G2 |
+| `R1.AC5` | A worker's terminal ends, then `add` | One launch request | Stated | example | inner loop | none |
+| `R2.AC1` | The compiled command in each environment | `telemetry status`, spool, request | Stated | contract | checkpoint | none |
+| `R2.AC2` | The same with the choice off or narrowed | Requests at the collector, spool | Stated | contract | checkpoint | none |
+| `R2.AC3` | `up` with the choice off and on | Telemetry lock, requests | Stated | example | checkpoint | none |
+| `R2.AC4` | Previews over the listed records | Output and exit | Stated | example | inner loop | none |
+| `R2.AC5` | Markers in headers and endpoint | Files, output, logs, launch request | Invariant: no marker | property | checkpoint | none |
+| `R2.AC6` | A server environment with markers; a collector that wants a token | Requests, spool, exit | Stated | contract | checkpoint | none |
+| `R2.AC7` | Damaged records, an unknown launch ID | Exit, requests, status text | Stated | example | checkpoint | none |
+| `R2.AC8` | A round never started | Requests | Stated | example | checkpoint | none |
+| `R2.AC9` | The same round | `telemetry status`, spool | Version 0.10.0 | differential | checkpoint | none |
+| `R3.AC1` | Records in conflict, both orders of the lines | Exit, setting named, no effect | Stated | example | inner loop | none |
+| `R3.AC2` | Each missing line | Exit, line named | Stated | example | inner loop | none |
+| `R3.AC3` | Each edit and its undo under a running service | Requests for each pass, `serve.log` | Stated | example | checkpoint | G3 |
+| `R3.AC4` | An empty endpoint in the caller | Status of worker and service | Stated | example | checkpoint | none |
+| `R3.AC5` | Supported records, two shells | Requests, status | Stated | example | checkpoint | none |
+| `R3.AC6` | Each damage to the yes | Exit, text, requests | Worked examples of the criterion | example | inner loop for the parser, checkpoint for the binary | G4 |
+| `R3.AC7` | `init` over a product made from a round | Exit, text, requests | Stated | example | checkpoint | G5 |
+| `R3.AC9` | The stored choice lost, damaged, a folder | Requests for each pass, `serve.log` | Stated | example | checkpoint | G3, G6 |
+| `R3.AC10` | Each record state, four commands | Exit, line, requests, spool bytes | Stated | example | checkpoint | G4, G6 |
+| `R3.AC11` | Each edit and its undo under a daemon | Requests for each pass, `daemon.log`, spool | Stated | example | checkpoint | G3, G6 |
+| `R3.AC12` | `init` over each source of a yes | Bytes of the plan, standard error, requests | Version 0.10.0 for the other lines | differential | checkpoint | none |
+| `R3.AC13` | The source, and copies with a caller added | Places found by the test | A list written in the test | property | inner loop | G7 |
+| `R4.AC1` | `up` and `add` with another choice, both directions | Exit, text, files, launches | Stated | example | inner loop | none |
+| `R4.AC2` | `serve` with another choice, stopped and running | Exit, processes, requests | Stated | example | checkpoint | none |
+| `R4.AC3` | A stop, then another choice; two starts that overlap | Active choice, launches, processes | Stated | example | checkpoint | G2 |
+| `R4.AC4` | A damaged file, no permission, a failed write | Exit, file named, no process | Stated | example | inner loop | G6 |
+| `R4.AC5` | Registrations of 0.10.0 | Exit, one warning, stored choice | A recorded file of 0.10.0 | example | checkpoint | none |
+| `R4.AC6` | The sets above, `close` and then the command | Two exits, warning, requests, spool | Text written in the check, and the second run | differential | checkpoint | G8 |
+| `R4.AC7` | A service of 0.10.0, on and off | Exit, text, processes | Stated | contract | checkpoint | G9 |
+| `R5.AC1` | The documents | The text of each section | Statements written in the test | example | inner loop | G10 |
+| `R5.AC2` | The templates, then a round that follows them | Text; service and requests | Stated | example | checkpoint | none |
+
+Gaps, each with its smallest change:
+
+- G1, `R1.AC1`, observability: `connect` drops the identity that it checks, so a test sees no reason. Change: pass it to the gate (`internal/agents/core_plan.go#connect`). Accepted.
+- G2, `R1.AC3`, `R1.AC4`, `R4.AC3`, controllability: the order of two commands. Change: one hook of the gate, empty in the product (How the proofs run). For `add` against `close` the fake Core can already hold the first call. Accepted.
+- G3, `R3.AC3`, `R3.AC9`, `R3.AC11`, controllability: the moment of a pass. `lifecycle.LoopOptions` already takes the clock and `OnTick`, so the inner cases need no change. The compiled service runs with a short `--interval`, and the check counts complete passes at the collector. Accepted, no design change.
+- G4, `R3.AC6`, `R3.AC10`, cost: more than a hundred cases with a process each. Change: the parser and the rule are pure and are tested in process. The binary runs the listed cases in one round for each lane (The records and the rule). Accepted.
+- G5, `R3.AC7`, observability: a collector off the machine must not be reached even when the check fails. `telemetry.Options.HTTPClient` and `agents.Options.StartServe` already exist. What stays unseen is a real send off the machine, and the evidence says so. Accepted, no design change.
+- G6, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R4.AC4`, observability: with a single file, a lost choice looks like a round never started. Change: the folder of the stored choice (The stored choice). Accepted.
+- G7, `R3.AC13`, oracle: a list made by the test's own search would accept any source. Change: the places and their number for each file stand in the test. Accepted.
+- G8, `R4.AC6`, oracle and cost: expected results from the rule itself would prove nothing, and open sets have no end. Change: the finite sets, their results as text, and a built negative control (The states around the close). Accepted.
+- G9, `R4.AC7`, controllability: a service of 0.10.0 needs its binary. Change: none in the design. The test holds both locks and writes the pid files as that version does, and a manual check at the end runs the real 0.10.0 binary once. What the locks do not show is the real old process. Accepted.
+- G10, `R5.AC1`, oracle: a test finds sentences and cannot judge whether a reader understands them. Change: none. The code review reads the text. Accepted.
 
 ## Requirement Coverage
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | [Component or flow and its check] |
-| `NFR1` | [Control or measurement] |
-
-<!-- Only these six headings are required by the kernel. Add optional detail
-     when it records a relevant decision, contract, or verification need.
-     Coverage and verification need substantive content, not non-applicability. -->
+| `R1` | The start gate, checks 1 and 2, and the second look of `serve`. Tests with the fake Core and both orders. |
+| `R2` | Who reads which settings, the stored choice and the preview. The compiled command in the environments of pi and of Claude Code. |
+| `R3` | The rule, `SendSettings`, the pause of the loops, `init` and the source test. Tests of the rule, and the binary against loopback collectors. |
+| `R4` | Two starts at once, the stored choice and Close. The states around the close and their negative control. |
+| `R5` | Documents and templates. Tests of the text, and a round that follows the templates. |
+| `NFR1` | One rule for every way to send, a stored choice whose loss is seen, and records that can only take away. The source test and the cases with a lost or damaged record. |
+| `NFR2` | One text for each refusal, with the way to go on. A refusal comes before any write. Tests compare the files before and after. |
+| `NFR3` | How the proofs run: fake Core, loopback, two environments, a transport that cannot connect, controlled orders and a bound on disk. |
