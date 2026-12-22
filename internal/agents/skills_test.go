@@ -455,6 +455,19 @@ func TestSkillDiscoveryR3AC4(t *testing.T) {
 		}
 	})
 
+	t.Run("a command that declares a name", func(t *testing.T) {
+		f := newSkillFixture(t)
+		f.put(t, ".claude/commands/deploy.md", "---\nname: x\ndescription: d\n---\n")
+		// The preview shows the name and the mark that `agents skill` gives for the file.
+		for _, key := range []string{"x", "deploy"} {
+			f.put(t, ".claude/settings.json", overrides(key, "off"))
+			wantLines(t, key, f.look(t, "claude", "deploy", ""), searched,
+				"  skill deploy: x, ~/.claude/commands/deploy.md",
+				`  ! t-cc: x is hidden from the agent: "`+key+`" is off in ~/.claude/settings.json`)
+			f.claude(t, key, ".claude/commands/deploy.md", `"`+key+`" is off in `+claudeSettingsFile)
+		}
+	})
+
 	t.Run("front matter", func(t *testing.T) {
 		unclearMark := "disable-model-invocation in a form that is not read here"
 		unreadHead := "a front matter that is not read here"
@@ -878,6 +891,25 @@ func TestSkillDiscoveryR3AC8Pi(t *testing.T) {
 		}
 	}
 
+	t.Run("a skill folder that cannot be listed", func(t *testing.T) {
+		for _, base := range []string{".pi/agent/skills", ".agents/skills"} {
+			f := newSkillFixture(t)
+			f.good(t, "checkout/x", "x")
+			f.good(t, base+"/y", "x")
+			f.piSettings(t, "-skills/y")
+			unlisted(t, f.path(base+"/y"), 0o311)
+			f.pi(t, "entered and not listed", "checkout/x", "x", "~/"+base+"/y/SKILL.md")
+			unlisted(t, f.path(base+"/y"), 0)
+			f.pi(t, "not entered", "checkout/x", "x", whyNoName)
+		}
+		for _, mode := range []os.FileMode{0o311, 0} {
+			f := pack(t, "src/acme", "skills", "")
+			packages(t, f, map[string]any{"source": "~/src/acme", "skills": []string{}})
+			unlisted(t, f.path("src/acme/skills/review"), mode)
+			f.pi(t, "in a filtered package, "+mode.String(), "checkout/r2", "acme-review", whyInPackage)
+		}
+	})
+
 	t.Run("the settings file", func(t *testing.T) {
 		f := newSkillFixture(t)
 		f.good(t, agents, "x")
@@ -967,6 +999,19 @@ func TestSkillDiscoveryR3AC8Claude(t *testing.T) {
 		f.put(t, ".claude/commands/ship.md", "Ship it.\n")
 		if got := f.marks(t, f.path(".claude/commands/ship.md"))["skill"]; got != "ship: ~/.claude/commands/ship.md" {
 			t.Errorf("the name of a command: %q", got)
+		}
+	})
+
+	t.Run("a skill folder that cannot be listed", func(t *testing.T) {
+		for _, folder := range []string{".claude/skills/y", ".claude/skills/synced/org/y"} {
+			f := newSkillFixture(t)
+			f.good(t, "checkout/x", "x")
+			f.good(t, folder, "x")
+			f.put(t, ".claude/settings.json", overrides("y", "off"))
+			unlisted(t, f.path(folder), 0o311)
+			f.claude(t, "entered and not listed", "checkout/x", "~/"+folder+`/SKILL.md is the same skill or has its name, and "y" is off in `+claudeSettingsFile)
+			unlisted(t, f.path(folder), 0)
+			f.claude(t, "not entered", "checkout/x", "not checked, "+claudeSettingsFile+" "+whyNoName)
 		}
 	})
 
@@ -1095,6 +1140,19 @@ func closed(t *testing.T, file string) {
 	}
 	if _, err := os.ReadFile(file); err == nil {
 		t.Skip("this user reads every file")
+	}
+}
+
+// unlisted takes away the right to list a folder, with or without that to enter
+// it, and skips where that does nothing.
+func unlisted(t *testing.T, dir string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(dir, mode); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user lists every folder")
 	}
 }
 

@@ -366,8 +366,8 @@ func previewClaude(w io.Writer, p launchPlan, line func(string, skillFile), mark
 			file = filepath.Join(file, "SKILL.md")
 		}
 		s := readSkill(file)
-		if s.other != "" || s.unread {
-			s.name = e.entry // a command, or a name that was not read
+		if s.unread {
+			s.name = e.entry // the name under which discovery found it
 		}
 		line(e.entry, s)
 		marks(s)
