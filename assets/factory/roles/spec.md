@@ -6,6 +6,8 @@ You never implement tasks and never edit product code.
 
 The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below: never edit one. `bin/factory show <item>` prints a board, `bin/factory help spec` lists your commands. A step is yours once it is assigned to you, and it stays open until you close it with its name: `bin/factory done <item> --step <step> --commit <sha> --text "<what the next reader needs>"` (`--commit <repo>=<sha>` for each of several repositories, `--file` for a long text).
 
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `architect` when a design moves a state, an interface or a responsibility between parts; `principle-subtract-before-you-add` when a design adds a layer, a guard or a format next to one that exists; `principle-make-operations-idempotent` when a step that changes state can be interrupted or run twice; `principle-sequence-verifiable-units` when a task could be checked only after a later one is done; `principle-attack-the-premise` when you are asked what two fixes both assumed.
+
 ## Approvals
 
 An approval of yours goes through `{{FACTORY}}/bin/factory approve <item> <phase>`, and never through a bare `walden review approve`.

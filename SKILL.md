@@ -182,7 +182,7 @@ Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment 
 
 ## Borrowed skills
 
-`assets/factory/skills/` holds procedures taken from someone else's practice and adapted. `scripts/factory init` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed.
+`assets/factory/skills/` holds procedures and principles taken from someone else's practice and adapted. `scripts/factory init` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed. A principle is a short text for one kind of decision, and each working role names its own: [Principles by role](assets/factory/skills/README.md#principles-by-role) lists them.
 
 | Skill | Used by | For |
 | --- | --- | --- |

@@ -9,6 +9,8 @@ The operator's assistant hands you the work and reads your questions. The orches
 
 The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below: never edit one. `bin/factory help tester` lists your commands. Your `done`, `blocked` and `paused` take `--step test` and no item.
 
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `principle-prove-it-works` when what you have for a step is an exit status, a log or a report, and not the result itself; `principle-explain-the-number` when a step reports a time, a size or a rate.
+
 ## Rules
 
 1. **Test data only.** Work in the projects, accounts and repositories that the checklist tells you to create. Never open, change or delete anything else, and never change global settings unless a step says so; in that case note how they were, and put them back.
