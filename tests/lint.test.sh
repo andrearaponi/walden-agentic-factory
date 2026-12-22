@@ -7,35 +7,6 @@ scratch
 ensure_factory_bin
 TREE="$SCRATCH/tree"
 
-copy() {
-  rm -rf "$TREE"; mkdir -p "$TREE/scripts"
-  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/tests" "$TREE/"
-  if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$TREE/"; fi
-  cp -p "$FACTORY_BIN" "$TREE/scripts/factory"
-  if [ -f "$SKILL/internal/telemetry/config.go" ]; then
-    mkdir -p "$TREE/internal/telemetry"
-    cp -p "$SKILL/internal/telemetry/config.go" "$TREE/internal/telemetry/config.go"
-  fi
-  # The page for the operator, the files that it links to, and the script that installs the
-  # skill: a tree older than them has none. cp -p keeps the script executable.
-  if [ -d "$SKILL/.agents/skills/verify-factory" ]; then
-    mkdir -p "$TREE/.agents/skills"
-    cp -R "$SKILL/.agents/skills/verify-factory" "$TREE/.agents/skills/"
-  fi
-  local f
-  for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md install.sh; do
-    if [ -f "$SKILL/$f" ]; then cp -p "$SKILL/$f" "$TREE/"; fi
-  done
-}
-lint() { SKILL="$TREE" bash "$TESTS/lint.sh" > "$SCRATCH/lint.out" 2>&1; }
-
-# caught <name> <start of the line of the lint that must fail>
-caught() {
-  if lint; then fail "$1" "the lint passed"
-  elif grep -q -E "^FAIL  $2" "$SCRATCH/lint.out"; then pass "$1"
-  else fail "$1" "the lint failed, but not on: $2" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
-}
-
 copy
 if lint; then pass "the lint passes on a copy of the tree"
 else fail "the lint passes on a copy of the tree" "$(grep -A 6 '^FAIL' "$SCRATCH/lint.out")"; fi
