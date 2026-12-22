@@ -151,8 +151,9 @@ class Round:
         exit 1 and a reason on the subject, outside the paths of the round and outside warnings;
         a failure (INTERNAL) is no refusal. Any other failure stops the probe."""
         code, output = self.cli(*args, **options)
-        # A path of the round only says where it is, and a warning comes with another message.
-        words = re.sub(r"(?m)^.*\bwarning:.*$|\S*%s\S*" % re.escape(str(self.folder)), " ", output)
+        # A path of the round, absolute or under state/ and board/, only says where it is, and a
+        # warning comes with another message. cli() has written the absolute one as <scratch>/round.
+        words = re.sub(r"(?m)^.*\bwarning:.*$|\S*<scratch>/round\S*|\b(state|board)/\S*", " ", output)
         if code and (code != 1 or INTERNAL.search(output) or not re.search(reason, words)):
             raise RuntimeError("factory %s: exit %d: %s" % (" ".join(args), code, output.strip()[-300:]))
         return code, output
@@ -279,7 +280,7 @@ def discloses(output, address):
     line wins. Without a stated word, only the address counts: a mention of telemetry alone
     tells the operator nothing."""
     subject = re.compile(r"(?i)\b(telemetry|otel|collector)\b|" + re.escape(address))
-    off = (r"(?P<off>\b(off(?![- ]?((this|the) )?machine)|disabled(?!\s*[:=]\s*(false|no|0)\b)|not enabled|(none|nothing) is (sent|exported)"
+    off = (r"(?P<off>\b(off(?![- ]?((this|the) )?machine)|disabled(?!\s*[:=]\s*(false|no|0)(?=\s*($|[,;.()])))|not enabled|(none|nothing) is (sent|exported)"
            r"|enabled\s*[:=]\s*(false|no|0)(?=\s*($|[,;.()])))\b)")
     # "on" is also a preposition: it states something after a mark or a verb, or where a clause ends.
     on = (r"\benabled\b|[:=>(`*]\s*[`*]*on\b|\b(is|telemetry|otel|choice|setting)\s+on\b"

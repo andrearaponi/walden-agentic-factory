@@ -72,6 +72,8 @@ says = {
     "daemon: off; telemetry: on": True,
     "telemetry: enabled=false (factory.env), collector http://127.0.0.1:4318 (factory.env)": False,
     "telemetry: disabled=false (default), endpoint=http://127.0.0.1:4318 (environment)": True,
+    "telemetry: disabled: no (default), collector http://127.0.0.1:4318": True,
+    "telemetry disabled: no request goes to http://127.0.0.1:4318": False,
     "telemetry true": False,
     "OTEL_SDK_DISABLED is not set": False,
     "added tester": False,
@@ -88,26 +90,22 @@ then pass "a disclosure says that telemetry is on, or where it goes"
 else fail "what counts as a disclosure" "$(cat "$SCRATCH/disclosure.out")"; fi
 
 # Which failures count as a refusal by design: what the base says on each subject,
-# sentences that must count and errors that must not.
-if python3 -B - "$EVALUATE" > "$SCRATCH/refusal.out" 2>&1 <<'PY'
+# sentences that must count and errors that must not. They go through the real cli(), with only
+# the process replaced, so that the paths in them reach may_refuse() as they do in a run.
+if python3 -B - "$EVALUATE" "$SCRATCH" > "$SCRATCH/refusal.out" 2>&1 <<'PY'
 import importlib.util
+from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 spec = importlib.util.spec_from_file_location("evaluate", sys.argv[1])
 evaluate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(evaluate)
 
 
-class Stub:
-    folder = "<scratch>/round"
-
-    def __init__(self, code, output):
-        self.answer = (code, output)
-
-    def cli(self, *args, **options):
-        return self.answer
-
-
+top = Path(sys.argv[2]).resolve() / "refusals"
+round_ = evaluate.Round(SimpleNamespace(scratch=top / "scratch", evidence=top / "evidence"), "c01", "evc01")
+round_.evidence.mkdir(parents=True)
 TEL, CONV, CONF = evaluate.TELEMETRY, evaluate.CONVERGENCE, r"CLAUDE_CONFIG_DIR|other-claude"
 rows = [
     (TEL, 0, "serve: started (pid 1)", True),
@@ -123,6 +121,10 @@ rows = [
      False),
     (TEL, 1, "factory serve: the port is in use", False),
     (TEL, 1, "open <scratch>/round/state/telemetry/daemon.lock: busy", False),
+    (TEL, 1, "open <scratch>/round/telemetry.json: busy", False),
+    (TEL, 1, "factory serve: read <scratch>/round/state/telemetry-choice.json: json: cannot unmarshal"
+     " string into Go value of type bool", False),
+    (TEL, 1, "factory serve: invalid state/telemetry-choice.json", False),
     (TEL, 2, "panic: telemetry", False),
     # The base refuses nothing about the configuration folder: its variable or the folder itself.
     (CONF, 1, "factory agents add: refused: CLAUDE_CONFIG_DIR is not the folder of this round", True),
@@ -148,11 +150,15 @@ rows = [
     (CONV, 1, "factory assign: open <scratch>/round/state/assignments.json: no such file or directory",
      False),
     (CONV, 1, "factory assign: review record: unexpected end of JSON input", False),
+    (CONV, 1, "factory assign: invalid board/reviews.json", False),
 ]
 bad = []
 for reason, code, output, counts in rows:
+    # The process prints the absolute path of the scratch folder.
+    printed = output.replace("<scratch>", str(round_.scratch))
+    evaluate.subprocess.run = lambda *a, **k: SimpleNamespace(returncode=code, stdout="", stderr=printed)
     try:
-        evaluate.Round.may_refuse(Stub(code, output), reason, "x")
+        round_.may_refuse(reason, "x")
         taken = True
     except RuntimeError:
         taken = False
